@@ -1,4 +1,4 @@
-name: macOS
+name: macos
 
 on:
   workflow_call:
@@ -12,18 +12,17 @@ permissions:
 
 jobs:
   wheel:
-    name: build Apple silicon wheel
+    name: ${{ inputs.run-tests && 'wheel and tests (arm64)' || 'wheel (arm64)' }}
     runs-on: macos-15
     steps:
-      - name: Check out the source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
       - name: Install uv and select Python 3.15
         uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.15"
 
-      - name: Verify arm64, Rust and Python 3.15
+      - name: Check arm64, Rust and Python 3.15
         run: |
           test "$(uname -m)" = arm64
           cargo --version
@@ -64,14 +63,14 @@ jobs:
               launcher.chmod(0o755)
           PY
 
-      - name: Build the native Apple silicon wheel
+      - name: Build the wheel and check its metadata
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
           uv build --wheel --out-dir dist/
           uv tool run --from twine twine check dist/*
 
-      - name: Verify the wheel tag, executable supervisor and both ELF payloads
+      - name: Check the wheel tag, executable supervisor and both ELF payloads
         run: |
           "$WHEEL_PYTHON" -I - <<'PY'
           import pathlib
@@ -90,11 +89,11 @@ jobs:
                   assert archive.read(name) == (pathlib.Path("src") / name).read_bytes(), name
           PY
 
-      - name: Install the release wheel for the supervisor check
+      - name: Install the wheel
         if: ${{ !inputs.run-tests }}
         run: uv pip install --python "$WHEEL_PYTHON" dist/*.whl
 
-      - name: Install the Apple-silicon wheel and print agent6's version
+      - name: Install the wheel and print agent6's version
         if: inputs.run-tests
         run: |
           unset AGENT6_JAIL_BIN AGENT6_DISABLE_SANDBOX PYTHONHOME PYTHONPATH
@@ -161,8 +160,7 @@ jobs:
           assert suite.get("tests") == "1" and suite.get("skipped") == "0", suite.attrib
           PY
 
-      - name: Upload agent6-dist-macos
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: agent6-dist-macos
           path: dist/

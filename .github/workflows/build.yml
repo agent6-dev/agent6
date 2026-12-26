@@ -18,9 +18,9 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  linux:
     uses: ./.github/workflows/linux.yml
 
-  macos-wheel:
-    needs: build
+  macos:
+    needs: linux
     uses: ./.github/workflows/macos.yml

@@ -16,22 +16,21 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  linux:
     uses: ./.github/workflows/linux.yml
 
-  macos-wheel:
-    needs: build
+  macos:
+    needs: linux
     uses: ./.github/workflows/macos.yml
     with:
       run-tests: true
 
   lint:
-    name: ruff + pyrefly + tach
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install the Apple silicon Rust target
+      - name: Install the macOS arm64 Rust target
         run: rustup target add aarch64-apple-darwin
 
       - name: Check the macOS launcher and its tests without linking
@@ -43,7 +42,7 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Sync dev environment
+      - name: Sync the dev environment
         run: uv sync --all-extras --dev
 
       - run: uv run ruff check
@@ -52,17 +51,17 @@ jobs:
       - run: uv run tach check
 
   rust:
-    name: rustfmt + Clippy (${{ matrix.crate }})
+    name: rust lint (${{ matrix.crate }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        crate:
-          - src/agent6/jail
-          - src/agent6/vcs/gitoxide/crate
+        include:
+          - { crate: agent6-jail, path: src/agent6/jail }
+          - { crate: agent6-gitoxide, path: src/agent6/vcs/gitoxide/crate }
     defaults:
       run:
-        working-directory: ${{ matrix.crate }}
+        working-directory: ${{ matrix.path }}
     env:
       RUSTUP_TOOLCHAIN: stable
     steps:
@@ -78,8 +77,8 @@ jobs:
         run: cargo clippy --release --locked --all-targets -- -D warnings
 
   test:
-    name: pytest (${{ matrix.platform.arch }}, py${{ matrix.python }})
-    needs: build
+    name: tests (${{ matrix.platform.arch }}, Python ${{ matrix.python }})
+    needs: linux
     strategy:
       fail-fast: false
       matrix:
@@ -91,36 +90,36 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install uv + Python ${{ matrix.python }}
+      - name: Install uv and select Python ${{ matrix.python }}
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           python-version: ${{ matrix.python }}
 
-      - name: Sync dev environment
+      - name: Sync the dev environment
         run: uv sync --all-extras --dev
 
-      - name: Download the built wheel for this arch
+      - name: Download the wheel
         uses: actions/download-artifact@v8
         with:
           name: agent6-dist-${{ matrix.platform.arch }}
           path: dist/
 
-      - name: Install the built wheel into the env
+      - name: Install the wheel
         # py3-none-<plat>: one wheel covers every supported interpreter, so the
         # same arch wheel is exercised on 3.13, 3.14 and 3.15.
         run: |
           wheel=$(ls dist/agent6-*.whl)
           uv pip install --reinstall "$wheel"
 
-      - name: Allow unprivileged user namespaces (Ubuntu 24.04 AppArmor)
+      - name: Allow unprivileged user namespaces
         # The jail (and the session network it opens per run) creates user
         # namespaces, which the default 24.04 AppArmor policy blocks with
         # `uid_map: Operation not permitted` — same relaxation as the
         # sandbox-smoke job below.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: The suite imports the installed wheel, not the checkout
+      - name: Check the suite imports the installed wheel
         # pytest's `pythonpath = ["src"]` serves local dev; here it would
         # shadow the artifact under test, so the run below overrides it and
         # this step proves the resolution.
@@ -139,7 +138,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ripgrep
 
       - &cache-grammars
-        name: Cache tree-sitter grammars
+        name: Cache the tree-sitter grammars
         uses: actions/cache@v6
         with:
           path: ~/.cache/tree-sitter-language-pack
@@ -163,19 +162,19 @@ jobs:
       - run: uv run --no-sync pytest -ra --override-ini=pythonpath= -m "not browser"
 
   browser:
-    name: pytest browser tests (amd64, py3.15)
-    needs: build
+    name: browser tests (amd64, Python 3.15)
+    needs: linux
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install uv + Python 3.15
+      - name: Install uv and select Python 3.15
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           python-version: "3.15"
 
-      - name: Sync dev environment
+      - name: Sync the dev environment
         run: uv sync --all-extras --dev
 
       - name: Cache Playwright's Chromium and Firefox
@@ -187,21 +186,21 @@ jobs:
       - name: Install Playwright's Chromium and Firefox
         run: uv run playwright install --with-deps chromium firefox
 
-      - name: Download the built wheel
+      - name: Download the wheel
         uses: actions/download-artifact@v8
         with:
           name: agent6-dist-amd64
           path: dist/
 
-      - name: Install the built wheel into the env
+      - name: Install the wheel
         run: |
           wheel=$(ls dist/agent6-*.whl)
           uv pip install --reinstall "$wheel"
 
-      - name: Allow unprivileged user namespaces (Ubuntu 24.04 AppArmor)
+      - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: The suite imports the installed wheel, not the checkout
+      - name: Check the suite imports the installed wheel
         run: |
           uv run --no-sync python -c "
           import agent6
@@ -215,8 +214,8 @@ jobs:
       - run: uv run --no-sync pytest -ra --override-ini=pythonpath= -m browser
 
   sandbox-smoke:
-    name: agent6 check sandbox (${{ matrix.platform.arch }})
-    needs: build
+    name: sandbox check (${{ matrix.platform.arch }})
+    needs: linux
     strategy:
       fail-fast: false
       matrix:
@@ -230,7 +229,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Download the built wheel for this arch
+      - name: Download the wheel
         uses: actions/download-artifact@v8
         with:
           name: agent6-dist-${{ matrix.platform.arch }}
@@ -241,7 +240,7 @@ jobs:
           wheel=$(ls dist/agent6-*.whl)
           uv tool install "$wheel"
 
-      - name: Allow unprivileged user namespaces (Ubuntu 24.04 AppArmor)
+      - name: Allow unprivileged user namespaces
         # Since Ubuntu 23.10 the default AppArmor policy blocks unprivileged
         # userns creation, which makes agent6's `full` isolation fail
         # with `uid_map: Operation not permitted`. The GitHub Actions
@@ -249,40 +248,40 @@ jobs:
         # sandbox can exercise the `full` path the rest of the world will use.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: agent6 check sandbox
+      - name: Check the sandbox
         run: agent6 check sandbox
 
   container-smoke:
     name: container isolation (amd64)
-    needs: build
+    needs: linux
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install uv + Python 3.13
+      - name: Install uv and select Python 3.13
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           python-version: "3.13"
 
-      - name: Sync dev environment
+      - name: Sync the dev environment
         run: uv sync --all-extras --dev
 
-      - name: Download the built wheel
+      - name: Download the wheel
         uses: actions/download-artifact@v8
         with:
           name: agent6-dist-amd64
           path: dist/
 
-      - name: Install the built wheel into the env
+      - name: Install the wheel
         run: |
           wheel=$(ls dist/agent6-*.whl)
           uv pip install --reinstall "$wheel"
 
-      - name: Allow unprivileged user namespaces (Ubuntu 24.04 AppArmor)
+      - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Build this repository's dev container and start it labelled as VS Code does
+      - name: Build and start the dev container as VS Code does
         # The runtime test attaches to the container that mounts this checkout, as a developer's
         # VS Code would have started it; the image's user takes the runner's uid and gid.
         run: |
@@ -295,7 +294,7 @@ jobs:
             -v "$PWD:/workspaces/agent6" -w /workspaces/agent6 --user vscode \
             agent6-devcontainer:ci-uid sleep infinity
 
-      - name: The container tests against the real container, none skipped
+      - name: Run the container tests with none skipped
         env:
           AGENT6_CONTAINER_TEST_RUNTIME: '["docker"]'
         run: |
@@ -305,7 +304,7 @@ jobs:
             tests/sandbox/test_container_isolation.py | tee "$RUNNER_TEMP/container-tests.log"
           ! grep -q '^SKIPPED' "$RUNNER_TEMP/container-tests.log"
 
-      - name: agent6 check sandbox under container isolation
+      - name: Check the sandbox under container isolation
         # agent6 runs from `.venv` inside this checkout, which a run refuses without the opt-in.
         run: |
           printf '[sandbox]\nisolation = "container"\n' > /tmp/container.toml

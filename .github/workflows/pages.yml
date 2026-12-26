@@ -42,18 +42,18 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Sync agent6 and its dev group from uv.lock
+      - name: Sync the dev environment
         # The demo repo, the CLI the tapes drive, and the docs tools (zensical, Playwright, Pillow).
         run: uv sync --locked --all-extras
 
-      - name: Install ffmpeg + fonts (Ubuntu repos)
+      - name: Install ffmpeg and fonts
         run: |
           set -eux
           sudo apt-get update
           # fonts-dejavu: the bold mono face keystroke_overlay.py draws toasts in.
           sudo apt-get install -y ffmpeg fonts-jetbrains-mono fonts-noto-color-emoji fonts-dejavu
 
-      - name: Install vhs (pinned release, checksum-verified)
+      - name: Install vhs
         # vhs is not in the Ubuntu repos. Rather than trust a rolling third-party
         # apt repo, pin the exact charmbracelet/vhs release and verify its SHA256
         # before installing. Bump VHS_VERSION and VHS_SHA256 together; the hash is
@@ -70,17 +70,17 @@ jobs:
           sudo install -m755 vhs /usr/local/bin/vhs
           vhs --version
 
-      - name: Allow unprivileged user namespaces (Ubuntu 24.04 AppArmor)
+      - name: Allow unprivileged user namespaces
         # The replayed runs' jail needs unprivileged userns; the default 24.04
         # AppArmor policy blocks it (see ci.yml).
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Generate screenshots
+      - name: Generate the screenshots
         run: |
           source .venv/bin/activate
           bash docs/screenshots/generate.sh
 
-      - name: Generate demo videos (machine + CLI + hero sources)
+      - name: Generate the demo videos
         # All run in replay mode (the default): a real agent6 run whose LLM
         # calls are served from the committed cassette by llm_proxy.py, so no
         # API key is needed in CI. Re-recording a cassette (`… record`) is a
@@ -94,7 +94,7 @@ jobs:
           bash docs/screenshots/hero_run.sh
           bash docs/screenshots/hero_cli.sh
 
-      - name: Generate web-UI tour videos (Playwright)
+      - name: Generate the web UI tour videos
         # Drives `agent6 web` in a headless Chromium: the hub tours at desktop +
         # phone viewports from the committed seed fixtures, then the state-machine
         # tour (a real `agent6 machine run` replayed from the committed cassette,
@@ -128,7 +128,7 @@ jobs:
           uv run python docs/gen_diagrams.py
           uv run python docs/gen_formats.py
 
-      - name: Build the site (strict)
+      - name: Build the site
         run: uv run zensical build --clean --strict
 
       - uses: actions/upload-pages-artifact@v5

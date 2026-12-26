@@ -19,7 +19,6 @@ jobs:
     uses: ./.github/workflows/build.yml
 
   publish:
-    name: publish to PyPI (Trusted Publishing)
     needs: build
     runs-on: ubuntu-24.04
     environment:
@@ -28,7 +27,7 @@ jobs:
     permissions:
       id-token: write  # required for OIDC token exchange
     steps:
-      - name: Download every wheel + the sdist
+      - name: Download every wheel and the sdist
         # build.yml uploads one artifact per wheel (agent6-dist-amd64 /
         # agent6-dist-arm64 / agent6-dist-macos); merge them into a single
         # dist/ for upload.
