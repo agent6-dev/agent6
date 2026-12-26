@@ -21,6 +21,7 @@ AGENT6_DOC_FILES = (
     "FORMATS.md",
     "SECURITY.md",
     "ARCHITECTURE.md",
+    "GLOSSARY.md",
     "STATE-MACHINES.md",
     "ACP.md",
     "WEB.md",

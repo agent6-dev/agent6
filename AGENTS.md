@@ -15,6 +15,7 @@
 - **Rip out wrong shapes.** A rename replaces the old name everywhere in one change.
 - **Right-shaped data.** Fix the shape first: settle config keys, schema and payload before implementing; fields set together live in one frozen type.
 - **One obvious way.** One name per thing, one well-named command, one knob per behaviour, one mechanism per job, one owner per decision that every surface reads; duplicated code is cheaper than an abstraction with one caller.
+  [`docs/glossary.md`](docs/glossary.md) defines the units of work.
 - **Consistency.** One mental model per concept: learning one command teaches its siblings, and names put the subject first.
 - **Least surprise.** A command does the expected thing.
 - **The explanation is the test.** Explain a change in a sentence before writing it.

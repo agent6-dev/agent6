@@ -50,6 +50,7 @@ exclude = [
 "docs/cli.md" = "agent6/_docs/CLI.md"
 "docs/config.md" = "agent6/_docs/CONFIG.md"
 "docs/formats.md" = "agent6/_docs/FORMATS.md"
+"docs/glossary.md" = "agent6/_docs/GLOSSARY.md"
 "docs/installation.md" = "agent6/_docs/INSTALLATION.md"
 "docs/mcp.md" = "agent6/_docs/MCP.md"
 "docs/providers.md" = "agent6/_docs/PROVIDERS.md"
@@ -76,6 +77,7 @@ include = [
     "/docs/cli.md",
     "/docs/config.md",
     "/docs/formats.md",
+    "/docs/glossary.md",
     "/docs/installation.md",
     "/docs/mcp.md",
     "/docs/providers.md",
