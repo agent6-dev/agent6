@@ -909,7 +909,7 @@ path = "agent6.tools"
 # mcp_handshake sends requests through mcp_wire.
 # mcp_wire checks stdio and HTTP replies through mcp_rpc.
 # mcp_catalog uses mcp_rpc and never mcp_client.
-depends_on = ["agent6.child_env", "agent6.config.model", "agent6.config.sandbox_config", "agent6.context.memory", "agent6.context.skills", "agent6.evidence", "agent6.grammar", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.json_input", "agent6.json_shape", "agent6.kinds", "agent6.machine.installed", "agent6.mcp", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.capture", "agent6.sandbox.detect", "agent6.sandbox.jail", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_session", "agent6.sandbox.jail_spawn", "agent6.sessions.ipc", "agent6.sessions.ipc_approvals", "agent6.sessions.ipc_questions", "agent6.sessions.journal", "agent6.sessions.journal_operator", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.outputs", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.policy"]
+depends_on = ["agent6.child_env", "agent6.config.model", "agent6.config.sandbox_config", "agent6.context.memory", "agent6.context.skills", "agent6.evidence", "agent6.grammar", "agent6.graph.curator", "agent6.graph.models", "agent6.graph.order", "agent6.json_input", "agent6.json_shape", "agent6.kinds", "agent6.machine.installed", "agent6.mcp", "agent6.media", "agent6.net_safety", "agent6.path_safety", "agent6.paths", "agent6.portable", "agent6.sandbox", "agent6.sandbox.capture", "agent6.sandbox.detect", "agent6.sandbox.jail", "agent6.sandbox.jail_jobs", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_session", "agent6.sandbox.jail_spawn", "agent6.sessions.event_log", "agent6.sessions.ipc", "agent6.sessions.ipc_approvals", "agent6.sessions.ipc_questions", "agent6.sessions.journal", "agent6.sessions.journal_operator", "agent6.sessions.journal_tools", "agent6.sessions.layout", "agent6.sessions.manifest", "agent6.sessions.objects", "agent6.sessions.outputs", "agent6.sessions.process", "agent6.sessions.shells", "agent6.terminal", "agent6.tools.schema", "agent6.tools.target_policy", "agent6.vcs.git.policy"]
 
 [[modules]]
 path = "agent6.terminal"
@@ -1610,7 +1610,7 @@ depends_on = ["agent6.config.model", "agent6.context.memory", "agent6.context.sk
 
 [[modules]]
 path = "agent6.tools.command_tools"
-depends_on = ["agent6.context.skills", "agent6.kinds", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_session", "agent6.sessions.journal_gates", "agent6.sessions.journal_tools", "agent6.terminal", "agent6.tools", "agent6.tools.schema"]
+depends_on = ["agent6.context.skills", "agent6.kinds", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_network", "agent6.sandbox.jail_session", "agent6.sessions.journal_gates", "agent6.terminal", "agent6.tools", "agent6.tools.schema"]
 
 [[modules]]
 path = "agent6.machine.contracts"

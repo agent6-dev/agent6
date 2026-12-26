@@ -7,12 +7,13 @@ from __future__ import annotations
 import os
 import pathlib
 from collections.abc import Iterator
-from typing import Any, cast
+from typing import Any, cast, override
 
 import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail_jobs, jail_session
+from agent6.sessions import event_log, journal
 from agent6.sessions import shells as session_shells
 from agent6.tools import background, command_tools, schema
 
@@ -109,6 +110,86 @@ def test_a_command_is_still_reachable_when_registration_and_its_stop_fail(
     assert [view.state for view in shells.roster()] == ["stop failed"]
     job.stop_error = ""
     assert shells.stop("bg1").state == "stopped"
+
+
+_GONE = jail_session.BackgroundStatus(running=False, returncode=None, error="")
+_LOST = jail_session.BackgroundStatus(running=False, returncode=None, error="launcher lost")
+
+
+@pytest.mark.parametrize(
+    ("seen", "stop_error", "view", "end"),
+    [
+        (_GONE, "", "died", ("died", None, "")),
+        (_LOST, "", "unknown", None),
+        (None, "", "stopped", ("stopped", -9, "")),
+        (None, "pid 42 survived", "stop failed", ("stopped", -9, "pid 42 survived")),
+        (_GONE, "pid 42 survived", "stop failed", ("died", None, "pid 42 survived")),
+    ],
+    ids=["died", "launcher lost", "stopped", "stop failed", "stop failed after a death"],
+)
+def test_a_journaled_end_says_how_the_command_ended_not_how_its_cleanup_did(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    seen: jail_session.BackgroundStatus | None,
+    stop_error: str,
+    view: str,
+    end: tuple[str, int | None, str] | None,
+) -> None:
+    """`stop failed` describes the cleanup, and a lost launcher saw no end at all."""
+
+    class Job(_Job):
+        @override
+        def status(self) -> jail_session.BackgroundStatus:
+            return seen or super().status()
+
+        @override
+        def stop(self) -> str:
+            super().stop()
+            self.running = False
+            return stop_error
+
+    def start_in_jail(*_args: object, **_kwargs: object) -> _Job:
+        return Job()
+
+    monkeypatch.setattr(jail_jobs, "start_in_jail", start_in_jail)
+    events: list[journal.Event] = []
+    shells = background.BackgroundShells(tmp_path / "shells", events.append)
+    shells.start(("sleep", "60"), lambda _a, _rw: cast(kinds.JailPolicy, object()))
+    assert events == []  # an end seen here would precede the `tool.result` that names the job
+
+    assert shells.stop("bg1").state == view
+    shells.stop_all()
+    rows = [event.model_dump(exclude_unset=True) for event in events]
+    assert [(row["state"], row["exit_code"], row["detail"]) for row in rows] == (
+        [end] if end else []
+    )
+
+
+def test_a_dead_journal_does_not_keep_a_job_or_its_log_open(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Teardown stops and closes every job when it cannot journal the first one's end."""
+    jobs: list[_Job] = []
+
+    def start_in_jail(*_args: object, **_kwargs: object) -> _Job:
+        jobs.append(_Job())
+        return jobs[-1]
+
+    def unwritable(_event: journal.Event) -> None:
+        raise event_log.EventWriteError("event journal unwritable")
+
+    monkeypatch.setattr(jail_jobs, "start_in_jail", start_in_jail)
+    shells = background.BackgroundShells(tmp_path / "shells", unwritable)
+    for _ in range(2):
+        shells.start(("sleep", "60"), lambda _a, _rw: cast(kinds.JailPolicy, object()))
+    log_fds = [shell.log_fd for shell in shells._shells.values()]
+
+    shells.stop_all()
+
+    assert [job.stopped for job in jobs] == [True, True]
+    for log_fd in log_fds:
+        with pytest.raises(OSError):
+            os.fstat(log_fd)
 
 
 def test_stop_all_closes_every_log_descriptor(

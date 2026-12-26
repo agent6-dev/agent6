@@ -54,6 +54,28 @@ class CommandBackgrounded(journal.Event):
     elapsed_s: float = pydantic.Field(description="Elapsed command time in seconds at handback.")
 
 
+# How a background command ended; `died` is an end without an exit code.
+CommandEndState = Literal["exited", "stopped", "died"]
+
+
+class CommandEnded(journal.Event):
+    """agent6 first saw that a background job had ended."""
+
+    TYPE: ClassVar[str] = "command.ended"
+    background_id: str = pydantic.Field(description="Background job identifier.")
+    state: CommandEndState = pydantic.Field(
+        description="How it ended: `stopped` by the model, the operator or the session's end;"
+        " `died` when no exit code was seen."
+    )
+    exit_code: int | None = pydantic.Field(description="Its exit code; null when none was seen.")
+    duration_s: float | None = pydantic.Field(
+        description="Seconds from its start to its end; null when agent6 saw the end late."
+    )
+    detail: str = pydantic.Field(
+        description="Why its cleanup failed or its output is incomplete, else empty."
+    )
+
+
 class DiffUpdated(journal.Event):
     """The chain gained a commit. Its patch is empty if git could not read it."""
 

@@ -6,6 +6,7 @@ import pathlib
 import signal
 import tempfile
 import time
+from collections.abc import Callable
 
 import pytest
 
@@ -13,7 +14,7 @@ from agent6 import kinds, paths
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import layout
+from agent6.sessions import event_log, layout
 from agent6.sessions import shells as session_shells
 from agent6.tools import background, command_tools, dispatch
 from tests import jail_cases
@@ -39,6 +40,73 @@ def test_running_commands_excludes_an_exited_command(tmp_path: pathlib.Path) -> 
         assert tools.running_commands() == 0
     finally:
         tools.close()
+
+
+def test_each_background_commands_end_is_journaled_once(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
+) -> None:
+    """The journal had no record of a job's end, so a failed background test run left no error.
+
+    Every look at a job (`settle`, `read`, `roster`, `stop_all`) can be the first to see its end.
+    """
+    logs = tmp_path / "session" / "logs.jsonl"
+    tools = build_dispatcher(
+        root=tmp_path,
+        config=config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}}),
+        session_dir=logs.parent,
+        events=event_log.EventSink(logs),
+    )
+    shells = tools.tool_context().get_background()
+
+    def start(script: str) -> str:
+        argv = ["/bin/sh", "-c", script]
+        return tools.dispatch("run_command", {"argv": argv, "background": True}).to_wire()[
+            "background_id"
+        ]
+
+    def end_unseen(shell_id: str) -> None:
+        # The launcher's answer, not a look: only a look at the job records its end.
+        job = shells._get(shell_id).job
+        deadline = time.monotonic() + 15
+        while job.status().running:
+            assert time.monotonic() < deadline, "the command never ended"
+            time.sleep(0.01)
+
+    def release() -> bool:
+        (tmp_path / "release").touch()  # polled only once the wait has seen the command run
+        return False
+
+    failed = start("while [ ! -f release ]; do sleep 0.01; done; exit 1")
+    shells.read(failed, tail_lines=1, wait_s=15, interrupted=release)
+    passed = start("exit 0")
+    end_unseen(passed)
+    tools.settle_background()
+    stopped = start("sleep 300")
+    tools.dispatch("stop_background", {"id": stopped})
+    left, unseen = start("sleep 300"), start("exit 3")
+    end_unseen(unseen)
+    tools.close()
+    closed = logs.read_text(encoding="utf-8")
+    tools.settle_background()
+    shells.roster()
+    shells.read(failed, tail_lines=1)
+    shells.stop_all()
+    assert logs.read_text(encoding="utf-8") == closed
+
+    rows = [json.loads(line) for line in closed.splitlines()]
+    ends = [event_log.payload(row) for row in rows if row["type"] == "command.ended"]
+    watched = {end["background_id"]: end.pop("duration_s") is not None for end in ends}
+    assert ends == [
+        {"background_id": failed, "state": "exited", "exit_code": 1, "detail": ""},
+        {"background_id": passed, "state": "exited", "exit_code": 0, "detail": ""},
+        {"background_id": stopped, "state": "stopped", "exit_code": 137, "detail": ""},
+        {"background_id": left, "state": "stopped", "exit_code": 137, "detail": ""},
+        {"background_id": unseen, "state": "exited", "exit_code": 3, "detail": ""},
+    ]
+    assert watched == {failed: True, passed: False, stopped: True, left: True, unseen: False}
+    order = [(row["type"], row.get("background_id")) for row in rows]
+    for shell_id in watched:
+        assert order.index(("tool.result", shell_id)) < order.index(("command.ended", shell_id))
 
 
 @pytest.mark.parametrize("isolation", jail_cases.LOCAL)

@@ -756,6 +756,42 @@ def _spans(collector: _Collector) -> list[dict[str, Any]]:
     ]
 
 
+@pytest.mark.parametrize("recorded", [True, False], ids=["end recorded", "no end recorded"])
+def test_a_background_command_is_sent_once_after_its_ended_execution(
+    repo: pathlib.Path, recorded: bool
+) -> None:
+    """An ended execution closed the fold, so a job that outlived it was never sent."""
+    ts = fold_tests._ts
+    rows = [
+        *fold_tests._backgrounded(),
+        {"type": "session.stop", "ts": ts(19), "reason": "answered"},
+    ]
+    _write_session(repo, "run-a", rows)
+    session_dir = paths.state_dir(repo) / "sessions" / "runs" / "run-a"
+    config = _config(logs="none", metrics="none")
+    job = telemetry_records.SPAN_BACKGROUND_COMMAND
+    process.write_worker_pid(session_dir, os.getpid())
+    try:
+        live = _Collector()
+        assert export.export(repo, config, post=live.post).spans == 3
+        assert job not in [span["name"] for span in _spans(live)]
+    finally:
+        process.clear_worker_pid(session_dir)
+    if recorded:
+        end = {"background_id": "bg1", "state": "exited", "exit_code": 0, "duration_s": None}
+        rows.append({"type": "command.ended", "ts": ts(20), **end})
+        _write_session(repo, "run-a", rows)
+    closed = _Collector()
+    assert export.export(repo, config, post=closed.post).spans == 1
+    assert [span["name"] for span in _spans(closed)] == [job]
+    rows.append({"type": "session.resume", "ts": ts(30), "execution_id": "e2"})
+    for _ in range(2):
+        again = _Collector()
+        export.export(repo, config, post=again.post)
+        assert job not in [span["name"] for span in _spans(again)]
+        _write_session(repo, "run-a", rows)
+
+
 @pytest.mark.parametrize("batch", [1, export.BATCH])
 @pytest.mark.parametrize("accepted", [True, False])
 def test_a_resumed_crash_delivers_each_span_once_per_endpoint(

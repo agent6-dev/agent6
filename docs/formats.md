@@ -57,6 +57,7 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `attachment.sha256` (`str`): The SHA-256 digest of the original bytes.
 - `attachment.source_path` (`str`): The path the tool call requested.
 - `attempt` (`int`): Retry attempt number.
+- `background_id` (`str`): Background job identifier.
 - `btw_id` (`str`): Side-question identifier.
 - `budget_remaining` (`float`): Remaining budget fraction; null without a finite cap.
 - `bytes` (`int`): UTF-8 text length in bytes.
@@ -262,9 +263,21 @@ Shared fields: `turn`.
 
 A command was handed back as a background job.
 
-- `background_id` (`str`): Background job identifier.
+Shared fields: `background_id`.
+
 - `handle` (`str`): Launcher-instance-scoped job handle.
 - `elapsed_s` (`float`): Elapsed command time in seconds at handback.
+
+### command.ended
+
+agent6 first saw that a background job had ended.
+
+Shared fields: `background_id`.
+
+- `state` (`Literal['exited', 'stopped', 'died']`): How it ended: `stopped` by the model, the operator or the session's end; `died` when no exit code was seen.
+- `exit_code` (`int`): Its exit code; null when none was seen.
+- `duration_s` (`float`): Seconds from its start to its end; null when agent6 saw the end late.
+- `detail` (`str`): Why its cleanup failed or its output is incomplete, else empty.
 
 ### compact.cleared
 

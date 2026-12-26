@@ -23,6 +23,7 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "checkpoint.failed": journal_tools.CheckpointFailed,
     "checkpoint.left_out": journal_tools.CheckpointLeftOut,
     "command.backgrounded": journal_tools.CommandBackgrounded,
+    "command.ended": journal_tools.CommandEnded,
     "compact.cleared": journal_context.CompactCleared,
     "compact.cold_start": journal_context.CompactColdStart,
     "compact.deduped": journal_context.CompactDeduped,

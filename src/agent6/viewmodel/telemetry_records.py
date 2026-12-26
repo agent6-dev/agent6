@@ -27,6 +27,7 @@ Status = Literal["unset", "error"]
 SpanKind = Literal["internal", "client"]
 
 # The names of agent6's own spans, one per unit of work the journal records.
+SPAN_BACKGROUND_COMMAND = "agent6.background_command"
 SPAN_MACHINE_STATE = "agent6.machine.state"
 SPAN_TURN = "agent6.turn"
 SPAN_VERIFY = "agent6.verify"
@@ -198,18 +199,21 @@ class Execution:
     verifies: dict[str, OpenSpan] = dataclasses.field(default_factory=dict)
     panels: dict[str, OpenSpan] = dataclasses.field(default_factory=dict)
     waits: dict[str, OpenSpan] = dataclasses.field(default_factory=dict)
+    # The background commands by id; closing the run stops them after the execution's end.
+    jobs: dict[str, OpenSpan] = dataclasses.field(default_factory=dict)
     sequence: int = 0
 
     def groups(self) -> tuple[dict[str, OpenSpan], ...]:
         """Return the open spans by kind, innermost kind first."""
-        return (self.waits, self.verifies, self.tools, self.calls, self.panels)
+        return (self.waits, self.verifies, self.tools, self.calls, self.panels, self.jobs)
 
     def open_spans(self) -> list[OpenSpan]:
-        """Return every open span, innermost first, the root last."""
+        """Return every open span, innermost first, the root last until it has ended."""
         spans = [span for group in self.groups() for span in group.values()]
         if self.turn is not None:
             spans.append(self.turn)
-        spans.append(self.span)
+        if not self.ended:
+            spans.append(self.span)
         return spans
 
     def parent(self) -> str:

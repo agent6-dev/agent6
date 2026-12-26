@@ -22,7 +22,7 @@ from collections.abc import Callable
 
 from agent6 import kinds, paths, portable, terminal
 from agent6.sandbox import jail_jobs, jail_launcher, jail_network, jail_session
-from agent6.sessions import shells
+from agent6.sessions import event_log, journal, journal_tools, shells
 
 # Host records are not granted to commands. Reads and writes retain the opened descriptor.
 _LOG_ROOT = "logs"
@@ -102,6 +102,8 @@ class _Shell:
     # Why a stop could not be confirmed, "" when the command is gone.
     stop_error: str = ""
     output_error: str = ""
+    # Whether the journal is owed this command's end: from its hand-back until that is written.
+    end_unwritten: bool = False
 
 
 def _highest_shell_seq(root: pathlib.Path) -> int:
@@ -129,10 +131,14 @@ class BackgroundShells:
 
     Args:
         root: The shells dir under the session dir.
+        emit: The run's event sink, for the hand-back and the end of each command.
     """
 
-    def __init__(self, root: pathlib.Path) -> None:
+    def __init__(
+        self, root: pathlib.Path, emit: Callable[[journal.Event], None] = lambda _event: None
+    ) -> None:
         self._root = root
+        self._emit = emit
         self._shells: dict[str, _Shell] = {}
         # A resumed run reuses the session dir, and two commands never share a log.
         self._seq = _highest_shell_seq(root)
@@ -191,14 +197,17 @@ class BackgroundShells:
             os.close(log_fd)
             raise BackgroundError(f"could not start a background command: {exc}") from exc
         shell = _Shell(shell_id, shlex.join(argv), shell_dir, job, log_fd, started)
-        return self._register(shell)
+        view = self._register(shell)
+        # After the first look: the call's `tool.result` names the job before a row ends it.
+        shell.end_unwritten = True
+        return view
 
     def adopt(
         self, handoff: kinds.BackgroundHandoff, *, session: jail_session.JailSession
     ) -> ShellView:
         """Register a running command the launcher handed back, log and all.
 
-        A run_command that outlived its check-in becomes an ordinary background job here.
+        It becomes a background job once `hand_back` journals it.
 
         Args:
             handoff: The launcher's record of the command.
@@ -239,6 +248,22 @@ class BackgroundShells:
             ) from exc
         shell = _Shell(shell_id, command, shell_dir, job, log_fd, started)
         return self._register(shell)
+
+    def hand_back(self, shell_id: str, handoff: kinds.BackgroundHandoff) -> None:
+        """Journal an adopted command as the background job it continues as.
+
+        A command the operator's stop ends at the hand-back never is one, so no row ends it.
+
+        Args:
+            shell_id: The command's id.
+            handoff: The launcher's record of the command.
+        """
+        self._emit(
+            journal_tools.CommandBackgrounded(
+                background_id=shell_id, handle=handoff.handle, elapsed_s=handoff.duration_s
+            )
+        )
+        self._get(shell_id).end_unwritten = True
 
     def _register(self, shell: _Shell) -> ShellView:
         """Record and expose the shell, or stop it when the record cannot be written.
@@ -456,8 +481,12 @@ class BackgroundShells:
         failures: list[str] = []
         for shell in self._shells.values():
             try:
-                if self._stop(shell):
-                    stopped.append(self._view(shell, watched=True))
+                was_running = self._stop(shell)
+                # A dead journal must not skip cleanup; the dispatcher's next record reports it.
+                with contextlib.suppress(event_log.EventWriteError):
+                    view = self._view(shell, watched=was_running)
+                    if was_running:
+                        stopped.append(view)
             except OSError as exc:
                 failures.append(f"{shell.id}: {exc}")
         if failures:
@@ -510,6 +539,9 @@ class BackgroundShells:
 
         Returns:
             The view. Only a watched end has a known duration.
+
+        Raises:
+            EventWriteError: The end could not be journaled; the next look tries again.
         """
         if shell.log_fd >= 0:
             shell.output_error = shell.job.copy_output(shell.log_fd)
@@ -520,16 +552,15 @@ class BackgroundShells:
         running: bool | None = status.running
         if not running and status.returncode is None and status.error:
             running = None  # Losing the supervisor is not an observed exit.
+        end: journal_tools.CommandEndState = "died" if status.returncode is None else "exited"
+        if shell.stopped:
+            end = "stopped"
         if shell.stop_error:
             state = "stop failed"
         elif running is None:
             state = "unknown"
-        elif running:
-            state = "running"
-        elif shell.stopped:
-            state = "stopped"
         else:
-            state = "died" if status.returncode is None else "exited"
+            state = "running" if running else end
         if running:
             duration_s: float | None = time.monotonic() - shell.started
         else:
@@ -538,6 +569,17 @@ class BackgroundShells:
                 # An end first seen by a later look says when agent6 looked, not when it ended.
                 shell.final_duration_s = time.monotonic() - shell.started if watched else None
             duration_s = shell.final_duration_s
+        if running is False and shell.end_unwritten:
+            self._emit(
+                journal_tools.CommandEnded(
+                    background_id=shell.id,
+                    state=end,
+                    exit_code=status.returncode,
+                    duration_s=duration_s,
+                    detail=detail,
+                )
+            )
+            shell.end_unwritten = False
         return ShellView(
             shell.id, shell.command, state, status.returncode, detail, duration_s, running
         )

@@ -1859,6 +1859,10 @@ def test_command_hand_back_distinguishes_operator_stop_from_checkin(
     finally:
         d.close()
 
+    # The operator-ended command never was a background job: its result holds its end.
+    events = [json.loads(line) for line in logs.read_text(encoding="utf-8").splitlines()]
+    ends = [(e["state"], e["exit_code"]) for e in events if e["type"] == "command.ended"]
+    assert ends == ([] if stopped else [("stopped", -15)])
     record = json.loads((session_dir / "shells" / "bg1" / "result.json").read_text())
     assert record["returncode"] == -15
     resumed = dispatch.ToolDispatcher(root=root, config=cfg, session_dir=session_dir)
@@ -1869,15 +1873,61 @@ def test_command_hand_back_distinguishes_operator_stop_from_checkin(
         resumed.close()
 
 
+def test_a_command_that_ended_at_its_hand_back_ends_after_it_in_the_journal(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
+) -> None:
+    """The look that registers a handed-back command can see its end before any row names it."""
+    import json
+
+    from agent6.sessions import event_log
+
+    logs = tmp_path / "session" / "logs.jsonl"
+    d = build_dispatcher(
+        root=tmp_path,
+        config=config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}}),
+        session_dir=logs.parent,
+        events=event_log.EventSink(logs),
+    )
+    session = mock.Mock(spec=jail_session.JailSession)
+    session.run.return_value = kinds.BackgroundHandoff(
+        argv=("sleep", "40"), handle="42", stdout="", stderr="", duration_s=10.0
+    )
+    session.status_background.return_value = jail_session.BackgroundStatus(
+        running=False, returncode=0, error=""
+    )
+    session.read_background.return_value = jail_session.BackgroundRead(
+        data=b"", next_offset=0, size=0
+    )
+    session.stop_background.return_value = jail_session.Stopped(returncode=0, survivors=frozenset())
+    with mock.patch.object(
+        d, "_command_access", dataclasses.replace(d._jail_access("run_command"), session=session)
+    ):
+        d.dispatch("run_command", {"argv": ["sleep", "40"]})
+    d.settle_background()
+
+    rows = [json.loads(line) for line in logs.read_text(encoding="utf-8").splitlines()]
+    assert [row["type"] for row in rows if "background_id" in row] == [
+        "command.backgrounded",
+        "tool.result",
+        "command.ended",
+    ]
+    assert rows[-1]["duration_s"] is None
+
+
 def test_an_operator_stop_that_fails_stays_reachable_for_teardown(
     tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
 ) -> None:
     """A failed stop must not claim the command ended, and teardown must retry its cleanup."""
-    from agent6.sessions import ipc
+    import json
+
+    from agent6.sessions import event_log, ipc
 
     session_dir = tmp_path / "session"
+    logs = session_dir / "logs.jsonl"
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
-    d = build_dispatcher(root=tmp_path, config=cfg, session_dir=session_dir)
+    d = build_dispatcher(
+        root=tmp_path, config=cfg, session_dir=session_dir, events=event_log.EventSink(logs)
+    )
     session_dir.mkdir(exist_ok=True)
     ipc.request_stop(session_dir, d.execution_id, now=True)
     session = mock.Mock(spec=jail_session.JailSession)
@@ -1921,6 +1971,9 @@ def test_an_operator_stop_that_fails_stays_reachable_for_teardown(
         d.close()
     roster = d.dispatch("read_background", {}).to_wire()["shells"]
     assert "stopped" in str(roster) and "stop failed" not in str(roster)
+    # No result named the command as a background job, so its late end is not one's either.
+    rows = [json.loads(line) for line in logs.read_text(encoding="utf-8").splitlines()]
+    assert not any(row["type"] == "command.ended" for row in rows)
 
 
 def test_run_command_result_carries_its_outcome_as_data(

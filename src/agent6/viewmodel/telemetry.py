@@ -41,9 +41,9 @@ _USAGE_ATTRIBUTES = (
 )
 _PROMPT_FIELDS = ("input_tokens", "cache_read_tokens", "cache_write_tokens")
 _FINDING_ACTIONS = ("review.finding.resolved", "review.finding.reopened")
-# What still folds once an execution has ended: the settled budget, the stranded notice and
-# the review dispositions; everything else belongs to the next execution.
-_AFTER_END = frozenset({"budget.update", "session.stranded"})
+# What still folds once an execution has ended: the settled budget, its background commands' ends,
+# the stranded notice and the review dispositions; everything else belongs to the next execution.
+_AFTER_END = frozenset({"budget.update", "command.ended", "session.stranded"})
 
 
 def _route(span: telemetry_records.OpenSpan | None) -> tuple[str, str]:
@@ -64,8 +64,8 @@ class TelemetryFold:
     `feed` takes each event as it lands and returns the spans and log records it completed;
     `metrics` returns the cumulative snapshot; `close` ends whatever is still open, marked
     incomplete, so a crashed worker's work keeps its real duration bound. An ended execution
-    stays current for the settled budget reading, the stranded notice and the review
-    dispositions that follow its end.
+    stays current for the settled budget reading, the ends of its background commands, the
+    stranded notice and the review dispositions that follow its end.
 
     Args:
         session_id: The session the journal belongs to.
@@ -149,11 +149,11 @@ class TelemetryFold:
             at_ns: The end time; None takes the last event's.
 
         Returns:
-            The spans closed; nothing for an execution that ended.
+            The spans closed; for an execution that ended, its background commands without an end.
         """
         execution = self._execution
         self._execution = None
-        if execution is None or execution.ended:
+        if execution is None:
             return telemetry_records.Emitted()
         now = at_ns if at_ns is not None else self._last_ns
         spans = [execution.end(s, now, incomplete=True) for s in execution.open_spans()]
@@ -390,6 +390,34 @@ class TelemetryFold:
         span.attributes["agent6.ok"] = ok
         if code is not None:
             span.attributes["process.exit.code"] = code
+        step.spans.append(execution.end(span, step.now, error_type=error_type))
+        if background_id := event.get("background_id"):
+            job = str(background_id)
+            execution.jobs[job] = telemetry_records.OpenSpan(
+                telemetry_records.hex_id(f"{execution.trace_id}:background:{job}", 16),
+                execution.span.span_id,
+                telemetry_records.SPAN_BACKGROUND_COMMAND,
+                span.start_ns,
+                attributes={"agent6.background.id": job},
+            )
+
+    def _command_ended(self, step: telemetry_records.Step) -> None:
+        execution, event = step.execution, step.event
+        span = execution.jobs.get(str(event.get("background_id", "")))
+        if span is None:
+            return
+        state = str(event.get("state", ""))
+        code = telemetry_records.as_int(event.get("exit_code"))
+        span.attributes["agent6.background.state"] = state
+        if code is not None:
+            span.attributes["process.exit.code"] = code
+        if event.get("duration_s") is None:
+            span.attributes["agent6.background.watched"] = False
+        error_type = ""
+        if state == "died":
+            error_type = state
+        elif code and state != "stopped":
+            error_type = str(code)
         step.spans.append(execution.end(span, step.now, error_type=error_type))
 
     # --- verification ------------------------------------------------------------
@@ -650,8 +678,10 @@ class TelemetryFold:
             return
         reason = self.meter.label("reason", event.get("reason"))
         verification = str(event.get("verification") or "unverified")
-        for span in execution.open_spans():
-            if span is not execution.span and span is not execution.turn:
+        for group in execution.groups():
+            if group is execution.jobs:
+                continue  # the run's close stops them next, and a later row ends each
+            for span in list(group.values()):
                 step.spans.append(execution.end(span, now, incomplete=True))
         if execution.turn is not None:
             step.spans.append(execution.end(execution.turn, now))
@@ -733,6 +763,7 @@ class TelemetryFold:
         "approval.answer": _answer,
         "question.answer": _answer,
         "budget.update": _budget_update,
+        "command.ended": _command_ended,
         "jail.degraded": _jail_degraded,
         "session.stop": _session_end,
         "session.stranded": _stranded,

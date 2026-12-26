@@ -687,6 +687,104 @@ def test_a_command_that_exits_non_zero_is_an_error(
     assert _counter(fold, "agent6_tool_calls_total", outcome=outcome, tool="run_command") == 1
 
 
+def _backgrounded() -> list[dict[str, Any]]:
+    """One turn whose command, called at second 2, was handed back as `bg1` at second 12."""
+    call = {"name": "run_command", "call_id": 1}
+    return [
+        {"type": "session.start", "ts": _ts(0), "execution_id": "e"},
+        {"type": "budget.turn", "ts": _ts(1), "turn": 1},
+        {"type": "tool.call", "ts": _ts(2), **call},
+        {"type": "command.backgrounded", "ts": _ts(12), "background_id": "bg1"},
+        {"type": "tool.result", "ts": _ts(12), **call, "ok": True, "background_id": "bg1"},
+    ]
+
+
+@pytest.mark.parametrize("after_stop", [False, True])
+@pytest.mark.parametrize(
+    ("state", "exit_code", "duration_s", "status", "attributes"),
+    [
+        ("exited", 0, 18.0, "unset", {"process.exit.code": 0}),
+        ("exited", 1, 18.0, "error", {"process.exit.code": 1, "error.type": "1"}),
+        ("stopped", 137, 18.0, "unset", {"process.exit.code": 137}),
+        ("died", None, 18.0, "error", {"error.type": "died"}),
+        (
+            "exited",
+            0,
+            None,
+            "unset",
+            {"process.exit.code": 0, "agent6.background.watched": False},
+        ),
+    ],
+    ids=["exit 0", "exit 1", "stopped", "died", "seen late"],
+)
+def test_a_background_command_is_a_span_from_its_call_to_its_end(
+    state: str,
+    exit_code: int | None,
+    duration_s: float | None,
+    status: str,
+    attributes: dict[str, object],
+    after_stop: bool,
+) -> None:
+    """A background test run that failed left no error; closing the run ends its last jobs."""
+    end = {
+        "type": "command.ended",
+        "ts": _ts(20),
+        "background_id": "bg1",
+        "state": state,
+        "exit_code": exit_code,
+        "duration_s": duration_s,
+        "detail": "",
+    }
+    stop = {"type": "session.stop", "ts": _ts(19 if after_stop else 21), "reason": "answered"}
+    rows = [*_backgrounded(), *([stop, end] if after_stop else [end, stop])]
+    _fold, spans, logs = _run(rows)
+    named = _by_name(spans)
+    root, job = (
+        named[telemetry_records.OPERATION_INVOKE_AGENT],
+        named[telemetry_records.SPAN_BACKGROUND_COMMAND],
+    )
+    assert dict(job.attributes) == {
+        "agent6.background.id": "bg1",
+        "agent6.background.state": state,
+        **attributes,
+    }
+    assert job.status == status
+    assert (job.trace_id, job.parent_span_id) == (root.trace_id, root.span_id)
+    assert (job.start_ns, job.end_ns) == tuple(
+        telemetry_records.event_ns(_ts(second)) for second in (2, 20)
+    )
+    assert len({span.span_id for span in spans}) == len(spans) == 4
+    assert not any(_attr(span, "agent6.incomplete") for span in spans)
+    assert root.end_ns == telemetry_records.event_ns(stop["ts"])
+    assert [log.body for log in logs] == ["execution ended: answered, gate unverified"]
+    assert _run(rows)[1] == spans
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_background_command_without_a_recorded_end_closes_incomplete(stopped: bool) -> None:
+    """A killed agent6 records no end of its jobs, also when the execution had ended."""
+    rows = [
+        *_backgrounded(),
+        *([{"type": "session.stop", "ts": _ts(19), "reason": "answered"}] if stopped else []),
+        {"type": "budget.update", "ts": _ts(20), "usd_total": 0.0},
+    ]
+    fold, spans, _logs = _run(rows)
+    named = _by_name(spans)
+    job = named[telemetry_records.SPAN_BACKGROUND_COMMAND]
+    assert dict(job.attributes) == {"agent6.background.id": "bg1", "agent6.incomplete": True}
+    assert job.status == "unset" and job.end_ns == telemetry_records.event_ns(_ts(20))
+    root = named[telemetry_records.OPERATION_INVOKE_AGENT]
+    assert _attr(root, "agent6.incomplete") is (None if stopped else True)
+    assert len(spans) == 4 and fold.close() == telemetry_records.Emitted()
+    # The next execution closes what the one before it left, and an unknown job's end is no span.
+    late = {"type": "command.ended", "ts": _ts(31), "background_id": "bg1", "state": "exited"}
+    resume = {"type": "session.resume", "ts": _ts(30), "execution_id": "e2"}
+    _fold, resumed, _logs = _run([*rows, resume, late])
+    (job,) = [s for s in resumed if s.name == telemetry_records.SPAN_BACKGROUND_COMMAND]
+    assert _attr(job, "agent6.incomplete") is True
+    assert job.end_ns == telemetry_records.event_ns(_ts(30))
+
+
 @pytest.mark.parametrize("recorded", [True, False, "True", "False", None])
 @pytest.mark.parametrize("kind", ["model", "tool"])
 def test_a_result_is_ok_where_the_views_read_it_as_ok(kind: str, recorded: object) -> None:

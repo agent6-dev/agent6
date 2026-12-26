@@ -544,7 +544,7 @@ A failed write can leave the count and the list out of step.
 
 ## Telemetry export
 
-`agent6 telemetry export` reads this repository's session and machine journals and delivers what `[telemetry]` selects: spans for each execution, turn, model call, tool call, verification, review panel, operator wait and completed machine state; cumulative metrics (tokens, cost, plan points, tool calls, verification outcomes and durations, findings, approvals, waits); and log records for the significant events.
+`agent6 telemetry export` reads this repository's session and machine journals and delivers what `[telemetry]` selects: spans for each execution, turn, model call, tool call, background command, verification, review panel, operator wait and completed machine state; cumulative metrics (tokens, cost, plan points, tool calls, verification outcomes and durations, findings, approvals, waits); and log records for the significant events.
 Each execution records the settings that differ from their defaults.
 `sessions show` and `sessions receipt` name their sources and files.
 The telemetry log signal carries only the [settings allowed for export](security.md#5-network).
@@ -555,7 +555,8 @@ Execution, model-call and tool spans follow OpenTelemetry's [GenAI semantic conv
 `gen_ai.provider.name` is the convention's value for Anthropic, OpenAI, Azure OpenAI, Vertex AI and Bedrock, and the configured name for any other provider; `agent6.provider` and the metrics' `provider` label hold the configured name.
 A span's status is `Error` if its work ended in an error and unset otherwise, never `Ok`.
 A tool call that returns a non-zero exit code is an error in its span and in `agent6_tool_calls_total`, unless an operator's stop ended the command.
-An error span's `error.type` holds its tool's exit code, else the journal's word for the failure, such as a gate's `timed_out`, else `_OTHER`.
+A background command's span, `agent6.background_command`, starts at its `run_command` call, and a stop ends it without an error; `agent6.background.watched = false` marks an end that agent6 saw late.
+An error span's `error.type` holds the exit code of its tool or background command, else the journal's word for the failure, such as a gate's `timed_out`, else `_OTHER`.
 Nothing is exported until a signal is selected; a run never exports its own events.
 
 ```toml
@@ -584,7 +585,7 @@ agent6 config show telemetry            # every key with its origin
   Content capture exports up to 1,024 characters of the reviewer's actor, including the focus.
 - The default `capture = "metadata"` exports outcomes, counts, timings and the journal's ids, never the task, arguments, outputs or diffs; `capture = "content"` adds the capped excerpts `telemetry.capture` lists ([config](config.md#telemetry)).
 - `--follow` posts what it holds every five seconds while events arrive and once more on Ctrl-C; a live run's unfinished work is sent when the run finishes it, not at the export's end.
-  A crashed run's unfinished work is sent once, marked incomplete.
+  A crashed run's unfinished work, or a background command whose end was not recorded, is sent once, marked incomplete.
 - A request the collector answers with 429, 502, 503 or 504 is tried three times with backoff; a third failure or any other refusal turns the request's signal off for that export; the command names it (with `--follow`, when it happens) and exits 1.
   The other signals continue.
 - `agent6_cost_usd_total` sums the reported or estimated cost of each session's own calls.

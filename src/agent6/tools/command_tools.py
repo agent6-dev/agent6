@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from agent6 import kinds, terminal
 from agent6.context import skills
 from agent6.sandbox import jail_launcher, jail_network, jail_session
-from agent6.sessions import journal_gates, journal_tools
+from agent6.sessions import journal_gates
 from agent6.tools import (
     background,
     child_tools,
@@ -149,7 +149,6 @@ def run_model_command(
     shells: background.BackgroundShells | None,
     checkin: float,
     interrupted: Callable[[], bool],
-    emit: Callable[..., None],
     access: JailAccess,
 ) -> results.ExecResult:
     """Run a model command; check-ins hand it back and an immediate stop ends it.
@@ -162,7 +161,6 @@ def run_model_command(
         shells: The run's background roster; None without a session directory.
         checkin: Seconds until a running command is handed back; 0 disables the hand-back.
         interrupted: Whether the operator asked for an immediate stop.
-        emit: The run's event sink, for `command.backgrounded`.
         access: The resolved command policy and session.
 
     Returns:
@@ -198,11 +196,7 @@ def run_model_command(
         if view.detail:
             raise tool_errors.ToolError(f"operator's stop could not end the command: {view.detail}")
     else:
-        emit(
-            journal_tools.CommandBackgrounded(
-                background_id=view.id, handle=outcome.handle, elapsed_s=outcome.duration_s
-            )
-        )
+        shells.hand_back(view.id, outcome)
     return results.ExecResult(
         returncode=view.returncode if stopped_by_operator else None,
         stdout_truncated=result_format.capture_truncated(outcome.stdout, outcome.stderr),
@@ -353,7 +347,6 @@ def run_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ExecR
             shells=ctx.shells,
             checkin=ctx.config.harness.command_checkin_s,
             interrupted=ctx.operator_wants_out_now,
-            emit=ctx.emit,
             access=access,
         )
     return dataclasses.replace(res, network=_refused_connections(ctx, access))
