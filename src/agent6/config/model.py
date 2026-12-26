@@ -370,10 +370,7 @@ class Config(pydantic.BaseModel):
         if entry.backend == "anthropic" and effort not in (None, "off"):
             taken = wire.taken_settings(backend, entry.extra_body)
             if taken.isdisjoint(("effort", "temperature")):
-                why = (
-                    f'{source}, where effort = "{effort}" enables thinking. '
-                    'Remove temperature or set effort = "off".'
-                )
+                why = f'{source}, where effort = "{effort}" enables thinking. Remove temperature.'
                 return path, value, why
         return None
 

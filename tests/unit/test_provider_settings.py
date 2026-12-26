@@ -149,7 +149,8 @@ def test_load_refuses_anthropic_thinking_with_temperature(
     assert f'models.default.temperature = 0.0 reaches {target} on backend "anthropic"' in str(
         error.value
     )
-    assert 'effort = "off"' in str(error.value)
+    # Claude Opus 5.6 refuses `effort = "off"`, so the advice does not offer it.
+    assert str(error.value).endswith(" enables thinking. Remove temperature. (type=value_error)")
 
 
 def test_anthropic_child_checks_the_selected_effort() -> None:
