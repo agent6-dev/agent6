@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-# A fresh process: whether one is a subreaper lasts for its life, and the test process may be.
+# A fresh process: the probe lists its children, and the test process may have some already.
 _PROBE = """
 import pathlib, subprocess, sys
 

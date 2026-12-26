@@ -1,16 +1,44 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The test session itself runs on throwaway XDG homes, under the per-test ones."""
+"""What a test leaves in the pytest process reaches neither the operator nor the next test."""
 
 from __future__ import annotations
 
 import os
 import pathlib
+import subprocess
+import sys
 import tempfile
 
 import pytest
 
+from tests import jail_cases
+
+_REPO = pathlib.Path(__file__).resolve().parents[2]
 _HOMES = ("XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME")
+
+_INNER_TESTS = """\
+import ctypes
+
+from agent6.sandbox import jail_sweep
+
+
+def is_subreaper():
+    answer = ctypes.c_int()
+    assert ctypes.CDLL(None).prctl(37, ctypes.byref(answer), 0, 0, 0) == 0  # PR_GET_CHILD_SUBREAPER
+    return answer.value == 1
+
+
+def test_becomes_a_subreaper():
+    jail_sweep.become_subreaper()
+    assert is_subreaper()
+
+
+def test_starts_as_no_subreaper_and_can_become_one():
+    assert not is_subreaper()
+    jail_sweep.become_subreaper()
+    assert is_subreaper()
+"""
 
 
 @pytest.fixture(scope="module")
@@ -31,3 +59,29 @@ def test_outside_a_test_the_environment_names_no_operator_home(
     for name, value in between_tests.items():
         assert value, f"{name} is unset between tests"
         assert pathlib.Path(value).resolve().is_relative_to(tmp), f"{name} = {value}"
+
+
+@jail_cases.needs_subreaper
+def test_each_test_starts_in_a_process_that_is_no_subreaper(tmp_path: pathlib.Path) -> None:
+    """One in-process `partial` launch made pytest a subreaper for every later test.
+
+    The orphans that the jail crate's tests kill became zombies of pytest. A zombie keeps its
+    process group, so three of those tests failed on a group that never emptied.
+    """
+    inner = tmp_path / "inner"
+    inner.mkdir()
+    (inner / "test_inner.py").write_text(_INNER_TESTS, encoding="utf-8")
+    (inner / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    session = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "-q", "-n", "0"),
+            *("-p", "no:cacheprovider", "-p", "tests.conftest"),
+            *("--basetemp", str(tmp_path / "inner-bt"), str(inner)),
+        ],
+        check=False,
+        cwd=_REPO,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert session.returncode == 0, session.stdout + session.stderr

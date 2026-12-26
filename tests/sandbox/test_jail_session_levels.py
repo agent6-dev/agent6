@@ -97,8 +97,8 @@ def _session(cwd: pathlib.Path, isolation: kinds.IsolationLevel) -> jail_session
 def _running(pid: int) -> bool:
     """Live, not merely present.
 
-    `os.kill(pid, 0)` succeeds for a zombie, and the agent is a subreaper, so a swept
-    grandchild lingers unreaped and reads as alive to a signal probe.
+    `os.kill(pid, 0)` succeeds for a zombie, so a swept grandchild that nothing reaped yet
+    reads as alive to a signal probe.
     """
     try:
         state = pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0]

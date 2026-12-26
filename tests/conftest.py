@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import fcntl
 import os
 import pathlib
@@ -23,7 +24,7 @@ from agent6.app import sandbox_paths
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import tool_paths
+from agent6.sandbox import jail_sweep, tool_paths
 from agent6.sessions import lock
 from agent6.tools import dispatch, git_jail
 from agent6.vcs.git import policy as git_policy
@@ -154,8 +155,7 @@ def _hermetic_git(
     The tests' own git calls read the fixture's global config; agent6's git passes only the
     author and committer variables through, so the identity rides those too. HOME stays the
     operator's: rustup and the home rows of `check sandbox` read it. Maintenance is off: a test
-    process that became a subreaper keeps each detached maintenance run as a zombie, 1,809 in
-    one run of the unit suite.
+    process that became a subreaper keeps each detached maintenance run as a zombie.
     """
     cfg = tmp_path_factory.mktemp("git-identity") / "gitconfig"
     cfg.write_text(
@@ -179,6 +179,20 @@ def _fresh_git_policy(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(git_policy, "_deferred", {})
     yield
     git_jail.close_all()
+
+
+@pytest.fixture(autouse=True)
+def _no_subreaper() -> None:
+    """Start each test in a process that is no subreaper.
+
+    One `partial` launch in this process makes it one for life. A later test's orphans would
+    then land here, where nothing reaps them, and a zombie keeps its process group.
+    """
+    if jail_sweep.subreaper.is_set():
+        libc = ctypes.CDLL(None, use_errno=True)
+        done = libc.prctl(jail_sweep.PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0)
+        assert done == 0, os.strerror(ctypes.get_errno())
+        jail_sweep.subreaper.clear()
 
 
 @pytest.fixture(autouse=True)
