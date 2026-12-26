@@ -350,8 +350,8 @@ class ParallelInput(_ToolInput):
         " A `queued` child waits for a place. `stop_background` cancels that start."
         ' With `git.control = "agent6"` the first merges onto this run at a turn boundary;'
         ' with `git.control = "model"` the result names the ref that holds each child\'s commits.'
-        " `[EFFORT:]SELECTOR`: a role supplies its model, effort and temperature;"
-        " `provider/model` uses the worker's effort and temperature. The prefix replaces only"
+        " `[EFFORT:]SELECTOR`: a role supplies its model, effort, temperature and settings;"
+        " `provider/model` uses the worker's. The prefix replaces only"
         " that attempt's effort: auto (backend choice), off, low, medium, high, xhigh, max."
         " A notice arrives when a child ends,"
         " with its summary, and when its dispatch completes. `read_background` reads a child"

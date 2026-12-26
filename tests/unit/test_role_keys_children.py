@@ -19,6 +19,7 @@ from agent6.app import role_providers, worktrees
 from agent6.app.session import setup as session_setup
 from agent6.config import harness_config, layer
 from agent6.config import model as config_model
+from agent6.harness import toolset
 from agent6.sessions import child_dispatch
 from agent6.ui.cli import entry
 from agent6.viewmodel import execution_settings
@@ -76,6 +77,32 @@ def test_a_selector_takes_its_role_s_keys_and_a_route_the_worker_s() -> None:
         {"providers": _PROVIDERS, "models": {"worker": {"verify": "finish"}}}
     )
     assert _keys(bare.child_settings("p/other"))["verify"] == "finish"
+
+
+def test_a_role_s_line_lists_its_keys_off_their_defaults() -> None:
+    """The model reads what a child on the role runs with, whichever table set it."""
+    cfg = _cfg(
+        default={"effort": "low", "decompose": "on"},
+        small={"model": "p/tiny", "temperature": 0.3, "verify": "finish"},
+        worker={**_OFF, "decompose": "off", "stagnation_notice_after_s": 2.5},
+        planner={"decompose": "off"},
+    )
+    text = toolset.parallel_description(cfg)
+    lines = dict(
+        line.split(": ", 1) for line in text.split(" Roles: ")[1].split(". ")[0].split("; ")
+    )
+    assert lines["small"] == (
+        "p/tiny, effort low, temperature 0.3 (effort from default), decompose on, verify finish"
+    )
+    unset = "effort low, temperature the provider's default"
+    assert lines["default"] == f"p/m, {unset}, decompose on"
+    assert lines["helper"] == f"p/m, {unset} (as default), decompose on"
+    assert lines["planner"] == f"p/m, {unset} (as default)"
+    assert lines["worker"] == (
+        f"p/m, {unset} (as default), settled_notice_after_turns 5, stagnation_notice_after_s 2.5,"
+        " task_checkoff false, task_finish_retries 1, task_stuck_notice_after_turns 7,"
+        " verify finish"
+    )
 
 
 def test_a_review_panel_s_children_carry_the_reviewer_role_s_keys() -> None:

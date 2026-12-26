@@ -397,9 +397,9 @@ def test_the_description_names_every_role_the_providers_and_the_limits(
     assert "Return each accepted id and state at once. Call once per task." in text
     assert "1024" in text and "queued" in text
     assert (
-        "`[EFFORT:]SELECTOR`: a role supplies its model, effort and temperature;"
-        " `provider/model` uses the worker's effort and temperature. The prefix replaces only"
-        " that attempt's effort: auto (backend choice), off, low, medium, high, xhigh, max."
+        " `[EFFORT:]SELECTOR`: a role supplies its model, effort, temperature and settings;"
+        " `provider/model` uses the worker's. The prefix replaces only"
+        " that attempt's effort: auto (backend choice), off, low, medium, high, xhigh, max. A"
     ) in text
     assert "blocks until" not in text
     assert "default: p/base, effort high, temperature 0.7" in text

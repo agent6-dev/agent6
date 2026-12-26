@@ -8,6 +8,7 @@ The list comes from the dispatcher's availability plus the mode's extras.
 from __future__ import annotations
 
 from agent6 import kinds
+from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.providers import provider_types
 from agent6.tools import dispatch as tools_dispatch
@@ -124,10 +125,11 @@ def parallel_description(cfg: config_model.Config) -> str:
 
     Returns:
         The contract, the spec grammar, every role's route, effort and temperature with where
-        an inherited value comes from, the provider names (never their settings), the child
-        limits, and that a child edits like any run.
+        an inherited value comes from, its harness keys off their defaults, the provider names
+        (never their settings), the child limits, and that a child edits like any run.
     """
     roles: list[str] = []
+    unset = harness_config.RoleModel().model_dump(exclude={"model", "effort", "temperature"})
     for role in cfg.models.roles:
         resolved = cfg.models.resolve(role)
         if resolved is None:
@@ -149,9 +151,14 @@ def parallel_description(cfg: config_model.Config) -> str:
             origin = f" ({' and '.join(inherited)} from default)"
         else:
             origin = ""
+        keys = ""
+        for key in sorted(unset):
+            if (value := getattr(resolved, key)) != unset[key]:
+                word = isinstance(value, (bool, str))
+                keys += f", {key} {str(value).lower() if word else format(value, 'g')}"
         roles.append(
             f"{role}: {resolved.provider}/{resolved.model}, effort {effort},"
-            f" temperature {temperature}{origin}"
+            f" temperature {temperature}{origin}{keys}"
         )
     providers = ", ".join(sorted(cfg.providers)) or "none"
     return (
