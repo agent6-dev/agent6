@@ -229,16 +229,13 @@ def _tool_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]
 
 def _hidden_tool_rows(hidden_tools: Sequence[tool_paths.HiddenTool]) -> list[Row]:
     """Return a row per link in a PATH folder that leads to a program the jail does not show."""
-    return [
-        Row(
-            "--",
-            tool.link,
-            f"not readable in the jail: leads to {tool.target}; "
-            + (tool.advice.reason or f"add its folder to {tool.advice.key}"),
-            "tool",
-        )
-        for tool in hidden_tools
-    ]
+    rows: list[Row] = []
+    for tool in hidden_tools:
+        advice = tool.advice
+        remedy = advice.reason or (f"add its folder to {advice.key}" if advice.key else "")
+        note = f"not readable in the jail: leads to {tool.target}"
+        rows.append(Row("--", tool.link, f"{note}; {remedy}" if remedy else note, "tool"))
+    return rows
 
 
 def _skill_rows(
@@ -649,14 +646,14 @@ class ProgramLookup:
         root: The workspace, where a relative path starts.
         search_path: The PATH commands search: without the folders their sandbox does not show.
         folders: Each folder of the PATH before that cut, once, in search order.
-        hidden: Gives the first path a program leads to that commands cannot see: the program
-            itself when they cannot see that, None when they start it.
+        hidden: Gives a program with the first path it leads to that commands cannot see: its own
+            when they cannot see that. None when they start it.
     """
 
     root: pathlib.Path
     search_path: str
     folders: tuple[Row, ...]
-    hidden: Callable[[pathlib.Path], pathlib.Path | None]
+    hidden: Callable[[pathlib.Path], tool_paths.HiddenTool | None]
 
     def find(self, word: str) -> str | tool_paths.HiddenTool | None:
         """Look a command's first word up as its launch does, past each entry it cannot start.
@@ -674,11 +671,11 @@ class ProgramLookup:
             program = self.root / spelled
             if shutil.which(program) is None:
                 continue
-            target = self.hidden(program)
-            if target is None:
+            tool = self.hidden(program)
+            if tool is None:
                 return spelled
-            if first is None and target != program:
-                first = tool_paths.HiddenTool(program, target)
+            if first is None and tool.target != program:
+                first = tool
         return first
 
     def starts(self, word: str) -> bool:
@@ -689,11 +686,11 @@ class ProgramLookup:
         """Return the linked tools of the PATH's tool dirs that commands find and cannot start."""
         unseen = {folder.path for folder in self.folders if folder.mode == "--"}
         return [
-            tool_paths.HiddenTool(link, target)
+            tool
             for link in tool_paths.linked_tools()
             if link.parent not in unseen
-            and (target := self.hidden(link)) is not None
-            and target != link
+            and (tool := self.hidden(link)) is not None
+            and tool.target != link
         ]
 
 
@@ -724,25 +721,31 @@ def program_lookup(
     access = _unconfined
     linked: set[pathlib.Path] = set()
     made: set[pathlib.Path] = set()
+    masked: set[pathlib.Path] = set()
     if level in ("full", "partial"):
         if grants is None:
             grants = tools_policy.resolve_grants(cfg, root)
         ws = tools_policy.workspace_for(cfg, root, grants=grants)
         abi = detect.probe_landlock_abi()
-        rules, _, access = _command_rules(
+        rules, masked, access = _command_rules(
             cfg, ws, grants, level, git_grant, abi, resolved_skills=resolved_skills
         )
         # Names that are no links in a full jail: for a PATH folder the grants', else every mount's.
         linked = _linked_names(grants)
         made = _with_parents(r.path for r in rules if r.mode not in ("", "--"))
 
-    def hidden(path: pathlib.Path) -> pathlib.Path | None:
+    def masks(path: pathlib.Path) -> bool:
+        real = path.resolve()
+        return any(real.is_relative_to(place) for place in masked)
+
+    def hidden(path: pathlib.Path) -> tool_paths.HiddenTool | None:
         steps = [*_steps(path, level, made)]
         if level == "partial":
             # A command follows a link it cannot read, but no snap program starts in a jail.
             links = (step for step in _steps(path, "full", ()) if step.is_symlink())
             steps = [*(link for link in links if link.parent in tool_paths.SNAP_BINS), *steps]
-        return next((step for step in steps if access(step) == "--"), None)
+        target = next((step for step in steps if access(step) == "--"), None)
+        return None if target is None else tool_paths.HiddenTool(path, target, masks(target))
 
     start = host_path.operator_path()
     count = len(start.split(os.pathsep)) if start else 0
@@ -761,7 +764,7 @@ def program_lookup(
             # the target alone.
             modes = [access(step) for step in _steps(path, level, linked)]
             mode = "--" if "--" in modes else modes[-1]
-            if mode == "--":
+            if mode == "--" and not masks(path):  # no key shows what the jail hides
                 advice = tool_paths.folder_advice(path)
                 key = advice.key
                 notes.append(advice.reason or f"add the folder of its installation to {key}")

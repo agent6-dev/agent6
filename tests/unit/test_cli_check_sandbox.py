@@ -9,6 +9,7 @@ check passes rather than failing against a `full` jail the agent would never use
 from __future__ import annotations
 
 import collections
+import itertools
 import json
 import os
 import pathlib
@@ -21,7 +22,7 @@ import sys
 import pytest
 
 from agent6 import host_path, kinds, paths
-from agent6.app import sandbox_paths
+from agent6.app import confine, sandbox_paths
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail, jail_launcher, landlock, tool_paths
@@ -666,6 +667,61 @@ def test_the_folder_of_snap_programs_has_the_reason_and_no_mark(
     said = f"  ({'; '.join(notes)})" if notes else ""
     assert [line for line in out.splitlines() if str(snap) in line] == [
         f"    {'ro' if granted else '--'}           {snap}{said}"
+    ]
+
+
+@pytest.mark.usefixtures("stub_jail")
+@pytest.mark.parametrize(
+    ("isolation", "where"),
+    [
+        *itertools.product(["full", "partial"], ["an entry", "below one", "a private folder"]),
+        # `partial` refuses a hidden path in a grant at the start.
+        ("full", "in a linked grant"),
+    ],
+)
+def test_a_path_folder_that_the_jail_hides_gets_no_advice(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+    where: str,
+) -> None:
+    """Its row and each start said to add it to `sandbox.tool_paths`, which shows none of it."""
+    _force_profile(monkeypatch, isolation)
+    monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    folder, beside = tmp_path / "opt" / "tool-1.2" / "bin", tmp_path / "opt" / "bin"
+    hide, reads = (str(folder.parent if where == "below one" else folder),), ()
+    if where == "a private folder":
+        folder, hide = tmp_path / "xdg" / "agent6" / "bin", ()
+    for made in (folder, beside):
+        made.mkdir(parents=True)
+    if where == "in a linked grant":
+        link = tmp_path / "opt" / "tool"
+        link.symlink_to("tool-1.2", target_is_directory=True)
+        link_env.system_links(monkeypatch, link)
+        folder, reads = link / "bin", (str(link),)
+    monkeypatch.setenv("PATH", f"{folder}:{beside}:/usr/bin:/bin")
+    cfg = config_model.Config(
+        sandbox=sandbox_config.SandboxConfig(
+            isolation=isolation, extra_read_paths=reads, hide_paths=hide
+        )
+    )
+
+    check_sandbox.check_sandbox_section(cfg)
+
+    out = capsys.readouterr().out.split("  PATH (searched in order):\n")[1].split("\n\n")[0]
+    assert out.splitlines()[:2] == [
+        f"    --           {folder}",
+        f"    --           {beside}  ! (add the folder of its installation to sandbox.tool_paths)",
+    ]
+    env = detect.probed_environment()
+    confine.warn_sandbox_gaps(isolation, env, cfg, root=pathlib.Path.cwd())
+    said = [line for line in capsys.readouterr().err.splitlines() if " on PATH;" in line]
+    assert [line for line in said if str(tmp_path) in line] == [
+        f"[agent6] WARNING: Commands cannot run programs from {beside} on PATH; add the folder of"
+        " their installation to sandbox.tool_paths."
     ]
 
 

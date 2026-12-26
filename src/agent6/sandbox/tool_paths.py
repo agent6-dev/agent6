@@ -106,7 +106,7 @@ def _ripgrep_dirs() -> tuple[pathlib.Path, ...]:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class FolderAdvice:
-    """How programs that a jail does not show get into it. One of the two is set.
+    """How programs that a jail does not show get into it: one of the two, neither for a hidden one.
 
     Attributes:
         key: The config key that adds their folder.
@@ -141,17 +141,19 @@ class HiddenTool:
     Attributes:
         link: The program as the lookup finds it.
         target: The first path it leads to that commands cannot see.
+        masked: `sandbox.hide_paths` or agent6 hides the target, so no key shows it.
     """
 
     link: pathlib.Path
     target: pathlib.Path
+    masked: bool = False
 
     @property
     def advice(self) -> FolderAdvice:
         """Return the advice for the target's folder: never to grant $HOME or a private dir."""
         if _never_mounted(self.target.parent):
             return FolderAdvice(reason="move the target into its own subdirectory")
-        return folder_advice(self.target.parent)
+        return FolderAdvice() if self.masked else folder_advice(self.target.parent)
 
 
 def linked_tools() -> tuple[pathlib.Path, ...]:

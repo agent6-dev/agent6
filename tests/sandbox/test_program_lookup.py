@@ -224,6 +224,34 @@ def test_a_link_to_a_snap_program_has_the_reason_in_place_of_a_key(
     )
 
 
+@pytest.mark.parametrize("entry", ["hidden", "hidden/bin", "hidden/bin/gate-tool", ""])
+def test_a_link_to_a_program_that_the_jail_hides_gets_no_advice(
+    level: kinds.IsolationLevel, bins: pathlib.Path, disk: pathlib.Path, entry: str
+) -> None:
+    """The check and the link's row said to add its folder, which shows none of the program.
+
+    With another path hidden, the advice stays: a tool folder shows the program.
+    """
+    target = _tool(disk / "hidden" / "bin")
+    link = bins / "gate-tool"
+    link.symlink_to(target)
+    (disk / "other").mkdir()
+    cfg = _config(level, hide=[disk / (entry or "other")])
+    (verify,) = check_cmds._doctor_check_verify(cfg)
+    lookup = sandbox_paths.program_lookup(cfg, pathlib.Path.cwd(), selected=level)
+    rows = sandbox_paths._hidden_tool_rows(lookup.hidden_tools())
+    remedy = "" if entry else f"; sandbox.tool_paths adds {target.parent}"
+    assert (verify.status, verify.detail) == (
+        "FAIL",
+        f"{link} leads to {target}, which commands cannot see{remedy}",
+    )
+    note = "" if entry else "; add its folder to sandbox.tool_paths"
+    assert [row for row in rows if row.path == link] == [
+        sandbox_paths.Row("--", link, f"not readable in the jail: leads to {target}{note}", "tool")
+    ]
+    assert _run(level, cfg) is None
+
+
 @pytest.mark.parametrize("index", [0, 1])
 def test_a_link_to_the_link_of_a_snap_program_does_not_pass(
     level: kinds.IsolationLevel,
@@ -775,7 +803,7 @@ def test_a_hidden_folder_below_a_linked_grant_is_not_shown(
         cfg = _config(level, tools=[link], hide=hide)
     assert confine.config_refusal(cfg, level, pathlib.Path.cwd()) is None
     told = _look(level, link / "bin", cfg, monkeypatch)
-    assert (told.mode, told.searched, told.stdout) == ("--", False, None)
+    assert told == _Folder("--", searched=False, warnings=[], stdout=None)
     (verify,) = check_cmds._doctor_check_verify(cfg)
     assert (verify.status, verify.detail) == (
         "FAIL",
