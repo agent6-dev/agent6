@@ -209,6 +209,19 @@ def bucket_dir(state_dir: pathlib.Path, bucket: str) -> pathlib.Path:
     return state_dir / SESSIONS_ROOT / bucket
 
 
+def launch_dir(state_dir: pathlib.Path, group: str) -> pathlib.Path:
+    """Return the private directory a group's launch files and config snapshots live in.
+
+    Args:
+        state_dir: The dispatching repo's state dir, which every jail hides.
+        group: The group id.
+
+    Returns:
+        `<state>/launch/<group>`.
+    """
+    return state_dir / "launch" / group
+
+
 def layout_of(session_dir: pathlib.Path) -> SessionLayout:
     """Return the layout of a resolved session directory.
 

@@ -17,6 +17,7 @@ from agent6.sessions import ipc_approvals, ipc_questions, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import questions
 from agent6.viewmodel.session import state as session_state
+from tests import launch_env
 
 
 def _ask(qid: str, ts: float, *, wait: bool = True, question: str = "Which one?") -> dict[str, Any]:
@@ -68,6 +69,12 @@ def _listed(cwd: pathlib.Path, folds: questions.Folds | None = None) -> list[tup
     """Return each listed set as (asker, set id), in the list's order."""
     sets = questions.open_sets(cwd, folds or questions.Folds())
     return [(s.asker, s.prompt.id) for s in sets]
+
+
+def _shown(cwd: pathlib.Path) -> list[tuple[str, str, str, str]]:
+    """Return each listed set as (asker, set id, status, note), in the list's order."""
+    sets = questions.open_sets(cwd, questions.Folds())
+    return [(s.asker, s.prompt.id, s.status(), s.note) for s in sets]
 
 
 def test_sets_a_run_waits_on_come_first_then_the_rest_oldest_first(tmp_path: pathlib.Path) -> None:
@@ -143,20 +150,78 @@ def test_a_relayed_childs_set_shows_once_at_the_parent(tmp_path: pathlib.Path) -
     the child's waiting set is listed at the child, where an answer still reaches it.
     """
     parent = _session(tmp_path, "parent", [_ask("question-1", 2.0, question="[1] Which one?")])
-    _session(
-        tmp_path,
-        "child",
-        [_ask("question-1", 1.0), _ask("question-2", 3.0, wait=False)],
-        parent="parent",
+    child = _session(
+        tmp_path, "child", [_ask("question-1", 1.0), _ask("question-2", 3.0, wait=False)]
     )
+    launch_env.dispatched(child, parent="parent", parent_answers=False)
 
-    assert _listed(tmp_path) == [("parent", "question-1"), ("child", "question-2")]
+    assert _shown(tmp_path) == [
+        ("parent", "question-1", "waiting", ""),
+        ("child", "question-2", "queued", ""),
+    ]
 
     # The parent stops: its relay closes its own copy, and the child is answered where it asks.
     process.clear_worker_pid(parent)
     closed = {"type": "question.answer", "id": "question-1", "answers": [""], "unseen": True}
     _append(parent, [closed, {"type": "session.stop", "reason": "interrupted"}])
     assert _listed(tmp_path) == [("child", "question-1"), ("child", "question-2")]
+
+
+def test_a_set_the_parents_model_can_answer_shows_once_at_the_child(tmp_path: pathlib.Path) -> None:
+    """No parent's set exists for it, so the child's waiting set was on no list.
+
+    With the parent gone its model cannot answer, and with the child gone a resume reads it.
+    """
+    parent = _session(tmp_path, "parent", [])
+    child = _session(
+        tmp_path, "child", [_ask("question-1", 1.0), _ask("question-2", 2.0, wait=False)]
+    )
+    launch_env.dispatched(child, parent="parent", parent_answers=True)
+
+    assert _shown(tmp_path) == [
+        ("child", "question-1", "waiting", "its parent can answer"),
+        ("child", "question-2", "queued", "its parent can answer"),
+    ]
+
+    process.clear_worker_pid(parent)
+    assert _shown(tmp_path) == [
+        ("child", "question-1", "waiting", ""),
+        ("child", "question-2", "queued", ""),
+    ]
+
+    process.write_worker_pid(parent, os.getpid())
+    process.clear_worker_pid(child)
+    assert _shown(tmp_path) == [
+        ("child", "question-1", "ended", questions.ENDED_NOTE),
+        ("child", "question-2", "ended", questions.ENDED_NOTE),
+    ]
+
+
+def test_the_first_answer_to_a_childs_set_takes_it_off_the_list(tmp_path: pathlib.Path) -> None:
+    """The parent's model or the operator, whoever is first; the other's answer is not taken."""
+    _session(tmp_path, "parent", [])
+    child = _session(
+        tmp_path, "child", [_ask("question-1", 1.0), _ask("question-2", 2.0, wait=False)]
+    )
+    launch_env.dispatched(child, parent="parent", parent_answers=True)
+
+    assert ipc_questions.write_parent_answers(child, "question-1", ["a"])
+    assert not ipc_questions.write_question_answers(child, "question-1", ["b"])
+    assert _listed(tmp_path) == [("child", "question-2")]
+
+    assert ipc_questions.write_question_answers(child, "question-2", ["b"])
+    assert not ipc_questions.write_parent_answers(child, "question-2", ["a"])
+    assert _listed(tmp_path) == []
+
+
+def test_a_question_agent6_asks_for_a_child_shows_at_the_parent(tmp_path: pathlib.Path) -> None:
+    """A continued child's start can ask; the parent's operator answers that, never its model."""
+    _session(tmp_path, "parent", [_ask("question-1", 3.0, question="[1] Which one?")])
+    stop = {"type": "session.stop", "reason": "finish_session"}
+    child = _session(tmp_path, "child", [stop, _ask("question-1", 2.0)])
+    launch_env.dispatched(child, parent="parent", parent_answers=True)
+
+    assert _shown(tmp_path) == [("parent", "question-1", "waiting", "")]
 
 
 def test_a_running_machines_newest_agent_state_lists_its_open_set(tmp_path: pathlib.Path) -> None:

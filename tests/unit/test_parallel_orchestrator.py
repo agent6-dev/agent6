@@ -40,7 +40,7 @@ from agent6.context import memory
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import repo as child_repo
 from agent6.providers import provider_types
-from agent6.sessions import event_log, ipc, ipc_steer, process
+from agent6.sessions import event_log, ipc, ipc_steer, layout, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
 from agent6.ui import parallel_preview
@@ -223,7 +223,7 @@ class _FakeSpawner:
         child_repo.clone_worktree(self.origin, spec.worktree)
         # Cleanup removes the state this receipt names, as after a real launch.
         group = self.group_id or spec.session_id.rsplit("-l", 1)[0]
-        private = child_launch.launch_dir(self.origin_state, group)
+        private = layout.launch_dir(self.origin_state, group)
         child_launch.write(
             private,
             child_launch.ChildLaunch(
@@ -830,7 +830,7 @@ def test_a_child_is_seeded_with_the_repos_memory(
     )  # fmt: skip
 
     child_state = paths.state_dir(spec.worktree)
-    config = child_launch.launch_dir(origin_state, "fan") / "child-1-config.toml"
+    config = layout.launch_dir(origin_state, "fan") / "child-1-config.toml"
     assert tomllib.loads(config.read_text())["harness"]["memory"] == value
     if value == "off":
         assert not memory.memory_dir(child_state).exists()

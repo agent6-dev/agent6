@@ -19,6 +19,7 @@ from textual import app as textual_app
 from agent6 import terminal
 from agent6.sessions import ipc, ipc_questions
 from agent6.ui.tui import modals
+from agent6.viewmodel import questions
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
 
@@ -209,6 +210,7 @@ class PromptDispatcher:
             from_harness=qp.from_harness,
             queued=queued,
             live=live,
+            parent_answers=live and questions.parent_can_answer(session_dir, qp),
             draft=ipc_questions.read_question_draft(session_dir, qp.id, len(qp.questions)) or (),
             save_draft=save,
         )

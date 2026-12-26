@@ -173,7 +173,7 @@ def test_worker_panel_uses_shared_executor_with_inherited_limits_and_one_charge(
             launch.clone,
             origin=repo,
             record_state=paths.state_dir(repo),
-            launch_dir=child_launch.launch_dir(paths.state_dir(repo), "parent-p1"),
+            launch_dir=layout.launch_dir(paths.state_dir(repo), "parent-p1"),
             cfg=cfg,
         )
         assert not clone.exists()
@@ -568,7 +568,7 @@ def test_cleanup_keeps_a_live_descendant_even_when_all_commits_are_reachable(
         child_launch.CloneReceipt.capture(clone),
         origin=repo,
         record_state=paths.state_dir(repo),
-        launch_dir=child_launch.launch_dir(paths.state_dir(repo), "parent-p1"),
+        launch_dir=layout.launch_dir(paths.state_dir(repo), "parent-p1"),
         cfg=child_env.config(),
         note_keep=lambda _p, why: kept.append(why),
     )

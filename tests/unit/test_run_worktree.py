@@ -34,13 +34,12 @@ from agent6.app import (
 from agent6.app import reporter as app_reporter
 from agent6.app import run as run_lifecycle
 from agent6.app.parallel import child_runtime
-from agent6.app.parallel import launch as child_launch
 from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
 from agent6.providers import provider_types
-from agent6.sessions import ipc_steer, lock
+from agent6.sessions import ipc_steer, layout, lock
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import dispatch
 from agent6.ui.cli import entry as cli_entry
@@ -566,7 +565,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
         ):
             patch.chdir(spec.worktree)
             # Cleanup reads the receipt from the group's launch directory, as after a real launch.
-            private = child_launch.launch_dir(state, "capped-fan")
+            private = layout.launch_dir(state, "capped-fan")
             snapshot = worktrees.write_child_config(
                 cfg, spec, explicit_leaves=frozenset(), into=private
             )

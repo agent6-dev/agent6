@@ -29,6 +29,7 @@ from agent6.sessions import (
     ipc_approvals,
     journal,
     journal_operator,
+    layout,
     lock,
     process,
 )
@@ -304,7 +305,7 @@ def retained_child(tmp_path: pathlib.Path) -> child_records.ChildSpec:
     settings = kinds.ModelSettings(kinds.ModelRoute("p", "base"))
     spec = child_records.ChildSpec(1, "root-p1-l1", tmp_path / "clone", settings)
     child_repo.clone_worktree(repo, spec.worktree)
-    private = child_launch.launch_dir(state, "root-p1")
+    private = layout.launch_dir(state, "root-p1")
     launch = child_launch.ChildLaunch(
         worktree=spec.worktree,
         clone=child_launch.CloneReceipt.capture(spec.worktree),
@@ -363,7 +364,7 @@ def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(
 ) -> None:
     repo = tmp_path / "repo"
     state = paths.state_dir(repo)
-    private = child_launch.launch_dir(state, "root-p1") / "child-1.json"
+    private = layout.launch_dir(state, "root-p1") / "child-1.json"
     before = private.read_bytes()
     cfg = config_model.Config()
     bound = child_env.workspace(

@@ -242,7 +242,7 @@ def _prepared_workspaces(
     ]
     try:
         try:
-            private = child_launch.launch_dir(paths.state_dir(origin), group)
+            private = sessions_layout.launch_dir(paths.state_dir(origin), group)
             if specs:
                 root = specs[0].worktree.parent
                 owner.open(cfg, origin, root, private)

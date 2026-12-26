@@ -128,6 +128,7 @@ A message to that execution waits behind the question and never answers it.
 A queued question or one from an earlier execution does not pause the run.
 An answer to a queued question reaches the run at its next turn.
 With [`harness.parallel.parent_answers = true`](config.md#harnessparallel), a question a child asks goes to its parent's model, which answers with `answer_child`; you can still answer first, and an approval always comes to you.
+Until it has an answer, the lists of open questions show it under the child's ID with `its parent can answer`.
 
 An unsent answer is a draft.
 The run never reads a draft.

@@ -2009,7 +2009,7 @@ Source: `ui.web.question_sets._question_set`.
 - `asker` (`JSON`): The run's id, or the machine and its agent state.
 - `title` (`JSON`): The run's task headline.
 - `status` (`JSON`): `ended`, or the prompt's word while its run lives (`waiting`, `queued`).
-- `note` (`JSON`): The line the set's form shows: when an ended run reads the answer; "" otherwise.
+- `note` (`JSON`): The line the set's form shows: when an ended run reads the answer, or that the run's parent can answer; "" otherwise.
 - `waits` (`JSON`): Whether the run is paused on the set now.
 - `age` (`JSON`): How long ago the set was asked (`12m`); "" when unknown.
 - `drafted` (`JSON`): Whether a draft is saved.

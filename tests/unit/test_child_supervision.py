@@ -508,7 +508,7 @@ def test_a_child_can_be_stopped_before_its_start_report(
             "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
         }
     )
-    private = child_launch.launch_dir(paths.state_dir(repo), "co-p1")
+    private = layout.launch_dir(paths.state_dir(repo), "co-p1")
     child_launch.private_dir(private)
     (private / "older").write_text("keep")
     monkeypatch.setattr(
@@ -714,7 +714,7 @@ def test_a_real_child_ends_by_its_deadline(
                 "review": {"when": "never"},
             }
         )
-        into = child_launch.launch_dir(paths.state_dir(short_repo), "deadline")
+        into = layout.launch_dir(paths.state_dir(short_repo), "deadline")
         spec = child_records.ChildSpec(
             number=1, session_id="deadline-l1", worktree=clone, settings=None
         )

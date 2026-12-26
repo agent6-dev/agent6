@@ -15,8 +15,8 @@ from agent6.app import stop, worktrees
 from agent6.app.parallel import launch, wait
 from agent6.config import layer
 from agent6.config import model as config_model
+from agent6.sessions import layout, process
 from agent6.sessions import manifest as sessions_manifest
-from agent6.sessions import process
 from agent6.ui.cli import entry
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import ref_read
@@ -210,7 +210,7 @@ def test_prune_requires_the_childs_private_receipt(
     repo, cfg = inside
     group = worktrees.place(cfg, repo, "parent-p1")
     clone = _clone(repo, group)
-    private = launch.launch_dir(paths.state_dir(repo), group.name)
+    private = layout.launch_dir(paths.state_dir(repo), group.name)
     path = private / "child-1.json"
     saved = launch.read_file(path)
     assert saved.clone is not None

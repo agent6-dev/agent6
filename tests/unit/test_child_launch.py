@@ -18,6 +18,7 @@ from agent6.app import worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.config import model as config_model
 from agent6.config import validation
+from agent6.sessions import layout
 from agent6.ui import spawn
 
 
@@ -176,7 +177,7 @@ def test_write_child_config_uses_the_private_dir(tmp_path: pathlib.Path) -> None
 def test_launch_dir_is_under_the_origin_state(tmp_path: pathlib.Path) -> None:
     """The launch files live under the state base every jail hides, never beside the clones."""
     origin_state = paths.state_dir(tmp_path / "repo")
-    private = child_launch.launch_dir(origin_state, "co-p1")
+    private = layout.launch_dir(origin_state, "co-p1")
     assert private == origin_state / "launch" / "co-p1"
     assert private.is_relative_to(paths.state_base())
 

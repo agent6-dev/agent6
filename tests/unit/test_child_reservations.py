@@ -30,7 +30,7 @@ from agent6.app.session import setup
 from agent6.config import model
 from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import lock
+from agent6.sessions import layout, lock
 from agent6.ui.cli import parallel
 from agent6.vcs.git import index_ops, ref_read, worktree_ops
 from agent6.vcs.gitoxide import helper
@@ -181,7 +181,7 @@ def test_an_imported_child_leaves_the_groups_to_a_sibling_still_launching(
     cfg = child_env.clone_config(tmp_path / "clones")
     state = paths.state_dir(repo)
     root = worktrees.child_worktree_root(cfg, repo, "co-p1")
-    private = launch.launch_dir(state, "co-p1")
+    private = layout.launch_dir(state, "co-p1")
     spec = child_records.ChildSpec(1, "co-p1-l1", root / "child-1", None, mode="reviewer")
     # The second attempt is a sibling that has published nothing yet.
     owner = directories.Group(2)

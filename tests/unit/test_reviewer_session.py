@@ -368,7 +368,7 @@ def test_a_real_reviewer_never_edits_and_runs_only_the_commands_it_may(
                 "notify": {"on_event": ["touch", str(tmp_path / "hook-ran")]},
             }
         )
-        into = child_launch.launch_dir(paths.state_dir(short_repo), "leaf")
+        into = layout.launch_dir(paths.state_dir(short_repo), "leaf")
         settings = kinds.ModelSettings(kinds.ModelRoute("p", "local-reasoning"), effort="high")
         spec = child_records.ChildSpec(
             1,

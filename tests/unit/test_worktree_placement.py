@@ -16,6 +16,7 @@ from agent6.app.parallel import directories
 from agent6.app.parallel import launch as child_launch
 from agent6.config import container_config
 from agent6.config import model as config_model
+from agent6.sessions import layout
 from agent6.ui.cli import entry
 from tests.unit import test_child_start as child_start
 
@@ -103,7 +104,7 @@ def test_a_nested_session_anchors_at_the_outer_checkout(
     panel = worktrees.child_worktree_root(_CONTAINER, child, "panel")
     assert directories.location(_CONTAINER, child, panel)[0] == repo.resolve()
     held = directories.Group(1)
-    private = child_launch.launch_dir(paths.state_dir(child), "panel")
+    private = layout.launch_dir(paths.state_dir(child), "panel")
     group.rename(group.with_name("moved"))
     group.symlink_to(other / "sub")
     with pytest.raises(OSError, match="resolves to"):

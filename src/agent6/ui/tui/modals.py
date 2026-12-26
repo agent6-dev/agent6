@@ -456,6 +456,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         from_harness: bool = False,
         queued: bool = False,
         live: bool = True,
+        parent_answers: bool = False,
         draft: tuple[str, ...] = (),
         save_draft: Callable[[tuple[str, ...]], None] | None = None,
     ) -> None:
@@ -467,6 +468,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             from_harness: Whether agent6 itself asked.
             queued: Whether the answer waits for a turn or a resume.
             live: Whether the run can read the answer without a resume.
+            parent_answers: Whether the model of the run's parent can answer too.
             draft: The set's draft, one entry per question, or empty.
             save_draft: Saves the fields as the set's draft; None keeps no draft.
         """
@@ -476,6 +478,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         self.from_harness = from_harness
         self.queued = queued
         self.live = live
+        self.parent_answers = parent_answers
         # Two options can look identical once escaped. Keep the original until the field is edited.
         self._originals = (
             {f"ans-{i}": value for i, value in enumerate(draft)}
@@ -507,13 +510,16 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
             head.append(
                 "agent6 is asking" if self.from_harness else "The agent is asking", style="bold"
             )
+            notes: list[str] = []
             if self.queued:
-                head.append(
-                    " (queued: the session went on; it reads the answer at its next turn)"
+                notes.append(
+                    "queued: the session went on; it reads the answer at its next turn"
                     if self.live
-                    else f" ({questions.ENDED_NOTE})"
+                    else questions.ENDED_NOTE
                 )
-            head.append(":")
+            if self.parent_answers:
+                notes.append(questions.PARENT_NOTE)
+            head.append(f" ({'; '.join(notes)}):" if notes else ":")
             yield widgets.Static(head)
             for qi, q in enumerate(self.questions):
                 body = rich_text.Text()

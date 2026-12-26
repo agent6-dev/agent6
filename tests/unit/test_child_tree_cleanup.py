@@ -14,7 +14,7 @@ from agent6.app import worktrees
 from agent6.app.parallel import launch, trees
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sessions import child_dispatch
+from agent6.sessions import child_dispatch, layout
 from agent6.vcs.git import ref_read
 from agent6.vcs.gitoxide import helper
 from tests.unit import test_children_background as background
@@ -26,7 +26,7 @@ def _launch(
 ) -> tuple[pathlib.Path, launch.CloneReceipt]:
     """Write and read the private launch that supplies cleanup's receipt."""
     group = spec.worktree.parent.name
-    private = launch.launch_dir(state, group)
+    private = layout.launch_dir(state, group)
     launch.write(
         private,
         launch.ChildLaunch(

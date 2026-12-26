@@ -16,6 +16,7 @@ import pytest
 from agent6 import paths
 from agent6.sessions import ipc, ipc_questions, process
 from agent6.viewmodel import questions
+from tests import launch_env
 from tests.web import captures, session_logs, test_machine_browser, test_web_browser
 
 if TYPE_CHECKING:
@@ -122,6 +123,65 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
     expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
     expect(page.get_by_role("link", name="Questions", exact=True)).to_be_visible()
     assert ipc_questions.peek_question_answers(ended, "question-1") == ("9090", "free")
+    # The typed draft's save after the other answer is refused with 422, as the note says.
+    assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+def test_a_childs_set_is_answered_in_place_while_its_parent_can_answer(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """A question that went to the parent's model had no card, so the page said none was open.
+
+    The first answer stands: Send reaches the child, and a form the parent beat says so. The
+    note goes when the parent ends.
+    """
+    from playwright.sync_api import expect
+
+    parent = session_logs.write_run(tmp_path, "parent-run-AAA111", [], live=True)
+    asked = [
+        _ask(600, "Keep the cache?", wait=False),
+        {**_ask(300, "Which port?", wait=False), "id": "question-2"},
+        {**_ask(60, "Which DB?", options=("pg", "sqlite")), "id": "question-3"},
+    ]
+    child = session_logs.write_run(tmp_path, "parent-run-AAA111-p1-l1", asked, live=True)
+    launch_env.dispatched(child, parent=parent.name, parent_answers=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/questions")
+    cards = page.locator(".qset:not(.closed)")
+    expect(cards).to_have_count(3)
+    # A card's words: its asker and task, its status, the note, then each question and control.
+    assert cards.nth(0).inner_text().split("\n") == [
+        child.name,
+        "Parse CSV rows",
+        "waiting · asked 1min ago",
+        "its parent can answer",
+        "Which DB?",
+        "pg",
+        "sqlite",
+        "Send",
+    ]
+    assert [c.locator(".prompt-box > .sub").inner_text() for c in cards.all()] == [
+        questions.PARENT_NOTE
+    ] * 3
+    expect(page.locator("body")).to_be_focused()  # a card takes no focus
+    captures.save(page, "questions-child")
+
+    cards.nth(0).get_by_role("button", name="pg", exact=True).click()
+    cards.nth(0).get_by_role("button", name="Send", exact=True).click()
+    _until(page, lambda: ipc_questions.question_answers_written(child, "question-3"), "the answer")
+    assert ipc_questions.peek_question_answers(child, "question-3") == ("pg",)
+    assert not ipc_questions.write_parent_answers(child, "question-3", ["sqlite"])
+    expect(cards).to_have_count(2)
+
+    page.get_by_role("textbox", name="Which port?").fill("8080")
+    assert ipc_questions.write_parent_answers(child, "question-2", ["9090"])
+    closed = page.locator(".qset.closed")
+    expect(closed.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE, timeout=10_000)
+    assert ipc_questions.peek_question_answers(child, "question-2") == ("9090",)
+
+    process.clear_worker_pid(parent)
+    expect(cards.nth(0).locator(".prompt-box > .sub")).to_be_empty(timeout=10_000)
+    expect(cards.nth(0).locator(".qset-status")).to_have_text("queued · asked 10min ago")
     # The typed draft's save after the other answer is refused with 422, as the note says.
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 

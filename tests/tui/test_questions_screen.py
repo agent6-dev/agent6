@@ -19,6 +19,7 @@ from agent6 import paths
 from agent6.sessions import ipc, ipc_questions, process
 from agent6.ui.tui import modals
 from agent6.ui.tui import questions as questions_screen
+from tests import launch_env
 from tests.tui import waits
 
 
@@ -137,6 +138,64 @@ def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
             )
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("parent_answers", [True, False])
+def test_a_childs_set_is_answered_in_a_dialog_that_says_its_parent_can_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, parent_answers: bool
+) -> None:
+    """A question that went to the parent's model was missing here; the columns stay as they are.
+
+    With the key off the parent's own set stands for the child's waiting one, and no head
+    names the parent.
+    """
+    monkeypatch.chdir(tmp_path)
+    ask = {"ts": 200.0, "questions": [{"question": "Which DB?"}]}
+    parent = _run(tmp_path, "parent-AAAAAA", ask, live=True)
+    if parent_answers:  # the parent's own set is the relayed copy: none exists with the key on
+        (parent / "logs.jsonl").write_text('{"type": "session.start", "mode": "run"}\n')
+    child = _run(tmp_path, "parent-AAAAAA-p1-l1", {**ask, "ts": 100.0}, live=True)
+    launch_env.dispatched(child, parent="parent-AAAAAA", parent_answers=parent_answers)
+    queued = {"id": "question-2", "ts": 300.0, "wait": False, "questions": [{"question": "Why?"}]}
+    with (child / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps({"type": "question.prompt", **queued}) + "\n")
+
+    async def scenario() -> tuple[list[list[str]], list[str]]:
+        app, heads = _Host(tmp_path), list[str]()
+        async with app.run_test(size=(120, 40)) as pilot:
+            screen = await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            table = screen.query_one("#questions", widgets.DataTable)
+            rows = _rows(app)
+            for row, answer in ((1, "later"), (0, "pg")):  # an answered set leaves the list
+                table.move_cursor(row=row)
+                await pilot.press("enter")
+                await waits.wait_for(
+                    pilot, lambda: isinstance(app.screen, modals.QuestionModal), "the dialog"
+                )
+                heads.append(str(app.screen.query("#question-box > Static").first().render()))
+                app.screen.query_one("#ans-0", widgets.Input).value = answer
+                await pilot.press("ctrl+s")
+                await waits.wait_for(pilot, lambda: app.screen is screen, "Send back to the list")
+        return rows, heads
+
+    rows, heads = asyncio.run(scenario())
+    asker = child if parent_answers else parent
+    assert rows == [
+        ["waiting", asker.name, "Which DB?"],
+        ["queued", child.name, "Why?"],
+    ]
+    queued_head = "queued: the session went on; it reads the answer at its next turn"
+    assert heads == (
+        [
+            f"The agent is asking ({queued_head}; its parent can answer):",
+            "The agent is asking (its parent can answer):",
+        ]
+        if parent_answers
+        else [f"The agent is asking ({queued_head}):", "The agent is asking:"]
+    )
+    assert ipc_questions.peek_question_answers(child, "question-2") == ("later",)
+    assert ipc_questions.peek_question_answers(asker, "question-1") == ("pg",)
+    assert not ipc_questions.write_parent_answers(child, "question-2", ["now"])
 
 
 def test_the_status_column_shows_whole_words_at_80_columns(

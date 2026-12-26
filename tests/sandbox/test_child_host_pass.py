@@ -19,6 +19,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.sandbox import jail
+from agent6.sessions import layout
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import parallel
 from agent6.vcs.git import ref_read, worktree_ops
@@ -70,7 +71,7 @@ def test_a_parent_command_links_the_group_under_a_review_panel(
     assert panel.is_relative_to(child)
     assert directories.location(cfg, child, panel)[0] == repo.resolve()
     held = directories.Group(1)
-    private = launch.launch_dir(paths.state_dir(child), "panel")
+    private = layout.launch_dir(paths.state_dir(child), "panel")
     moved = group.with_name("moved")
     _jailed(repo, cfg, "full", 'mv "$1" "$2"; ln -s "$3" "$1"', group, moved, other / "sub")
     with pytest.raises(OSError, match="resolves to"):

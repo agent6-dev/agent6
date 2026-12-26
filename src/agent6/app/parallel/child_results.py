@@ -87,7 +87,7 @@ def finish_import(
             origin=origin,
             note_keep=lambda path, why: reporter.note(f"kept {path}: {why}"),
             record_state=record_state,
-            launch_dir=child_launch.launch_dir(own_state, group),
+            launch_dir=sessions_layout.launch_dir(own_state, group),
             cfg=cfg,
             launching=launching,
         )
@@ -272,7 +272,7 @@ def recover_children(
         One result per child that left files, in child order.
     """
     worktree_root = worktrees.child_worktree_root(cfg, origin, group)
-    private = child_launch.launch_dir(paths.state_dir(origin), group)
+    private = sessions_layout.launch_dir(paths.state_dir(origin), group)
     results: list[child_records.ChildResult] = []
     for child, session_id in enumerate(children, start=1):
         matches = sessions_layout.session_matches(record_state, session_id)

@@ -15,8 +15,9 @@ from typing import Any, override
 import pytest
 
 from agent6 import kinds, paths
+from agent6.app import stamps
 from agent6.app.parallel import launch as child_launch
-from agent6.sessions import manifest
+from agent6.sessions import layout, manifest
 
 FINISH: tuple[str, dict[str, Any]] = ("finish_session", {"summary": "Local child completed."})
 
@@ -134,6 +135,47 @@ def scripted_provider(
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def dispatched(
+    session_dir: pathlib.Path, *, parent: str, parent_answers: bool, number: int = 1
+) -> None:
+    """Record a written session as another's child: its manifest and its parent's launch file.
+
+    Args:
+        session_dir: The child's session dir.
+        parent: The parent's session id.
+        parent_answers: Whether the parent's model answers the child's questions.
+        number: The child's number in its group.
+    """
+    state, group = layout.layout_of(session_dir).state_dir, f"{parent}-p1"
+    stamps.write_manifest(
+        session_dir / manifest.MANIFEST_NAME,
+        manifest.SessionManifest(
+            session_id=session_dir.name,
+            mode="run",
+            user_task=f"task of {session_dir.name}",
+            parallel=manifest.ParallelLineage(group=group, number=number, parent=parent),
+        ),
+    )
+    private = layout.launch_dir(state, group)
+    child_launch.write(
+        private,
+        child_launch.ChildLaunch(
+            worktree=private / f"child-{number}",
+            record_state=state,
+            session_id=session_dir.name,
+            task=f"task of {session_dir.name}",
+            task_source="model",
+            standing_dir=session_dir.with_name(parent),
+            config=private / f"child-{number}-config.toml",
+            settings=kinds.ModelSettings(kinds.ModelRoute("p", "base")),
+            parent=parent,
+            group=group,
+            number=number,
+            parent_answers=parent_answers,
+        ),
+    )
 
 
 def mark_child(

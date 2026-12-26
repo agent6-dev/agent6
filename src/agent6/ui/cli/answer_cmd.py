@@ -33,7 +33,8 @@ def _set_text(
         answer_dir: The dir holding the set's draft.
         prompt: The set.
         command: The command that answers it; "" names none.
-        note: A line under the head, such as when an ended run reads the answer.
+        note: A line under the head: when an ended run reads the answer, or that the run's
+            parent can answer.
 
     Returns:
         The lines, joined.
@@ -69,6 +70,8 @@ def _pending_text(
         kind = "answer saved"
     elif listing.session_is_live(answer_dir):
         kind = prompt.kind()
+        if questions.parent_can_answer(answer_dir, prompt):
+            note = questions.PARENT_NOTE
     else:
         kind, note = questions.ENDED, questions.ENDED_NOTE
     if draft is not None:

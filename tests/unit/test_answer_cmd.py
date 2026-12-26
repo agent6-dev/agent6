@@ -16,6 +16,7 @@ from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, proces
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import host_gate
 from agent6.ui.cli import answer_cmd as cli_answer_cmd
+from tests import launch_env
 
 
 def _run_with_question(
@@ -693,6 +694,55 @@ def test_answer_with_no_session_lists_every_open_set(
         "  answer with: agent6 answer steady-owl-BBBB22 --question question-1 TEXT",
     ]
     assert not ipc_questions.question_answers_written(first.session_dir, "question-1")
+
+
+def test_a_childs_set_says_that_its_parent_can_answer_and_takes_the_first_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A question that went to the parent's model was on no list, so nobody else could answer it."""
+    _run_with_events(tmp_path, monkeypatch, [{"type": "session.start", "mode": "run"}])
+    child = _second_run(pathlib.Path.cwd(), "curious-fox-AAAA11-p1-l1", live=True)
+    waiting = {"type": "question.prompt", "id": "question-2", "questions": [{"question": "Port?"}]}
+    with (child / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(waiting) + "\n")
+    launch_env.dispatched(child, parent="curious-fox-AAAA11", parent_answers=True)
+    queued = [
+        "  its parent can answer",
+        "  1. Keep the cache?",
+        "     options: yes, no",
+        f"  answer with: agent6 answer {child.name} --question question-1 TEXT",
+    ]
+    port = [
+        "  its parent can answer",
+        "  1. Port?",
+        f"  answer with: agent6 answer {child.name} --question question-2 TEXT",
+    ]
+
+    assert cli_answer_cmd._cmd_answer_open(None) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"1) {child.name} question-2 (waiting): 1 question",
+        *port,
+        f"2) {child.name} question-1 (queued): 1 question",
+        *queued,
+    ]
+    assert cli_answer_cmd._cmd_answer(child.name, ()) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{child.name} question-1 (queued): 1 question",
+        *queued,
+        f"{child.name} question-2 (waiting): 1 question",
+        *port,
+    ]
+
+    assert cli_answer_cmd._cmd_answer(child.name, ("9090",), "question-2") == 0
+    assert not ipc_questions.write_parent_answers(child, "question-2", ["8080"])
+    assert ipc_questions.peek_question_answers(child, "question-2") == ("9090",)
+    assert ipc_questions.write_parent_answers(child, "question-1", ["no"])
+    capsys.readouterr()
+    assert cli_answer_cmd._cmd_answer(child.name, ("yes",), "question-1") == 2
+    refused = f"REFUSING: {child.name}: already answered from another surface.\n"
+    assert capsys.readouterr().err == refused
+    assert cli_answer_cmd._cmd_answer_open(None) == 0
+    assert capsys.readouterr().out == "No question or approval is open.\n"
 
 
 def test_answer_with_no_session_and_no_open_set_says_so(

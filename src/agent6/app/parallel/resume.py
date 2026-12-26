@@ -255,7 +255,7 @@ def recoverable(
             spec, continuation, origin=origin, group=group, parent=parent, record_state=record_state
         )
         if not continuation.fresh or root.exists():
-            private = child_launch.launch_dir(paths.state_dir(origin), group)
+            private = sessions_layout.launch_dir(paths.state_dir(origin), group)
             check_workspace(spec, private, parent=parent, record_state=record_state)
     except (child_launch.LaunchError, errors.GitError, errors.OperatorError, OSError):
         # A refused worktree base leaves the child out of the offer; a launch still refuses it.

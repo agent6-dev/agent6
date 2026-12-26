@@ -223,7 +223,7 @@ def bridge_spawner(
         The launched child once its session dir is located, the run still going; the result
         of a child that never started when the clone or spawn failed.
     """
-    private = child_launch.launch_dir(paths.state_dir(origin), group_id)
+    private = sessions_layout.launch_dir(paths.state_dir(origin), group_id)
     attempt = workspace.attempt
     with attempt.guard():
         child_dir = attempt.session

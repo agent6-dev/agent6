@@ -23,7 +23,7 @@ import pydantic
 from agent6 import budget_usage, child_records, kinds, paths, portable
 from agent6.config import model as config_model
 from agent6.config import validation
-from agent6.sessions import ipc_approvals, journal, manifest
+from agent6.sessions import ipc_approvals, journal, layout, manifest
 
 ENV = "AGENT6_LAUNCH"
 PARENT_EXIT_SIGNAL = signal.SIGUSR1
@@ -95,7 +95,8 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     """What a child needs to start, and what it knows about itself that no config layer holds.
 
     **Support: durable but private.** Written by the parent for one spawn; the child reads it,
-    and the parent reads it again to import or continue that child.
+    the parent reads it again to import or continue that child, and the lists of open questions
+    read `parent_answers`.
 
     Attributes:
         worktree: The child's clone, the run's cwd.
@@ -273,19 +274,6 @@ def bootstrap_argv() -> list[str]:
     return [sys.executable, "-P", "-E", "-m", BOOTSTRAP]
 
 
-def launch_dir(origin_state: pathlib.Path, group: str) -> pathlib.Path:
-    """Return the private dir a group's launch files and config snapshots live in.
-
-    Args:
-        origin_state: The origin's state dir, a private dir every jail hides.
-        group: The group id.
-
-    Returns:
-        `<origin_state>/launch/<group>`.
-    """
-    return origin_state / "launch" / group
-
-
 def private_dir(path: pathlib.Path, *, fd: int | None = None) -> None:
     """Create the dir `0700`, or accept one this user owns that nobody else can write.
 
@@ -328,7 +316,7 @@ def write(
     """Write the launch file `AGENT6_LAUNCH` names, as `child-<n>.json` under a private dir.
 
     Args:
-        directory: The group's launch dir (`launch_dir`), created private when missing.
+        directory: The group's launch dir (`layout.launch_dir`), created private when missing.
         launch: The child's facts.
         publish: Write the file under the launcher's ownership.
 
@@ -399,7 +387,7 @@ def import_receipt(
     Raises:
         LaunchError: The private launch does not identify this child's store.
     """
-    path = launch_dir(own_state, group) / f"child-{spec.number}.json"
+    path = layout.launch_dir(own_state, group) / f"child-{spec.number}.json"
     try:
         launch = read_file(path)
     except OSError as exc:

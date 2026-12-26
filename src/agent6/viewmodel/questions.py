@@ -31,6 +31,8 @@ NONE_OPEN = "No question is open."
 ENDED = "ended"
 # The line where an ended run's set is answered: the answer waits on disk for the resume.
 ENDED_NOTE = "the session has ended; a resume reads the answer"
+# The line where a live child's set is answered while its parent's model can answer it too.
+PARENT_NOTE = "its parent can answer"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -43,6 +45,7 @@ class OpenSet:
         state: The agent state's dir name (`0001-work`); "" for a run.
         title: The run's task headline; "" for a machine's agent state.
         live: Whether the run's worker reads an answer now.
+        parent_answers: Whether the model of the run that dispatched it can answer the set now.
         answer_dir: The dir the answer and the draft go in.
         prompt: The set: its id, its questions with their options, and whether it waits.
         drafted: Whether a draft is saved.
@@ -53,6 +56,7 @@ class OpenSet:
     state: str
     title: str
     live: bool
+    parent_answers: bool
     answer_dir: pathlib.Path
     prompt: state_types.QuestionPrompt
     drafted: bool
@@ -73,8 +77,10 @@ class OpenSet:
 
     @property
     def note(self) -> str:
-        """Return the line where the set is answered: `ENDED_NOTE` for an ended run, else ""."""
-        return "" if self.live else ENDED_NOTE
+        """Return the line where the set is answered: `ENDED_NOTE`, `PARENT_NOTE` or ""."""
+        if not self.live:
+            return ENDED_NOTE
+        return PARENT_NOTE if self.parent_answers else ""
 
     def age(self, now: float) -> str:
         """Return how long ago the set was asked (`12min`), "" when the journal has no time."""
@@ -196,7 +202,8 @@ def open_sets(cwd: pathlib.Path, folds: Folds) -> tuple[OpenSet, ...]:
     """Return a repository's open question sets, those a run waits on first, then oldest first.
 
     A set is open while nobody answered it and no answer file waits for it. A child's set that
-    its live parent relays shows once, as the parent's own set.
+    its live parent relays shows once, as the parent's own set; one that goes to the parent's
+    model shows once, as the child's.
 
     Args:
         cwd: The repository.
@@ -277,25 +284,63 @@ def _session_sets(
         facts = session_view.status_facts(state)
         word, _ = session_status.status_for_session_dir(session_dir, facts)
         live = word in session_status.LIVE_STATUS_WORDS
-        relayed = live and _parent_is_live(session_dir, dirs)
+        parent_lives = live and _parent_is_live(session_dir, dirs)
         title = session_status.task_snippet(state.task_label.task)
-        found.extend(
-            _open_set(session_dir, prompt, session_id=session_dir.name, live=live, title=title)
-            for prompt in unanswered
-            if not (relayed and prompt.blocking)
-            and not ipc_questions.question_answers_written(session_dir, prompt.id)
-        )
+        for prompt in unanswered:
+            parent_answers = live and parent_can_answer(session_dir, prompt)
+            # A live parent puts any other waiting set to its own operator, as its own set.
+            relayed = parent_lives and prompt.blocking and not parent_answers
+            if relayed or ipc_questions.question_answers_written(session_dir, prompt.id):
+                continue
+            found.append(
+                _open_set(
+                    session_dir,
+                    prompt,
+                    session_id=session_dir.name,
+                    live=live,
+                    title=title,
+                    parent_answers=parent_answers,
+                )
+            )
     return found
+
+
+def _lineage(session_dir: pathlib.Path) -> sessions_manifest.ParallelLineage | None:
+    """Return a child's place, None for a session no other dispatched."""
+    with contextlib.suppress(sessions_manifest.ManifestError):
+        return sessions_manifest.read_manifest(session_dir).parallel
+    return None
 
 
 def _parent_is_live(session_dir: pathlib.Path, dirs: dict[str, pathlib.Path]) -> bool:
     """Return whether the session that dispatched this one runs: it relays the child's prompts."""
-    manifest: sessions_manifest.SessionManifest | None = None
-    with contextlib.suppress(sessions_manifest.ManifestError):
-        manifest = sessions_manifest.read_manifest(session_dir)
-    lineage = manifest.parallel if manifest is not None else None
+    lineage = _lineage(session_dir)
     parent = dirs.get(lineage.parent) if lineage is not None else None
     return parent is not None and process.worker_is_alive(parent)
+
+
+def parent_can_answer(session_dir: pathlib.Path, prompt: state_types.QuestionPrompt) -> bool:
+    """Return whether the model of the live run that dispatched a session can answer its set.
+
+    Its launch file holds this from the start; the parent's `asked` row comes up to a poll later.
+
+    Args:
+        session_dir: The asking session's dir.
+        prompt: The set; one agent6 itself asked goes to the parent's operator.
+
+    Returns:
+        True under `harness.parallel.parent_answers`, while the parent runs.
+    """
+    lineage = None if prompt.from_harness else _lineage(session_dir)
+    # A child's record lies beside its parent's: only a run dispatches a child that asks.
+    if lineage is None or not process.worker_is_alive(session_dir.parent / lineage.parent):
+        return False
+    launches = layout.launch_dir(layout.layout_of(session_dir).state_dir, lineage.group)
+    try:
+        launch = json.loads((launches / f"child-{lineage.number}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return json_shape.is_object(launch) and launch.get("parent_answers") is True
 
 
 def _machine_sets(
@@ -334,6 +379,7 @@ def _open_set(
     machine: str = "",
     state: str = "",
     title: str = "",
+    parent_answers: bool = False,
 ) -> OpenSet:
     """Return one open set, with whether a draft is saved for it."""
     drafted = (
@@ -345,6 +391,7 @@ def _open_set(
         state=state,
         title=title,
         live=live,
+        parent_answers=parent_answers,
         answer_dir=answer_dir,
         prompt=prompt,
         drafted=drafted,

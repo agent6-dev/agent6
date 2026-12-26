@@ -23,7 +23,7 @@ from agent6.context import memory
 from agent6.harness import loop_snapshot
 from agent6.harness.parallel import admission
 from agent6.harness.parallel import repo as child_repo
-from agent6.sessions import child_dispatch, process
+from agent6.sessions import child_dispatch, layout, process
 from agent6.tools import policy
 from agent6.ui.cli import parallel
 from agent6.vcs.git import worktree_ops
@@ -215,7 +215,7 @@ def test_failed_start_removes_the_fresh_clone(
     repo = tmp_path / "repo"
     state = paths.state_dir(repo)
     memory.ensure_decisions_file(state)
-    private = launch.launch_dir(state, "co-p1")
+    private = layout.launch_dir(state, "co-p1")
     clone = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
     state_path = paths.state_base() / paths.repo_id(clone)
     old = [paths.jail_cache_home(clone)]
@@ -287,7 +287,7 @@ def test_existing_destination_is_not_claimed(
 ) -> None:
     """An empty checkout or a private file can belong to an earlier launch."""
     repo = tmp_path / "repo"
-    private = launch.launch_dir(paths.state_dir(repo), "co-p1")
+    private = layout.launch_dir(paths.state_dir(repo), "co-p1")
     launch.private_dir(private)
     target = private / name
     if name == "clone":
@@ -418,7 +418,7 @@ def test_launch_exception(
 ) -> None:
     """A preparation or readiness exception unwinds the launch after reaping the worker."""
     repo = tmp_path / "repo"
-    private = launch.launch_dir(paths.state_dir(repo), "co-p1")
+    private = layout.launch_dir(paths.state_dir(repo), "co-p1")
     launch.private_dir(private)
     marker = private / "older"
     marker.write_text("keep")
@@ -587,7 +587,7 @@ def test_continuation_start_failure(
     receipt = launch.CloneReceipt.capture(clone)
     receipt.state.mkdir(parents=True)
     (receipt.state / "older").write_text("keep")
-    private = launch.launch_dir(state, "co-p1")
+    private = layout.launch_dir(state, "co-p1")
     config = private / "child-1-config.toml"
     path = launch.write(
         private,
@@ -846,7 +846,7 @@ def test_finish_exception_releases_group(
         assert _fds() == before
     assert (root / "child-1" / "README.md").exists()
     root.rename(root.with_name("old"))
-    launch.launch_dir(paths.state_dir(repo), "co-p1").rename(tmp_path / "old-launch")
+    layout.launch_dir(paths.state_dir(repo), "co-p1").rename(tmp_path / "old-launch")
     # The retry need not get the same descriptor numbers.
     with (repo / "README.md").open():
         result = _dispatch(cfg, repo, prepared=True)

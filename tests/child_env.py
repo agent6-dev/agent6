@@ -153,7 +153,7 @@ def workspace(
     session = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
     owned = child_resume.Workspace(preparation.Attempt(spec, session, directories.Group(1)))
     root = spec.worktree.parent
-    private = child_launch.launch_dir(paths.state_dir(origin), group)
+    private = layout.launch_dir(paths.state_dir(origin), group)
     owned.attempt.group.open(cfg, origin, root, private)
     if not parent:
         return owned
@@ -206,7 +206,7 @@ def launch_worker(
     child_repo.clone_worktree(repo, clone)
     sid = "parent-p1-l1"
     spec = child_records.ChildSpec(1, sid, clone, None)
-    into = child_launch.launch_dir(paths.state_dir(repo), "parent-p1")
+    into = layout.launch_dir(paths.state_dir(repo), "parent-p1")
     config = worktrees.write_child_config(cfg, spec, explicit_leaves=frozenset(), into=into)
     launch = child_launch.ChildLaunch(
         worktree=clone,

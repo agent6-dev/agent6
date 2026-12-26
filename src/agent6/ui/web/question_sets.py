@@ -45,7 +45,8 @@ def _question_set(s: questions.OpenSet, now: float) -> dict[str, Any]:
         asker: The run's id, or the machine and its agent state.
         title: The run's task headline.
         status: `ended`, or the prompt's word while its run lives (`waiting`, `queued`).
-        note: The line the set's form shows: when an ended run reads the answer; "" otherwise.
+        note: The line the set's form shows: when an ended run reads the answer, or that the
+            run's parent can answer; "" otherwise.
         waits: Whether the run is paused on the set now.
         age: How long ago the set was asked (`12m`); "" when unknown.
         drafted: Whether a draft is saved.

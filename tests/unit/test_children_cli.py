@@ -683,12 +683,13 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
     """With `harness.parallel.parent_answers` the model is told, answers, and the child knows who.
 
     The child asks one question it waits on and one it queues. No prompt reaches the operator,
-    and neither answer becomes a ruling.
+    who finds each on the list of open questions, and neither answer becomes a ruling.
     """
     import time
 
     from agent6.context import memory
     from agent6.sessions import ipc
+    from agent6.viewmodel import questions
 
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -702,6 +703,7 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
     lock = threading.Lock()
     files: dict[str, str] = {}
     publish = ipc.publish_answer
+    listed: list[tuple[str, str, str, str]] = []
 
     def published(target: pathlib.Path, content: str) -> bool:
         """Keep each answer file as the parent's process linked it into place."""
@@ -724,6 +726,10 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
         }
         for question, answers in (("question-1", ["8080"]), ("question-2", ["yes"])):
             if f"child {child} asked {question} and " in told and question not in answered:
+                listed.extend(
+                    (s.asker, s.prompt.id, s.status(), s.note)
+                    for s in questions.open_sets(repo, questions.Folds())
+                )
                 return [("answer_child", {"id": child, "question": question, "answers": answers})]
         if f"child {child} finished" in told:
             return [
@@ -777,6 +783,11 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
     child_id = f"{session_dir.name}-p1-l1"
     parents = [body for who, body in seen if who == "PARENT"]
     children = [body for who, body in seen if who == "CHILD"]
+
+    assert listed == [
+        (child_id, "question-1", "waiting", "its parent can answer"),
+        (child_id, "question-2", "queued", "its parent can answer"),
+    ]
 
     # The parent's model holds the tool, is told of each question once, and answers.
     tools = {t["function"]["name"]: t["function"]["description"] for t in parents[0]["tools"]}

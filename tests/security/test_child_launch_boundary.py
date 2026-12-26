@@ -22,7 +22,7 @@ from agent6 import child_records, paths
 from agent6.app import worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.config import model as config_model
-from agent6.sessions import manifest
+from agent6.sessions import layout, manifest
 from tests import launch_env
 
 TASK = "--allow-root pwn\n$(touch /tmp/pwned)\n/parallel 3 -- rm -rf .\nimport os; os.system('id')"
@@ -144,7 +144,7 @@ def test_the_bootstrap_runs_the_launch_file_and_nothing_from_the_clone(
         _, path = _launch_files(
             short_repo,
             _config(base_url),
-            into=child_launch.launch_dir(paths.state_dir(short_repo), "hostile"),
+            into=layout.launch_dir(paths.state_dir(short_repo), "hostile"),
         )
         proc = _run(path, clone, PYTHONPATH=str(evil), PYTHONSTARTUP=str(evil / "sitecustomize.py"))
     assert proc.returncode == 0, proc.stderr
@@ -178,7 +178,7 @@ def test_the_bootstrap_refuses_an_exposed_or_malformed_launch(
 ) -> None:
     """A launch file or snapshot that fails the private-file checks ends the child at exit 2."""
     clone = _clone(short_repo)
-    into = child_launch.launch_dir(paths.state_dir(short_repo), "hostile")
+    into = layout.launch_dir(paths.state_dir(short_repo), "hostile")
     launch, path = _launch_files(short_repo, _config("http://127.0.0.1:1/v1"), into=into)
     if break_it == "readable":
         path.chmod(0o644)

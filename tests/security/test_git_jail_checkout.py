@@ -21,6 +21,7 @@ from agent6.app.parallel import children, directories, launch
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
+from agent6.sessions import layout
 from agent6.tools import git_jail
 from agent6.ui.cli import parallel
 from agent6.vcs.git import policy as git_policy
@@ -108,7 +109,7 @@ def _earlier_child(cfg: config_model.Config, repo: pathlib.Path, sid: str) -> pa
     routing._git(clone, "commit", "--allow-empty", "-qm", "earlier")
     receipt = launch.CloneReceipt.capture(clone)
     receipt.state.mkdir(parents=True)
-    private = launch.launch_dir(paths.state_dir(repo), "co-p1")
+    private = layout.launch_dir(paths.state_dir(repo), "co-p1")
     config = private / "child-1-config.toml"
     launch.write(
         private,
