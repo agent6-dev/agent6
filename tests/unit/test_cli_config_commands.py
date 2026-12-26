@@ -996,6 +996,8 @@ _NO_SELECTOR = "presets.x.agent6.preset: a preset cannot name another preset"
         ("presets", '{ x = { sandbox = { network = "banana" } } }', _NO_NETWORK),
         ("presets.x", "5", "presets.x: must be a table, got int"),
         ("presets", "{ x = 5 }", "presets.x: must be a table, got int"),
+        ("presets", "5", "presets: must be a table, got int"),
+        ("presets", "review", "presets: must be a table, got str"),
         ("presets.x", '{ agent6 = { preset = "review" } }', _NO_SELECTOR),
         ("presets.x.agent6", '{ preset = "review" }', _NO_SELECTOR),
         ("presets.x.agent6.preset", "review", _NO_SELECTOR),

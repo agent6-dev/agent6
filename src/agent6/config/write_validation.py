@@ -222,18 +222,16 @@ def _preset_error(parts: list[str], value: object, check: Callable[..., str | No
     Returns:
         The refusal, or None.
     """
-    if len(parts) > 1:
-        body = _nested(parts[2:], value) if len(parts) > 2 else value
-        if not json_shape.is_object(body):
-            return f"{io.render_key(parts)}: must be a table, got {type(body).__name__}"
-        if layer_data.own_selector(body) is not None:
-            selector = io.render_key((*parts[:2], "agent6", "preset"))
-            return f"{selector}: a preset cannot name another preset"
+    body = _nested(parts[2:], value) if len(parts) > 2 else value
+    if not json_shape.is_object(body):
+        return f"{io.render_key(parts)}: must be a table, got {type(body).__name__}"
+    if len(parts) > 1 and layer_data.own_selector(body) is not None:
+        selector = io.render_key((*parts[:2], "agent6", "preset"))
+        return f"{selector}: a preset cannot name another preset"
     # The schema forbids the table itself; a preset's key validates as the Config key.
     if len(parts) > 2:
         return check(io.render_key(parts[2:]), value)
-    each = functools.partial(check, section=None, whole_preset=True)
-    return _keys_error(parts, value, each) if json_shape.is_object(value) else None
+    return _keys_error(parts, body, functools.partial(check, section=None, whole_preset=True))
 
 
 def _keys_error(
@@ -412,15 +410,14 @@ def _whole_presets_load(
         allow_pack: Allow config reads while replacing a workspace pack.
 
     Returns:
-        Whether each preset loads once it is selected; False for a write to a key in a preset, or
-        to any other table.
+        Whether each preset loads once it is selected; False for a write to a key in a preset, for
+        a value that is no table, or for a write to any other table.
     """
     parts = io.split_key(key)
-    if parts[0] != "presets" or len(parts) > 2:
+    if parts[0] != "presets" or len(parts) > 2 or not json_shape.is_object(value):
         return False
-    names = parts[1:] or (list(value) if json_shape.is_object(value) else [])
     try:
-        for name in names:
+        for name in parts[1:] or value:
             layer.load_effective(repo_root, preset=name, allow_pack=allow_pack, candidate=candidate)
     except validation.ConfigError:
         return False
