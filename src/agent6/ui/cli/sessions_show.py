@@ -522,7 +522,12 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     _print_lineage(manifest)
     _print_parallel_compare(manifest, target)
     sessions_children.print_children(children)
-    settings = execution_settings.summary(scan.settings[-1].settings) if scan.settings else ""
+    kind = kinds.SESSION_KINDS.get(loaded.mode) if loaded is not None else None
+    settings = (
+        execution_settings.summary(scan.settings[-1].settings, kind.role if kind else "")
+        if scan.settings
+        else ""
+    )
     print(
         terminal.scrub_terminal_controls(
             f"model:      {model}{' (from --model)' if model_from_flag else ''}"

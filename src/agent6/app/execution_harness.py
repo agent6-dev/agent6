@@ -85,7 +85,8 @@ def start_header(
     if event.get("type") not in journal_types.SESSION_START_EVENTS:
         return
     facts = policy.session_policy(session_dir)
-    parts = [execution_settings.summary(settings), *facts.sandbox_facts]
+    own = execution_settings.summary(settings, kinds.session_kind(mode).role)
+    parts = [own, *facts.sandbox_facts]
     if mode != "ask":
         parts.append(facts.gate())
     if line := " · ".join(p for p in parts if p):

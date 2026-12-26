@@ -21,14 +21,17 @@ _Value = str | float | int | bool | None
 _SOURCES = frozenset((*get_args(layer_data.LayerName), "execution", "launch", "mode"))
 
 
-def summary(rows: tuple[journal.SettingObservation, ...]) -> str:
+def summary(rows: tuple[journal.SettingObservation, ...], role: str) -> str:
     """Summarize non-default settings for the CLI.
 
     Args:
         rows: The settings observed at one start.
+        role: The role whose model runs the session's own loop; "" when it is not known.
 
     Returns:
-        One line, with the full values and sources available in JSON.
+        One line: every setting of that role, then the others in order of name while the line
+        stays within 96 characters, then how many are left to the JSON, which has the full
+        values and sources.
     """
     defaults = {
         r.key.removeprefix("models.default."): r.value
@@ -44,13 +47,16 @@ def summary(rows: tuple[journal.SettingObservation, ...]) -> str:
             and defaults.get(r.key.rpartition(".")[2]) == r.value
         )
     ]
+    own = [r for r in distinct if role and r.key.startswith(f"models.{role}.")]
+    rest = [r for r in distinct if r not in own]
+    rest.sort(key=lambda row: (not row.key.startswith("models."), row.key))
     parts: list[str] = []
-    for row in sorted(distinct, key=lambda row: (not row.key.startswith("models."), row.key)):
+    for row in (*sorted(own, key=lambda row: row.key), *rest):
         # Provider setup can include token commands. It belongs in the requested detail.
         if row.key.startswith("providers."):
             continue
         part = " ".join(terminal.scrub_terminal_controls(f"{row.key}={row.value}").split())
-        if len(", ".join([*parts, part])) <= 96:
+        if row in own or len(", ".join([*parts, part])) <= 96:
             parts.append(part)
     if omitted := len(distinct) - len(parts):
         parts.append(f"{omitted} more in sessions show --json")

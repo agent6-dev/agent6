@@ -5,13 +5,20 @@
 from __future__ import annotations
 
 import pathlib
+from typing import Any
 
-from agent6 import kinds, paths
+import pytest
+
+from agent6 import child_records, kinds, paths
+from agent6.app import execution_harness, stamps, worktrees
 from agent6.app.session import mcp_roster, setup
 from agent6.config import layer
-from agent6.sessions import event_log, journal, process
+from agent6.config import model as config_model
+from agent6.sessions import event_log, journal, layout, manifest, process
+from agent6.ui.cli import sessions_show
 from agent6.viewmodel import execution_settings, receipt, telemetry
 from agent6.viewmodel.session import log
+from tests import launch_env
 
 
 def test_settings_record_the_rows_config_show_prints(tmp_path: pathlib.Path) -> None:
@@ -148,3 +155,147 @@ def test_each_execution_keeps_its_own_settings_in_show_receipt_and_telemetry(
 
     observed = [fold.feed(json.loads(line)) for line in events.path.read_text().splitlines()]
     assert "budget.max_usd" in str(observed)
+
+
+_MORE = "more in sessions show --json"
+
+
+def _config(models: dict[str, Any]) -> config_model.Config:
+    """Return a config that sets these models, and the provider `p` where one of them names it."""
+    raw: dict[str, Any] = {"models": models}
+    if any(model["model"].startswith("p/") for model in models.values()):
+        raw["providers"] = {"p": {"backend": "openai", "base_url": "http://127.0.0.1:9/v1"}}
+    return config_model.Config.model_validate(raw)
+
+
+def _child_rows(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, models: dict[str, Any], role: str
+) -> tuple[journal.SettingObservation, ...]:
+    """Return what a child on this role records at its start, read back from its launch file."""
+    cfg = _config(models)
+    spec = child_records.ChildSpec(1, "fan-l1", tmp_path / "child-1", settings=None)
+    written = worktrees.write_child_config(
+        cfg, spec, explicit_leaves=frozenset(), into=tmp_path / "launch"
+    )
+    launch_env.mark_child(
+        monkeypatch, written.parent, config=written, settings=cfg.child_settings(role)
+    )
+    loaded = setup.load_session_config(spec.worktree, (written,), mode="run")
+    return execution_settings.observations(loaded.config, loaded)
+
+
+def _observed_child() -> tuple[journal.SettingObservation, ...]:
+    """Return 36 settings of the shape a real child on `small` recorded."""
+    models = {
+        "default.model": "claude/claude-opus-5-6",
+        "helper.effort": "low",
+        "planner.effort": "low",
+        "worker.effort": "low",
+        "worker.model": "claude/claude-haiku-5-5",
+        "worker.verify": "finish",
+    }
+    named = {f"models.{key}": value for key, value in models.items()}
+    named |= {f"harness.setting_{n:02}": "on" for n in range(30)}
+    return tuple(
+        journal.SettingObservation(key=key, value=value, source="flag")
+        for key, value in named.items()
+    )
+
+
+def test_a_childs_settings_line_starts_with_its_own_role(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It started with the parent's default and roles no child runs; its own fell under the rest.
+
+    The driving role's settings print whole, past the 96 characters the others fit in.
+    """
+    assert execution_settings.summary(_observed_child(), "worker") == (
+        "models.worker.effort=low, models.worker.model=claude/claude-haiku-5-5,"
+        f" models.worker.verify=finish, 33 {_MORE}"
+    )
+    models = {"default": {"model": "p/m", "verify": "finish"}, "small": {"model": "p/tiny"}}
+    rows = _child_rows(tmp_path, monkeypatch, models, "small")
+    assert execution_settings.summary(rows, "worker") == (
+        "models.worker.model=p/tiny, models.worker.verify=finish, models.default.model=p/m,"
+        f" 8 {_MORE}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("models", "role", "line"),
+    [
+        (
+            {"default": {"model": "chatgpt/gpt-6.3-astra"}},
+            "worker",
+            "models.default.model=chatgpt/gpt-6.3-astra",
+        ),
+        (
+            {"default": {"model": "p/m"}, "worker": {"model": "p/other"}},
+            "worker",
+            f"models.worker.model=p/other, models.default.model=p/m, 3 {_MORE}",
+        ),
+        # Another role drives, or none is known: the order by name stays.
+        (
+            {"default": {"model": "p/m"}, "worker": {"model": "p/other"}},
+            "planner",
+            f"models.default.model=p/m, models.worker.model=p/other, 3 {_MORE}",
+        ),
+        (
+            {"default": {"model": "p/m"}, "worker": {"model": "p/other"}},
+            "",
+            f"models.default.model=p/m, models.worker.model=p/other, 3 {_MORE}",
+        ),
+    ],
+)
+def test_a_top_level_settings_line_starts_with_the_role_that_drives_it(
+    models: dict[str, Any], role: str, line: str
+) -> None:
+    rows = execution_settings.observations(_config(models), None)
+    assert execution_settings.summary(rows, role) == line
+
+
+@pytest.mark.parametrize(
+    ("mode", "first"), [("run", "worker"), ("ask", "worker"), ("plan", "planner")]
+)
+def test_the_start_line_and_sessions_show_take_the_role_from_the_mode(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: kinds.LoopMode,
+    first: str,
+) -> None:
+    """A session whose manifest cannot be read has no mode: its line keeps the order by name."""
+    monkeypatch.chdir(tmp_path)
+    models = {
+        "default": {"model": "p/m"},
+        "planner": {"model": "p/plans"},
+        "worker": {"model": "p/works"},
+    }
+    rows = execution_settings.observations(_config(models), None)
+    saved = layout.SessionLayout(
+        paths.state_dir(tmp_path), "settings-AAAAAA", subdir=kinds.session_bucket(mode)
+    )
+    saved.ensure()
+    stamps.write_manifest(
+        saved.manifest_path, manifest.SessionManifest(session_id=saved.session_id, mode=mode)
+    )
+    events = event_log.EventSink(saved.logs_path)
+    events.emit(journal.ExecutionSettings(execution_id="e1", settings=rows))
+    lines: list[str] = []
+    execution_harness.start_header(
+        {"type": "session.start"},
+        session_dir=saved.session_dir,
+        settings=rows,
+        mode=mode,
+        log=lines.append,
+    )
+    assert lines[0].startswith(f"models.{first}.model=p/")
+
+    def shown() -> str:
+        assert sessions_show._cmd_status(saved.session_id) == 0
+        out = capsys.readouterr().out.splitlines()
+        return next(line for line in out if line.startswith("settings:"))
+
+    assert shown().startswith(f"settings:   models.{first}.model=p/")
+    saved.manifest_path.write_text("{", encoding="utf-8")
+    assert shown().startswith("settings:   models.default.model=p/m, models.planner.model=p/plans")
