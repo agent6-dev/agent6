@@ -3062,8 +3062,9 @@ def test_media_inspection_refuses_malformed_or_animated_files(data: bytes) -> No
     """Invalid containers and multiple GIF frames refuse instead of reaching an upstream decoder."""
     from agent6.tools import media_files
 
-    with pytest.raises(tool_errors.ToolError, match="jailed command"):
+    with pytest.raises(tool_errors.ToolError, match="Crop or convert the image") as refused:
         media_files.inspect_media(data, "page.png")
+    assert "jailed" not in str(refused.value)
 
 
 def test_media_reads_ignore_a_limit_and_refuse_a_later_page(tmp_path: pathlib.Path) -> None:

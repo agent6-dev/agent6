@@ -181,7 +181,7 @@ def inspect_media(data: bytes, source_path: str, *, start_line: int = 1) -> kind
     Raises:
         ToolError: The file is unsupported, animated, malformed, oversized or paginated.
     """
-    advice = "Crop or convert the image, or extract document text, with a jailed command."
+    advice = "Crop or convert the image, or extract the document text."
     if start_line != 1:
         raise tool_errors.ToolError(f"Cannot read a page of media {source_path!r}. {advice}")
     is_pdf = data.startswith(b"%PDF-")

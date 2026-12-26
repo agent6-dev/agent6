@@ -209,9 +209,9 @@ class AttachmentBudget:
         if not reason:
             return ""
         suggestion = (
-            "Extract the text with a jailed command."
+            "Extract the document text."
             if attachment.modality == "document"
-            else "Crop or convert the image with a jailed command."
+            else "Crop or convert the image."
         )
         return (
             f"Cannot deliver {attachment.modality} {attachment.source_path!r}: {reason}. "
