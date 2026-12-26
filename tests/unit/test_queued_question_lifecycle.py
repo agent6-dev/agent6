@@ -15,7 +15,7 @@ from agent6 import paths
 from agent6.app import role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.providers import provider_types
-from agent6.sessions import ipc
+from agent6.sessions import ipc_questions
 from agent6.ui.cli import entry
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import state as session_state
@@ -194,7 +194,7 @@ def _resume_past_a_queued_question(
     monkeypatch.setattr(role_providers, "build_role_provider", _use(first))
     assert entry.cli_main(["run", "--session-id", session_id, "task"]) == 0
     if draft:
-        ipc.write_question_draft(session_dir, "question-1", [_DRAFT])
+        ipc_questions.write_question_draft(session_dir, "question-1", [_DRAFT])
     assert listing.finished_needs_new_work(session_dir)  # a draft is no new work
     second = _Scripted([_finish()])
     monkeypatch.setattr(role_providers, "build_role_provider", _use(second))

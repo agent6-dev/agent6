@@ -10,7 +10,7 @@ import pytest
 from textual import widgets
 
 from agent6 import paths
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc_questions, process
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import modals
 from tests.tui import waits
@@ -118,7 +118,9 @@ def test_question_header_and_saved_notice_name_when_the_answer_is_read(
                 else "question-1 answer saved; the resume delivers it"
             )
             assert expected in app.notices
-            assert ipc.read_question_answers(saved, "question-1", timeout_s=1.0) == ("pg",)
+            assert ipc_questions.read_question_answers(saved, "question-1", timeout_s=1.0) == (
+                "pg",
+            )
 
     asyncio.run(scenario())
 
@@ -165,7 +167,7 @@ def test_the_question_dialog_keeps_a_draft_until_send(
     ]
     (saved / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
     process.write_worker_pid(saved, os.getpid())
-    ipc.write_question_draft(saved, "question-1", ["postgres"])
+    ipc_questions.write_question_draft(saved, "question-1", ["postgres"])
 
     def field(app: _App) -> widgets.Input:
         return app.screen.query_one("#ans-0", widgets.Input)
@@ -190,7 +192,9 @@ def test_the_question_dialog_keeps_a_draft_until_send(
             field(app).value = "postgres 16"
             await waits.wait_for(
                 pilot,
-                lambda: ipc.read_question_draft(saved, "question-1", 1) == ("postgres 16",),
+                lambda: (
+                    ipc_questions.read_question_draft(saved, "question-1", 1) == ("postgres 16",)
+                ),
                 "the paused change saved as the draft",
             )
             await pilot.press("escape")
@@ -201,7 +205,7 @@ def test_the_question_dialog_keeps_a_draft_until_send(
                 "question-1 left unanswered; draft saved\nRun menu: Answer a question"
                 in app.notices
             )
-            assert not ipc.question_answers_written(saved, "question-1")
+            assert not ipc_questions.question_answers_written(saved, "question-1")
             app._heartbeat_at = 0.0
             app._tick()
             assert app.waiting_label().endswith("question-1: draft saved")
@@ -217,9 +221,13 @@ def test_the_question_dialog_keeps_a_draft_until_send(
             assert field(app).value == "postgres 16"
             await pilot.press("ctrl+s")
             await waits.wait_for(
-                pilot, lambda: ipc.question_answers_written(saved, "question-1"), "the answer"
+                pilot,
+                lambda: ipc_questions.question_answers_written(saved, "question-1"),
+                "the answer",
             )
-            assert ipc.read_question_answers(saved, "question-1", timeout_s=1.0) == ("postgres 16",)
+            assert ipc_questions.read_question_answers(saved, "question-1", timeout_s=1.0) == (
+                "postgres 16",
+            )
             assert not (saved / "questions" / "question-1.draft").exists()
 
     asyncio.run(scenario())

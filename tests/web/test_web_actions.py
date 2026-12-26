@@ -21,7 +21,7 @@ import agent6
 from agent6 import paths
 from agent6.app import merge, merge_plan
 from agent6.machine import installed
-from agent6.sessions import ipc, ipc_approvals, layout, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, layout, process
 from agent6.ui import spawn
 from agent6.ui.cli import parser
 from agent6.ui.web import actions
@@ -536,8 +536,8 @@ def test_a_pending_question_on_an_ended_run_takes_an_answer_for_the_resume(
 
     ok, msg = actions.answer_question(tmp_path, "ended-run-A1", "question-2", ["pg"])
     assert (ok, msg) == (True, "saved; the resume delivers it")
-    assert ipc.read_question_answers(session_dir, "question-2", timeout_s=1.0) == ("pg",)
-    assert not ipc.question_answers_written(session_dir, "question-1")
+    assert ipc_questions.read_question_answers(session_dir, "question-2", timeout_s=1.0) == ("pg",)
+    assert not ipc_questions.question_answers_written(session_dir, "question-1")
     assert actions.answer_question(tmp_path, "ended-run-A1", "question-9", ["x"]) == (
         False,
         "that question is no longer open",
@@ -596,7 +596,9 @@ def test_approve_and_answer_reach_a_run_waiting_at_its_own_terminal(tmp_path: pa
     )
 
     assert ipc_approvals.read_answer(session_dir, "approval-1", timeout_s=1.0) == "yes"
-    assert ipc.read_question_answers(session_dir, "question-1", timeout_s=1.0) == ("9090",)
+    assert ipc_questions.read_question_answers(session_dir, "question-1", timeout_s=1.0) == (
+        "9090",
+    )
 
 
 def test_an_approval_the_run_already_journaled_is_refused(tmp_path: pathlib.Path) -> None:

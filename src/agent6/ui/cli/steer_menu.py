@@ -20,7 +20,7 @@ from collections.abc import Callable
 from agent6 import directive, grammar, terminal
 from agent6.config import layer
 from agent6.graph import order
-from agent6.sessions import ipc, layout, manifest, shells
+from agent6.sessions import ipc, ipc_questions, layout, manifest, shells
 from agent6.tools import schema, skill_tools
 from agent6.ui import directive_actions, directive_completion
 from agent6.ui.cli import menu_input
@@ -177,8 +177,10 @@ def _answer_pending(session_dir: pathlib.Path, question_id: str = "") -> str:
         lines = [f"[agent6] {len(prompts)} pending; `/answer ID` asks one here:"]
         for prompt in prompts:
             asked = " | ".join(terminal.escape_unprintable(q.question) for q in prompt.questions)
-            drafted = ipc.read_question_draft(session_dir, prompt.id, len(prompt.questions))
-            mark = f"; {ipc.DRAFT_SAVED}" if drafted is not None else ""
+            drafted = ipc_questions.read_question_draft(
+                session_dir, prompt.id, len(prompt.questions)
+            )
+            mark = f"; {ipc_questions.DRAFT_SAVED}" if drafted is not None else ""
             lines.append(f"  {prompt.id} ({prompt.kind()}{mark}): {asked}")
         return "\n".join(lines)
     prompt = next((p for p in prompts if p.id == question_id), None)
@@ -192,11 +194,11 @@ def _answer_pending(session_dir: pathlib.Path, question_id: str = "") -> str:
         questions, session_dir=session_dir, question_id=prompt.id
     )
     if answers is None:
-        drafted = ipc.read_question_draft(session_dir, prompt.id, len(questions))
+        drafted = ipc_questions.read_question_draft(session_dir, prompt.id, len(questions))
         return f"[agent6] {prompt.id} left unanswered" + (
-            f"; {ipc.DRAFT_SAVED}" if drafted is not None else ""
+            f"; {ipc_questions.DRAFT_SAVED}" if drafted is not None else ""
         )
-    if not ipc.write_question_answers(session_dir, prompt.id, answers):
+    if not ipc_questions.write_question_answers(session_dir, prompt.id, answers):
         return f"[agent6] {prompt.id}: {ipc.ANSWERED_ELSEWHERE}"
     head = f"[agent6] answered {prompt.id}; the run reads it at its next turn"
     return terminal.escape_unprintable(format.answered_lines(head, answers))

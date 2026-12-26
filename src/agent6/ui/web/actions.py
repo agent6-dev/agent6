@@ -23,7 +23,7 @@ from agent6.app.machine import listing as machine_listing
 from agent6.config import io, notices, validation, write, write_entries
 from agent6.machine import journal as machine_journal
 from agent6.machine import schema, semantics
-from agent6.sessions import ipc, ipc_approvals, layout
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import directive_actions, operator_images, spawn
 from agent6.ui.web import model
@@ -166,7 +166,7 @@ def answer_question(
     prompt = _pending_set(session_dir, question_id, len(answers))
     if isinstance(prompt, str):
         return False, prompt
-    if not ipc.write_question_answers(session_dir, question_id, answers):
+    if not ipc_questions.write_question_answers(session_dir, question_id, answers):
         return False, ipc.ANSWERED_ELSEWHERE
     if not listing.session_is_live(session_dir):
         return True, "saved; the resume delivers it"
@@ -207,10 +207,10 @@ def _save_draft(answer_dir: pathlib.Path, question_id: str, draft: list[str]) ->
     refusal = _pending_set(answer_dir, question_id, len(draft))
     if isinstance(refusal, str):
         return False, refusal
-    if ipc.question_answers_written(answer_dir, question_id):
+    if ipc_questions.question_answers_written(answer_dir, question_id):
         return False, ipc.ANSWERED_ELSEWHERE
-    ipc.write_question_draft(answer_dir, question_id, draft)
-    return True, ipc.DRAFT_SAVED
+    ipc_questions.write_question_draft(answer_dir, question_id, draft)
+    return True, ipc_questions.DRAFT_SAVED
 
 
 def question_draft_payload(answer_dir: pathlib.Path | None, question_id: str) -> dict[str, Any]:
@@ -234,7 +234,7 @@ def question_draft_payload(answer_dir: pathlib.Path | None, question_id: str) ->
     draft = (
         None
         if prompt is None
-        else ipc.read_question_draft(answer_dir, question_id, len(prompt.questions))
+        else ipc_questions.read_question_draft(answer_dir, question_id, len(prompt.questions))
     )
     return {"draft": None if draft is None else list(draft)}
 
@@ -610,7 +610,7 @@ def machine_answer(
         return False, "that question is no longer open"
     if len(answers) != len(prompt.questions):
         return False, f"that prompt has {grammar.plural(len(prompt.questions), 'question')}"
-    if not ipc.write_question_answers(target, question_id, answers):
+    if not ipc_questions.write_question_answers(target, question_id, answers):
         return False, ipc.ANSWERED_ELSEWHERE
     return True, "answered"
 

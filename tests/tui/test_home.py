@@ -18,7 +18,7 @@ from textual.widgets._select import SelectCurrent
 from agent6 import paths
 from agent6.app import merge_plan
 from agent6.models import choices
-from agent6.sessions import ipc, ipc_approvals, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, process
 from agent6.ui import spawn
 from agent6.viewmodel import listing
 from tests.tui import waits
@@ -72,31 +72,34 @@ def test_run_mtime_falls_back_to_dir_before_log_exists(tmp_path: pathlib.Path) -
 
 def test_question_bridge_round_trip(tmp_path: pathlib.Path) -> None:
     # No front-end claim: consumption is claim-free; liveness only paces the wait for an answer.
-    ipc.write_question_answers(tmp_path, "q1", ["use B"])
-    assert ipc.read_question_answers(tmp_path, "q1", timeout_s=1.0) == ("use B",)
+    ipc_questions.write_question_answers(tmp_path, "q1", ["use B"])
+    assert ipc_questions.read_question_answers(tmp_path, "q1", timeout_s=1.0) == ("use B",)
 
 
 def test_read_question_answer_returns_none_when_no_tui(tmp_path: pathlib.Path) -> None:
     # With no front-end claim the read gives up after dead_grace_s, not the full timeout.
     start = time.monotonic()
-    assert ipc.read_question_answers(tmp_path, "q1", timeout_s=10.0, dead_grace_s=0.05) is None
+    assert (
+        ipc_questions.read_question_answers(tmp_path, "q1", timeout_s=10.0, dead_grace_s=0.05)
+        is None
+    )
     assert time.monotonic() - start < 5.0, "the dead-front-end grace never broke the wait"
 
 
 def test_read_question_answer_consumes_the_file(tmp_path: pathlib.Path) -> None:
     # The answer file is unlinked after reading, so a later prompt with the same id cannot re-read.
-    ipc.write_question_answers(tmp_path, "q1", ["first"])
-    assert ipc.read_question_answers(tmp_path, "q1", timeout_s=1.0) == ("first",)
-    assert not (ipc.questions_dir(tmp_path) / "q1.answer").exists()
+    ipc_questions.write_question_answers(tmp_path, "q1", ["first"])
+    assert ipc_questions.read_question_answers(tmp_path, "q1", timeout_s=1.0) == ("first",)
+    assert not (ipc_questions.questions_dir(tmp_path) / "q1.answer").exists()
 
 
 def test_clear_pending_answers_wipes_stale_state(tmp_path: pathlib.Path) -> None:
     ipc_approvals.write_answer(tmp_path, "approval-1", "yes")
-    ipc.write_question_answers(tmp_path, "question-1", ["stale"])
+    ipc_questions.write_question_answers(tmp_path, "question-1", ["stale"])
     process.register_frontend(tmp_path, 12345)
     ipc.clear_pending_answers(tmp_path, started_at=time.time() + 60)
     assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").exists()
-    assert not (ipc.questions_dir(tmp_path) / "question-1.answer").exists()
+    assert not (ipc_questions.questions_dir(tmp_path) / "question-1.answer").exists()
 
 
 def test_an_open_home_sets_aside_a_running_sessions_pack(tmp_path: pathlib.Path) -> None:

@@ -19,7 +19,7 @@ from agent6.app import role_providers
 from agent6.app.machine import agent
 from agent6.harness import loop
 from agent6.machine import contracts
-from agent6.sessions import event_log, ipc, ipc_approvals, process
+from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, process
 from agent6.tools import dispatch, schema
 
 
@@ -78,7 +78,7 @@ def test_stale_answers_cleared_before_state_reexecution(tmp_path: pathlib.Path) 
         state, ipc_approvals.COMMAND_SCOPE
     )  # a stale state-local marker
     ipc_approvals.write_answer(state, "approval-1", "yes")  # stale: from the aborted attempt
-    ipc.write_question_answers(state, "question-1", ["stale"])
+    ipc_questions.write_question_answers(state, "question-1", ["stale"])
     for stale in (
         state / "approvals" / "approval-1.answer",
         state / "questions" / "question-1.answer",
@@ -124,7 +124,7 @@ def test_question_answer_read_from_per_state_dir(tmp_path: pathlib.Path) -> None
     threading.Thread(
         target=lambda: (
             time.sleep(0.2),
-            ipc.write_question_answers(state, "question-1", ["chosen"]),
+            ipc_questions.write_question_answers(state, "question-1", ["chosen"]),
         ),
         daemon=True,
     ).start()
@@ -251,7 +251,7 @@ def test_away_wait_parks_a_prompt_for_the_frontend(tmp_path: pathlib.Path) -> No
 
     def _answer_question_late() -> None:
         time.sleep(0.4)
-        ipc.write_question_answers(state, "question-1", ("blue",))
+        ipc_questions.write_question_answers(state, "question-1", ("blue",))
 
     t2 = threading.Thread(target=_answer_question_late)
     t2.start()

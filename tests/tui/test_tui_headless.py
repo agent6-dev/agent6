@@ -25,7 +25,7 @@ from textual import screen as textual_screen
 from textual import widgets
 
 from agent6.app import stop as app_stop
-from agent6.sessions import ipc, ipc_approvals, manifest, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, manifest, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, dashboard_header, modals, prompts
@@ -663,12 +663,12 @@ def test_waiting_question_keeps_the_message_box_until_tab(
             await pilot.pause()
             await pilot.press("y")
             await pilot.press("enter")
-            assert not ipc.question_answers_written(tmp_path, "q1")
+            assert not ipc_questions.question_answers_written(tmp_path, "q1")
             assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == draft + "y"
             await pilot.press("x", "tab")
             await waits.mounted(pilot, modals.QuestionModal)
             await pilot.press("p", "g", "enter")
-            assert ipc.read_question_answers(tmp_path, "q1", timeout_s=1.0) == ("pg",)
+            assert ipc_questions.read_question_answers(tmp_path, "q1", timeout_s=1.0) == ("pg",)
             await _settle_focus(pilot, bar)
             await pilot.press("y")
             assert bar.text == "xy"
@@ -786,7 +786,7 @@ def test_answer_elsewhere_cannot_send_the_underlying_draft(
             await pilot.press("enter")
             assert not ipc.clear_requested(tmp_path)
             assert not (tmp_path / "steer.answer").exists()
-            assert not ipc.question_answers_written(tmp_path, "question-1")
+            assert not ipc_questions.question_answers_written(tmp_path, "question-1")
             assert isinstance(app.screen, modals.QuestionModal)
             assert ipc.ANSWERED_ELSEWHERE in app.export_screenshot().replace("&#160;", " ")
             await pilot.press("escape")
@@ -2556,7 +2556,7 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
             await pilot.press("escape")
             await pilot.pause()
             assert not isinstance(app.screen, modals.QuestionModal)
-            assert not ipc.question_answers_written(tmp_path, "question-2")
+            assert not ipc_questions.question_answers_written(tmp_path, "question-2")
             # Esc names the set and where it opens again, with no draft to keep.
             assert app.notices[-1] == "question-2 left unanswered\nRun menu: Answer a question"
             assert app.dispatcher.open_pending(tmp_path, folded) is True
@@ -2570,7 +2570,9 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
             assert "question-2 answer saved; the resume delivers it" in app.notices
             # The answer file is on disk until the run reads it: the question is not offered again.
             assert app.dispatcher.open_pending(tmp_path, folded) is False
-            assert ipc.read_question_answers(tmp_path, "question-2", timeout_s=1.0) == ("pg",)
+            assert ipc_questions.read_question_answers(tmp_path, "question-2", timeout_s=1.0) == (
+                "pg",
+            )
 
     asyncio.run(scenario())
 
@@ -2619,7 +2621,9 @@ def test_a_waiting_question_of_a_dead_run_is_answered_for_the_resume(
             await pilot.press("ctrl+s")
             await pilot.pause()
             assert app.dispatcher.open_pending(tmp_path, folded) is False  # the file waits
-            assert ipc.read_question_answers(tmp_path, "question-1", timeout_s=1.0) == ("pg",)
+            assert ipc_questions.read_question_answers(tmp_path, "question-1", timeout_s=1.0) == (
+                "pg",
+            )
 
     asyncio.run(scenario())
 

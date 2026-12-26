@@ -22,7 +22,7 @@ from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
 from agent6.harness.compaction import window
 from agent6.prompts import compaction
 from agent6.providers import anthropic, provider_types, transport
-from agent6.sessions import event_log, ipc, journal_context, layout
+from agent6.sessions import event_log, ipc, ipc_questions, journal_context, layout
 from agent6.tools import operator_prompts, results, schema
 from agent6.ui import directive_actions
 from agent6.ui.cli import fork
@@ -168,7 +168,7 @@ def _drive(
                 assert directive_actions.submit_composer_line(
                     directory, "/compact Keep this focus"
                 )[0]
-            assert ipc.write_question_answers(directory, "q1", ["Late answer"])
+            assert ipc_questions.write_question_answers(directory, "q1", ["Late answer"])
             if not during_tools:
                 steer.append("Unread instruction")
         else:

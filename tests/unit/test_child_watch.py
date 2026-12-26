@@ -16,7 +16,7 @@ from agent6 import budget as agent6_budget
 from agent6 import child_records
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
-from agent6.sessions import event_log, ipc, ipc_approvals, journal, journal_model
+from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, journal, journal_model
 from agent6.tools import operator_prompts, schema
 from agent6.ui.cli import interact
 from agent6.viewmodel import listing
@@ -465,8 +465,8 @@ def _question(*, wait: bool = True) -> dict[str, object]:
     }
 
 
-def _reply(child: pathlib.Path) -> ipc.QuestionReply | None:
-    return ipc.read_question_reply(child, "question-1", timeout_s=0.0)
+def _reply(child: pathlib.Path) -> ipc_questions.QuestionReply | None:
+    return ipc_questions.read_question_reply(child, "question-1", timeout_s=0.0)
 
 
 def test_a_parent_puts_its_childs_question_to_its_own_operator(tmp_path: pathlib.Path) -> None:
@@ -484,7 +484,7 @@ def test_a_parent_puts_its_childs_question_to_its_own_operator(tmp_path: pathlib
         schema.UserQuestion(question="[child 2 child] Which port?", options=("80", "8080")),
         schema.UserQuestion(question="[child 2 child] Which host?"),
     )
-    assert _reply(child) == ipc.QuestionReply(("8080", "localhost"))
+    assert _reply(child) == ipc_questions.QuestionReply(("8080", "localhost"))
     assert [type(row).__name__ for row in parent.rows] == ["QuestionPrompt", "QuestionAnswer"]
 
 
@@ -505,7 +505,7 @@ def test_no_answer_at_the_parent_goes_down_as_no_answer(
         ),
     )
     parent.watch()(child, "child 1 child", "waiting")
-    assert ipc.peek_question_answers(child, "question-1") == ()
+    assert ipc_questions.peek_question_answers(child, "question-1") == ()
 
     # The child's own questioner, parked with nobody attached, reads the outcome.
     monkeypatch.setattr("agent6.portable.has_controlling_tty", lambda: False)
@@ -533,10 +533,10 @@ def test_a_queued_question_is_not_relayed(tmp_path: pathlib.Path) -> None:
 
 def test_a_question_answered_on_the_child_is_left_alone(tmp_path: pathlib.Path) -> None:
     child = _child(tmp_path, _question())
-    assert ipc.write_question_answers(child, "question-1", ("80", "here"))
+    assert ipc_questions.write_question_answers(child, "question-1", ("80", "here"))
     parent = _Parent(tmp_path)
     parent.watch()(child, "child 1 child", "waiting")
-    assert parent.questions == [] and _reply(child) == ipc.QuestionReply(("80", "here"))
+    assert parent.questions == [] and _reply(child) == ipc_questions.QuestionReply(("80", "here"))
 
 
 def test_a_relayed_question_keeps_within_the_length_a_question_may_have(

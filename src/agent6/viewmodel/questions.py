@@ -16,7 +16,7 @@ import pathlib
 import threading
 
 from agent6 import json_shape, paths
-from agent6.sessions import ipc, layout, process
+from agent6.sessions import ipc_questions, layout, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format, listing, tail
 from agent6.viewmodel.machine import logs as machine_logs
@@ -220,7 +220,7 @@ def _session_sets(
             _open_set(session_dir, prompt, session_id=session_dir.name, live=live, title=title)
             for prompt in unanswered
             if not (relayed and prompt.blocking)
-            and not ipc.question_answers_written(session_dir, prompt.id)
+            and not ipc_questions.question_answers_written(session_dir, prompt.id)
         )
     return found
 
@@ -257,7 +257,7 @@ def _machine_sets(
                 agent_state, prompt, machine=machine_dir.name, state=agent_state.name, live=True
             )
             for prompt in unanswered
-            if not ipc.question_answers_written(agent_state, prompt.id)
+            if not ipc_questions.question_answers_written(agent_state, prompt.id)
         )
     return found
 
@@ -273,7 +273,9 @@ def _open_set(
     title: str = "",
 ) -> OpenSet:
     """Return one open set, with whether a draft is saved for it."""
-    drafted = ipc.read_question_draft(answer_dir, prompt.id, len(prompt.questions)) is not None
+    drafted = (
+        ipc_questions.read_question_draft(answer_dir, prompt.id, len(prompt.questions)) is not None
+    )
     return OpenSet(
         session_id=session_id,
         machine=machine,

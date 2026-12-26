@@ -9,7 +9,7 @@ import sys
 import time
 
 from agent6 import grammar, terminal
-from agent6.sessions import id, ipc, ipc_approvals
+from agent6.sessions import id, ipc, ipc_approvals, ipc_questions
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
 from agent6.ui import keymap
@@ -35,7 +35,7 @@ def _print_set(
         session_id: The run, for the command that answers it; "" prints none.
         note: A line under the head, such as when an ended run reads the answer.
     """
-    draft = ipc.read_question_draft(answer_dir, prompt.id, len(prompt.questions))
+    draft = ipc_questions.read_question_draft(answer_dir, prompt.id, len(prompt.questions))
     print(f"{head}: {grammar.plural(len(prompt.questions), 'question')}")
     if note:
         print(f"  {note}")
@@ -56,16 +56,18 @@ def _print_pending(
     """Print each pending question set, its draft, and the command that answers it."""
     session_id = layout.session_id
     for prompt in prompts:
-        draft = ipc.read_question_draft(layout.session_dir, prompt.id, len(prompt.questions))
+        draft = ipc_questions.read_question_draft(
+            layout.session_dir, prompt.id, len(prompt.questions)
+        )
         note = ""
-        if ipc.question_answers_written(layout.session_dir, prompt.id):
+        if ipc_questions.question_answers_written(layout.session_dir, prompt.id):
             kind = "answer saved"
         elif listing.session_is_live(layout.session_dir):
             kind = prompt.kind()
         else:
             kind, note = questions.ENDED, questions.ENDED_NOTE
         if draft is not None:
-            kind += f"; {ipc.DRAFT_SAVED}"
+            kind += f"; {ipc_questions.DRAFT_SAVED}"
         head = f"{session_id} {prompt.id} ({kind})"
         _print_set(head, layout.session_dir, prompt, session_id, note)
 
@@ -88,7 +90,7 @@ def _cmd_answer_open(question_id: str | None) -> int:
         return 0
     now = time.time()
     for n, s in enumerate(sets, start=1):
-        kind = s.status() + (f"; {ipc.DRAFT_SAVED}" if s.drafted else "")
+        kind = s.status() + (f"; {ipc_questions.DRAFT_SAVED}" if s.drafted else "")
         age = s.age(now)
         when = f", asked {age} ago" if age else ""
         head = f"{n}) {s.asker} {s.prompt.id} ({kind}{when})"
@@ -124,8 +126,12 @@ def _answer_picked(sets: tuple[questions.OpenSet, ...]) -> int:
         asked, session_dir=chosen.answer_dir, question_id=prompt.id
     )
     if answers is None:
-        drafted = ipc.read_question_draft(chosen.answer_dir, prompt.id, len(asked)) is not None
-        print(f"{prompt.id} left unanswered" + (f"; {ipc.DRAFT_SAVED}" if drafted else ""))
+        drafted = (
+            ipc_questions.read_question_draft(chosen.answer_dir, prompt.id, len(asked)) is not None
+        )
+        print(
+            f"{prompt.id} left unanswered" + (f"; {ipc_questions.DRAFT_SAVED}" if drafted else "")
+        )
         return 0
     return _write(chosen.answer_dir, chosen.asker, prompt, answers, resume=chosen.session_id)
 
@@ -165,7 +171,7 @@ def _write(
     Returns:
         The exit code: 0 when written, 2 on a refusal.
     """
-    if not ipc.write_question_answers(answer_dir, prompt.id, answers):
+    if not ipc_questions.write_question_answers(answer_dir, prompt.id, answers):
         common.refuse(f"{who}: {ipc.ANSWERED_ELSEWHERE}.")
         return 2
     given = f"answered {who} {prompt.id}"

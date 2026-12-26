@@ -25,7 +25,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import anthropic, openai, provider_types
-from agent6.sessions import ipc, ipc_requests
+from agent6.sessions import ipc, ipc_questions, ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, results
 from agent6.ui import spawn
@@ -242,14 +242,14 @@ def test_directives_hold_valid_text(tmp_path: pathlib.Path) -> None:
 
 def test_an_answer_holds_valid_text(tmp_path: pathlib.Path) -> None:
     """A question's answer stored its lone surrogate as an escape, and the run read it back."""
-    assert ipc.write_question_answers(tmp_path, "q1", ["yes \ud800"])
-    assert ipc.peek_question_answers(tmp_path, "q1") == ("yes \ufffd",)
+    assert ipc_questions.write_question_answers(tmp_path, "q1", ["yes \ud800"])
+    assert ipc_questions.peek_question_answers(tmp_path, "q1") == ("yes \ufffd",)
 
 
 def test_a_draft_holds_valid_text(tmp_path: pathlib.Path) -> None:
     """A draft stored its lone surrogate as an escape, and `agent6 answer` crashed printing it."""
-    ipc.write_question_draft(tmp_path, "q1", ["half \ud800 way"])
-    assert ipc.read_question_draft(tmp_path, "q1", 1) == ("half \ufffd way",)
+    ipc_questions.write_question_draft(tmp_path, "q1", ["half \ud800 way"])
+    assert ipc_questions.read_question_draft(tmp_path, "q1", 1) == ("half \ufffd way",)
 
 
 def test_a_run_task_enters_the_session_valid(monkeypatch: pytest.MonkeyPatch) -> None:

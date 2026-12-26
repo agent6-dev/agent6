@@ -54,7 +54,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
 from agent6.sandbox import tool_paths
-from agent6.sessions import event_log, ipc, journal, journal_model, process
+from agent6.sessions import event_log, ipc, ipc_questions, journal, journal_model, process
 from agent6.tools import command_tools, mcp_catalog, operator_prompts
 from agent6.tools import dispatch as tools_dispatch
 from agent6.tools import policy as tools_policy
@@ -9546,7 +9546,7 @@ def test_a_late_answer_enters_at_the_operator_boundary(tmp_path: pathlib.Path) -
     assert _texts(conversation) == [
         f'<harness topic="presence">OPERATOR PRESENCE: {prompts.presence()}.</harness>'
     ]
-    assert ipc.write_question_answers(tmp_path, "question-1", ["pg"])
+    assert ipc_questions.write_question_answers(tmp_path, "question-1", ["pg"])
     assert loop_steer.operator_boundary(wf, conversation, 2, state) is None
     answers = _texts(conversation)[-1]
     assert answers.startswith("OPERATOR ANSWERS") and "question-1" in answers
@@ -9594,7 +9594,9 @@ def test_finish_delivers_an_answer_that_lands_during_its_turn(
                 )
             if len(calls) == 2:
                 if land_answer:
-                    assert ipc.write_question_answers(saved.session_dir, "question-1", ["pg"])
+                    assert ipc_questions.write_question_answers(
+                        saved.session_dir, "question-1", ["pg"]
+                    )
                 return _tool_resp("finish_session", {"summary": "done"}, tool_id="finish-1")
             assert len(calls) == 3
             snap = loop_snapshot.load_session_snapshot(snapshot_path)
@@ -9641,7 +9643,7 @@ def test_finish_delivers_an_answer_that_lands_during_its_turn(
         assert "question-1" in notices[0] and "Which DB?" in notices[0] and "pg" in notices[0]
         assert result.summary == "Use pg."
         assert [row["ids"] for row in delivered] == [["question-1"]]
-        assert not ipc.question_answers_written(saved.session_dir, "question-1")
+        assert not ipc_questions.question_answers_written(saved.session_dir, "question-1")
     else:
         assert result.summary == "done" and delivered == []
     assert len([row for row in rows if row["type"] == "session.stop"]) == 1
@@ -9704,7 +9706,7 @@ def test_presence_flips_in_a_park_coalesce_at_the_turn_boundary(
             process.unregister_frontend(saved.session_dir, os.getpid())
         elif polls == 4:
             if wake == "answer":
-                assert ipc.write_question_answers(saved.session_dir, "question-1", ["pg"])
+                assert ipc_questions.write_question_answers(saved.session_dir, "question-1", ["pg"])
             else:
                 steers.append("Continue with pg.")
         else:
@@ -9781,7 +9783,7 @@ def test_a_parked_run_wakes_on_a_late_answer(
         polls.append(seconds)
         if len(polls) > 3:
             pytest.fail("the park never woke on the landed answer")
-        ipc.write_question_answers(tmp_path, "question-1", ["x"])
+        ipc_questions.write_question_answers(tmp_path, "question-1", ["x"])
 
     monkeypatch.setattr(loop_steer.time, "sleep", land_the_answer)
     assert loop_steer.park_for_steer(wf, conversation, state, turn=4, reason="quiet") is None

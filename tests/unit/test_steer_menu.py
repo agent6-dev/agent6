@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_questions, process
 from agent6.ui.cli import menu_input, steer_menu
 
 
@@ -806,7 +806,6 @@ def test_pause_menu_answer_asks_a_pending_question_on_the_terminal(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`/answer` lists the pending questions; `/answer ID` asks that set and writes the answer."""
-    from agent6.sessions import ipc
     from agent6.ui.cli import interact
 
     (tmp_path / "logs.jsonl").write_text(
@@ -839,7 +838,7 @@ def test_pause_menu_answer_asks_a_pending_question_on_the_terminal(
     assert "question-2" in printed and "Which DB?" in printed
     assert "no pending question 'question-9'" in printed
     assert asked == [("Which DB?",)]
-    assert ipc.read_question_answers(tmp_path, "question-2", timeout_s=1.0) == ("pg",)
+    assert ipc_questions.read_question_answers(tmp_path, "question-2", timeout_s=1.0) == ("pg",)
     assert "answered question-2; the run reads it at its next turn\n  1. pg\n" in printed
 
 
@@ -847,7 +846,6 @@ def test_terminal_questions_in_the_pause_menu_keep_the_original_pick(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The menu listed the raw question and echoed the raw choice after sending it."""
-    from agent6.sessions import ipc
     from agent6.ui.cli import steer_tty
 
     event = {
@@ -858,7 +856,7 @@ def test_terminal_questions_in_the_pause_menu_keep_the_original_pick(
     }
     start = {"type": "session.start", "mode": "run", "user_task": "t"}
     (tmp_path / "logs.jsonl").write_text(json.dumps(start) + "\n" + json.dumps(event) + "\n")
-    ipc.write_question_draft(tmp_path, "question-1", ["p\u200bg"])
+    ipc_questions.write_question_draft(tmp_path, "question-1", ["p\u200bg"])
 
     def pick(prompt: str, **_kwargs: object) -> str:
         print(prompt)
@@ -869,14 +867,13 @@ def test_terminal_questions_in_the_pause_menu_keep_the_original_pick(
     shown = capsys.readouterr().out
     assert shown.count(r"A\u202eB?") == 2 and shown.count(r"p\u200bg") == 3
     assert "\u202e" not in shown and "\u200b" not in shown
-    assert ipc.peek_question_answers(tmp_path, "question-1") == ("p\u200bg",)
+    assert ipc_questions.peek_question_answers(tmp_path, "question-1") == ("p\u200bg",)
 
 
 def test_pause_menu_answer_marks_a_draft_and_keeps_one_left_early(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`/answer` marks a set with a draft; a dialog left early keeps it and says so."""
-    from agent6.sessions import ipc
     from agent6.ui.cli import interact
 
     (tmp_path / "logs.jsonl").write_text(
@@ -894,7 +891,7 @@ def test_pause_menu_answer_marks_a_draft_and_keeps_one_left_early(
         ),
         encoding="utf-8",
     )
-    ipc.write_question_draft(tmp_path, "question-2", ["pg"])
+    ipc_questions.write_question_draft(tmp_path, "question-2", ["pg"])
     given: list[dict[str, Any]] = []
 
     def _left(_questions: tuple[Any, ...], **kw: Any) -> None:
@@ -907,7 +904,7 @@ def test_pause_menu_answer_marks_a_draft_and_keeps_one_left_early(
     assert "  question-2 (queued; draft saved): Which DB?" in printed
     assert "[agent6] question-2 left unanswered; draft saved" in printed
     assert given == [{"session_dir": tmp_path, "question_id": "question-2"}]
-    assert not ipc.question_answers_written(tmp_path, "question-2")
+    assert not ipc_questions.question_answers_written(tmp_path, "question-2")
 
 
 def test_child_pause_menu_hides_context_commands(

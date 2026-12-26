@@ -1144,7 +1144,7 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
     Esc sent an empty answer per question, and the watch screen had no way back to the question.
     Its notice named the Run menu, which the watch screen does not have.
     """
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_questions
 
     question: dict[str, object] = {
         "type": "question.prompt",
@@ -1179,8 +1179,8 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
                 lambda: isinstance(app.screen, machmod.MachineWatchScreen),
                 "Esc to close the dialog",
             )
-            assert ipc.read_question_draft(state, "question-1", 1) == ("postgres",)
-            assert not ipc.question_answers_written(state, "question-1")
+            assert ipc_questions.read_question_draft(state, "question-1", 1) == ("postgres",)
+            assert not ipc_questions.question_answers_written(state, "question-1")
             notes = [n.message for n in app._notifications]
             assert "question-1 left unanswered; draft saved\nMachine menu: Answer a question" in (
                 notes

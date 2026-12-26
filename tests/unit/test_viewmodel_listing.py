@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import ipc
+from agent6.sessions import ipc_questions
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import comparison, format, listing, wire
 from agent6.viewmodel.session import log as session_log
@@ -536,7 +536,7 @@ def test_a_saved_answer_is_new_work_for_a_finished_run(tmp_path: pathlib.Path) -
     ]
     rd = _write_run(tmp_path, "runs", "r-answered", green)
     assert listing.finished_needs_new_work(rd) is True
-    assert ipc.write_question_answers(rd, "question-1", ["yes"])
+    assert ipc_questions.write_question_answers(rd, "question-1", ["yes"])
     assert listing.finished_needs_new_work(rd) is False
     assert (
         listing.needs_new_work(

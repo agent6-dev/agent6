@@ -13,7 +13,7 @@ import pytest
 
 from agent6 import paths
 from agent6.app import stamps
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc_questions, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import questions
 from agent6.viewmodel.session import state as session_state
@@ -75,7 +75,7 @@ def test_sets_a_run_waits_on_come_first_then_the_rest_oldest_first(tmp_path: pat
     _session(tmp_path, "ended", [_ask("question-1", 100.0)], live=False)
     queued = _session(tmp_path, "queuer", [_ask("question-1", 200.0, wait=False)])
     _session(tmp_path, "waiter", [_ask("question-1", 300.0)])
-    ipc.write_question_draft(queued, "question-1", ["b"])
+    ipc_questions.write_question_draft(queued, "question-1", ["b"])
 
     sets = questions.open_sets(tmp_path, questions.Folds())
 
@@ -95,7 +95,7 @@ def test_an_answered_set_leaves_the_list(tmp_path: pathlib.Path) -> None:
     answered = _session(tmp_path, "answered", [_ask("question-1", 1.0)])
     _append(answered, [{"type": "question.answer", "id": "question-1", "answers": ["a"]}])
     on_disk = _session(tmp_path, "on-disk", [_ask("question-1", 2.0, wait=False)])
-    assert ipc.write_question_answers(on_disk, "question-1", ["b"])
+    assert ipc_questions.write_question_answers(on_disk, "question-1", ["b"])
 
     assert _listed(tmp_path) == []
 

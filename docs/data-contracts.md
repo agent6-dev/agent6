@@ -168,7 +168,7 @@ The file bridge between the harness process and a front-end.
 Serialized fields: [Formats](formats.md#stoprequest).
 
 - **Written by:** sessions/ipc
-- **Other importers:** app/{execution_finish, execution_harness, resume_record, run_open, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, app/review/actions, harness/{loop, loop_finish, loop_steer, operator_bridge}, harness/parallel/work, sessions/{ipc_approvals, ipc_requests}, tools/{dispatch, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{frontend, prompt, review, runner}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, modals, prompts, questions}, ui/web/{actions, question_sets}, viewmodel/{listing, questions}, viewmodel/session/{status, view}
+- **Other importers:** app/{execution_finish, execution_harness, resume_record, run_open, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, app/review/actions, harness/{loop, loop_finish, loop_steer, operator_bridge}, harness/parallel/work, sessions/{ipc_approvals, ipc_questions, ipc_requests}, tools/{dispatch, operator_prompts}, ui/{directive_actions, spawn, steer}, ui/acp/{prompt, review, runner}, ui/cli/{answer_cmd, child_agent, interact, plan_watch, repl, run, steer_menu, steer_tty}, ui/tui/{app, composer, dashboard_children, machines, modals, prompts}, ui/web/{actions, question_sets}, viewmodel/session/status
 - **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py)
 
 ## SessionSnapshot

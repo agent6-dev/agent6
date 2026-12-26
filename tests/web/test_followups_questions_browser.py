@@ -80,7 +80,7 @@ def test_a_question_form_keeps_a_draft_until_send(
     """
     from playwright.sync_api import expect
 
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_questions
 
     session = session_logs.write_run(
         tmp_path,
@@ -97,7 +97,7 @@ def test_a_question_form_keeps_a_draft_until_send(
         ],
         live=True,
     )
-    ipc.write_question_draft(session, "question-1", ["Green", ""])
+    ipc_questions.write_question_draft(session, "question-1", ["Green", ""])
     page, errors = open_page(port)
     page.set_viewport_size({"width": width, "height": 900})
     saves: list[object] = []
@@ -132,19 +132,21 @@ def test_a_question_form_keeps_a_draft_until_send(
     )
     expect(note).to_have_text("Draft saved")
     assert saves == [{"id": "question-1", "draft": ["Green", "it reads well"]}]
-    assert ipc.read_question_draft(session, "question-1", 2) == ("Green", "it reads well")
+    assert ipc_questions.read_question_draft(session, "question-1", 2) == ("Green", "it reads well")
     captures.save(page, "question-draft-saved")
     colour.fill("Blue")
     colour.blur()
     _until(
         page,
-        lambda: ipc.read_question_draft(session, "question-1", 2) == ("Blue", "it reads well"),
+        lambda: (
+            ipc_questions.read_question_draft(session, "question-1", 2) == ("Blue", "it reads well")
+        ),
         "the blur to save the draft",
     )
-    assert not ipc.question_answers_written(session, "question-1")
+    assert not ipc_questions.question_answers_written(session, "question-1")
     send.click()
-    _until(page, lambda: ipc.question_answers_written(session, "question-1"), "Send")
-    assert ipc.peek_question_answers(session, "question-1") == ("Blue", "it reads well")
+    _until(page, lambda: ipc_questions.question_answers_written(session, "question-1"), "Send")
+    assert ipc_questions.peek_question_answers(session, "question-1") == ("Blue", "it reads well")
     # The server publishes the answers, then removes the draft.
     draft = session / "questions" / "question-1.draft"
     _until(page, lambda: not draft.exists(), "the draft to go")
@@ -174,7 +176,7 @@ def test_an_all_empty_send_asks_before_the_agent_gets_empty_answers(
     """An all-empty Send was refused with a message, so no question could be skipped here."""
     from playwright.sync_api import expect
 
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_questions
 
     session = session_logs.write_run(
         tmp_path,
@@ -199,11 +201,11 @@ def test_an_all_empty_send_asks_before_the_agent_gets_empty_answers(
     page.keyboard.press("Enter")
     expect(question).to_have_count(0)
     expect(send).to_be_focused()
-    assert not ipc.question_answers_written(session, "question-1")
+    assert not ipc_questions.question_answers_written(session, "question-1")
     send.click()
     question.get_by_role("button", name="Skip", exact=True).click()
-    _until(page, lambda: ipc.question_answers_written(session, "question-1"), "the skip")
-    assert ipc.peek_question_answers(session, "question-1") == ("",) * len(asked)
+    _until(page, lambda: ipc_questions.question_answers_written(session, "question-1"), "the skip")
+    assert ipc_questions.peek_question_answers(session, "question-1") == ("",) * len(asked)
     assert not errors
 
 
@@ -213,7 +215,7 @@ def test_a_refused_draft_save_shows_the_reason(
     """A draft save the server refuses shows its reason beside Send, in place of Draft saved."""
     from playwright.sync_api import expect
 
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc, ipc_questions
 
     session = session_logs.write_run(
         tmp_path,
@@ -226,7 +228,7 @@ def test_a_refused_draft_save_shows_the_reason(
     box = page.locator(".prompt-box")
     why = box.get_by_role("textbox", name="Why?")
     expect(why).to_be_visible()
-    assert ipc.write_question_answers(session, "question-1", ["from the terminal"])
+    assert ipc_questions.write_question_answers(session, "question-1", ["from the terminal"])
     why.fill("late")
     why.blur()
     expect(box.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE)

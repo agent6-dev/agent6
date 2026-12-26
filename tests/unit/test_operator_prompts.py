@@ -21,7 +21,7 @@ import pytest
 
 from agent6 import terminal
 from agent6.config import model as config_model
-from agent6.sessions import event_log, ipc, ipc_approvals, journal
+from agent6.sessions import event_log, ipc_approvals, ipc_questions, journal
 from agent6.tools import dispatch, operator_prompts, schema, tool_errors
 from agent6.ui.cli import interact, steer_tty
 
@@ -353,7 +353,7 @@ def test_late_answers_are_consumed_once_and_journaled_as_late(tmp_path: pathlib.
     prompts.ask(first, wait=False)
     prompts.ask(second, wait=False)
     assert prompts.collect_answers() == ()
-    assert ipc.write_question_answers(session_dir, "question-2", ["x", "y"])
+    assert ipc_questions.write_question_answers(session_dir, "question-2", ["x", "y"])
     (late,) = prompts.collect_answers()
     assert late.id == "question-2" and late.answers == ("x", "y") and late.questions == second
     (row,) = _of(session_dir, "question.answer")
@@ -361,7 +361,7 @@ def test_late_answers_are_consumed_once_and_journaled_as_late(tmp_path: pathlib.
     assert row["answers"] == ["x", "y"]
     assert prompts.collect_answers() == ()
     assert [p.id for p in prompts.pending()] == ["question-1"]
-    assert not ipc.question_answers_written(session_dir, "question-2")
+    assert not ipc_questions.question_answers_written(session_dir, "question-2")
 
 
 def test_question_ids_continue_from_the_number_given(tmp_path: pathlib.Path) -> None:
@@ -374,7 +374,7 @@ def test_question_ids_continue_from_the_number_given(tmp_path: pathlib.Path) -> 
     prompts = _prompts(session_dir, events, first_question=4, pending=(seeded,))
     prompts.ask((schema.UserQuestion(question="new?"),), wait=False)
     assert [p.id for p in prompts.pending()] == ["question-2", "question-4"]
-    assert ipc.write_question_answers(session_dir, "question-2", ["kept"])
+    assert ipc_questions.write_question_answers(session_dir, "question-2", ["kept"])
     (late,) = prompts.collect_answers()
     assert late.id == "question-2" and late.questions == seeded.questions
 
@@ -411,14 +411,14 @@ def test_a_closed_set_takes_its_draft_with_it(tmp_path: pathlib.Path) -> None:
     events = _sink(session_dir)
 
     def _away_deny(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
-        ipc.write_question_draft(session_dir, request.id, ["half typed"])
+        ipc_questions.write_question_draft(session_dir, request.id, ["half typed"])
         return operator_prompts.QuestionAnswer(
             ("",), "away-deny", status="unanswered", note="away mode deny"
         )
 
     prompts = _prompts(session_dir, events, questioner=_away_deny)
     assert prompts.ask((schema.UserQuestion(question="which?"),)).status == "unanswered"
-    assert ipc.read_question_draft(session_dir, "question-1", 1) is None
+    assert ipc_questions.read_question_draft(session_dir, "question-1", 1) is None
     assert not (session_dir / "questions" / "question-1.draft").exists()
 
 
@@ -429,11 +429,13 @@ def test_the_run_reads_no_draft_as_an_answer(tmp_path: pathlib.Path) -> None:
     """
     session_dir = tmp_path / "s"
     events = _sink(session_dir)
-    waited: list[ipc.QuestionReply | None] = []
+    waited: list[ipc_questions.QuestionReply | None] = []
 
     def _bridge(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
-        ipc.write_question_draft(session_dir, request.id, ["drafted"])
-        waited.append(ipc.read_question_reply(session_dir, request.id, timeout_s=0.3, poll_s=0.05))
+        ipc_questions.write_question_draft(session_dir, request.id, ["drafted"])
+        waited.append(
+            ipc_questions.read_question_reply(session_dir, request.id, timeout_s=0.3, poll_s=0.05)
+        )
         return operator_prompts.QuestionAnswer(
             ("",), "await-frontend", status="unanswered", note="the wait was stopped"
         )
@@ -443,7 +445,7 @@ def test_the_run_reads_no_draft_as_an_answer(tmp_path: pathlib.Path) -> None:
     assert prompts.ask(question).answers == ("",)
     assert waited == [None]
     queued = prompts.ask(question, wait=False)
-    ipc.write_question_draft(session_dir, queued.id, ["drafted"])
+    ipc_questions.write_question_draft(session_dir, queued.id, ["drafted"])
     assert prompts.collect_answers() == ()
     assert [p.id for p in prompts.pending()] == [queued.id]
     assert "drafted" not in (session_dir / "logs.jsonl").read_text(encoding="utf-8")
@@ -499,10 +501,10 @@ def test_a_late_answer_is_journaled_before_its_file_goes(tmp_path: pathlib.Path)
 
     prompts = operator_prompts.OperatorPrompts(journal=failing, session_dir=session_dir)
     prompts.ask((schema.UserQuestion(question="a?"),), wait=False)
-    assert ipc.write_question_answers(session_dir, "question-1", ["x"])
+    assert ipc_questions.write_question_answers(session_dir, "question-1", ["x"])
     with pytest.raises(OSError):
         prompts.collect_answers()
-    assert ipc.question_answers_written(session_dir, "question-1")
+    assert ipc_questions.question_answers_written(session_dir, "question-1")
     assert [p.id for p in prompts.pending()] == ["question-1"]
 
 

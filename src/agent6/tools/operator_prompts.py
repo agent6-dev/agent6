@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import Literal, Protocol
 
 from agent6 import portable, terminal
-from agent6.sessions import ipc, ipc_approvals, journal, journal_operator, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, journal, journal_operator, process
 from agent6.tools import schema, waits
 
 # Who answered, as the answer events journal it: the CLI's terminal ("stdin"), a live TUI, web
@@ -460,13 +460,13 @@ class OperatorPrompts:
         )
         if self._session_dir is not None:
             # The set is closed, answered or not: an operator's draft for it goes.
-            ipc.clear_question_answers(self._session_dir, request.id)
+            ipc_questions.clear_question_answers(self._session_dir, request.id)
         return dataclasses.replace(answer, answers=answers, id=request.id)
 
     def _open(self, request: QuestionRequest) -> None:
         """Clear the question's answer slot, then journal its prompt."""
         if self._session_dir is not None:
-            ipc.clear_question_answers(self._session_dir, request.id)
+            ipc_questions.clear_question_answers(self._session_dir, request.id)
         self._journal(
             journal_operator.QuestionPrompt(
                 id=request.id,
@@ -497,7 +497,7 @@ class OperatorPrompts:
         if self._session_dir is None:
             return tuple(taken)
         for request in list(self._pending.values()):
-            answers = ipc.peek_question_answers(self._session_dir, request.id)
+            answers = ipc_questions.peek_question_answers(self._session_dir, request.id)
             if answers is None:
                 continue
             aligned = (answers + ("",) * len(request.questions))[: len(request.questions)]
@@ -510,7 +510,7 @@ class OperatorPrompts:
                     unseen=False,
                 )
             )
-            ipc.clear_question_answers(self._session_dir, request.id)
+            ipc_questions.clear_question_answers(self._session_dir, request.id)
             del self._pending[request.id]
             taken.append(LateAnswer(request.id, request.questions, aligned))
         return tuple(taken)

@@ -21,7 +21,15 @@ from agent6.context import memory
 from agent6.graph import storage
 from agent6.machine import journal as machine_journal
 from agent6.providers import provider_types
-from agent6.sessions import event_log, ipc, ipc_approvals, ipc_requests, journal, layout, process
+from agent6.sessions import (
+    event_log,
+    ipc_approvals,
+    ipc_questions,
+    ipc_requests,
+    journal,
+    layout,
+    process,
+)
 from agent6.tools import background
 from agent6.ui.cli import init_wizard
 
@@ -46,7 +54,7 @@ WRITERS: dict[str, Callable[[pathlib.Path, pathlib.Path], object]] = {
     "review action": lambda repo, state: ipc_requests.queue_review_action(
         _session(state), "r1", "{}"
     ),
-    "questions dir": lambda repo, state: ipc.questions_dir(_session(state)),
+    "questions dir": lambda repo, state: ipc_questions.questions_dir(_session(state)),
     "session grant": lambda repo, state: ipc_approvals.set_session_allow(
         _session(state), "command"
     ),

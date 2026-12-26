@@ -20,7 +20,7 @@ import pathlib
 import pytest
 
 from agent6 import kinds
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_questions, process
 from agent6.viewmodel import format, listing, transcript
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import state as viewmodel_state
@@ -496,7 +496,7 @@ def test_a_saved_answer_reads_as_saved_not_pending(tmp_path: pathlib.Path) -> No
         {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
     ]
     d = _mk(tmp_path, "saved-answer", ended, parked="", pid=os.getpid())
-    assert ipc.write_question_answers(d, "question-1", ["x"])
+    assert ipc_questions.write_question_answers(d, "question-1", ["x"])
     scan = session_log.scan_session_log(d / "logs.jsonl")
     for facts in (
         scan.status_facts(),

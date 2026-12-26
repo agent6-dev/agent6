@@ -2126,7 +2126,7 @@ def test_an_answer_file_ends_the_editors_pending_request(tmp_path: pathlib.Path)
     `agent6 answer` and the web write that file, and the blocking request never read it.
     """
     from agent6.app import frontend
-    from agent6.sessions import ipc, ipc_approvals
+    from agent6.sessions import ipc_approvals, ipc_questions
     from agent6.tools import schema
     from agent6.ui.acp import frontend as acp_frontend
 
@@ -2165,7 +2165,7 @@ def test_an_answer_file_ends_the_editors_pending_request(tmp_path: pathlib.Path)
     )
     assert verdict == operator_prompts.ApprovalAnswer("yes", "frontend")
 
-    ipc.write_question_answers(tmp_path, "question-1", ["9090"])
+    ipc_questions.write_question_answers(tmp_path, "question-1", ["9090"])
     questioner = front.build_questioner(tmp_path)
     answer = questioner(
         operator_prompts.QuestionRequest(

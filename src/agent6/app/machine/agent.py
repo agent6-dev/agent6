@@ -45,7 +45,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, semantics
 from agent6.providers import provider_calls, provider_types
 from agent6.sandbox import jail_launcher
-from agent6.sessions import event_log, ipc, ipc_approvals, journal, process
+from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, journal, process
 from agent6.tools import dispatch, git_jail, operator_prompts
 from agent6.tools import policy as tools_policy
 from agent6.vcs import commit_message
@@ -310,7 +310,7 @@ def _build_machine_bridges(
     def ask(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
         empty = tuple("" for _ in request.questions)
         if process.frontend_is_live(instance_dir):
-            answers = ipc.read_question_answers(
+            answers = ipc_questions.read_question_answers(
                 agent_state, request.id, live_dir=instance_dir, interrupted=request.interrupted
             )
             if answers is not None:
@@ -319,7 +319,7 @@ def _build_machine_bridges(
             # Park for the front-end rather than inventing "".
             reply = ipc.await_frontend_reply(
                 instance_dir,
-                lambda: ipc.read_question_answers(
+                lambda: ipc_questions.read_question_answers(
                     agent_state,
                     request.id,
                     timeout_s=20.0,

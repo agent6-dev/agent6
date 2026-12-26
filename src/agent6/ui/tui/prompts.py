@@ -17,7 +17,7 @@ from typing import Any
 from textual import app as textual_app
 
 from agent6 import terminal
-from agent6.sessions import ipc
+from agent6.sessions import ipc, ipc_questions
 from agent6.ui.tui import modals
 from agent6.viewmodel.session import records as state_types
 
@@ -84,8 +84,8 @@ class PromptDispatcher:
                     terminal.escape_unprintable(qp.questions[0].question) if qp.questions else ""
                 )
                 drafted = (
-                    f"; {ipc.DRAFT_SAVED}"
-                    if ipc.read_question_draft(session_dir, qp.id, len(qp.questions))
+                    f"; {ipc_questions.DRAFT_SAVED}"
+                    if ipc_questions.read_question_draft(session_dir, qp.id, len(qp.questions))
                     else ""
                 )
                 self._app.notify(
@@ -123,7 +123,7 @@ class PromptDispatcher:
         """
         if f"{session_dir}|{qp.id}" in self._open:
             return False
-        if ipc.question_answers_written(session_dir, qp.id):
+        if ipc_questions.question_answers_written(session_dir, qp.id):
             return False  # answered here already; the run reads the file at its next turn
         self.claim(session_dir, qp.id)
         self._push(session_dir, qp, queued=not (qp.blocking and live), live=live)
@@ -148,7 +148,7 @@ class PromptDispatcher:
         """Push a question's modal, filled from its draft and saving to it."""
 
         def save(draft: tuple[str, ...]) -> None:
-            ipc.write_question_draft(session_dir, qp.id, draft)
+            ipc_questions.write_question_draft(session_dir, qp.id, draft)
 
         modal = modals.QuestionModal(
             qp.id,
@@ -156,7 +156,7 @@ class PromptDispatcher:
             from_harness=qp.from_harness,
             queued=queued,
             live=live,
-            draft=ipc.read_question_draft(session_dir, qp.id, len(qp.questions)) or (),
+            draft=ipc_questions.read_question_draft(session_dir, qp.id, len(qp.questions)) or (),
             save_draft=save,
         )
         self._open[f"{session_dir}|{qp.id}"] = modal
@@ -197,14 +197,17 @@ class PromptDispatcher:
             if answers is None:
                 # Esc: the question stays pending, with its draft when one was typed.
                 left = f"{prompt_id} left unanswered"
-                if ipc.read_question_draft(session_dir, qp.id, len(qp.questions)) is not None:
-                    left += f"; {ipc.DRAFT_SAVED}"
+                if (
+                    ipc_questions.read_question_draft(session_dir, qp.id, len(qp.questions))
+                    is not None
+                ):
+                    left += f"; {ipc_questions.DRAFT_SAVED}"
                 self._app.notify(f"{left}\n{self._reopen}", timeout=6.0)
                 return
             if not queued and not self._answerable():
                 self._app.notify(self._lost, severity="warning", timeout=6.0)
                 return
-            if not ipc.write_question_answers(session_dir, prompt_id, answers):
+            if not ipc_questions.write_question_answers(session_dir, prompt_id, answers):
                 self._app.notify(ipc.ANSWERED_ELSEWHERE, severity="warning", timeout=6.0)
                 return
             if queued:

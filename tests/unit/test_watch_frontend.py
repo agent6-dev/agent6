@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import ipc, ipc_approvals, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, process
 from agent6.ui import keymap
 from agent6.ui.cli import interact, plan_watch
 from agent6.viewmodel import tail
@@ -196,7 +196,9 @@ def test_react_answers_a_new_live_question(tmp_path: pathlib.Path, monkeypatch: 
         "questions": [{"question": "which?", "options": ["alpha", "beta"]}],
     }
     fe.react(event)
-    assert json.loads((ipc.questions_dir(tmp_path) / "question-1.answer").read_text()) == ["beta"]
+    assert json.loads(
+        (ipc_questions.questions_dir(tmp_path) / "question-1.answer").read_text()
+    ) == ["beta"]
 
 
 def test_a_question_left_early_on_attach_sends_nothing_and_keeps_its_draft(
@@ -205,7 +207,7 @@ def test_a_question_left_early_on_attach_sends_nothing_and_keeps_its_draft(
     """A dialog left at end of input sent "" for every question, which the run took as answers."""
 
     def _left(_qs: object, until: object = None, **draft: Any) -> None:
-        ipc.write_question_draft(draft["session_dir"], draft["question_id"], ["half"])
+        ipc_questions.write_question_draft(draft["session_dir"], draft["question_id"], ["half"])
 
     monkeypatch.setattr(interact, "default_stdin_questioner", _left)
     process.write_worker_pid(tmp_path, os.getpid())
@@ -218,8 +220,8 @@ def test_a_question_left_early_on_attach_sends_nothing_and_keeps_its_draft(
     for ev in history:
         fe.react(ev)
     fe.react({"type": "question.prompt", "id": "question-1", "questions": [{"question": "q?"}]})
-    assert not ipc.question_answers_written(tmp_path, "question-1")
-    assert ipc.read_question_draft(tmp_path, "question-1", 1) == ("half",)
+    assert not ipc_questions.question_answers_written(tmp_path, "question-1")
+    assert ipc_questions.read_question_draft(tmp_path, "question-1", 1) == ("half",)
     assert view.notices == ["[agent6] question-1 left unanswered; draft saved"]
 
 
@@ -301,7 +303,7 @@ def test_resumed_execution_reuses_prompt_ids_and_is_still_answered(
     assert (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").read_text(
         encoding="utf-8"
     ) == "yes"
-    assert (ipc.questions_dir(tmp_path) / "question-1.answer").exists()
+    assert (ipc_questions.questions_dir(tmp_path) / "question-1.answer").exists()
 
 
 def test_an_answer_that_lost_to_another_surface_is_reported(

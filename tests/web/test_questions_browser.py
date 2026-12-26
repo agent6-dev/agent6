@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import paths
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_questions, process
 from agent6.viewmodel import questions
 from tests.web import captures, session_logs, test_machine_browser, test_web_browser
 
@@ -68,7 +68,7 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
         tmp_path, "queued-run-BBB222", [_ask(600, "Keep the cache?", wait=False)], live=True
     )
     ended = session_logs.write_run(tmp_path, "ended-run-CCC333", [_ask(300, "Which port?", "Why?")])
-    ipc.write_question_draft(queued, "question-1", ["yes, for now"])
+    ipc_questions.write_question_draft(queued, "question-1", ["yes, for now"])
     page, errors = open_page(port)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"http://127.0.0.1:{port}/#/questions")
@@ -102,22 +102,24 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
     first = cards.nth(0)
     first.get_by_role("button", name="pg", exact=True).click()
     first.get_by_role("button", name="Send", exact=True).click()
-    _until(page, lambda: ipc.question_answers_written(waiting, "question-1"), "the answer")
-    assert ipc.peek_question_answers(waiting, "question-1") == ("pg",)
+    _until(
+        page, lambda: ipc_questions.question_answers_written(waiting, "question-1"), "the answer"
+    )
+    assert ipc_questions.peek_question_answers(waiting, "question-1") == ("pg",)
     expect(cards).to_have_count(2)
     expect(page.get_by_role("link", name="Questions, 2 open")).to_be_visible()
 
     port_field = page.get_by_role("textbox", name="Which port?")
     port_field.fill("8080")
-    assert ipc.write_question_answers(queued, "question-1", ["no"])
-    assert ipc.write_question_answers(ended, "question-1", ["9090", "free"])
+    assert ipc_questions.write_question_answers(queued, "question-1", ["no"])
+    assert ipc_questions.write_question_answers(ended, "question-1", ["9090", "free"])
     closed = page.locator(".qset.closed")
     expect(closed.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE, timeout=10_000)
     expect(port_field).to_be_disabled()
     expect(page.locator(".qset:not(.closed)")).to_have_count(0)
     expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
     expect(page.get_by_role("link", name="Questions", exact=True)).to_be_visible()
-    assert ipc.peek_question_answers(ended, "question-1") == ("9090", "free")
+    assert ipc_questions.peek_question_answers(ended, "question-1") == ("9090", "free")
     # The typed draft's save after the other answer is refused with 422, as the note says.
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 
@@ -143,11 +145,11 @@ def test_an_all_empty_send_asks_before_the_agent_gets_an_empty_answer(
     captures.save(page, "questions-skip-confirm")
     page.keyboard.press("Enter")
     expect(question).to_have_count(0)
-    assert not ipc.question_answers_written(session, "question-1")
+    assert not ipc_questions.question_answers_written(session, "question-1")
     send.click()
     question.get_by_role("button", name="Skip", exact=True).click()
-    _until(page, lambda: ipc.question_answers_written(session, "question-1"), "the skip")
-    assert ipc.peek_question_answers(session, "question-1") == ("",)
+    _until(page, lambda: ipc_questions.question_answers_written(session, "question-1"), "the skip")
+    assert ipc_questions.peek_question_answers(session, "question-1") == ("",)
     expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
     assert not errors
 
@@ -178,9 +180,13 @@ def test_a_machines_set_is_answered_in_its_agent_state(
     field = card.get_by_role("textbox", name="Which branch?")
     field.fill("main")
     field.blur()
-    _until(page, lambda: ipc.read_question_draft(state, "question-1", 1) == ("main",), "the draft")
+    _until(
+        page,
+        lambda: ipc_questions.read_question_draft(state, "question-1", 1) == ("main",),
+        "the draft",
+    )
     card.get_by_role("button", name="Send", exact=True).click()
-    _until(page, lambda: ipc.question_answers_written(state, "question-1"), "the answer")
-    assert ipc.peek_question_answers(state, "question-1") == ("main",)
+    _until(page, lambda: ipc_questions.question_answers_written(state, "question-1"), "the answer")
+    assert ipc_questions.peek_question_answers(state, "question-1") == ("main",)
     expect(page.get_by_text(questions.NONE_OPEN)).to_be_visible()
     assert not errors

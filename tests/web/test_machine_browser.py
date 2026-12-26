@@ -1030,7 +1030,7 @@ def test_a_machines_question_form_keeps_a_draft_until_send(
     """
     from playwright.sync_api import expect
 
-    from agent6.sessions import ipc
+    from agent6.sessions import ipc_questions
 
     ask = {
         "type": "question.prompt",
@@ -1039,7 +1039,7 @@ def test_a_machines_question_form_keeps_a_draft_until_send(
     }
     machine = _machine(tmp_path, "asking", LOOP, [], [*_talk(1), ask], alive=True)
     state = machine / "states" / "0000-work"
-    ipc.write_question_draft(state, "question-1", ["8080"])
+    ipc_questions.write_question_draft(state, "question-1", ["8080"])
     page, errors = _open(open_page, port, "asking")
     box = page.locator(".conv-box .prompts .prompt-box")
     field = box.get_by_role("textbox", name="Which port?")
@@ -1048,16 +1048,16 @@ def test_a_machines_question_form_keeps_a_draft_until_send(
     field.fill("9090")
     field.blur()
     for _ in range(100):
-        if ipc.read_question_draft(state, "question-1", 1) == ("9090",):
+        if ipc_questions.read_question_draft(state, "question-1", 1) == ("9090",):
             break
         page.wait_for_timeout(100)
-    assert ipc.read_question_draft(state, "question-1", 1) == ("9090",)
+    assert ipc_questions.read_question_draft(state, "question-1", 1) == ("9090",)
     box.get_by_role("button", name="Send", exact=True).click()
     drafted = state / "questions" / "question-1.draft"
     for _ in range(100):
-        if ipc.question_answers_written(state, "question-1") and not drafted.exists():
+        if ipc_questions.question_answers_written(state, "question-1") and not drafted.exists():
             break
         page.wait_for_timeout(100)
-    assert ipc.peek_question_answers(state, "question-1") == ("9090",)
+    assert ipc_questions.peek_question_answers(state, "question-1") == ("9090",)
     assert not drafted.exists()
     assert not errors

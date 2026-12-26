@@ -11,7 +11,7 @@ import pytest
 
 from agent6 import paths, review_records
 from agent6.app.review import actions as review_actions
-from agent6.sessions import event_log, ipc, process
+from agent6.sessions import event_log, ipc_questions, process
 from agent6.ui.acp import runner, server, session, updates
 from agent6.viewmodel import transcript
 from tests import review_helpers
@@ -373,7 +373,9 @@ def test_answer_writes_the_pending_questions_file_and_never_reaches_the_model(
         "answered question-7; saved: the next prompt resumes the run and delivers it\n  1. pg"
         in _notices(out)
     )
-    assert ipc.read_question_answers(saved.session_dir, "question-7", timeout_s=1.0) == ("pg",)
+    assert ipc_questions.read_question_answers(saved.session_dir, "question-7", timeout_s=1.0) == (
+        "pg",
+    )
     out.seek(0)
     out.truncate()
     _prompt(connection, current, "/answer question-9 x")

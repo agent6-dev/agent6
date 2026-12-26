@@ -18,7 +18,7 @@ from typing import Any, override
 import pytest
 
 from agent6 import portable
-from agent6.sessions import event_log, ipc, ipc_approvals, process
+from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, process
 from agent6.tools import operator_prompts, schema
 from agent6.ui import keymap, steer
 from agent6.ui.cli import interact, live, steer_tty
@@ -854,7 +854,7 @@ def test_the_questioner_waits_for_a_later_front_end_when_nothing_is_set(
 
     def attach_and_answer() -> None:
         process.register_frontend(tmp_path, os.getpid())
-        ipc.write_question_answers(tmp_path, "question-1", ["b"])
+        ipc_questions.write_question_answers(tmp_path, "question-1", ["b"])
 
     _when_called(monkeypatch, ipc, "await_frontend_reply", attach_and_answer)
     answer = _prompts(tmp_path, events).ask(_question())

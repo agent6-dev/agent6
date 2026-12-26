@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent6.models import registry
-from agent6.sessions import ipc, process, shells
+from agent6.sessions import ipc_questions, process, shells
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format, listing, policy, review
 from agent6.viewmodel.session import records as state_types
@@ -235,7 +235,7 @@ def session_state_as_dict(
         finished=state.finished,
         stop_reason=state.stop_reason,
         verification=state.verification,
-        saved_answers=len(ipc.saved_question_answers(session_dir)) if session_dir else 0,
+        saved_answers=len(ipc_questions.saved_question_answers(session_dir)) if session_dir else 0,
     )
     d["budget"] = budget_dict(state.budget)
     current = session_fold.open_approval_of(state)

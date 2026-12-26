@@ -16,7 +16,7 @@ from textual import widgets
 from textual.widgets._footer import FooterKey
 
 from agent6 import paths
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_questions, process
 from agent6.ui.tui import modals
 from agent6.ui.tui import questions as questions_screen
 from tests.tui import waits
@@ -70,7 +70,7 @@ def _three_sets(repo: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib
         {"ts": 200.0, "questions": [{"question": "Which port?"}, {"question": "Why?"}]},
         live=False,
     )
-    ipc.write_question_draft(queued, "question-1", ["yes, for now"])
+    ipc_questions.write_question_draft(queued, "question-1", ["yes, for now"])
     return waiting, queued, ended
 
 
@@ -117,7 +117,7 @@ def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
             assert app.notices[-1] == (
                 "question-1 left unanswered; draft saved\nQuestions menu: Answer a question"
             )
-            assert not ipc.question_answers_written(queued, "question-1")
+            assert not ipc_questions.question_answers_written(queued, "question-1")
 
             await pilot.press("enter")
             await waits.wait_for(
@@ -125,7 +125,7 @@ def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
             )
             await pilot.press("ctrl+s")
             await waits.wait_for(pilot, lambda: app.screen is screen, "Send back to the list")
-            assert ipc.peek_question_answers(queued, "question-1") == ("yes, for now",)
+            assert ipc_questions.peek_question_answers(queued, "question-1") == ("yes, for now",)
             screen.action_refresh()
             assert [row[1] for row in _rows(app)] == ["waiting-run-AAAAAA", "ended-run-CCCCCC"]
 
@@ -221,13 +221,15 @@ def test_terminal_questions_send_the_picked_option_not_its_escape(
             await pilot.click("#opt-1-0")
             await waits.wait_for(
                 pilot,
-                lambda: ipc.read_question_draft(run, "question-1", 2) == (option, option),
+                lambda: ipc_questions.read_question_draft(run, "question-1", 2) == (option, option),
                 "the two picks",
             )
             await pilot.click("#opt-1-1")
             await waits.wait_for(
                 pilot,
-                lambda: ipc.read_question_draft(run, "question-1", 2) == (option, r"p\u200bg"),
+                lambda: (
+                    ipc_questions.read_question_draft(run, "question-1", 2) == (option, r"p\u200bg")
+                ),
                 "the changed pick with the same label",
             )
             await pilot.press("escape")
@@ -239,7 +241,7 @@ def test_terminal_questions_send_the_picked_option_not_its_escape(
             assert r"A\u202eB?" in shown and shown.count(r"p\u200bg") == 6
             assert "\u202e" not in shown and "\u200b" not in shown
             await pilot.press("ctrl+s")
-            assert ipc.peek_question_answers(run, "question-1") == (option, r"p\u200bg")
+            assert ipc_questions.peek_question_answers(run, "question-1") == (option, r"p\u200bg")
 
     asyncio.run(scenario())
 
@@ -259,7 +261,7 @@ def test_a_set_answered_elsewhere_withdraws_its_form(
             await waits.wait_for(
                 pilot, lambda: isinstance(app.screen, modals.QuestionModal), "the dialog"
             )
-            assert ipc.write_question_answers(waiting, "question-1", ["pg"])
+            assert ipc_questions.write_question_answers(waiting, "question-1", ["pg"])
             screen.action_refresh()
             await pilot.pause()
             assert isinstance(app.screen, modals.QuestionModal)
@@ -271,7 +273,7 @@ def test_a_set_answered_elsewhere_withdraws_its_form(
                 lambda: ipc.ANSWERED_ELSEWHERE in app.notices,
                 "the answered-elsewhere notice",
             )
-            assert ipc.peek_question_answers(waiting, "question-1") == ("pg",)
+            assert ipc_questions.peek_question_answers(waiting, "question-1") == ("pg",)
 
     asyncio.run(scenario())
 

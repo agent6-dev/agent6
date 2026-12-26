@@ -28,7 +28,14 @@ from agent6 import portable
 from agent6.app import frontend
 from agent6.app.parallel import relay as child_watch
 from agent6.config import model as config_model
-from agent6.sessions import event_log, ipc_approvals, journal, journal_operator, process
+from agent6.sessions import (
+    event_log,
+    ipc_approvals,
+    ipc_questions,
+    journal,
+    journal_operator,
+    process,
+)
 from agent6.sessions import ipc as sessions_ipc
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.cli import interact, steer_tty
@@ -149,7 +156,7 @@ def _read_until(master: int, marker: bytes, buf: bytes, deadline: float) -> byte
 @pytest.mark.needs_dev_tty
 def test_the_terminal_dialog_offers_the_draft_and_enter_keeps_it(tmp_path: pathlib.Path) -> None:
     """A question with a drafted answer shows it, and an empty line answers with it."""
-    sessions_ipc.write_question_draft(tmp_path, "question-1", ["drafted"])
+    ipc_questions.write_question_draft(tmp_path, "question-1", ["drafted"])
 
     def child() -> int:
         answers = interact.default_stdin_questioner(
@@ -165,7 +172,7 @@ def test_the_terminal_dialog_offers_the_draft_and_enter_keeps_it(tmp_path: pathl
 @pytest.mark.needs_dev_tty
 def test_ctrl_c_in_the_terminal_dialog_keeps_what_was_entered(tmp_path: pathlib.Path) -> None:
     """Ctrl-C midway keeps the answers given as the draft, says so, and still interrupts."""
-    sessions_ipc.write_question_draft(tmp_path, "question-1", ["", "kept"])
+    ipc_questions.write_question_draft(tmp_path, "question-1", ["", "kept"])
 
     def child() -> int:
         # tach's pytest plugin holds a native SIGINT handler that swallows Ctrl-C.
@@ -179,7 +186,7 @@ def test_ctrl_c_in_the_terminal_dialog_keeps_what_was_entered(tmp_path: pathlib.
                 questions, session_dir=tmp_path, question_id="question-1"
             )
         except KeyboardInterrupt:
-            drafted = sessions_ipc.read_question_draft(tmp_path, "question-1", 2)
+            drafted = ipc_questions.read_question_draft(tmp_path, "question-1", 2)
             return 0 if drafted == ("typed", "kept") else 14
         return 13
 
@@ -491,9 +498,9 @@ def test_a_headless_question_park_says_where_to_answer_and_that_it_was(
 
     def _reply(
         _d: object, _r: object, *, interrupted: Callable[[], bool]
-    ) -> sessions_ipc.QuestionReply:
+    ) -> ipc_questions.QuestionReply:
         assert not interrupted()
-        return sessions_ipc.QuestionReply(("yes",))
+        return ipc_questions.QuestionReply(("yes",))
 
     monkeypatch.setattr(sessions_ipc, "await_frontend_reply", _reply)
     ask = operator_prompts.OperatorPrompts(
@@ -561,8 +568,6 @@ def test_a_filed_answer_ends_the_terminal_prompt(tmp_path: pathlib.Path) -> None
     The approval and the question both read it and the journal names the source; every other
     reviewer's "answered" was a lie while the run waited on the terminal.
     """
-    from agent6.sessions import ipc
-
     session_dir = tmp_path / "run"
     session_dir.mkdir()
 
@@ -602,7 +607,7 @@ def test_a_filed_answer_ends_the_terminal_prompt(tmp_path: pathlib.Path) -> None
             if ready:
                 buf += os.read(master, 4096)
         assert b"port?" in buf, f"question never prompted: {buf[-500:]!r}"
-        ipc.write_question_answers(session_dir, "question-1", ["9090"])
+        ipc_questions.write_question_answers(session_dir, "question-1", ["9090"])
         _, status = os.waitpid(pid, 0)
         assert os.waitstatus_to_exitcode(status) == 0, buf[-800:]
         assert b"answered elsewhere" in buf

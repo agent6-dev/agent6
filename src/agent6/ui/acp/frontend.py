@@ -21,7 +21,7 @@ from agent6 import budget, kinds
 from agent6.app import frontend
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot
-from agent6.sessions import event_log, ipc, ipc_approvals, layout, process
+from agent6.sessions import event_log, ipc_approvals, ipc_questions, layout, process
 from agent6.tools import operator_prompts
 from agent6.ui import keymap, steer
 from agent6.ui.acp import child_stream
@@ -181,7 +181,7 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
                     note="the editor cannot take questions: not queued, no answer",
                 )
             if not all(question.options for question in request.questions):
-                filed = ipc.read_question_answers(session_dir, request.id, timeout_s=0.0)
+                filed = ipc_questions.read_question_answers(session_dir, request.id, timeout_s=0.0)
                 if filed is not None:
                     return operator_prompts.QuestionAnswer(filed, "frontend")
                 # ACP v1 renders option buttons only, so a free-form question reached nobody.
@@ -204,14 +204,16 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
                         request.call_id,
                         lambda: (
                             request.interrupted()
-                            or ipc.question_answers_written(session_dir, request.id)
+                            or ipc_questions.question_answers_written(session_dir, request.id)
                             or time.monotonic() >= deadline
                         ),
                     )
                 except TimeoutError:
                     answer = None
                 if answer is None:
-                    filed = ipc.read_question_answers(session_dir, request.id, timeout_s=0.0)
+                    filed = ipc_questions.read_question_answers(
+                        session_dir, request.id, timeout_s=0.0
+                    )
                     if filed is not None:
                         return operator_prompts.QuestionAnswer(filed, "frontend")
                 answers.append(answer or "")

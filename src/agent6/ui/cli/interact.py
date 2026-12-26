@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from agent6 import portable, terminal
-from agent6.sessions import ipc, ipc_approvals, layout, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, layout, process
 from agent6.tools import operator_prompts, schema
 from agent6.ui import keymap
 from agent6.ui import steer as ui_steer
@@ -232,7 +232,7 @@ def build_approver(
 
 
 def _bridged(
-    request: operator_prompts.QuestionRequest, reply: ipc.QuestionReply
+    request: operator_prompts.QuestionRequest, reply: ipc_questions.QuestionReply
 ) -> operator_prompts.QuestionAnswer:
     """Return the outcome the bridge held: a front-end's answers, or a parent's "no answer".
 
@@ -267,7 +267,7 @@ def _await_front_end(
     """
     reply = ipc.await_frontend_reply(
         session_dir,
-        lambda: ipc.read_question_reply(
+        lambda: ipc_questions.read_question_reply(
             session_dir,
             request.id,
             timeout_s=20.0,
@@ -325,7 +325,7 @@ def build_questioner(
             # A run with no terminal says on stderr what it waits on and that it was answered.
             if not portable.has_controlling_tty():
                 park()
-            reply = ipc.read_question_reply(
+            reply = ipc_questions.read_question_reply(
                 session_dir, request.id, interrupted=request.interrupted
             )
             if reply is not None:
@@ -356,13 +356,14 @@ def build_questioner(
             stdin_answers = default_stdin_questioner(
                 questions,
                 until=lambda: (
-                    request.interrupted() or ipc.question_answers_written(session_dir, request.id)
+                    request.interrupted()
+                    or ipc_questions.question_answers_written(session_dir, request.id)
                 ),
                 session_dir=session_dir,
                 question_id=request.id,
             )
         if stdin_answers is None:
-            filed = ipc.read_question_reply(session_dir, request.id, timeout_s=0.0)
+            filed = ipc_questions.read_question_reply(session_dir, request.id, timeout_s=0.0)
             if filed is not None:
                 steer_tty.tty_message("[agent6] answered elsewhere.\n")
                 return _bridged(request, filed)
@@ -436,7 +437,7 @@ def default_stdin_questioner(
         KeyboardInterrupt: Ctrl-C, after saying the draft was saved.
     """
     saved = (
-        ipc.read_question_draft(session_dir, question_id, len(questions))
+        ipc_questions.read_question_draft(session_dir, question_id, len(questions))
         if session_dir is not None
         else None
     )
@@ -446,13 +447,13 @@ def default_stdin_questioner(
         """Save what was entered over the draft, unless another route closed the set."""
         if session_dir is not None and not (until is not None and until()):
             drafted[: len(entered)] = entered
-            ipc.write_question_draft(session_dir, question_id, drafted)
+            ipc_questions.write_question_draft(session_dir, question_id, drafted)
 
     try:
         return _ask_series(questions, until, drafted, keep)
     except KeyboardInterrupt:
         if session_dir is not None and any(drafted):
-            steer_tty.tty_message(f"\n[agent6] {question_id}: {ipc.DRAFT_SAVED}\n")
+            steer_tty.tty_message(f"\n[agent6] {question_id}: {ipc_questions.DRAFT_SAVED}\n")
         raise
 
 

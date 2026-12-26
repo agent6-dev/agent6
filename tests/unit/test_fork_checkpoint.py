@@ -44,7 +44,7 @@ from agent6.harness import (
     run_chain,
     toolset,
 )
-from agent6.sessions import attachments, event_log, ipc, outputs
+from agent6.sessions import attachments, event_log, ipc_questions, outputs
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, operator_prompts
 from agent6.ui.cli import entry, fork, resume
@@ -1317,7 +1317,7 @@ def test_forking_a_finished_run_with_no_new_work_is_refused(
 
     assert fork_cli._cmd_fork((), "done-run") == 2
     # The source's saved answer is its own resume's new work, not a fork's: the child has none.
-    assert ipc.write_question_answers(layout.session_dir, "question-1", ["yes"])
+    assert ipc_questions.write_question_answers(layout.session_dir, "question-1", ["yes"])
     assert fork_cli._cmd_fork((), "done-run") == 2
 
     err = capsys.readouterr().err

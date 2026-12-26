@@ -13,7 +13,15 @@ import subprocess
 import sys
 
 from agent6 import errors, json_shape, paths
-from agent6.sessions import id, ipc, ipc_approvals, journal_operator, journal_types, process
+from agent6.sessions import (
+    id,
+    ipc,
+    ipc_approvals,
+    ipc_questions,
+    journal_operator,
+    journal_types,
+    process,
+)
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
 from agent6.ui import keymap
@@ -444,13 +452,17 @@ class _CliFrontEnd:
                 )
             if answers is None and not watch.closed():
                 # Left early: nothing is sent, and the set stays pending with its draft.
-                drafted = ipc.read_question_draft(self._session_dir, prompt_id, len(questions))
+                drafted = ipc_questions.read_question_draft(
+                    self._session_dir, prompt_id, len(questions)
+                )
                 left = f"[agent6] {prompt_id} left unanswered"
-                self._view.notice(left if drafted is None else f"{left}; {ipc.DRAFT_SAVED}")
+                self._view.notice(
+                    left if drafted is None else f"{left}; {ipc_questions.DRAFT_SAVED}"
+                )
             elif (
                 answers is not None
                 and not watch.closed()
-                and not ipc.write_question_answers(self._session_dir, prompt_id, answers)
+                and not ipc_questions.write_question_answers(self._session_dir, prompt_id, answers)
             ):
                 watch.closed_by = ipc.ANSWERED_ELSEWHERE
         if watch.closed_by:

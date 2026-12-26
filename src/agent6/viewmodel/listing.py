@@ -15,7 +15,7 @@ from collections.abc import Container, Iterable, Mapping, Sequence
 from typing import NotRequired, TypedDict
 
 from agent6 import errors, kinds, paths
-from agent6.sessions import child_dispatch, ipc, layout, process
+from agent6.sessions import child_dispatch, ipc_questions, layout, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import comparison, events, format, merges, review
@@ -616,7 +616,7 @@ def finished_needs_new_work(session_dir: pathlib.Path) -> bool:
         finished=scan.finished,
         stop_reason=scan.stop_reason,
         verification=scan.verification,
-        saved_answers=len(ipc.saved_question_answers(session_dir)),
+        saved_answers=len(ipc_questions.saved_question_answers(session_dir)),
     )
 
 

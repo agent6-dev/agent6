@@ -22,7 +22,7 @@ from agent6.app.parallel import resume as child_resume
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.harness import loop_snapshot
-from agent6.sessions import child_dispatch, id, ipc, ipc_requests
+from agent6.sessions import child_dispatch, id, ipc, ipc_questions, ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read, worktree_ops
@@ -326,7 +326,7 @@ def reopen_record(
         finished=scan.finished,
         stop_reason=scan.stop_reason,
         verification=scan.verification,
-        saved_answers=len(ipc.saved_question_answers(layout.session_dir)),
+        saved_answers=len(ipc_questions.saved_question_answers(layout.session_dir)),
     )
     if scan.finished and scan.stop_reason == "undone":
         # The fork is the continuation; resuming here would redo the taken-back edit.

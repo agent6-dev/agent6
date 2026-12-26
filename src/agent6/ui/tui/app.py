@@ -38,7 +38,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
 from agent6 import directive, errors, pack
 from agent6.app import fork, reporter, stop, undo
 from agent6.models import choices
-from agent6.sessions import ipc, journal_types, layout, process, shells
+from agent6.sessions import ipc, ipc_questions, journal_types, layout, process, shells
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import directive_actions, keymap, spawn
 from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, prompts, theme
@@ -245,10 +245,10 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     def waiting_label(self) -> str:
         """Return the status label, marked when the question set the run waits on has a draft."""
         waited = next((q for q in self.state.questions if q.blocking and not q.answered), None)
-        if waited is not None and ipc.read_question_draft(
+        if waited is not None and ipc_questions.read_question_draft(
             self.session_dir, waited.id, len(waited.questions)
         ):
-            return f"{self.status_label} · {waited.id}: {ipc.DRAFT_SAVED}"
+            return f"{self.status_label} · {waited.id}: {ipc_questions.DRAFT_SAVED}"
         return self.status_label
 
     def run_title(self) -> str:
@@ -987,7 +987,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             finished=s.finished,
             stop_reason=s.stop_reason,
             verification=s.verification,
-            saved_answers=len(ipc.saved_question_answers(self.session_dir)),
+            saved_answers=len(ipc_questions.saved_question_answers(self.session_dir)),
         )
 
     def model_call_in_flight(self) -> bool:

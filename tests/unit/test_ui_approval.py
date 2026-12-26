@@ -13,7 +13,7 @@ import time
 import pytest
 
 from agent6.sessions import ipc as sessions_ipc
-from agent6.sessions import ipc_approvals, process
+from agent6.sessions import ipc_approvals, ipc_questions, process
 
 
 def test_no_tui_pid_means_not_live(tmp_path: pathlib.Path) -> None:
@@ -65,9 +65,9 @@ def test_the_first_answer_stands(tmp_path: pathlib.Path) -> None:
     assert ipc_approvals.write_answer(tmp_path, "approval-1", "yes") is True
     assert ipc_approvals.write_answer(tmp_path, "approval-1", "no") is False
     assert ipc_approvals.read_answer(tmp_path, "approval-1", timeout_s=1.0) == "yes"
-    assert sessions_ipc.write_question_answers(tmp_path, "question-1", ["8080"]) is True
-    assert sessions_ipc.write_question_answers(tmp_path, "question-1", ["9090"]) is False
-    assert sessions_ipc.read_question_answers(tmp_path, "question-1", timeout_s=1.0) == ("8080",)
+    assert ipc_questions.write_question_answers(tmp_path, "question-1", ["8080"]) is True
+    assert ipc_questions.write_question_answers(tmp_path, "question-1", ["9090"]) is False
+    assert ipc_questions.read_question_answers(tmp_path, "question-1", timeout_s=1.0) == ("8080",)
     assert not [p for p in (tmp_path / "approvals").iterdir() if p.name.startswith(".")]
 
 
@@ -153,11 +153,11 @@ def test_read_question_answer_survives_transient_frontend_drop(tmp_path: pathlib
     def revive_and_answer() -> None:
         time.sleep(0.2)
         process.register_frontend(tmp_path, os.getpid())
-        sessions_ipc.write_question_answers(tmp_path, "q1", ["picked"])
+        ipc_questions.write_question_answers(tmp_path, "q1", ["picked"])
 
     t = threading.Thread(target=revive_and_answer, daemon=True)
     t.start()
-    result = sessions_ipc.read_question_answers(
+    result = ipc_questions.read_question_answers(
         tmp_path, "q1", timeout_s=5.0, poll_s=0.05, dead_grace_s=2.0
     )
     t.join(timeout=2)
@@ -192,7 +192,7 @@ def test_answer_writes_leave_no_tmp_and_are_never_torn(tmp_path: pathlib.Path) -
     t = threading.Thread(target=poller, daemon=True)
     t.start()
     for _ in range(100):
-        sessions_ipc.write_question_answers(tmp_path, "q9", [payload])
+        ipc_questions.write_question_answers(tmp_path, "q9", [payload])
         target.unlink(missing_ok=True)
     stop.set()
     t.join(timeout=5)

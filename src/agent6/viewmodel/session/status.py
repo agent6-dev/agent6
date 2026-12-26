@@ -9,7 +9,7 @@ import pathlib
 import time
 
 from agent6 import kinds, task_text, terminal
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_questions, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format
 
@@ -412,7 +412,7 @@ def _pending_notes(pending: int, session_dir: pathlib.Path, saved_suffix: str) -
     Returns:
         The "N questions pending" and "N answers saved…" notes when applicable.
     """
-    saved = min(len(ipc.saved_question_answers(session_dir)), pending)
+    saved = min(len(ipc_questions.saved_question_answers(session_dir)), pending)
     notes: list[str] = []
     if pending - saved:
         notes.append(f"{pending - saved} question{'s' if pending - saved != 1 else ''} pending")

@@ -24,7 +24,15 @@ from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
 from agent6 import budget_children, budget_usage, json_shape
-from agent6.sessions import budget_events, ipc, ipc_approvals, journal, layout, process
+from agent6.sessions import (
+    budget_events,
+    ipc,
+    ipc_approvals,
+    ipc_questions,
+    journal,
+    layout,
+    process,
+)
 from agent6.tools import operator_prompts, schema
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
@@ -85,7 +93,9 @@ class _PromptJournal:
         if approval is not None and not ipc_approvals.answer_written(directory, approval.id):
             return approval
         question = next((q for q in self.state.questions if q.blocking and not q.answered), None)
-        if question is not None and not ipc.question_answers_written(directory, question.id):
+        if question is not None and not ipc_questions.question_answers_written(
+            directory, question.id
+        ):
             return question
         return None
 
@@ -228,9 +238,9 @@ class ChildWatch:
             if cancelled():
                 return
             if reply.status == "answered":
-                ipc.write_question_answers(child_dir, prompt.id, reply.answers)
+                ipc_questions.write_question_answers(child_dir, prompt.id, reply.answers)
             else:
-                ipc.write_question_unanswered(child_dir, prompt.id, reply.note)
+                ipc_questions.write_question_unanswered(child_dir, prompt.id, reply.note)
 
     def _verdict(
         self,

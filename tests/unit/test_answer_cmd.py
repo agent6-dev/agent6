@@ -12,7 +12,7 @@ from collections.abc import Callable
 import pytest
 
 from agent6 import paths
-from agent6.sessions import ipc, ipc_approvals, process
+from agent6.sessions import ipc, ipc_approvals, ipc_questions, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import host_gate
 from agent6.ui.cli import answer_cmd as cli_answer_cmd
@@ -56,7 +56,9 @@ def test_answer_writes_the_file_the_run_is_waiting_on(
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ("9090",)) == 0
 
-    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == ("9090",)
+    assert ipc_questions.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == (
+        "9090",
+    )
     assert "answered curious-fox-AAAA11" in capsys.readouterr().out
 
 
@@ -104,13 +106,13 @@ def test_terminal_questions_from_the_journal_escape_options_and_drafts(
     layout = _run_with_question(
         tmp_path, monkeypatch, questions=[{"question": "A\u202eB?", "options": [option]}]
     )
-    ipc.write_question_draft(layout.session_dir, "question-1", [option])
+    ipc_questions.write_question_draft(layout.session_dir, "question-1", [option])
     assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
     assert cli_answer_cmd._cmd_answer("curious-fox", (option,)) == 0
     shown = capsys.readouterr().out
     assert r"A\u202eB?" in shown and shown.count(r"p\u200bg") == 3
     assert "\u202e" not in shown and "\u200b" not in shown
-    assert ipc.peek_question_answers(layout.session_dir, "question-1") == (option,)
+    assert ipc_questions.peek_question_answers(layout.session_dir, "question-1") == (option,)
 
 
 def test_a_short_answer_list_is_refused_rather_than_misaligned(
@@ -166,7 +168,9 @@ def test_answer_on_an_ended_run_saves_it_for_the_resume(
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ("9090",)) == 0
 
-    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == ("9090",)
+    assert ipc_questions.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == (
+        "9090",
+    )
     out = capsys.readouterr().out
     assert "saved" in out and "agent6 resume curious-fox-AAAA11" in out
 
@@ -195,7 +199,7 @@ def test_a_listing_shows_a_sets_draft_under_its_questions(
         monkeypatch,
         questions=[{"question": "Which port?", "options": ["8080", "9090"]}, {"question": "Why?"}],
     )
-    ipc.write_question_draft(layout.session_dir, "question-1", ["9090", ""])
+    ipc_questions.write_question_draft(layout.session_dir, "question-1", ["9090", ""])
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
 
@@ -213,12 +217,14 @@ def test_answers_on_the_command_line_are_sent_in_place_of_the_draft(
 ) -> None:
     """TEXT given is a Send: the answer is written and the draft removed."""
     layout = _run_with_question(tmp_path, monkeypatch, questions=[{"question": "Which port?"}])
-    ipc.write_question_draft(layout.session_dir, "question-1", ["8080"])
+    ipc_questions.write_question_draft(layout.session_dir, "question-1", ["8080"])
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ("9090",)) == 0
 
     assert not (layout.session_dir / "questions" / "question-1.draft").exists()
-    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == ("9090",)
+    assert ipc_questions.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == (
+        "9090",
+    )
     capsys.readouterr()
 
 
@@ -227,12 +233,14 @@ def test_answer_refuses_a_question_another_surface_answered(
 ) -> None:
     """The first answer stands: a second, from this verb, is refused and named."""
     layout = _run_with_question(tmp_path, monkeypatch, questions=[{"question": "Which port?"}])
-    assert ipc.write_question_answers(layout.session_dir, "question-1", ["8080"])
+    assert ipc_questions.write_question_answers(layout.session_dir, "question-1", ["8080"])
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ("9090",)) == 2
 
     assert "already answered from another surface" in capsys.readouterr().err
-    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == ("8080",)
+    assert ipc_questions.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == (
+        "8080",
+    )
 
 
 def test_answer_reaches_a_run_waiting_at_its_own_terminal(
@@ -248,7 +256,9 @@ def test_answer_reaches_a_run_waiting_at_its_own_terminal(
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ("9090",)) == 0
 
-    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == ("9090",)
+    assert ipc_questions.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == (
+        "9090",
+    )
     assert "answered curious-fox-AAAA11" in capsys.readouterr().out
 
 
@@ -368,12 +378,12 @@ def test_answer_lists_every_pending_set_and_picks_one_by_id(
     assert "--question" in capsys.readouterr().err
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ("yes", "pg"), question_id="question-2") == 0
-    assert ipc.read_question_answers(layout.session_dir, "question-2", timeout_s=1.0) == (
+    assert ipc_questions.read_question_answers(layout.session_dir, "question-2", timeout_s=1.0) == (
         "yes",
         "pg",
     )
     assert "question-2" in capsys.readouterr().out
-    assert not ipc.question_answers_written(layout.session_dir, "question-1")
+    assert not ipc_questions.question_answers_written(layout.session_dir, "question-1")
 
     assert cli_answer_cmd._cmd_answer("curious-fox", ("x",), question_id="question-9") == 2
     assert "no pending question 'question-9'" in capsys.readouterr().err
@@ -428,7 +438,9 @@ def test_answer_reaches_a_detached_resumes_start_gate(
     ]
     layout.logs_path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     assert cli_answer_cmd._cmd_answer("curious-fox", ("stash",)) == 0
-    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == ("stash",)
+    assert ipc_questions.read_question_answers(layout.session_dir, "question-1", timeout_s=1.0) == (
+        "stash",
+    )
     capsys.readouterr()
     process.write_worker_pid(layout.session_dir, 999_999_999)
     assert cli_answer_cmd._cmd_answer("curious-fox", ("stash",)) != 0
@@ -630,11 +642,13 @@ def test_question_beside_an_approval_prints_an_explicit_selector(
     assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
     assert "--question question-1 TEXT" in capsys.readouterr().out
     assert cli_answer_cmd._cmd_answer("curious-fox", ("allow all",)) == 2
-    assert not ipc.question_answers_written(layout.session_dir, "question-1")
+    assert not ipc_questions.question_answers_written(layout.session_dir, "question-1")
     assert cli_answer_cmd._cmd_answer("curious-fox", ("allow",)) == 0
     assert ipc_approvals.read_answer(layout.session_dir, "approval-1", timeout_s=0) == "yes"
     assert cli_answer_cmd._cmd_answer("curious-fox", ("allow",), "question-1") == 0
-    assert ipc.read_question_answers(layout.session_dir, "question-1", timeout_s=1) == ("allow",)
+    assert ipc_questions.read_question_answers(layout.session_dir, "question-1", timeout_s=1) == (
+        "allow",
+    )
     assert not ipc_approvals.answer_written(layout.session_dir, "approval-1")
 
 
@@ -663,7 +677,7 @@ def test_answer_with_no_session_lists_every_open_set(
     """Each run's open set is listed, numbered, the set its run waits on first."""
     first = _run_with_question(tmp_path, monkeypatch, questions=[{"question": "Which port?"}])
     second = _second_run(pathlib.Path.cwd(), "steady-owl-BBBB22", live=False)
-    ipc.write_question_draft(second, "question-1", ["no"])
+    ipc_questions.write_question_draft(second, "question-1", ["no"])
 
     assert cli_answer_cmd._cmd_answer_open(None) == 0
 
@@ -678,7 +692,7 @@ def test_answer_with_no_session_lists_every_open_set(
         "     draft: no",
         "  answer with: agent6 answer steady-owl-BBBB22 --question question-1 TEXT",
     ]
-    assert not ipc.question_answers_written(first.session_dir, "question-1")
+    assert not ipc_questions.question_answers_written(first.session_dir, "question-1")
 
 
 def test_answer_with_no_session_and_no_open_set_says_so(
@@ -734,7 +748,7 @@ def test_answer_with_no_session_on_a_terminal_asks_the_picked_set(
 
     assert [(d, q) for _text, d, q in asked] == [(second, "question-1")]
     assert "Keep the cache?" in asked[0][0]
-    assert ipc.read_question_answers(second, "question-1", timeout_s=1.0) == ("yes",)
+    assert ipc_questions.read_question_answers(second, "question-1", timeout_s=1.0) == ("yes",)
     out = capsys.readouterr().out.splitlines()
     assert out[-2:] == [
         "answered steady-owl-BBBB22 question-1; the run reads it at its next turn",

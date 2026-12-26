@@ -23,7 +23,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
     ) from e
 
 from agent6 import terminal
-from agent6.sessions import ipc
+from agent6.sessions import ipc_questions
 from agent6.ui import keymap
 from agent6.ui.tui import menubar, screen_chrome, theme
 from agent6.ui.tui import prompts as tui_prompts
@@ -165,7 +165,7 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     @staticmethod
     def _cells(s: questions.OpenSet, now: float) -> tuple[rich_text.Text, ...]:
         """Return a set's row: its age, status, asker and first question, cut with an ellipsis."""
-        status = s.status() + (f"; {ipc.DRAFT_SAVED}" if s.drafted else "")
+        status = s.status() + (f"; {ipc_questions.DRAFT_SAVED}" if s.drafted else "")
         first = (
             terminal.escape_unprintable(s.prompt.questions[0].question)
             if s.prompt.questions
