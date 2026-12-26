@@ -37,6 +37,10 @@ def clip_title(text: str, limit: int = TASK_DISPLAY_CHARS) -> str:
 _BLOCK_RE = re.compile(r"<(prior-run|file|skill|plan)\b[^>]*>.*?</\1>\s*", re.DOTALL)
 _OPEN_BLOCK_RE = re.compile(r"<(prior-run|file|skill|plan)\b[^>]*>.*\Z", re.DOTALL)
 SKILLS_PREAMBLE = "Apply the operator-installed skill(s) below to this task."
+# Opens a message sent to a child, so that its first word is never a steer verb or a directive.
+MESSAGE_PREAMBLE = "Message from the operator:"
+# The lines agent6 writes around the operator's words; the rule ends the context blocks.
+_FRAME_LINES = frozenset({SKILLS_PREAMBLE, MESSAGE_PREAMBLE, "---"})
 # An ask transcript's headers: `## Question` and `## Answer`, or numbered `## Q1` and `## A1`.
 _ASK_QUESTION_HEADER = re.compile(r"^## (Question|Q\d+)$")
 _ASK_ANSWER_HEADER = re.compile(r"^## (Answer|A\d+)$")
@@ -44,7 +48,7 @@ _HEADING_MARK = re.compile(r"^#{1,6}\s+")
 
 
 def operator_task_text(text: str) -> str:
-    """Return the text minus every context block, the skills preamble and the rule.
+    """Return the text minus every context block, the preambles and the rule.
 
     An unclosed block drops from its opener to the end.
 
@@ -56,7 +60,7 @@ def operator_task_text(text: str) -> str:
     """
     out = _BLOCK_RE.sub("", text)
     out = _OPEN_BLOCK_RE.sub("", out)
-    lines = [line for line in out.splitlines() if line.strip() not in (SKILLS_PREAMBLE, "---")]
+    lines = [line for line in out.splitlines() if line.strip() not in _FRAME_LINES]
     return "\n".join(lines).strip()
 
 

@@ -15,7 +15,8 @@ from textual import widgets
 from agent6 import child_records, paths
 from agent6.sessions import child_dispatch, completion, ipc, ipc_steer, layout, process
 from agent6.ui import keymap
-from agent6.ui.tui import app, dashboard, dashboard_children, menubar, modals
+from agent6.ui.tui import app, conversation, dashboard, dashboard_children, menubar, modals
+from agent6.viewmodel import transcript
 from tests.tui import waits
 
 
@@ -394,6 +395,45 @@ def test_message_and_stop_reach_only_the_highlighted_child(family: pathlib.Path)
             )
 
     asyncio.run(scenario())
+
+
+def test_a_childs_conversation_shows_the_message_sent_to_it(family: pathlib.Path) -> None:
+    """It showed `Message from the operator:` alone, and the text only with detail expanded."""
+    child = family.parent / "atlas-p1-l1"
+
+    async def send() -> None:
+        tui = app.Agent6TUI(family)
+        async with tui.run_test() as pilot:
+            await _highlight_live(pilot)
+            await pilot.press("m")
+            await waits.mounted(pilot, modals.TextInputModal)
+            tui.screen.query_one(widgets.Input).value = "Check both flags"
+            await pilot.press("enter")
+            await waits.wait_for(
+                pilot, lambda: ipc_steer.steer_answer_written(child), "the message to be written"
+            )
+
+    async def read() -> None:
+        tui = app.Agent6TUI(child)
+        async with tui.run_test() as pilot:
+            page = await waits.mounted(pilot, conversation.ConversationScreen)
+
+            def shown() -> str:
+                chunks = page.query(".conv-chunk").results(widgets.Static)
+                return "\n".join(str(chunk.content) for chunk in chunks)
+
+            await waits.wait_for(pilot, lambda: "Check [flags]" in shown(), "the transcript")
+            assert f"{transcript.OPERATOR} Check both flags" in shown()
+            assert "Message from the operator:" not in shown()
+            page.action_cycle_detail()  # expanded: what the child was sent, whole
+            await pilot.pause()
+            assert "Message from the operator:\n  Check both flags" in shown()
+
+    asyncio.run(send())
+    # The child journals the message as it takes it.
+    sent = (child / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8")
+    _events(child, {"type": "steer.injected", "text": sent})
+    asyncio.run(read())
 
 
 def test_message_reaches_a_reviewer_in_a_later_batch(family: pathlib.Path) -> None:

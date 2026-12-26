@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal, cast, override
 from rich import text
 from textual import widgets
 
-from agent6 import budget_usage
+from agent6 import budget_usage, task_text
 from agent6.app import stop
 from agent6.sessions import ipc_steer, layout, manifest, process
 from agent6.ui.tui import modals, theme
@@ -240,8 +240,9 @@ class ChildTable(widgets.DataTable[text.Text]):
             elif answer is True:
                 outcome = stop.stop_session(directory, request_only=True)
                 self.notify(outcome.message, severity="information" if outcome.ok else "warning")
-            # A message is prose even when its first word is a steer verb or a directive.
-            elif ipc_steer.submit_steer(directory, f"Message from the operator:\n{answer.strip()}"):
+            elif ipc_steer.submit_steer(
+                directory, f"{task_text.MESSAGE_PREAMBLE}\n{answer.strip()}"
+            ):
                 self.notify(f"Message queued for child {child.session_id}.")
             else:
                 self.notify(f"Could not message child {child.session_id}.", severity="warning")
