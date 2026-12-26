@@ -231,10 +231,10 @@ def test_decompose_defaults_off_and_refuses_auto(tmp_path: pathlib.Path) -> None
     assert config_model.Config().models.effective("worker").decompose == "off"
 
 
-def test_decompose_flag_adds_all_three_hints_for_one_run_only(
+def test_the_decompose_key_alone_adds_all_three_hints(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Even the model with a measured gain gets no hints on the next run."""
+    """Even the model with a measured gain gets no hints where the key is unset."""
     repo = tmp_path / "repo"
     _init_repo(repo)
     monkeypatch.chdir(repo)
@@ -245,19 +245,20 @@ def test_decompose_flag_adds_all_three_hints_for_one_run_only(
         launch_env.FINISH,
     ]
     with launch_env.scripted_provider(replies * 2) as (url, calls):
-        config.write_text(
+        base = (
             f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
             '[models.default]\nmodel = "p/mistral-small-3.2-24b-instruct"\n'
             '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n'
             '[harness.verify]\ncommand = []\n[review]\nwhen = "never"\n'
         )
-        for flags in (("--decompose",), ()):
+        for key in ('[models.worker]\ndecompose = "on"\n', ""):
+            config.write_text(base + key)
             start = len(calls)
-            assert entry.main(["--config", str(config), "run", *flags, "Inspect x.txt"]) == 0
+            assert entry.main(["--config", str(config), "run", "Inspect x.txt"]) == 0
             first = calls[start]["messages"]
-            assert ("<decompose-first>" in first[0]["content"]) == bool(flags)
-            assert ("Do not edit" in first[1]["content"]) == bool(flags)
-            if not flags:
+            assert ("<decompose-first>" in first[0]["content"]) == bool(key)
+            assert ("Do not edit" in first[1]["content"]) == bool(key)
+            if not key:
                 assert (
                     '\n\n<harness topic="task">Root task id: `0001`.</harness>'
                     in first[1]["content"]
@@ -267,7 +268,7 @@ def test_decompose_flag_adds_all_three_hints_for_one_run_only(
                 for m in calls[start + 1]["messages"]
                 if m["role"] == "user" and '<harness topic="focus">' in m["content"]
             )
-            assert ("add child subtasks under" in focused) == bool(flags)
+            assert ("add child subtasks under" in focused) == bool(key)
     captured = capsys.readouterr()
     assert "decompose: auto-enabled" not in captured.out + captured.err
 

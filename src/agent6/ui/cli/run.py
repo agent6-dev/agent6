@@ -356,7 +356,6 @@ def _cmd_run(
     operator_task: str | None = None,
     interactive: bool = False,
     tui: bool = False,
-    decompose: bool = False,
     mode: kinds.ResumableMode = "run",
     seed_from: str = "",
     source_session_id: str = "",
@@ -387,7 +386,6 @@ def _cmd_run(
         operator_task: The words before composition; None means the task.
         interactive: Stay attached for a conversation.
         tui: Open the dashboard.
-        decompose: Add the `<decompose-first>` block for this run.
         mode: `run`, `plan` or `ask`.
         seed_from: The `--from` session, or "".
         source_session_id: The lineage to record when not seeded.
@@ -430,8 +428,6 @@ def _cmd_run(
             model=model,
         )
         cfg, explicit_leaves = effective.config, effective.explicit_leaves
-        if decompose:
-            cfg = cfg.with_decompose(kinds.session_kind(mode).role, "on")
         try:
             composed = _compose_task(task, cfg, skills=skills, seed_from=seed_from, context=context)
         except errors.OperatorError as exc:

@@ -40,13 +40,6 @@ def test_config_defaults_to_no_files_when_absent() -> None:
     assert cli_parser.config_files(args) == ()
 
 
-def test_run_decompose_flag_defaults_off_and_parses() -> None:
-    # --decompose is plan-first (overrides models.worker.decompose for the run); off by default.
-    p = cli_parser.build_parser()
-    assert p.parse_args(["run", "fix it"]).decompose is False
-    assert p.parse_args(["run", "--decompose", "fix it"]).decompose is True
-
-
 def test_history_bare_query_defaults_to_search() -> None:
     # `history "divide"` == `history search "divide"`, like `runs` -> list and bare `ask`.
     args = cli_parser.build_parser().parse_args(

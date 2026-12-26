@@ -673,18 +673,6 @@ class Config(pydantic.BaseModel):
         """
         return self._with_role_leaf(role, "effort", effort)
 
-    def with_decompose(self, role: kinds.BuiltinRole, value: Literal["on", "off"]) -> Config:
-        """Return a copy whose role runs with `decompose` set, keeping the role's other settings.
-
-        Args:
-            role: The role.
-            value: The prompt setting.
-
-        Returns:
-            The config with the role's setting applied.
-        """
-        return self._with_role_leaf(role, "decompose", value)
-
     def _with_role_leaf(self, role: kinds.BuiltinRole, leaf: str, value: str) -> Config:
         """Return a copy with one leaf of a role's entry set; its unset leaves still inherit."""
         base = getattr(self.models, role)

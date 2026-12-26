@@ -43,17 +43,11 @@ def test_decompose_describes_a_prompt_not_a_gate() -> None:
     assert "require" not in str(field).lower()
 
 
-@pytest.mark.parametrize(
-    ("page", "prefix"),
-    [
-        ("docs/cli.md", "- `--decompose`"),
-        ("bench/coreagent/FINDINGS.md", "- State: `models.default.decompose`"),
-    ],
-)
-def test_decompose_docs_name_the_optional_block(page: str, prefix: str) -> None:
-    text = (REPO / page).read_text()
+def test_decompose_docs_name_the_optional_block() -> None:
+    text = (REPO / "bench/coreagent/FINDINGS.md").read_text()
+    prefix = "- State: `models.default.decompose`"
     line = next(line for line in text.splitlines() if line.startswith(prefix))
-    assert "<decompose-first>" in line and "`on`" in line and "--decompose" in line
+    assert "<decompose-first>" in line and "`on`" in line
     assert "require" not in line.lower() and "auto" not in line
 
 

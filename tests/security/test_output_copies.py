@@ -198,7 +198,7 @@ def _run(
             "harness": {"verify": verify or {"command": []}},
             "review": {"when": "never"},
         }
-    ).with_decompose("worker", "off")
+    )
     session_setup.apply_git_ops_policy(cfg)
     access = session_runtime.prepare_local_execution(cfg, repo, isolation, name="copies")
     dispatcher = dispatch.ToolDispatcher(

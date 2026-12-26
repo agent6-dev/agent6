@@ -33,8 +33,6 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--pin "<text>"`: an instruction re-shown after every compaction
 - `--from ID`: seed from another session's task, outcome, diff and plan; a plan id alone runs that plan, and `sessions show` prints `seeded from`
     - a plan whose open questions have blank `**A:**` lines still runs, after one warning that names them; `agent6 plan edit ID` answers them first
-- `--decompose`: set `models.worker.decompose` to `on` for this run, adding the `<decompose-first>` block that asks the model to plan subtasks before editing.
-  In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 5 times as many turns.
 - `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
 - `--image PATH`: attach a local image to the task in `run` or `plan`.
   Repeat the flag for each image, subject to the [message limits](usage.md#files-and-images-in-a-message).

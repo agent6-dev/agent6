@@ -217,13 +217,6 @@ def test_compaction_thresholds_fixed_fallback_when_unknown() -> None:
     ) == (256_000, 768_000)
 
 
-def test_with_decompose_pins_value() -> None:
-    for value in ("on", "off"):
-        models = config_model.Config().with_decompose("worker", value).models
-        assert models.effective("worker").decompose == value
-        assert models.effective("planner").decompose == "off"
-
-
 def test_decompose_is_not_a_model_default(cache_home: pathlib.Path) -> None:
     cfg = config_model.Config.model_validate(
         {

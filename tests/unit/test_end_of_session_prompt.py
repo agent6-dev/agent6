@@ -350,7 +350,6 @@ def test_a_refused_execution_does_not_prompt_on_an_existing_session(
         task="new task",
         skill=[],
         pins=[],
-        decompose=False,
     )
     plan_args = _run_args(**common, plan_command="run", task="new plan")
     resume_args = _run_args(**common, interactive=False, force=False, steer="")
@@ -504,7 +503,6 @@ def test_i_with_tui_is_refused_before_a_execution_starts(
         task="do a thing",
         skill=[],
         pins=[],
-        decompose=False,
     )
     assert entry_work.dispatch_run(run_args) == 2
     resume_args = _run_args(interactive=True, tui=True, session_id="runny-one-AAAAAA", steer="")

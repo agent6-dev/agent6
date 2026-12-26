@@ -82,7 +82,7 @@ def _gate_harness(
             "harness": {"verify": gate},
             "sandbox": {"run_commands": "allow"},
         }
-    ).with_decompose("worker", "off")
+    )
     chain = run_chain.RunChain(
         repo, ref=ref_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
     )

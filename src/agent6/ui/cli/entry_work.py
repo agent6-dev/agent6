@@ -225,7 +225,6 @@ def dispatch_run_task(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR091
         operator_task=args.task or plan_task.split("\n", 1)[0],
         interactive=args.interactive,
         tui=args.tui,
-        decompose=args.decompose,
         seed_from=seed_from,
         source_session_id=source_session_id,
         skills=tuple(args.skill),

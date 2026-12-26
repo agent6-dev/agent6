@@ -205,16 +205,3 @@ def test_a_written_config_keeps_a_role_s_value_that_is_the_default(tmp_path: pat
     assert (worker.effort, worker.verify) == ("auto", "never")
     leaves = layer_data.config_leaves(cfg)
     assert (leaves["models.worker.effort"], leaves["models.helper.effort"]) == ("auto", "high")
-
-
-def test_decompose_for_one_run_sets_only_the_role_it_runs() -> None:
-    """`--decompose` keeps what the role inherits, and no other role plans first."""
-    cfg = _config(default={"verify": "finish"}, planner={"verify": "turn"})
-    changed = cfg.with_decompose("worker", "on").models
-    assert (changed.effective("worker").decompose, changed.effective("worker").verify) == (
-        "on",
-        "finish",
-    )
-    assert {changed.effective(role).decompose for role in ("default", "helper", "planner")} == {
-        "off"
-    }

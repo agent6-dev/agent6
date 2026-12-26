@@ -93,14 +93,6 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     )
     common.bind_completer(run_skill, completers._complete_skills)
     run_p.add_argument(
-        "--decompose",
-        action="store_true",
-        help=(
-            "Add the `<decompose-first>` block asking the model to plan subtasks before editing."
-            " Sets models.worker.decompose to `on` for this run."
-        ),
-    )
-    run_p.add_argument(
         "--metric",
         type=_metric_arg,
         metavar="SPEC",
