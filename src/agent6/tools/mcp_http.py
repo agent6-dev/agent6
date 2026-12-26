@@ -164,8 +164,9 @@ class HttpTransport:
             on every later request and cleared on the 404 that means it expired; "" for a
             stateless server.
         editor_headers: The editor's validated fields, None for configured servers.
-        answered: The answer to the last request or notification; None when that got none, and
-            before the first. A reply to a server's own request leaves it alone.
+        answered: The answer to the last request or notification; None before the first, and
+            when none came or its body could not be read. A 401 counts by its headers alone.
+            A reply to a server's own request leaves it alone.
     """
 
     name: str
@@ -359,16 +360,24 @@ class HttpTransport:
                         )
                         return
         except (mcp_headers.HeaderError, http_body.BodyRefusedError) as exc:
+            self._drop_unread(payload)
             raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
         except MCPHttpError:
             raise
         except httpx2.ReadTimeout:
             # The server took the connection and then went silent: it was reached.
+            self._drop_unread(payload)
             message = f"server {self.name!r} did not answer within {timeout_s:g}s"
             raise MCPHttpError(message) from None
         except Exception as exc:
             # Broad: httpx2.InvalidURL is no HTTPError. The type only: the text can quote a header.
+            self._drop_unread(payload)
             raise MCPHttpError(f"server {self.name!r} unreachable ({type(exc).__name__})") from None
+
+    def _drop_unread(self, payload: dict[str, Any]) -> None:
+        """Forget the answer to `payload`, whose body could not be read, unless it is a 401."""
+        if "method" in payload and self.answered is not None and self.answered.status != 401:
+            self.answered = None
 
     def _after_401(self, credential: mcp_credential.Credential, sent: str, *, resent: bool) -> str:
         """Return the token to send once more after a 401, or fail the call.

@@ -10,6 +10,7 @@ import json
 import pathlib
 import socket
 import sys
+import threading
 from collections.abc import Iterator
 from typing import Any
 from urllib import parse
@@ -276,16 +277,45 @@ def test_a_server_on_a_closed_port_is_unreachable(
 
 
 @pytest.mark.usefixtures("fakes")
-def test_a_silent_server_gets_the_entrys_startup_timeout(
+@pytest.mark.parametrize(
+    ("sent", "hangs_up", "said"),
+    [
+        (b"", False, "did not answer within 0.5s"),
+        (b"content-type: text/event-stream\r\n\r\n", False, "did not answer within 0.5s"),
+        (b"content-length: 9\r\n\r\n{", True, "unreachable (RemoteProtocolError)"),
+    ],
+    ids=["nothing", "an open stream", "half a body"],
+)
+def test_a_server_that_never_ends_its_answer_is_an_error_in_the_clients_words(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
+    sent: bytes,
+    hangs_up: bool,
+    said: str,
 ) -> None:
-    """The first question had the timeout of a token request, whatever the entry set."""
-    with socket.create_server(("127.0.0.1", 0)) as silent:
-        url = f"http://127.0.0.1:{silent.getsockname()[1]}/mcp"
-        said = _connect_to(tmp_path, capsys, monkeypatch, url, "startup_timeout_s = 0.5")
-    assert said == (1, "", "ERROR: server 's' did not answer within 0.5s\n")
+    """The headers of HTTP 200 alone are no answer, and no reason to exit 0.
+
+    The wait is the entry's `startup_timeout_s`; it was that of a token request, 30 s.
+    """
+    held: list[socket.socket] = []
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+
+        def answer() -> None:
+            peer, _ = listener.accept()
+            held.append(peer)
+            peer.recv(1 << 16)
+            if sent:
+                peer.sendall(b"HTTP/1.1 200 OK\r\n" + sent)
+            if hangs_up:
+                peer.shutdown(socket.SHUT_WR)
+
+        threading.Thread(target=answer, daemon=True).start()
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}/mcp"
+        shown = _connect_to(tmp_path, capsys, monkeypatch, url, "startup_timeout_s = 0.5")
+    for peer in held:
+        peer.close()
+    assert shown == (1, "", f"ERROR: server 's' {said}\n")
 
 
 @pytest.mark.parametrize("answer", ["n", "", "no", None])

@@ -278,6 +278,34 @@ def test_a_request_without_an_answer_leaves_no_earlier_one() -> None:
     assert http.answered is None
 
 
+@pytest.mark.parametrize(
+    ("message", "status", "answered"),
+    [
+        ({"id": 2, "method": "tools/list"}, 200, None),
+        ({"id": 2, "method": "tools/list"}, 500, None),
+        ({"id": 2, "method": "tools/list"}, 401, tools_mcp_http.Answered(401, "")),
+        ({"id": 9, "result": {}}, 200, tools_mcp_http.Answered(202, "")),
+    ],
+)
+def test_an_answer_that_cannot_be_read_is_none_unless_it_is_a_401(
+    message: dict[str, Any], status: int, answered: tools_mcp_http.Answered | None
+) -> None:
+    """The headers of a 401 say it all; a reply to the server still changes nothing."""
+    first, _, opened = _serve(_mcp_reply, status=202)
+    second, _, compressed = _serve(None, status=status, body=b"x", encoding="gzip")
+    try:
+        http = tools_mcp_http.HttpTransport("s", first)
+        http.send({"id": 1, "method": "initialize"}, timeout_s=5)
+        assert http.answered == tools_mcp_http.Answered(202, "")
+        http.url = second
+        with pytest.raises(tools_mcp_http.MCPHttpError, match="refusing content-encoding"):
+            http.send(message, timeout_s=5)
+        assert http.answered == answered
+    finally:
+        opened.shutdown()
+        compressed.shutdown()
+
+
 def test_an_http_error_body_cannot_quote_a_private_value_as_json() -> None:
     value = 'escaped"private\\input'
     url, _, httpd = _serve(None, status=503, body=json.dumps({"why": [value]}).encode())
