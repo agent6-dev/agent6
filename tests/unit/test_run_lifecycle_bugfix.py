@@ -468,7 +468,7 @@ def test_a_plan_budget_stop_uses_one_label_and_prints_its_reason_once(
         == 3
     )
     out = capsys.readouterr().out
-    assert "failed · budget exhausted" in out
+    assert "stopped · budget exhausted" in out
     assert out.count("the plan moved ~1.0 percentage points") == 1
     assert "account at 49% on its 7-day window" in out
     assert "plan usage (chatgpt): 49% of the 7-day window" in out

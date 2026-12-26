@@ -393,6 +393,25 @@ def test_a_session_that_is_not_live_gets_a_note_and_exit_0(
     assert "done-run-AAAAAA is already passed; nothing to stop" in err
 
 
+@pytest.mark.parametrize("reason", ["budget_exhausted", "max_turns"])
+def test_a_session_at_its_ceiling_is_already_stopped(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reason: str,
+) -> None:
+    """A stop of a session that its own cap had ended said `is not running (failed)`."""
+    monkeypatch.chdir(tmp_path)
+    rd = _session_dir(tmp_path, "capped-run-EEE555")
+    (rd / "logs.jsonl").write_text(
+        '{"type": "session.start", "mode": "run"}\n'
+        f'{{"type": "session.stop", "verification": "unverified", "reason": "{reason}"}}\n',
+        encoding="utf-8",
+    )
+    assert entry.main(["stop", "capped-run-EEE555"]) == 0
+    assert "capped-run-EEE555 is already stopped; nothing to stop" in capsys.readouterr().err
+
+
 def test_an_unknown_session_is_an_error(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

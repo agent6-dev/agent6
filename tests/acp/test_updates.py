@@ -297,8 +297,8 @@ def test_a_run_that_failed_does_not_render_as_silence() -> None:
     """
     labels = {
         "provider_error": "failed · provider error",
-        "budget_exhausted": "failed · budget exhausted",
-        "max_turns": "failed · max turns",
+        "budget_exhausted": "stopped · budget exhausted",
+        "max_turns": "stopped · max turns",
         "steer_abort": "stopped",
     }
     for reason, label in labels.items():

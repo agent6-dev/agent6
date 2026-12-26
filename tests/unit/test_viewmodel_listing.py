@@ -1631,7 +1631,7 @@ def test_summary_keeps_the_unanswered_count_beside_another_reason(tmp_path: path
     ]
     ends = {
         "gate_red_at_base": ("finished", "gate red at base · 1 question unanswered"),
-        "max_turns": ("failed", format.StopCode("max_turns", "1 question unanswered")),
+        "max_turns": ("stopped", format.StopCode("max_turns", "1 question unanswered")),
     }
     for reason, expected in ends.items():
         rd = _write_run(
@@ -1646,7 +1646,7 @@ def test_summary_keeps_the_unanswered_count_beside_another_reason(tmp_path: path
         if reason == "max_turns":
             row = listing.summary_row(s)
             assert row["status_detail"] == "max_turns · 1 question unanswered"
-            assert row["status_label"] == "failed · max turns · 1 question unanswered"
+            assert row["status_label"] == "stopped · max turns · 1 question unanswered"
 
 
 def test_a_timed_out_gate_reads_gate_timed_out_beside_gate_red_and_unverified() -> None:

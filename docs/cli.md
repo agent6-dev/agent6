@@ -505,7 +505,7 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 | `answered` | `answered` | `0` |
 | `silent_finish` | `finished · no finish call`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, gate timed out with `never`, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |
 | `went_quiet` | `failed · went quiet` | `1` |
-| `budget_exhausted` | `failed · budget exhausted` | `3` |
+| `budget_exhausted` | `stopped · budget exhausted` | `3` |
 | `provider_error` | `failed · provider error` | `1` |
 | `metric_plateau` | `finished · metric plateau`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, gate timed out with `never`, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |
 | `no_progress` | `failed · no progress` | `1` |
@@ -522,7 +522,7 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 | `undone` | `undone` | `0` |
 | `detached` | none: no end is recorded, `stopped` (background resume refused) | `0`, `130` (background resume refused) |
 | `plan_unreadable` | `failed · plan unreadable` | `1` |
-| `max_turns` | `failed · max turns` | `1` |
+| `max_turns` | `stopped · max turns` | `1` |
 | `gate_stale` | `finished · gate stale` | `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`), `0` (gate timed out with `never`, unverified with `never`) |
 | `gate_red_at_base` | `finished · gate red at base`, `finished · gate timed out` | `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`), `0` (gate timed out with `never`, unverified with `never`) |
 | `children_ranked` | `finished · children ranked`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |

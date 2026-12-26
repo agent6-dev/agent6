@@ -36,7 +36,7 @@ def test_hub_and_session_tour(tour_page: Page, tmp_path: pathlib.Path) -> None:
         ("merry-fountain-B7XAJS", "passed"),
         ("upright-fox-5B71YT", "passed"),
         ("willing-glen-9ZYWWB", "dead"),
-        ("friendly-crane-1X3ER0", "failed · max turns"),
+        ("friendly-crane-1X3ER0", "stopped · max turns"),
         ("tidy-river-165YS6", "passed"),
         ("thoughtful-comet-1TQASW", "passed"),
     ):

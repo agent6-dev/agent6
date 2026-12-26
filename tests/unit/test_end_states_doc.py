@@ -83,7 +83,6 @@ _FAILED: _Reasons = (
     "loop_guard_killed",
     "crashed",
     "plan_unreadable",
-    "max_turns",
     "no_child_result",
 )
 _WORDS: tuple[kinds.Verification, ...] = get_args(kinds.Verification)
@@ -101,7 +100,10 @@ _RECORDS: tuple[
     (("undone",), _WORDS, _SETTINGS, 0, "INFO"),
     (_STOPPED, ("passed", "not_applicable", "unverified"), _SETTINGS, 130, "WARN"),
     (_STOPPED, ("failed",), _SETTINGS, 130, "ERROR"),
-    (("budget_exhausted",), _WORDS, _SETTINGS, 3, "ERROR"),
+    (("budget_exhausted",), ("passed", "not_applicable", "unverified"), _SETTINGS, 3, "WARN"),
+    (("budget_exhausted",), ("failed",), _SETTINGS, 3, "ERROR"),
+    (("max_turns",), ("passed", "not_applicable", "unverified"), _SETTINGS, 1, "WARN"),
+    (("max_turns",), ("failed",), _SETTINGS, 1, "ERROR"),
     (("no_child_passed",), _WORDS, _SETTINGS, 4, "ERROR"),
     (("sandbox_unavailable",), _WORDS, _SETTINGS, 2, "ERROR"),
     (_FAILED, _WORDS, _SETTINGS, 1, "ERROR"),

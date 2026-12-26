@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """`agent6 run`/`resume` process exit codes.
 
-docs/cli.md documents a budget-exhausted run as exit 3 (resumable: raise the cap
-and `agent6 resume`), a finish over a red verify as exit 4 and an operator stop as
+docs/cli.md documents a budget-exhausted run as exit 3 (`agent6 resume` gives it a full
+ceiling again), a finish over a red verify as exit 4 and an operator stop as
 exit 130; everything else completed=False is exit 1, a clean or ungated finish is 0, and so
 is an unverified finish when the harness runs no gate of its own.
 """
@@ -20,6 +20,7 @@ from agent6 import kinds
 from agent6.app import finalize
 from agent6.harness import loop_snapshot
 from agent6.sessions import journal
+from agent6.viewmodel import format
 from agent6.viewmodel.session import status as session_status
 
 
@@ -49,7 +50,7 @@ def test_exit_code_success_is_zero() -> None:
 
 
 def test_exit_code_budget_exhausted_is_three() -> None:
-    # The documented "raise the cap and resume" signal.
+    # The documented signal that a resume can go on with a full ceiling.
     assert (
         finalize.session_exit_code(
             _result(completed=False, reason="budget_exhausted"), harness_gate=True
@@ -80,15 +81,38 @@ def test_exit_code_operator_stop_is_130() -> None:
     for verification in get_args(kinds.Verification):
         stopped = _result(completed=True, reason="interactive_stop", verification=verification)
         assert finalize.session_exit_code(stopped, stranded=True, harness_gate=True) == 130
-    # One owner: exactly the ends the listing words "stopped" exit 130.
+    # One owner: exactly the operator's own stops exit 130. The listing words them "stopped", and
+    # beside them only a session at its own ceiling, which names it.
     for reason in get_args(loop_snapshot.SessionEndReason):
-        word, _detail = session_status.status_word(
+        word, detail = session_status.status_word(
             finished=True, verification="unverified", stop_reason=reason
         )
         code = finalize.session_exit_code(
             _result(completed=False, reason=reason), harness_gate=True
         )
-        assert (code == 130) == (word == "stopped"), reason
+        assert (code == 130) == (reason in session_status.OPERATOR_STOPS), reason
+        assert (code == 130) == ((word, detail) == ("stopped", "")), reason
+
+
+@pytest.mark.parametrize(
+    ("reason", "label", "code"),
+    [
+        ("budget_exhausted", "stopped · budget exhausted", 3),
+        ("max_turns", "stopped · max turns", 1),
+    ],
+)
+@pytest.mark.parametrize("verification", get_args(kinds.Verification))
+def test_a_session_at_its_ceiling_reads_stopped_and_keeps_its_exit_code(
+    reason: loop_snapshot.SessionEndReason, label: str, code: int, verification: kinds.Verification
+) -> None:
+    """A cap the operator set read `failed`, as a crash does; its exit code told them apart."""
+    word, detail = session_status.status_word(
+        finished=True, verification=verification, stop_reason=reason
+    )
+    assert format.status_label(word, detail) == label
+    capped = _result(completed=False, reason=reason, verification=verification)
+    for harness_gate in (True, False):
+        assert finalize.session_exit_code(capped, harness_gate=harness_gate) == code
 
 
 def test_exit_code_finish_over_a_red_verify_is_four() -> None:

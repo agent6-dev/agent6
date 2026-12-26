@@ -350,8 +350,12 @@ def test_significant_events_become_log_records_on_their_spans() -> None:
     ("reason", "verification", "status", "severity"),
     [
         ("provider_error", "unverified", "error", "ERROR"),
-        ("budget_exhausted", "unverified", "error", "ERROR"),
-        ("budget_exhausted", "passed", "error", "ERROR"),
+        ("budget_exhausted", "unverified", "unset", "WARN"),
+        ("budget_exhausted", "passed", "unset", "WARN"),
+        ("budget_exhausted", "failed", "error", "ERROR"),
+        ("max_turns", "unverified", "unset", "WARN"),
+        ("max_turns", "passed", "unset", "WARN"),
+        ("max_turns", "failed", "error", "ERROR"),
         ("crashed", None, "error", "ERROR"),
         ("interrupted", "unverified", "unset", "WARN"),
         ("finish_session", "passed", "unset", "INFO"),
@@ -368,7 +372,10 @@ def test_significant_events_become_log_records_on_their_spans() -> None:
 def test_an_executions_end_reads_as_its_status_word(
     reason: str, verification: str | None, status: str, severity: str
 ) -> None:
-    """A provider error's end was an unset span and a warning; an answered ask's was a warning."""
+    """A provider error's end was an unset span and a warning; an answered ask's was a warning.
+
+    A session that ended at its own ceiling was an error; with a red gate it still is one.
+    """
     rows: list[dict[str, Any]] = [
         {"type": "session.start", "ts": _ts(0), "execution_id": "e"},
         {"type": "session.stop", "ts": _ts(1), "reason": reason, "verification": verification},
@@ -384,6 +391,10 @@ def test_an_executions_end_reads_as_its_status_word(
         ("interrupted", "unverified", None),
         ("finish_session", "failed", "failed"),
         ("finish_session", "timed_out", "timed_out"),
+        ("budget_exhausted", "passed", None),
+        ("budget_exhausted", "failed", "failed"),
+        ("max_turns", "unverified", None),
+        ("max_turns", "failed", "failed"),
         ("provider_error", "unverified", "provider_error"),
         ("provider_error", "failed", "provider_error"),
     ],

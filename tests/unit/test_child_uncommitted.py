@@ -105,16 +105,16 @@ def test_a_finished_childs_notice_says_it_after_what_its_ref_holds() -> None:
 
 
 def test_a_failed_child_says_it_at_every_place() -> None:
-    end = _end("failed", error="failed · max turns")
+    end = _end("failed", error="stopped · max turns")
     assert _notice(end) == (
-        f"[parallel] child {SID} ended without a result (failed · max turns);"
+        f"[parallel] child {SID} ended without a result (stopped · max turns);"
         f" {REF} holds 0 commits. {KEPT}."
     )
     assert _line(_returned(end)) == (
-        f"  - {SID} ({REF}): FAILED -- no result (failed · max turns); nothing merged. {KEPT}."
+        f"  - {SID} ({REF}): FAILED -- no result (stopped · max turns); nothing merged. {KEPT}."
     )
     assert parallel_merge.merge_words(_returned(end)) == (
-        f"no result (failed · max turns); {REF} holds 0 commits; {KEPT}"
+        f"no result (stopped · max turns); {REF} holds 0 commits; {KEPT}"
     )
 
 
@@ -336,7 +336,7 @@ def test_a_parents_model_reads_what_its_real_child_left_uncommitted(
     )
     how = {
         "finished": f"child {sid} finished. {clause}.",
-        "max turns": f"child {sid} ended without a result (failed · max turns);"
+        "max turns": f"child {sid} ended without a result (stopped · max turns);"
         f" {ref} holds 0 commits. {clause}.",
         "stopped": f"child {sid} stopped by its parent, not merged; {ref} holds 0 commits;"
         f" kept clone: {end.kept_clone}; {clause}; conversation at last call: ",

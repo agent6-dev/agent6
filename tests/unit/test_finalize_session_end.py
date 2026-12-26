@@ -211,9 +211,9 @@ def test_silent_and_plateau_ends_are_not_headlined_passed(
     ("reason", "headline", "code"),
     [
         ("finish_session", "finished · gate timed out", 4),
-        ("budget_exhausted", "failed · budget exhausted", 3),
+        ("budget_exhausted", "stopped · budget exhausted", 3),
         ("loop_guard_killed", "failed · loop guard killed", 1),
-        ("max_turns", "failed · max turns", 1),
+        ("max_turns", "stopped · max turns", 1),
         ("provider_error", "failed · provider error", 1),
         ("steer_abort", "stopped", 130),
         ("steer_exit", "stopped", 130),

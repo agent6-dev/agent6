@@ -272,7 +272,7 @@ def _not_live_state(session_dir: pathlib.Path) -> str:
     summary = listing.summarize_session_dir(session_dir)
     if summary.status == "parked":
         return "is parked and has not started"
-    if session_status.produced_result(summary.status):
+    if summary.status in session_status.RESULT_WORDS:
         return f"is already {summary.status}"
     return f"is not running ({summary.status})"
 

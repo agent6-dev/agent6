@@ -342,7 +342,7 @@ def _spent(currency: str) -> str:
 def test_a_child_that_passed_its_own_cap_names_the_cap(
     tmp_path: pathlib.Path, currency: str, cap: str
 ) -> None:
-    """The parent read `failed · budget exhausted` and not which cap, or how high it was."""
+    """The parent read `budget exhausted` and not which cap, or how high it was."""
     record = tmp_path / "spent"
     sentence = _spent(currency)
     _ended_child(record, reason="budget_exhausted", verification="unverified", summary=sentence)
@@ -350,11 +350,12 @@ def test_a_child_that_passed_its_own_cap_names_the_cap(
     res = child_results.recorded_result(
         spec, "", record, child_records.Imported(record), origin=tmp_path
     )
-    named = f"failed · budget exhausted: {cap}"
+    assert res.end.status == "failed"
+    named = f"stopped · budget exhausted: {cap}"
     if currency == "overage":
         # A refusal without those opening words is named whole.
         assert (
-            sentence.startswith(cap) and res.end.error == f"failed · budget exhausted: {sentence}"
+            sentence.startswith(cap) and res.end.error == f"stopped · budget exhausted: {sentence}"
         )
         return
     assert res.end.error == named
@@ -492,4 +493,6 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     cut = tmp_path / "cut"
     _ended_child(cut, reason="max_turns", verification="unverified")
     res = child_results.recorded_result(spec, "", cut, child_records.Imported(cut), origin=tmp_path)
-    assert res.end.status == "failed" and res.report == ""
+    # Its session reads stopped, and its parent holds no result: nothing stopped it from outside.
+    assert (res.end.status, res.end.stopped_by, res.end.kept_clone) == ("failed", "", "")
+    assert res.report == "" and res.end.words == "no result (stopped · max turns)"

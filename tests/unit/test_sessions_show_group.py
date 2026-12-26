@@ -512,7 +512,7 @@ def test_show_names_a_failed_end_once_beside_the_unanswered_count(
     layout.logs_path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     assert entry.main(["sessions", "show", "capped"]) == 0
     line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("status:"))
-    assert line == "status:     failed · max turns · 1 question unanswered"
+    assert line == "status:     stopped · max turns · 1 question unanswered"
 
 
 def test_show_offers_plan_show_only_once_the_plan_is_written(

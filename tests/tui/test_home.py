@@ -1988,7 +1988,7 @@ def test_the_hub_gives_the_task_room_on_a_narrow_terminal(tmp_path: pathlib.Path
             ]
             assert table.virtual_size.width <= table.scrollable_content_region.width
             row = [str(cell) for cell in table.get_row_at(0)]
-            assert row[1] == "failed" and len(row[0]) == 5 and len(row[4]) >= 24
+            assert row[1] == "stopped" and len(row[0]) == 5 and len(row[4]) >= 24
             # Before the first poll, the id and task must paint wider than their headers.
             drawn = "\n".join(line.text for line in app.screen._compositor.render_strips())
             assert "friendly-crane-1X3ER0" in drawn and "implement the parser" in drawn

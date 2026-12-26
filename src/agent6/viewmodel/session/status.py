@@ -129,6 +129,9 @@ OPERATOR_STOPS = frozenset(
     {"detached", "interactive_stop", "interrupted", "steer_abort", "steer_exit"}
 )
 
+# A session's own ceilings, its spend and its turns: each reads "stopped" with its reason.
+CEILING_STOPS = frozenset({"budget_exhausted", "max_turns"})
+
 # Ends whose sentence is the model's own finish summary; every other end's sentence is agent6's.
 MODEL_ENDS = frozenset({"", "finish_session", "finish_planning"})
 
@@ -197,10 +200,10 @@ def status_word(
     """Map an end state to the status word and its detail.
 
     The one place that decides how a run's outcome reads; headers and listings share
-    it. "stopped" and "undone" are the operator's own acts, "planned" and "answered"
-    the clean exits that verified nothing, "passed" a finish_session over a green gate,
-    "finished" a deliberate finish without a pass or an end the harness declared,
-    and anything else "failed" with the reason.
+    it. A bare "stopped" and "undone" are the operator's own acts, "stopped" with its reason
+    a session at its own ceiling, "planned" and "answered" the clean exits that verified
+    nothing, "passed" a finish_session over a green gate, "finished" a deliberate finish
+    without a pass or an end the harness declared, and anything else "failed" with the reason.
 
     Args:
         finished: A session.stop was seen.
@@ -223,7 +226,8 @@ def status_word(
     if stop_reason in OPERATOR_STOPS:
         return "stopped", ""
     # An end with its own word, never "passed" and never "failed", whatever the gate said.
-    own_word = {
+    own_word: dict[str, tuple[str, format.StatusReason]] = {
+        **{ceiling: ("stopped", format.StopCode(ceiling)) for ceiling in CEILING_STOPS},
         "finish_planning": ("planned", ""),
         "answered": ("answered", ""),
         "machine_created": ("passed", ""),
@@ -278,9 +282,9 @@ EXIT_VERIFY_FAILED = 4
 EXIT_NO_COMMIT = 5
 # The operator stopped the run: Ctrl-C, `agent6 stop`, the pause menu, the commit hook.
 EXIT_OPERATOR_STOP = 130
-# A failed end exits 1, but for these. A run that spent its budget resumes from its snapshot once
-# the cap is raised.
-_FAILED_EXITS = {"budget_exhausted": 3, "no_child_passed": EXIT_VERIFY_FAILED}
+# A failed end or a ceiling exits 1, but for these. A run that spent its budget resumes from its
+# snapshot with a full ceiling again.
+_UNFINISHED_EXITS = {"budget_exhausted": 3, "no_child_passed": EXIT_VERIFY_FAILED}
 
 
 def exit_code(
@@ -309,11 +313,11 @@ def exit_code(
         3 budget, 4 red or unverified under a harness gate and a `run --parallel` run whose
         children's gates crowned none, 5 stranded, 1 else.
     """
-    word, _detail = status_word(finished=True, verification=verification, stop_reason=stop_reason)
-    if word == "stopped":
+    if stop_reason in OPERATOR_STOPS:
         return EXIT_OPERATOR_STOP
-    if word == "failed":
-        return _FAILED_EXITS.get(stop_reason, 1)
+    word, _detail = status_word(finished=True, verification=verification, stop_reason=stop_reason)
+    if word in ("stopped", "failed"):
+        return _UNFINISHED_EXITS.get(stop_reason, 1)
     if word == "undone":
         return 0
     if verification == "failed" or (verification == "unverified" and harness_gate):
@@ -540,18 +544,20 @@ def died_without_end(status: str) -> bool:
 RESULT_WORDS = frozenset({"passed", "finished", "stopped", "planned", "answered"})
 
 
-def produced_result(status: str) -> bool:
-    """Return whether the status word means a deliberate end that left mergeable work.
+def produced_result(status: str, stop_reason: str) -> bool:
+    """Return whether a session's end is a deliberate one that left mergeable work.
 
-    Only such a child is a compare candidate or merges into a parent's chain.
+    Only such a child is a compare candidate or merges into a parent's chain. A child at its
+    own ceiling is not one, though it reads "stopped".
 
     Args:
         status: The session's status word.
+        stop_reason: The session.stop reason word.
 
     Returns:
-        True for a word in `RESULT_WORDS`.
+        True for a word in `RESULT_WORDS`, except at a ceiling.
     """
-    return status in RESULT_WORDS
+    return status in RESULT_WORDS and stop_reason not in CEILING_STOPS
 
 
 # A run in any other state reads no steer or answer marker: a surface offers resume instead.

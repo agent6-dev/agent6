@@ -125,8 +125,8 @@ def recorded_result(
         origin: The repository.
 
     Returns:
-        The result; its end is `finished` or `stopped` only for a deliberate end, and its
-        usage is read either way.
+        The result; its end is `finished` or `stopped` only for a deliberate end, `failed` at
+        a ceiling of its own, and its usage is read either way.
     """
     summary = listing.summarize_session_dir(dest)
     usage = child_usage(dest)
@@ -138,7 +138,7 @@ def recorded_result(
         tokens=call.context_tokens if call is not None and call.context_tokens > 0 else None,
         last_run_at=recorded.last_event_at,
     )
-    ok = session_status.produced_result(summary.status)
+    ok = session_status.produced_result(summary.status, summary.stop_reason)
     # The import can outlive the child. Only the child's own end says what stopped it.
     status: child_records.EndStatus = (
         "failed" if not ok else "stopped" if summary.status == "stopped" else "finished"

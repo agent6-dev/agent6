@@ -138,7 +138,7 @@ def _write_fake_run(
         events.append(
             {"type": "session.stop", "reason": "finish_session", "verification": "passed"}
         )
-    elif status in ("failed", "setup_command_failed", "budget_exhausted"):
+    elif status in ("failed", "setup_command_failed", "budget_exhausted", "max_turns"):
         reason = "provider_error" if status == "failed" else status
         events.append({"type": "session.stop", "reason": reason, "verification": "unverified"})
     elif status == "dead":
@@ -1616,19 +1616,32 @@ def test_run_child_to_completion_failed_spawn_imports_nothing(
     assert not ref_read.branch_exists(origin, "agent6/co-p1-l1")
 
 
+@pytest.mark.parametrize(
+    ("ended", "label"),
+    [
+        ("failed", "failed · provider error"),
+        ("budget_exhausted", "stopped · budget exhausted"),
+        ("max_turns", "stopped · max turns"),
+    ],
+)
 def test_a_failed_child_never_merges_into_the_parent(
-    origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
+    origin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    runtime: child_runtime.ChildRuntime,
+    ended: str,
+    label: str,
 ) -> None:
-    """A failed child never merges into the parent.
+    """A failed child, or one at a ceiling of its own, never merges into the parent.
 
     Candidacy is one question, `produced_result`, the same one the group asks; gating only on
     died-without-end lets a child that ended `provider_error` come back ok=True, merge its half-done
-    branch into the parent's checkout and tell the model "merged into parent chain at <sha>".
+    branch into the parent's checkout and tell the model "merged into parent chain at <sha>". So
+    does gating on the status word alone, which a ceiling shares with an operator's stop.
     """
     origin_state = paths.state_dir(origin)
     cfg = config_model.Config()
     spawner = _FakeSpawner(
-        origin, origin_state, tmp_path / "child-state", status_by_child={1: "failed"}
+        origin, origin_state, tmp_path / "child-state", status_by_child={1: ended}
     )
     spec = child_records.ChildSpec(
         number=1,
@@ -1652,8 +1665,7 @@ def test_a_failed_child_never_merges_into_the_parent(
         workspace=child_env.workspace_unopened(spec, origin_state),
     )
 
-    assert res.end.status == "failed"
-    assert "failed" in res.end.error and "provider error" in res.end.error
+    assert (res.end.status, res.end.error) == ("failed", label)
     # The work is not lost: the branch was imported before the verdict.
     assert "agent6/co-pf-l1 holds 1 commit" in parallel_merge.end_notice(res)
     assert (res.end.ref, res.end.commits) == ("agent6/co-pf-l1", 1)

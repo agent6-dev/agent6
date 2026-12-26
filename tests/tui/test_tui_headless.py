@@ -2427,7 +2427,7 @@ def test_every_dashboard_pane_is_titled_and_the_run_widget_stays_short(
 
 
 def test_the_dashboard_header_leads_with_the_status_and_never_wraps(tmp_path: pathlib.Path) -> None:
-    """A long model id pushed "failed · max turns" onto a line of its own, split mid-phrase.
+    """A long model id pushed "stopped · max turns" onto a line of its own, split mid-phrase.
 
     The status leads line 1 and every header line ends in an ellipsis before it would wrap.
     """
@@ -2447,7 +2447,7 @@ def test_the_dashboard_header_leads_with_the_status_and_never_wraps(tmp_path: pa
             await pilot.pause()
             top = app._dash.query_one("#top", widgets.Static)
             lines = str(top.render()).split("\n")
-            assert lines[0].startswith("failed · max turns")
+            assert lines[0].startswith("stopped · max turns")
             assert lines[1].startswith("actor: worker / moonshotai/kimi")
             assert all(len(line) <= top.content_size.width for line in lines)
             assert lines[1].endswith("…")
