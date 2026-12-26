@@ -1851,19 +1851,48 @@ def test_run_refuses_clone_setup_under_ask_at_preflight(
     assert "sandbox.run_commands='allow'" in output
 
 
-def test_run_warns_on_mode_run_states_under_ask_policy(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("standing", "away", "outcome"),
+    [
+        ("", "", "an unattended machine auto-denies run_command. Approve for this invocation"),
+        ("session-deny", "", "the session denial withholds the command tools."),
+        ("session", "", "run_command is approved until the machine stops or ends."),
+        ("", "approve", "run_command is approved until the machine stops or ends."),
+        ("", "wait", "run_command waits for a front-end to answer."),
+    ],
+    ids=["auto-deny", "session-deny", "session", "approve", "wait"],
+)
+def test_run_notes_what_an_ask_machine_does_with_run_command(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    standing: str,
+    away: str,
+    outcome: str,
 ) -> None:
-    # An unattended 'ask' machine auto-denies run_command; the note names both remedies up front.
+    """The start note names the outcome the standing answer or `AGENT6_DETACHED_AWAY` gives.
+
+    Only the auto-deny sentence was pinned, so the other outcomes could drift from what the
+    machine then holds.
+    """
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.chdir(tmp_path)
+    if away:
+        monkeypatch.setenv("AGENT6_DETACHED_AWAY", away)
+    else:
+        monkeypatch.delenv("AGENT6_DETACHED_AWAY", raising=False)
+    root = paths.state_dir(tmp_path) / "machines" / "run-warn"
+    if standing == "session":
+        ipc.set_session_allow(root, ipc.COMMAND_SCOPE)
+    elif standing == "session-deny":
+        ipc.set_session_deny(root, ipc.COMMAND_SCOPE)
     f = tmp_path / "runwarn.asm.toml"
     f.write_text(AGENT_RUN_MACHINE, encoding="utf-8")
     code = entry.main(["machine", "run", str(f)])
     err = capsys.readouterr().err
     assert code == 2  # no worker configured: refused right after the note
-    assert "this machine has 1 mode='run' agent state and" in err
-    assert "auto-denies" in err and "--auto-approve" in err
+    note = "this machine has 1 mode='run' agent state and sandbox.run_commands='ask'; "
+    assert note + outcome in err
 
 
 @pytest.mark.parametrize(
