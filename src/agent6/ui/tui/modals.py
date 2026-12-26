@@ -538,12 +538,23 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
                     classes="q-ans",
                 )
             yield widgets.Button("Send (ctrl+s)", id="question-submit", compact=True)
-            yield widgets.Static("Enter next field · Esc keep as draft", id="question-hint")
+            yield widgets.Static(id="question-hint")
             yield widgets.Static(ipc.ANSWERED_ELSEWHERE, id="question-closed")
 
     def on_mount(self) -> None:
         """Focus the first answer field, leaving its question in view."""
         self.query_one("#ans-0", widgets.Input).focus(scroll_visible=False)
+        self.watch(self, "focused", self._update_hint)
+
+    def _update_hint(self) -> None:
+        """Say what Enter does in the focused field; on a button, its label says it."""
+        enter = ""
+        if isinstance(self.focused, widgets.Input):
+            if self.focused.id != f"ans-{len(self.questions) - 1}":
+                enter = "Enter next field · "
+            elif any(text.strip() for text in self._fields()):
+                enter = "Enter sends · "
+        self.query_one("#question-hint", widgets.Static).update(f"{enter}Esc keep as draft")
 
     def on_button_pressed(self, event: widgets.Button.Pressed) -> None:
         """Submit, or fill a question's field with the pressed option."""
@@ -570,6 +581,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         original = self._originals.get(key)
         if original is not None and event.value != terminal.escape_unprintable(original):
             del self._originals[key]
+        self._update_hint()
         self._schedule_draft()
 
     def _schedule_draft(self) -> None:

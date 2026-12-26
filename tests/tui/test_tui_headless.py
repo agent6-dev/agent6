@@ -256,6 +256,36 @@ def test_question_choices_fit_the_modal_at_80_columns() -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("count", [1, 2])
+def test_the_question_hint_says_what_enter_does_in_the_focused_field(count: int) -> None:
+    """The hint read `Enter next field` in the last field, where Enter sends the answers."""
+    asked = state_types.Question(question="Which DB?", options=("SQLite", "DuckDB"))
+    modal = modals.QuestionModal("q", (asked,) * count)
+    host = _ModalHost(modal)
+
+    async def hinted(pilot: Any, text: str) -> None:
+        hint = modal.query_one("#question-hint", widgets.Static)
+        await waits.wait_for(pilot, lambda: str(hint.content) == text, f"the hint {text!r}")
+
+    async def scenario() -> None:
+        async with host.run_test(size=(80, 40)) as pilot:
+            await waits.mounted(pilot, modals.QuestionModal)
+            if count > 1:
+                await hinted(pilot, "Enter next field · Esc keep as draft")
+                await pilot.press("enter")
+            await hinted(pilot, "Esc keep as draft")  # nothing to send: Enter does nothing
+            await pilot.press("enter", "x")
+            await hinted(pilot, "Enter sends · Esc keep as draft")
+            await pilot.press("up")  # a choice: its label says what Enter takes
+            assert isinstance(modal.focused, widgets.Button)
+            await hinted(pilot, "Esc keep as draft")
+            await pilot.press("down", "enter")
+            await waits.wait_for(pilot, lambda: bool(host.results), "the answers")
+            assert host.results == [("",) * (count - 1) + ("x",)]
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("draft", [(), ("", "later")])
 def test_a_question_dialog_shows_the_question_it_asks(draft: tuple[str, ...]) -> None:
     """At 80x24 the dialog opened on its choices: the focused field scrolled the question away.
