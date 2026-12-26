@@ -30,19 +30,25 @@ pytestmark = pytest.mark.filterwarnings(
     "ignore:This process.*is multi-threaded, use of fork:DeprecationWarning"
 )
 
-_READ: launch_env.Reply = ("read_file", {"path": "notes.txt"})
+_READ: launch_env.Reply = launch_env.Reasoned(
+    "The note answers it.\nSo I read it.", ("read_file", {"path": "notes.txt"})
+)
 _ANSWER = "The note says alpha.\n\nIt has one line."
+_ANSWERED: launch_env.Reply = launch_env.Reasoned("I think A.\nThen B.", _ANSWER)
 _FINISH: launch_env.Reply = ("finish_session", {"summary": "Read the note."})
 # Each command with its session's replies: a tool call, prose of several lines, a run's finish.
 _REPLIES: dict[str, tuple[launch_env.Reply, ...]] = {
-    "run": (_READ, _ANSWER, _FINISH),
-    "plan": (_READ, _ANSWER),
-    "ask": (_READ, _ANSWER),
+    "run": (_READ, _ANSWERED, _FINISH),
+    "plan": (_READ, _ANSWERED),
+    "ask": (_READ, _ANSWERED),
 }
 # `ask` keeps standard output for its answer.
 _VIEW_STREAM = {"run": "stdout", "plan": "stdout", "ask": "stderr"}
 _TASK = "What does notes.txt say?"
 _CALL = "  → read_file  notes.txt"
+# What a view shows of the two turns that reason; a blank line keeps the view's gutter.
+_READING = f"  · The note answers it.\n    So I read it.\n{_CALL}\n"
+_ANSWERING = "  · I think A.\n    Then B.\n  The note says alpha.\n  \n  It has one line.\n"
 _LOG = "LOOP: LOAD_CONTEXT"
 _ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -53,19 +59,24 @@ def _served(
     monkeypatch: pytest.MonkeyPatch,
     replies: Sequence[launch_env.Reply],
     before_reply: Callable[[dict[str, Any]], None] | None = None,
-) -> Generator[None]:
-    """Answer each command run in a scratch repository with the same replies, turn by turn."""
+) -> Generator[list[dict[str, Any]]]:
+    """Answer each command run in a scratch repository with the same replies, turn by turn.
+
+    A call that offers no tools is a side call, and gets a line of text. Yields the requests.
+    """
 
     def reply(body: dict[str, Any]) -> launch_env.Reply:
+        if not body.get("tools"):
+            return "A side call's words."
         turn = sum(message["role"] == "assistant" for message in body["messages"])
         return replies[min(turn, len(replies) - 1)]
 
-    with launch_env.scripted_provider(reply_for=reply, before_reply=before_reply) as (url, _calls):
+    with launch_env.scripted_provider(reply_for=reply, before_reply=before_reply) as (url, calls):
         test_ask_followup._prepare(tmp_path, monkeypatch, url)
         test_ask_followup._commit_the_notes(tmp_path / "work")
-        for name in ("AGENT6_DEBUG", "AGENT6_FORCE_STREAM", "AGENT6_STREAM_TO_LOG"):
+        for name in ("AGENT6_DEBUG", "AGENT6_STREAM_TO_LOG"):
             monkeypatch.delenv(name, raising=False)
-        yield
+        yield calls
 
 
 def _to_files(command: str, code: int = 0) -> dict[str, str]:
@@ -107,6 +118,41 @@ def _conversation(shown: str) -> list[str]:
     return lines[start : end + 2]
 
 
+@pytest.mark.parametrize("command", list(_REPLIES))
+def test_a_session_in_a_file_streams_and_shows_its_reasoning(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """It asked for whole replies, and their reasoning reached no journal row and no view."""
+    with _served(tmp_path, monkeypatch, _REPLIES[command]) as calls:
+        written = _to_files(command)
+    assert [call.get("stream") for call in calls] == [True] * len(_REPLIES[command])
+    view = written[_VIEW_STREAM[command]]
+    lines = view.splitlines()
+    for turn in (_READING, _ANSWERING):
+        assert turn in view
+        assert [line for line in turn.splitlines() if line.strip() and lines.count(line) != 1] == []
+    for text in written.values():
+        assert "\x1b" not in text and "\r" not in text
+    if command == "ask":
+        assert written["stdout"] == f"{_ANSWER}\n"
+
+
+def test_a_helpers_summary_in_such_a_session_asks_for_a_whole_reply(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the worker streams: a side call's words are nobody's conversation."""
+    helper = "claude-haiku-4-5"  # its window is known, which a helper's summary needs
+    with _served(tmp_path, monkeypatch, (_READ, _READ, _ANSWERED)) as calls:
+        with paths.global_config_path().open("a", encoding="utf-8") as config:
+            config.write(
+                f'[models.helper]\nmodel = "stub/{helper}"\n[compaction]\nsummarizer = "helper"\n'
+                "drop_at_chars = 1\nsummarize_at_chars = 2\nkeep_recent_chars = 0\n"
+            )
+        written = _to_files("ask")
+    assert written["stdout"] == f"{_ANSWER}\n"
+    assert {(call["model"], call.get("stream")) for call in calls} == {("m", True), (helper, None)}
+
+
 @pytest.mark.needs_pty
 @pytest.mark.parametrize("command", list(_REPLIES))
 def test_a_file_gets_the_conversation_a_terminal_shows(
@@ -121,6 +167,7 @@ def test_a_file_gets_the_conversation_a_terminal_shows(
     assert conversation == _conversation(shown)
     assert conversation[0] == f"● {_TASK}" and _CALL in conversation
     assert "  The note says alpha." in conversation and "  It has one line." in conversation
+    assert "  · I think A." in conversation and "    Then B." in conversation
     for text in written.values():
         assert "\x1b" not in text and "\r" not in text and "LOOP:" not in text
     other = written["stderr" if command != "ask" else "stdout"]
@@ -193,36 +240,31 @@ def test_a_session_that_another_surface_watches_keeps_the_log(
     assert not any(_CALL in text for text in written.values())
 
 
-@pytest.mark.parametrize("why", ["forced stream", "terminal"])
-def test_a_view_that_streams_stays_on_standard_error(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, why: str
+@pytest.mark.needs_pty
+def test_a_view_on_a_terminal_stays_on_standard_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Standard output goes to a file; the view follows the log there only where nothing streams."""
+    """Standard output goes to a file; the view goes there only when standard error does too."""
     with _served(tmp_path, monkeypatch, _REPLIES["run"]):
-        if why == "forced stream":
-            monkeypatch.setenv("AGENT6_FORCE_STREAM", "1")
-            written = _to_files("run")
-        else:
-            master, slave = pty.openpty()
-            done = subprocess.run(
-                [spawn.agent6_exe(), "run", _TASK],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=slave,
-                text=True,
-                timeout=90,
-                start_new_session=True,
-                check=True,
-            )
-            os.close(slave)
-            shown = b""
-            with contextlib.suppress(OSError):  # the terminal's other side is closed
-                while chunk := os.read(master, 65536):
-                    shown += chunk
-            os.close(master)
-            written = {"stdout": done.stdout, "stderr": shown.decode()}
-    assert _CALL in _conversation(written["stderr"])
-    assert _CALL not in written["stdout"] and "Token + cost summary:" in written["stdout"]
+        master, slave = pty.openpty()
+        done = subprocess.run(
+            [spawn.agent6_exe(), "run", _TASK],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=slave,
+            text=True,
+            timeout=90,
+            start_new_session=True,
+            check=True,
+        )
+        os.close(slave)
+        shown = b""
+        with contextlib.suppress(OSError):  # the terminal's other side is closed
+            while chunk := os.read(master, 65536):
+                shown += chunk
+        os.close(master)
+    assert _CALL in _conversation(shown.decode())
+    assert _CALL not in done.stdout and "Token + cost summary:" in done.stdout
 
 
 def test_a_session_of_one_answer_closes_on_that_answer_and_its_total(
@@ -244,10 +286,11 @@ def test_a_session_of_one_answer_closes_on_that_answer_and_its_total(
     ]
 
 
+@pytest.mark.needs_pty
 def test_a_session_written_to_a_file_sends_no_desktop_notice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Nobody looks at the terminal of a job in a file; a forced stream sends one, as it did."""
+    """Nobody looks at the terminal of a job in a file; a session on a terminal sends one."""
     tools = tmp_path / "tools"
     tools.mkdir()
     (tools / "notify-send").write_text('#!/bin/sh\necho "$@" >> "$NOTICES"\n', encoding="utf-8")
@@ -258,8 +301,7 @@ def test_a_session_written_to_a_file_sends_no_desktop_notice(
         monkeypatch.setenv("NOTICES", str(quiet))
         _to_files("run")
         monkeypatch.setenv("NOTICES", str(told))
-        monkeypatch.setenv("AGENT6_FORCE_STREAM", "1")
-        _to_files("run")
+        _on_a_terminal("run")
         deadline = time.monotonic() + 30
         while not told.exists() and time.monotonic() < deadline:
             time.sleep(0.05)

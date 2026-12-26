@@ -94,7 +94,7 @@ def test_initial_inference_uses_the_prepared_target_through_run_task(
     monkeypatch.setattr(loop.Harness, "run", check_gate)
     frontend = mock.MagicMock()
     frontend.should_spawn_tui.return_value = False
-    frontend.stream_modes.return_value = (False, False)
+    frontend.console_stream.return_value = False
     frontend.confirm_unconfined_autorun.return_value = True
     frontend.capabilities.can_ask = False
     session_layout = layout.SessionLayout(paths.state_dir(root), "prepared-preflight")

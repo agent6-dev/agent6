@@ -1018,7 +1018,6 @@ def test_a_group_shows_its_block_before_reuse_and_a_folded_warning_can_return(
             transcript_sink=provider_types.TranscriptSink(
                 tmp_path / "transcripts", objects_dir=tmp_path / "objects"
             ),
-            stream_text=False,
         )
         try:
             panel = dataclasses.replace(
@@ -1086,17 +1085,17 @@ def test_review_without_grouping_keeps_the_request_bytes(
 
     from agent6.app.session import runtime
     from agent6.config import model as config_model
-    from agent6.providers import provider_types, transport
+    from agent6.providers import provider_types, stream_lifecycle
     from tests import launch_env
 
     wire: list[bytes] = []
-    post = transport.http_post
+    stream = stream_lifecycle.http_stream
 
-    def record(url: str, *, content: bytes, **kwargs: Any) -> Any:
+    def record(method: str, url: str, *, content: bytes, **kwargs: Any) -> Any:
         wire.append(content)
-        return post(url, content=content, **kwargs)
+        return stream(method, url, content=content, **kwargs)
 
-    monkeypatch.setattr(transport, "http_post", record)
+    monkeypatch.setattr(stream_lifecycle, "http_stream", record)
     events: list[Any] = []
     gate = _target_reviewer(tmp_path, monkeypatch, events)
     with launch_env.scripted_provider([_REVIEWER_REPLY]) as (url, calls):
@@ -1114,7 +1113,6 @@ def test_review_without_grouping_keeps_the_request_bytes(
             transcript_sink=provider_types.TranscriptSink(
                 tmp_path / "transcripts", objects_dir=tmp_path / "objects"
             ),
-            stream_text=False,
         )
         try:
             reviewer = review_env.reviewer("correctness", "p/review", session.provider)
@@ -1136,5 +1134,5 @@ def test_review_without_grouping_keeps_the_request_bytes(
     assert "repeat_merge" not in events[-1].model_dump(exclude_unset=True)
     assert (
         hashlib.sha256(wire[0]).hexdigest()
-        == "36a265653688c96cc3e355f4c3998367d8bcf9997447d768913d9e9f4efc93d7"
+        == "d632c63396fc8c95a97128ce8c40c3c39f12d741dd5d5a5e0d75dc95f4701b78"
     )

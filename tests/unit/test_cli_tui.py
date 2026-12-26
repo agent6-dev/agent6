@@ -299,32 +299,18 @@ def test_should_spawn_tui_gating(monkeypatch: pytest.MonkeyPatch) -> None:
             assert should(tui=True, interactive=False, mode="run") is False, stream
 
 
-def test_stream_modes(monkeypatch: pytest.MonkeyPatch) -> None:
-    def modes(*, tui_enabled: bool) -> tuple[bool, bool]:
-        return live.stream_modes(tui_enabled=tui_enabled)
-
-    monkeypatch.delenv("AGENT6_FORCE_STREAM", raising=False)
+@pytest.mark.parametrize("terminal", [False, True])
+def test_console_stream(monkeypatch: pytest.MonkeyPatch, terminal: bool) -> None:
+    """A view shows each session, whatever stderr is, but one that another surface shows."""
+    monkeypatch.setattr(live.sys, "stderr", _FakeStdout(tty=terminal))
     monkeypatch.delenv("AGENT6_STREAM_TO_LOG", raising=False)
+    assert live.console_stream(tui_enabled=False) is True
+    assert live.console_stream(tui_enabled=True) is False  # the TUI renders the deltas
 
-    # Headless, no env: the audited non-streaming path, shown a whole message at a time.
-    monkeypatch.setattr(live.sys, "stderr", _FakeStdout(tty=False))
-    assert modes(tui_enabled=False) == (False, True)
-    assert modes(tui_enabled=True) == (False, False)
-
-    # Interactive stderr TTY: stream; echo only when the TUI does NOT own the term.
-    monkeypatch.setattr(live.sys, "stderr", _FakeStdout(tty=True))
-    assert modes(tui_enabled=False) == (True, True)  # plain ask/plan
-    assert modes(tui_enabled=True) == (True, False)  # the TUI renders the deltas
-
-    # AGENT6_FORCE_STREAM (bench/CI): stream AND echo even when headless.
-    monkeypatch.setattr(live.sys, "stderr", _FakeStdout(tty=False))
-    monkeypatch.setenv("AGENT6_FORCE_STREAM", "1")
-    assert modes(tui_enabled=False) == (True, True)
-    monkeypatch.delenv("AGENT6_FORCE_STREAM")
-
-    # AGENT6_STREAM_TO_LOG emits the delta events only, no console echo; the dashboard renders them.
+    # A hub or a parent reads the run through its journal.
     monkeypatch.setenv("AGENT6_STREAM_TO_LOG", "1")
-    assert modes(tui_enabled=False) == (True, False)
+    assert live.console_stream(tui_enabled=False) is False
+    assert live.console_stream(tui_enabled=True) is False
 
 
 def test_tui_session_disabled_is_noop(tmp_path: pathlib.Path) -> None:

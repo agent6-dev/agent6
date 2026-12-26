@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import pathlib
+from collections.abc import Generator
 from typing import Any
 
 import httpx2
@@ -115,9 +117,9 @@ def test_headless_launch_prints_effort_without_a_console_view(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A non-terminal launch prints the same recorded facts as a streaming console."""
+    """A launch without a terminal prints the recorded facts that one on a terminal prints."""
     from agent6.models import cache
-    from agent6.providers import transport
+    from agent6.providers import stream_lifecycle
     from agent6.ui.cli import run
 
     config = paths.repo_config_path(pathlib.Path.cwd())
@@ -131,29 +133,28 @@ def test_headless_launch_prints_effort_without_a_console_view(
     )
     requests: list[dict[str, Any]] = []
 
-    def respond(*_args: Any, **kwargs: Any) -> httpx2.Response:
+    @contextlib.contextmanager
+    def respond(*_args: Any, **kwargs: Any) -> Generator[httpx2.Response]:
         requests.append(json.loads(kwargs["content"]))
-        return httpx2.Response(
-            200,
-            request=httpx2.Request("POST", "https://example.test/v1/responses"),
-            json={
-                "status": "completed",
-                "output": [
-                    {
-                        "type": "message",
-                        "role": "assistant",
-                        "content": [{"type": "output_text", "text": "Checked."}],
-                    }
-                ],
-                "usage": {"input_tokens": 12, "output_tokens": 3},
-            },
-        )
+        response = {
+            "status": "completed",
+            "output": [
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "Checked."}],
+                }
+            ],
+            "usage": {"input_tokens": 12, "output_tokens": 3},
+        }
+        done = json.dumps({"type": "response.completed", "response": response})
+        yield httpx2.Response(200, text=f"data: {done}\n\n")
 
     def list_models(*_args: object, **_kwargs: object) -> list[str]:
         return ["gpt-6-astra"]
 
     monkeypatch.setattr(cache, "list_models", list_models)
-    monkeypatch.setattr(transport, "http_post", respond)
+    monkeypatch.setattr(stream_lifecycle, "http_stream", respond)
     assert run._cmd_run((), "Check effort", mode="ask") == 0
     assert requests and "reasoning" not in requests[-1]
     output = capsys.readouterr().err

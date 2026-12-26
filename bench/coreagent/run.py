@@ -383,7 +383,6 @@ def one_run(
     # Isolate the data dir too: skills installed on the host must never leak
     # into a bench run's <skills> index; skill arms opt in via extra_dirs.
     env["XDG_DATA_HOME"] = str(state_home / "data")
-    env["AGENT6_FORCE_STREAM"] = "1"
     env["HOME"] = os.environ["HOME"]  # keep ~/.config/agent6 providers+secrets
 
     budget_flags = ["--max-usd", str(budget)]

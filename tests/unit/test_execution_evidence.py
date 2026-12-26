@@ -236,7 +236,6 @@ def resumed(
 
     monkeypatch.setattr(role_providers, "build_role_provider", provider_factory)
     execution_ids = iter((uuid.UUID(int=1), uuid.UUID(int=2)))
-    monkeypatch.setenv("AGENT6_FORCE_STREAM", "1")
     monkeypatch.delenv("AGENT6_STREAM_TO_LOG", raising=False)
     inputs = execution.ExecutionInputs(
         session_id=saved.session_id,
@@ -589,7 +588,7 @@ def test_console_run_and_resume_state_the_facts_of_their_own_target(
     resumed: layout.SessionLayout, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Live console starts read their target after stamping, without replay or a test policy."""
-    text = capsys.readouterr().err
+    text = capsys.readouterr().out  # no terminal here, so a run's view is on stdout
     targets = [
         row["target_id"]
         for line in resumed.logs_path.read_text().splitlines()

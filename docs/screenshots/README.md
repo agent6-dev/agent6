@@ -77,7 +77,7 @@ The cassette-backed demos run the real agent6 loop, tools, verification and comm
 - `record` forwards calls to OpenRouter with a real key and saves the responses to a cassette.
 - `replay` serves the committed cassette in order without a key; CI uses this mode.
 
-These demos force streaming with `AGENT6_FORCE_STREAM=1` so the SSE cassette streams the model's reasoning in the recording.
+The cassettes hold streamed responses, so the recording shows the model's reasoning.
 The cassette and its seed repo are committed together because the recorded edits target that exact source.
 Re-record with `record` only when the run itself should change.
 The seeded TUI and web tours render saved sessions without running a model.

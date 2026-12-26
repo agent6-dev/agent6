@@ -586,7 +586,6 @@ def one_sequence(
 
         env = dict(os.environ)
         env["XDG_STATE_HOME"] = str(state_home)
-        env["AGENT6_FORCE_STREAM"] = "1"
         if cond.poison and i == 1:
             for pname, pbody in spec.poison:
                 subprocess.run(

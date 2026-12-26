@@ -29,7 +29,7 @@ gc "Ben"   "test: cover the token-refresh edge cases"
 export XDG_STATE_HOME="${WORK}-state"
 
 echo "== running repo-digest =="
-(cd "$WORK" && AGENT6_FORCE_STREAM=1 "$AGENT6" machine run repo-digest.asm.toml)
+(cd "$WORK" && "$AGENT6" machine run repo-digest.asm.toml)
 echo
 echo "== status =="
 (cd "$WORK" && "$AGENT6" machine status repo-digest)

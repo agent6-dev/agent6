@@ -148,8 +148,7 @@ class SessionFrontend:
     Attributes:
         capabilities: What this surface can do at all.
         should_spawn_tui: Whether to open the TUI for this invocation.
-        stream_modes: Whether the provider streams and whether a console view shows the run, by
-            whether the TUI is on.
+        console_stream: Whether a console view shows the session, by whether the TUI is on.
         attach_console_view: Attaches the console view to the event sink of a run in this mode.
         close_console_view: Closes the console view.
         loop_logger: Builds the loop's logger for a run id.
@@ -177,7 +176,7 @@ class SessionFrontend:
 
     capabilities: FrontendCapabilities
     should_spawn_tui: Callable[[bool, bool, str], bool]
-    stream_modes: Callable[[bool], tuple[bool, bool]]
+    console_stream: Callable[[bool], bool]
     attach_console_view: Callable[[event_log.EventSink, str], None]
     close_console_view: Callable[[], None]
     loop_logger: Callable[[str], Callable[[str], None]]

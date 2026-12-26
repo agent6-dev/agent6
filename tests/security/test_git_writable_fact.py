@@ -332,7 +332,7 @@ def test_a_container_run_copies_out_of_its_clone_in_the_hosts_jail(
 
     monkeypatch.setattr(run_chain, "MirrorTarget", _target)
     frontend = mock.MagicMock()
-    frontend.stream_modes.return_value = (False, False)
+    frontend.console_stream.return_value = False
     # The setup has built the copy's target by here: stop before the loop.
     frontend.make_steer_state.side_effect = RuntimeError("setup checked")
     env = detect.probed_environment()

@@ -324,7 +324,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         base_sha=inputs.base_sha,
     )
     try:
-        stream_text, console_stream = frontend.stream_modes(inputs.tui_enabled)
+        console_stream = frontend.console_stream(inputs.tui_enabled)
         if console_stream:
             frontend.attach_console_view(events, mode)
         conversations = conversation_state.Conversations(
@@ -337,7 +337,6 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             actor=inputs.contract.actor if inputs.contract else "",
             events=events,
             transcript_sink=transcript_sink,
-            stream_text=stream_text,
             reporter=reporter,
             conversations=conversations,
         )

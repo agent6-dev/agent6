@@ -15,7 +15,6 @@ export PATH="/root/.local/bin:$PATH"
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 export PYTHONUTF8=1
 export XDG_STATE_HOME=/root/a6state   # keep agent6's run state OUT of /testbed
-export AGENT6_FORCE_STREAM=1             # OpenRouter SSE heartbeat-safe path
 export AGENT6_ALLOW_ROOT=1               # SWE-bench images run as root; the container IS the boundary
 
 MODEL="${AGENT6_SB_MODEL:?set AGENT6_SB_MODEL}"

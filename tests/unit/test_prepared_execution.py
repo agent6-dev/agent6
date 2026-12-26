@@ -373,7 +373,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
     real_worktree_prepare = worktree_setup.prepare
     providers = mock.Mock()
     frontend = mock.MagicMock()
-    frontend.stream_modes.return_value = (False, False)
+    frontend.console_stream.return_value = False
     monkeypatch.setattr(
         session_runtime, "build_session_providers", mock.Mock(return_value=providers)
     )

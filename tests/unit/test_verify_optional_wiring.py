@@ -607,7 +607,7 @@ def test_a_withheld_fresh_execution_is_not_regated_by_inference(
     said: list[str] = []
     frontend = mock.MagicMock()
     frontend.should_spawn_tui.return_value = False
-    frontend.stream_modes.return_value = (False, False)
+    frontend.console_stream.return_value = False
     with pytest.raises(_Stop):
         run_mod.run_task(
             cfg,

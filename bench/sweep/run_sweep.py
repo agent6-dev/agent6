@@ -167,7 +167,6 @@ def run_job(job: Job, gitconfig: Path, timeout_s: float, keep: bool) -> Job:
     )
     if job.model.provider == "openrouter":
         env["AGENT6_REALWORLD_OPENROUTER"] = "1"
-        env["AGENT6_FORCE_STREAM"] = "1"
     t0 = time.monotonic()
     try:
         with job.log_path.open("w", encoding="utf-8") as log:

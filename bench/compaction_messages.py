@@ -47,6 +47,21 @@ class Deadline(io.RawIOBase):
         return self.sock.recv_into(buffer)
 
 
+def events(message: dict[str, Any]) -> str:
+    """Return a message as the events of a stream, each block whole in the event that opens it."""
+    ends = ("stop_reason", "context_management")
+    frames: list[tuple[str, dict[str, Any]]] = [
+        ("message_start", {"message": {k: v for k, v in message.items() if k not in ends}})
+    ]
+    for index, block in enumerate(message["content"]):
+        frames.append(("content_block_start", {"index": index, "content_block": block}))
+        frames.append(("content_block_stop", {"index": index}))
+    delta = {key: message[key] for key in ends if key in message}
+    frames.append(("message_delta", {"delta": delta, "usage": message["usage"]}))
+    frames.append(("message_stop", {}))
+    return "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in frames)
+
+
 class Messages(http.server.BaseHTTPRequestHandler):
     """Check the replay before serving the next captured reply."""
 
@@ -102,7 +117,7 @@ class Messages(http.server.BaseHTTPRequestHandler):
             )
             assert "context_management" not in body and "compact-2026-09-04" in betas
             assert 0 < len(body["compaction"]["instructions"]) <= 16384
-            self._send(SAMPLES["compact"]["response"])
+            self._send(SAMPLES["compact"]["response"], stream="stream" in body)
             return
         response = copy.deepcopy(SAMPLES["turn3"]["response"])
         call = response["content"][-1]
@@ -131,12 +146,12 @@ class Messages(http.server.BaseHTTPRequestHandler):
         Messages.turns += 1
         Messages.previous = body
         Messages.reply = response["content"]
-        self._send(response)
+        self._send(response, stream="stream" in body)
 
-    def _send(self, payload: dict[str, Any]) -> None:
-        data = json.dumps(payload).encode()
+    def _send(self, payload: dict[str, Any], *, stream: bool = False) -> None:
+        data = (events(payload) if stream else json.dumps(payload)).encode()
         self.send_response(200)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -162,7 +177,7 @@ def scripted(reply: Callable[[dict[str, Any]], str | tuple[str, dict[str, Any]]]
                 response["content"][-1].update(
                     id=f"script-{next(ids)}", name=answer[0], input=answer[1]
                 )
-            self._send(response)
+            self._send(response, stream="stream" in body)
 
         @override
         def log_message(self, format: str, *args: object) -> None:

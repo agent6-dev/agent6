@@ -117,14 +117,14 @@ def session_frontend(
 
         Args:
             events: The run's event sink, whose path names the session dir.
-            mode: The session mode: where nothing streams to stderr, a run or a plan is shown
-                on stdout, and an ask, whose stdout is the answer, on stderr.
+            mode: The session mode: with no terminal on stderr, a run or a plan is shown on
+                stdout, and an ask, whose stdout is the answer, on stderr.
         """
-        streams = live.streams_to_stderr()
+        terminal = live.streams_to_stderr()
         view = console_render.ConsoleView(
-            sys.stderr if streams or mode == "ask" else sys.stdout,
+            sys.stderr if terminal or mode == "ask" else sys.stdout,
             session_id=events.path.parent.name,
-            replaces_log=not streams,
+            replaces_log=not terminal,
         )
         console_cell[0] = view
         events.subscribe(view)
@@ -144,7 +144,7 @@ def session_frontend(
         should_spawn_tui=lambda tui, interactive, mode: live.should_spawn_tui(
             tui=tui, interactive=interactive, mode=mode
         ),
-        stream_modes=lambda tui_enabled: live.stream_modes(tui_enabled=tui_enabled),
+        console_stream=lambda tui_enabled: live.console_stream(tui_enabled=tui_enabled),
         attach_console_view=attach_console_view,
         close_console_view=close_console_view,
         loop_logger=lambda mode: live.loop_logger(mode, console_cell[0]),

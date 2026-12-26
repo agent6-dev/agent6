@@ -36,7 +36,6 @@ for model in "${MODELS[@]}"; do
     AGENT6_REALWORLD_OPENROUTER=1 \
     AGENT6_REALWORLD_CRITIC=never \
     AGENT6_REALWORLD_TASK_FILTER="$TASK_FILTER" \
-    AGENT6_FORCE_STREAM=1 \
     BENCH_ROOT="$rundir" \
       bash "$REPO/bench/realworld/run_realworld.sh" \
       > "$rundir/driver.stdout" 2> "$rundir/driver.stderr"

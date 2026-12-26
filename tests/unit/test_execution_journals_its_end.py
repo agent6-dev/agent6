@@ -79,7 +79,7 @@ def test_provider_setup_failure_journals_session_end(
 
     monkeypatch.setattr(session_runtime, "build_session_providers", _fail)
     frontend = mock.MagicMock()
-    frontend.stream_modes.return_value = (False, False)
+    frontend.console_stream.return_value = False
     inputs = execution.ExecutionInputs(
         explicit_leaves=frozenset(),
         session_id=layout.session_id,
@@ -145,7 +145,7 @@ def test_gate_setup_failure_closes_the_providers_it_already_built(
 
     monkeypatch.setattr(session_runtime, "build_session_providers", _returning(session))
     frontend = mock.MagicMock()
-    frontend.stream_modes.return_value = (False, False)
+    frontend.console_stream.return_value = False
     inputs = execution.ExecutionInputs(
         explicit_leaves=frozenset(),
         session_id=layout.session_id,
@@ -218,7 +218,7 @@ def test_mcp_setup_failure_journals_session_end(
     monkeypatch.setattr(session_setup, "start_mcp_manager_if_enabled", _fail)
     monkeypatch.setattr(paths, "chown_to_real_user", _returning(None))
     frontend = mock.MagicMock()
-    frontend.stream_modes.return_value = (False, False)
+    frontend.console_stream.return_value = False
     frontend.make_steer_state.side_effect = _steer_state
     inputs = execution.ExecutionInputs(
         explicit_leaves=frozenset(),
@@ -1168,11 +1168,7 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
             raise KeyboardInterrupt
 
     frontend = _wired_frontend(monkeypatch, order, harness=_Workflow, cfg=config_model.Config())
-
-    def stream_modes(_tui: bool) -> tuple[bool, bool]:
-        return followup, followup
-
-    frontend = dataclasses.replace(frontend, stream_modes=stream_modes)
+    frontend = dataclasses.replace(frontend, console_stream=_returning(followup))
     said: list[str] = []
     end = execution.run_execution(
         config_model.Config(),
@@ -1322,7 +1318,7 @@ def test_an_escape_before_the_harness_exists_records_the_tree_too(
 
     monkeypatch.setattr(session_runtime, "build_session_providers", _fail)
     frontend = mock.MagicMock()
-    frontend.stream_modes.return_value = (False, False)
+    frontend.console_stream.return_value = False
     inputs = execution.ExecutionInputs(
         explicit_leaves=frozenset(),
         session_id=layout.session_id,

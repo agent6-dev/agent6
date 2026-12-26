@@ -263,7 +263,7 @@ def test_helper_jobs_do_not_use_the_reviewer_route(
 
     monkeypatch.setattr(role_providers, "build_role_provider", build)
     session = session_runtime.build_session_providers(
-        cfg, role="worker", events=events, transcript_sink=sink, stream_text=False
+        cfg, role="worker", events=events, transcript_sink=sink
     )
     assert session.summarizer_provider is not None
     harness = test_harness._wf(

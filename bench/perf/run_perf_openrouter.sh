@@ -48,15 +48,6 @@ AGENT6_BIN="$REPO/.venv/bin/agent6"
 # loop workflow; kept for parity with older result JSONs.)
 export AGENT6_DISABLE_ARCHITECT_EDITOR=1
 
-# Force the OpenAI provider onto its SSE streaming
-# code path even though bench stderr is not a TTY. OpenRouter emits
-# `: OPENROUTER PROCESSING` SSE comment heartbeats for long requests;
-# on the non-streaming code path those land in the response body and
-# break resp.json() with a JSONDecodeError mid-stream. Streaming
-# consumes the heartbeats as protocol-level keep-alives, so the
-# connection stays healthy and we get clean delta accumulation.
-export AGENT6_FORCE_STREAM=1
-
 mkdir -p "$BENCH_ROOT/_logs/agent6"
 WORKDIR="$BENCH_ROOT/perf_agent6"
 LOGDIR="$BENCH_ROOT/_logs/agent6"

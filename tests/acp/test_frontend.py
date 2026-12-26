@@ -295,7 +295,7 @@ def test_the_editor_is_the_live_view_and_nothing_is_drawn() -> None:
     the reporter repeats every line to the editor, which already has the fold's done item.
     """
     front, _asked = _frontend()
-    assert front.stream_modes(False) == (True, True)
+    assert front.console_stream(False) is True
     assert front.should_spawn_tui(True, True, "run") is False
 
 

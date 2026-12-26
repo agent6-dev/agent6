@@ -268,7 +268,6 @@ def driver_provider(
     actor: str,
     events: event_log.EventSink,
     transcript_sink: provider_types.TranscriptSink,
-    stream_text: bool,
     budget: agent6_budget.BudgetTracker,
     conversations: conversation_state.Conversations,
 ) -> provider_calls.Provider:
@@ -280,7 +279,6 @@ def driver_provider(
         actor: The actor to record.
         events: The run's event sink.
         transcript_sink: Where every provider call is transcribed.
-        stream_text: Whether the provider streams text into the sink.
         budget: The run's tracker, which the provider bills.
         conversations: The session's conversation state.
 
@@ -302,7 +300,8 @@ def driver_provider(
         provider_name=rm_role.provider,
         events=events,
         budget=budget,
-        stream_text=stream_text,
+        # The journal has the reasoning of a reply only from its deltas.
+        stream_text=True,
         conversations=conversations,
     )
 
@@ -314,7 +313,6 @@ def build_session_providers(
     actor: str = "",
     events: event_log.EventSink,
     transcript_sink: provider_types.TranscriptSink,
-    stream_text: bool,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     conversations: conversation_state.Conversations | None = None,
 ) -> SessionProviders:
@@ -326,7 +324,6 @@ def build_session_providers(
         actor: The actor to record, or the role name when empty.
         events: The run's event sink.
         transcript_sink: Where every provider call is transcribed.
-        stream_text: Whether the provider streams text into the sink.
         reporter: Where the prompt-override warning goes.
         conversations: The session's conversation state; None holds it for this process.
 
@@ -341,7 +338,6 @@ def build_session_providers(
         actor=actor or role,
         events=events,
         transcript_sink=transcript_sink,
-        stream_text=stream_text,
         budget=budget,
         conversations=conversations,
     )

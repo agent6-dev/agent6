@@ -20,10 +20,6 @@ CASSETTE="$SS/seed/cli-cassette.jsonl"
 
 [ -x "$ROOT/.venv/bin/agent6" ] && export PATH="$ROOT/.venv/bin:$PATH"
 
-# The cassette holds SSE responses; force the streaming path everywhere so tty
-# and non-tty replays match it (see cli_demo.sh).
-export AGENT6_FORCE_STREAM=1
-
 # The jail needs unprivileged userns; the default Ubuntu 24.04 AppArmor policy blocks it.
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
 

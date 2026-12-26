@@ -21,9 +21,7 @@ from agent6.sessions import event_log
 from tests import child_env, review_env, review_traces
 
 
-def _session(
-    tmp_path: pathlib.Path, *, streaming: bool = False
-) -> session_runtime.SessionProviders:
+def _session(tmp_path: pathlib.Path) -> session_runtime.SessionProviders:
     cfg = config_model.Config.model_validate(
         {
             "providers": {
@@ -50,7 +48,6 @@ def _session(
         transcript_sink=provider_types.TranscriptSink(
             tmp_path / "transcripts", objects_dir=tmp_path / "objects"
         ),
-        stream_text=streaming,
         conversations=conversation_state.Conversations(
             path=tmp_path / conversation_state.FILE_NAME
         ),
@@ -205,19 +202,22 @@ def test_summarizer_call_keeps_its_actor_on_the_shared_model_route(
     assert transcript["actor"] == "helper:summarizer"
 
 
-@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("actor", ["worker", "helper:summarizer"])
 def test_worker_request_and_transcript_carry_call_id_without_reviewer_fields(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, streaming: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, actor: str
 ) -> None:
-    """The ordinary worker uses the same join without inventing a review identity."""
+    """The worker's streamed call and a helper's whole one use the same join, with no review id."""
     _mock_http(monkeypatch)
-    providers = _session(tmp_path, streaming=streaming)
-    providers.provider.call(system="s", messages=[])
+    providers = _session(tmp_path)
+    provider = providers.provider if actor == "worker" else providers.summarizer_provider
+    assert provider is not None
+    provider.call(system="s", messages=[])
+    assert bool(_events(tmp_path, "model.text_delta")) is (actor == "worker")
     (call,) = _events(tmp_path, "model.call")
     (request,) = _events(tmp_path, "provider.request")
     (transcript,) = _transcripts(tmp_path)
     assert request.get("model_call_id") == call["model_call_id"]
-    assert request["actor"] == call["actor"] == transcript["actor"] == "worker"
+    assert request["actor"] == call["actor"] == transcript["actor"] == actor
     assert transcript["model_call_id"] == call["model_call_id"]
     assert transcript["request_id"] == request["request_id"]
     assert "panel_id" not in request and "reviewer_index" not in request

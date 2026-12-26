@@ -204,7 +204,7 @@ def workflow_page(
     """
     screenshots = pathlib.Path(__file__).resolve().parents[2] / "docs" / "screenshots"
     repo = tmp_path / "repo"
-    env = _homes(tmp_path, monkeypatch) | {"AGENT6_FORCE_STREAM": "1"}
+    env = _homes(tmp_path, monkeypatch)
     monkeypatch.setenv("AGENT6_DEMO_REPO", str(repo))
     with _reserved_port() as proxy_port:
         workflow_repo.main(proxy_port)

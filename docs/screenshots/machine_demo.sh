@@ -14,10 +14,6 @@
 # ~/.config/agent6/secrets.toml). replay serves that cassette, drives the TUI
 # Machines page (run -> watch) with vhs, and produces out/machine-demo.webm. The
 # machine bundle (seed/machine-repo/) and the cassette are committed together.
-#
-# AGENT6_FORCE_STREAM=1 throughout: the agent state's chat calls are SSE, so the
-# watch view streams its reasoning live (the cassette is captured streaming, so
-# replay re-streams it).
 set -euo pipefail
 
 MODE="${1:-replay}"
@@ -29,7 +25,6 @@ PORT=8903
 CASSETTE="$SS/seed/machine-cassette.jsonl"
 
 [ -x "$ROOT/.venv/bin/agent6" ] && export PATH="$ROOT/.venv/bin:$PATH"
-export AGENT6_FORCE_STREAM=1
 
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
 

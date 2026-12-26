@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import http.server
 import json
 import pathlib
@@ -21,8 +22,24 @@ from agent6.sessions import child_dispatch, layout, manifest
 
 FINISH: tuple[str, dict[str, Any]] = ("finish_session", {"summary": "Local child completed."})
 
-# One turn's answer: a tool call, several in order, or the turn's text.
-type Reply = tuple[str, dict[str, Any]] | Sequence[tuple[str, dict[str, Any]]] | str | int
+# One turn's answer: a tool call, several in order, the turn's text, or an HTTP error's status.
+type Answer = tuple[str, dict[str, Any]] | Sequence[tuple[str, dict[str, Any]]] | str | int
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Reasoned:
+    """One turn's reasoning and the answer after it.
+
+    Attributes:
+        reasoning: The reasoning; a streamed reply sends it in a delta before the answer's.
+        answer: The turn's answer.
+    """
+
+    reasoning: str
+    answer: Answer
+
+
+type Reply = Answer | Reasoned
 
 
 @contextlib.contextmanager
@@ -64,11 +81,13 @@ def scripted_provider(
             calls.append(body)
             if before_reply is not None:
                 before_reply(body)
-            reply: Reply = (
+            turn: Reply = (
                 reply_for(body)
                 if reply_for is not None
                 else replies[min(len(calls) - 1, len(replies) - 1)]
             )
+            reasoned = turn if isinstance(turn, Reasoned) else Reasoned("", turn)
+            reply = reasoned.answer
             if isinstance(reply, int):
                 self.send_error(reply)
                 return
@@ -90,8 +109,9 @@ def scripted_provider(
                         for index, (name, args) in enumerate(asked)
                     ],
                 }
-            # A run whose output nobody streams asks for the whole completion at once.
+            # A session's worker streams; a side call asks for the whole completion at once.
             streamed = bool(body.get("stream"))
+            thought = {"reasoning": reasoned.reasoning} if reasoned.reasoning else {}
             self.send_response(200)
             self.send_header(
                 "Content-Type", "text/event-stream" if streamed else "application/json"
@@ -104,7 +124,7 @@ def scripted_provider(
                 "choices": [
                     {
                         "index": 0,
-                        "delta" if streamed else "message": message,
+                        **({"delta": message} if streamed else {"message": message | thought}),
                         "finish_reason": "stop" if isinstance(reply, str) else "tool_calls",
                     }
                 ],
@@ -115,10 +135,12 @@ def scripted_provider(
             if cost_usd is not None:
                 chunk["usage"]["cost"] = cost_usd
             sent = json.dumps(chunk)
+            if streamed:
+                first = [{"choices": [{"index": 0, "delta": thought}]}] if thought else []
+                sent = "".join(f"data: {json.dumps(frame)}\n\n" for frame in (*first, chunk))
+                sent += "data: [DONE]\n\n"
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-                self.wfile.write(
-                    (f"data: {sent}\n\ndata: [DONE]\n\n" if streamed else sent).encode()
-                )
+                self.wfile.write(sent.encode())
 
         @override
         def log_message(self, format: str, *args: object) -> None:

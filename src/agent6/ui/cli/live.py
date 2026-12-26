@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Watch a live run: the dashboard co-process, the stream modes and the harness's logger."""
+"""Watch a live run: the dashboard co-process, the console view and the harness's logger."""
 
 from __future__ import annotations
 
@@ -121,30 +121,21 @@ def should_spawn_tui(*, tui: bool, interactive: bool, mode: str) -> bool:
 
 
 def streams_to_stderr() -> bool:
-    """Return whether a view on stderr shows the text as the provider streams it.
-
-    Returns:
-        True for a stderr TTY and under `AGENT6_FORCE_STREAM=1` (a gateway that corrupts a
-        non-streaming body).
-    """
-    return sys.stderr.isatty() or os.environ.get("AGENT6_FORCE_STREAM") == "1"
+    """Return whether stderr is a terminal, where the console view of every mode goes."""
+    return sys.stderr.isatty()
 
 
-def stream_modes(*, tui_enabled: bool) -> tuple[bool, bool]:
-    """Return `(stream_text, console_stream)` for the worker provider.
-
-    Streaming is on where `streams_to_stderr` holds and under `AGENT6_STREAM_TO_LOG=1`, which
-    a hub or a parent sets for a run it reads through the journal: deltas without the echo.
+def console_stream(*, tui_enabled: bool) -> bool:
+    """Return whether a console view shows the session.
 
     Args:
         tui_enabled: The dashboard owns the terminal.
 
     Returns:
-        Whether the provider streams text, and whether a console view renders the run: every
-        run but one under the TUI and one read through its journal.
+        False under the TUI and under `AGENT6_STREAM_TO_LOG=1`, which a hub or a parent sets
+        for a run it reads through the journal.
     """
-    stream_to_log = os.environ.get("AGENT6_STREAM_TO_LOG") == "1"
-    return streams_to_stderr() or stream_to_log, not tui_enabled and not stream_to_log
+    return not tui_enabled and os.environ.get("AGENT6_STREAM_TO_LOG") != "1"
 
 
 def _take_down(proc: subprocess.Popen[bytes]) -> None:

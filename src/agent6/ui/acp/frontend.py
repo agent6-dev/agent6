@@ -269,8 +269,8 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
     return frontend.SessionFrontend(
         capabilities=capabilities,
         should_spawn_tui=lambda _tui, _interactive, _mode: False,
-        # The deltas stream as events; the editor is the live view.
-        stream_modes=lambda _tui_enabled: (True, True),
+        # The editor is the live view.
+        console_stream=lambda _tui_enabled: True,
         attach_console_view=_attach,
         close_console_view=_close,
         loop_logger=lambda _mode: lambda _line: None,

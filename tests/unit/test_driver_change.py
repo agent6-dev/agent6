@@ -220,6 +220,19 @@ def test_a_change_builds_the_parts_that_a_stop_and_a_resume_with_the_flags_build
     assert roles.record("s-AAAAAA").driver_role == roles.record("s-BBBBBB").driver_role
 
 
+def test_the_driver_that_a_change_builds_streams(endpoint: Endpoint) -> None:
+    """No stream after a change: the journal and its views lose the new driver's reasoning."""
+    endpoint.script.append(picking("s-AAAAAA", {"model": "deep"}))
+    endpoint.script.append(lambda _request: launch_env.Reasoned("I think A.", launch_env.FINISH))
+    assert run() == 0
+    assert [(call["model"], call.get("stream")) for call in endpoint.calls] == [
+        ("claude-base", True),
+        ("claude-opus-5-6", True),
+    ]
+    thoughts = [row["text"] for row in journal() if row["type"] == "model.thinking_delta"]
+    assert thoughts == ["I think A."]
+
+
 def _meters(request: dict[str, Any]) -> dict[str, str]:
     """Return the worker's `this execution:` line of a request, by meter."""
     found = re.findall(r"this execution: ([^<\n]*)", json.dumps(request["messages"]))

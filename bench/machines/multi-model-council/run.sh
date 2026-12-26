@@ -20,7 +20,7 @@ git -C "$WORK" -c user.email=b@b -c user.name=b commit -q -m init
 export XDG_STATE_HOME="${WORK}-state"
 
 echo "== running council =="
-(cd "$WORK" && AGENT6_FORCE_STREAM=1 "$AGENT6" machine run council.asm.toml)
+(cd "$WORK" && "$AGENT6" machine run council.asm.toml)
 echo
 echo "== status (verdicts + path) =="
 (cd "$WORK" && "$AGENT6" machine status council)

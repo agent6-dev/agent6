@@ -10,7 +10,6 @@ process, which gives true mid-call cancellation.
 
 from __future__ import annotations
 
-import os
 import pathlib
 import sys
 
@@ -21,14 +20,14 @@ from agent6.ui.cli import common, console_render
 
 
 def _attach_console(events: event_log.EventSink) -> None:
-    """Render the live conversation to stderr at a TTY or under AGENT6_FORCE_STREAM=1.
+    """Render the live conversation to stderr at a TTY.
 
     The console consumes the same events the per-state sink records.
 
     Args:
         events: The state's event sink.
     """
-    if sys.stderr.isatty() or os.environ.get("AGENT6_FORCE_STREAM") == "1":
+    if sys.stderr.isatty():
         events.subscribe(console_render.ConsoleView(sys.stderr))
 
 

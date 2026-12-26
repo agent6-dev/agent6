@@ -20,7 +20,6 @@ WEB_PORT="${WEB_MACHINE_DEMO_PORT:-8989}"
 CASSETTE="$SS/seed/machine-cassette.jsonl"
 
 [ -x "$ROOT/.venv/bin/agent6" ] && export PATH="$ROOT/.venv/bin:$PATH"
-export AGENT6_FORCE_STREAM=1
 
 for bin in agent6 python3 ffmpeg ffprobe; do
   command -v "$bin" >/dev/null 2>&1 || { echo "web_machine_demo.sh: missing tool: $bin" >&2; exit 1; }

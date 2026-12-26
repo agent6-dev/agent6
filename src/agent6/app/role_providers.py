@@ -477,8 +477,8 @@ class InstrumentedProvider:
         budget: The tracker whose snapshot `budget.update` carries.
         reviewer_index: The reviewer's index, carried by its events; None outside a
             panel.
-        stream_text: Whether to fan text and reasoning deltas out as events without a
-            caller callback.
+        stream_text: Whether to stream without a caller callback, each text and reasoning
+            delta an event: true for a session's driver, false for a side call.
         conversations: The session's conversation state; a side call holds its own.
     """
 
@@ -652,7 +652,7 @@ class InstrumentedProvider:
             },
             ends_call=isinstance(compaction, provider_types.Summarize)
             or provider_call.settles_call(resp, context),
-            # The settled prose: a headless run streams no deltas, so this is its only text.
+            # The settled prose: a side call streams no deltas, so this is its only text.
             response=resp,
         )
         self._emit_budget()

@@ -85,7 +85,7 @@ def start_machine(
     )
 
 
-# Work a front-end drives over the bridge: approvals wait for it, and a run streams its deltas.
+# Work a front-end drives over the bridge: approvals wait for it, and a run has no console view.
 DETACHED_AWAY_ENV: dict[str, str] = {"AGENT6_DETACHED_AWAY": "wait"}
 DETACHED_RUN_ENV: dict[str, str] = {"AGENT6_STREAM_TO_LOG": "1", **DETACHED_AWAY_ENV}
 
