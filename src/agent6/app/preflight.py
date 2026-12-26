@@ -90,7 +90,7 @@ def budget_preflight(
         reachable = {
             (role, *route)
             for role, route in own.items()
-            # A role on `default`'s route goes unnamed: a resume sets the recorded route on its role.
+            # `default` stands for a role on its route: a resume sets the recorded route on a role.
             if role == "default" or route != own.get("default")
         }
         for entry in cfg.review.reviewers:
