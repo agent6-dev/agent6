@@ -116,6 +116,23 @@ def test_ant_consent_on_a_terminal(config: pathlib.Path, answer: str) -> None:
     assert not config.with_name("secrets.toml").exists()
 
 
+@pytest.mark.parametrize("answer", ["n", "", EOFError()])
+def test_declining_the_command_says_nothing_was_written(
+    config: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str | EOFError,
+) -> None:
+    """A no, Enter or end of input exits 2 with the reason, not in silence."""
+    config.write_text("# keep\n")
+    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=[answer]))
+    assert cli_entry.main(["connect", "ant"]) == 2
+    assert capsys.readouterr().err == (
+        "[providers.ant] not written: its token_command was declined.\n"
+    )
+    assert config.read_text() == "# keep\n"
+
+
 def test_approval_names_the_effective_host_and_preserves_existing_values(
     config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

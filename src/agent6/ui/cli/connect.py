@@ -558,6 +558,9 @@ def _write_shown_values(
             f" and sends the token it prints to {hosts}:\n  {shlex.join(command)}"
         )
         if (common.safe_input("Write it? [y/N]: ") or "").lower() not in ("y", "yes"):
+            print(
+                f"[providers.{name}] not written: its token_command was declined.", file=sys.stderr
+            )
             return 2
         fields["token_command"] = command
         if "auth_style" not in explicit:
