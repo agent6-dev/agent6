@@ -25,6 +25,7 @@ import pytest
 
 from agent6.config import model as config_model
 from agent6.providers import anthropic, anthropic_parse, provider_types, request_headers
+from tests import provider_endpoint
 
 
 class _FakeResponse:
@@ -305,24 +306,57 @@ def test_request_drops_unsigned_thinking_but_keeps_anthropic_signature(
     ]
 
 
-def test_an_extra_body_max_tokens_below_the_thinking_budget_is_refused(
+def test_an_extra_body_max_tokens_is_sent_as_written_or_refused_under_the_thinking_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An extra_body max_tokens below the thinking budget is refused, naming both numbers."""
+    """An extra_body max_tokens up to the thinking budget is refused, naming both numbers."""
     bodies: list[dict[str, Any]] = []
     _capture_body(monkeypatch, bodies)
-    provider = anthropic.AnthropicProvider(
-        api_key="sk-test",
-        model="claude-test",
-        prompt_caching=False,
-        effort="high",
-        extra_body={"max_tokens": 1000},
-    )
-    with pytest.raises(
-        provider_types.ProviderError, match="max_tokens 1000 is not above the thinking budget"
-    ) as exc_info:
-        provider.call(system="sys", messages=[{"role": "user", "content": "go"}])
-    assert bodies == [] and exc_info.value.fatal  # a config refusal never clears on retry
+
+    def call(cap: int) -> None:
+        anthropic.AnthropicProvider(
+            api_key="sk-test",
+            model="claude-test",
+            prompt_caching=False,
+            effort="high",
+            extra_body={"max_tokens": cap},
+        ).call(system="sys", messages=[{"role": "user", "content": "go"}])
+
+    for cap in (1000, 16384):
+        with pytest.raises(provider_types.ProviderError) as exc_info:
+            call(cap)
+        assert str(exc_info.value) == (
+            f"extra_body.max_tokens {cap} is not above the thinking budget 16384 (effort high);"
+            " raise it or lower the effort"
+        )
+        assert exc_info.value.fatal  # a config refusal never clears on retry
+    assert bodies == []
+    call(20000)  # less than the budget and the room to answer that agent6 adds
+    assert bodies[0]["max_tokens"] == 20000
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+@pytest.mark.parametrize(("effort", "cap"), [("high", 24576), (None, 2048)])
+def test_a_call_with_a_cap_of_its_own_does_not_get_the_models_maximum(
+    streamed: bool, effort: str | None, cap: int
+) -> None:
+    """Pin the numbers of the short calls: a summary, a commit message, a repeat check."""
+    with provider_endpoint.messages() as (url, sent):
+        provider = anthropic.AnthropicProvider(
+            api_key="sk-test",
+            model="claude-sonnet-5-6",
+            base_url=url,
+            effort=effort,
+            output_limit=128_000,
+        )
+        provider.call(
+            system="sys",
+            messages=[{"role": "user", "content": "go"}],
+            max_tokens=2048,
+            text_delta_callback=(lambda _piece: None) if streamed else None,
+        )
+    assert ("thinking" in sent[0].body) is (effort is not None)
+    assert sent[0].body["max_tokens"] == cap
 
 
 def test_required_prompt_cache_beta_is_merged_with_extra_betas(

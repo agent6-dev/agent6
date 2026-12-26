@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
+import os
 import pathlib
 import time
 from unittest import mock
@@ -457,6 +459,38 @@ def test_caches_context_length_and_reads_it_back(
     assert models_cache.cached_context_window("vendorx", entry, ("vendor/big",)) == 200000
     assert models_registry.context_window("vendorx", entry, "vendor/big") == 200000
     assert models_registry.context_window("vendorx", entry, "vendor/nocontext") is None
+
+
+def test_the_listing_keeps_each_models_maximum_output(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Models API gives the number, `null` or 0 where it knows none, and the listing lost it."""
+    rows: list[dict[str, object]] = [
+        {"id": "claude-a", "max_tokens": 128_000},
+        {"id": "claude-b", "max_tokens": None},
+        {"id": "claude-c", "max_tokens": 0},
+        {"id": "claude-d", "max_tokens": True},
+        {"id": "claude-e", "max_tokens": "64000"},
+        {"id": "claude-f"},
+    ]
+    monkeypatch.setattr(transport, "http_request", _ok_full(rows))
+    entry = provider_config.AnthropicProviderEntry(backend="anthropic")
+    models_cache.list_models("anthropic", entry, "k")
+    path = cache_home / "models" / "anthropic.json"
+    written = json.loads(path.read_text())
+    assert written["output"] == {"claude-a": 128_000}
+    assert models_cache.cached_output_limit("anthropic", entry, ("claude-a",)) == 128_000
+    limit = functools.partial(models_registry.output_limit, "anthropic", entry)
+    assert limit("claude-a") == limit("claude-a-20260901") == 128_000
+    assert [limit(str(row["id"])) for row in rows[1:]] == [None] * 5
+    os.utime(path, (0, 0))  # a listing of any age
+    assert limit("claude-a") == 128_000
+    moved = entry.model_copy(update={"base_url": "https://moved.example/v1"})
+    assert models_registry.output_limit("anthropic", moved, "claude-a") is None
+    assert models_registry.output_limit("anthropic", None, "claude-a") is None
+    del written["output"]  # a file from before the key
+    path.write_text(json.dumps(written))
+    assert limit("claude-a") is None
 
 
 def test_fetch_models_live_bypasses_ttl_and_signals_failure(

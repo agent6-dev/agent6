@@ -35,6 +35,8 @@ ANTHROPIC_VERSION = "2023-06-01"
 # Vertex carries the protocol version in the body, under its own value.
 ANTHROPIC_VERTEX_VERSION = "vertex-2023-10-16"
 DEFAULT_MAX_TOKENS = 8192
+# The maximum without a model list: every Claude model on every platform accepts it.
+UNLISTED_MAX_OUTPUT_TOKENS = 32_000
 # One search per response: the budget check between calls then bounds the fee.
 WEB_SEARCH_TOOL: dict[str, Any] = {
     "type": "web_search_20250305",
@@ -255,7 +257,8 @@ def _effort_fields(model: str, level: str | None) -> dict[str, Any]:
 def _thinking_reserve(thinking: object) -> int | None:
     """Return the output tokens a request's thinking block reserves.
 
-    Adaptive thinking carries no budget, so it reserves the deepest fixed one.
+    The reserve is for a call that brings a smaller number of its own. Adaptive thinking has no
+    budget and counts as 16,384 there.
 
     Args:
         thinking: The request's `thinking` value.
@@ -282,8 +285,8 @@ def _output_floor(
         operation: The compaction operation, if any.
 
     Returns:
-        The thinking reserve with room to answer, or the endpoint's minimum for a summary on
-        Opus 5.6 when that is larger; 0 for neither.
+        The thinking reserve with room to answer, or the least that Anthropic advises for a
+        summary on Opus 5.6 when that is larger; 0 for neither.
     """
     reserve = _thinking_reserve(body.get("thinking"))
     floor = 0 if reserve is None else reserve + DEFAULT_MAX_TOKENS
@@ -453,6 +456,7 @@ class AnthropicProvider:
         extra_body: Operator body keys merged last, as `wire.merge_extra_body` merges them.
         extra_query: Operator query parameters.
         credential: A short-lived bearer source; a 401 or 403 re-mints it once.
+        output_limit: The model's maximum output in the provider's model list; None without one.
     """
 
     api_key: str
@@ -478,6 +482,14 @@ class AnthropicProvider:
     extra_body: dict[str, Any] = dataclasses.field(default_factory=dict)
     extra_query: dict[str, str] = dataclasses.field(default_factory=dict)
     credential: provider_types.BearerCredential | None = None
+    output_limit: int | None = None
+
+    @property
+    def max_output_tokens(self) -> provider_types.MaxOutputTokens:
+        """The most output tokens a request to the model may ask for."""
+        if self.output_limit is None:
+            return provider_types.MaxOutputTokens(UNLISTED_MAX_OUTPUT_TOKENS, listed=False)
+        return provider_types.MaxOutputTokens(self.output_limit, listed=True)
 
     def _build_headers(
         self, token: str, facts: request_headers.RequestFacts, required: tuple[str, ...] = ()

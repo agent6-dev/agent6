@@ -36,6 +36,19 @@ class EndpointCompaction:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class MaxOutputTokens:
+    """The most output tokens that one request to a model may ask for.
+
+    Attributes:
+        tokens: The number.
+        listed: Whether the number is from the provider's model list.
+    """
+
+    tokens: int
+    listed: bool
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ToolResultCap:
     """The bound on one tool result's text, in the unit its reader counts.
 

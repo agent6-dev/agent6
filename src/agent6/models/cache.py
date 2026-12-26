@@ -28,7 +28,7 @@ from agent6.models import listing_store
 from agent6.models import pricing as models_pricing
 from agent6.providers import oauth, provider_types, request_headers, transport, wire
 
-__all__ = ["cached_context_window", "list_models"]
+__all__ = ["cached_context_window", "cached_output_limit", "list_models"]
 
 _ANTHROPIC_VERSION = "2023-06-01"
 _CACHE_TTL_S = 600
@@ -37,7 +37,7 @@ _FETCH_TIMEOUT_S = 1.5  # tab completion waits on this
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Listing:
-    """One model listing with its optional price, context and input modality facts."""
+    """One model listing with its optional price, context, output and input modality facts."""
 
     models: list[str]
     pricing: dict[str, models_pricing.Price]
@@ -48,6 +48,8 @@ class Listing:
     )
     # USD per hosted web search, by model id.
     search_pricing: dict[str, float] = dataclasses.field(default_factory=dict)
+    # The most output tokens of one request, by model id.
+    output: dict[str, int] = dataclasses.field(default_factory=dict)
 
 
 def _write_cache(
@@ -73,6 +75,8 @@ def _write_cache(
             body["search_pricing"] = listing.search_pricing
         if listing.context:
             body["context"] = listing.context
+        if listing.output:
+            body["output"] = listing.output
         if listing.modalities:
             body["modalities"] = listing.modalities
         path.write_text(json.dumps(body), encoding="utf-8")
@@ -163,8 +167,8 @@ def _token_price(rates: dict[str, object]) -> models_pricing.Price | None:
     return models_pricing.Price(in_mtok, out_mtok, read, write)
 
 
-def _context_window(value: object) -> int | None:
-    # JSON true would cache a 1-token window and collapse compaction.
+def _token_count(value: object) -> int | None:
+    # JSON true would cache a limit of 1 token.
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
         return value
     return None
@@ -175,6 +179,7 @@ def _parse_listing(payload: Mapping[str, object]) -> Listing:
     models: dict[str, None] = {}
     prices: dict[str, models_pricing.Price] = {}
     context: dict[str, int] = {}
+    output: dict[str, int] = {}
     modalities: dict[str, list[str]] = {}
     tiers: dict[str, dict[str, models_pricing.Price]] = {"default": {}, "flex": {}, "priority": {}}
     search: dict[str, float] = {}
@@ -192,9 +197,12 @@ def _parse_listing(payload: Mapping[str, object]) -> Listing:
         if not model:
             continue
         models[model] = None
-        window = _context_window(item.get("context_length"))
+        window = _token_count(item.get("context_length"))
         if window is not None:
             context[model] = window
+        limit = _token_count(item.get("max_tokens"))
+        if limit is not None:
+            output[model] = limit
         price = _token_price(rates)
         if price is None:
             continue
@@ -210,6 +218,7 @@ def _parse_listing(payload: Mapping[str, object]) -> Listing:
         modalities,
         {name: table for name, table in tiers.items() if table},
         search,
+        output,
     )
 
 
@@ -320,7 +329,7 @@ def _chatgpt_listing(payload: Mapping[str, object]) -> tuple[list[str], dict[str
         if not slug or item.get("visibility") == "hide":
             continue
         ids.append(slug)
-        ctx = _context_window(item.get("context_window"))
+        ctx = _token_count(item.get("context_window"))
         if ctx is not None:
             context[slug] = ctx
     return ids, context
@@ -561,12 +570,38 @@ def cached_context_window(
     Returns:
         The window in tokens, or None on any miss and for a listing bound to other settings.
     """
+    return _cached_tokens("context", provider_name, entry, keys)
+
+
+def cached_output_limit(
+    provider_name: str, entry: provider_config.ProviderEntry | None, keys: tuple[str, ...]
+) -> int | None:
+    """Return the bound listing's maximum output of the first key that has one.
+
+    Args:
+        provider_name: The provider's config name.
+        entry: The provider's current entry; None when the config holds none.
+        keys: The raw and normalized model ids, as `models.registry` passes them.
+
+    Returns:
+        The limit in tokens, or None on any miss and for a listing bound to other settings.
+    """
+    return _cached_tokens("output", provider_name, entry, keys)
+
+
+def _cached_tokens(
+    fact: Literal["context", "output"],
+    provider_name: str,
+    entry: provider_config.ProviderEntry | None,
+    keys: tuple[str, ...],
+) -> int | None:
+    """Return one token fact of the first key that has it in the bound listing, of any age."""
     data = listing_store.read(listing_store.cache_path(provider_name))
     if entry is None or data.get("binding") != listing_store.binding(entry):
         return None
-    ctx = listing_store.fields(data.get("context"))
+    counts = listing_store.fields(data.get(fact))
     for key in keys:
-        window = _context_window(ctx.get(key))
-        if window is not None:
-            return window
+        count = _token_count(counts.get(key))
+        if count is not None:
+            return count
     return None

@@ -3583,6 +3583,30 @@ def test_format_metric_feedback_shows_next_target() -> None:
     assert "current 8256" in text
 
 
+@pytest.mark.parametrize(
+    ("tokens", "listed", "plain", "metric", "backed_off"),
+    [
+        (128_000, True, 128_000, 128_000, 128_000),
+        (64_000, True, 64_000, 64_000, 64_000),
+        (32_000, False, 32_000, 65_536, 32_000),
+    ],
+)
+def test_worker_max_tokens_is_the_providers_maximum(
+    tokens: int, listed: bool, plain: int, metric: int, backed_off: int
+) -> None:
+    """A metric run asked for 65,536 tokens of a model that takes 64,000."""
+    provider = mock.Mock(max_output_tokens=provider_types.MaxOutputTokens(tokens, listed=listed))
+    quiet = quiet_turns.QuietGuard(
+        went_quiet_nudges_used=loop_drive.STARVATION_BACKOFF_AFTER_QUIETS
+    )
+    wf = _wf(provider=provider)
+    assert loop_drive.worker_max_tokens(wf, _state()) == plain
+    assert loop_drive.worker_max_tokens(wf, _state(quiet=quiet)) == plain
+    wf = _wf(provider=provider, metric=directive.parse_metric_spec("minimize -- score"))
+    assert loop_drive.worker_max_tokens(wf, _state()) == metric
+    assert loop_drive.worker_max_tokens(wf, _state(quiet=quiet)) == backed_off
+
+
 def test_worker_max_tokens_lifts_cap_on_metric_runs() -> None:
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),

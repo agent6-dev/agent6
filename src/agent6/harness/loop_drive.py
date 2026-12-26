@@ -29,7 +29,7 @@ from agent6.harness.compaction import strategy
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.review import history as review_history
-from agent6.providers import provider_types
+from agent6.providers import provider_calls, provider_types
 from agent6.sessions import journal_context, journal_model
 from agent6.tools import tool_errors, waits
 
@@ -526,9 +526,10 @@ def contract_turn(
 def worker_max_tokens(harness: loop.Harness, state: loop_state.LoopState) -> int:
     """Return the output cap for the worker's call.
 
-    A metric run lifts the cap to `metric_task_max_tokens` so one turn can rewrite a
-    hot function whole; two consecutive quiet turns drop it back, since a model that
-    spends the whole budget on reasoning otherwise repeats the binge every nudge.
+    A maximum from the provider's model list is the cap of every turn. Without a listed one, a
+    metric run lifts a smaller cap to `metric_task_max_tokens` so one turn can rewrite a hot
+    function whole; two consecutive quiet turns drop it back, since a model that spends the whole
+    budget on reasoning otherwise repeats the binge every nudge.
 
     Args:
         harness: The execution's harness.
@@ -537,11 +538,13 @@ def worker_max_tokens(harness: loop.Harness, state: loop_state.LoopState) -> int
     Returns:
         The cap in tokens.
     """
+    limit = provider_calls.max_output_tokens(harness.parts.caller.provider)
+    if limit is not None and limit.listed:
+        return limit.tokens
+    base = harness.parts.call.per_call_max_tokens if limit is None else limit.tokens
     if (
         harness.metrics.active
         and state.quiet.went_quiet_nudges_used < STARVATION_BACKOFF_AFTER_QUIETS
     ):
-        return max(
-            harness.parts.call.per_call_max_tokens, harness.parts.call.metric_task_max_tokens
-        )
-    return harness.parts.call.per_call_max_tokens
+        return max(base, harness.parts.call.metric_task_max_tokens)
+    return base

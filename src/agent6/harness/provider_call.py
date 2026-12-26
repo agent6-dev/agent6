@@ -341,8 +341,10 @@ class CallSettings:
         retry_delay_s: The first backoff delay, doubled per attempt with full jitter.
         retry_max_delay_s: The backoff cap.
         temperature: The sampling temperature for every call; None leaves each provider its own.
-        per_call_max_tokens: One turn's output cap, sized for reasoning plus a tool call.
-        metric_task_max_tokens: The output cap on a metric run, whose single-turn edits are large.
+        per_call_max_tokens: One turn's output cap on a provider that says no maximum, sized for
+            reasoning plus a tool call.
+        metric_task_max_tokens: The output cap on a metric run, whose single-turn edits are large,
+            where the model list gives none.
     """
 
     retry_count: int = 30

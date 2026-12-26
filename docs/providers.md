@@ -155,10 +155,11 @@ Clearing more results causes one cache miss from the first newly cleared result 
 
 **Summary.** With at least four messages, agent6 requests a summary when the context including the prefix exceeds `compaction.summarize_at_chars` characters or you send `/compact [focus]`.
 If the endpoint returns no block, the journal records the reason and the helper gets one attempt at a local restart.
-Opus 5.6 refuses a summary request under 16,000 output tokens (64,000 at `xhigh` or `max` effort), so agent6 raises a smaller `compaction.summary_max_tokens` there.
+Anthropic advises at least 16,000 output tokens for a summary on Opus 5.6 (64,000 at `xhigh` or `max` effort), so agent6 raises a smaller `compaction.summary_max_tokens` there.
 
 **Thinking.** When the API refuses a request because the text before a signed thinking block changed, agent6 sends it again with `prefix_mismatch_behavior = "drop_block"` and keeps that setting for this model in this conversation until the execution ends.
 This also applies when agent6 compacts by itself.
+A worker turn may use the model's maximum output from the provider's model list (128,000 tokens on current models), or 32,000 tokens without one; `extra_body.max_tokens` sets another cap.
 An operator's own `extra_body.thinking.block_binding.prefix_mismatch_behavior` is sent as written.
 `/clear` drops thinking signed for the discarded history and warns in the log.
 With `prefix_mismatch_behavior = "error"`, agent6 refuses the clear if the unread tool turn has signed thinking.

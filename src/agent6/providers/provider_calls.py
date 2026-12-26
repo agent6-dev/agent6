@@ -90,6 +90,12 @@ def call_for_text(provider: Provider, *, system: str, user: str, max_tokens: int
     return (resp.text or "").strip() or None
 
 
+def max_output_tokens(provider: Provider) -> provider_types.MaxOutputTokens | None:
+    """Return the most output tokens a provider's model takes, or None when it says none."""
+    limit = getattr(provider, "max_output_tokens", None)
+    return limit if isinstance(limit, provider_types.MaxOutputTokens) else None
+
+
 def close_provider(provider: Provider) -> None:
     """Release what a provider holds; the HTTP providers hold nothing and have no `close`."""
     close = getattr(provider, "close", None)

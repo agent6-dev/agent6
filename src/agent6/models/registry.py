@@ -2,9 +2,10 @@
 # Copyright 2026 Eric Lesiuta
 """Model facts for the run path.
 
-Context windows (they size adaptive compaction) and the effort each role sends. A window
-comes from the provider's cached listing, and from the bundled table where the listing has
-none. Lookups never raise and never touch the network.
+Context windows (they size adaptive compaction), output limits and the effort each role sends.
+A window comes from the provider's cached listing, and from the bundled table where the listing
+has none; an output limit comes from the listing alone. Lookups never raise and never touch the
+network.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ __all__ = [
     "context_window",
     "family_fallback",
     "model_effort",
+    "output_limit",
     "replacement",
     "resolved_adaptive_values",
 ]
@@ -121,6 +123,14 @@ def context_window(
         return live
     key = _bundled_key(model_id)
     return BUNDLED_CONTEXT_WINDOWS[key] if key is not None else None
+
+
+def output_limit(
+    provider_name: str, entry: provider_config.ProviderEntry | None, model_id: str
+) -> int | None:
+    """Return the most output tokens the provider's cached listing gives the model, or None."""
+    keys = (model_id, normalize_model_id(model_id))
+    return cache.cached_output_limit(provider_name, entry, keys)
 
 
 def family_fallback(

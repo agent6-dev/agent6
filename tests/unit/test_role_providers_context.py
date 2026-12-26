@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import pathlib
+import time
 from collections.abc import Generator
 from typing import Any
 
@@ -12,17 +14,28 @@ import pytest
 from agent6 import budget
 from agent6.app import conversation_state, role_providers
 from agent6.app.session import runtime as session_runtime
-from agent6.config import harness_config
+from agent6.config import harness_config, provider_config, secret_store
 from agent6.config import model as config_model
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
-from agent6.providers import provider_types, stream_lifecycle, transport
+from agent6.models import cache as models_cache
+from agent6.models import listing_store
+from agent6.providers import (
+    oauth,
+    oauth_protocol,
+    provider_calls,
+    provider_types,
+    stream_lifecycle,
+    transport,
+)
 from agent6.sessions import event_log
 from tests import child_env, review_env, review_traces
 
 
-def _session(tmp_path: pathlib.Path) -> session_runtime.SessionProviders:
-    cfg = config_model.Config.model_validate(
+def _session(
+    tmp_path: pathlib.Path, cfg: config_model.Config | None = None
+) -> session_runtime.SessionProviders:
+    cfg = cfg or config_model.Config.model_validate(
         {
             "providers": {
                 "work": {
@@ -222,3 +235,61 @@ def test_worker_request_and_transcript_carry_call_id_without_reviewer_fields(
     assert transcript["request_id"] == request["request_id"]
     assert "panel_id" not in request and "reviewer_index" not in request
     providers.close()
+
+
+def _entry(name: str, entry: dict[str, Any], *, effort: str = "auto") -> config_model.Config:
+    """Return a config whose one model runs on one provider entry."""
+    return config_model.Config.model_validate(
+        {
+            "providers": {name: entry},
+            "models": {"default": {"model": f"{name}/claude-sonnet-5-6", "effort": effort}},
+            "review": {"when": "never"},
+        }
+    )
+
+
+def _list(name: str, cfg: config_model.Config) -> None:
+    """Cache a listing that gives the model 128,000 output tokens, as a fetch writes it."""
+    models = {"claude-sonnet-5-6": 128_000}
+    listing = models_cache.Listing(list(models), {}, {}, {}, output=models)
+    models_cache._write_cache(listing_store.cache_path(name), listing, cfg.providers[name])
+
+
+@pytest.mark.parametrize("effort", ["auto", "off", "max"])
+def test_an_anthropic_session_says_the_most_output_its_model_takes(
+    tmp_path: pathlib.Path, effort: str
+) -> None:
+    """The number is the listing's, or one that every Claude model takes, at every effort."""
+    cfg = _entry("mine", {"backend": "anthropic", "auth_style": "none"}, effort=effort)
+    unlisted = _session(tmp_path, cfg).provider
+    said = provider_types.MaxOutputTokens(32_000, listed=False)
+    assert provider_calls.max_output_tokens(unlisted) == said
+    _list("mine", cfg)
+    said = provider_types.MaxOutputTokens(128_000, listed=True)
+    assert provider_calls.max_output_tokens(_session(tmp_path, cfg).provider) == said
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"backend": "openai", "base_url": "https://models.example/v1", "auth_style": "none"},
+        {"backend": "responses", "base_url": "https://models.example/v1", "auth_style": "none"},
+        {"backend": "chatgpt"},
+        {"backend": "claude_code"},
+    ],
+    ids=lambda entry: entry["backend"],
+)
+def test_a_session_on_another_backend_says_no_maximum(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, entry: dict[str, Any]
+) -> None:
+    """The worker's cap on these routes stays its own, also with a number in the listing."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    grant = oauth.stored_grant_for(
+        oauth_protocol.TokenGrant("AT0", "RT1", 3600),
+        provider_config.ChatGPTProviderEntry(backend="chatgpt"),
+        now=time.time(),
+    )
+    secret_store.save_oauth_grant("mine", dataclasses.replace(grant, account_id="acct-1"))
+    cfg = _entry("mine", entry)
+    _list("mine", cfg)
+    assert provider_calls.max_output_tokens(_session(tmp_path, cfg).provider) is None

@@ -385,6 +385,7 @@ def _provider_from_entry(
             credential=credential,
             auth_observer=auth_observer,
             retry_observer=retry_observer,
+            output_limit=models_registry.output_limit(provider_name, entry, model),
         )
     if isinstance(entry, provider_config.ResponsesProviderEntry):
         return responses.ResponsesProvider(
@@ -495,6 +496,11 @@ class InstrumentedProvider:
     conversations: conversation_state.Conversations = dataclasses.field(
         default_factory=conversation_state.Conversations
     )
+
+    @property
+    def max_output_tokens(self) -> provider_types.MaxOutputTokens | None:
+        """The inner provider's maximum, None when it says none."""
+        return provider_calls.max_output_tokens(self.inner)
 
     def call(
         self,

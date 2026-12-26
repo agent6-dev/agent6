@@ -335,11 +335,13 @@ class _Sessions:
         sent: The requests answered so far.
         steps: What the model does next, one step for each request; a function runs while the
             model's call is open. After the last step the model ends the session.
+        models: The rows of the endpoint's model list, none at first.
         write: Writes the global config, with more tables after its own.
     """
 
     sent: list[provider_endpoint.Exchange]
     steps: list[_Step]
+    models: list[dict[str, Any]]
     write: Callable[..., None]
 
     def run(self, *steps: _Step) -> list[provider_endpoint.Exchange]:
@@ -359,6 +361,7 @@ class _Sessions:
 def sessions(repo: pathlib.Path) -> Iterator[_Sessions]:  # noqa: F811
     """Serve the sessions of a test, on `claude-sonnet-5-6` and with no gate and no review."""
     steps: list[_Step] = []
+    models: list[dict[str, Any]] = []
 
     def answer(body: dict[str, Any]) -> provider_endpoint.Answer:
         # Only the request for a summary ends on a message that is not a list of blocks.
@@ -367,7 +370,7 @@ def sessions(repo: pathlib.Path) -> Iterator[_Sessions]:  # noqa: F811
         step = steps.pop(0) if steps else launch_env.FINISH
         return step() if callable(step) else step
 
-    with provider_endpoint.messages(answer) as (url, sent):
+    with provider_endpoint.messages(answer, models=models) as (url, sent):
 
         def write(extra: str = "", *, commands: str = "deny") -> None:
             config = paths.global_config_path()
@@ -382,7 +385,7 @@ def sessions(repo: pathlib.Path) -> Iterator[_Sessions]:  # noqa: F811
             )
 
         write()
-        yield _Sessions(sent, steps, write)
+        yield _Sessions(sent, steps, models, write)
 
 
 def _types(line: str, mode: str = "run") -> Callable[[], provider_endpoint.Answer]:
@@ -542,3 +545,17 @@ def test_an_undo_alone_changes_nothing_before_the_thinking_it_keeps(sessions: _S
     sent = sessions.drive((_READ, _READ, end), *argv)
     assert [(exchange.status, exchange.binding) for exchange in sent] == [(200, None)] * 3
     assert "Thought 2." in json.dumps(sent[0].body["messages"])
+
+
+@pytest.mark.parametrize(("listed", "cap"), [(128_000, 128_000), (None, 32_000)])
+def test_a_worker_turn_may_use_the_models_maximum_output(
+    sessions: _Sessions, listed: int | None, cap: int
+) -> None:
+    """A turn at a deep effort spent the whole of a smaller cap on thinking and said nothing."""
+    sessions.models.append({"id": "claude-sonnet-5-6", "type": "model", "max_tokens": listed})
+    sent = _compacted(sessions, _READ)
+    caps = {False: set[int](), True: set[int]()}
+    for exchange in sent:
+        summary = isinstance(exchange.body["messages"][-1]["content"], str)
+        caps[summary].add(exchange.body["max_tokens"])
+    assert caps == {False: {cap}, True: {24_576}}

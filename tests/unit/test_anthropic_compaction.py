@@ -114,7 +114,7 @@ def test_opus_5_6_names_its_thinking_without_an_effort(
 def test_a_summary_request_meets_the_models_least_output_cap(
     monkeypatch: pytest.MonkeyPatch, model: str, effort: str | None, cap: int
 ) -> None:
-    """Opus 5.6 refuses a summary request under 16,000 output tokens, 64,000 at xhigh or max."""
+    """Anthropic advises 16,000 output tokens for a summary on Opus 5.6, 64,000 at xhigh or max."""
     bodies: list[dict[str, Any]] = []
     wire._capture_body(monkeypatch, bodies)
     provider = anthropic.AnthropicProvider(api_key="test", model=model, effort=effort)
