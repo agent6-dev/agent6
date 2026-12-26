@@ -870,18 +870,6 @@ class ApprovalRow(containers.Vertical):
         """Return whether the prompt offers the answer."""
         return any(entry.answer == answer for entry in self._choices)
 
-    def focus_answers(self) -> None:
-        """Put the focus on the first answer, where the keys work."""
-        labels = self.query(_AnswerLabel)
-        if labels:
-            labels.first().focus()
-
-    def holds_focus(self) -> bool:
-        """Return whether the focus is on the row or one of its answers."""
-        screen = self.screen if self.is_attached else None
-        focused = screen.focused if screen is not None else None
-        return focused is not None and (focused is self or self in focused.ancestors)
-
 
 def deliver_answer(
     screen: textual_screen.Screen[Any],

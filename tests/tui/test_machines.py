@@ -1086,7 +1086,7 @@ def test_watch_approval_follows_the_state_even_when_prompt_ids_repeat(
             state = ask("0001-next", "none", "host")
             await waits.wait_for(pilot, lambda: second in lines(), "the next state's sandbox")
             assert first not in lines() and lines().count(second) == 1
-            assert not screen.query_one(composer.ApprovalRow).holds_focus()
+            assert not waits.holds_focus(screen)
             await waits.focus_answers(screen, pilot)
             await pilot.press("n")
             assert await waits.answer_written(state, pilot) == "no"
@@ -1192,7 +1192,7 @@ def test_enter_grants_a_watch_approval_only_on_a_selected_answer(tmp_path: pathl
             assert not (state / "approvals" / "ap2.answer").exists()
             assert app.focused is screen.query_one("#mw-states")
             await pilot.press("tab", "tab")
-            assert screen.query_one(composer.ApprovalRow).holds_focus()
+            assert waits.holds_focus(screen)
             await pilot.press("enter")
             assert await waits.answer_written(state, pilot, "ap2") == "yes"
             assert app.focused is screen.query_one("#mw-states")

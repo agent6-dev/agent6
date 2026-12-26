@@ -11,10 +11,9 @@ assert; a wall-clock deadline fails at the wait that actually missed.
 The rest wait on an approval row.
 
 A row is queryable a frame before the labels it composes, so a test that reads
-its presence as readiness races that mount: `focus_answers` finds no labels and
-silently leaves the focus in the composer, where the answer keys are the letters
-they are, and a render of the row raises NoMatches. The product defers its own
-call through `call_after_refresh`, which is what these waits stand in for.
+its presence as readiness races that mount: there is no answer to focus yet, so
+the focus stays in the composer, where the answer keys are the letters they are,
+and a render of the row raises NoMatches.
 """
 
 from __future__ import annotations
@@ -95,6 +94,15 @@ def answerable(view: Any) -> bool:
     return bool(rows) and bool(rows.first().query(".answer-yes"))
 
 
+def holds_focus(view: Any) -> bool:
+    """Whether the focus of *view*, a screen, is on its approval row or one of the answers.
+
+    A view with no row raises NoMatches: an absent row is not one without the focus.
+    """
+    row = view.query_one(composer.ApprovalRow)
+    return view.focused is not None and row in view.focused.ancestors_with_self
+
+
 async def focus_answers(view: Any, pilot: Any, timeout: float = TIMEOUT_S) -> None:
     """Put the focus on the row's first answer and wait until it holds there.
 
@@ -102,13 +110,12 @@ async def focus_answers(view: Any, pilot: Any, timeout: float = TIMEOUT_S) -> No
     """
 
     def holds() -> bool:
-        rows = view.query(composer.ApprovalRow)
-        return bool(rows) and bool(rows.first().holds_focus())
+        return bool(view.query(composer.ApprovalRow)) and holds_focus(view)
 
     def nudge() -> None:
-        rows = view.query(composer.ApprovalRow)
-        if rows:
-            rows.first().focus_answers()
+        answers = view.query("ApprovalRow #approval-answers > *")
+        if answers:
+            answers.first().focus()
 
     await wait_for(pilot, holds, "the answers to take the focus", pump=nudge, timeout=timeout)
 
