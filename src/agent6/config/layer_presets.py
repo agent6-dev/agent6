@@ -350,7 +350,9 @@ def apply_preset(
     cleaned, user_presets = strip_presets(layers)
     applied = select_preset(cleaned, preset)
     name = applied.name
-    if preset is applied and name not in {"none", *BUILTIN_PRESETS, *user_presets}:
+    if isinstance(preset, kinds.RankedPreset) and name not in (
+        {"none", *BUILTIN_PRESETS, *user_presets}
+    ):
         why = (
             f'the session runs under the preset "{name}", and the config has no such preset'
             f" (presets: {_known_names(user_presets)})."

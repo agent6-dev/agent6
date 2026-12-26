@@ -96,9 +96,10 @@ def load(
         layers.append(layer_data.Layer("flag", None, {"agent6": {"preset": preset}}))
         applied = kinds.RankedPreset(preset, "flag")
     else:
-        own = layer_presets.select_preset(layers, "")
+        selectors = [layer_data.own_selector(lyr.data) for lyr in reversed(layers)]
+        own = next((name for name in selectors if name is not None), "none")
         # A layer of the child that names the parent's preset ranks it, as it does in the parent.
-        layers, applied = layer_presets.apply_preset(layers, "" if own.name == preset else preset)
+        layers, applied = layer_presets.apply_preset(layers, "" if own == preset else preset)
     layers = [
         source
         if source.name == "flag" and source.path == path

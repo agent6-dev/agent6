@@ -17,7 +17,7 @@ import pytest
 
 from agent6 import kinds, paths
 from agent6.app import execution
-from agent6.config import layer, layer_data, layer_presets, validation
+from agent6.config import child_snapshot, layer, layer_data, layer_presets, validation
 from agent6.config import model as config_model
 from agent6.models import choices
 from agent6.sessions import manifest
@@ -243,6 +243,18 @@ def test_a_child_records_the_rank_of_its_parents_preset(
     assert sessions.record(sessions.child(1)).harness.ranked_preset == kinds.RankedPreset(
         "careful", "global"
     )
+
+
+def test_a_child_loads_beside_a_selector_that_its_parents_flag_passed_over(
+    configure: Callable[..., None], repo: pathlib.Path
+) -> None:
+    """The parent ran under `--preset none` over a selector that is no name; its child did not."""
+    configure(extra="[agent6]\npreset = 3\n")
+    parent = layer.load_effective(repo, (), preset="none")
+    snapshot = repo.parent / "snapshot.toml"
+    snapshot.write_text(child_snapshot.build(parent.config, explicit_leaves=parent.explicit_leaves))
+    child = child_snapshot.load(repo, snapshot, preset=parent.config.agent6.preset)
+    assert child.preset == kinds.RankedPreset("none", "flag")
 
 
 @pytest.mark.usefixtures("calls")
