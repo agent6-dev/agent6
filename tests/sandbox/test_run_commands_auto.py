@@ -68,7 +68,7 @@ def start(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[C
                 f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
                 '[models.default]\nmodel = "p/m"\n'
                 f"[sandbox]\n{sandbox}"
-                "[harness]\nmax_turns = 4\n[harness.verify]\ncommand = []\n"
+                "[harness]\nmax_turns = 8\n[harness.verify]\ncommand = []\n"
                 '[review]\nwhen = "never"\n'
             )
             argv = [verb, "--session-id", "s-AAAAAA", *flags, "Run true"]

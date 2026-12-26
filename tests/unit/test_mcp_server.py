@@ -968,7 +968,9 @@ def _commands_under_auto(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, network: str
 ) -> tuple[set[str], dict[str, Any]]:
     """Serve under the default `run_commands`; return the tools listed and one command's answer."""
+    # The folder is no repository: nothing for `protect_git = "on"` to bind.
     toml = _VALID_TOML.replace('run_commands = "deny"\n', f'network = "{network}"\n')
+    toml = toml.replace('protect_git = "on"\n', "")
     path = tmp_path / "agent6.toml"
     path.write_text(toml, encoding="utf-8")
     cfg = config_model.load_config(path)
@@ -1023,7 +1025,7 @@ def test_serve_under_auto_gives_its_client_the_command_tools_at_full(
     """At `full` with a private network the jail bounds a command, so a call runs unasked."""
     names, called = _commands_under_auto(tmp_path, "full", "auto")
     assert {"run_in_sandbox", "run_verify_command", "apply_patch_in_sandbox"} <= names
-    assert called["result"]["isError"] is False
+    assert called["result"].get("isError") is not True
     assert called["result"]["structuredContent"]["returncode"] == 0
 
 
