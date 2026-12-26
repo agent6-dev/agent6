@@ -6,7 +6,7 @@
 #
 # Beats (one continuous scroll, like a real terminal -- no clears): a failing
 # test -> hand it to agent6 (it finds + fixes the bug, reasoning streamed) ->
-# `runs diff` (the one-line fix, the payoff) -> `attach --since` (the
+# `runs diff` (the one-line fix, the payoff) -> `attach --raw --since` (the
 # event-log detail: verify passed, auto-commit, finish) -> `runs show` (status).
 #
 # This tape is pure typing (no shortcut keys), so rename_demo.sh renders it straight
@@ -52,7 +52,8 @@ Enter
 # The replayed run streams to its summary, then waits at the follow-up prompt
 # ("next (/exit to finish):"); typing the next command earlier would steer the
 # run instead of the shell and garble the scroll.
-Sleep 22s
+Wait+Screen@90s /next \(.exit to finish\)/
+Sleep 2s
 Type@55ms "/exit"
 Enter
 Sleep 1.5s
@@ -63,11 +64,9 @@ Enter
 Sleep 5s
 
 # 3. The event log behind it: verify passed, auto-commit, finish_session.
-Type@55ms "agent6 attach --since 14"
+Type@55ms "agent6 attach --raw --since 14"
 Enter
 Sleep 7s
-Ctrl+C
-Sleep 1.5s
 
 # 4. Final liveness + cost.
 Type@55ms "agent6 sessions show"
