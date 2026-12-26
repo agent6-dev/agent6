@@ -646,9 +646,6 @@ depends_on = [
   "agent6.review_records",
   "agent6.sessions.event_log",
   "agent6.sessions.id",
-  # session/cancel drops the same stop marker the TUI and web do: a marker,
-  # not a kill, so the finished step lands first.
-  "agent6.sessions.ipc",
   "agent6.sessions.ipc_approvals",
   "agent6.sessions.ipc_questions",
   "agent6.sessions.ipc_steer",

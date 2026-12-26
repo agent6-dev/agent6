@@ -11,7 +11,7 @@ from typing import NoReturn, override
 
 from agent6 import grammar, review_records
 from agent6.app.review import actions as review_actions
-from agent6.sessions import ipc, ipc_questions, process
+from agent6.sessions import ipc_questions, process
 from agent6.ui.acp import model, prompt, rpc, session, updates
 from agent6.viewmodel import format, receipt, review, tail, transcript
 from agent6.viewmodel.session import state as session_state
@@ -117,8 +117,8 @@ def _answer_reply(
         The reply.
 
     Raises:
-        RpcError: No recorded run, no such pending question, a count mismatch, or an answer
-            another surface gave first.
+        RpcError: No recorded run, no such pending question, a count mismatch, or a question
+            already answered.
     """
     if not current.session_id:
         raise rpc.RpcError(rpc.INVALID_PARAMS, "this conversation has no recorded run")
@@ -138,7 +138,8 @@ def _answer_reply(
             f" {grammar.plural(len(answers), 'answer')} given",
         )
     if not ipc_questions.write_question_answers(saved.session_dir, prompt.id, answers):
-        raise rpc.RpcError(rpc.INVALID_PARAMS, ipc.ANSWERED_ELSEWHERE)
+        taken = f"{prompt.id} is already answered; the first answer stands"
+        raise rpc.RpcError(rpc.INVALID_PARAMS, taken)
     given = f"answered {prompt.id}"
     if not (current.is_running() or process.worker_is_alive(saved.session_dir)):
         given += "; saved: the next prompt resumes the run and delivers it"

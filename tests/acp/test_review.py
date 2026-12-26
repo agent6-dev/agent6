@@ -11,7 +11,7 @@ import pytest
 
 from agent6 import paths, review_records
 from agent6.app.review import actions as review_actions
-from agent6.sessions import event_log, ipc_questions, process
+from agent6.sessions import event_log, ipc_questions, layout, process
 from agent6.ui.acp import runner, server, session, updates
 from agent6.viewmodel import transcript
 from tests import review_helpers
@@ -330,6 +330,36 @@ def test_receipt_command_never_reaches_the_worker(tmp_path: pathlib.Path) -> Non
     assert "Testing" in _notices(out) and "How to revert" in _notices(out)
 
 
+def _ask(saved: layout.SessionLayout) -> None:
+    """Record a run that queued `question-7` and went on."""
+    question = {"question": "Which DB?", "options": ["pg", "sqlite"]}
+    rows = [
+        {"type": "session.start", "mode": "run", "user_task": "task"},
+        {"type": "question.prompt", "id": "question-7", "questions": [question], "wait": False},
+    ]
+    with saved.logs_path.open("a", encoding="utf-8") as fh:
+        fh.writelines(json.dumps(row) + "\n" for row in rows)
+
+
+@pytest.mark.parametrize("first", ["this editor", "another surface"])
+def test_a_second_answer_says_the_first_stands_whoever_gave_it(
+    tmp_path: pathlib.Path, first: str
+) -> None:
+    """An editor that answered twice read that another surface had answered."""
+    connection, current, out = _connection(tmp_path, lambda _s, _text: "end_turn")
+    saved = current.layout(paths.state_dir(tmp_path))
+    _ask(saved)
+    if first == "this editor":
+        _prompt(connection, current, "/answer question-7 pg")
+    else:
+        assert ipc_questions.write_question_answers(saved.session_dir, "question-7", ["pg"])
+    _prompt(connection, current, "/answer question-7 sqlite")
+    refusal = _messages(out)[-1]["error"]["message"]
+    assert refusal == "question-7 is already answered; the first answer stands"
+    answers = ipc_questions.read_question_answers(saved.session_dir, "question-7", timeout_s=1.0)
+    assert answers == ("pg",)
+
+
 def test_answer_writes_the_pending_questions_file_and_never_reaches_the_model(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -342,19 +372,7 @@ def test_answer_writes_the_pending_questions_file_and_never_reaches_the_model(
 
     connection, current, out = _connection(tmp_path, run)
     saved = current.layout(paths.state_dir(tmp_path))
-    with saved.logs_path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps({"type": "session.start", "mode": "run", "user_task": "task"}) + "\n")
-        fh.write(
-            json.dumps(
-                {
-                    "type": "question.prompt",
-                    "id": "question-7",
-                    "questions": [{"question": "Which DB?", "options": ["pg", "sqlite"]}],
-                    "wait": False,
-                }
-            )
-            + "\n"
-        )
+    _ask(saved)
     commands = next(
         update["params"]["update"]["availableCommands"]
         for update in v1.frames(
