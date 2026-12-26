@@ -185,7 +185,7 @@ def _waits_on_command(session_dir: pathlib.Path) -> bool:
     return False
 
 
-def _waits_on_question(session_dir: pathlib.Path) -> bool:
+def waits_on_question(session_dir: pathlib.Path) -> bool:
     """Return whether the worker is paused on a question that has no answer yet.
 
     Its own question names its `ask_user` call. One that names no call is agent6's, asked before
@@ -388,7 +388,7 @@ def submit_composer_line(
             if stop
             else "could not write the steer request"
         )
-    asked = _waits_on_question(session_dir)  # only an answer or a stop ends that wait
+    asked = waits_on_question(session_dir)  # only an answer or a stop ends that wait
     if stop:
         said = f"{session_dir.name} stop requested"
     elif now and not asked:

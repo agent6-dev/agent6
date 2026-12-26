@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
+import time
 
 import pytest
 
@@ -15,6 +17,7 @@ from agent6.models import cache
 from agent6.sessions import ipc, ipc_approvals, ipc_steer, process
 from agent6.ui import directive_actions
 from agent6.ui.cli import entry
+from agent6.viewmodel import listing
 
 
 def _run_session(tmp_path: pathlib.Path, session_id: str) -> pathlib.Path:
@@ -99,8 +102,6 @@ def test_steer_refuses_a_finished_run_even_with_a_stale_live_pid(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A session end outranks a stale or reused worker pid."""
-    import json
-
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / ".state"))
     monkeypatch.chdir(tmp_path)
     d = _run_session(tmp_path, "done-run-FFFF66")
@@ -230,8 +231,6 @@ def test_steer_notes_an_unanswered_prompt_park(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A steer to a run parked on an approval says so instead of implying delivery."""
-    import json
-
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / ".state"))
     monkeypatch.chdir(tmp_path)
     d = _run_session(tmp_path, "tiny-run-CCCC33")
@@ -261,8 +260,6 @@ def test_steer_names_the_answer_verb_for_a_question(
     Its terminal prompt reads the answer file too; naming it for an approval sent the operator
     straight to a refusal.
     """
-    import json
-
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / ".state"))
     monkeypatch.chdir(tmp_path)
     d = _run_session(tmp_path, "tiny-run-DDDD44")
@@ -359,3 +356,48 @@ def test_a_directive_the_run_would_refuse_is_refused_before_it_is_queued(
 
     assert entry.main(["steer", "tiny-run", "/parallel local/known -- X"]) == 0
     assert ipc_steer.take_steer_answer(d) == "/parallel local/known -- X"
+
+
+OWN = {"type": "question.prompt", "id": "question-1", "questions": [{"question": "Which DB?"}]}
+APPROVAL = {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: ls"}
+TURN = {"type": "model.call", "actor": "worker"}
+
+
+@pytest.mark.parametrize(
+    ("rows", "waits_on", "how"),
+    [
+        ([{**OWN, "call_id": 4, "wait": True}], "question", "answer"),
+        # A child's question names no call of its parent, which takes turns beside it.
+        ([{**OWN, "wait": True}, TURN], "", ""),
+        ([{**APPROVAL, "answers": ["yes", "no"]}], "approval", "attach"),
+    ],
+    ids=["own-question", "childs-question", "approval"],
+)
+def test_steer_notes_only_the_wait_that_holds_the_steer(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    rows: list[dict[str, object]],
+    waits_on: str,
+    how: str,
+) -> None:
+    """A parent that takes turns beside its child's question had the note, and read the steer."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / ".state"))
+    monkeypatch.chdir(tmp_path)
+    session = _run_session(tmp_path, "tiny-run-CCCC33")
+    start = {"type": "session.start", "mode": "run", "user_task": "t"}
+    lines = [json.dumps({"ts": time.time(), **row}) + "\n" for row in (start, *rows)]
+    (session / "logs.jsonl").write_text("".join(lines), encoding="utf-8")
+    process.write_worker_pid(session, os.getpid())
+    assert listing.summarize_session_dir(session).status == "waiting"
+
+    assert entry.main(["steer", session.name, "use the staging host"]) == 0
+    notes = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("note: ")]
+    if not waits_on:
+        assert notes == []
+        return
+    (note,) = notes
+    assert note.startswith(f"note: the session is waiting ({waits_on}")
+    assert note.endswith(
+        "what you sent stays queued until that is answered: agent6 " + how + " " + session.name
+    )

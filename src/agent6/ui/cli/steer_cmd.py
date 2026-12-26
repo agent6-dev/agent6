@@ -75,13 +75,12 @@ def _cmd_steer(
         return 1
     print(f"{layout.session_id}: {said}.")
     summary = listing.summarize_session_dir(layout.session_dir)
-    if summary.status == "waiting" and summary.detail:
-        # Parked on an operator prompt, only the answer ends the wait; approvals need a front-end.
-        how = (
-            f"agent6 answer {layout.session_id}"
-            if str(summary.detail).startswith("question")
-            else f"agent6 attach {layout.session_id}"
-        )
+    asked = str(summary.detail).startswith("question")
+    # A parent takes turns beside its child's question, so that wait holds no steer.
+    held = directive_actions.waits_on_question(layout.session_dir) if asked else summary.detail
+    if summary.status == "waiting" and held:
+        # Only the answer ends the wait; approvals need a front-end.
+        how = f"agent6 {'answer' if asked else 'attach'} {layout.session_id}"
         print(
             f"note: the session is waiting ({summary.detail}); what you sent stays"
             f" queued until that is answered: {how}"
