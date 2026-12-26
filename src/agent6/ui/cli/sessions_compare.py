@@ -285,7 +285,6 @@ def _cmd_compare(
             committed=committed,
             model_refs=model_refs,
         )
-        print("\n(recorded when the group ran; `--rejudge` runs the judges afresh)")
         return 0
 
     reviewer = cfg.models.resolve("reviewer")

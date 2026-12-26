@@ -836,7 +836,7 @@ def test_model_piped_without_model_lists_the_catalog(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # No tty and no model named: a listing, one id per line at exit 0, with the hint on stderr.
+    # No tty and no model named: a listing, one id per line at exit 0, and nothing else.
     (tmp_path / "g" / "agent6").mkdir(parents=True, exist_ok=True)
     (tmp_path / "g" / "agent6" / "config.toml").write_text(
         '[providers.anthropic]\nbackend = "anthropic"\n', encoding="utf-8"
@@ -847,7 +847,7 @@ def test_model_piped_without_model_lists_the_catalog(
     assert rc == 0
     captured = capsys.readouterr()
     assert captured.out == "claude-a\nclaude-b\n"
-    assert "set one with: agent6 model worker anthropic/<model>" in captured.err
+    assert "set one with" not in captured.err
     # Nothing was written: the listing never touches config.
     assert "[models.worker]" not in (tmp_path / "g" / "agent6" / "config.toml").read_text(
         encoding="utf-8"

@@ -60,9 +60,7 @@ def _cmd_stop(session_id: str, *, all_sessions: bool, after_turn: bool) -> int:
             return 2
         live = [d for d in every if listing.session_is_live(d) and not _is_child(d)]
         if not live:
-            print(
-                "[agent6] no live session to stop (`agent6 sessions` lists them).", file=sys.stderr
-            )
+            print("[agent6] no live session to stop.", file=sys.stderr)
             return 0
         targets = live[:1]
     else:

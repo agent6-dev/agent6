@@ -302,6 +302,8 @@ def test_receipt_cli_states_the_cap_once_for_multiple_attempts(
     assert out.count("Environment: not recorded") == 1
     assert "execution: unknown" not in out and "Environment: unknown" not in out
     assert "Git commands below" not in out and "These commands are not run." not in out
+    explanation = out.partition("\nHow to revert\n")[2]
+    assert len(explanation.splitlines()) == 1, "the way to revert ends the receipt"
 
 
 def test_receipt_cli_is_read_only(

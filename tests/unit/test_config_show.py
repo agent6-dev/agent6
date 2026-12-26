@@ -193,6 +193,26 @@ def test_config_presets_reads_the_explicit_config_file(
     assert "myfast" in capsys.readouterr().out, "presets ignored the explicit config file"
 
 
+def test_config_presets_names_the_key_first_and_ends_with_its_last_preset(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The first line said `preset`, no key, and a line on how to select closed the list."""
+    cfg = tmp_path / "custom.toml"
+    cfg.write_text('[presets.zz.sandbox]\nrun_commands = "allow"\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert cli_entry.main(["--config", str(cfg), "config", "presets"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "agent6.preset = none  [default] (no preset selected)"
+    assert lines[-1] == '  sandbox.run_commands = "allow"'
+
+    selected = paths.global_config_path()
+    selected.parent.mkdir(parents=True, exist_ok=True)
+    selected.write_text('[agent6]\npreset = "review"\n', encoding="utf-8")
+    assert cli_entry.main(["config", "presets"]) == 0
+    assert capsys.readouterr().out.startswith("agent6.preset = review  [global]\n")
+
+
 def test_a_filled_config_can_be_used_as_an_explicit_config(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -145,18 +145,18 @@ def _show_assignments(config_paths: tuple[pathlib.Path, ...]) -> int:
 
 
 def _print_catalog(config_paths: tuple[pathlib.Path, ...], role: str, provider: str) -> int:
-    """Print the provider's model ids, one per line, with the set hint on stderr.
+    """Print the provider's model ids, one per line.
 
     The listing for a piped invocation naming no model: the one non-interactive way to
     discover model ids, for a `--parallel` spec among others.
 
     Args:
         config_paths: The `--config` files in command-line order, if any.
-        role: The role the hint names.
+        role: The role the refusal of an empty catalog names.
         provider: The provider whose catalog to print.
 
     Returns:
-        The exit code, 0.
+        The exit code; 2 when the provider has no known models.
     """
     options = _models_for(config_paths, provider)
     if not options:
@@ -164,7 +164,6 @@ def _print_catalog(config_paths: tuple[pathlib.Path, ...], role: str, provider: 
         return 2
     for m in options:
         print(m)
-    print(f"set one with: agent6 model {role} {provider}/<model>", file=sys.stderr)
     return 0
 
 

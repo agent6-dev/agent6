@@ -120,8 +120,7 @@ def test_install_copies_the_bundle_and_prints_what_it_can_do(
     assert "            asks for SAY_TOKEN" in lines
     assert '            sets sandbox.network = "host"' in lines
     assert '  [config]  sets sandbox.network = "session"' in lines
-    installed_at = next(i for i, line in enumerate(lines) if line.startswith("Installed say"))
-    assert installed_at > lines.index("            asks for SAY_TOKEN")
+    assert lines[-1].startswith("Installed say from ")
 
 
 def test_install_leaves_git_metadata_out_of_the_bundle(

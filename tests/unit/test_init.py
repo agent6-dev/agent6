@@ -258,7 +258,7 @@ def test_init_next_steps_name_only_what_is_still_missing(
     assert cli_entry.main(["init", "--yes"]) == 0
     out = capsys.readouterr().out
     assert "agent6 connect" not in out and "agent6 model default" not in out
-    assert "verify is inferred" not in out and 'agent6 run "<task>"' in out
+    assert out.endswith('\nNext:\n  agent6 run "<task>"\n')
 
 
 def test_init_states_the_setup_command_a_lockfile_makes_obvious(tmp_path: pathlib.Path) -> None:

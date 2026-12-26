@@ -34,7 +34,12 @@ def test_status_reports_installed(
     profile.write_text("x", encoding="utf-8")
     monkeypatch.setattr(sc, "_APPARMOR_PROFILE_PATH", str(profile))
     assert entry.main(["system", "apparmor", "status"]) == 0
-    assert "AppArmor profile: installed" in capsys.readouterr().out
+    monkeypatch.setattr(sc, "_host_lsm", lambda: "yama,apparmor")
+    capsys.readouterr()
+    assert entry.main(["system", "apparmor", "status"]) == 0
+    assert capsys.readouterr().out == (
+        f"AppArmor profile: installed\n  path: {profile}\n  host LSM: yama,apparmor\n"
+    )
     # and a missing profile reads not-installed
     monkeypatch.setattr(sc, "_APPARMOR_PROFILE_PATH", str(tmp_path / "absent"))
     assert entry.main(["system", "apparmor", "status"]) == 0

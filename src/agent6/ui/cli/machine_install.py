@@ -363,7 +363,6 @@ def cmd_install(source: str, *, force: bool, config_paths: tuple[pathlib.Path, .
         _print_capabilities(spec)
     names = ", ".join(sorted(s.machine for s in specs))
     print(f"Installed {common.sgr(names, '1')} from {installs.short_source(url)}")
-    print(common.sgr("Run one in any repository with `agent6 machine run <name>`.", "2"))
     return 0
 
 

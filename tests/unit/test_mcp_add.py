@@ -387,6 +387,19 @@ def test_the_listing_says_how_each_server_is_reached(
     )
 
 
+def test_the_listing_while_mcp_is_enabled_starts_with_its_first_server(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`MCP is enabled` and a blank line stood above the servers: a state at rest."""
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "c.toml"
+    config.write_text(
+        "[mcp]\nenabled = true\n[mcp.servers.spawned]\ncommand = ['x', '-y']\n", encoding="utf-8"
+    )
+    assert cli_mcp_add.cmd_mcp_list((config,)) == 0
+    assert capsys.readouterr().out == f"  {'spawned':<16} spawn   x -y\n"
+
+
 def test_the_listing_of_nothing_says_how_to_add_one(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

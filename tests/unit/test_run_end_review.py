@@ -83,7 +83,7 @@ def test_advisory_panel_votes_and_still_open_findings_reach_the_end(
         == 1
     )
     assert out.splitlines().count("  open findings: 1 block, 1 warn") == 1
-    assert out.count("agent6 sessions receipt review-end") == 1
+    assert "agent6 sessions receipt" not in out
 
 
 @pytest.mark.parametrize(

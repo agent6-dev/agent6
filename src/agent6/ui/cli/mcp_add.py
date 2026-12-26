@@ -473,14 +473,14 @@ def cmd_mcp_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     if not cfg.mcp.servers:
         print("no MCP servers configured. Add one with `agent6 mcp add <name> ...`.")
         return 0
-    # The switch goes where the servers are: a repo-only setup never enables every repository.
-    layers = {
-        layer
-        for leaf, layer in effective.sources.items()
-        if leaf.startswith("mcp.servers.") and layer != "default"
-    }
-    state = "enabled" if cfg.mcp.enabled else f"disabled ({_enable_command(layers == {'repo'})})"
-    print(f"MCP is {state}\n")
+    if not cfg.mcp.enabled:
+        # The switch goes where the servers are: a repo-only setup never enables every repository.
+        layers = {
+            layer
+            for leaf, layer in effective.sources.items()
+            if leaf.startswith("mcp.servers.") and layer != "default"
+        }
+        print(f"MCP is disabled ({_enable_command(layers == {'repo'})})\n")
     for name, srv in sorted(cfg.mcp.servers.items()):
         how = (
             f"connect {redaction.display_url(srv.url)}"

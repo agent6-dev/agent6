@@ -419,7 +419,6 @@ def print_session_end(
         break
     if findings := summary.merge_note():
         reporter.out(f"  {findings}")
-    reporter.out(f"  evidence:    agent6 sessions receipt {layout.session_id}")
     _print_run_branch_footer(result, layout=layout, cwd=cwd, reporter=reporter, hidden=hidden)
 
 

@@ -1375,7 +1375,7 @@ def test_compare_of_a_group_id_prints_the_recorded_verdict_without_judging(
     assert "b covers the edge case" in out
     assert "judge $0.01" in out
     assert out.index("run-BBBB22") < out.index("run-AAAA11"), "the stamped order, best first"
-    assert "--rejudge" in out, "the way to a fresh opinion is named"
+    assert out.endswith("judge: b covers the edge case\n"), "the verdict ends the output"
 
 
 def test_rejudge_on_a_group_id_spends_a_fresh_judge_call(

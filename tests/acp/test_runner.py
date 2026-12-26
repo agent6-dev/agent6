@@ -1916,8 +1916,7 @@ def test_the_runs_notices_reach_the_editor(
         text = "\n".join(said)
         assert "git stash apply abc123" in text, text
         assert "merge with:  agent6 sessions merge run-x" in text, text
-        assert text.count("evidence:    agent6 sessions receipt ") == 1, text
-        assert "/receipt" not in text, text
+        assert "receipt" not in text, text
     finally:
         wire.close()
 

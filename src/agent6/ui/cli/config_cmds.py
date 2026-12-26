@@ -157,9 +157,9 @@ def _cmd_config_presets(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     """
     cat = layer_presets.preset_catalog(pathlib.Path.cwd(), config_paths)
     if cat.selected != "none":
-        print(f"preset = {cat.selected}  [{cat.source}]")
+        print(f"agent6.preset = {cat.selected}  [{cat.source}]")
     else:
-        print(f"preset = none  [{cat.source}] (no preset selected)")
+        print(f"agent6.preset = none  [{cat.source}] (no preset selected)")
     for info in cat.presets:
         tag = "built-in" if info.origin == "built-in" else f"user, {info.origin} config"
         if info.replaces_builtin:
@@ -172,10 +172,6 @@ def _cmd_config_presets(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         for key, val in leaves.items():
             # A preset is validated once selected, so it can hold a table that is no setting.
             print(f"  {key} = {config_view.format_leaf(key, val, mask_unknown=True)}")
-    print(
-        "\nSelect per run with --preset <name>;"
-        " persist with `agent6 config set agent6.preset <name>` (--repo for this repo)."
-    )
     return 0
 
 

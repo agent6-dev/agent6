@@ -601,5 +601,4 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
     lines.extend(("", "How to revert", view.revert.explanation))
     commands = revert_commands(view)
     lines.extend(["These commands are not run.", *commands] if commands else [])
-    lines.append("Ask a run to revert through new-work or steering controls.")
     return "\n".join(lines)

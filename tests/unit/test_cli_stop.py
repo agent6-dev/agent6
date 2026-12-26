@@ -509,7 +509,7 @@ def test_a_bare_stop_with_nothing_live_is_a_successful_noop(
     _run(tmp_path, "done-run-AAAAAA", finished=True)
     assert entry.main(["stop"]) == 0
     captured = capsys.readouterr()
-    assert "no live session to stop (`agent6 sessions` lists them)" in captured.err
+    assert captured.err == "[agent6] no live session to stop.\n"
     assert not captured.out
 
 

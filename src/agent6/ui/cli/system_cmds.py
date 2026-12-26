@@ -119,7 +119,6 @@ def _cmd_system_apparmor(action: Literal["install", "remove", "status"]) -> int:
         print(f"  host LSM: {_host_lsm() or 'unknown'}")
         if not _apparmor_present():
             print("  NOTE: this host does not use AppArmor; the profile is a no-op here.")
-        print("  Verify the effective sandbox isolation with `agent6 check sandbox`.")
         return 0
 
     if action == "remove":
