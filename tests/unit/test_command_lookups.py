@@ -3,18 +3,22 @@
 """The lookups made with no command running name the program a command's PATH finds.
 
 `partial` leaves a PATH folder it does not show off the commands' PATH. `exec --new`, `check
-verify` and the inference behind it searched the operator's whole PATH.
+verify`, the inference behind it and `machine check` searched the operator's whole PATH.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import pathlib
 import shutil
 from typing import Any
 
 import pytest
 
+from agent6.app.machine import check
 from agent6.config import model as config_model
+from agent6.sandbox import detect
 from agent6.tools import dispatch
 from agent6.ui.cli import check_cmds, exec_cmds
 from tests.unit import test_child_start as child_start
@@ -81,6 +85,78 @@ def test_an_inferred_gate_names_a_runner_a_command_finds(checkout: pathlib.Path)
     (row,) = check_cmds._doctor_check_verify(_PARTIAL)
     assert "a run here infers" not in row.detail
     assert "names `unshown-tool check`, and the sandbox has no `unshown-tool`" in row.detail
+
+
+_MACHINE = """
+machine = "lookups"
+version = 1
+initial = "granted"
+
+[budget]
+max_transitions = 10
+
+[config.sandbox]
+extra_read_paths = []
+
+[states.granted]
+kind = "tool"
+command = GRANTED
+timeout_s = 5
+on = { ok = "narrow", nonzero = "narrow", timeout = "narrow" }
+
+[states.granted.config.sandbox]
+extra_read_paths = ["FOLDER"]
+
+[states.narrow]
+kind = "tool"
+command = NARROW
+timeout_s = 5
+on = { ok = "done", nonzero = "done", timeout = "done" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "done"
+"""
+
+
+@pytest.mark.parametrize(
+    ("command", "called_from"),
+    [
+        (["unshown-tool"], "[states.narrow] command"),
+        (["python3", "./scripts/STATE.py"], "scripts/narrow.py in [states.narrow]"),
+        (
+            ["sh", "-c", "python3 scripts/STATE.py"],
+            "scripts/granted.py in [states.narrow], scripts/narrow.py in [states.narrow]",
+        ),
+    ],
+    ids=["command", "script", "script-behind-a-shell"],
+)
+def test_machine_check_looks_a_tool_up_where_its_state_does(
+    checkout: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: list[str], called_from: str
+) -> None:
+    """A tool only an unshown folder has passed the check, and its state exited 127."""
+    env = dataclasses.replace(detect.probed_environment(), landlock_abi=6)
+    monkeypatch.setattr(detect, "probed_environment", lambda: env)
+    folder = json.dumps(str(checkout.parent / "venv"))
+    text = _MACHINE.replace('"FOLDER"', folder)
+    scripts = checkout / "scripts"
+    scripts.mkdir()
+    for state in ("granted", "narrow"):
+        argv = [word.replace("STATE", state) for word in command]
+        text = text.replace(state.upper(), json.dumps(argv))
+        if command != ["unshown-tool"]:
+            (scripts / f"{state}.py").write_text(
+                'import subprocess\n\nsubprocess.run(["unshown-tool"])\n'
+            )
+    machine = checkout / "lookups.asm.toml"
+    machine.write_text(text)
+    operator = checkout.parent / "operator.toml"
+    operator.write_text(f'[sandbox]\nisolation = "partial"\nextra_read_paths = [{folder}]\n')
+    warnings = check.check_bundle(machine, checkout, config_paths=(operator,)).warnings
+    assert [text.partition(" does not resolve")[0] for text in warnings] == [
+        f"`unshown-tool` ({called_from})"
+    ]
 
 
 def test_a_dispatcher_without_a_session_finds_no_program(checkout: pathlib.Path) -> None:

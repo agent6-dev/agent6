@@ -5,8 +5,9 @@ from __future__ import annotations
 import ast
 import dataclasses
 import pathlib
-import shutil
+from collections.abc import Mapping
 
+from agent6.app import sandbox_paths
 from agent6.app.machine import bundle, state_configs
 from agent6.config import validation
 from agent6.machine import schema, semantics
@@ -24,7 +25,7 @@ class CheckError(Exception):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class CheckedBundle:
-    """The validated machine, its resolved configs and advisory jail-PATH warnings."""
+    """The validated machine, its resolved configs and advisory warnings on the commands' PATH."""
 
     spec: schema.MachineSpec
     configs: state_configs.MachineConfigs
@@ -64,13 +65,15 @@ def check_bundle(
         raise CheckError(exc.problems, "config") from exc
     except (validation.ConfigError, detect.IsolationUnavailableError) as exc:
         raise CheckError([str(exc)], "config") from exc
-    return CheckedBundle(spec, configs, tuple(tool_reachability_warnings(spec, path)))
+    return CheckedBundle(
+        spec, configs, tuple(tool_reachability_warnings(spec, path, cwd, configs.states))
+    )
 
 
 _SUBPROCESS_CALLS = frozenset({"run", "Popen", "call", "check_call", "check_output"})
 
 
-def script_binaries(scripts_dir: pathlib.Path) -> dict[str, str]:
+def script_binaries(scripts_dir: pathlib.Path) -> set[tuple[str, str]]:
     """Return the literal first-argv string of each subprocess call in the bundle's scripts.
 
     Best effort: dynamic argv is invisible to this scan, so absence proves nothing; only a
@@ -80,9 +83,9 @@ def script_binaries(scripts_dir: pathlib.Path) -> dict[str, str]:
         scripts_dir: The bundle's scripts directory.
 
     Returns:
-        Each binary mapped to one script that calls it.
+        Each binary with the name of a script that calls it.
     """
-    out: dict[str, str] = {}
+    out: set[tuple[str, str]] = set()
     for py in sorted(scripts_dir.glob("*.py")) if scripts_dir.is_dir() else []:
         try:
             tree = ast.parse(py.read_text(encoding="utf-8"))
@@ -99,12 +102,17 @@ def script_binaries(scripts_dir: pathlib.Path) -> dict[str, str]:
             if isinstance(first_arg, ast.List) and first_arg.elts:
                 head = first_arg.elts[0]
                 if isinstance(head, ast.Constant) and isinstance(head.value, str):
-                    out.setdefault(head.value, py.name)
+                    out.add((head.value, py.name))
     return out
 
 
-def tool_reachability_warnings(spec: schema.MachineSpec, path: pathlib.Path) -> list[str]:
-    """Return a warning for each binary the machine execs that the jail PATH does not resolve.
+def tool_reachability_warnings(
+    spec: schema.MachineSpec,
+    path: pathlib.Path,
+    cwd: pathlib.Path,
+    configs: Mapping[str, state_configs.StateConfig],
+) -> list[str]:
+    """Return a warning for each binary a tool state execs that its commands' PATH lacks.
 
     Tool-state `command[0]` plus literal subprocess argv in bundle scripts. Offline
     validation mocks subprocess, so without this probe a machine passes check and test
@@ -113,22 +121,32 @@ def tool_reachability_warnings(spec: schema.MachineSpec, path: pathlib.Path) -> 
     Args:
         spec: The machine.
         path: The machine file.
+        cwd: The repository the machine runs in.
+        configs: Each state's resolved config, whose sandbox decides its commands' PATH.
 
     Returns:
         The warnings, sorted by binary name.
     """
-    search = tool_paths.jail_search_path()
-    sources: dict[str, str] = {}
-    for name, state in spec.states.items():
-        if isinstance(state, schema.ToolState):
-            sources.setdefault(state.command[0], f"[states.{name}] command")
-    for binary, script in script_binaries(path.parent / "scripts").items():
-        sources.setdefault(binary, f"scripts/{script}")
+    states = {n: s for n, s in spec.states.items() if isinstance(s, schema.ToolState)}
+    calls = [(s.command[0], n, f"[states.{n}] command") for n, s in states.items()]
+    for binary, script in sorted(script_binaries(path.parent / "scripts")):
+        ref = pathlib.PurePath("scripts", script)
+        named_by = [n for n, s in states.items() if ref in map(pathlib.PurePath, s.command)]
+        # A shell line or another script can start one that no command names, in any tool state.
+        calls += [(binary, n, f"scripts/{script} in [states.{n}]") for n in named_by or states]
+    searches = {
+        name: sandbox_paths.command_search_path(
+            configs[name].config, cwd, selected=configs[name].isolation
+        )
+        for name in states
+    }
+    missing: dict[str, list[str]] = {}
+    for binary, name, called_from in calls:
+        if not tool_paths.jail_resolves(binary, searches[name]):
+            missing.setdefault(binary, []).append(called_from)
     return [
-        f"`{binary}` ({src}) does not resolve on the jail PATH; that state"
-        " will fail at run time. Install it into a standard bin dir"
-        " (~/.local/bin, /usr/local/bin), or use an absolute path in the"
-        " state's command."
-        for binary, src in sorted(sources.items())
-        if "/" not in binary and shutil.which(binary, path=search) is None
+        f"`{binary}` ({', '.join(called_from)}) does not resolve on the commands' PATH there;"
+        " a state that runs it will fail. Install it into a standard bin dir (~/.local/bin,"
+        " /usr/local/bin), or add its folder to PATH and to sandbox.extra_read_paths."
+        for binary, called_from in sorted(missing.items())
     ]

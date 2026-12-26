@@ -2317,7 +2317,7 @@ def test_check_warns_on_binaries_unreachable_in_the_jail(
     assert "OK:" in out.out
     assert out.err.startswith("[agent6] WARNING:")
     assert "`definitely-not-a-binary-xyz` ([states.lint] command)" in out.err
-    assert "`also-missing-tool-abc` (scripts/helper.py)" in out.err
+    assert "`also-missing-tool-abc` (scripts/helper.py in [states.lint])" in out.err
     assert "python3" not in out.err  # reachable binaries stay quiet
 
 
