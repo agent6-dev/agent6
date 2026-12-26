@@ -25,9 +25,12 @@ from agent6.ui.acp import rpc, runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from agent6.ui.acp import updates as acp_updates
+from agent6.ui.cli import entry
 from agent6.vcs.git import ref_read
 from tests import review_helpers
 from tests.acp import test_runner
+from tests.unit import test_clone_worktree as clones
+from tests.unit import test_commits_only_in_worktree as uncopied
 
 
 @pytest.fixture(autouse=True)
@@ -735,6 +738,31 @@ def test_a_replay_ends_with_the_usage_of_every_execution(
     }
 
 
+def _worked(cwd: pathlib.Path, manifest: dict[str, Any]) -> pathlib.Path:
+    """Record a run with one commit past its base; the manifest names both as {tip} and {base}."""
+    git = ["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t"]
+
+    def commit(message: str) -> str:
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], check=True)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True)
+        return head.stdout.decode().strip()
+
+    shas = {"base": commit("base"), "tip": commit("work")}
+    subprocess.run([*git, "update-ref", "refs/agent6/run-A/head", shas["tip"]], check=True)
+    if manifest.get("git_control") != "model":
+        subprocess.run([*git, "branch", "agent6/run-A"], check=True)
+    recorded = {"run_branch": "agent6/run-A", "base_branch": "main", "base_sha": shas["base"]}
+    extra = json.loads(json.dumps(recorded | manifest).replace("{tip}", shas["tip"]))
+    extra = json.loads(json.dumps(extra).replace("{base}", shas["base"]))
+    return _record(cwd, "run-A", "the task", mtime=time.time(), extra=extra)
+
+
+def _placed(cwd: pathlib.Path, session_id: str) -> list[str]:
+    """Return the lines of a replay that say where the run's work is."""
+    said = [text for text, _id in _said(_replayed(cwd, session_id, 2))]
+    return [text for text in said if "changes" in text or "merge" in text]
+
+
 @pytest.mark.parametrize(
     ("manifest", "reason", "where"),
     [
@@ -767,28 +795,71 @@ def test_where_a_reopened_runs_work_is(
 ) -> None:
     """A merge command is named only for a run `sessions merge` takes."""
     cwd = _repo(tmp_path)
-    git = ["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t"]
-
-    def commit(message: str) -> str:
-        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", message], check=True)
-        head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True)
-        return head.stdout.decode().strip()
-
-    shas = {"base": commit("base"), "tip": commit("work")}
-    subprocess.run([*git, "update-ref", "refs/agent6/run-A/head", shas["tip"]], check=True)
-    if manifest.get("git_control") != "model":
-        subprocess.run([*git, "branch", "agent6/run-A"], check=True)
-    recorded = {"run_branch": "agent6/run-A", "base_branch": "main", "base_sha": shas["base"]}
-    extra = json.loads(json.dumps(recorded | manifest).replace("{tip}", shas["tip"]))
-    extra = json.loads(json.dumps(extra).replace("{base}", shas["base"]))
-    saved = _record(cwd, "run-A", "the task", mtime=time.time(), extra=extra)
+    saved = _worked(cwd, manifest)
     if reason:
         with (saved / "logs.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps({"type": "session.stop", "reason": reason}) + "\n")
     line = where.format(merge="agent6 sessions merge run-A")
-    said = [text for text, _id in _said(_replayed(cwd, saved.name, 2))]
-    placed = [text for text in said if "changes" in text or "merge" in text]
-    assert placed == ([f"[agent6] {line}\n"] if line else [])
+    assert _placed(cwd, saved.name) == ([f"[agent6] {line}\n"] if line else [])
+
+
+@pytest.mark.parametrize(
+    ("evidence", "block_on", "offered"),
+    [
+        ("open", "any", False),
+        ("open", "none", True),
+        ("resolved", "any", True),
+        ("unreadable", "none", False),
+    ],
+)
+def test_a_reopened_run_offers_no_merge_that_the_review_refuses(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    evidence: str,
+    block_on: str,
+    offered: bool,
+) -> None:
+    """The editor was given a merge command that answers with a refusal."""
+    cwd = _repo(tmp_path)
+    with paths.repo_config_path(cwd).open("a", encoding="utf-8") as config:
+        config.write(f'\n[review]\nblock_on = "{block_on}"\n')
+    saved = _worked(cwd, {})
+    resolved = {
+        "type": "review.finding.resolved",
+        "finding_id": "f0",
+        "request_id": "request",
+        "source": "cli",
+        "version": 3,
+        "resolution": {"disposition": "fixed", "reason": "Corrected"},
+    }
+    rows = [json.dumps(row) for row in review_helpers.panel_rows(block=1)]
+    after: dict[str, list[str]] = {
+        "open": [],
+        "resolved": [json.dumps(resolved)],
+        "unreadable": ['{"type": "re'],
+    }
+    with (saved / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write("".join(f"{row}\n" for row in (*rows, *after[evidence])))
+    offer = "; merge with: agent6 sessions merge run-A" if offered else ""
+    assert _placed(cwd, saved.name) == [f"[agent6] changes are on agent6/run-A{offer}\n"]
+    monkeypatch.chdir(cwd)
+    assert (entry.cli_main(["sessions", "merge", saved.name]) == 0) is offered
+
+
+def test_a_reopened_run_names_the_commits_that_are_only_in_its_worktree(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The editor offered to merge the copied commit alone, which the merge refuses."""
+    cwd = uncopied._repo(tmp_path, monkeypatch, "git")
+    worktree = clones._run(cwd, monkeypatch, "cl-PART01")
+    uncopied._locked(cwd, "cl-PART01")
+    clones._script(monkeypatch, clones._edit("two.txt", "2\n"))
+    assert entry.cli_main(["resume", "cl-PART01", "--steer", "one more"]) == 0
+    (line,) = _placed(cwd, "cl-PART01")
+    lost = f"1 commit is only in the worktree {worktree}, not in this repository: "
+    assert line.startswith(f"[agent6] changes are on agent6/cl-PART01; {lost}")
+    assert "merge with:" not in line
+    assert entry.cli_main(["sessions", "merge", "cl-PART01"]) == 2
 
 
 def test_a_replay_says_when_git_cannot_place_the_work(

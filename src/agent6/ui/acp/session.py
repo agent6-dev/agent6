@@ -514,8 +514,8 @@ class Sessions:
             notify=notify,
             config_paths=self.config_paths,
         )
-        with self.git_under_config(session.cwd):
-            work = history.work(summary, saved.session_dir, session.cwd)
+        with self.git_under_config(session.cwd) as cfg:
+            work = history.work(summary, saved.session_dir, session.cwd, cfg.review.block_on)
         # A killed worker journaled no end.
         dead, _action = format.dead_run_note(summary.status, summary.detail)
         for part, line in (("work", work), ("dead", dead)):

@@ -7,11 +7,12 @@ import datetime
 import pathlib
 
 from agent6 import errors, portable
-from agent6.app import merge
-from agent6.sessions import manifest
+from agent6.app import fork_worktrees, merge
+from agent6.sessions import layout, manifest
 from agent6.ui.acp import model, updates
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import listing, merges, wire
+from agent6.viewmodel.session import log as session_log
 
 _TITLE = "acp-title"
 
@@ -50,18 +51,21 @@ def info(row: listing.ListingRow, directory: pathlib.Path) -> model.SessionInfoU
     return model.SessionInfoUpdate(title(directory) or updates.headline(task), when)
 
 
-def work(summary: listing.SessionSummary, directory: pathlib.Path, repo: pathlib.Path) -> str:
+def work(
+    summary: listing.SessionSummary, directory: pathlib.Path, repo: pathlib.Path, block_on: str
+) -> str:
     """Say where a run's work is now, checked against git.
 
     Args:
         summary: The run's listing row.
         directory: The run's directory.
         repo: The repository.
+        block_on: `review.block_on`, which decides whether open block findings refuse the merge.
 
     Returns:
-        The branch the work merged into, or the ref holding it, with the merge command unless the
-        model controlled git; why git could not tell; "" for a run with no commit of its own or
-        one `/undo` took back.
+        The branch the work merged into, or the ref holding it, with the merge command where
+        `sessions merge` takes the run, or the commits that only its worktree has; why git could
+        not tell; "" for a run with no commit of its own or one `/undo` took back.
     """
     try:
         record = manifest.read_manifest(directory)
@@ -73,8 +77,13 @@ def work(summary: listing.SessionSummary, directory: pathlib.Path, repo: pathlib
     if merged.merged_into_checkout:
         return f"changes merged into {merged.merged_into_checkout}"
     if merged.unmerged:
-        command = merge.merge_command(summary.session_id, record.base_branch)
-        return f"changes are on {ref}; merge with: {command}"
+        where = f"changes are on {ref}"
+        if lost := fork_worktrees.uncopied_commits(repo, directory, record):
+            return f"{where}; {lost.text}"
+        guard = session_log.scan_session_log(directory / layout.LOGS_NAME).review.merge_guard
+        if merge.review_refusal(guard, block_on):
+            return where
+        return f"{where}; merge with: {merge.merge_command(summary.session_id, record.base_branch)}"
     # `sessions merge` refuses a run whose model controlled git.
     committed = tips.get(ref, record.base_sha) != record.base_sha
     return f"changes are on {ref}" if committed and record.git_control == "model" else ""
