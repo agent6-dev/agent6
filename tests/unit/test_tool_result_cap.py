@@ -153,6 +153,28 @@ def test_a_launcher_cut_cannot_claim_full_text(tmp_path: pathlib.Path, *, early:
     assert not item.outputs[0].complete
 
 
+@pytest.mark.parametrize("surface", ["command", "verify", "placeholder"])
+def test_capture_failure_marks_saved_text_partial(tmp_path: pathlib.Path, surface: str) -> None:
+    """A launcher read error left both streams with an unknown end."""
+    text = "x" * (5000 if surface == "placeholder" else 70_000)
+    result = results.ExecResult(
+        0, text, "[agent6-jail] output capture failed: read error", 1, False
+    )
+    store = _store(tmp_path)
+    if surface == "verify":
+        output, refs = result_fit.verify_output(result, store)
+        assert "partial text:" in output and not refs[0].complete
+        return
+    item = _bounded(tmp_path, "run_command", result)
+    if surface == "command":
+        assert "partial text:" in item.content and not item.outputs[0].complete
+        return
+    assert not item.outputs
+    files = result_fit.placeholder_files(item, store)
+    assert files and [ref.complete for ref in files.refs] == [False, False]
+    assert "Partial stdout:" in files.suffix and "Partial stderr:" in files.suffix
+
+
 @pytest.mark.parametrize("scoped", [False, True])
 def test_gate_output_counts_after_quoting_but_saves_the_original(
     tmp_path: pathlib.Path, *, scoped: bool

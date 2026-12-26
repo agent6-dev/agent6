@@ -219,7 +219,10 @@ def capture_truncated(text: str, stderr: str) -> bool | None:
     """Return whether the launcher cut the stream, or None if it lost the end."""
     if capture.GAP.search(text):
         return True
-    if "[agent6-jail] output capture ended early:" in stderr:
+    if (
+        "[agent6-jail] output capture ended early:" in stderr
+        or "[agent6-jail] output capture failed:" in stderr
+    ):
         return None
     return False
 
