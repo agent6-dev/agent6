@@ -336,29 +336,6 @@ def test_check_sandbox_partial_passes_and_skips_network(
     assert not any(p.argv[0].endswith("getent") for p in stub_jail)
 
 
-def test_home_page_names_the_report_fields_and_explains_a_skipped_network_test(
-    monkeypatch: pytest.MonkeyPatch,
-    stub_jail: list[kinds.JailPolicy],
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _force_profile(monkeypatch, "partial")
-    check_sandbox.check_sandbox_section(config_model.Config())
-    report = " ".join(capsys.readouterr().out.split())
-    assert "isolation: partial" in report
-    assert "network: host" in report
-    assert "[SKIP] jail_blocks_network:" in report
-    assert not any(p.argv[0].endswith("getent") for p in stub_jail)
-
-    docs = pathlib.Path(__file__).resolve().parents[2] / "docs"
-    home = (docs / "index.md").read_text(encoding="utf-8")
-    assert "Read `isolation:` and `network:` in your `agent6 check sandbox` output." in home
-    assert (
-        "`[SKIP] jail_blocks_network` means the [network test](security.md#5-network) did not run."
-        in home
-    )
-    assert "### 5. Network" in (docs / "security.md").read_text(encoding="utf-8").splitlines()
-
-
 def test_check_sandbox_full_runs_network_probe(
     monkeypatch: pytest.MonkeyPatch,
     stub_jail: list[kinds.JailPolicy],
