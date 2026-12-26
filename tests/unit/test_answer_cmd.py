@@ -413,15 +413,11 @@ def test_an_answer_to_a_queued_question_names_the_next_turn(
 
 
 def test_the_printed_answer_form_parses() -> None:
-    """`agent6 answer --question ID RUN TEXT...`, the form the listing prints, parses as printed.
-
-    The option comes first: argparse before Python 3.12.4 drops the texts after an option
-    that follows the run id.
-    """
+    """`agent6 answer RUN --question ID TEXT...`, the form the listing prints, parses as printed."""
     from agent6.ui.cli import parser as cli_parser
 
     ns = cli_parser.build_parser().parse_args(
-        ["answer", "--question", "question-2", "curious-fox", "yes", "pg"]
+        ["answer", "curious-fox", "--question", "question-2", "yes", "pg"]
     )
     assert (ns.target, ns.question, ns.answers) == ("curious-fox", "question-2", ["yes", "pg"])
     bare = cli_parser.build_parser().parse_args(["answer", "curious-fox"])
@@ -663,6 +659,27 @@ def test_an_approval_flag_for_a_run_with_no_open_approval_lists_what_is_pending(
     layout.logs_path.write_text('{"type": "session.start", "mode": "run"}\n', encoding="utf-8")
     assert cli_answer_cmd._cmd_answer("curious-fox", ("yes",), approval_id="approval-1") == 2
     assert capsys.readouterr().err == (f"REFUSING: {name} has no pending question or approval.\n")
+
+
+@pytest.mark.parametrize("answers", [(), ("yes",)], ids=["no answer", "an answer"])
+def test_a_question_flag_beside_an_open_approval_names_the_approval(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answers: tuple[str, ...],
+) -> None:
+    """It said `has no pending question or approval` while the approval waited."""
+    layout = _run_with_approval(tmp_path, monkeypatch, host=False)
+    name = layout.session_id
+    assert cli_answer_cmd._cmd_answer("curious-fox", ()) == 0
+    listed = capsys.readouterr().out
+    assert listed.startswith(f"{name} approval-1 (approval): ")
+    assert cli_answer_cmd._cmd_answer("curious-fox", answers, question_id="question-9") == 2
+    assert capsys.readouterr() == (
+        listed,
+        f"REFUSING: {name}: no pending question 'question-9'. An approval is open:\n",
+    )
+    assert not list(ipc_approvals.approvals_path(layout.session_dir).glob("*.answer"))
 
 
 def test_the_approval_flag_parses_as_printed_and_refuses_the_question_flag(

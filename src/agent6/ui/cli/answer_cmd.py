@@ -339,6 +339,10 @@ def _cmd_answer(
         if not answers and prompts:
             _print_pending(layout, prompts)
         return _answer_approval(layout, approval, answers)
+    if approval is not None and not prompts:
+        common.refuse(f"{session_id}: no pending question {question_id!r}. An approval is open:")
+        _answer_approval(layout, approval, ())
+        return 2
     return _answer_questions(layout, prompts, answers, question_id)
 
 
