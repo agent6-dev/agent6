@@ -353,8 +353,7 @@ class StatusFacts:
         operator_blocked: An approval or question is still unanswered.
         blocked_kind: The oldest unanswered prompt's kind, "approval" or "question".
         blocked_since_ep: That prompt's asked-at epoch.
-        unattended_questions: Questions this execution's harness answered empty because nobody
-            was attached.
+        unattended_questions: This execution's questions that nobody answered.
         pending_questions: Questions nobody has answered, across every execution.
         stranded: This execution finished with uncommitted edits and no commit.
         in_review: This execution's latest review panel is running.

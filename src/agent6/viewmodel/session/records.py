@@ -322,8 +322,7 @@ class Lifecycle:
         provider_error: The last failed driving call's error, "" when none failed.
         last_verify_rc: This execution's last verify.end exit code; None before one ends.
         verify_timeout_s: The limit that verify ran out, 0.0 when it ended on its own.
-        unattended_questions: This execution's questions answered empty because nobody was
-            attached.
+        unattended_questions: This execution's questions that nobody answered.
         pins: The operator's pinned instructions in force, most recent last.
         environment: The container this execution holds; None outside one.
     """
@@ -565,8 +564,7 @@ class SessionState:
         stop_reason: The session.stop reason word.
         stranded: This execution finished with uncommitted edits and no commit.
         end_summary: The end sentence the journal carries, "" when it carries none.
-        unattended_questions: Questions the harness answered empty because nobody was
-            attached, in the current execution.
+        unattended_questions: This execution's questions that nobody answered.
         undone_to: The child session /undo forked, which surfaces follow.
         undone_text: The message /undo took back, for the composer to refill.
         finish_summary: The finish tool's summary, the agent's closing statement.

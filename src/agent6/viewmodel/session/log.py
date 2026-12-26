@@ -69,8 +69,7 @@ class LogScan:
         last_verify_rc: This execution's last verify.end exit code.
         verify_timeout_s: The limit that verify ran out, 0.0 when it ended on its own.
         pins: The operator's pinned instructions in force.
-        unattended_questions: This execution's questions answered empty because nobody was
-            attached.
+        unattended_questions: This execution's questions that nobody answered.
         pending_questions: The questions nobody has answered, across every execution.
         oldest_pending_question_ep: When the oldest of them was asked, as epoch seconds.
         left_out: The (path, reason) of each edit the commits left out, across every

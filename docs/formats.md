@@ -1623,7 +1623,7 @@ Source: `ui.cli.sessions_show._cmd_status`.
 - `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final gate word, or null when unrecorded.
 - `child_verification` (`dict[str, Any] | None`): The child attempt covering the final tree, or null.
 - `budget` (`dict[str, Any]`): The BudgetView with its rendered `usd_text` and `plan_text`, as `attach --json` carries it.
-- `unattended_questions` (`int`): Questions answered empty because nobody was attached.
+- `unattended_questions` (`int`): This execution's questions that nobody answered.
 - `setup_output` (`str | None`): Retained setup output, or null when absent.
 - `environment_evidence` (`dict[str, Any]`): Recorded targets, setup and lifecycle observations.
 - `settings` (`list[dict[str, Any]]`): The non-default settings recorded at each execution start.
@@ -1700,7 +1700,7 @@ Each approval has `head` and `payload` fields and each commit has a `label`.
 - `stop_reason` (`str`): The session.stop reason word.
 - `stranded` (`bool`): This execution finished with uncommitted edits and no commit.
 - `end_summary` (`str`): The end sentence the journal carries, "" when it carries none.
-- `unattended_questions` (`int`): Questions the harness answered empty because nobody was attached, in the current execution.
+- `unattended_questions` (`int`): This execution's questions that nobody answered.
 - `undone_to` (`str`): The child session /undo forked, which surfaces follow.
 - `undone_text` (`str`): The message /undo took back, for the composer to refill.
 - `finish_summary` (`str`): The finish tool's summary, the agent's closing statement.
@@ -3976,7 +3976,7 @@ Source: `viewmodel.session.records.Lifecycle`.
 - `provider_error` (`str`): The last failed driving call's error, "" when none failed.
 - `last_verify_rc` (`int | None`): This execution's last verify.end exit code; None before one ends.
 - `verify_timeout_s` (`float`): The limit that verify ran out, 0.0 when it ended on its own.
-- `unattended_questions` (`int`): This execution's questions answered empty because nobody was attached.
+- `unattended_questions` (`int`): This execution's questions that nobody answered.
 - `pins` (`tuple[str, ...]`): The operator's pinned instructions in force, most recent last.
 - `environment` (`EnvironmentView | None`): The container this execution holds; None outside one.
 

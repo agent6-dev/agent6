@@ -345,7 +345,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
         child_verification: The child attempt covering the final tree, or null.
         budget: The BudgetView with its rendered `usd_text` and `plan_text`, as `attach --json`
             carries it.
-        unattended_questions: Questions answered empty because nobody was attached.
+        unattended_questions: This execution's questions that nobody answered.
         setup_output: Retained setup output, or null when absent.
         settings: The non-default settings recorded at each execution start.
         environment_evidence: Recorded targets, setup and lifecycle observations.
