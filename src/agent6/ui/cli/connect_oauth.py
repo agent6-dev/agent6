@@ -20,11 +20,20 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from typing import override
 from urllib import parse
 
 from agent6 import child_env, paths
-from agent6.config import io, layer, provider_config, validation, write, write_validation
+from agent6.config import (
+    io,
+    layer,
+    layer_data,
+    provider_config,
+    validation,
+    write,
+    write_validation,
+)
 from agent6.providers import (
     oauth_chatgpt,
     oauth_profile,
@@ -179,12 +188,15 @@ class CallbackServer:
         self._server.server_close()
 
 
-def prompt_credential(name: str, *, to_repo: bool) -> str:
+def prompt_credential(
+    name: str, *, to_repo: bool, config_paths: tuple[pathlib.Path, ...] = ()
+) -> str:
     """Choose a credential for a custom endpoint and save a new issuer before sign-in.
 
     Args:
         name: The provider being connected.
         to_repo: Write the issuer to the repo config instead of the global one.
+        config_paths: The editor's launch layers, which the config must still load with.
 
     Returns:
         The choice: `key`, `none` or `oauth`.
@@ -217,7 +229,7 @@ def prompt_credential(name: str, *, to_repo: bool) -> str:
     target = paths.repo_config_path(repo) if to_repo else paths.global_config_path()
     key = f"providers.{name}"
     with write.writing_config(target):
-        effective = layer.load_effective(repo)
+        effective = layer.load_effective(repo, config_paths)
         entry = effective.config.providers.get(name)
         if (
             not isinstance(
@@ -239,6 +251,10 @@ def prompt_credential(name: str, *, to_repo: bool) -> str:
         if effective.origin(style) is None and entry.auth_style != "bearer":
             text = io.upsert_leaf_text(text, style, "bearer", path=target)
         text = io.upsert_table_text(text, f"{key}.oauth", settings)
+        # `write_validated` reads the files alone; a run here reads the launch layers too.
+        layer.load_effective(
+            repo, config_paths, candidate=layer_data.Candidate(target, tomllib.loads(text))
+        )
         if refusal := write_validation.write_validated(repo, target, text, to_repo=to_repo):
             raise validation.ConfigError(refusal)
     return "oauth"

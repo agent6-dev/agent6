@@ -1798,6 +1798,25 @@ def test_acp_connect_checks_the_overlaid_default_not_the_provider_just_saved(
         assert f"Default model: {provider}/x" in capsys.readouterr().out
 
 
+def test_acp_connect_refuses_a_sign_in_the_editors_launch_config_contradicts(
+    iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The launch config's api_key_env rules out an issuer: the global config stays as it was."""
+    pathlib.Path("editor.toml").write_text('[providers.work]\napi_key_env = "WORK_KEY"\n')
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '[providers.work]\nbackend = "anthropic"\nbase_url = "https://models.example"\n'
+    )
+    before = config.read_text()
+    issuer = "https://login.example"
+    answers = ["work", "", "", "oauth", issuer, "abc", f"{issuer}/token", f"{issuer}/auth", "", ""]
+    _connect_terminal(monkeypatch, "\n".join(answers) + "\n")
+    assert cli_entry.main(["--config", "editor.toml", "acp", "connect"]) == 2
+    assert config.read_text() == before
+    assert "api_key_env" in capsys.readouterr().err
+
+
 def test_acp_connect_uses_the_editors_credential_source(
     iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -613,7 +613,9 @@ def _credential_step(
     if not isinstance(entry, provider_config.ChatGPTProviderEntry) and entry.oauth is None:
         choice = "key"
         if name not in provider_templates.PROVIDER_TEMPLATES:
-            choice = connect_oauth.prompt_credential(name, to_repo=to_repo)
+            choice = connect_oauth.prompt_credential(
+                name, to_repo=to_repo, config_paths=config_paths
+            )
         if choice in ("key", "none"):
             return _store_key(name, backend, entry, verify, ask=choice == "key")
         entry = _current_entry(name, config_paths)
