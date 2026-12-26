@@ -67,7 +67,7 @@ def standing(
         return child_questions.WAITING_ON + question if question else "running"
     end = dispatcher.result_of(task.record, started).end
     if end.status == "stopped":
-        return parallel_merge.stopped_words(end)
+        return parallel_merge.stopped_words(end, dispatcher.commands_read)
     return "being ranked" if task.judging is not None and end.has_result else "ended, task pending"
 
 
@@ -142,7 +142,9 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
                 child.end is not None
                 and (sid not in open_now or child.end.status == "never_started")
             ):
-                state = parallel_merge.merge_words(child.returned, record.place(sid))
+                state = parallel_merge.merge_words(
+                    child.returned, record.place(sid), dispatcher.commands_read
+                )
             title = next((ln.strip() for ln in child.task.splitlines() if ln.strip()), "")
             # The child's own execution has not ended: it can still take a steer.
             live = state in ("starting", "running", "in review", "stopping") or state.startswith(

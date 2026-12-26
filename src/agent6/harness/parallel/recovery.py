@@ -348,7 +348,9 @@ def reconcile(  # noqa: PLR0912  # each durable dispatch state has its recovery 
     dispatcher.settle(conversation, turn)
     available = [
         f"  - {child.session_id}: "
-        + parallel_merge.merge_words(child.returned, record.place(child.session_id))
+        + parallel_merge.merge_words(
+            child.returned, record.place(child.session_id), dispatcher.commands_read
+        )
         for record in child_dispatch.read_records(dispatcher.session_dir)
         if record.source != "panel"
         and record.state == "complete"

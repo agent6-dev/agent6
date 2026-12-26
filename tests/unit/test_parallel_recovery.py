@@ -39,6 +39,7 @@ from agent6.harness import (
     run_chain,
 )
 from agent6.harness.parallel import dispatch as parallel_dispatch
+from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import work as child_work
 from agent6.providers import provider_types
@@ -290,9 +291,11 @@ def _reconcile(
     meter: agent6_budget.BudgetTracker,
     *,
     stop_at: str = "",
+    commands_read: bool = True,
 ) -> tuple[parallel_dispatch.ParallelDispatcher, loop_conversation.Conversation]:
     cfg = child_env.config()
     dispatcher = child_env.dispatcher(repo, parent, cfg, meter)
+    dispatcher.commands_read = lambda _folder: commands_read
     recover = child_results.build_child_recoverer(cfg, repo, paths.state_dir(repo), mode="run")
     assert recover is not None
 
@@ -855,6 +858,51 @@ def test_stopped_child_names_its_kept_clone(
         assert child_records.STOP_WORDS[cause] in text and "not merged" in text
         assert (ref if committed else "no commit imported") in text
         assert f"kept clone: {clone}" in text
+
+
+@pytest.mark.parametrize("readable", [False, True])
+def test_only_the_parents_model_is_told_its_commands_cannot_read_the_kept_clone(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, readable: bool
+) -> None:
+    """Every notice named the clone alone, though the parent's jail did not show that folder.
+
+    The operator's texts name the clone of their own machine, and stay as they are.
+    """
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    parent = child_env.create_record(repo, "parent")
+    child = _running_child(repo, parent, "parent-p1", work=True)
+    cfg = child_env.config()
+    clone = worktrees.place(cfg, repo, "parent-p1") / "child-1"
+    with monkeypatch.context() as env:
+        child_env.launch_worker(repo, clone, cfg, env)
+    assert ipc.request_stop(child, "child", now=True, by="parent")
+    _child_signal(child, monkeypatch, signal.SIGTERM)
+    _resume(parent, "next")
+
+    def recoverable(*_args: object, **_kwargs: object) -> bool:
+        return True  # the record has no conversation to continue; the offer's text is the subject
+
+    monkeypatch.setattr(child_resume, "recoverable", recoverable)
+    dispatcher, conversation = _reconcile(repo, parent, _tracker(), commands_read=readable)
+    rows = [json.loads(line) for line in (parent / "logs.jsonl").read_text().splitlines()]
+    returned = next(row for row in rows if row["type"] == "parallel.returned")
+    (listed,) = sessions_children.read_children(parent)
+    (line,) = child_work.roster(dispatcher)
+    (record,) = _records(parent)
+    named = f"kept clone: {clone}"
+    unread = f"{named} (this run's commands cannot read that path)"
+    # The child's end, the dispatch's result, and the children this run can continue.
+    notices = [block["text"] for msg in conversation.to_wire() for block in msg["content"]]
+    assert len(notices) == 3
+    for text in (*notices, line.line()):
+        assert (unread in text, named in text) == (not readable, True)
+    for text in (
+        transcript_text.parallel_returned_body(returned),
+        "\n".join(listed.lines(depth=1)),
+        parallel_merge.rank_summary(record),
+    ):
+        assert named in text and "cannot read" not in text
 
 
 def test_a_child_the_resumed_parent_stops_names_its_parent(

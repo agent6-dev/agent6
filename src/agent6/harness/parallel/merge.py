@@ -21,6 +21,9 @@ from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format
 from agent6.viewmodel.session import records as state_types
 
+# Whether the commands of the run whose model reads a text can read a folder.
+type Reads = Callable[[pathlib.Path], bool]
+
 
 def merge_ref(
     root: pathlib.Path,
@@ -81,17 +84,22 @@ def _held(end: child_records.ChildEnd) -> str:
     return f"{end.ref} holds {_commits(end.commits)}"
 
 
-def _stop_work(end: child_records.ChildEnd) -> str:
+def _stop_work(end: child_records.ChildEnd, reads: Reads | None = None) -> str:
     """Return what holds a stopped child's work, as its notice and its note say it."""
     held = f"imported ref: {end.ref}" if end.commits is None else _held(end)
-    return child_records.stopped_work(held if end.ref else "", end.kept_clone)
+    work = child_records.stopped_work(held if end.ref else "", end.kept_clone)
+    if end.kept_clone and reads is not None and not reads(pathlib.Path(end.kept_clone)):
+        work += " (this run's commands cannot read that path)"
+    return work
 
 
-def stopped_words(end: child_records.ChildEnd) -> str:
+def stopped_words(end: child_records.ChildEnd, reads: Reads | None = None) -> str:
     """Return how a stopped child stands: what stopped it, and what holds its work.
 
     Args:
         end: The child's end.
+        reads: Tells the parent's model whether its commands can read the kept clone; None in
+            a text for the operator.
 
     Returns:
         The words every surface of the parent uses for a stopped child.
@@ -104,7 +112,7 @@ def stopped_words(end: child_records.ChildEnd) -> str:
         else "last ran: unknown"
     )
     stop = child_records.STOP_WORDS[end.stopped_by]
-    return f"{stop}, {_stop_work(end)}; conversation at last call: {size}; {age}"
+    return f"{stop}, {_stop_work(end, reads)}; conversation at last call: {size}; {age}"
 
 
 def _failed_held(end: child_records.ChildEnd) -> str:
@@ -119,12 +127,15 @@ def _unfinished(end: child_records.ChildEnd) -> str:
     return f"{end.words}; {_failed_held(end)}"
 
 
-def merge_words(child: child_records.ReturnedChild, rank: str = "") -> str:
+def merge_words(
+    child: child_records.ReturnedChild, rank: str = "", reads: Reads | None = None
+) -> str:
     """Return where a returned child's work stands, as the background roster states it.
 
     Args:
         child: The child's end and merge.
         rank: Its place in its task's ranking; "" when it was not ranked.
+        reads: What the parent's commands can read; see `stopped_words`.
 
     Returns:
         Its merge, or for a child that did not finish, how it ended.
@@ -140,7 +151,7 @@ def merge_words(child: child_records.ReturnedChild, rank: str = "") -> str:
         why = f"{merge.conflict_words}; {end.ref} holds its work" if status == "conflict" else ""
         return prefix + (why or f"not merged: {merge.error}")
     if end.status != "finished":
-        return stopped_words(end) if end.status == "stopped" else _unfinished(end)
+        return stopped_words(end, reads) if end.status == "stopped" else _unfinished(end)
     if status == "retained":
         # Under model-owned git the model may have merged its chain ref itself.
         models_git = end.ref == ref_read.chain_ref_for(child.session_id)
@@ -193,11 +204,12 @@ def started_text(children: Sequence[str], *, states: Sequence[str]) -> str:
     return f"[parallel] dispatched {what} {rows}. A notice arrives when the dispatch completes."
 
 
-def end_notice(res: child_records.ChildResult) -> str:
+def end_notice(res: child_records.ChildResult, reads: Reads | None = None) -> str:
     """Return the notice that tells a parent's model one child has ended.
 
     Args:
         res: The child's result.
+        reads: What the parent's commands can read; see `stopped_words`.
 
     Returns:
         How it ended, with its finish summary under it as its journal holds it (2,000
@@ -213,7 +225,7 @@ def end_notice(res: child_records.ChildResult) -> str:
         stop = f", {child_records.STOP_WORDS[end.stopped_by]}" if end.stopped_by else ""
         why = f" ({end.error})" if end.error else ""
         return f"[parallel] child {sid} ended without a result{stop}{why}; {_failed_held(end)}"
-    how = "finished" if end.status == "finished" else stopped_words(end)
+    how = "finished" if end.status == "finished" else stopped_words(end, reads)
     head = f"[parallel] child {sid} {how}."
     if end.status == "finished" and end.ref and end.commits != 0:
         head += f" {_held(end)}."
@@ -265,6 +277,7 @@ def summary_text(
     children: Sequence[child_records.ReturnedChild],
     *,
     task_id: str | None = None,
+    reads: Reads | None = None,
 ) -> str:
     """Return the one notice that says how each child of a completed dispatch ended and merged.
 
@@ -272,6 +285,7 @@ def summary_text(
         record: The dispatch, whose ranking places its attempts.
         children: Each child's end and merge, in dispatch order.
         task_id: The attached task awaiting the parent's mark, if any.
+        reads: What the parent's commands can read; see `stopped_words`.
 
     Returns:
         One line per child, any ranking, a note if agent6 made no merge and any task
@@ -279,7 +293,7 @@ def summary_text(
     """
     ranking = record.ranking
     lines = [f"[parallel] group {record.identity} complete ({len(children)} child(ren)):"]
-    lines.extend(f"  - {_summary_line(c, record.place(c.session_id))}" for c in children)
+    lines.extend(f"  - {_summary_line(c, record.place(c.session_id), reads)}" for c in children)
     if ranking is not None and ranking.order:
         lines.append(ranked_by(ranking))
     statuses = {child.merge.status for child in children if child.merge is not None}
@@ -293,7 +307,7 @@ def summary_text(
     return "\n".join(lines)
 
 
-def _summary_line(child: child_records.ReturnedChild, rank: str) -> str:
+def _summary_line(child: child_records.ReturnedChild, rank: str, reads: Reads | None) -> str:
     """Return one child's line of a dispatch's notice, without its leading dash."""
     sid, end, merge = child.session_id, child.end, child.merge
     status = merge.status if merge is not None else ""
@@ -313,7 +327,7 @@ def _summary_line(child: child_records.ReturnedChild, rank: str) -> str:
             conflict if status == "conflict" else f"FAILED -- {merge.error}; nothing merged."
         )
     if end.status == "stopped":
-        return f"{sid}: {stopped_words(end)}."
+        return f"{sid}: {stopped_words(end, reads)}."
     if status == "no_changes":
         ranked = f" ({rank})" if rank else ""
         return f"{sid}: {end.words} with no changes to merge{ranked}."

@@ -670,6 +670,30 @@ def jail_policy(
     )
 
 
+def commands_read(policy: kinds.JailPolicy, folder: pathlib.Path) -> bool:
+    """Return whether a command under a policy can read a host folder at its own path.
+
+    Args:
+        policy: A session's resolved policy.
+        folder: A folder outside the system directories, such as a child's clone.
+
+    Returns:
+        True where nothing confines the command. Under a jail, True inside the workspace or a
+        path the policy binds, unless a mask hides it, and inside a `/tmp` shared with the host.
+    """
+    if policy.isolation == "none":
+        return True
+    bound = (policy.cwd, *policy.extra_ro_paths, *policy.extra_rw_paths, *policy.tool_paths)
+    real = folder.resolve()
+    if policy.isolation == "full":
+        # A mount shows a linked grant at its configured name alone, and only mounts can mask.
+        hidden = paths.hidden_paths(policy.hide_paths)
+        return any(path_safety.path_within(folder, p) for p in bound) and not any(
+            path_safety.path_within(real, p.resolve()) for p in hidden
+        )
+    return any(path_safety.path_within(real, p.resolve()) for p in (*bound, HOST_TMP))
+
+
 def _refuse_whole_filesystem(
     isolation: kinds.IsolationLevel, root: pathlib.Path, writes: tuple[pathlib.Path, ...]
 ) -> None:

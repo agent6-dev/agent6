@@ -1137,6 +1137,18 @@ class ToolDispatcher:
         access = self._command_access
         return access.session.target if access is not None else None
 
+    def commands_read(self, folder: pathlib.Path) -> bool:
+        """Return whether the session's commands can read a host folder at its own path.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            `policy.commands_read` of the prepared session's policy; True without a session.
+        """
+        access = self._command_access
+        return access is None or tools_policy.commands_read(access.policy, folder)
+
     @property
     def output_copier(self) -> output_copies.OutputCopier | None:
         """Return the writer of copies the prepared session's commands read; None without one."""

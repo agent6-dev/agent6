@@ -117,6 +117,7 @@ class ParallelDispatcher:
             it on the dispatch record alone.
         stop_pending: Whether the operator asked the run to stop.
         answers_children: Whether this run's model holds `answer_child` now.
+        commands_read: Whether this run's commands can read a folder.
         authority: Work and harness-panel permissions from the application.
         clock: The wall clock.
         open: Every open group in this execution, oldest first.
@@ -149,6 +150,7 @@ class ParallelDispatcher:
     rank_recorder: child_records.RankRecorder | None = None
     stop_pending: Callable[[], bool] = lambda: False
     answers_children: Callable[[], bool] = lambda: False
+    commands_read: parallel_merge.Reads = lambda _folder: True
     authority: child_records.DispatchAuthority = dataclasses.field(
         default_factory=child_records.DispatchAuthority
     )
@@ -520,7 +522,9 @@ class ParallelDispatcher:
             child = told.child(res.spec.session_id)
             if child.reported:
                 continue
-            conversation.notice(parallel_merge.delivery(parallel_merge.end_notice(res)))
+            conversation.notice(
+                parallel_merge.delivery(parallel_merge.end_notice(res, self.commands_read))
+            )
             told = ended(told, {res.spec.session_id: res})
             told = told.with_child(
                 told.child(child.session_id).model_copy(update={"reported": True})
@@ -697,7 +701,9 @@ class ParallelDispatcher:
             ),
             log=self.log,
         )
-        message = parallel_merge.summary_text(record, returned, task_id=task_id)
+        message = parallel_merge.summary_text(
+            record, returned, task_id=task_id, reads=self.commands_read
+        )
         record = self.record_return(record, message, returned)
         return child_records.DispatchResult(
             record.identity, True, tuple(returned), record.message, base=record.base
