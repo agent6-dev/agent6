@@ -22,7 +22,7 @@ from agent6.app import role_providers, run, stamps
 from agent6.config import layer
 from agent6.graph import storage
 from agent6.sessions import child_dispatch, layout, lock, manifest
-from agent6.ui.cli import entry
+from agent6.ui.cli import entry, live, repl, session_prompt
 from agent6.ui.cli import run as cli_run
 from tests import child_env, launch_env
 from tests.unit import test_children_cli as children_cli
@@ -40,9 +40,17 @@ def repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pat
 
 
 @pytest.fixture
-def calls(repo: pathlib.Path) -> Iterator[list[dict[str, Any]]]:
-    """Serve the configured model, which finishes at every turn, and return its requests."""
-    with launch_env.scripted_provider() as (url, calls):
+def replies() -> list[tuple[str, dict[str, Any]] | str]:
+    """Return the model's replies in order, the last one repeated; a test puts its own first."""
+    return [launch_env.FINISH]
+
+
+@pytest.fixture
+def calls(
+    repo: pathlib.Path, replies: list[tuple[str, dict[str, Any]] | str]
+) -> Iterator[list[dict[str, Any]]]:
+    """Serve the configured model and return its requests."""
+    with launch_env.scripted_provider(replies) as (url, calls):
         config = pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "agent6" / "config.toml"
         config.parent.mkdir(parents=True, exist_ok=True)
         config.write_text(
@@ -65,6 +73,13 @@ def busy(repo: pathlib.Path) -> Generator[None]:
         yield
     finally:
         lock.release_single_writer(fd)
+
+
+def park(repo: pathlib.Path, *argv: str) -> pathlib.Path:
+    """Start `agent6 run` in a busy checkout and return the directory of the parked session."""
+    with busy(repo):
+        assert entry.main(["run", "--session-id", "parked-AAAAAA", *argv]) == 2
+    return session_dir(repo, "parked-AAAAAA")
 
 
 def session_dir(repo: pathlib.Path, session_id: str) -> pathlib.Path:
@@ -116,12 +131,11 @@ def test_a_start_that_parks_gives_the_session_its_command_asked_for(
     entry.main(["run", "--session-id", "free-AAAAAA", *argv])
     assert given(repo, "free-AAAAAA", calls[0]) == expected
 
-    with busy(repo):
-        assert entry.main(["run", "--session-id", "parked-AAAAAA", *argv]) == 2
+    directory = park(repo, *argv)
     calls.clear()
     entry.main(["resume", "parked-AAAAAA"])
     assert given(repo, "parked-AAAAAA", calls[0]) == expected
-    assert stamps.parked_stamp(session_dir(repo, "parked-AAAAAA")) is None
+    assert stamps.parked_stamp(directory) is None
 
 
 _GIVEN = ["--pin", "Keep the API.", "--standing", "Hunt for defects", "Inspect it"]
@@ -139,10 +153,9 @@ def test_a_resume_that_parks_again_or_fails_saves_the_same_submission(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The second park and the failed first start kept the task alone."""
-    directory = session_dir(repo, "parked-AAAAAA")
+    directory = park(repo, *_GIVEN)
+    assert stamps.parked_stamp(directory) == _SAVED
     with busy(repo):
-        assert entry.main(["run", "--session-id", "parked-AAAAAA", *_GIVEN]) == 2
-        assert stamps.parked_stamp(directory) == _SAVED
         assert entry.main(["resume", "parked-AAAAAA"]) == 2
     assert stamps.parked_stamp(directory) == _SAVED
 
@@ -162,18 +175,15 @@ def test_a_run_that_takes_a_parked_id_over_replaces_the_whole_submission(
     starts: bool,
 ) -> None:
     """No pin and no goal of the parked command stays, whether the new start runs or fails."""
-    directory = session_dir(repo, "parked-AAAAAA")
-    taken = ["run", "--session-id", "parked-AAAAAA", "--pin", "Use tabs.", "Fix it"]
+    taken = ["--pin", "Use tabs.", "Fix it"]
     saved = manifest.ParkedStamp(
         task="Fix it", operator_task="Fix it", reason="checkout busy", pins=("Use tabs.",)
     )
-    with busy(repo):
-        assert entry.main(["run", "--session-id", "parked-AAAAAA", *_GIVEN]) == 2
-        if starts:
-            assert entry.main(taken) == 2
-            assert stamps.parked_stamp(directory) == saved
+    directory = park(repo, *_GIVEN)
     if starts:
-        assert entry.main(taken) == 0
+        park(repo, *taken)
+        assert stamps.parked_stamp(directory) == saved
+        assert entry.main(["run", "--session-id", "parked-AAAAAA", *taken]) == 0
         assert given(repo, "parked-AAAAAA", calls[0]) == (
             "PINNED operator instructions (verbatim):\n1. Use tabs.",
             [],
@@ -185,7 +195,7 @@ def test_a_run_that_takes_a_parked_id_over_replaces_the_whole_submission(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(role_providers, "build_role_provider", _interrupt)
-    assert entry.cli_main(taken) == 130
+    assert entry.cli_main(["run", "--session-id", "parked-AAAAAA", *taken]) == 130
     assert stamps.parked_stamp(directory) == saved
 
 
@@ -222,12 +232,59 @@ def test_a_pin_and_a_parallel_task_that_are_not_utf_8_are_cleaned(
     repo: pathlib.Path, calls: list[dict[str, Any]], parks: bool
 ) -> None:
     """An argument byte outside UTF-8 is a lone surrogate, which no manifest can hold."""
-    argv = ["run", "--session-id", "latin-AAAAAA", "--pin", "caf\udce9", "--parallel", "1"]
+    argv = ["--pin", "caf\udce9", "--parallel", "1", "Fix \udce9"]
     if parks:
-        with busy(repo):
-            assert entry.main([*argv, "Fix \udce9"]) == 2
-        entry.main(["resume", "latin-AAAAAA"])
+        park(repo, *argv)
+        entry.main(["resume", "parked-AAAAAA"])
     else:
-        entry.main([*argv, "Fix \udce9"])
-    _, _, children = given(repo, "latin-AAAAAA", calls[0])
+        entry.main(["run", "--session-id", "parked-AAAAAA", *argv])
+    _, _, children = given(repo, "parked-AAAAAA", calls[0])
     assert children == [("1", [("Fix \ufffd", ("caf\ufffd",))])]
+
+
+@pytest.mark.usefixtures("calls")
+def test_the_resume_of_a_parked_start_opens_the_terminal_interface(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`resume --tui` on a parked session ran in the plain command line."""
+    opened: list[bool] = []
+
+    @contextlib.contextmanager
+    def dashboard(
+        _session_dir: pathlib.Path, *, enabled: bool, config_paths: tuple[pathlib.Path, ...]
+    ) -> Generator[None]:
+        del config_paths
+        opened.append(enabled)
+        yield
+
+    monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
+    monkeypatch.setattr(live, "tui_session", dashboard)
+    park(repo, "Inspect it")
+    assert entry.main(["resume", "parked-AAAAAA", "--tui"]) == 0
+    assert opened == [True]
+
+
+def test_the_resume_of_a_parked_start_pauses_after_its_first_commit(
+    repo: pathlib.Path,
+    calls: list[dict[str, Any]],
+    replies: list[tuple[str, dict[str, Any]] | str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`resume -i` on a parked session took no input after a commit."""
+    edit = {"path": "a.txt", "old_string": "", "new_string": "a\n"}
+    replies.insert(0, ("apply_edit", edit))
+
+    def stop(*_a: object) -> str:
+        return "/stop"
+
+    def no_follow_up(*, rc: int, **_k: object) -> int:
+        return rc
+
+    monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
+    monkeypatch.setattr(session_prompt, "end_of_session_prompt", no_follow_up)
+    monkeypatch.setattr(repl, "_read_command", stop)
+    park(repo, "Inspect it")
+    entry.main(["resume", "parked-AAAAAA", "-i"])
+    assert "[agent6] turn 1 committed" in capsys.readouterr().err
+    assert len(calls) == 1

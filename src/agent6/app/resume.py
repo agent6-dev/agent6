@@ -266,6 +266,8 @@ def resume_task(
                     config_paths=config_paths,
                     frontend=frontend,
                     started_at=started_at,
+                    tui=tui,
+                    interactive=interactive,
                     sandbox_overrides=sandbox_overrides,
                     preset=preset,
                     steer=steer,

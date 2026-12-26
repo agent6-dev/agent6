@@ -126,6 +126,8 @@ def start_parked(
     config_paths: tuple[pathlib.Path, ...],
     frontend: app_frontend.SessionFrontend,
     started_at: float,
+    tui: bool,
+    interactive: bool,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
     steer: str,
@@ -141,6 +143,8 @@ def start_parked(
         config_paths: The `--config` files.
         frontend: The surface's seam.
         started_at: The instant this execution began.
+        tui: Whether `--tui` was asked for.
+        interactive: Whether `-i` was given.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
         steer: The `--steer` text, which rides the start as its initial steer.
@@ -180,6 +184,8 @@ def start_parked(
         cwd=target.repo,
         started_at=started_at,
         session_id=target.layout.session_id,
+        interactive=interactive,
+        tui=tui,
         config_paths=config_paths,
         mode=target.mode,
         budget_overrides=target.budget,
