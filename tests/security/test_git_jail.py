@@ -217,7 +217,14 @@ def test_the_git_jail_is_the_commands_jail_but_for_the_named_differences(
     temp, own = made.folder / "tmp", made.folder / "config"
     moved = {git_dir} if git_dir is not None else set()
 
-    differing = {"env", "network", "extra_ro_paths", "extra_rw_paths", "extra_protect_paths"}
+    differing = {
+        "env",
+        "network",
+        "extra_ro_paths",
+        "extra_rw_paths",
+        "extra_protect_paths",
+        "grant_sources",
+    }
     for field in {f.name for f in dataclasses.fields(kinds.JailPolicy)} - differing:
         assert getattr(jailed, field) == getattr(commands, field), field
     dot_git = (checkout / ".git").resolve()
@@ -227,6 +234,9 @@ def test_the_git_jail_is_the_commands_jail_but_for_the_named_differences(
     resolver = set(policy.host_network_reads()) if level == "full" and network == "host" else set()
     assert set(commands.extra_ro_paths) - set(jailed.extra_ro_paths) == moved | resolver
     assert set(jailed.extra_ro_paths) - set(commands.extra_ro_paths) == {own}
+    resolver_pairs = {(path, path.resolve()) for path in resolver if path != path.resolve()}
+    assert set(commands.grant_sources) - set(jailed.grant_sources) == resolver_pairs
+    assert set(jailed.grant_sources) <= set(commands.grant_sources)
     assert set(jailed.extra_rw_paths) - set(commands.extra_rw_paths) == {temp} | moved
     assert set(commands.extra_rw_paths) <= set(jailed.extra_rw_paths)
     env, commands_env = dict(jailed.env), dict(commands.env)

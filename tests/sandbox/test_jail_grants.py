@@ -181,7 +181,7 @@ def test_a_symlinked_grant_is_readable_at_its_spelled_name(
     built = tools_policy.jail_policy(
         repo, cfg, isolation, ("cat", f"{link}/VERSION"), network="none", timeout_s=10.0
     )
-    assert built.extra_ro_paths[0] == link and built.grant_sources == ((link, real),)
+    assert built.extra_ro_paths[0] == link and built.grant_sources[0] == (link, real)
     res = jail.run_in_jail(built)
     assert res.returncode == 0 and res.stdout == "1.2\n", res
 
