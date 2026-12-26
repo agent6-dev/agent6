@@ -140,6 +140,8 @@ agent6 model default claude/claude-sonnet-5-6
 
 - agent6's own loop, tools, jail, verify gate, and approvals drive the run; the binary supplies the model.
   Managed settings still apply.
+- When a reply reaches the output limit, agent6 ends the process rather than let the binary continue on its own.
+  agent6 handles the cut reply as on every other route and starts a new process on the next call.
 - Spend is plan-metered: every round reports the account's 5-hour and 7-day windows.
   `[budget].max_plan_points` caps the plan movement observed during one run (`--max-plan-points` per run).
   Dollar figures stay an authoritative $0; the binary's own list-price estimate is not recorded.
