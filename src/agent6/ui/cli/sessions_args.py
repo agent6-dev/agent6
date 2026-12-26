@@ -126,8 +126,9 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         "-m",
         default=None,
         help=(
-            "Use this commit message for a squash or merge. Default: a squash follows"
-            " git.commit.squash_message; a merge uses `Merge <run branch>`."
+            "Use this commit message; git.merge_method `tasks` then makes one commit, and"
+            " `ff_only` refuses it. Default: a squash follows git.commit.squash_message;"
+            " a merge uses `Merge <run branch>`."
         ),
     )
 
