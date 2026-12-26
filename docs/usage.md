@@ -69,7 +69,7 @@ For uncommitted changes to tracked files, [`git.dirty_tree`](config.md#git) deci
 During the run:
 
 - commands run unasked under `full` isolation with a private network and ask for approval elsewhere (`sandbox.run_commands = "auto"`): allow one call or the whole session
-  In `ask` and `plan` modes commands cannot write the workspace under `full` isolation; a tool that needs a cache or a build folder there fails unless it is pointed at `/tmp`.
+  In `ask` and `plan` modes commands cannot write the workspace under `full` isolation, except in an execution that has a worktree setup command to run; a tool that needs a cache or a build folder there fails unless it is pointed at `/tmp`.
 - `/task <text>` queues work after the opening job, even if the model added no subtasks
 - the run ends when the model finishes the work, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it
 - at a terminal it then asks for the next input: type to continue, `/exit` to finish
@@ -314,7 +314,7 @@ Start a new session for an empty conversation and task list, or use `/compact [f
 **Who compacts.** The threshold line at startup names `agent6` or `endpoint`.
 With [Anthropic server compaction](providers.md#anthropic-messages), the endpoint clears old tool output and writes a signed summary.
 
-**Tool output.** One result fits in 60,000 UTF-8 bytes (50,000 on Claude Code).
+**Tool output.** One result fits in 60,000 UTF-8 bytes (50,000 UTF-16 units on Claude Code).
 
 **Size limits.** Above `compaction.drop_at_chars`, agent6 aims to cut tool output to half that limit.
 
@@ -333,7 +333,7 @@ Run `agent6 unpack` in the destination checkout to move the pack into that home'
 
 Use `agent6 pack --repo-config` to carry global settings in the repository config instead of exporting global config files.
 
-**The pack contains credentials.** Use a trusted workspace sync and see [Secrets](security.md#8-secrets-and-connect).
+**The pack contains credentials.** Use a trusted workspace sync and see [Secrets](security.md#secrets-and-connect).
 
 The pack contains:
 

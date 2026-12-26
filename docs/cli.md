@@ -229,7 +229,7 @@ The same start as a crontab line, which keeps the output in a file:
 
 Set the away mode, command permissions and checkout for each unattended run:
 
-- `AGENT6_DETACHED_AWAY=deny` answers for the absent operator: an approval is refused and a waiting question returns unanswered, so the run never waits ([approvals](security.md#6-approvals)).
+- `AGENT6_DETACHED_AWAY=deny` answers for the absent operator: an approval is refused and a waiting question returns unanswered, so the run never waits ([approvals](security.md#approvals)).
   With no away mode, a run whose commands are asked for refuses to start (exit 2): `sandbox.run_commands = "ask"`, or `"auto"` below `full` isolation or on the host network.
 - `--auto-approve`, or `agent6 config set --repo sandbox.run_commands allow`, lets the run start commands in the sandbox.
 - `--worktree` gives each start [its own worktree](usage.md#worktrees-and-parallel-attempts) and leaves the checkout as it is.
@@ -365,7 +365,7 @@ agent6 config fill [--force]                         # write the defaults + glob
 ```
 
 See [workspace state transfer](usage.md#carry-your-state-with-the-workspace) for pack contents and conflict handling.
-See [repo memory](security.md#3-file-access) for the distinction between facts and rules.
+See [repo memory](security.md#file-access) for the distinction between facts and rules.
 `agent6 connect mcp.NAME` [signs in to a `url` MCP server](mcp.md#sign-in-to-a-server).
 
 ## Commands inside a dev container
@@ -435,7 +435,7 @@ agent6 installed in the container runs there, in its own jail, what container is
 Install it as on a Linux host ([Installation](installation.md)).
 `uv tool install --python 3.13 agent6` fetches Python 3.13 when the image lacks it.
 Its config, sessions and provider key are the container's: a run there refuses until the variable its `api_key_env` names is set inside, for example with `podman exec -e NAME=value`.
-The level depends on what the container allows ([measured levels](security.md#effective-controls)).
+The level depends on what the container allows ([known limitations](security.md#known-limitations)).
 `agent6 check sandbox` inside the container names the level and what blocks `full`.
 
 An MCP client starts the server through the runtime's exec, in the workspace's path inside the container:

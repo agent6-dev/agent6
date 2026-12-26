@@ -86,5 +86,5 @@ The script keeps the no-egress assertion failing rather than marking the observe
 Arbitrary HTML scripts with a directly executable preview address need a boundary beyond these tested browser policies.
 The web server disables HTML scripts by default and requires `Sec-Fetch-Dest: iframe` for every preview document.
 **Run scripts** requires a signed-in grant for that page because the browser does not contain WebRTC.
-The [preview boundary](../docs/security.md#5-network) describes its policies and authenticated capabilities.
+The [preview boundary](../docs/security.md#preview-containment) describes its policies and authenticated capabilities.
 This synthetic probe tests the arbitrary-script design, not the production route, and still fails on its navigation exits.

@@ -298,7 +298,7 @@ def test_notify_hook_env_carries_no_secrets(
 ) -> None:
     """The notify hook's environment carries no secrets.
 
-    The env is the minimal hook_env base, the AGENT6_* set docs/security.md promises; the operator's
+    The env is the minimal hook_env base and the AGENT6_* set docs/formats.md lists; the operator's
     whole environment carries the provider bearer tokens `[providers.*].api_key_env` names, and a
     hook that logs or forwards its environment would carry a key with it.
     """

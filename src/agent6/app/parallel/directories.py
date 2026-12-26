@@ -1,4 +1,17 @@
-"""Open child launch directories from the first root a command can write."""
+"""Open child launch directories from the first root a command can write.
+
+A command can rename a group in a shared container, under `partial` where the worktree base lies
+under host `/tmp` or a write grant, and at every level where the base lies inside the repository.
+So each name is compared with the open object before a Git step or a removal. Two gaps stay:
+
+- `mkdir` returns no descriptor, so a new directory is accepted when it is empty on open, an empty
+  replacement included.
+- If a writer swaps the last name after the check, `rmdir` can remove an empty replacement,
+  `rename` can move a replacement and `unlink` can remove a replacement file in the private group.
+  None of these follows a link at that name.
+
+The operator must not expose another writable name for these paths through a mount alias.
+"""
 
 from __future__ import annotations
 

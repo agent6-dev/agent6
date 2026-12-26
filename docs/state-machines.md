@@ -1,7 +1,7 @@
 # Workflows
 
 A workflow is a TOML state machine that combines agent runs, sandboxed commands, timed waits, and branches.
-Use [`agent6 machine`](cli.md#machine-commands) to check, run and monitor a workflow under your [sandbox and budget limits](security.md#11-state-machines).
+Use [`agent6 machine`](cli.md#machine-commands) to check, run and monitor a workflow under your [sandbox and budget limits](security.md#state-machines).
 
 ## A first workflow
 
@@ -135,7 +135,7 @@ It gives the worker the machine grammar and uses `apply_edit` to draft the `.asm
 - every draft is gated: `machine check`, ruff (the destination's ruff config), pyrefly (`strict`), the `machine test` dry-run, and mock tests in a no-network jail
 - `create` writes into its own workspace, publishes one validated bundle into the working tree, and never auto-runs
 - the threat model assumes the file is operator-written and reviewed like code; an LLM may propose (`machine create` drafts), running in a repository requires operator review + commit
-- the drafting run's sandbox and hosts: [State machines](security.md#11-state-machines)
+- the drafting run's sandbox and hosts: [State machines](security.md#state-machines)
 
 ## Bundle validation
 

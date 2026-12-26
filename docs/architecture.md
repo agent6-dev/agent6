@@ -229,7 +229,7 @@ flowchart TD
 - Files untracked at start are the operator's: the run records them in `untracked-at-start` and never commits them.
 - Uncommitted changes to tracked files follow `[git].dirty_tree` at a run's start and on a resume (`app/resume_tree.py`).
 - `app/resume_chain.py` decides where a resumed run's chain continues from after a merge.
-- [Git](security.md#7-git), [`[git]`](config.md#git) and [Resume and fork](usage.md#resume-and-fork) state the rules.
+- [Git](security.md#git), [`[git]`](config.md#git) and [Resume and fork](usage.md#resume-and-fork) state the rules.
 
 ## The curator and its locks
 
@@ -318,7 +318,7 @@ Built-in tools: `agent6_docs`, `read_file`, `apply_edit`, `apply_patch`, `run_ve
 - `tools/policy.py` owns permission and grant assembly, and `tools/target_policy.py` resolves local controls, networking and HOME.
 - `sandbox.isolation = "container"` runs commands in a dev container: `sandbox/container.py` discovers it (`discover`) and installs the launcher through its exec prefix (`prepare`).
 - The run whose own start made the container appear owns it, and every other run is a borrower.
-- [Effective controls](security.md#effective-controls), the [container discovery boundary](security.md#container-discovery-boundary) and the [container transport boundary](security.md#container-transport-boundary) state what each target enforces.
+- [Effective controls](security.md#effective-controls) and the [container transport boundary](security.md#container-transport-boundary) state what each target enforces.
 
 ## Jail supervisor protocol
 
@@ -364,7 +364,7 @@ On Linux a spawn starts one command on the caller's own descriptors.
   The worker signals the group before reaping its leader but cannot stop a descendant that left the group.
 - An exit code received in a status or stop response stays authoritative after a cleanup failure or transport loss.
 - No completion response means an unknown outcome, even if the transport exits successfully.
-- [Owned-process cleanup](security.md#owned-process-cleanup) and [Captured output](security.md#captured-output) state the boundary.
+- [Owned-process cleanup](security.md#owned-process-cleanup) states the boundary.
 
 ## A review
 
@@ -400,7 +400,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 - Under agent6-owned git, only the sole child or the first-ranked attempt is eligible for an automatic merge into the parent chain.
 - Under `git.control = "model"` every child keeps its ref.
 - A refused import leaves the clone in place.
-- [Worktrees and parallel attempts](usage.md#worktrees-and-parallel-attempts), [Parallel children](security.md#10-parallel-children) and [`[harness.parallel]`](config.md#harnessparallel) state the behaviour.
+- [Worktrees and parallel attempts](usage.md#worktrees-and-parallel-attempts), [Parallel children](security.md#parallel-children) and [`[harness.parallel]`](config.md#harnessparallel) state the behaviour.
 
 ## Session state on disk
 
@@ -470,12 +470,12 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 
 - `providers/oauth.py` resolves a configured issuer or the fixed ChatGPT registration through `profile_for(entry)` into a frozen `OAuthProfile`.
 - `ui/cli/connect_oauth.py` runs the browser, device and paste flows through the resolved profile.
-- [Secrets and `connect`](security.md#8-secrets-and-connect) states the bound store's rules.
+- [Secrets and `connect`](security.md#secrets-and-connect) states the bound store's rules.
 
 ## Media attachments
 
 - `kinds.MediaAttachment` holds static image or PDF bytes in memory, and a tool result carries it beside unchanged text.
-- [Media retention](security.md#media-retention) lists the image and PDF limits and covers persistence.
+- [Media retention](security.md#media-retention) lists the PDF limits and covers persistence.
 
 ## Bench and development switches
 

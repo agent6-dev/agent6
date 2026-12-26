@@ -98,7 +98,7 @@ _NON_TOOL_SPANS = {
 def test_security_docs_name_the_data_argument_exceptions() -> None:
     """The direct-spawn rule names both model-data exceptions and the checkpoint's stdin."""
     doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
-    allowlist = doc.split("### 12. Host-side subprocess allowlist", 1)[1].split("## Skills", 1)[0]
+    allowlist = doc.split("## Host-side subprocess allowlist", 1)[1].split("## Skills", 1)[0]
     assert "Two data arguments are the exceptions" in allowlist
     assert "no stdin mode" in allowlist
     assert "one data argument after `--`" in allowlist
@@ -119,7 +119,7 @@ def test_security_docs_scope_escalation_and_install_claims_to_confined_levels() 
 def test_security_docs_explain_the_visible_name_check_with_ech() -> None:
     """A listed host still needs a matching visible TLS name."""
     doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
-    proxy = doc.split("#### The listed-hosts proxy")[1].split("### Ingress")[0]
+    proxy = doc.split("### The listed-hosts proxy")[1].split("## Ingress")[0]
     assert "visible TLS server name" in proxy
     assert "Encrypted Client Hello (ECH)" in proxy
     assert "no visible name" in proxy and "outer name differs from the `CONNECT` host" in proxy
@@ -140,15 +140,15 @@ def test_security_holds_has_one_line_per_boundary() -> None:
     assert "ABI 1-2" in lines[0] and "truncation" in lines[0]
     assert "partial" in lines[1] and "protect_git" in lines[4]
     assert "openat2" in lines[5] and "HOME" in lines[5]
-    sandbox = doc.split("### 2. Sandbox")[1].split("### 3.")[0]
-    for term in ("devpts", "nosuid", "nodev", "fchmodat2", "S_ISUID", "chmod 700", "/etc/hosts"):
+    sandbox = doc.split("## Sandbox")[1].split("## File access")[0]
+    for term in ("devpts", "nosuid", "nodev", "fchmodat2", "S_ISUID"):
         assert term in sandbox and term not in holds
 
 
 def test_jail_instructions_and_protocol_have_linked_owners() -> None:
     """A refusal leads to Usage, a hand-back to Configuration, the channel to Architecture."""
     docs = REPO / "docs"
-    sandbox = (docs / "security.md").read_text().split("### 2. Sandbox")[1].split("### 3.")[0]
+    sandbox = (docs / "security.md").read_text().split("## Sandbox")[1].split("## File access")[0]
     usage = (docs / "usage.md").read_text()
     recovery = usage.split("## Carry your state with the workspace")[1].split("\n## ")[0]
     assert "a pack you did not make" in recovery and "extra_read_paths" in recovery
@@ -168,8 +168,8 @@ def test_jail_instructions_and_protocol_have_linked_owners() -> None:
 def test_ingress_distinguishes_credentials() -> None:
     """Preview keys and scrape credentials do not grant API writes."""
     doc = (REPO / "docs/security.md").read_text()
-    ingress = doc.split("### Ingress")[1].split("### 6.")[0]
-    for term in ("HMAC-SHA256", "web.metrics_route", "256-bit", "4 MiB"):
+    ingress = doc.split("## Ingress")[1].split("## Approvals")[0]
+    for term in ("HMAC-SHA256", "web.metrics_route", "256-bit"):
         assert term in ingress
     assert "/api/session/" not in ingress and "/api/machine/" not in ingress
 

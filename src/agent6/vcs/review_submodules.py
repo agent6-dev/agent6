@@ -17,6 +17,10 @@ def dirty_paths(
 ) -> tuple[str, ...]:
     """Find selected submodules with unreviewed worktree content without writing their indexes.
 
+    Each submodule takes two steps, a listing of its drivers and then its status. A jailed command
+    that rewrites the submodule's config between them can make the status run a program: in the
+    checkout's jail where a `.git` access record covers it, otherwise on the host.
+
     Args:
         root: The superproject root.
         selected: The repository-relative paths selected for review.

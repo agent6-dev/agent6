@@ -52,13 +52,13 @@ command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/no
 extra_write_paths = ["~/notes"]   # additive; includes read access
 ```
 
-What a spawned server can reach: [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
+What a spawned server can reach: [Sandbox](security.md#sandbox) and [Network](security.md#network).
 
 ## Servers from the editor
 
 Set both `enabled = true` and `acp_stdio_servers = true` under `[mcp]` only if you trust the [editor's programs](acp.md#mcp-servers-from-the-editor).
 Each ACP execution starts them before any tool call asks for approval.
-They run under the [run's isolation](security.md#2-sandbox), unconfined at `none` and skipped at `container`.
+They run under the [run's isolation](security.md#sandbox), unconfined at `none` and skipped at `container`.
 With `enabled = true`, `acp_http_servers = true` separately trusts the editor to choose HTTP or HTTPS endpoints and headers.
 Discovery sends requests from the host outside the jail before tool approval.
 Plain HTTP exposes headers and tool traffic on the network path.
@@ -70,7 +70,7 @@ For each rejected editor entry or failed server start, agent6 records `mcp.serve
 The run continues even if no server starts.
 A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
 A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
-`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).
+`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#sandbox)).
 
 ## Serve agent6 over MCP
 

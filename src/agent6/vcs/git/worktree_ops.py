@@ -361,6 +361,9 @@ def clone_repo(
     holds only what that jail can read. Any other origin, a recorded one at `none` included,
     is cloned locally: git takes its object files as they are, unreachable objects included.
 
+    Measured on a 144 MB `.git`: a local clone takes 0.42 to 0.48 s with hard links and 0.67 to
+    0.79 s copied, and a copied clone holds 134 MB more.
+
     Args:
         origin: The repository to clone.
         dest: Where the clone goes.
@@ -397,6 +400,9 @@ def _clone_by_transfer(
 
     `git clone` brings the branches and tags. Two fetches bring the commits the origin's
     `refs/agent6/` refs hold, then `holding`; the clone gains none of their refs.
+
+    Measured once at `partial`, on a 101 MB `.git` on a shared 4-core machine: 17.7 s by transfer
+    against 5.4 s for a local clone with copies, for a `.git` of 37 MB against 101 MB.
 
     Args:
         origin: The repository.

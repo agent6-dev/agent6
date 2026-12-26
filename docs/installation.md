@@ -17,7 +17,7 @@ Install from [PyPI](https://pypi.org/project/agent6) with [uv](https://docs.astr
     ```
 
 Both tools install agent6 outside your projects.
-By default, a run refuses to start from an agent6 installed inside its workspace, such as a project's own `.venv` ([Security](security.md#4-commands-and-environment)).
+By default, a run refuses to start from an agent6 installed inside its workspace, such as a project's own `.venv` ([Security](security.md#commands-and-environment)).
 If the directory containing the `agent6` command (normally `~/.local/bin`) is not on your `PATH`, add it:
 
 === "uv"
@@ -79,7 +79,7 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
       The jail check still fails for `auto` (exit 1) and warns for explicit `none` (exit 0 unless another check fails).
     - Explicit `full` and `partial` refuse before execution.
       Run agent6 on Linux for a local jail or choose [`sandbox.isolation = "container"`](cli.md#commands-inside-a-dev-container) for commands in a Linux dev container.
-      Under both `none` and `container`, agent6's own [git](security.md#7-git) runs on the Mac, outside any jail.
+      Under both `none` and `container`, agent6's own [git](security.md#git) runs on the Mac, outside any jail.
 - **Windows**: use WSL.
 - **Other architectures**: `auto`, `full` and `partial` behave as on macOS.
 - **Older Linux releases**: not supported.

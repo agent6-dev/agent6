@@ -414,6 +414,10 @@ def copy_shared_objects(repo: pathlib.Path, objects: pathlib.Path) -> CopiedObje
     changes it under all of them. The copy takes the name in this repository, and every other
     name keeps the original. agent6's Python opens no file in the folder.
 
+    Measured once at `partial`, on a `.git` of 4,862 object files (88 MB) on a shared 4-core
+    machine: it adds 0.11 s to a start that finds no shared file, the opening of the checkout's
+    git jail included, and 18.8 s to one that copies every file.
+
     Args:
         repo: The repository, whose git jail the copy runs in.
         objects: Its objects folder, absolute.

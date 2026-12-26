@@ -151,7 +151,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - Use the toolbar to switch branches or create one at HEAD.
   **Review…** fills the new-work composer with `/review <branch>`.
 - every write is refused while a session is live in this checkout (a worktree run, a fork or a child works elsewhere and does not block); push, pull, rebase, amend and reset stay in your terminal
-- **Fetch** brings the chosen remote's branches into `<remote>/<branch>` and prunes deleted branches there ([what a fetch reads and writes](security.md#7-git))
+- **Fetch** brings the chosen remote's branches into `<remote>/<branch>` and prunes deleted branches there ([what a fetch contacts](security.md#git))
 - **Fetch PR** brings one pull request into `<remote>/pr/<number>` (the remote's `refs/pull/<number>/head`, as GitHub, Gitea and Forgejo name it), left selected for **Review…**; nothing is merged, and no branch, tag or checkout moves
     - agent6's git has no terminal to ask on: over ssh, load the key into an ssh agent (`ssh-add`) and connect to the host once yourself to accept its key
 

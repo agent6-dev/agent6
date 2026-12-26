@@ -7,6 +7,10 @@ the pack's highlights query for the language a path names. The work is bounded: 
 over `HIGHLIGHT_MAX_BYTES`, none when the grammar is not cached and cannot be fetched, none
 past `TIMEOUT_S`. The parse stops at that deadline; the query after it runs to its end
 before the deadline is read again. The text never depends on it.
+
+Grammars load from the pack's default cache only: a `language-pack.toml` in the checkout, which
+`Pack.discover()` reads, could name a native library for this process to load
+(GHSA-2r66-mx56-cpj6).
 """
 
 from __future__ import annotations

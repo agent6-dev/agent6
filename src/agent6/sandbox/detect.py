@@ -320,6 +320,19 @@ def probed_environment() -> Environment:
     level could use the launcher: no Linux sandbox, no seccomp filter for this CPU, or
     `AGENT6_DISABLE_SANDBOX=1`.
 
+    What `auto` resolves to in `mcr.microsoft.com/devcontainers/base:ubuntu` on an Ubuntu 26.04
+    host:
+
+    - Docker 29.1.3: `partial`, and `full` with both `--security-opt seccomp=unconfined` and
+      `--security-opt apparmor=unconfined` (measured 2026-10-27)
+    - rootful Podman 5.7.0: `partial`, and `full` with `--security-opt apparmor=unconfined`
+      (measured 2026-10-27)
+    - rootless Podman 5.7.0: `partial`, and `full` with `--security-opt 'unmask=/proc/*'`
+      (measured 2026-12-07)
+
+    Docker and rootful Podman mask `/proc` paths too, so `full` there also needs the `/proc` flag
+    `jail.py` names; that combination is not measured.
+
     Returns:
         The environment, with `launcher_found` and `userns_supported` as the launcher found them.
 

@@ -43,7 +43,7 @@ def _config(protect_git: str, control: str, isolation: str = "auto") -> config_m
     )
 
 
-# The table in docs/security.md, a row per setting it folds.
+# Whether a clone copies its repository's object files, by isolation, protect_git and git.control.
 _TABLE: list[tuple[kinds.IsolationLevel, str, str, bool]] = [
     ("full", "auto", "agent6", False),
     ("full", "on", "agent6", False),
@@ -59,7 +59,7 @@ _TABLE: list[tuple[kinds.IsolationLevel, str, str, bool]] = [
     ("none", "off", "agent6", False),
     ("none", "off", "model", False),
 ]
-# Its `container` row, a row per setting it folds.
+# The same under `container`.
 _CONTAINER: list[tuple[Literal["container"], str, str, bool]] = [
     ("container", "auto", "agent6", True),
     ("container", "auto", "model", True),

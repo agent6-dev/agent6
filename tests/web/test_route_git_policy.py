@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Each git a web request starts runs under the config that request loaded.
 
-The routes docs/security.md names keep the config the server started with. The test drives every
-name the handler's dispatchers compare a path, view or verb with, so a new route fails it until a
+The routes in `SERVER_CONFIG` keep the config the server started with. The test drives every name
+the handler's dispatchers compare a path, view or verb with, so a new route fails it until a
 request here reaches it.
 """
 
@@ -46,7 +46,7 @@ DRAFT = "draft-AAAAAAAA"
 MACHINE = "sweep-machine"
 STATE = "0000-review"
 PREVIEW_ACTIONS = ("answers", "renew", "remote", "scripts", "close")
-# The routes docs/security.md names as running their git under the config the server started with.
+# The hub, file editor, file previews and config page: their git keeps the server's startup config.
 SERVER_CONFIG = ("/api/hub", "/api/files/text", "/api/files/preview", "/preview/", "/api/config")
 # The names a dispatcher routes by, and the prefix tests it routes with.
 ROUTED = {"path", "sub", "verb", "rest"}

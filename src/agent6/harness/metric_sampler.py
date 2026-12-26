@@ -4,6 +4,7 @@
 
 Each `run_metric_command` result from the model or the harness becomes a sample with an event
 and feedback for the model. The pure rules live in `metric_rules`; the loop decides when to measure.
+Neither a machine config nor a child launch can supply a metric's command, pattern or direction.
 """
 
 from __future__ import annotations
