@@ -34,6 +34,7 @@ from tests.unit import test_restart_retention as local
     "backend,model,enabled,writer,session",
     [
         ("anthropic", "claude-haiku-5-5", True, True, False),
+        ("anthropic", "claude-opus-5-6", True, True, False),
         ("anthropic", "claude-haiku-5-5", False, False, False),
         ("anthropic", "claude-haiku-4-5", True, False, False),
         ("claude_code", "m", False, False, True),

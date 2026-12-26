@@ -226,10 +226,11 @@ def test_the_prompt_file_tells_claude_codes_directory_from_the_workspace(
     ]
 
 
-def test_claude_argv_requests_summarized_thinking_only_when_omitted() -> None:
+@pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-opus-5-6"])
+def test_claude_argv_requests_summarized_thinking_only_when_omitted(model: str) -> None:
     """Opus 5.5 needs the display flag for thinking text, while Haiku 4.5 gets no flag."""
     prompt = pathlib.Path("system_prompt.txt")
-    opus = claude_code_wire.claude_argv("claude", "claude-opus-5-5", "high", prompt)
+    opus = claude_code_wire.claude_argv("claude", model, "high", prompt)
     haiku = claude_code_wire.claude_argv("claude", "claude-haiku-4-5", "high", prompt)
     assert "--thinking-display" in opus
     assert opus[opus.index("--thinking-display") + 1] == "summarized"

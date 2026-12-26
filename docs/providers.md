@@ -134,7 +134,7 @@ agent6 model default claude/claude-sonnet-4-5
 
 ## Anthropic Messages
 
-The models with signed compaction are Claude Fable 5.1 and 5.2, Mythos 5.1 and 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5.
+The models with signed compaction are Claude Fable 5.1 and 5.2, Mythos 5.1 and 5.2, Opus 5.5 and 5.6, Sonnet 5.5 and Haiku 5.5.
 An unsupported model or `server_compaction = false` uses [agent6's own compaction](architecture.md#compaction).
 
 **Clearing.** When the remaining tool results exceed [`compaction.drop_at_chars`](config.md#compaction) characters, agent6 asks the endpoint to clear the oldest eligible results.
@@ -142,9 +142,11 @@ Clearing more results causes one cache miss from the first newly cleared result 
 
 **Summary.** With at least four messages, agent6 requests a summary when the context including the prefix exceeds `compaction.summarize_at_chars` characters or you send `/compact [focus]`.
 If the endpoint returns no block, the journal records the reason and the helper gets one attempt at a local restart.
+Opus 5.6 refuses a summary request under 16,000 output tokens (64,000 at `xhigh` or `max` effort), so agent6 raises a smaller `compaction.summary_max_tokens` there.
 
 **Thinking.** On these models with thinking enabled, direct and Vertex requests ask the API to drop a thinking block whose prefix fails verification instead of refusing the request.
 This also applies when agent6 compacts by itself.
+Opus 5.6 thinks on every request, so it applies there at `effort = "auto"` too.
 An operator's own `extra_body.thinking.block_binding` is sent as written.
 `/clear` drops thinking signed for the discarded history and warns in the log.
 With `prefix_mismatch_behavior = "error"`, agent6 refuses the clear if the unread tool turn has signed thinking.

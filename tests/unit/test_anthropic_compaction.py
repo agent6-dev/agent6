@@ -94,6 +94,7 @@ def test_request_keeps_messages_and_merges_required_betas(
         "fable-5-1",
         "mythos-5-1",
         "opus-5-5",
+        "opus-5-6",
         "sonnet-5-5",
         "haiku-5-5",
         "sonnet-4-6",
@@ -114,6 +115,64 @@ def test_prefix_net_follows_model_and_thinking(
         effort != "off" and model not in ("sonnet-4-6", "haiku-5-50")
     )
     assert "compaction" not in bodies[0] and "context_management" not in bodies[0]
+
+
+@pytest.mark.parametrize(
+    ("model", "thinking"),
+    [
+        ("claude-opus-5-5", None),
+        (
+            "claude-opus-5-6",
+            {
+                "type": "adaptive",
+                "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+            },
+        ),
+    ],
+)
+def test_opus_5_6_carries_the_prefix_net_without_an_effort(
+    monkeypatch: pytest.MonkeyPatch, model: str, thinking: dict[str, Any] | None
+) -> None:
+    """Opus 5.6 thinks when a request names no thinking, and refuses a changed prefix with a 400."""
+    bodies: list[dict[str, Any]] = []
+    wire._capture_body(monkeypatch, bodies)
+    anthropic.AnthropicProvider(api_key="test", model=model).call(
+        system="system", messages=[{"role": "user", "content": "go"}]
+    )
+    assert bodies[0].get("thinking") == thinking
+    assert "output_config" not in bodies[0]
+
+
+@pytest.mark.parametrize(
+    ("model", "effort", "cap"),
+    [
+        ("claude-opus-5-5", None, 2048),
+        ("claude-opus-5-5", "max", 24576),
+        ("claude-opus-5-6", None, 24576),
+        ("claude-opus-5-6", "high", 24576),
+        ("claude-opus-5-6", "xhigh", 64000),
+        ("claude-opus-5-6", "max", 64000),
+    ],
+)
+def test_a_summary_request_meets_the_models_least_output_cap(
+    monkeypatch: pytest.MonkeyPatch, model: str, effort: str | None, cap: int
+) -> None:
+    """Opus 5.6 refuses a summary request under 16,000 output tokens, 64,000 at xhigh or max."""
+    bodies: list[dict[str, Any]] = []
+    wire._capture_body(monkeypatch, bodies)
+    provider = anthropic.AnthropicProvider(api_key="test", model=model, effort=effort)
+    messages = [{"role": "user", "content": "go"}]
+    summarize = provider_types.Summarize("Keep the goal.")
+    provider.call(system="s", messages=messages, max_tokens=2048, compaction=summarize)
+    assert bodies[0]["max_tokens"] == cap
+    # The minimum is the summary's alone, and an operator's own cap is sent as written.
+    provider.call(system="s", messages=messages, max_tokens=2048)
+    assert bodies[1]["max_tokens"] == min(cap, 24576)
+    own = anthropic.AnthropicProvider(
+        api_key="test", model=model, effort=effort, extra_body={"max_tokens": 20000}
+    )
+    own.call(system="s", messages=messages, compaction=summarize)
+    assert bodies[2]["max_tokens"] == 20000
 
 
 def test_an_operator_prefix_setting_stands(monkeypatch: pytest.MonkeyPatch) -> None:

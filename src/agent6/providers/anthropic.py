@@ -102,9 +102,12 @@ _PREFIX_CHECK_MODELS = frozenset(
         "claude-mythos-5-1",
         "claude-mythos-5-2",
         "claude-opus-5-5",
+        "claude-opus-5-6",
         "claude-sonnet-5-5",
     }
 )
+# Models that think on a request that names no `thinking`, so their history holds bound blocks.
+_ALWAYS_THINKING_MODELS = frozenset({"claude-opus-5-6"})
 
 
 def _model_id(model: str) -> str:
@@ -206,6 +209,29 @@ def _thinking_reserve(thinking: object) -> int | None:
     if isinstance(budget, int) and not isinstance(budget, bool):
         return budget
     return _THINKING_BUDGET_TOKENS["high"]
+
+
+def _output_floor(
+    model: str, body: dict[str, Any], operation: provider_types.CompactionRequest | None
+) -> int:
+    """Return the least `max_tokens` a request needs.
+
+    Args:
+        model: The model on this route.
+        body: The request after merging operator tuning.
+        operation: The compaction operation, if any.
+
+    Returns:
+        The thinking reserve with room to answer, or the endpoint's minimum for a summary on
+        Opus 5.6 when that is larger; 0 for neither.
+    """
+    reserve = _thinking_reserve(body.get("thinking"))
+    floor = 0 if reserve is None else reserve + DEFAULT_MAX_TOKENS
+    if isinstance(operation, provider_types.Summarize) and _model_id(model) == "claude-opus-5-6":
+        output = body.get("output_config")
+        deepest = json_shape.is_object(output) and output.get("effort") in ("xhigh", "max")
+        floor = max(floor, 64_000 if deepest else 16_000)
+    return floor
 
 
 def strip_cache_control_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -522,6 +548,8 @@ class AnthropicProvider:
             body["thinking"] = {"type": "enabled", "budget_tokens": thinking_budget}
         elif level == "off":
             body["thinking"] = {"type": "disabled"}
+        elif _model_id(self.model) in _ALWAYS_THINKING_MODELS:
+            body["thinking"] = {"type": "adaptive"}
         if tool_payload:
             body["tools"] = tool_payload
         if tool_choice == "none":
@@ -530,9 +558,8 @@ class AnthropicProvider:
             body["temperature"] = temperature
         wire.merge_extra_body(body, self.extra_body)
         # Both effort and `extra_body.thinking` can set the reserve.
-        reserve = _thinking_reserve(body.get("thinking"))
-        if reserve is not None and "output_cap" not in taken:
-            body["max_tokens"] = max(max_tokens, reserve + DEFAULT_MAX_TOKENS)
+        if "output_cap" not in taken:
+            body["max_tokens"] = max(max_tokens, _output_floor(self.model, body, compaction))
         _check_budget(body, thinking_budget, level)
         betas = _history_options(body, compaction, model=self.model, deployment=self.deployment)
         return transport.ProviderCall(

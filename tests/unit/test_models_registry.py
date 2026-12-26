@@ -38,6 +38,7 @@ def test_context_window_bundled_and_normalized(cache_home: pathlib.Path) -> None
     [
         ("claude-fable-5-1", ""),
         ("claude-opus-5-5", "-20260101"),
+        ("claude-opus-5-6", ""),
         ("claude-sonnet-5-5", ":tag"),
         ("claude-fable-5-1", "-20260101:tag"),
     ],
