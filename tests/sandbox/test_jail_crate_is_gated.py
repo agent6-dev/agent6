@@ -52,7 +52,8 @@ def test_the_crate_has_no_clippy_warnings() -> None:
 def test_the_crate_tests_pass() -> None:
     """The crate's #[cfg(test)] suite (mountinfo filtering, stream capping) runs in the gate.
 
-    It runs nowhere else; format and lints alone never execute the boundary binary's own tests.
+    On Linux it runs nowhere else; format and lints alone never execute the boundary binary's
+    own tests.
     """
     done = _cargo("test")
     assert done.returncode == 0, done.stdout + done.stderr
