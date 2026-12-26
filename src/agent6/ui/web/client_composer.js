@@ -123,6 +123,7 @@ function makeComposer(id) {
     closed = !!finished && !!refused;
     closeField(ta, closed);
     ta.readOnly ||= busy;
+    for (const select of Object.values(picks)) select.disabled = busy; // their picks go out with the message
     refusal.textContent = closed ? 'cannot resume: ' + refused : '';
     ta.title = refusal.textContent;
     hint.hidden = closed;

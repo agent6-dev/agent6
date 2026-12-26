@@ -262,3 +262,30 @@ def test_a_phones_folded_line_names_a_recorded_role(
             f"preset: none · {said} · effort: max"
         )
     assert not errors
+
+
+def test_the_pickers_wait_with_the_message_that_takes_their_picks(
+    open_page: OpenPage, port: int, session: pathlib.Path
+) -> None:
+    """A pick made while the message was on its way passed for the one it had taken along."""
+    from playwright.sync_api import Route, expect
+
+    held: list[Route] = []
+    page, errors = open_page(port)
+    page.route("**/api/session/*/resume", held.append)
+    page.goto(f"http://127.0.0.1:{port}/#/session/{NAME}")
+    pickers = _pickers(page)
+    expect(pickers[1].locator("option[value='small']")).to_have_count(1)
+    pickers[1].select_option("small")
+    entry = page.locator(".composer textarea")
+    entry.fill("go on")
+    with page.expect_request("**/api/session/*/resume"):
+        entry.press("Enter")
+    for picker in pickers:
+        expect(picker).to_be_disabled()
+    held[0].fulfill(status=422, json={"ok": False, "error": REFUSED})
+    for picker in pickers:
+        expect(picker).to_be_enabled()
+    expect(pickers[1]).to_have_value("small")
+    errors[:] = [e for e in errors if "422" not in e]  # the refused resume's console line
+    assert not errors
