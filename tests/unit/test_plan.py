@@ -341,10 +341,36 @@ def test_build_system_prompt_warns_against_git_checkout_revert(tmp_path: pathlib
         agents_md="",
         recent_log="",
     )
-    text = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="run", skills=None)
+    text = prompt_blocks.build_system_prompt(
+        config=cfg, repo=repo, mode="run", skills=None, isolation="full"
+    )
     assert "git checkout" in text
     assert ".git/" in text
     assert "git show HEAD:path" in text
+
+
+@pytest.mark.parametrize("mode", ["ask", "plan", "run"])
+def test_a_prompt_without_a_level_claims_nothing_that_only_full_makes_true(
+    tmp_path: pathlib.Path, mode: kinds.LoopMode
+) -> None:
+    """No level was selected, so no jail is known to hold the workspace, `.git` or the network."""
+    repo = kinds.RepoSummary(
+        root=tmp_path,
+        branch="main",
+        head_sha="0" * 40,
+        file_count=0,
+        top_level=(),
+        agents_md="",
+        recent_log="",
+    )
+    prompt = prompt_blocks.build_system_prompt(
+        config=config_model.Config(), repo=repo, mode=mode, skills=None
+    )
+    text = " ".join(prompt.split())
+    assert "workspace read-only" not in text
+    assert "`.git/` is read-only" not in text
+    assert "no route off this machine" not in text
+    assert ("a probe's writes land in the workspace" in text) is (mode != "run")
 
 
 def _run_prompt(
@@ -542,8 +568,11 @@ def test_no_commands_removes_run_command_from_read_only_mode_prompts(
         assert "probe's writes" not in prompt, mode
 
 
-def test_read_only_mode_prompts_splice_the_command_note_cleanly(tmp_path: pathlib.Path) -> None:
-    """The read-only mode prompts splice the command note cleanly.
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_read_only_mode_prompts_splice_the_command_note_cleanly(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """The read-only mode prompts splice the command note cleanly, over a read-only workspace too.
 
     Plan's rule block opens on a bullet with no blank line, and ask's prose carries the command note
     as a sentence, not a bullet.
@@ -561,10 +590,14 @@ def test_read_only_mode_prompts_splice_the_command_note_cleanly(tmp_path: pathli
     )
     for commands in ("ask", "deny"):
         cfg = config_model.Config.model_validate({"sandbox": {"run_commands": commands}})
-        plan = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="plan", skills=None)
+        plan = prompt_blocks.build_system_prompt(
+            config=cfg, repo=repo, mode="plan", skills=None, isolation=isolation
+        )
         rules = plan.split("<tool-use-rules>\n", 1)[1].split("</tool-use-rules>", 1)[0]
         assert rules.startswith("- ") and "\n\n" not in rules, rules
-        ask = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="ask", skills=None)
+        ask = prompt_blocks.build_system_prompt(
+            config=cfg, repo=repo, mode="ask", skills=None, isolation=isolation
+        )
         assert "\n- run_command" not in ask
         assert ("not exposed. run_command runs jailed" in ask) == (commands == "ask")
 

@@ -207,7 +207,7 @@ def build_system_prompt(
     memory_index: str = "",
     memory_dir_path: str = "",
     skills: skills.ResolvedSkills | None,
-    isolation: kinds.IsolationLevel | None = "full",
+    isolation: kinds.IsolationLevel | None = None,
     metric: directive.MetricSpec | None = None,
     commands_allowed: bool | None = None,
     protected_paths: bool = False,
