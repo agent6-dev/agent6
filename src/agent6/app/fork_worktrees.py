@@ -16,11 +16,14 @@ from collections.abc import Sequence
 from typing import Literal
 
 from agent6 import errors, paths, terminal
+from agent6.app.parallel import trees as child_trees
+from agent6.sessions import layout as sessions_layout
 from agent6.sessions import lock, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import git_jail
-from agent6.vcs.git import ref_read, status_read, tree_read, worktree_ops
+from agent6.vcs.git import history, ref_read, status_read, tree_read, worktree_ops
 from agent6.viewmodel import listing
+from agent6.viewmodel.session import log as session_log
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -144,6 +147,34 @@ def mirror_origin(repo: pathlib.Path, worktree: pathlib.Path) -> pathlib.Path | 
     return repo if worktree.resolve() != repo.resolve() and is_clone(worktree) else None
 
 
+def _commits_preserved(repo: pathlib.Path, worktree: pathlib.Path, tips: tuple[str, ...]) -> bool:
+    """Tell whether the repository keeps every commit that goes with a worktree.
+
+    A linked worktree has only its HEAD. A clone has refs of its own, a stash included; its
+    `origin/` refs are copies of the repository's branches, some deleted there since.
+
+    Args:
+        repo: The repository the worktree belongs to.
+        worktree: The worktree.
+        tips: The sessions' chain tips and starting commits.
+
+    Returns:
+        False when only the worktree holds a commit.
+
+    Raises:
+        GitError: Git could not read the worktree's commits.
+    """
+    if not is_clone(worktree):
+        head = status_read.head_commit(worktree)[0]
+        return not head or child_trees.commit_preserved(repo, head, tips)
+    copies = [
+        ref.sha
+        for ref in history.list_refs(worktree)
+        if ref.full.startswith("refs/remotes/origin/")
+    ]
+    return child_trees.tips_preserved(repo, worktree, (*tips, *copies))
+
+
 def remove_fork_worktree(
     repo: pathlib.Path, worktree: pathlib.Path, tips: tuple[str, ...]
 ) -> tuple[bool, str]:
@@ -151,8 +182,7 @@ def remove_fork_worktree(
 
     The dirt check is git's own rule for `worktree remove`: a merged fork's tree can still
     carry an uncommitted edit or a file never added, which `rmtree` would take with no way back.
-    A commit made by hand on the worktree's detached HEAD has no ref but that HEAD, which the
-    removal deletes: it stays too.
+    A commit only the worktree holds, on its detached HEAD or a clone's own refs, keeps it too.
 
     Args:
         repo: The repository the worktree is linked to.
@@ -163,17 +193,12 @@ def remove_fork_worktree(
         Whether it was removed, and the reason when not ("" on success).
     """
     try:
-        head = status_read.head_commit(worktree)[0] if worktree.is_dir() else ""
+        preserved = not worktree.is_dir() or _commits_preserved(repo, worktree, tips)
     except (errors.GitError, OSError) as exc:
         if worktree.is_dir():
             return False, _unread(exc)
-        head = ""  # a vanished directory: nothing of its own to keep
-    if (
-        head
-        and head not in tips
-        and not any(ref_read.is_ancestor(repo, head, tip) for tip in tips)
-        and not ref_read.commit_is_reachable(repo, head)
-    ):
+        preserved = True  # a vanished directory: nothing of its own to keep
+    if not preserved:
         return False, "holds a commit no branch or chain has"
     dirt = uncommitted_in_worktree(worktree, tips)
     if dirt:
@@ -273,6 +298,11 @@ def sweep_checkout(cwd: pathlib.Path) -> pathlib.Path:
     return paths.project_root(cwd) if paths.checkout_root(cwd) in owned else cwd
 
 
+def _start_commits(manifest: sessions_manifest.SessionManifest) -> tuple[str, ...]:
+    """Return the commits a session started from, its base and its fork point: it made neither."""
+    return tuple(sha for sha in (manifest.base_sha, manifest.forked_from_sha) if sha)
+
+
 def _still_needs_worktree(
     repo: pathlib.Path,
     session_dir: pathlib.Path,
@@ -283,6 +313,7 @@ def _still_needs_worktree(
 
     HEAD's commits must reach the base branch or be covered by the session's merge stamp.
     A chain also needs a merge stamp that still holds; a fork's chain starts at its fork point.
+    A HEAD and a chain still at a start commit hold nothing to merge, once the session has run.
 
     Args:
         repo: The repository the worktree is linked to.
@@ -301,6 +332,16 @@ def _still_needs_worktree(
         repo, session_dir.name, manifest.run_branch or "", stamp.tip
     )
     head_sha, branch = head
+    starts = _start_commits(manifest)
+    chain = ref_read.chain_tip(repo, ref_read.chain_ref_for(session_dir.name))
+    # A ref still at the start holds no commit of the session. A fork yet to run keeps its worktree.
+    if (
+        chain in starts
+        and session_log.scan_session_log(session_dir / sessions_layout.LOGS_NAME).saw_start
+    ):
+        chain = None
+    if stamp is None and chain is None and head_sha in starts:
+        return ""
     base = ref_read.branch_tip_sha(repo, manifest.base_branch) or manifest.base_sha
     if base and head_sha:
         count = len(tree_read.list_run_commits(repo, base, head_sha))
@@ -313,8 +354,7 @@ def _still_needs_worktree(
         ):
             name = terminal.printable_name(branch or "detached HEAD")
             return f"{count} unmerged commit{'s' if count != 1 else ''} on {name}"
-    chain = ref_read.chain_ref_for(session_dir.name)
-    if stamp is None and ref_read.chain_tip(repo, chain) is None:
+    if stamp is None and chain is None:
         return ""
     return "" if merged else "unmerged"
 
@@ -340,7 +380,7 @@ def _worktree_tips(
         chain_tip = ref_read.chain_tip(repo, ref_read.chain_ref_for(d.name)) or (
             m.merged.tip if m.merged else ""
         )
-        tips += [tip for tip in (chain_tip, m.base_sha, m.forked_from_sha or "") if tip]
+        tips += [tip for tip in (chain_tip, *_start_commits(m)) if tip]
     return tuple(dict.fromkeys(tips))
 
 
@@ -376,7 +416,12 @@ def sweep_fork_worktrees(
         gone, note = remove_fork_worktree(repo, worktree, _worktree_tips(repo, sessions))
         if gone:
             removed.extend(
-                (d.name, "merged" if m.merged or head[0] != m.base_sha else "committed nothing")
+                (
+                    d.name,
+                    "merged"
+                    if m.merged or head[0] not in _start_commits(m)
+                    else "committed nothing",
+                )
                 for d, m in sessions
             )
         elif note:

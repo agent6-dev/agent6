@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+from collections.abc import Collection
 
 from agent6 import errors, paths
 from agent6.config import model as config_model
@@ -81,14 +82,33 @@ def recorded_merged(origin: pathlib.Path, clone: pathlib.Path, tip: str) -> bool
     return False
 
 
-def tips_preserved(origin: pathlib.Path, clone: pathlib.Path) -> bool:
-    """Check that the origin reaches each tip or records its squash merge.
+def commit_preserved(origin: pathlib.Path, commit: str, held: Collection[str] = ()) -> bool:
+    """Tell whether the origin keeps a commit once the checkout that holds it is gone.
 
     A loose object in the origin is one `git gc` from gone.
 
     Args:
         origin: The repository that must retain the work.
+        commit: The commit's full id.
+        held: Commits the caller answers for, each with its history.
+
+    Returns:
+        Whether a ref of the origin or a held commit reaches it.
+    """
+    return (
+        commit in held
+        or ref_read.commit_is_reachable(origin, commit)
+        or any(ref_read.is_ancestor(origin, commit, tip) for tip in held)
+    )
+
+
+def tips_preserved(origin: pathlib.Path, clone: pathlib.Path, held: Collection[str] = ()) -> bool:
+    """Check that the origin reaches each tip or records its squash merge.
+
+    Args:
+        origin: The repository that must retain the work.
         clone: The checkout being considered for removal.
+        held: Commits the caller answers for, each with its history.
 
     Returns:
         Whether the clone holds no unique commits at HEAD or on any ref.
@@ -97,7 +117,7 @@ def tips_preserved(origin: pathlib.Path, clone: pathlib.Path) -> bool:
         GitError: Git could not check the commits.
     """
     return all(
-        ref_read.commit_is_reachable(origin, tip) or recorded_merged(origin, clone, tip)
+        commit_preserved(origin, tip, held) or recorded_merged(origin, clone, tip)
         for tip in ref_read.commit_tips(clone)
     )
 

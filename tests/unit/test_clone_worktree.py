@@ -225,6 +225,125 @@ def test_prune_keeps_a_clone_that_holds_work_no_commit_has(
     assert (worktree / "left.txt").exists()
 
 
+@pytest.mark.parametrize(
+    ("left", "line"),
+    [
+        ("nothing", "removed cl-NONE01's worktree (committed nothing)"),
+        ("branch", "kept cl-NONE01's worktree (holds a commit no branch or chain has)"),
+        ("stash", "kept cl-NONE01's worktree (holds a commit no branch or chain has)"),
+        ("file", "kept cl-NONE01's worktree (holds work no commit has: left.txt)"),
+    ],
+)
+def test_prune_removes_a_clone_only_when_it_holds_nothing_of_its_own(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    left: str,
+    line: str,
+) -> None:
+    """A chain ref on the start commit kept the clone as `unmerged`, whatever it held.
+
+    Under `git.control = "model"` every execution ends by copying HEAD to that ref.
+    """
+    repo = _repo(tmp_path, monkeypatch, '\n[git]\ncontrol = "model"\n')
+    _script(monkeypatch)
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-NONE01", "look around"]) == 0
+    manifest = _manifest(repo, "cl-NONE01")
+    worktree = manifest.worktree
+    assert worktree is not None
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-NONE01")) == manifest.base_sha
+    if left == "branch":
+        _git(worktree, "switch", "-qc", "side")
+        _git(worktree, "commit", "-q", "--allow-empty", "-m", "on a branch of the clone")
+        _git(worktree, "switch", "-q", "--detach", manifest.base_sha)
+    elif left == "stash":
+        (worktree / "a.py").write_text("x = 3\n", encoding="utf-8")
+        _git(worktree, "stash", "-q")
+    elif left == "file":
+        (worktree / "left.txt").write_text("not committed\n", encoding="utf-8")
+    capsys.readouterr()
+
+    assert entry.cli_main(["sessions", "prune"]) == 0
+
+    assert line in capsys.readouterr().out
+    assert worktree.exists() is (left != "nothing")
+
+
+def test_prune_removes_the_clone_of_a_fork_that_committed_nothing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fork's chain ref starts at its fork point, here a commit of a source not merged yet."""
+    repo = _repo(tmp_path, monkeypatch)
+    source = _run(repo, monkeypatch, "cl-SRC001")
+    _script(monkeypatch)
+    assert (
+        entry.cli_main(["fork", "cl-SRC001", "--session-id", "cl-FORK01", "--steer", "look"]) == 0
+    )
+    fork = _manifest(repo, "cl-FORK01")
+    assert fork.worktree is not None and fork.forked_from_sha != fork.base_sha
+    capsys.readouterr()
+
+    assert entry.cli_main(["sessions", "prune"]) == 0
+
+    out = capsys.readouterr().out
+    assert "removed cl-FORK01's worktree (committed nothing)" in out
+    assert "kept cl-SRC001's worktree (unmerged)" in out
+    assert source.exists() and not fork.worktree.exists()
+
+
+def test_prune_removes_a_clone_whose_copy_of_a_deleted_branch_is_the_last_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A clone copies every branch as `origin/<name>`: one the repository deletes is not its work.
+
+    The second session's clone holds the first one's run branch, which `--delete-squashed` deletes.
+    """
+    repo = _repo(tmp_path, monkeypatch)
+    _git(repo, "checkout", "-q", "--", "a.py")
+    first = _run(repo, monkeypatch, "cl-ONE001")
+    tip = ref_read.branch_tip_sha(repo, "agent6/cl-ONE001")
+    _script(monkeypatch, _edit("two.txt", "made by the second run\n"))
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-TWO001", "add two.txt"]) == 0
+    second = _manifest(repo, "cl-TWO001").worktree
+    assert second is not None
+    assert _git(second, "rev-parse", "origin/agent6/cl-ONE001").strip() == tip
+    for session_id in ("cl-ONE001", "cl-TWO001"):
+        assert entry.cli_main(["sessions", "merge", session_id, "--method", "squash"]) == 0
+    capsys.readouterr()
+
+    assert entry.cli_main(["sessions", "prune", "--delete-squashed"]) == 0
+
+    out = capsys.readouterr().out
+    assert tip is not None and not ref_read.commit_is_reachable(repo, tip)
+    assert "removed cl-ONE001's worktree (merged)" in out
+    assert "removed cl-TWO001's worktree (merged)" in out
+    assert not first.exists() and not second.exists()
+
+
+def test_prune_removes_a_clone_whose_model_commits_were_squashed_in_by_hand(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The chain ref goes in the same prune: the merge record then answers for the clone's HEAD."""
+    repo = _repo(tmp_path, monkeypatch, '\n[git]\ncontrol = "model"\ndirty_tree = "include"\n')
+    _git(repo, "checkout", "-q", "--", "a.py")
+    worktree = _run(repo, monkeypatch, "cl-HAND01")
+    _git(worktree, "switch", "-qc", "work")
+    _git(worktree, "add", "new.txt")
+    _git(worktree, "commit", "-qm", "the model's commit")
+    _script(monkeypatch)
+    assert entry.cli_main(["resume", "cl-HAND01", "--steer", "look"]) == 0
+    chain = ref_read.chain_ref_for("cl-HAND01")
+    assert ref_read.chain_tip(repo, chain) == _git(worktree, "rev-parse", "HEAD").strip()
+    _git(repo, "merge", "-q", "--squash", chain)
+    _git(repo, "commit", "-qm", "squashed by hand")
+    capsys.readouterr()
+
+    assert entry.cli_main(["sessions", "prune", "--delete-squashed"]) == 0
+
+    assert "removed cl-HAND01's worktree (merged)" in capsys.readouterr().out
+    assert ref_read.chain_tip(repo, chain) is None and not worktree.exists()
+
+
 def test_a_failed_origin_record_leaves_no_clone(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

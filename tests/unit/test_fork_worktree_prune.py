@@ -22,11 +22,11 @@ def _git(repo: pathlib.Path, *args: str) -> str:
     ).stdout.strip()
 
 
-@pytest.fixture(params=("squash", "tasks"))
-def merged_fork(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+@pytest.fixture
+def started_fork(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[pathlib.Path, sessions_layout.SessionLayout]:
-    """Fork a committed checkpoint, commit on its chain, and merge it through the CLI."""
+    """Fork a committed checkpoint of an unmerged session, and start and end the fork."""
     monkeypatch.chdir(tmp_path)
     _git(tmp_path, "init", "-q", "-b", "main")
     (tmp_path / "README.md").write_text("base\n", encoding="utf-8")
@@ -81,6 +81,20 @@ def merged_fork(
     worktree = manifest.worktree
     assert worktree is not None
     assert paths.state_dir(worktree) == paths.state_dir(tmp_path)
+    return worktree, child
+
+
+@pytest.fixture(params=("squash", "tasks"))
+def merged_fork(
+    tmp_path: pathlib.Path,
+    started_fork: tuple[pathlib.Path, sessions_layout.SessionLayout],
+    request: pytest.FixtureRequest,
+) -> tuple[pathlib.Path, sessions_layout.SessionLayout]:
+    """Commit on the fork's chain, and merge it through the CLI."""
+    worktree, child = started_fork
+    manifest = sessions_manifest.read_manifest(child.session_dir)
+    base, source_tip = manifest.base_sha, manifest.forked_from_sha
+    assert source_tip
     (worktree / "fork.txt").write_text("fork work\n", encoding="utf-8")
     tip = merge_ops.chain_commit(
         worktree,
@@ -102,6 +116,23 @@ def merged_fork(
     )
     assert not ref_read.is_ancestor(tmp_path, source_tip, "main")
     return worktree, child
+
+
+def test_prune_removes_a_fork_that_ran_and_committed_nothing(
+    tmp_path: pathlib.Path,
+    started_fork: tuple[pathlib.Path, sessions_layout.SessionLayout],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Its HEAD and chain ref are at the fork point: the commits there are its source's to merge."""
+    worktree, _ = started_fork
+    capsys.readouterr()
+
+    assert entry.main(["sessions", "prune"]) == 0
+
+    out = capsys.readouterr().out
+    assert "removed fork's worktree (committed nothing)" in out
+    assert not worktree.exists()
+    assert str(worktree) not in _git(tmp_path, "worktree", "list", "--porcelain")
 
 
 @pytest.mark.parametrize("delete_squashed", [False, True])
