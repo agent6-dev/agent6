@@ -57,7 +57,7 @@ def _cmd_fork(
     if no_run and steer.strip():
         common.error(
             "--steer seeds the immediate continuation, which --no-run skips."
-            " Drop --no-run, or start the fork later with `agent6 resume <id> --steer ...`."
+            " Drop --no-run, or start the fork later with `agent6 resume ID --steer ...`."
         )
         return 2
     source_finished = False

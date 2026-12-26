@@ -271,7 +271,7 @@ def _add_net_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
             " It is never approved or recorded as a tool call; what it writes in the workspace"
             " lands in the session's next commit. On a terminal it gets a terminal of its own;"
             " otherwise stdin, stdout and stderr pass through. `agent6 exec CMD...` runs in the"
-            " newest session; `agent6 exec SESSION -- CMD...` names one, and only the first `--`"
+            " newest session; `agent6 exec ID -- CMD...` names one, and only the first `--`"
             " separates. `agent6 exec --new [CMD...]` runs the command, or your shell, in a fresh"
             " sandbox built from the current config."
         ),
@@ -289,7 +289,7 @@ def _add_net_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
     exec_rest = exec_p.add_argument(
         "rest",
         nargs=argparse.REMAINDER,
-        help="[SESSION --] CMD... The command rides verbatim.",
+        help="[ID --] CMD... The command rides verbatim.",
     )
     common.bind_completer(exec_rest, completers._complete_exec_rest)
 

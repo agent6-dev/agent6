@@ -311,7 +311,7 @@ def test_plan_task_help_does_not_promise_omission() -> None:
     plan_run = _find(plan, "run")
     help_text = _positional(plan_run, "task").help or ""
     assert help_text == "Task to plan, usually in quotes. Required."
-    assert "agent6 run --from PLAN_ID" in (plan.description or "")
+    assert "agent6 run --from ID" in (plan.description or "")
 
 
 def test_fork_help_covers_read_only_session_modes() -> None:

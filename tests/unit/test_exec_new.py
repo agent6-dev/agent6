@@ -164,7 +164,7 @@ def test_new_with_a_session_is_refused_naming_both_forms(
 ) -> None:
     assert entry.main(["exec", "--new", "brave-otter", "--", "ls"]) == 2
     err = capsys.readouterr().err
-    assert "agent6 exec --new -- CMD..." in err and "agent6 exec SESSION -- CMD..." in err
+    assert "agent6 exec --new -- CMD..." in err and "agent6 exec ID -- CMD..." in err
     assert dispatched == {}
 
 

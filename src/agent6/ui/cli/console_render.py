@@ -220,7 +220,7 @@ class ConsoleView:
     def _queued_question(self, event: dict[str, Any]) -> str:
         """Return the line for a question the model queued: its text and the ways to answer it."""
         qid = str(event.get("id", ""))
-        run = self._session_id or "<run>"
+        run = self._session_id or "ID"
         asked = terminal.escape_unprintable(transcript_items.queued_question_line(event))
         return (
             self._c("dim", f"[agent6] {asked}")

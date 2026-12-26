@@ -165,7 +165,7 @@ def dispatch_run_task(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR091
             return 2
         if layout.subdir != "plans":
             common.error(
-                "'run' needs a task; --from <id> seeds one, and a plan id alone runs that plan."
+                "'run' needs a task; --from ID seeds one, and a plan id alone runs that plan."
             )
             return 2
         plan_md = plan_text_for_run(layout.session_dir / "plan.md", layout.session_id)
@@ -342,10 +342,10 @@ def dispatch_plan(args: argparse.Namespace) -> int:
     if args.plan_command == "edit":
         return plan_watch._cmd_plan_edit(args.session_id)
     if not args.task:
-        common.error("'plan' needs a task argument (or `plan show/edit <id>`).")
+        common.error("'plan' needs a task argument (or `plan show/edit ID`).")
         return 2
     if names_an_existing_plan(pathlib.Path.cwd(), args.task.strip()):
-        # `plan run <id>` reads as "run this plan"; the verb for that is `run --from`.
+        # `plan run ID` reads as "run this plan"; the verb for that is `run --from`.
         common.error(
             f"{args.task.strip()!r} names an existing plan. Execute it with:\n"
             f"    agent6 run --from {args.task.strip()}"

@@ -31,7 +31,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--standing "<goal>"`: a fallback goal the run returns to whenever its queue drains; only the operator retires it, and ceilings still end the run (`harness.standing_patience`)
   Each re-entry without a tool call prompts the model to try another approach and reports the count; running a tool resets it.
 - `--pin "<text>"`: an instruction re-shown after every compaction
-- `--from <id>`: seed from another session's task, outcome, diff and plan; a plan id alone runs that plan, and `sessions show` prints `seeded from`
+- `--from ID`: seed from another session's task, outcome, diff and plan; a plan id alone runs that plan, and `sessions show` prints `seeded from`
     - a plan whose open questions have blank `**A:**` lines still runs, after one warning that names them; `agent6 plan edit ID` answers them first
 - `--decompose`: set `harness.prompt.decompose` to `on` for this run, adding the `<decompose-first>` block that asks the model to plan subtasks before editing.
   In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 5 times as many turns.
@@ -196,7 +196,7 @@ For [`@` path completion](usage.md#files-and-images-in-a-message), use the TUI o
 
 ## Follow and steer a run
 
-`agent6 attach [<id>]` follows a run's conversation, or a machine's state, live.
+`agent6 attach [ID]` follows a run's conversation, or a machine's state, live.
 It rings the bell and sends a desktop notification (`notify-send`, when present) as the run starts waiting on an answer and as it ends; `run` does the same in the foreground.
 Ids are exact or an unambiguous prefix and default to the most recent run.
 With `review.merge_repeats = true`, each group shows a finding of the highest severity and the number of reviewers who reported the issue.
@@ -285,7 +285,7 @@ A run you merged by hand (a squash, a cherry-pick, a rebase) has no merge record
 When that base branch is gone, prune checks the checked-out branch.
 A later change to the same lines on the base can hide that match: such a run stays unmerged until you delete its ref.
 Only deletion of their unreachable branches and chain refs needs `--delete-squashed`.
-`sessions remove <id>` deletes the session's review snapshot refs, its children's records and its reviewers' records with its record; `sessions remove --asks --yes` does the same for the removed asks, while `sessions prune` leaves review snapshots alone.
+`sessions remove ID` deletes the session's review snapshot refs, its children's records and its reviewers' records with its record; `sessions remove --asks --yes` does the same for the removed asks, while `sessions prune` leaves review snapshots alone.
 
 `sessions prune --history --older-than DAYS` removes `transcripts/`, `checkpoints/`, `objects/` and `outputs/` together from finished sessions whose last execution ended more than DAYS ago.
 It prints each session's id and file counts and leaves a `pruned.json` receipt.

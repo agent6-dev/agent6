@@ -202,7 +202,7 @@ def maybe_inject_plan(
     except (OSError, UnicodeDecodeError) as exc:
         if isinstance(exc, FileNotFoundError) and not required:
             return False
-        session_id = harness.session_id or "<session-id>"
+        session_id = harness.session_id or "ID"
         remedy = f"plan.md unreadable: {exc}; fix it and `agent6 resume {session_id}`"
         harness.log(f"LOOP: {remedy}")
         harness.emit(

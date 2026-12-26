@@ -21,8 +21,8 @@ def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
             "Write a plan to plan.md without edit tools or automatic commits; approved commands"
             " can still modify files. A planning session asks before running commands even when"
             " the config approves them; --auto-approve approves them for the session. Execute the"
-            " plan with `agent6 run --from PLAN_ID`; read or edit it with `agent6 plan show"
-            " PLAN_ID` or `agent6 plan edit PLAN_ID`."
+            " plan with `agent6 run --from ID`; read or edit it with `agent6 plan show ID`"
+            " or `agent6 plan edit ID`."
         ),
     )
     # `run` is the default verb, so `plan "fix the bug"` and `plan run "fix the bug"` are the same.

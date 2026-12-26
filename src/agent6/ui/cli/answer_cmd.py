@@ -82,7 +82,7 @@ def _cmd_answer_open(question_id: str | None) -> int:
         The exit code: 0 when listed, answered or left unanswered, 2 on a refusal.
     """
     if question_id is not None:
-        common.refuse("--question needs a session: `agent6 answer SESSION --question ID`.")
+        common.refuse("--question needs a session: `agent6 answer ID --question QID`.")
         return 2
     sets = questions.open_sets(pathlib.Path.cwd(), questions.Folds())
     if not sets:

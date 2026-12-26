@@ -76,7 +76,7 @@ def dispatch_exec_new(args: argparse.Namespace) -> int:
         common.error(
             f"`--new` takes no session, and {rest[0]!r} before `--` reads as one: run the"
             " command as `agent6 exec --new -- CMD...`, or in a session as"
-            " `agent6 exec SESSION -- CMD...`."
+            " `agent6 exec ID -- CMD...`."
         )
         return 2
     try:
@@ -94,7 +94,7 @@ def dispatch_exec_new(args: argparse.Namespace) -> int:
 
 
 def dispatch_exec(args: argparse.Namespace) -> int:
-    """Return the exit code of `agent6 exec [SESSION --] CMD...`, run in the session's sandbox.
+    """Return the exit code of `agent6 exec [ID --] CMD...`, run in the session's sandbox.
 
     Args:
         args: The parsed command line; `--new` runs the command in a fresh sandbox instead.
