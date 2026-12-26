@@ -588,6 +588,8 @@ There is no auto-update or remote control plane.
 - Content drivers (`filter.<n>.clean` / `smudge` / `process`, `merge.<n>.driver`) are off by default (`git.run_repo_drivers`), neutralized per name
     - the clean filter runs on the auto-commit's `git add`, the merge driver on the chain merge's `merge-tree`: a cloned poisoned repo fires one without any model action
     - `true` honors them, as Git LFS installed in the repository (`git lfs install --local`) needs; a global `git lfs install` works without it
+- Review asks each selected submodule for its status with that submodule's hooks and drivers off, whatever `git.run_repo_hooks` and `git.run_repo_drivers` say.
+    - that is two steps, a listing of the submodule's drivers and then the status: a jailed command that rewrites the submodule's config between them can make the status run a program: in the checkout's jail where a `.git` access record covers it, otherwise on the host
 - On macOS, agent6's own git runs on the host, outside any jail, under both `none` and `container`.
   Even when commands run in a Linux container, a change to the mounted checkout's `.git` can affect git on the Mac.
 - The Git page's **Fetch** brings a remote's branches, or one pull request, into `refs/remotes/<name>/` and merges nothing.
@@ -609,7 +611,7 @@ Agent6 does not screen its argv.
 - `git.control = "agent6"` is enforced where `.git` is read-only to jailed commands; under `sandbox.isolation = "none"` the run warns that `git commit` run by the model commits directly to the checkout's branch.
 - The jail limits which files git can read, but does not verify the history or content git shows you.
   Where a command can write `.git`, it can change what you see.
-- Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), agent6's own git at or under that checkout runs in the checkout's jail (`tools/git_jail.py`).
+- Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), agent6's own git at or under that checkout runs in the checkout's jail (`tools/git_jail.py`); where only a write grant lets commands write or replace `.git`, which `sandbox.protect_git = "auto"` warns of, that git runs on the host.
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - under `none` `sandbox.isolation`, and under `container` on a host with no jail, that git runs on the host, where such a driver runs a program
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects (an alternate, a `gitdir:` file, a `commondir`, a symlinked ref).
@@ -807,7 +809,7 @@ A screenshot or PDF can contain credentials even when configuration directories 
 
 Under the state base, agent6 writes UTF-8 text to `<session directory>/outputs/<sha256>.txt` through a temporary file and a rename.
 The folder has mode `0700` and each file has mode `0600`.
-On Linux, agent6 also copies each saved command stream and harness verify notice to a folder the run's commands share.
+On Linux, agent6 also copies each saved command stream and harness verify notice to a folder the run's commands share, except in a container run or where that folder resolves inside the workspace or a hidden path.
 Under `partial` and `none`, every other process of your user can read, change and remove a copy.
 
 ## Known limitations
@@ -820,6 +822,7 @@ Under `partial` and `none`, every other process of your user can read, change an
     - Docker: `seccomp=unconfined`, `apparmor=unconfined` and `systempaths=unconfined`, all three
     - rootful Podman: `apparmor=unconfined` and `'unmask=/proc/*'`, both
     - rootless Podman: `'unmask=/proc/*'`
+    - On Ubuntu (`kernel.apparmor_restrict_unprivileged_userns = 1`), `full` under Docker or rootful Podman also needs `agent6 system apparmor install` on the host or that sysctl at 0; rootless Podman does not.
     - Each flag turns off a protection of the container itself (its seccomp filter, AppArmor profile, or masked system paths) for every process in it.
 - In a devcontainer the XDG state base is ephemeral (lost on rebuild): mount a volume at the state dir or point `XDG_STATE_HOME` at one
 - Claude Code (`backend = "claude_code"`) adds the account email to the first user message of every conversation and has no switch for it.
