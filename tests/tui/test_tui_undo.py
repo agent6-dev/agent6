@@ -23,6 +23,7 @@ from agent6.sessions import process
 from agent6.ui import spawn
 from agent6.ui.tui import app as app_mod
 from agent6.ui.tui import composer, new_work
+from tests import child_env
 
 
 def _undone_run(d: pathlib.Path) -> None:
@@ -480,6 +481,7 @@ def test_a_failed_fork_or_undo_notice_drops_the_error_mark(
     tmp_path: pathlib.Path, monkeypatch: Any, action: str, said: str
 ) -> None:
     """The fork and undo notices carried the console's `ERROR: ` mark, which the web drops."""
+    child_env.git(tmp_path, "init", "-q")
     monkeypatch.chdir(tmp_path)
     layout = sessions_layout.SessionLayout(
         state_dir=paths.state_dir(tmp_path), session_id="damaged-run-AAAAAA"

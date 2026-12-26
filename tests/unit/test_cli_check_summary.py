@@ -86,7 +86,7 @@ def test_chatgpt_diagnosis_is_shared_by_check_and_model(
         checked = capsys.readouterr()
         assert f"[FAIL] config.provider_keys: {cause}" in checked.out
         for command in (["model"], ["model", "worker", name], ["model", "worker", f"{name}/m2"]):
-            assert cli_entry.main(command) == 0
+            assert cli_entry.cli_main(command) == 0
             output = capsys.readouterr()
             assert cause in output.err
             assert output.out
