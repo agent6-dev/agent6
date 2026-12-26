@@ -2012,7 +2012,9 @@ def test_home_continuation_has_two_visible_lines(tmp_path: pathlib.Path) -> None
 
 def test_delete_keeps_its_mark_in_footer_and_palette(tmp_path: pathlib.Path) -> None:
     """Delete carries its menu colour into key hints and matching commands."""
+    from rich import segment
     from textual import widgets
+    from textual.widgets._footer import FooterKey
 
     from agent6.ui.tui import home
 
@@ -2024,9 +2026,14 @@ def test_delete_keeps_its_mark_in_footer_and_palette(tmp_path: pathlib.Path) -> 
         async with app.run_test(size=(100, 28)) as pilot:
             await pilot.pause()
             error = rich_color.Color.parse(app.get_css_variables()["error"])
-            footer = app.screen.query_one(widgets.Footer)
-            hint = next(h for h in footer.children if getattr(h, "action", "") == "delete_selected")
-            desc = next(seg for seg in hint.render_line(0) if "Delete" in seg.text)
+            hub = app.screen
+
+            def painted() -> list[segment.Segment]:
+                keys = [k for k in hub.query(FooterKey) if k.action == "delete_selected"]
+                return [seg for k in keys for seg in k.render_line(0) if "Delete" in seg.text]
+
+            await waits.wait_for(pilot, lambda: bool(painted()), "Delete in the footer")
+            desc = painted()[0]
             await pilot.press("ctrl+p", "d", "e", "l")
             hits = app.screen.query_one(widgets.OptionList)
             await waits.wait_for(pilot, lambda: hits.option_count == 1, "Delete result")

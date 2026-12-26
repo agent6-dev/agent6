@@ -1684,9 +1684,16 @@ def test_watch_footer_keeps_every_machine_verb_visible_and_gates_it(tmp_path: pa
         app = _Host()
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            keys = {key.description: key for key in app.screen.query(FooterKey)}
-            assert {"Steer", "Message", "Stop"} <= keys.keys()
-            assert all(keys[label].has_class("-disabled") for label in ("Steer", "Message", "Stop"))
+
+            def placed() -> dict[str, FooterKey]:
+                # A redraw mounts its keys before the layout gives them a place to click.
+                keys = app.screen.query(FooterKey)
+                return {key.description: key for key in keys if key.region.height}
+
+            verbs = {"Steer", "Message", "Stop"}
+            await waits.wait_for(pilot, lambda: verbs <= placed().keys(), "the verbs in the footer")
+            keys = placed()
+            assert all(keys[label].has_class("-disabled") for label in verbs)
             # A click on a dimmed key shows the refusal the key shows, not only the bell.
             await pilot.click(keys["Steer"])
             await pilot.pause()
@@ -1722,16 +1729,21 @@ def test_watch_footer_refreshes_when_only_poke_availability_changes(tmp_path: pa
     async def scenario() -> None:
         app = _Host()
         async with app.run_test(size=(120, 40)) as pilot:
-            await pilot.pause()
-            message = next(k for k in app.screen.query(FooterKey) if k.description == "Message")
-            assert not message.has_class("-disabled")
+            screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
+
+            def dimmed() -> list[bool]:
+                keys = [k for k in screen.query(FooterKey) if k.description == "Message"]
+                return [k.has_class("-disabled") for k in keys]
+
+            await waits.wait_for(pilot, lambda: bool(dimmed()), "Message in the footer")
+            assert dimmed() == [False]
             journal.clear_pending_wait()
-            screen = app.screen
-            assert isinstance(screen, machmod.MachineWatchScreen)
+            # A redraw left from the screen's opening would paint the change unasked.
+            asked: list[object] = []
+            screen.bindings_updated_signal.subscribe(screen, asked.append, immediate=True)
             screen._poll()
-            await pilot.pause()
-            message = next(k for k in app.screen.query(FooterKey) if k.description == "Message")
-            assert message.has_class("-disabled")
+            assert asked, "the poll that sees the change asks for the redraw"
+            await waits.wait_for(pilot, lambda: dimmed() == [True], "Message dimmed in the footer")
 
     asyncio.run(scenario())
 
