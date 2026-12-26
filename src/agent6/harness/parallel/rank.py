@@ -422,7 +422,7 @@ def start(
     *,
     turn: int,
 ) -> admission.OpenDispatch | str:
-    """Start a task's judges in the background and return them, or why none started.
+    """Submit a task's judges for background admission.
 
     Args:
         dispatcher: The run's dispatcher.
@@ -431,8 +431,9 @@ def start(
         turn: The turn the judges start after.
 
     Returns:
-        The judges in flight, or the reason the mechanical order ranks instead.
-    """  # the spawner's fault is caught below
+        The dispatch, including judges that never started on launch failure,
+        or the reason selection or recording failed.
+    """
     assert dispatcher.child_spawner is not None
     identity = judges_identity(dispatcher, task.identity)
     children = judge_tasks(
