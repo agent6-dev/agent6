@@ -277,6 +277,14 @@ class ParallelConfig(pydantic.BaseModel):
         ),
     )
 
+    parent_answers: bool = pydantic.Field(
+        default=False,
+        description=(
+            "Tell this run's model of each question a child asks and offer it `answer_child`; "
+            "`false`: the operator is asked; a child's approval always goes to the operator"
+        ),
+    )
+
     @pydantic.field_validator("judges")
     @classmethod
     def _each_judge_is_named(cls, v: tuple[str, ...]) -> tuple[str, ...]:

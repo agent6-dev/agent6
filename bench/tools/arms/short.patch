@@ -81,5 +81,5 @@
 +        " resume. Returns {id, status: answered | pending | unanswered, answers, note?} in"
 +        " question order."
      )
- 
-     questions: tuple[UserQuestion, ...] = pydantic.Field(min_length=1, max_length=8)
+     # Added for a child whose launch file says its parent's model holds `answer_child`.
+     PARENT_NOTE: ClassVar[str] = (

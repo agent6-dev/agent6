@@ -2575,6 +2575,7 @@ Source: `app.parallel.launch.ChildLaunch`.
 - `limits` (`ChildLimits | None`): The turn cap and deadline the child runs under; None for the config's own.
 - `contract` (`ConversationContract | None`): The bounded conversation a `reviewer` child drives; None for a run child.
 - `continuation` (`str`): The next instruction for the same child; empty starts a new session.
+- `parent_answers` (`bool`): Whether the parent's model holds `answer_child`, so the child's `ask_user` questions go to it.
 
 ### CompletionRecord
 

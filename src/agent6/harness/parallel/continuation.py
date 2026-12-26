@@ -96,6 +96,7 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
             fresh=not child.stopped_unmerged,
             commits=(child.end.commits or 0) if child.end is not None else 0,
         ),
+        parent_answers=dispatcher.answers_children(),
     )
     try:
         tasks = admission.resolve(dispatcher, [task])

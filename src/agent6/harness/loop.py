@@ -94,6 +94,7 @@ class Harness:
         task_source: Who supplied the initial task.
         is_child: Another run started this one.
         sibling_notice: The other children as the parent saw them at launch.
+        parent_may_answer: The launch file says the parent's model answers `ask_user`.
         settings: The non-default settings written at each execution start.
         call: The worker call's knobs: retries, temperature, output caps.
         compactor: The in-process compaction strategy.
@@ -138,6 +139,7 @@ class Harness:
     task_source: loop_conversation.TaskSource = "operator"
     is_child: bool = False
     sibling_notice: str = ""
+    parent_may_answer: bool = False
     settings: tuple[journal.SettingObservation, ...] = ()
     curator: graph_curator.GraphCurator | None = None
     budget: agent6_budget.BudgetTracker | None = None
@@ -197,6 +199,7 @@ class Harness:
             self.compactor = compaction_driver.default_strategy(self.compaction.endpoint)
         self.dispatcher.metric = None
         self.dispatcher.children = child_work.ChildWork(self)
+        self.dispatcher.parent_may_answer = self.parent_may_answer
 
     # ---- run / resume entry --------------------------------------------------
 
@@ -520,6 +523,7 @@ class Harness:
             worker_verify=self.config.models.effective("worker").verify,
             rank_recorder=self.bridge.rank_recorder,
             stop_pending=lambda: self.bridge.stop() is not None,
+            answers_children=self.dispatcher.answer_child_available,
         )
 
     @functools.cached_property

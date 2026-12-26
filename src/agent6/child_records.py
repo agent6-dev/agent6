@@ -162,6 +162,7 @@ class ChildTask:
         number: The reserved attempt number, or zero for position in a standalone batch.
         continuation: The existing child and its next instruction; None starts a new child.
         task_source: Who supplied the task.
+        parent_answers: Whether the parent's model answers the child's `ask_user` questions.
     """
 
     task: str
@@ -174,6 +175,7 @@ class ChildTask:
     continuation: ChildContinuation | None = None
     task_source: DispatchSource = "operator"
     number: int = 0
+    parent_answers: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -647,6 +647,11 @@ class AskUserInput(_ToolInput):
         " Returns {id, status: answered | pending | unanswered, answers, note?},"
         " answers aligned to the questions."
     )
+    # Added for a child whose launch file says its parent's model holds `answer_child`.
+    PARENT_NOTE: ClassVar[str] = (
+        " The run that started this session may answer; the result then holds"
+        ' `answered_by: "parent"`.'
+    )
 
     questions: tuple[UserQuestion, ...] = pydantic.Field(min_length=1, max_length=8)
     wait: bool = pydantic.Field(

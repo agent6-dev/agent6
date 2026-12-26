@@ -636,6 +636,56 @@ def test_bridge_spawner_keeps_the_task_out_of_the_argv(
     assert not any("pwn" in word or "detail" in word for word in argv)
 
 
+@pytest.mark.parametrize("answers", [True, False])
+def test_the_launch_file_says_whether_the_parents_model_answers(
+    origin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    runtime: child_runtime.ChildRuntime,
+    answers: bool,
+) -> None:
+    """Each child's task carries the word into its own launch file; the default is false."""
+    written: dict[str, str] = {}
+
+    def fake_spawn(
+        argv: list[str], cwd: pathlib.Path, **_k: object
+    ) -> tuple[pathlib.Path | None, int, str]:
+        env = _k["env"]
+        assert isinstance(env, dict)
+        launch = pathlib.Path(env[child_launch.ENV])
+        written[_launch_of(env).session_id] = launch.read_text(encoding="utf-8")
+        return None, 0, "not started"
+
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"o": {"backend": "openai", "base_url": "https://x/v1"}},
+            "models": {"default": {"model": "o/m"}},
+            "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+        }
+    )
+    dispatch = app_children.build_child_spawner(
+        cfg,
+        origin,
+        paths.state_dir(origin),
+        explicit_leaves=frozenset(),
+        parent_session_id="parent",
+        runtime=dataclasses.replace(runtime, spawn=fake_spawn),
+    )
+    ended = child_env.results_of(
+        dispatch(
+            [
+                child_records.ChildTask(task="a", model=None, parent_answers=answers),
+                child_records.ChildTask(task="b", model=None),
+            ],
+            "p1",
+        )
+    )
+    assert [result.end.error for result in ended] == ["not started", "not started"]
+    word = "true" if answers else "false"
+    assert f'"parent_answers": {word}' in written["parent-p1-l1"]
+    assert '"parent_answers": false' in written["parent-p1-l2"]
+
+
 @pytest.mark.parametrize("value", ["write", "read", "off"])
 def test_a_child_is_seeded_with_the_repos_memory(
     origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime, value: str

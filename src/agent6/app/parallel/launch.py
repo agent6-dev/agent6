@@ -125,6 +125,8 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         limits: The turn cap and deadline the child runs under; None for the config's own.
         contract: The bounded conversation a `reviewer` child drives; None for a run child.
         continuation: The next instruction for the same child; empty starts a new session.
+        parent_answers: Whether the parent's model holds `answer_child`, so the child's
+            `ask_user` questions go to it.
     """
 
     worktree: pathlib.Path
@@ -150,6 +152,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     limits: child_records.ChildLimits | None = None
     contract: kinds.ConversationContract | None = None
     continuation: str = ""
+    parent_answers: bool = False
 
     def mismatch(
         self, spec: child_records.ChildSpec, *, group: str, record_state: pathlib.Path

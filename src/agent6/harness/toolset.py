@@ -53,6 +53,8 @@ def tool_definitions(
             if dispatcher.config.harness.memory == "off"
             else tools_schema.ReadSessionInput.TOOL_DESCRIPTION
         ),
+        tools_schema.AskUserInput.TOOL_NAME: tools_schema.AskUserInput.TOOL_DESCRIPTION
+        + (tools_schema.AskUserInput.PARENT_NOTE if dispatcher.parent_may_answer else ""),
     }
     out: list[provider_types.ToolDefinition] = []
     for cls in (*surface.base, *surface.extras):

@@ -279,6 +279,10 @@ def test_a_state_that_runs_nothing_takes_no_config_table(tmp_path: pathlib.Path)
             "read once for the whole machine",
         ),
         ('[states.judge.config.git.commit]\nname = "x"\n', "read once for the whole machine"),
+        (
+            "[states.judge.config.harness.parallel]\nparent_answers = true\n",
+            "read once for the whole machine",
+        ),
         ("[states.judge.config.git]\nrun_repo_hooks = true\n", "git.run_repo_hooks"),
         ('[states.judge.config.git]\nbackend = "gitoxide"\n', r"must not set git\.backend:"),
         (
@@ -292,6 +296,18 @@ def test_a_state_table_carries_no_operator_only_key(
 ) -> None:
     with pytest.raises(schema.MachineError, match=needle):
         semantics.load_machine(_write(tmp_path, MACHINE + "\n" + table))
+
+
+def test_a_machines_config_sets_who_answers_its_children(tmp_path: pathlib.Path) -> None:
+    """`harness.parallel.parent_answers` is read once for the machine, as its `[config]` sets it."""
+    _operator()
+    table = "\n[config.harness.parallel]\nparent_answers = true\n"
+    spec = semantics.load_machine(_write(tmp_path, MACHINE + table))
+    configs = state_configs.resolve_configs(spec, tmp_path, detect.probed_environment())
+    assert all(state.config.harness.parallel.parent_answers for state in configs.states.values())
+    plain = semantics.load_machine(_write(tmp_path, MACHINE, "plain.asm.toml"))
+    configs = state_configs.resolve_configs(plain, tmp_path, detect.probed_environment())
+    assert not any(s.config.harness.parallel.parent_answers for s in configs.states.values())
 
 
 @pytest.mark.parametrize(

@@ -461,6 +461,7 @@ def build_child_spawner(
                         continuation=child.continuation.instruction
                         if child.continuation is not None
                         else "",
+                        parent_answers=child.parent_answers,
                         workspace=workspace,
                         watch=poll,
                         parent_events=parent_events,

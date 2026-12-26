@@ -114,6 +114,7 @@ class ParallelDispatcher:
         rank_recorder: Stamps and prints a ranking outside the dispatch record; None records
             it on the dispatch record alone.
         stop_pending: Whether the operator asked the run to stop.
+        answers_children: Whether this run's model holds `answer_child` now.
         authority: Work and harness-panel permissions from the application.
         clock: The wall clock.
         open: Every open group in this execution, oldest first.
@@ -142,6 +143,7 @@ class ParallelDispatcher:
     worker_verify: kinds.VerifyWhen = "never"
     rank_recorder: child_records.RankRecorder | None = None
     stop_pending: Callable[[], bool] = lambda: False
+    answers_children: Callable[[], bool] = lambda: False
     authority: child_records.DispatchAuthority = dataclasses.field(
         default_factory=child_records.DispatchAuthority
     )
@@ -161,6 +163,7 @@ class ParallelDispatcher:
         segments: list[directive.Segment],
         *,
         source: child_records.DispatchSource = "operator",
+        opening: bool = False,
     ) -> child_records.Started:
         """Reserve each segment's attempts and report their states.
 
@@ -178,6 +181,8 @@ class ParallelDispatcher:
             state: The loop state.
             segments: The directive's segments, one task and one DAG node each.
             source: Who asked: the operator's steer, the model's tool call or a panel.
+            opening: Whether the run opens with this dispatch: no model takes a turn while
+                its children run, so their questions go to the operator.
 
         Returns:
             The accepted ids and one line per task, or the refusal with none.
@@ -192,10 +197,15 @@ class ParallelDispatcher:
             )
         try:
             tasks = segment_children(segments, state.pins)
+            answers = not opening and self.answers_children()
             resolved = iter(
                 admission.resolve(
                     self,
-                    [dataclasses.replace(c, task_source=source) for group in tasks for c in group],
+                    [
+                        dataclasses.replace(c, task_source=source, parent_answers=answers)
+                        for group in tasks
+                        for c in group
+                    ],
                 )
             )
             tasks = [[next(resolved) for _ in group] for group in tasks]

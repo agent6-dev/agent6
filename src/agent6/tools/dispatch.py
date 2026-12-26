@@ -254,6 +254,8 @@ class ToolDispatcher:
         self._stop = ipc.StopReader(session_dir, self.execution_id)
         # The loop installs the run's children here; None where no dispatch can happen.
         self.children: child_tools.Children | None = None
+        # A child's launch file says that its parent's model answers its `ask_user` questions.
+        self.parent_may_answer = False
         if (
             command_access is not None
             and command_access.session.startup_stderr
@@ -359,6 +361,15 @@ class ToolDispatcher:
         return self.parallel_available() or (
             self.children is not None and bool(self.children.roster())
         )
+
+    def answer_child_available(self) -> bool:
+        """Return whether this run's model answers the questions its children ask.
+
+        Returns:
+            True when `harness.parallel.parent_answers` is on and the model is offered the
+            child tools.
+        """
+        return self._config.harness.parallel.parent_answers and self.parallel_available()
 
     def merge_child_available(self) -> bool:
         """Return whether this parent has child work awaiting an explicit merge."""

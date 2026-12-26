@@ -177,6 +177,7 @@ def bridge_spawner(
     allowance: budget_usage.BudgetAllowance | None = None,
     contract: kinds.ConversationContract | None = None,
     continuation: str = "",
+    parent_answers: bool = False,
     workspace: child_resume.Workspace,
     runtime: ChildRuntime,
     stop_reason: Callable[[child_watch.ChildStartup], str] = lambda _: "",
@@ -210,6 +211,7 @@ def bridge_spawner(
             cap; None for the config's.
         contract: The harness-owned read-only conversation; None for work.
         continuation: The next instruction for the child; empty starts a new child.
+        parent_answers: Whether the parent's model answers the child's `ask_user` questions.
         workspace: The child's attempt over the dispatcher's open group, with the
             parent-validated checkout for a continuation.
         runtime: The front-end's spawn primitive.
@@ -262,6 +264,7 @@ def bridge_spawner(
                     allowance=allowance,
                     contract=contract,
                     continuation=continuation,
+                    parent_answers=parent_answers,
                 ),
                 publish=attempt.write,
             )
@@ -367,6 +370,7 @@ def run_child_to_completion(
     allowance: budget_usage.BudgetAllowance | None = None,
     contract: kinds.ConversationContract | None = None,
     continuation: str = "",
+    parent_answers: bool = False,
     workspace: child_resume.Workspace,
     clock: Callable[[], float] = time.time,
     watch: PollChild | None = None,
@@ -415,6 +419,7 @@ def run_child_to_completion(
             None for the config's caps.
         contract: The harness-owned read-only conversation; None for work.
         continuation: The next instruction for the child; empty starts a new child.
+        parent_answers: Whether the parent's model answers the child's `ask_user` questions.
         workspace: The child's attempt over the dispatcher's open group, for the bridge spawner.
         clock: The wall clock the deadline is read against.
         parent_events: The parent execution's sink for child activity.
@@ -470,6 +475,7 @@ def run_child_to_completion(
             allowance=allowance,
             contract=contract,
             continuation=continuation,
+            parent_answers=parent_answers,
             workspace=workspace,
             runtime=runtime,
             stop_reason=stop_before_start,

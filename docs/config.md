@@ -172,6 +172,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `tool` | `true` | Let a top-level run's model start children with `parallel` and steer or continue them with `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
 | `max_children` | `4` | The most children a run executes at once, `1` to `1024`; additional children wait in order; at most 1024 children per request |
 | `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
+| `parent_answers` | `false` | Tell this run's model of each question a child asks and offer it `answer_child`; `false`: the operator is asked; a child's approval always goes to the operator |
 
 ### `[harness.prompt]`
 

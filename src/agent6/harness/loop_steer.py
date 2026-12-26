@@ -215,7 +215,9 @@ def ranked_opening(
         budget ended every child, `no_child_result` otherwise, or the operator's stop; None
         when a steer gives the run more work.
     """
-    started = harness.parallel.dispatch(conversation, turn, state, list(harness.opening))
+    started = harness.parallel.dispatch(
+        conversation, turn, state, list(harness.opening), opening=True
+    )
     while True:
         harness.parallel.wait()
         stopped = operator_stop(harness, turn, state)

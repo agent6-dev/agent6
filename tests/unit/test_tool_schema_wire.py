@@ -268,6 +268,7 @@ def test_wire_schema_strips_schema_titles_but_keeps_a_field_named_title() -> Non
             return False
 
         allowed_tools: None = None
+        parent_may_answer = False
 
         def parallel_available(self) -> bool:
             return False
