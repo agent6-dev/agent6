@@ -19,7 +19,7 @@ import sys
 
 import pydantic
 
-from agent6 import kinds, paths, terminal
+from agent6 import errors, kinds, paths, terminal
 from agent6.app import confine
 from agent6.app.session import setup as session_setup
 from agent6.config import io, layer_data, mcp_sign_in, sandbox_config, write
@@ -228,7 +228,8 @@ def cmd_mcp_add(
     except pydantic.ValidationError as exc:
         # The entry's own rules (the URL shape above all) reach the operator as one line each.
         detail = "; ".join(
-            f"{'.'.join(str(part) for part in issue['loc']) or 'entry'}: {issue['msg']}"
+            f"{'.'.join(str(part) for part in issue['loc']) or 'entry'}:"
+            f" {errors.issue_words(issue)}"
             for issue in exc.errors()
         )
         common.error(f"{name}: {detail}")

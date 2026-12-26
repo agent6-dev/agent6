@@ -175,8 +175,8 @@ def test_a_judge_that_names_no_role_is_refused_with_the_roles(judge: str, word: 
     with pytest.raises(validation.ConfigError) as exc:
         _with_small(judges=[judge])
     assert str(exc.value) == (
-        "Config validation failed: <config>\n  - harness.parallel.judges: Value error,"
-        f" harness.parallel.judges: {_NO_SUCH_ROLE.replace('smal', word, 1)} (type=value_error)"
+        "Config validation failed: <config>\n  - harness.parallel.judges:"
+        f" harness.parallel.judges: {_NO_SUCH_ROLE.replace('smal', word, 1)}"
     )
 
 

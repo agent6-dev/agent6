@@ -119,7 +119,7 @@ def test_logout_reads_the_backend_the_config_file_sets(
             '[providers.work]\nservice_tier = "flex"\n',
             ["anthropic", "https://models.example"],
             2,
-            "providers.work.service_tier: Extra inputs are not permitted",
+            "providers.work.service_tier: unknown key",
             id="the provider",
         ),
         pytest.param(

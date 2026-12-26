@@ -20,7 +20,7 @@ from typing import TypeGuard
 
 import pydantic
 
-from agent6 import json_shape, kinds, paths
+from agent6 import errors, json_shape, kinds, paths
 from agent6.config import io, layer_data, layer_presets, provider_config, validation
 from agent6.config import model as config_model
 
@@ -190,7 +190,7 @@ class InvalidEntry:
             overlay.
         is_table: The whole `[leaf]` table is dropped, not one leaf.
         error_type: The pydantic error type, which tells an unknown table from a partial one.
-        message: The pydantic error message.
+        message: What the validation says, from `errors.issue_words`.
     """
 
     leaf: str
@@ -306,7 +306,8 @@ def _diagnose_errors(
     seen: set[str] = set()
     for issue in exc.errors():
         loc = io.render_key(provider_config.file_key(issue["loc"]))
-        note = f"  - {loc or '<root>'}: {issue['msg']}"
+        text = errors.issue_words(issue)
+        note = f"  - {loc or '<root>'}: {text}"
         match = _removable_for(loc, origin)
         if match is None:
             blocked.append(note)
@@ -341,7 +342,7 @@ def _diagnose_errors(
                 file_key=file_key,
                 is_table=is_table,
                 error_type=issue["type"],
-                message=issue["msg"],
+                message=text,
             )
         )
     return ConfigDiagnosis(tuple(removable), "\n".join(blocked) if blocked else None, tuple(held))

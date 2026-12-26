@@ -92,7 +92,7 @@ def test_an_unknown_key_in_a_provider_entry_points_at_the_file(repo: pathlib.Pat
     gcfg.write_text('[providers.p]\nbackend = "openai"\nbase_ulr = "https://c"\n', encoding="utf-8")
     with pytest.raises(validation.ConfigError) as exc:
         layer.load_effective(repo)
-    assert "  - providers.p.base_ulr: Extra inputs are not permitted" in str(exc.value)
+    assert "  - providers.p.base_ulr: unknown key\n" in str(exc.value)
     assert f"fix: edit {gcfg}\n" in f"{exc.value}\n"
 
 
@@ -391,8 +391,7 @@ def test_loader_names_the_new_home_of_a_moved_key(repo: pathlib.Path, old: str, 
     paths_mod.repo_config_path(repo).write_text(old, encoding="utf-8")
     with pytest.raises(validation.ConfigError) as exc:
         layer.load_effective(repo)
-    assert f"use {new}" in str(exc.value)
-    assert "extra_forbidden" in str(exc.value)
+    assert f"use {new}\n" in str(exc.value)
 
 
 @pytest.mark.parametrize("beside", ["", "task_checkoff = false\n"])
@@ -452,8 +451,7 @@ def test_loader_refuses_a_settled_stop_key(repo: pathlib.Path, layered: bool, ke
         else:
             config_model.load_config(path)
     text = str(exc.value)
-    assert f"harness.{key}" in text and "extra_forbidden" in text
-    assert "removed config key; a run ends when the model finishes" in text
+    assert f"harness.{key}: removed config key; a run ends when the model finishes" in text
 
 
 def test_loader_names_what_replaces_two_filled_defaults_of_0_0_47(repo: pathlib.Path) -> None:
@@ -467,7 +465,7 @@ def test_loader_names_what_replaces_two_filled_defaults_of_0_0_47(repo: pathlib.
     text = str(exc.value)
     assert (
         "harness.memory_advisory: removed config key; a passing verify sends no reminder to save"
-        " a memory (type=extra_forbidden)"
+        " a memory\n"
     ) in text
     assert "harness.prompt.decompose: moved config key; use models.default.decompose" in text
 

@@ -80,7 +80,7 @@ def test_an_old_path_is_refused_with_its_new_one(tmp_path: pathlib.Path, old: st
     text = f'[{table}]\n{leaf} = "x"\n'
     alone = tmp_path / "alone.toml"
     alone.write_text(text)
-    line = f"  - {old}: moved config key; use {_MOVED[old]} (type=extra_forbidden)"
+    line = f"  - {old}: moved config key; use {_MOVED[old]}"
     with pytest.raises(validation.ConfigError) as caught:
         config_model.load_config(alone)
     assert str(caught.value) == f"Config validation failed: {alone}\n{line}"

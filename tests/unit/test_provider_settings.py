@@ -150,7 +150,7 @@ def test_load_refuses_anthropic_thinking_with_temperature(
         error.value
     )
     # Claude Opus 5.6 refuses `effort = "off"`, so the advice does not offer it.
-    assert str(error.value).endswith(" enables thinking. Remove temperature. (type=value_error)")
+    assert str(error.value).endswith(" enables thinking. Remove temperature.")
 
 
 def test_anthropic_child_checks_the_selected_effort() -> None:

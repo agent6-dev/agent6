@@ -261,11 +261,7 @@ def _machine_is_valid(text: str) -> bool:
 
 def _leaf_problems(text: str) -> str:
     """Return a config validation error's `leaf: message` lines, the shape every writer prints."""
-    leaves = [
-        ln.strip()[2:].split(" (type=", 1)[0]
-        for ln in text.splitlines()
-        if ln.strip().startswith("- ")
-    ]
+    leaves = [ln.strip()[2:] for ln in text.splitlines() if ln.strip().startswith("- ")]
     return "\n".join(leaves) if leaves else text
 
 

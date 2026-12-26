@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import pydantic
+    import pydantic_core
 
 import pathlib
 
@@ -108,6 +109,30 @@ def read_operator_file(path: pathlib.Path) -> str:
         raise OperatorError(f"could not read {path}: {exc}") from exc
 
 
+_NOT_A_TABLE = "expected a table of keys and values"
+# Plain words by pydantic error type; every other type keeps pydantic's message.
+_ISSUE_WORDS = {
+    "dataclass_type": _NOT_A_TABLE,
+    "dict_type": _NOT_A_TABLE,
+    "extra_forbidden": "unknown key",
+    "model_attributes_type": _NOT_A_TABLE,
+    "model_type": _NOT_A_TABLE,
+}
+
+
+def issue_words(issue: pydantic_core.ErrorDetails) -> str:
+    """Return what one error of a failed validation says, without its field.
+
+    Args:
+        issue: The error, as `ValidationError.errors` lists it.
+
+    Returns:
+        The text, in plain words for an unknown key, for a value that is no table and for a
+        validator's own message; pydantic's message otherwise.
+    """
+    return _ISSUE_WORDS.get(issue["type"]) or issue["msg"].removeprefix("Value error, ")
+
+
 def validation_words(exc: pydantic.ValidationError) -> str:
     """Return what a failed validation says, without its input, its links and its class name.
 
@@ -115,11 +140,11 @@ def validation_words(exc: pydantic.ValidationError) -> str:
         exc: The failed validation.
 
     Returns:
-        `FIELD: MESSAGE` for each error, joined by `; `. The field is the dotted location; an error
-        without one is its message alone.
+        `FIELD: TEXT` for each error, joined by `; `, the text from `issue_words`. The field is the
+        dotted location; an error without one is its text alone.
     """
     found = exc.errors(include_url=False, include_context=False, include_input=False)
     return "; ".join(
-        ": ".join(filter(None, (".".join(str(part) for part in err["loc"]), err["msg"])))
+        ": ".join(filter(None, (".".join(str(part) for part in err["loc"]), issue_words(err))))
         for err in found
     )

@@ -2007,7 +2007,7 @@ _WORK_ENTRY = '[providers.work]\nbackend = "openai"\nbase_url = "https://models.
             '[providers.work]\nservice_tier = "flex"\n',
             "",
             ["anthropic", "https://models.example"],
-            "providers.work.service_tier: Extra inputs are not permitted",
+            "providers.work.service_tier: unknown key",
             id="completing an entry the launch config starts",
         ),
         pytest.param(

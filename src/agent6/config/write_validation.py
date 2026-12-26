@@ -13,7 +13,7 @@ from typing import Annotated, get_args, get_origin
 import pydantic
 import pydantic_core
 
-from agent6 import json_shape, portable
+from agent6 import errors, json_shape, portable
 from agent6.config import (
     harness_config,
     io,
@@ -80,7 +80,7 @@ def provider_field_error(key: str, leaf: str, value: object) -> str | None:
         close = difflib.get_close_matches(leaf, fields, n=2)
         hint = f". Did you mean {' or '.join(repr(c) for c in close)}?" if close else ""
         return f"unknown provider key {key!r}{hint} (see `agent6 config show`)"
-    errors: list[str] = []
+    complaints: list[str] = []
     for member in PROVIDER_MEMBERS:
         if leaf not in member.model_fields:
             continue
@@ -90,15 +90,15 @@ def provider_field_error(key: str, leaf: str, value: object) -> str | None:
             return None
         except pydantic.ValidationError as exc:
             issues = exc.errors()
-            leaf_errs = [e["msg"] for e in issues if e["loc"] and e["loc"][0] == leaf]
-            if leaf_errs:
-                errors.append(leaf_errs[0])
+            of_leaf = [e for e in issues if e["loc"] and e["loc"][0] == leaf]
+            if of_leaf:
+                complaints.append(errors.issue_words(of_leaf[0]))
             elif all(e["loc"] for e in issues):
                 return None  # only a missing sibling: this member takes the value
             # A root complaint (a required base_url) says nothing about the leaf.
-    if not errors:
+    if not complaints:
         return None
-    seen = list(dict.fromkeys(errors))
+    seen = list(dict.fromkeys(complaints))
     return f"{key}: {' / '.join(seen)}"
 
 
@@ -289,7 +289,7 @@ def error_about(
     if err["type"] == "value_error" and "." not in loc and key.startswith(loc + "."):
         # A section rule is reported at the section; only a top-level one, since a name-keyed
         # entry is written a leaf at a time and its whole-entry rules would reject each write.
-        return f"{key}: {err['msg']}"
+        return f"{key}: {errors.issue_words(err)}"
     if loc != key and not loc.startswith(key + "."):
         return None
     if err["type"] == "missing":
@@ -301,7 +301,7 @@ def error_about(
         target = f"--repo {key}" if to_repo else key
         detail = f'expected a list: config set {target} \'["a", "b"]\', or config add {target} a'
     else:
-        detail = err["msg"]
+        detail = errors.issue_words(err)
     return f"{key}: {detail}"
 
 

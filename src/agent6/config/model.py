@@ -18,7 +18,7 @@ from typing import Annotated, Any, Literal, get_args, override
 
 import pydantic
 
-from agent6 import child_env, directive, kinds
+from agent6 import child_env, directive, errors, kinds
 from agent6.config import (
     container_config,
     git_config,
@@ -1064,12 +1064,12 @@ def _format_validation_error(
     lines = [f"Config validation failed: {source}"]
     for issue in err.errors():
         loc = io.render_key(provider_config.file_key(issue["loc"]))
-        msg = issue["msg"]
+        msg = errors.issue_words(issue)
         if issue["type"] == "union_tag_not_found" and loc.startswith("providers."):
             msg = _MISSING_BACKEND
         elif issue["type"] == "extra_forbidden" and loc in REPLACED_KEYS:
             msg = REPLACED_KEYS[loc]
-        lines.append(f"  - {loc or '<root>'}: {msg} (type={issue['type']})")
+        lines.append(f"  - {loc or '<root>'}: {msg}")
         # An error of the whole config has no key to locate.
         if loc and locate is not None and (where := locate(loc, issue["type"])):
             lines.append(where)

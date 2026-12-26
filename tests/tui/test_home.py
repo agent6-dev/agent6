@@ -311,7 +311,7 @@ def test_a_config_that_breaks_under_the_open_hub_is_shown_and_the_list_stays(
     # Once per break: each refresh repeats a reason that still holds.
     shown, repeated, fixed, again = seen
     ((message, severity),) = shown
-    assert "sandbox.no_such_key: Extra inputs are not permitted" in message
+    assert "sandbox.no_such_key: unknown key\n" in message
     assert "fix: agent6 config fix" in message and severity == "error"
     assert (repeated, fixed, again) == ([], [], shown)
 

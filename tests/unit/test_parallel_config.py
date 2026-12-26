@@ -204,16 +204,21 @@ def test_config_set_refuses_an_unknown_judge_with_the_configs_own_roles(
     path = _write_global_config(_JUDGES + '[models.small]\nmodel = "p/tiny"\n')
     before = path.read_text(encoding="utf-8")
     assert write.set_config_value(repo, "harness.parallel.judges", '["smal"]') == (
-        "Config validation failed: (merged config layers)\n  - harness.parallel.judges: Value"
-        ' error, harness.parallel.judges: "smal": no such role (roles: default, helper, planner,'
+        "Config validation failed: (merged config layers)\n  - harness.parallel.judges:"
+        ' harness.parallel.judges: "smal": no such role (roles: default, helper, planner,'
         " reviewer, small, worker); name a model as provider/model (configured providers: p)"
-        " (type=value_error)"
     )
     # What the value alone shows is refused at its key, even where a higher layer masks it.
     _write_repo_config(repo, '[harness.parallel]\njudges = ["worker"]\n')
-    for value in ('[""]', '["0"]'):
+    for value, why in (
+        (
+            '[""]',
+            "a judge is a role, a `provider/model` or a positive count; one entry is blank",
+        ),
+        ('["0"]', "harness.parallel.judges: parallel child count must be >= 1"),
+    ):
         refusal = write.set_config_value(repo, "harness.parallel.judges", value)
-        assert refusal is not None and refusal.startswith("harness.parallel.judges: Value error, ")
+        assert refusal == f"harness.parallel.judges: {why}"
     assert path.read_text(encoding="utf-8") == before
 
 

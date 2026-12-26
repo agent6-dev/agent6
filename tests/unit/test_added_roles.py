@@ -136,7 +136,7 @@ def test_a_bad_role_name_is_refused_at_its_key(
         layer.load_effective(tmp_path)
     assert str(exc.value) == (
         "Config validation failed: (merged config layers)\n"
-        f"  - models.{quoted}: Value error, {_NAME_REFUSALS[name]} (type=value_error)\n"
+        f"  - models.{quoted}: {_NAME_REFUSALS[name]}\n"
         f"    set in the global config: {path}\n    fix: agent6 config fix"
     )
 
@@ -163,26 +163,25 @@ def test_config_fix_drops_only_the_badly_named_role(
     [
         (
             'provider = "p"\nmodel = "m"\n',
-            "  - models.small: Value error, [models.small] provider and model are one setting now:"
-            ' model = "p/m" (type=value_error)',
+            "  - models.small: [models.small] provider and model are one setting now:"
+            ' model = "p/m"',
         ),
         (
             'model = "bare"\n',
-            "  - models.small.model: Value error, model must be fully qualified:"
-            ' model = "provider/model" (type=value_error)',
+            '  - models.small.model: model must be fully qualified: model = "provider/model"',
         ),
         (
             'model = "absent/m"\n',
-            "  - models.small.model: Value error, models.small.model = 'absent/m' but"
-            " [providers.absent] is not configured. Known providers: g, p. (type=value_error)",
+            "  - models.small.model: models.small.model = 'absent/m' but"
+            " [providers.absent] is not configured. Known providers: g, p.",
         ),
         (
             'model = "g/m"\n',
-            "  - models.default.temperature: Value error, models.default.temperature = 0.7 reaches"
+            "  - models.default.temperature: models.default.temperature = 0.7 reaches"
             ' models.small on backend "chatgpt", which has no temperature field; remove it, or set'
-            " it only on roles whose provider takes it (type=value_error)",
+            " it only on roles whose provider takes it",
         ),
-        ("speed = 1\n", "  - models.small.speed: Extra inputs are not permitted"),
+        ("speed = 1\n", "  - models.small.speed: unknown key"),
     ],
     ids=["split", "bare", "provider", "temperature", "key"],
 )
@@ -192,7 +191,7 @@ def test_an_added_role_gets_a_built_in_role_s_load_checks(
     _global(_BASE + "[models.small]\n" + table)
     with pytest.raises(validation.ConfigError) as exc:
         layer.load_effective(tmp_path)
-    assert refusal in str(exc.value)
+    assert refusal in str(exc.value).splitlines()
 
 
 def test_a_layer_overrides_one_field_of_an_added_role(tmp_path: pathlib.Path) -> None:

@@ -769,7 +769,7 @@ def test_compaction_refuses_the_old_table_with_a_migration_hint(
             layer.load_effective(tmp_path, (path,))
         else:
             config_model.load_config(path)
-    assert "extra_forbidden" in str(exc.value)
+    assert "  - context: rename the context table to [compaction]" in str(exc.value)
 
 
 def test_compaction_threshold_must_be_positive(tmp_path: pathlib.Path) -> None:
@@ -1415,7 +1415,7 @@ def test_web_search_refuses_an_entry_that_hosts_no_search(
     with pytest.raises(validation.ConfigError) as exc:
         config_model.load_config(_write(tmp_path, f"[providers.p]\n{entry}web_search = true\n"))
     message = str(exc.value)
-    assert "providers.p.web_search: Value error, web_search = true: " in message
+    assert "providers.p.web_search: web_search = true: " in message
     assert reason in message
     assert "set web_search = false" in message
     off = config_model.load_config(_write(tmp_path, f"[providers.p]\n{entry}"))

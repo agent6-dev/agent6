@@ -861,7 +861,7 @@ def test_a_child_that_a_resumed_parent_cannot_continue_is_named_with_the_reason(
 
     changes: tuple[tuple[str | dict[str, Any], str], ...] = (
         ({"driver_role": None}, "driver_role: Field required"),
-        ({"later": 1}, "later: Extra inputs are not permitted"),
+        ({"later": 1}, "later: unknown key"),
         ('{"gro', "Invalid JSON: EOF while parsing"),
     )
     with launch_env.scripted_provider(reply_for=reply) as (url, calls):

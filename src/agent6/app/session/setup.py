@@ -17,7 +17,7 @@ from typing import Any
 import pydantic
 
 from agent6 import budget as agent6_budget
-from agent6 import child_env, kinds
+from agent6 import child_env, errors, kinds
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import mcp_roster
@@ -128,8 +128,8 @@ class BudgetOverrides:
         parts: list[str] = []
         for err in exc.errors():
             field = str(err["loc"][-1]) if err["loc"] else ""
-            parts.append(f"{flags.get(field, field)}: {err['msg']}")
-        return "; ".join(parts) or str(exc)
+            parts.append(f"{flags.get(field, field)}: {errors.issue_words(err)}")
+        return "; ".join(parts)
 
 
 def override_flags(budget: BudgetOverrides | None, sandbox: SandboxOverrides | None) -> list[str]:
