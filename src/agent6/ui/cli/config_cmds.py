@@ -40,7 +40,9 @@ def _require_machine_file(machine: pathlib.Path | None) -> None:
         OperatorError: The file does not exist.
     """
     if machine is not None and not machine.is_file():
-        raise errors.OperatorError(f"no such machine file: {machine}")
+        raise errors.OperatorError(
+            f'no such machine file: {machine}; create one with `agent6 machine create "TASK"`'
+        )
 
 
 def _read_machine_overlay(machine: pathlib.Path | None) -> dict[str, object] | None:
@@ -215,13 +217,13 @@ def _config_write_target(*, repo: bool, machine: pathlib.Path | None) -> tuple[p
         The file and the prefix.
 
     Raises:
-        OperatorError: Both targets were named.
+        OperatorError: Both targets were named, or the machine file is missing or sets an
+            operator-only key.
     """
     if machine is not None:
         if repo:
             raise errors.OperatorError("use either --repo or --machine-file, not both")
-        if machine.is_file():
-            _read_machine_overlay(machine)
+        _read_machine_overlay(machine)
         return write.resolved_write_path(machine), "config."
     if repo:
         return write.resolved_write_path(paths.repo_config_path(pathlib.Path.cwd())), ""
@@ -304,7 +306,7 @@ def _added_widening(
     the file already held is left for `machine check`.
 
     Args:
-        prior_text: The file before the edit, "" when it did not exist.
+        prior_text: The file before the edit.
         overlay: The `[config]` table as the edit leaves it.
         config_paths: The invocation's `--config`, part of the operator's ceiling.
 
@@ -345,7 +347,7 @@ def _write_machine(
 
     Args:
         target: The machine file.
-        prior_text: The file before the edit, "" when it did not exist.
+        prior_text: The file before the edit.
         text: The file's text with the edit applied.
         config_paths: The invocation's `--config`, part of the operator's ceiling.
 
@@ -459,7 +461,6 @@ def _cmd_config_set(
     if machine is None:
         err = write.set_config_value(pathlib.Path.cwd(), key, value, to_repo=repo)
     else:
-        _open_target(target)
         with write.writing_config(target):
             prior = write.editable_text(target)
             text = io.upsert_leaf_text(prior, prefix + key, parsed, path=target)

@@ -665,32 +665,46 @@ def test_get_refuses_a_missing_global_config_file(iso: pathlib.Path) -> None:
     )
 
 
-def test_get_refuses_a_machine_file_that_does_not_exist(
-    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("add", "harness.verify.command", "test"),
+        ("fix",),
+        ("get", "review.interval_turns"),
+        ("remove", "harness.verify.command", "test"),
+        ("set", "budget.max_usd", "1"),
+        ("show",),
+        ("unset", "budget.max_usd"),
+    ],
+    ids=lambda command: command[0],
+)
+@pytest.mark.parametrize("path", ["nosuch.asm.toml", "nodir/m.asm.toml", "link.asm.toml"])
+def test_every_verb_refuses_a_machine_file_that_does_not_exist(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], command: tuple[str, ...], path: str
 ) -> None:
-    """`get` refuses a --machine-file that does not exist instead of reading it as empty."""
-    assert (
-        _refuse(
-            [
-                "config",
-                "get",
-                "--machine-file",
-                str(iso / "nope.asm.toml"),
-                "review.interval_turns",
-            ]
-        )
-        == 2
+    """`set` and `add` wrote a new file at a mistyped path, a `[config]` table without a machine."""
+    (iso / "link.asm.toml").symlink_to(iso / "gone.asm.toml")
+    before = sorted(iso.rglob("*"))
+    assert _refuse(["config", *command, "--machine-file", str(iso / path)]) == 2
+    assert capsys.readouterr() == (
+        "",
+        f"ERROR: no such machine file: {iso / path}; create one with"
+        ' `agent6 machine create "TASK"`\n',
     )
-    assert "no such machine file" in capsys.readouterr().err
+    assert sorted(iso.rglob("*")) == before
 
 
-def test_fix_refuses_a_machine_file_that_does_not_exist(
-    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    missing = iso / "nope.asm.toml"
-
-    assert _refuse(["config", "fix", "--machine-file", str(missing)]) == 2
-    assert capsys.readouterr().err == f"ERROR: no such machine file: {missing}\n"
+def test_a_machine_file_that_is_not_yet_whole_takes_a_key(iso: pathlib.Path) -> None:
+    """The author finishes the machine by hand, so an edit asks for no more than the file."""
+    machine = iso / "draft.asm.toml"
+    machine.write_text('machine = "draft"\n', encoding="utf-8")
+    assert _run(["config", "set", "budget.max_usd", "1", "--machine-file", str(machine)]) == 0
+    add = ["config", "add", "harness.verify.command", "test", "--machine-file", str(machine)]
+    assert _run(add) == 0
+    assert tomllib.loads(machine.read_text(encoding="utf-8")) == {
+        "machine": "draft",
+        "config": {"budget": {"max_usd": 1}, "harness": {"verify": {"command": ["test"]}}},
+    }
 
 
 def test_set_refuses_a_machine_file_holding_a_protected_table(
@@ -1024,7 +1038,7 @@ def test_mapping_entries_can_be_read_written_and_unset(
     second: str,
 ) -> None:
     """Entry reads and removals preserve siblings in global, repo and machine mappings."""
-    machine = iso / "m.asm.toml"
+    machine = _machine_file(iso)
     flags = (
         ["--machine-file", str(machine)]
         if target == "machine"
