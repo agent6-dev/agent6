@@ -136,7 +136,7 @@ def test_tools_list_advertises_five_tools(tmp_path: pathlib.Path) -> None:
     assert names == {
         "run_verify_command",
         "run_in_sandbox",
-        "apply_patch_in_sandbox",
+        "apply_patch_and_verify",
         "get_task_graph",
         "list_sessions",
     }
@@ -176,7 +176,7 @@ def test_the_gate_tools_are_withdrawn_when_the_workspace_has_no_gate(
     """With no verify command there is nothing to run.
 
     `run_verify_command` reached the jail with an empty argv and answered "tuple index out of
-    range", and `apply_patch_in_sandbox` applied the patch and THEN failed the same way, leaving
+    range", and `apply_patch_and_verify` applied the patch and THEN failed the same way, leaving
     the workspace changed under a call reported as failed.
     """
     p = tmp_path / "agent6.toml"
@@ -201,7 +201,7 @@ def test_the_gate_tools_are_withdrawn_when_the_workspace_has_no_gate(
                 "jsonrpc": "2.0",
                 "id": 3,
                 "method": "tools/call",
-                "params": {"name": "apply_patch_in_sandbox", "arguments": {}},
+                "params": {"name": "apply_patch_and_verify", "arguments": {}},
             },
         ],
     )
@@ -810,7 +810,7 @@ def test_tool_arguments_are_checked_against_the_published_schema(
                 "jsonrpc": "2.0",
                 "id": 3,
                 "method": "tools/call",
-                "params": {"name": "apply_patch_in_sandbox", "arguments": {"path": "f"}},
+                "params": {"name": "apply_patch_and_verify", "arguments": {"path": "f"}},
             },
             {  # session_id must be a string
                 "jsonrpc": "2.0",
@@ -823,7 +823,7 @@ def test_tool_arguments_are_checked_against_the_published_schema(
                 "id": 5,
                 "method": "tools/call",
                 "params": {
-                    "name": "apply_patch_in_sandbox",
+                    "name": "apply_patch_and_verify",
                     "arguments": {"path": "f", "patch": ""},
                 },
             },
@@ -871,7 +871,7 @@ def test_apply_patch_runs_verify_after(
                 "id": 1,
                 "method": "tools/call",
                 "params": {
-                    "name": "apply_patch_in_sandbox",
+                    "name": "apply_patch_and_verify",
                     "arguments": {"path": "foo.py", "patch": "diff"},
                 },
             }
@@ -900,7 +900,7 @@ def test_apply_patch_surfaces_tool_error(
                 "id": 1,
                 "method": "tools/call",
                 "params": {
-                    "name": "apply_patch_in_sandbox",
+                    "name": "apply_patch_and_verify",
                     "arguments": {"path": "foo.py", "patch": "diff"},
                 },
             }
@@ -969,7 +969,7 @@ def test_no_one_to_ask_withdraws_rather_than_breaks(
 
     There is no human on a JSON-RPC transport, so `ask` cannot be answered; offered,
     run_verify_command and run_in_sandbox fail on every call under the default config, and
-    apply_patch_in_sandbox applies the patch and then errors on verify, leaving the workspace
+    apply_patch_and_verify applies the patch and then errors on verify, leaving the workspace
     changed and the call failed.
     """
     from agent6.config import model as config_model
@@ -1061,7 +1061,7 @@ def test_serve_under_auto_gives_its_client_the_command_tools_at_full(
 ) -> None:
     """At `full` with a private network the jail bounds a command, so a call runs unasked."""
     names, called = _commands_under_auto(tmp_path, "full", "auto")
-    assert {"run_in_sandbox", "run_verify_command", "apply_patch_in_sandbox"} <= names
+    assert {"run_in_sandbox", "run_verify_command", "apply_patch_and_verify"} <= names
     assert called["result"].get("isError") is not True
     assert called["result"]["structuredContent"]["returncode"] == 0
 
@@ -1330,7 +1330,7 @@ def test_serve_refuses_while_pack_writes_the_checkout(
     [
         {"name": "run_in_sandbox", "arguments": {"argv": ["true"]}},
         {"name": "run_verify_command", "arguments": {}},
-        {"name": "apply_patch_in_sandbox", "arguments": {"path": "a", "patch": "x"}},
+        {"name": "apply_patch_and_verify", "arguments": {"path": "a", "patch": "x"}},
     ],
 )
 def test_a_tool_that_runs_a_command_sets_aside_a_pack_it_planted(

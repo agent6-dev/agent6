@@ -8,7 +8,7 @@ agent's own tools': every command routes through the jail by way of a
 `ToolDispatcher` built on the loaded config, and a `[sandbox].run_commands`
 that resolves to "ask" is a hard deny, since nobody answers at the MCP boundary.
 
-The tools: `run_verify_command`, `run_in_sandbox`, `apply_patch_in_sandbox`,
+The tools: `run_verify_command`, `run_in_sandbox`, `apply_patch_and_verify`,
 `get_task_graph`, `list_sessions`.
 """
 
@@ -119,10 +119,10 @@ class _ToolSpec:
 
 
 # The command-spawning tools, withdrawn together when commands are off.
-_COMMAND_TOOLS = frozenset({"run_verify_command", "run_in_sandbox", "apply_patch_in_sandbox"})
+_COMMAND_TOOLS = frozenset({"run_verify_command", "run_in_sandbox", "apply_patch_and_verify"})
 
-# Withdrawn without a verify command: `apply_patch_in_sandbox` must refuse before applying.
-_GATE_TOOLS = frozenset({"run_verify_command", "apply_patch_in_sandbox"})
+# Withdrawn without a verify command: `apply_patch_and_verify` must refuse before applying.
+_GATE_TOOLS = frozenset({"run_verify_command", "apply_patch_and_verify"})
 
 
 def _schema_violation(value: pydantic.JsonValue, schema: _InputSchema, where: str) -> str | None:
@@ -349,12 +349,12 @@ class MCPServer:
                 handler=self._h_run_in_sandbox,
             ),
             _ToolSpec(
-                name="apply_patch_in_sandbox",
+                name="apply_patch_and_verify",
                 description=(
                     "Apply a unified-diff patch to a single file under the workspace"
-                    " root, then re-run the verify command. Returns {apply: {...},"
-                    " verify: {...}}. The caller is responsible for reverting on"
-                    " verify failure; agent6 does not auto-revert."
+                    " root, then run the verify command as `run_verify_command` does."
+                    " Returns {apply: {...}, verify: {...}}. The caller is responsible"
+                    " for reverting on verify failure; agent6 does not auto-revert."
                 ),
                 input_schema={
                     "type": "object",
@@ -365,7 +365,7 @@ class MCPServer:
                     "required": ["path", "patch"],
                     "additionalProperties": False,
                 },
-                handler=self._h_apply_patch_in_sandbox,
+                handler=self._h_apply_patch_and_verify,
             ),
             _ToolSpec(
                 name="get_task_graph",
@@ -612,7 +612,7 @@ class MCPServer:
         finally:
             self._set_aside_planted_packs()
 
-    def _h_apply_patch_in_sandbox(self, args: dict[str, Any]) -> dict[str, Any]:
+    def _h_apply_patch_and_verify(self, args: dict[str, Any]) -> dict[str, Any]:
         """Return the results of applying a patch, then running the verify command."""
         try:
             apply_result = self._dispatcher.dispatch(

@@ -87,7 +87,7 @@ By default, the server publishes `get_task_graph` and `list_sessions`, and `run_
 | `list_sessions` (this repository's sessions) | never |
 | `run_verify_command` (the configured gate, jailed) | no `[harness.verify] command`, or `[sandbox] run_commands` asks or is `deny` |
 | `run_in_sandbox` (an argv, jailed) | `[sandbox] run_commands` asks or is `deny` |
-| `apply_patch_in_sandbox` (a patch, then the gate) | either of the two above |
+| `apply_patch_and_verify` (a patch, then the gate) | either of the two above |
 
 `run_commands = "ask"` withholds the command tools, and so does `"auto"` where it asks: the MCP boundary has no operator to prompt.
 

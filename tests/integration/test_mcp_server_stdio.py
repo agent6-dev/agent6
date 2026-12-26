@@ -126,7 +126,7 @@ def test_mcp_serve_roundtrip(tmp_path: pathlib.Path) -> None:
     assert {t["name"] for t in tools} == {
         "run_verify_command",
         "run_in_sandbox",
-        "apply_patch_in_sandbox",
+        "apply_patch_and_verify",
         "get_task_graph",
         "list_sessions",
     }

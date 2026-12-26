@@ -608,7 +608,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
             " client to spawn; it speaks line-delimited JSON-RPC on stdin and stdout. It offers"
             " get_task_graph and list_sessions; run_in_sandbox only where sandbox.run_commands"
             ' resolves to "allow" (nothing here can answer an approval); run_verify_command and'
-            " apply_patch_in_sandbox where a verify command is also set."
+            " apply_patch_and_verify where a verify command is also set."
         ),
     )
     common._add_config_flag(mcp_serve)
