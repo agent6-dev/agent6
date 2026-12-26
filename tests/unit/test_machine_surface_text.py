@@ -43,14 +43,14 @@ def test_pass_env_text_names_explicit_config_layers(tmp_path: pathlib.Path) -> N
     )
     refusal = host_preflight.machine_pass_env_refusal(config_model.Config(), {"fetch": state})
     assert refusal is not None
-    description = surface_config.MachineConfig.model_fields["pass_env"].description or ""
+    description = surface_config.MachineConfig.model_fields["allowed_env"].description or ""
     assert (
         "provider `api_key_env` variables and `AGENT6_WEB_SECRET` are never allowed" in description
     )
     for text in (refusal, host_preflight.machine_pass_env_refusal.__doc__ or ""):
         assert "--config FILE" in text
     config = tmp_path / "operator.toml"
-    config.write_text('[machine]\npass_env = ["TOKEN"]\n', encoding="utf-8")
+    config.write_text('[machine]\nallowed_env = ["TOKEN"]\n', encoding="utf-8")
     resolved = layer.load_effective(tmp_path, (config,)).config
     assert host_preflight.machine_pass_env_refusal(resolved, {"fetch": state}) is None
 

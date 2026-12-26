@@ -121,7 +121,7 @@ def test_authoring_guide_teaches_pass_env_and_its_example_declares_it() -> None:
     """The example read `PRICE_FEED_TOKEN` with no `pass_env`, so no jail passed it."""
     prompt = authoring.build_authoring_prompt("Poll a queue", attempt=1)
     assert 'pass_env = ["PRICE_FEED_TOKEN"]' in prompt
-    assert "`[machine].pass_env`" in prompt
+    assert "`[machine].allowed_env`" in prompt
 
 
 def test_authoring_guide_names_no_cron_key() -> None:
@@ -2157,10 +2157,10 @@ def test_create_names_the_pass_env_grant_a_draft_needs(
     )
     assert entry.main(["machine", "create", "Run a script"]) == 0
     err = capsys.readouterr().err
-    assert "  agent6 config add machine.pass_env FEED_TOKEN\n" in err
-    assert "  agent6 config add machine.pass_env FEED_USER\n" in err
+    assert "  agent6 config add machine.allowed_env FEED_TOKEN\n" in err
+    assert "  agent6 config add machine.allowed_env FEED_USER\n" in err
     assert (
         entry.main(["machine", "create", "Run a script", "-o", str(tmp_path / "b" / "m.asm.toml")])
         == 0
     )
-    assert "machine.pass_env" not in capsys.readouterr().err
+    assert "machine.allowed_env" not in capsys.readouterr().err

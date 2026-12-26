@@ -105,7 +105,7 @@ def _discard_workspace(workspace: pathlib.Path, reporter: app_reporter.Reporter)
 
 
 def _pass_env_to_allow(spec: schema.MachineSpec, allowed: tuple[str, ...]) -> list[str]:
-    """Return the variables the machine's tools name that `[machine].pass_env` lacks, sorted."""
+    """Return the variables the machine's tools name that `[machine].allowed_env` lacks, sorted."""
     asked = {
         name
         for state in spec.states.values()
@@ -325,13 +325,13 @@ def publish_draft(
             "Review and commit the bundle; `machine run` checks it for uncommitted changes"
             " when run from this repository."
         )
-    if to_allow := _pass_env_to_allow(spec, draft.cfg.machine.pass_env):
+    if to_allow := _pass_env_to_allow(spec, draft.cfg.machine.allowed_env):
         reporter.err(
             "The draft's tools read operator environment variables; `machine run` refuses"
             " until your config allows each:"
         )
         for name in to_allow:
-            reporter.err(f"  agent6 config add machine.pass_env {name}")
+            reporter.err(f"  agent6 config add machine.allowed_env {name}")
     # A failure keeps the workspace: the draft in it is what the operator reads.
     _discard_workspace(workspace, reporter)
     return 0

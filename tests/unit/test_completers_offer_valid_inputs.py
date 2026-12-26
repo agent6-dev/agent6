@@ -301,7 +301,7 @@ def test_machine_overlay_value_completion_omits_operator_only_leaves(
     offered = completers._complete_config_values(
         prefix="",
         parsed_args=argparse.Namespace(
-            key="machine.pass_env", config=None, machine_file=tmp_path / "m.asm.toml"
+            key="machine.allowed_env", config=None, machine_file=tmp_path / "m.asm.toml"
         ),
         action=object(),
     )

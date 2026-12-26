@@ -433,8 +433,8 @@ class Config(pydantic.BaseModel):
         return entry is not None and entry.web_search
 
     @pydantic.model_validator(mode="after")
-    def _pass_env_excludes_provider_keys(self) -> Config:
-        """Refuse a `pass_env` naming a provider's `api_key_env`.
+    def _env_lists_exclude_provider_keys(self) -> Config:
+        """Refuse a `pass_env` or `machine.allowed_env` naming a provider's `api_key_env`.
 
         The invariant lives here so a direct config edit cannot bypass it; `mcp add`
         pre-checks the same rule for an earlier refusal.
@@ -443,18 +443,18 @@ class Config(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            pydantic.ValidationError: A `pass_env` names a provider key, refused at that `pass_env`.
+            pydantic.ValidationError: A list names a provider key, refused at that list's key.
         """
         keys = self.provider_key_env_names()
         lists: list[tuple[tuple[str, ...], tuple[str, ...], str]] = [
             (("mcp", "servers", name, "pass_env"), srv.pass_env, "an MCP server")
             for name, srv in self.mcp.servers.items()
         ]
-        lists.append((("machine", "pass_env"), self.machine.pass_env, "a machine's tool"))
+        lists.append((("machine", "allowed_env"), self.machine.allowed_env, "a machine's tool"))
         lists.append((("sandbox", "pass_env"), self.sandbox.pass_env, "a sandboxed command"))
         refusals: list[validation.Refusal] = []
         for path, names, who in lists:
-            where = f"[{'.'.join(path[:-1])}].pass_env"
+            where = f"[{'.'.join(path[:-1])}].{path[-1]}"
             if leaked := sorted(keys.intersection(names)):
                 variables = "env var" if len(leaked) == 1 else "env vars"
                 why = (
@@ -1038,6 +1038,7 @@ REPLACED_KEYS = {
     "harness.verify_settled_stop_after": _REMOVED_SETTLED,
     "harness.verify_timeout_s": "moved config key; use harness.verify.timeout_s",
     "harness.verify_when": "moved config key; use models.default.verify",
+    "machine.pass_env": "renamed config key; use machine.allowed_env",
     "machine.snapshot_keep": "renamed config key; use machine.keep_snapshots",
     "machine.state_log_keep": "renamed config key; use machine.keep_state_logs",
     "parallel": "moved config table; use [harness.parallel]",

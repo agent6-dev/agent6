@@ -200,7 +200,7 @@ def _pass_env(names: tuple[str, ...]) -> tuple[str, ...]:
     """Return the names a child may request.
 
     Args:
-        names: A `pass_env` list.
+        names: A `pass_env` or `allowed_env` list.
 
     Returns:
         The names, unchanged.
@@ -210,7 +210,7 @@ def _pass_env(names: tuple[str, ...]) -> tuple[str, ...]:
     """
     if child_env.WEB_SECRET_ENV in names:
         raise ValueError(
-            f"{child_env.WEB_SECRET_ENV} holds the web sign-in secret; remove it from pass_env"
+            f"{child_env.WEB_SECRET_ENV} holds the web sign-in secret; remove it from this list"
         )
     return names
 

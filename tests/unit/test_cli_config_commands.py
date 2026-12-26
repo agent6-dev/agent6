@@ -1187,9 +1187,9 @@ _HEADERS = '[providers.p]\nbackend = "{}"\n\n[providers.p.extra_headers]\n{}X-Go
             {"notify": {"timeout_s": 5.0}},
         ),
         (
-            '[machine]\npass_env = ["HOME"]\n\n[machine.notify]\non_event = ["x"]\n',
+            '[machine]\nallowed_env = ["HOME"]\n\n[machine.notify]\non_event = ["x"]\n',
             "[machine.notify]",
-            {"machine": {"pass_env": ["HOME"]}},
+            {"machine": {"allowed_env": ["HOME"]}},
         ),
         (
             '[mcp.servers."bad name"]\ncommand = ["x"]\n\n[mcp.servers.good]\ncommand = ["y"]\n',

@@ -195,7 +195,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 |---|---|---|
 | `keep_snapshots` | `5` | blackboard snapshots kept per machine instance; latest read by `machine status`, journal folded for recovery and `machine replay`; `machine.keep_snapshots = -1`: all snapshots |
 | `keep_state_logs` | `50` | per-state log dirs kept under `<instance>/states/`, watchable logs of each state's execution; full transition history in the journal regardless; `machine.keep_state_logs = -1`: all logs |
-| `pass_env` | `[]` | Environment variables a machine `tool` state may pass in through its own `pass_env`; a state naming any other refuses to start; provider `api_key_env` variables and `AGENT6_WEB_SECRET` are never allowed |
+| `allowed_env` | `[]` | Environment variables a machine `tool` state may pass in through its own `pass_env`; a state naming any other refuses to start; provider `api_key_env` variables and `AGENT6_WEB_SECRET` are never allowed |
 
 ## `[mcp]` and `[mcp.servers.<name>]` (optional)
 

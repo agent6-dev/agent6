@@ -104,7 +104,7 @@ class MachineConfig(pydantic.BaseModel):
             "`machine.keep_state_logs = -1`: all logs"
         ),
     )
-    pass_env: validation.PassEnv = pydantic.Field(
+    allowed_env: validation.PassEnv = pydantic.Field(
         default=(),
         description=(
             "Environment variables a machine `tool` state may pass in through its own `pass_env`; "

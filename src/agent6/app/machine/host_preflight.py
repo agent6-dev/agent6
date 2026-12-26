@@ -29,14 +29,14 @@ def machine_pass_env_refusal(
     """Return the refusal naming every tool state asking for a disallowed variable, else None.
 
     Args:
-        cfg: The operator's config: the allowlist is its `[machine].pass_env`, from the global
+        cfg: The operator's config: the allowlist is its `[machine].allowed_env`, from the global
             or repo config or a `--config FILE` layer, never the machine's file.
         states: The machine's states, by name.
 
     Returns:
         The refusal, or None when the allowlist covers every variable asked for.
     """
-    allowed = set(cfg.machine.pass_env)
+    allowed = set(cfg.machine.allowed_env)
     asks = [
         f"[states.{name}] asks for {', '.join(n for n in state.pass_env if n not in allowed)}"
         for name, state in states.items()
@@ -45,7 +45,7 @@ def machine_pass_env_refusal(
     if not asks:
         return None
     return (
-        f"{'; '.join(asks)}. [machine].pass_env does not allow these environment"
+        f"{'; '.join(asks)}. [machine].allowed_env does not allow these environment"
         " variables; list them there, in the global or repo config or a `--config FILE`"
         " layer (never a machine overlay), to pass them."
     )

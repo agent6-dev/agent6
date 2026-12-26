@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """A machine `tool` state receives an operator secret only through two declarations.
 
-Its own `pass_env` names the variable, the operator's `[machine].pass_env` allows it (never the
+Its own `pass_env` names the variable, the operator's `[machine].allowed_env` allows it (never the
 machine overlay), and the run refuses at startup when the two disagree.
 """
 
@@ -63,18 +63,18 @@ def test_a_tool_state_declares_the_variables_it_wants(tmp_path: pathlib.Path) ->
 def test_the_operator_allowlist_is_never_a_machine_overlay_or_a_provider_key(
     tmp_path: pathlib.Path,
 ) -> None:
-    with pytest.raises(schema.MachineError, match=r"machine\.pass_env"):
+    with pytest.raises(schema.MachineError, match=r"machine\.allowed_env"):
         semantics.load_machine(
-            _write(tmp_path, MACHINE + '\n[config.machine]\npass_env = ["X_TOKEN"]\n')
+            _write(tmp_path, MACHINE + '\n[config.machine]\nallowed_env = ["X_TOKEN"]\n')
         )
     with pytest.raises(ValueError, match="never passes a provider key to a machine's tool") as exc:
         config_model.Config.model_validate(
             {
                 "providers": {"anthropic": {"backend": "anthropic", "api_key_env": "MY_KEY"}},
-                "machine": {"pass_env": ["MY_KEY"]},
+                "machine": {"allowed_env": ["MY_KEY"]},
             }
         )
-    assert "[machine].pass_env names provider API key env var MY_KEY;" in str(exc.value)
+    assert "[machine].allowed_env names provider API key env var MY_KEY;" in str(exc.value)
     with pytest.raises(ValueError, match="names provider API key env vars A_KEY, B_KEY;"):
         config_model.Config.model_validate(
             {
@@ -82,7 +82,7 @@ def test_the_operator_allowlist_is_never_a_machine_overlay_or_a_provider_key(
                     "anthropic": {"backend": "anthropic", "api_key_env": "A_KEY"},
                     "second": {"backend": "anthropic", "api_key_env": "B_KEY"},
                 },
-                "machine": {"pass_env": ["B_KEY", "A_KEY"]},
+                "machine": {"allowed_env": ["B_KEY", "A_KEY"]},
             }
         )
 
@@ -91,8 +91,10 @@ def test_a_variable_the_operator_has_not_allowed_refuses_the_run(tmp_path: pathl
     spec = semantics.load_machine(_write(tmp_path, MACHINE))
     refusal = host_preflight.machine_pass_env_refusal(config_model.Config(), spec.states)
     assert refusal is not None and "[states.fetch] asks for X_TOKEN, X_REGION" in refusal
-    assert "[machine].pass_env does not allow" in refusal
-    allowed = config_model.Config.model_validate({"machine": {"pass_env": ["X_TOKEN", "X_REGION"]}})
+    assert "[machine].allowed_env does not allow" in refusal
+    allowed = config_model.Config.model_validate(
+        {"machine": {"allowed_env": ["X_TOKEN", "X_REGION"]}}
+    )
     assert host_preflight.machine_pass_env_refusal(allowed, spec.states) is None
 
 

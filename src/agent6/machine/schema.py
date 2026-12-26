@@ -307,7 +307,7 @@ class ToolState(pydantic.BaseModel):
         timeout_s: The wall-clock cap.
         on: The destination per outcome label.
         pass_env: The operator environment variables the command receives, each of which
-            `[machine].pass_env` must allow or the run is refused at startup.
+            `[machine].allowed_env` must list or the run is refused at startup.
         config: The state's own config layer, above the machine's `[config]`; a tool state
             reads its `sandbox` table.
     """
@@ -417,7 +417,7 @@ PROTECTED_OVERLAY_LEAVES: dict[str, str] = {
         "honoring the repo's content drivers runs repo-controlled code on the host outside the jail"
     ),
     "git.backend": "it names the program that runs agent6's own git operations on the host",
-    "machine.pass_env": (
+    "machine.allowed_env": (
         "it decides which of the operator's environment variables reach a tool jail"
     ),
     "harness.prompt.system_prompt_file": (

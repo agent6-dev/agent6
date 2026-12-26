@@ -447,7 +447,7 @@ Never print a secret or return it as an output.
 - every output is written as plain text to the instance's `journal.jsonl` and `snapshots/`, and `agent6 machine status` prints the blackboard
 - a `tool` state gets a secret through `pass_env`, or fetches it inside the one script that uses it
     - `pass_env = ["X_TOKEN"]` names the environment variables its jailed command receives from the operator's environment
-    - a `tool` state can request only names the operator lists in `[machine].pass_env` (global/repo config or `--config FILE`, never the machine overlay)
+    - a `tool` state can request only names the operator lists in `[machine].allowed_env` (global/repo config or `--config FILE`, never the machine overlay)
 
 ### Templating and list-splicing
 
@@ -525,7 +525,7 @@ when = "verify_fail"
 
 **Operator-only keys.** Refused in both tables, each a load-time error:
 
-- `providers.*`, `presets.*`, `mcp.*`, `telemetry.*`, `container.*`, `agent6.preset`, `budget.allow_plan_overage`, `git.run_repo_hooks`, `git.run_repo_drivers`, `git.backend`, `machine.pass_env`, `notify.on_event`, `git.worktree.base_dir`, `harness.prompt.system_prompt_file`, `skills.extra_dirs`
+- `providers.*`, `presets.*`, `mcp.*`, `telemetry.*`, `container.*`, `agent6.preset`, `budget.allow_plan_overage`, `git.run_repo_hooks`, `git.run_repo_drivers`, `git.backend`, `machine.allowed_env`, `notify.on_event`, `git.worktree.base_dir`, `harness.prompt.system_prompt_file`, `skills.extra_dirs`
 - a state's table also refuses `machine.*`, `harness.parallel.*`, `git.worktree.*` and `git.commit.*`, which are read once for the whole machine: set them in `[config]`
 
 **Budget caps.** A machine or state may lower `budget.max_usd`, `budget.max_tokens_fallback` and `budget.max_plan_points`.

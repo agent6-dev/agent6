@@ -198,7 +198,7 @@ data. So:
     operator's exported secrets do NOT reach it.
     A `tool` state whose command reads any other variable names it:
     `pass_env = ["FEED_TOKEN"]`. The jail passes it only when the operator's own
-    config lists it in `[machine].pass_env`; otherwise `agent6 machine run`
+    config lists it in `[machine].allowed_env`; otherwise `agent6 machine run`
     refuses to start and names the variable.
     Never hard-code a secret in a script or the `.asm.toml`.
   - A state's sandbox is set in its own table, `[states.<name>.config.sandbox]`;

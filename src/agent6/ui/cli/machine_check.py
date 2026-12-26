@@ -59,7 +59,7 @@ def _print_notes(checked: check.CheckedBundle) -> None:
             variables, them = ("variable", "it") if one else ("variables", "them")
             print(
                 f"[states.{name}] receives the environment {variables}"
-                f" {', '.join(state.pass_env)} when [machine].pass_env allows {them}"
+                f" {', '.join(state.pass_env)} when [machine].allowed_env allows {them}"
             )
 
 

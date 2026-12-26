@@ -379,6 +379,7 @@ def test_the_source_column_alone_says_what_a_layer_set(repo: pathlib.Path) -> No
         ("[parallel]\nconcurrency = 2\n", "[harness.parallel]"),
         ("[harness.parallel]\nmax_children = 2\n", "harness.parallel.concurrency"),
         ("[harness.parallel]\nmax_lanes = 2\n", "harness.parallel.concurrency"),
+        ('[machine]\npass_env = ["X_TOKEN"]\n', "machine.allowed_env"),
         ('[workspace]\nbase_dir = "/tmp/x"\n', "[git.worktree]"),
         ('[harness]\nverify_command = ["true"]\n', "harness.verify.command"),
         ("[harness]\nverify_timeout_s = 5\n", "harness.verify.timeout_s"),

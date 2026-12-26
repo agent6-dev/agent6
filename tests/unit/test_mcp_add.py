@@ -512,12 +512,13 @@ def test_pass_env_refuses_the_web_sign_in_secret_at_config_load(*, machine: bool
 
     env = ["AGENT6_WEB_SECRET"]
     raw = (
-        {"machine": {"pass_env": env}}
+        {"machine": {"allowed_env": env}}
         if machine
         else {"mcp": {"servers": {"s": {"command": ["srv"], "pass_env": env}}}}
     )
     with pytest.raises(
-        pydantic.ValidationError, match="AGENT6_WEB_SECRET holds the web sign-in secret"
+        pydantic.ValidationError,
+        match="AGENT6_WEB_SECRET holds the web sign-in secret; remove it from this list",
     ):
         config_model.Config.model_validate(raw)
 
