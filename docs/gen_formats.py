@@ -169,23 +169,47 @@ def _keys(node: ast.AST, variable: str) -> Iterable[str]:
                     yield from _literal(value, name, _bindings(node))
 
 
+def _open_spreads(node: ast.AST, owner: type[Any]) -> None:
+    """Replace each spread `**self.part.method()` in a method with the keys that it adds.
+
+    Args:
+        node: The method, changed in place.
+        owner: The method's class, whose annotation of the part names the class to read.
+    """
+    for mapping in (n for n in ast.walk(node) if isinstance(n, ast.Dict)):
+        for i, (key, value) in enumerate(zip(mapping.keys, mapping.values, strict=True)):
+            if key is not None or not isinstance(value, ast.Call):
+                continue
+            _, part, method = ast.unparse(value.func).split(".")
+            cls = typing.get_type_hints(owner)[part]
+            source = _node(module_path(cls.__module__), f"{cls.__name__}.{method}")
+            returned = next(n.value for n in ast.walk(source) if isinstance(n, ast.Return))
+            variable = returned.id if isinstance(returned, ast.Name) else ""
+            names = dict.fromkeys(_keys(source, variable))
+            mapping.values[i] = ast.Dict(
+                [ast.Constant(name) for name in names], [ast.Constant(None) for _ in names]
+            )
+
+
 def dictionary_fields(path: pathlib.Path, symbol: str, variable: str = "") -> tuple[Field, ...]:
     """Return dictionary keys from a producer, with meanings from its Attributes section."""
     node = _node(path, symbol)
     docs = descriptions(ast.get_docstring(node) or "")
-    names = dict.fromkeys(_keys(node, variable))
+    scope: dict[str, Any] = {}
     if path.is_relative_to(_SRC):
-        module = importlib.import_module(
-            "agent6." + str(path.relative_to(_SRC)).removesuffix(".py").replace("/", ".")
-        )
-        for candidate in ast.walk(node):
-            if isinstance(candidate, ast.FunctionDef) and isinstance(candidate.returns, ast.Name):
-                annotation = vars(module).get(candidate.returns.id)
-                if typing.is_typeddict(annotation):
-                    hints = typing.get_type_hints(annotation)
-                    return tuple(
-                        Field(n, _type_text(hints[n]), _meaning(docs, n, str(path))) for n in names
-                    )
+        dotted = str(path.relative_to(_SRC)).removesuffix(".py").replace("/", ".")
+        scope = vars(importlib.import_module(f"agent6.{dotted}"))
+    if (owner := scope.get(symbol.rpartition(".")[0])) is not None:
+        _open_spreads(node, owner)
+    names = dict.fromkeys(_keys(node, variable))
+    for candidate in ast.walk(node):
+        if isinstance(candidate, ast.FunctionDef) and isinstance(candidate.returns, ast.Name):
+            annotation = scope.get(candidate.returns.id)
+            if typing.is_typeddict(annotation):
+                hints = typing.get_type_hints(annotation)
+                return tuple(
+                    Field(n, _type_text(hints[n]), _meaning(docs, n, str(path))) for n in names
+                )
     return tuple(Field(n, "JSON", _meaning(docs, n, f"{path}:{symbol}")) for n in names)
 
 
@@ -277,13 +301,17 @@ def _list(fields: Iterable[Field]) -> str:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Producer:
-    """Identify an output builder, not a duplicate field schema."""
+    """Identify an output builder, not a duplicate field schema.
+
+    `caption` prints the builder's summary line, and `note` follows it before the list.
+    """
 
     module: str
     symbol: str
     surface: str
     variable: str = ""
     caption: bool = True
+    note: str = ""
 
     @property
     def path(self) -> pathlib.Path:
@@ -291,13 +319,14 @@ class Producer:
         return module_path(self.module)
 
     def render(self) -> str:
-        """Return the surface's entry: its caption and the keys this builder writes."""
+        """Return the surface's entry: its caption, its note and the keys this builder writes."""
         caption = ""
         if self.caption:
             doc = ast.get_docstring(_node(self.path, self.symbol)) or ""
             caption = doc.split("\n\n")[0].replace("\n", " ") + "\n\n"
+        note = f"{self.note}\n\n" if self.note else ""
         fields = dictionary_fields(self.path, self.symbol, self.variable)
-        return f"### {self.surface}\n\n{caption}{_list(fields)}"
+        return f"### {self.surface}\n\n{caption}{note}{_list(fields)}"
 
 
 # These entries select producers; field names, types and meanings come from their code.
@@ -305,16 +334,47 @@ CLI = (
     Producer("viewmodel.listing", "summary_row", "`sessions list --json` row"),
     Producer("viewmodel.listing", "row_json", "`sessions list --json` group fields", "out"),
     Producer("ui.cli.sessions_show", "_cmd_status", "`sessions show --json`"),
-    Producer("viewmodel.review", "as_dict", "`sessions findings --json` review fields", "result"),
+    Producer(
+        "viewmodel.review",
+        "as_dict",
+        "`sessions findings --json` review fields",
+        "result",
+        note="The other fields are those of [ReviewView](#reviewview), without `panels`.\n"
+        "`findings` leaves out a finding that the panel which last observed it folded into another "
+        "one, and without `--all` each finding that is not open.",
+    ),
     Producer(
         "viewmodel.review",
         "as_dict",
         "`sessions findings --json` finding fields",
         "row",
         caption=False,
+        note="The other fields are those of [FindingView](#findingview), without `repeat_label`.\n"
+        "An observation has a `repeat_label` where its panel labelled the finding.",
     ),
-    Producer("viewmodel.receipt", "as_dict", "`sessions receipt --json`", "payload", caption=False),
+    Producer(
+        "viewmodel.receipt",
+        "as_dict",
+        "`sessions receipt --json`",
+        "payload",
+        caption=False,
+        note="The other fields are those of [ReceiptView](#receiptview).",
+    ),
     Producer("viewmodel.config_view", "_leaf_json", "`config show --json` setting"),
+    Producer(
+        "ui.cli.memory_cmds",
+        "_json_record",
+        "`memory list --json` and `memory show --json` fact",
+        caption=False,
+        note="`memory list --json` prints an array of facts, `memory show --json` one fact.",
+    ),
+    Producer(
+        "ui.cli.prompt_cmds",
+        "_as_json",
+        "`prompt show --json`",
+        caption=False,
+        note="The command prints one object: the first model call of a start here, without a task.",
+    ),
 )
 TRANSCRIPT = Producer(
     "providers.provider_types",

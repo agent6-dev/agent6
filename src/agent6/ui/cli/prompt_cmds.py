@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import Literal
+from typing import Any, Literal
 
 from agent6 import paths
 from agent6.app import worktree_setup
@@ -44,25 +44,40 @@ def _cmd_prompt_show(
     ):
         cfg = cfg.with_verify_command(inferred)
     exchange = prompt_preview.model_exchange_for(cfg, cwd, mode, state_dir=paths.state_dir(cwd))
-    print(_as_json(exchange) if as_json else _as_text(exchange))
+    print(json.dumps(_as_json(exchange), indent=2) if as_json else _as_text(exchange))
     return 0
 
 
-def _as_json(x: prompt_preview.ModelExchange) -> str:
-    """Return the exchange as one indented JSON object."""
-    return json.dumps(
-        {
-            "mode": x.mode,
-            "system": x.system,
-            "tools": [
-                {"name": t.name, "description": t.description, "input_schema": t.input_schema}
-                for t in x.tools
-            ],
-            "first_message": x.first_message,
-            "mcp_tools_pending": x.mcp_pending,
-        },
-        indent=2,
-    )
+def _as_json(x: prompt_preview.ModelExchange) -> dict[str, Any]:
+    """Return the exchange as one JSON-ready object.
+
+    Attributes:
+        mode: The mode, as `--mode` names it.
+        system: The system prompt.
+        tools: The built-in tools the call offers.
+        tools[].name: The tool's name.
+        tools[].description: The tool's description.
+        tools[].input_schema: The JSON schema of the tool's arguments.
+        first_message: The first user message, with a placeholder for the task text.
+        mcp_tools_pending: Whether, in `run` mode, enabled MCP servers add tools at the start,
+            which this output leaves out.
+
+    Args:
+        x: The exchange.
+
+    Returns:
+        The object `--json` prints.
+    """
+    return {
+        "mode": x.mode,
+        "system": x.system,
+        "tools": [
+            {"name": t.name, "description": t.description, "input_schema": t.input_schema}
+            for t in x.tools
+        ],
+        "first_message": x.first_message,
+        "mcp_tools_pending": x.mcp_pending,
+    }
 
 
 def _as_text(x: prompt_preview.ModelExchange) -> str:

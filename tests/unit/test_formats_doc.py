@@ -66,6 +66,8 @@ def test_formats_defines_the_support_levels() -> None:
         ("`sessions findings --json` finding fields", "viewmodel.review.as_dict"),
         ("`sessions receipt --json`", "viewmodel.receipt.as_dict"),
         ("`config show --json` setting", "viewmodel.config_view._leaf_json"),
+        ("`memory list --json` and `memory show --json` fact", "ui.cli.memory_cmds._json_record"),
+        ("`prompt show --json`", "ui.cli.prompt_cmds._as_json"),
         (
             "`sessions transcript --json` record",
             "providers.provider_types.TranscriptAttempt.write",
@@ -88,6 +90,20 @@ def test_each_surface_has_one_heading_and_a_listed_producer(heading: str, produc
     listed |= {surface: record for record, surface in generator.RECORD_SURFACES.items()}
     assert generator.build_markdown().count(f"\n### {heading}\n") == 1
     assert listed[heading] == producer
+
+
+def test_every_command_that_takes_json_has_a_heading() -> None:
+    """The page named no output of `memory list`, `memory show` or `prompt show`."""
+    from agent6.ui.cli import parser
+    from tests.unit import test_cli_help_consistency
+
+    walked = test_cli_help_consistency._walk(parser.build_parser(), "agent6")
+    commands = {p.removeprefix("agent6 ") for p, a in walked if "--json" in a.option_strings}
+    assert {"attach", "memory show"} <= commands
+    headings = re.findall(r"^### (.+)$", _generator().build_markdown(), re.MULTILINE)
+    names = {c: f"`{c} --json`" for c in commands} | {"ps": "`agent6 ps` JSON row"}
+    missing = sorted(c for c, name in names.items() if not any(name in h for h in headings))
+    assert not missing, missing
 
 
 def test_no_private_record_prints() -> None:
@@ -145,7 +161,7 @@ def test_a_field_events_share_is_described_once(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> None:
-    """The transcript table follows the writer, including its call and request ids."""
+    """The transcript table follows the writer: it left out the model and tier that served."""
     import json
 
     from agent6 import kinds
@@ -155,14 +171,17 @@ def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> 
         request_headers={},
         request_body={},
         response_status=200,
-        response_body={},
+        response_body={"model": "served", "service_tier": "flex"},
         call_context=kinds.CallContext(),
         request_id="attempt",
     )
     page = _generator().build_markdown()
     section = page.split("### `sessions transcript --json` record\n", 1)[1].split("\n##", 1)[0]
     assert "**Support: durable but private.**" in section
-    assert all(f"\n- `{key}` (" in section for key in json.loads(path.read_text()))
+    written = json.loads(path.read_text())
+    keys = [*written, *(f"response.{key}" for key in written["response"])]
+    assert {"response.model", "response.service_tier"} <= set(keys)
+    assert [key for key in keys if f"\n- `{key}` (" not in section] == []
 
 
 def test_type_text_spells_a_private_module_by_its_public_name() -> None:

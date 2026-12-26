@@ -139,6 +139,9 @@ Print a one-shot liveness and progress summary for a run.
 
 Return JSON-ready evidence, including nested boundary models and merge facts.
 
+The other fields are those of [ReviewView](#reviewview), without `panels`.
+`findings` leaves out a finding that the panel which last observed it folded into another one, and without `--all` each finding that is not open.
+
 - `summary` (`JSON`): The shared review label, distinguishing absent panels from unreadable evidence.
 - `merge_guard` (`JSON`): The open-block and unreadable-evidence merge facts.
 - `rule_sources` (`JSON`): The latest panel's recorded rule sources.
@@ -146,9 +149,14 @@ Return JSON-ready evidence, including nested boundary models and merge facts.
 
 ### `sessions findings --json` finding fields
 
+The other fields are those of [FindingView](#findingview), without `repeat_label`.
+An observation has a `repeat_label` where its panel labelled the finding.
+
 - `line_origin` (`JSON`): The latest observation's attribution evidence, added to each finding.
 
 ### `sessions receipt --json`
+
+The other fields are those of [ReceiptView](#receiptview).
 
 - `revert_request` (`JSON`): A proposed task for preparing a reversal, not a command to execute.
 - `revert_commands` (`JSON`): The `git revert` lines of `text`, in order.
@@ -177,6 +185,32 @@ Return one leaf's JSON view, shared by the full dump and the single-key path.
 - `model_role` (`JSON`): The role whose model picker the leaf opens; "" for every other leaf.
 - `description_points` (`JSON`): The description's points, one per line in an editor.
 
+### `memory list --json` and `memory show --json` fact
+
+`memory list --json` prints an array of facts, `memory show --json` one fact.
+
+- `name` (`JSON`): The fact's name.
+- `first_line` (`JSON`): The fact's first line that is not blank, without its heading marks; `(empty)` without one.
+- `written_by` (`JSON`): The id of the session whose write created the fact, `operator` for `agent6 memory add`, or null when unrecorded.
+- `written_at` (`JSON`): When that write was recorded, in UTC to the minute, or null when unrecorded.
+- `edited_by` (`JSON`): The id of the session that last wrote the fact after its creation, or null without such a write on record.
+- `edited_at` (`JSON`): When that write was recorded, in UTC to the minute, or null without one.
+- `reads` (`JSON`): How many times sessions read the fact.
+- `last_read_by` (`JSON`): The id of the session that last read the fact, or null when unread.
+
+### `prompt show --json`
+
+The command prints one object: the first model call of a start here, without a task.
+
+- `mode` (`JSON`): The mode, as `--mode` names it.
+- `system` (`JSON`): The system prompt.
+- `tools` (`JSON`): The built-in tools the call offers.
+- `tools[].name` (`JSON`): The tool's name.
+- `tools[].description` (`JSON`): The tool's description.
+- `tools[].input_schema` (`JSON`): The JSON schema of the tool's arguments.
+- `first_message` (`JSON`): The first user message, with a placeholder for the task text.
+- `mcp_tools_pending` (`JSON`): Whether, in `run` mode, enabled MCP servers add tools at the start, which this output leaves out.
+
 ### `sessions transcript --json` record
 
 **Support: durable but private.**
@@ -194,6 +228,8 @@ The command prints an array with one record per model attempt.
 - `request.headers` (`JSON`): The request headers, with secret-bearing values redacted.
 - `request.body` (`JSON`): The redacted body.
 - `response` (`JSON`): What the attempt received before it ended.
+- `response.model` (`JSON`): The model that served the call, when reported.
+- `response.service_tier` (`JSON`): The processing tier that served the call, when reported.
 - `response.status` (`JSON`): The HTTP status, or 0 when no response opened.
 - `response.headers` (`JSON`): The response headers, with secret-bearing values redacted.
 - `response.body` (`JSON`): The parsed response body or raw error text.

@@ -62,7 +62,29 @@ def _cmd_memory_list(*, as_json: bool = False) -> int:
 
 
 def _json_record(name: str, first: str, use: memory.MemoryUse) -> dict[str, str | int | None]:
-    """Return the fact fields shared by list and show."""
+    """Return the fact fields shared by list and show.
+
+    Attributes:
+        name: The fact's name.
+        first_line: The fact's first line that is not blank, without its heading marks;
+            `(empty)` without one.
+        written_by: The id of the session whose write created the fact, `operator` for
+            `agent6 memory add`, or null when unrecorded.
+        written_at: When that write was recorded, in UTC to the minute, or null when unrecorded.
+        edited_by: The id of the session that last wrote the fact after its creation, or null
+            without such a write on record.
+        edited_at: When that write was recorded, in UTC to the minute, or null without one.
+        reads: How many times sessions read the fact.
+        last_read_by: The id of the session that last read the fact, or null when unread.
+
+    Args:
+        name: The fact's name.
+        first: Its first line, as the index shows it.
+        use: Its use record.
+
+    Returns:
+        The JSON-ready record.
+    """
     created, edited = use.created, use.updated
     if edited == created:
         edited = None
