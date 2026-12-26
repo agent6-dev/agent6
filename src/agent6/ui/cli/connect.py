@@ -614,10 +614,8 @@ def _credential_step(
         choice = "key"
         if name not in provider_templates.PROVIDER_TEMPLATES:
             choice = connect_oauth.prompt_credential(name, to_repo=to_repo)
-        if choice == "none":
-            return 0
-        if choice == "key":
-            return _store_key(name, backend, entry, verify)
+        if choice in ("key", "none"):
+            return _store_key(name, backend, entry, verify, ask=choice == "key")
         entry = _current_entry(name, config_paths)
         if (
             entry is None
@@ -631,7 +629,12 @@ def _credential_step(
 
 
 def _store_key(
-    name: str, backend: str, entry: provider_config.ProviderEntry | None, verify: bool
+    name: str,
+    backend: str,
+    entry: provider_config.ProviderEntry | None,
+    verify: bool,
+    *,
+    ask: bool = True,
 ) -> int:
     try:
         secrets = secret_store.load_secrets()
@@ -645,7 +648,7 @@ def _store_key(
     )
     in_use = source if state == "ok" and source != "none" else ""
     try:
-        api_key = _prompt_api_key(name, in_use=in_use)
+        api_key = _prompt_api_key(name, in_use=in_use) if ask else ""
     except EOFError:
         api_key = ""
     if api_key:

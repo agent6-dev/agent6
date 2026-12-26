@@ -15,7 +15,7 @@ from unittest import mock
 import pytest
 
 from agent6 import paths
-from agent6.config import model, provider_config, provider_templates
+from agent6.config import model, provider_config, provider_templates, secret_store
 from agent6.ui.cli import completers, connect
 from agent6.ui.cli import entry as cli_entry
 from tests.unit import test_sessions_remove_confirm as terminal
@@ -242,6 +242,20 @@ connect.model.offer_default_model = mock.Mock()
         }
     else:
         assert "oauth" not in saved and "auth_style" not in saved
+
+
+def test_no_credential_names_the_saved_key_a_new_endpoint_receives(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Choosing none after a URL change: the saved key stays in use and connect says so."""
+    config.write_text('[providers.work]\nbackend = "openai"\nbase_url = "https://old.example/v1"\n')
+    secret_store.save_secret("work", "sk-old")
+    answers = ["", "https://new.example/v1", "none"]
+    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=answers))
+    monkeypatch.setattr(connect.model, "offer_default_model", mock.Mock())
+    assert cli_entry.main(["connect", "work"]) == 0
+    assert "No key entered; the key from secrets.toml stays in use." in capsys.readouterr().out
+    assert secret_store.resolve_api_key("work", None) == "sk-old"
 
 
 def test_refusing_an_insecure_issuer_leaves_the_auth_style_alone(
