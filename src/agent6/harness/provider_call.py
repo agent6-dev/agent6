@@ -294,6 +294,7 @@ def call_with_media_recovery(
     conversation: loop_conversation.Conversation,
     recovery: MediaRecovery,
     *,
+    origins: bool = False,
     emit: Callable[..., None] | None = None,
     changed: Callable[[], None] | None = None,
 ) -> provider_types.ProviderResponse:
@@ -303,6 +304,7 @@ def call_with_media_recovery(
         send: The provider call, including its ordinary transient-error policy.
         conversation: The canonical history, never a copy reconstructed from wire data.
         recovery: Facts and rejections for this role's resolved route.
+        origins: Whether the request says who delivered each text, for a provider that reads it.
         emit: The journal emitter, when present.
         changed: Saves canonical history after a refusal, when present.
 
@@ -320,13 +322,13 @@ def call_with_media_recovery(
     if (recovery.replace(conversation, None, emit) or limited) and changed is not None:
         changed()
     try:
-        return send(conversation.to_wire())
+        return send(conversation.to_wire(origins=origins))
     except provider_types.MediaInputError as exc:
         if not recovery.replace(conversation, exc, emit):
             raise
         if changed is not None:
             changed()
-    return send(conversation.to_wire())
+    return send(conversation.to_wire(origins=origins))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

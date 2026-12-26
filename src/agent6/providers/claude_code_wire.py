@@ -180,6 +180,14 @@ def message_texts(message: Mapping[str, Any]) -> list[str]:
     return [str(b.get("text", "")) for b in message_blocks(message) if b.get("type") == "text"]
 
 
+def from_user(message: Mapping[str, Any]) -> bool:
+    """Return whether a text of the message is from the operator or the parent run."""
+    return any(
+        b.get("type") == "text" and b.get("origin") in ("operator", "parent")
+        for b in message_blocks(message)
+    )
+
+
 def message_images(message: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Return a user message's own image blocks, which an operator sent with its text."""
     return [
@@ -328,15 +336,18 @@ def render_history(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     return content
 
 
-def user_line(content: str | list[dict[str, Any]]) -> dict[str, Any]:
-    """Return the stdin line that sends user text or retained replay blocks."""
-    return {
-        "type": "user",
-        "message": {
-            "role": "user",
-            "content": [{"type": "text", "text": content}] if isinstance(content, str) else content,
-        },
-    }
+def user_line(content: list[dict[str, Any]], *, synthetic: bool = False) -> dict[str, Any]:
+    """Return the stdin line that sends a user message's blocks.
+
+    Args:
+        content: The text and media blocks.
+        synthetic: No text is the user's: Claude Code tells the model so.
+
+    Returns:
+        The line.
+    """
+    line: dict[str, Any] = {"type": "user", "message": {"role": "user", "content": content}}
+    return {**line, "isSynthetic": True} if synthetic else line
 
 
 def mcp_answer(request_id: str, rpc_id: Any, result: dict[str, Any]) -> dict[str, Any]:

@@ -97,13 +97,13 @@ def continue_session(
             )
         if tail.texts and tool_use_id == answered[-1]:
             # Before the last answer, so that the CLI holds the texts when the round completes.
-            claude_code_session.write(s, claude_code_wire.user_line(tail.user_content()))
+            claude_code_session.write(s, tail.user_line())
         claude_code_session.write(
             s, claude_code_wire.mcp_answer(call.request_id, call.rpc_id, {"content": content})
         )
     if tail.texts and not answered:
         # The CLI waits for a message, or it refused every call and already runs its next round.
-        claude_code_session.write(s, claude_code_wire.user_line(tail.user_content()))
+        claude_code_session.write(s, tail.user_line())
     s.pending = ()
 
 

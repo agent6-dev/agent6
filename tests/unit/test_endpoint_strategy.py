@@ -368,6 +368,22 @@ def test_endpoint_fallback_replaces_a_local_restart() -> None:
     assert "New summary." in str(after) and "Old summary." not in str(after)
 
 
+@pytest.mark.parametrize("origin", ["harness", "operator", "parent"])
+def test_an_endpoint_clear_keeps_the_notice_that_opens_the_history(
+    origin: loop_conversation.NoticeOrigin,
+) -> None:
+    """A parent's steer that opens a history stays its opening, as when it had no origin."""
+    conv = loop_conversation.Conversation()
+    conv.notice("the opening", origin=origin)
+    conv.assistant([{"type": "text", "text": "Old dialogue"}])
+    conv.notice("newer")
+    writer = fixtures.Writer(fixtures.response(""))
+    turn = fixtures.context(writer, writer, [], conversation=conv)
+    assert driver.Endpoint().clear_context(turn, strict=False, starting_task="", request=None)
+    assert conv.to_wire()[0]["content"][0]["text"] == "the opening"
+    assert "Old dialogue" not in str(conv.to_wire())
+
+
 @pytest.mark.parametrize("source", ["operator", "model", "harness"])
 def test_restored_signed_summary_does_not_change_the_task_author(
     source: loop_conversation.TaskSource, tmp_path: pathlib.Path

@@ -109,7 +109,7 @@ class _Scheduled:
                 and isinstance(first := messages[0], history.UserMessage)
                 and len(first.items) == 1
                 and isinstance(item := first.items[0], history.Notice)
-                and item.origin in ("operator", "harness")
+                and item.origin in ("harness", "operator", "parent")
                 and (self.endpoint or item.images)
             ):
                 opening = first

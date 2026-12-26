@@ -38,7 +38,7 @@ from agent6.prompts import notices
 from agent6.sessions import outputs as session_outputs
 
 TaskSource = Literal["harness", "operator", "model", "panel"]
-NoticeOrigin = TaskSource | Literal["plan", "restart", "contract", "reply_count"]
+NoticeOrigin = TaskSource | Literal["contract", "parent", "plan", "reply_count", "restart"]
 # Reloads an operator's image a snapshot names; a string says why it cannot be shown.
 ImageLoader = Callable[[operator_input.ImageRef], "kinds.MediaAttachment | str"]
 
@@ -132,11 +132,13 @@ class Notice:
     """Harness or operator text in a user message.
 
     The initial task, nudges, critiques, steering and the tier-2 restart summary
-    are notices. Snapshots keep the origin. Providers receive plain text.
+    are notices. Snapshots and requests to Claude Code keep the origin. Other providers
+    receive plain text.
 
     Attributes:
         text: The text.
-        origin: Who delivered the notice. A local summary is a `restart`.
+        origin: Who delivered the notice. A local summary is a `restart`, a steer from the
+            parent run a `parent`.
         operator_words: Verbatim inputs within a rendered task, steer, answer notice or restart.
         result_index: Zero-based position of this answer's capped result in the same message.
         images: The images the operator sent with the text, which names each by its label.
@@ -432,7 +434,7 @@ class Conversation:
 
         Args:
             text: The notice.
-            origin: `operator` for the task, a steer or an answer.
+            origin: `operator` for the task, a steer or an answer; `parent` for a parent's steer.
             operator_words: The operator input without its harness framing.
             images: The images the operator sent with the text.
             outputs: The saved output a verify notice names.
@@ -704,11 +706,12 @@ class Conversation:
 
     # ---- the wire boundary ----------------------------------------------
 
-    def to_wire(self, *, snapshot: bool = False) -> list[dict[str, Any]]:
+    def to_wire(self, *, snapshot: bool = False, origins: bool = False) -> list[dict[str, Any]]:
         """Return the provider or snapshot message list.
 
         Args:
             snapshot: Include notice origins, operator words and saved outputs for resume.
+            origins: Include notice origins, for a provider that reads them.
 
         Returns:
             Fresh dicts for user messages with `cache_control` stamped at the mark
@@ -736,7 +739,7 @@ class Conversation:
                         block["unshown_answer"] = item.unshown_answer
                 else:
                     block = {"type": "text", "text": item.text}
-                    if snapshot and item.origin != "harness":
+                    if (snapshot or origins) and item.origin != "harness":
                         block["origin"] = item.origin
                     if snapshot and item.operator_words:
                         block["operator_words"] = list(item.operator_words)
@@ -978,14 +981,15 @@ def _parse_user_block(
             or words is None
             or origin
             not in (
-                "harness",
-                "operator",
-                "model",
-                "panel",
-                "plan",
-                "restart",
                 "contract",
+                "harness",
+                "model",
+                "operator",
+                "panel",
+                "parent",
+                "plan",
                 "reply_count",
+                "restart",
             )
         ):
             raise ValueError(f"malformed conversation: {where} is not a plain text block")

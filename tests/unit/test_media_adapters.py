@@ -10,7 +10,10 @@ import httpx2
 import pytest
 
 from agent6 import kinds, media
-from agent6.harness import loop_conversation, provider_call
+from agent6.app import role_providers
+from agent6.config import model as config_model
+from agent6.harness import loop_conversation, loop_drive, provider_call
+from agent6.harness.compaction import window
 from agent6.providers import (
     anthropic,
     chatgpt,
@@ -24,6 +27,7 @@ from agent6.providers import (
     transport,
 )
 from agent6.sessions import event_log
+from tests.unit import test_harness
 
 
 class _Credential:
@@ -206,6 +210,46 @@ def test_media_wire_bodies_and_attribution(
         if parts:
             expected.append({"type": "message", "role": "user", "content": parts})
         assert body["input"] == expected
+
+
+@pytest.mark.parametrize("api", ["anthropic", "openai", "responses", "chatgpt"])
+def test_a_runs_http_request_does_not_say_who_wrote_a_text(
+    monkeypatch: pytest.MonkeyPatch, api: str
+) -> None:
+    """Only Claude Code reads the `origin` of a text; Anthropic's API refuses the unknown key."""
+    captured: list[str] = []
+
+    def post(*args: Any, **kwargs: Any) -> httpx2.Response:
+        captured.append(kwargs["content"].decode())
+        return httpx2.Response(200, json=_response(api))
+
+    def stream(*args: Any, **kwargs: Any) -> contextlib.AbstractContextManager[httpx2.Response]:
+        captured.append(kwargs["content"].decode())
+        event = {"type": "response.completed", "response": _response(api)}
+        return contextlib.nullcontext(
+            httpx2.Response(200, text="data: " + json.dumps(event) + "\n\n")
+        )
+
+    monkeypatch.setattr(transport, "http_post", post)
+    monkeypatch.setattr(stream_lifecycle, "http_stream", stream)
+    entry = {"backend": api, **({"base_url": "https://test/v1"} if api == "responses" else {})}
+    cfg = config_model.Config.model_validate(
+        {"providers": {"p": entry}, "models": {"default": {"model": "p/m"}}}
+    )
+    endpoint = role_providers.endpoint_compaction(cfg, cfg.models.resolve("worker"))
+    harness = test_harness._wf(
+        provider=_provider(api), compaction=window.CompactionSettings(endpoint=endpoint)
+    )
+    conv = loop_conversation.Conversation()
+    conv.notice("the operator's task", origin="operator")
+    conv.assistant([{"type": "text", "text": "working"}])
+    conv.notice("the parent's steer", origin="parent")
+
+    loop_drive._send_worker_request(harness, "s", conv, [], test_harness._state(), 1)
+
+    (body,) = captured
+    assert "the operator's task" in body and "the parent's steer" in body
+    assert '"origin"' not in body
 
 
 @pytest.mark.parametrize("api", ["anthropic", "openai", "responses", "chatgpt"])

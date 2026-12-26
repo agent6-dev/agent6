@@ -293,6 +293,8 @@ def _send_worker_request(
                     harness.media_rejections.setdefault(harness.media_input.route, set()),
                     append_only=harness.compaction.endpoint.writes_summary,
                 ),
+                # The one provider that keeps a session, Claude Code, marks the texts no user wrote.
+                origins=harness.compaction.endpoint.keeps_session,
                 emit=harness.emit,
                 changed=lambda: loop_resume.save_resume_snapshot(
                     harness,

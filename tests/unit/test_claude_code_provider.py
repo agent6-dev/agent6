@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import dataclasses
 import io
 import json
 import os
@@ -21,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import IO, Any
+from typing import IO, Any, get_args
 from unittest import mock
 
 import pytest
@@ -30,7 +31,9 @@ from agent6 import budget as agent6_budget
 from agent6 import kinds, portable
 from agent6.app import role_providers
 from agent6.config import model as config_model
-from agent6.harness import operator_bridge, result_fit
+from agent6.harness import loop_conversation, loop_drive, operator_bridge, result_fit
+from agent6.harness.compaction import window
+from agent6.prompts import compaction, notices
 from agent6.providers import (
     claude_code,
     claude_code_session,
@@ -41,6 +44,7 @@ from agent6.providers import (
 )
 from agent6.sessions import event_log
 from agent6.viewmodel import transcript_render
+from tests.unit import test_harness
 
 FAKE = pathlib.Path(__file__).with_name("fake_claude.py")
 TOOLS = [
@@ -70,7 +74,12 @@ TOOLS = [
 USER0: list[dict[str, Any]] = [
     {"role": "user", "content": [{"type": "text", "text": "TASK:\nwrite hello"}]}
 ]
-_IMAGE = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "eA=="}}
+_IMAGE = kinds.MediaAttachment(b"x", "image/png", "")
+_NOTICE = loop_conversation.Notice(notices.render(notices.Topic.VERIFY, "the gate is red"))
+_STEER = loop_conversation.Notice(
+    "OPERATOR STEERING (a mid-run instruction from the operator):\nstop here", "operator"
+)
+_PARENT_STEER = loop_conversation.Notice(f"{operator_bridge.PARENT_STEERING}\nstop here", "parent")
 
 
 def _install(tmp_path: pathlib.Path, scenario: dict[str, Any]) -> tuple[str, pathlib.Path]:
@@ -542,39 +551,85 @@ def test_a_turn_without_texts_sends_its_answers_alone_and_in_order(tmp_path: pat
     provider.close()
 
 
-@pytest.mark.parametrize("images", [[], [_IMAGE]], ids=["words", "image"])
-def test_the_turns_texts_go_in_one_user_line_just_before_the_last_answer(
-    tmp_path: pathlib.Path, images: list[dict[str, Any]]
-) -> None:
-    """A notice and a steer go in one user line just before the last answer, and in no answer.
+def _deliver(
+    provider: claude_code.ClaudeCodeProvider,
+    conv: loop_conversation.Conversation,
+    said: list[loop_conversation.Notice],
+) -> provider_types.ProviderResponse:
+    """Add the notices to the history and make the call a run on this provider makes."""
+    for notice in said:
+        conv.notice(notice.text, origin=notice.origin, images=notice.images)
+    harness = test_harness._wf(
+        provider=provider,
+        compaction=window.CompactionSettings(endpoint=claude_code.ENDPOINT_COMPACTION),
+    )
+    return loop_drive._send_worker_request(harness, "s", conv, TOOLS, test_harness._state(), 1)
 
-    In an answer they read as the command's own output: a child distrusted its parent's steer.
+
+@pytest.mark.parametrize(
+    ("said", "marked"),
+    [
+        ([_NOTICE], True),
+        ([_STEER], False),
+        ([_PARENT_STEER], False),
+        ([_NOTICE, _STEER, loop_conversation.Notice("a third text")], False),
+        ([dataclasses.replace(_STEER, images=(_IMAGE,)), _NOTICE], False),
+    ],
+    ids=["notice", "steer", "parent", "notice-steer-notice", "image-notice"],
+)
+def test_the_turns_texts_go_in_one_line_marked_when_the_user_wrote_none_of_them(
+    tmp_path: pathlib.Path, said: list[loop_conversation.Notice], marked: bool
+) -> None:
+    """Claude Code presented every notice as a message of the user's.
+
+    The line goes just before the last answer. In an answer its texts read as the command's own
+    output: a child distrusted its parent's steer.
     """
-    notice = '<harness topic="verify">the gate is red</harness>'
-    steer = f"{operator_bridge.PARENT_STEERING}\nstop here"
     provider, cap, history = _two_calls(tmp_path, "R1", "R2")
     before = len(_stdin(cap))
-    history[-1]["content"].append({"type": "text", "text": notice})
-    history.append({"role": "user", "content": [{"type": "text", "text": steer}, *images]})
-    second = provider.call(system="s", messages=history, tools=TOOLS)
+    conv = loop_conversation.Conversation.from_wire(history)
+    second = _deliver(provider, conv, said)
     assert second.text == "after" and second.stop_reason == "end_turn"
     sent = _stdin(cap)[before:]
     assert [line["type"] for line in sent] == ["control_response", "user", "control_response"]
     assert sent[1]["message"] == {
         "role": "user",
-        "content": [{"type": "text", "text": f"{notice}\n\n{steer}"}, *images],
+        "content": [
+            {"type": "text", "text": "\n\n".join(notice.text for notice in said)},
+            *(loop_conversation.image_block(image) for notice in said for image in notice.images),
+        ],
     }
+    assert sent[1].get("isSynthetic") is (True if marked else None)
     assert _tool_answers(cap) == [
         [{"type": "text", "text": "R1"}],
         [{"type": "text", "text": "R2"}],
     ]
     assert len(_spawns(cap)) == 1  # no respawn
 
-    provider.call(system="resumed", messages=history, tools=TOOLS)
+    # The first line of a process holds the task as well, so it is never marked.
+    provider.call(system="resumed", messages=conv.to_wire(origins=True), tools=TOOLS)
     assert len(_spawns(cap)) == 2
-    replay = _user_texts(cap)[-1]
-    assert (replay.count(notice), replay.count(steer)) == (1, 1)
+    replay = next(line for line in reversed(_stdin(cap)) if line["type"] == "user")
+    assert "isSynthetic" not in replay
+    assert all(json.dumps(replay).count(json.dumps(n.text)[1:-1]) == 1 for n in said)
     provider.close()
+
+
+def test_every_text_the_operator_or_the_parent_did_not_write_is_marked() -> None:
+    """A new origin is not the user's until it is named here; no origin is the harness's."""
+    session = mock.MagicMock(consumed=(), pending=())
+
+    def marked(text: str, origin: loop_conversation.NoticeOrigin = "harness") -> bool:
+        conv = loop_conversation.Conversation()
+        conv.notice(text, origin=origin)
+        tail = claude_code_session.continuation(session, conv.to_wire(origins=True))
+        assert tail is not None
+        return "isSynthetic" in tail.user_line()
+
+    origins = [o for part in get_args(loop_conversation.NoticeOrigin) for o in get_args(part)]
+    assert {o for o in origins if not marked("said", o)} == {"operator", "parent"}
+    # The harness delivers the block of a run's `--pin`, which quotes the operator.
+    assert marked(compaction.pinned_block(["never rebase"]))
 
 
 def test_the_persist_threshold_counts_each_result_without_the_turns_texts(
@@ -1797,10 +1852,18 @@ def test_the_result_cap_follows_the_role_that_drives_the_session() -> None:
     assert session_runtime.tool_result_cap_bytes(cfg, "worker") == result_fit.TOOL_RESULT_CAP_BYTES
 
 
-def test_the_turns_notices_survive_a_turn_the_cli_refused_whole(
-    tmp_path: pathlib.Path, request: pytest.FixtureRequest
+@pytest.mark.parametrize(
+    ("said", "marked"),
+    [([_NOTICE], True), ([_STEER], False), ([_NOTICE, _STEER], False)],
+    ids=["notice", "steer", "notice-steer"],
+)
+def test_the_turns_texts_survive_a_turn_the_cli_refused_whole(
+    tmp_path: pathlib.Path,
+    request: pytest.FixtureRequest,
+    said: list[loop_conversation.Notice],
+    marked: bool,
 ) -> None:
-    """The turn's notices reach the CLI when it refused every call.
+    """The turn's texts reach the CLI when it refused every call, marked as in any other turn.
 
     Its next round already runs and no answer is owed, so the user line goes alone.
     """
@@ -1824,25 +1887,31 @@ def test_the_turns_notices_survive_a_turn_the_cli_refused_whole(
     request.addfinalizer(provider.close)
     first = provider.call(system="s", messages=USER0, tools=TOOLS)
     assert first.refused
-    steer = "OPERATOR STEERING: stop and write the failing test first"
-    messages: list[dict[str, Any]] = [
-        *USER0,
-        {"role": "assistant", "content": first.raw["content"]},
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "tool_result",
-                    "tool_use_id": "toolu_1",
-                    "content": '{"error": "InputValidationError"}',
-                },
-                {"type": "text", "text": steer},
-            ],
-        },
-    ]
-    second = provider.call(system="s", messages=messages, tools=TOOLS)
-    assert second.text == "again"
-    assert steer in _user_texts(cap)
+    conv = loop_conversation.Conversation.from_wire(
+        [
+            *USER0,
+            {"role": "assistant", "content": first.raw["content"]},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "toolu_1",
+                        "content": '{"error": "InputValidationError"}',
+                    }
+                ],
+            },
+        ]
+    )
+    before = len(_stdin(cap))
+    assert _deliver(provider, conv, said).text == "again"
+    # The fake reads the line after it has ended the round it was already in.
+    deadline = time.monotonic() + 5
+    while len(_stdin(cap)) == before and time.monotonic() < deadline:
+        time.sleep(0.02)
+    (sent,) = _stdin(cap)[before:]
+    assert _user_texts(cap)[-1] == "\n\n".join(notice.text for notice in said)
+    assert sent.get("isSynthetic") is (True if marked else None)
 
 
 def test_two_text_blocks_in_a_round_stay_separated(tmp_path: pathlib.Path) -> None:

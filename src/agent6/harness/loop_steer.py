@@ -331,7 +331,7 @@ def operator_state(
             operator_words=tuple("\n".join(item.answers) for item in operators),
         )
     if parents := [item for item in late if item.answered_by]:
-        # The parent's model wrote these: a notice as its steer is, with no ruling recorded.
+        # The parent's model wrote these: a harness notice, with no ruling recorded.
         conversation.notice(answers_notice(PARENT_ANSWERS, parents))
     harness.emit(journal_operator.QuestionDelivered(ids=[item.id for item in late]))
     return True

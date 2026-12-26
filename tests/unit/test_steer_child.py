@@ -16,6 +16,7 @@ import pytest
 from agent6 import child_records, directive, kinds
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, operator_bridge, run_chain, toolset
+from agent6.harness.compaction import retention
 from agent6.harness.parallel import admission
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import work as child_work
@@ -404,6 +405,12 @@ def test_a_parents_steer_is_an_instruction_whatever_it_says(text: str) -> None:
     parent = events[1]
     assert isinstance(parent, journal_operator.SteerFromParent)
     assert (parent.text, parent.chars) == (text, len(text))
+    # The history names the parent as the author; every reader of the operator's words skips it.
+    steered = conversation.messages[-1]
+    assert isinstance(steered, loop_conversation.UserMessage)
+    (notice,) = steered.items
+    assert isinstance(notice, loop_conversation.Notice) and notice.origin == "parent"
+    assert retention.operator_words(notice) == () and conversation.initiator == "agent"
 
 
 def test_a_childs_transcript_names_its_parent_as_the_speaker(tmp_path: pathlib.Path) -> None:

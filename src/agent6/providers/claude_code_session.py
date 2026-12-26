@@ -180,16 +180,19 @@ class Tail:
         results: The pending tool results by tool_use id.
         texts: The text blocks that follow them (notices, nudges, steer text).
         images: The image blocks an operator sent with those texts.
+        synthetic: No text is the operator's or the parent run's.
     """
 
     results: dict[str, list[dict[str, Any]]]
     texts: tuple[str, ...]
-    images: tuple[dict[str, Any], ...] = ()
+    images: tuple[dict[str, Any], ...]
+    synthetic: bool
 
-    def user_content(self) -> str | list[dict[str, Any]]:
-        """Return the texts as one user line's content, with the images after them."""
-        text = "\n\n".join(self.texts)
-        return [{"type": "text", "text": text}, *self.images] if self.images else text
+    def user_line(self) -> dict[str, Any]:
+        """Return the texts as one user line, with the images after them."""
+        # Two lines would lose their order: CLI 2.1.355 gives most models the marked one last.
+        text = {"type": "text", "text": "\n\n".join(self.texts)}
+        return claude_code_wire.user_line([text, *self.images], synthetic=self.synthetic)
 
 
 def continuation(s: Session, messages: Sequence[Mapping[str, Any]]) -> Tail | None:
@@ -231,7 +234,8 @@ def continuation(s: Session, messages: Sequence[Mapping[str, Any]]) -> Tail | No
         return None
     texts = tuple(text for m in carried for text in claude_code_wire.message_texts(m))
     images = tuple(image for m in carried for image in claude_code_wire.message_images(m))
-    return Tail(results=results, texts=texts, images=images) if results or texts else None
+    synthetic = not any(claude_code_wire.from_user(m) for m in carried)
+    return Tail(results, texts, images, synthetic) if results or texts else None
 
 
 def serve_inline(s: Session, msg: dict[str, Any]) -> bool:

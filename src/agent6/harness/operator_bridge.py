@@ -303,7 +303,7 @@ class Steering:
             state.settled.restart()
             self.log(f"  injecting the parent's steer ({len(said)} chars)")
             self.emit(journal_operator.SteerFromParent(chars=len(said), text=said))
-            conversation.notice(steer_text)
+            conversation.notice(steer_text, origin="parent")
             return None
         return self.operator_steer(
             conversation, turn, state, text, heading=heading, images=images, message_id=message_id

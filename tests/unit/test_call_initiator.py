@@ -77,12 +77,12 @@ def test_the_initiator_follows_the_latest_notice_origin() -> None:
 def test_checkpoint_preserves_notice_authors_but_the_provider_gets_plain_text(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A resumed steer keeps its author even beside an identical harness notice."""
+    """A resumed steer keeps its author, the operator or the parent, beside a harness notice."""
     snap = tmp_path / "loop_state.json"
     harness = test_harness._wf(root=tmp_path, resume_state_path=snap)
     state = test_harness._state()
     conv = loop_conversation.Conversation()
-    for origin in ("operator", "harness"):
+    for origin in ("operator", "harness", "parent"):
         conv.notice("same words", origin=origin)
     wire = loop_prepare.turn_pre_call(
         harness,
