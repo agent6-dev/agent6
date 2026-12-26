@@ -484,15 +484,15 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `server` (`str`): MCP server name or, for a rejected editor entry, its position in `mcpServers`.
 - `session_id` (`str`): Session identifier.
 - `sha` (`str`): The commit identifier, possibly abbreviated.
-- `sizing` (`object`): The numbers of the decision; null in older records.
+- `sizing` (`object`): Decision inputs and limits, null in older records.
 - `sizing.chars_per_token` (`float`): The ratio the automatic limits used.
 - `sizing.drop_at_chars` (`int`): The drop limit in force.
-- `sizing.keep_recent_chars` (`int`): The cap on kept turns in force.
+- `sizing.keep_recent_chars` (`int`): The character limit for retained turns.
 - `sizing.limits` (`Literal['configured', 'window', 'default']`): Where the limits came from: the config, the model's window, or the fixed values.
-- `sizing.prompt_tokens` (`int`): The provider's count of the last prompt; null without a count that still applies.
-- `sizing.ratio_call_id` (`str`): The model call the ratio was measured on; empty for the constant 4.
+- `sizing.prompt_tokens` (`int`): The provider's token count for the last prompt, or null if no count applies.
+- `sizing.ratio_call_id` (`str`): Call ID for the ratio, empty for the default of 4 characters per token.
 - `sizing.ratio_chars` (`int`): Characters counted for that call's request, or zero.
-- `sizing.ratio_tokens` (`int`): Prompt tokens the provider counted for it, or zero.
+- `sizing.ratio_tokens` (`int`): Prompt tokens the provider counted for that call, or zero.
 - `sizing.request_chars` (`int`): Characters agent6 counted: system prompt, tool definitions and the whole history.
 - `sizing.summarize_at_chars` (`int`): The summary limit in force.
 - `sizing.tool_result_chars` (`int`): Characters of tool results that count toward the drop limit.
@@ -1073,14 +1073,14 @@ Shared fields: `turn`.
 - `idle` (`int`): Consecutive settled turns.
 
 ### nudge.went_quiet
-A response with no complete tool call prompted the model to continue.
+agent6 asked the model to continue after a response with no complete tool call.
 
 Shared fields: `turn`, `nudges_used`, `output_tokens`.
 
 - `nudges_max` (`int`): Maximum notices allowed for this condition.
 - `starved` (`bool, optional`): Whether the response ended on the output cap with no text and no tool call.
 - `cut` (`Literal['context_window', 'output_cap'], optional`): What cut the response off; null when nothing did.
-- `setting` (`str, optional`): The config key that sets the output cap; empty when the output cap did not cut the response or the route has none.
+- `setting` (`str, optional`): The config key that sets the output cap, empty if the cap did not cut the response off or the route has no such key.
 
 ### operator.presence
 The operator's observed attachment state changed.

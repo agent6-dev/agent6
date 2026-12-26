@@ -96,7 +96,7 @@ An off-list `fetch` host offers "allow" (`allow_once`) for this URL, "allow host
 - `model` (category `model`): the roles you added, each with its model as the description (for the role the session keeps, the model it runs), then the routes the configured providers offer.
   Its current value is what the next prompt runs: the picked one, else the role or the route the run recorded, else the config's route.
 - `effort` (category `thought_level`): `inherit`, which takes the config's effort with the next prompt, then `auto`, `off`, `low`, `medium`, `high`, `xhigh` and `max`.
-  Its current value is the picked one, else the one the run recorded while no model is picked, else `inherit`.
+  The current value is the first that applies: your chosen effort, the recorded effort if you chose no model, or `inherit`.
 - `session/set_config_option` picks a value for that session alone and answers with the complete list.
   During a run the pick applies before the next model call; otherwise it applies from the next prompt.
 - a run another front-end detaches to the background keeps the picked model and effort
@@ -149,7 +149,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - a run that fails after its message is in ends with `stopReason: "error"` and the JSON-RPC error object in `error`.
   A run that fails before that carries the error in both its `idle` and the prompt's reply.
 - a prompt that arrives while the session runs joins the run's steer queue, as [a message typed during a run](usage.md#follow-and-steer-a-run) does on every other surface
-  It answers `{messageId}` once it is queued, and the run takes it at its next turn boundary; `session/cancel` ends the prompts sent before it, and one sent after it goes on when the run has ended.
+  The server returns `{messageId}` when it queues the prompt for the next turn boundary (`session/cancel` ends earlier prompts and delays later ones until the run ends).
 - a prompt whose `idempotencyKey` names a message the conversation holds answers that `messageId` and adds nothing, after a restart too
 - a tool call is created by its first `tool_call_update`, which carries its `title`, `name` and `kind`; there is no `tool_call`
 - a call waiting on an approval or an answer reads `paused`, a denied one stays `paused` until its `failed` result, and a call the operator's stop cut short reads `cancelled`

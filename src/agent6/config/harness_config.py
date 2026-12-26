@@ -439,8 +439,8 @@ class HarnessConfig(pydantic.BaseModel):
         default=4,
         ge=0,
         description=(
-            "Nudges per streak of empty turns (no text, no tool call) and of replies cut off with "
-            "no complete tool call; 0 ends the run on the first."
+            "Shared nudge limit for consecutive empty turns (no text, no tool call) and replies "
+            "cut off without a complete tool call; `0` ends the run on the first such turn"
         ),
     )
     loop_guard_kill_threshold: validation.NoLimitOrPositive = pydantic.Field(
@@ -552,9 +552,10 @@ class CompactionConfig(pydantic.BaseModel):
         description=(
             "Total characters of tool output before the endpoint clears old results or agent6 "
             "replaces them with short notes; a number here requires a number in "
-            "`compaction.summarize_at_chars`; `auto` is in characters by the provider's token "
-            "count of the last request (4 per token before one), or 256,000 characters where "
-            "neither the provider's own model list nor agent6 knows the window"
+            "`compaction.summarize_at_chars`; `auto` uses 4 characters per token until the "
+            "provider counts a request, then the ratio from the last measured request; "
+            "`auto` uses 256,000 characters if neither the provider's model list nor agent6's "
+            "table gives the context window"
         ),
     )
     summarize_at_chars: pydantic.PositiveInt | Literal["auto"] = pydantic.Field(
@@ -563,9 +564,10 @@ class CompactionConfig(pydantic.BaseModel):
         description=(
             "Total context size in characters above which agent6 or the endpoint can summarize "
             "the conversation; a number must exceed `compaction.drop_at_chars` and "
-            "`compaction.keep_recent_chars`; `auto` is in characters by the provider's token "
-            "count of the last request (4 per token before one), or 768,000 characters where "
-            "neither the provider's own model list nor agent6 knows the window"
+            "`compaction.keep_recent_chars`; `auto` uses 4 characters per token until the "
+            "provider counts a request, then the ratio from the last measured request; "
+            "`auto` uses 768,000 characters if neither the provider's model list nor agent6's "
+            "table gives the context window"
         ),
     )
     keep_operator_messages: int = pydantic.Field(
@@ -605,9 +607,9 @@ class CompactionConfig(pydantic.BaseModel):
         gt=0,
         default=2048,
         description=(
-            "Output-token cap for either summary writer and for gist distillation; smaller caps "
-            "overridden by a reasoning model's per-call floor for reasoning tokens; not sent on "
-            "the `chatgpt` and `responses` backends"
+            "Output token cap for either summary writer and for gists; a model's per-call "
+            "minimum for reasoning tokens overrides a lower cap; agent6 omits this cap on "
+            "`chatgpt` and `responses`"
         ),
     )
     # One batched helper-model call per drop event.
@@ -777,9 +779,10 @@ class BudgetConfig(pydantic.BaseModel):
     max_usd: float = pydantic.Field(
         default=10.0,
         description=(
-            "Cap on one execution's metered spend: the reported cost, else tokens at the route's "
-            "rates for the prompt's length, cache tokens included, plus observed credit declines; "
-            "at the cap the run ends, resumable; `-1`: unlimited; `0`: refuses this usage"
+            "Cap on one execution's metered spend: reported costs (otherwise token costs at the "
+            "route's rates for the prompt length, including cache tokens) plus observed drops in "
+            "credit balances; at the cap the run stops but can resume; `-1`: unlimited; "
+            "`0`: refuses metered calls"
         ),
     )
     max_tokens_fallback: int = pydantic.Field(

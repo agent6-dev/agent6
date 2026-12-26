@@ -153,7 +153,7 @@ See [Command check-in](config.md#harness) for deadlines and background jobs.
 `agent6 config show` lists configured path grants.
 `agent6 check sandbox` shows the resolved set, memory access and command `HOME`.
 
-[Proofs about the sandbox launcher](sandbox/proofs.md) states what is proved about its planning code, and what is not.
+The [sandbox launcher proofs](sandbox/proofs.md) state what they cover in the planning code and what they leave out.
 
 ### Command HOME
 
@@ -173,7 +173,7 @@ agent6 follows a link in a granted path only where root owns the link and its fo
 Any other link refuses the start, which names the link and the path to set in the entry's place.
 An entry below a system folder that leads elsewhere, such as `/usr/local/bin` where `/usr/local` is a link, is granted as the folder it leads to.
 The launcher opens each granted path once with no link followed: a link fails the start, and the mounts and Landlock rules come from that handle.
-Repointing a link during the run cannot redirect a grant: `partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name on each launch, or at the resolved path alone for a write grant that holds the workspace.
+Changing a link during a run cannot redirect a grant: `partial` applies the Landlock rule at the resolved path and `full` binds that path on each launch at the configured name (only at the resolved path for a write grant covering the workspace).
 
 Under `full` the last mount at a path wins:
 
@@ -209,8 +209,8 @@ Run start and `agent6 check sandbox` warn about it.
 A linked worktree needs the repository git directory, including `worktrees/<name>` with its HEAD and index.
 Commands get a read-only bind at the real path under `full`, a read and execute rule under `partial`, regardless of `protect_git`.
 From another checkout, a write grant covering the repository lets commands write the whole repository, including `.git`.
-A grant at or inside its git directory lets them write there.
-With `sandbox.protect_git = "on"`, agent6 refuses to start.
+A write grant at or inside the repository's git directory lets commands write there.
+With `sandbox.protect_git = "on"`, agent6 refuses to start with either grant.
 With `sandbox.protect_git = "auto"`, agent6 warns when commands run in a jail and `git.control = "agent6"`.
 In a linked worktree, agent6 refuses to start if `sandbox.extra_write_paths` grants write access at or inside the repository's git directory, regardless of `sandbox.protect_git`.
 
@@ -385,7 +385,7 @@ They then search the folders in this list that exist and are not already on `PAT
 Under `partial` and `full`, commands see a folder only if a grant or a `sandbox.tool_paths` folder covers it.
 Both keep any other folder off the commands' `PATH`.
 A run warns once at startup for each existing `PATH` folder the sandbox leaves out, except `/snap/bin` and `/var/lib/snapd/snap/bin`: snap programs do not start in a jail.
-It does not name a folder that `sandbox.hide_paths` hides.
+The warning omits folders hidden by `sandbox.hide_paths`.
 A hand-made link in the folders from `/usr/local/bin` to `/snap/bin` needs its target's folder in `sandbox.tool_paths`; `agent6 check sandbox` lists such links.
 
 Start agent6 from a shell where the tool is active.
@@ -594,8 +594,8 @@ There is no auto-update or remote control plane.
 - Content drivers (`filter.<n>.clean` / `smudge` / `process`, `merge.<n>.driver`) are off by default (`git.run_repo_drivers`), neutralized per name
     - the clean filter runs on the auto-commit's `git add`, the merge driver on the chain merge's `merge-tree`: a cloned poisoned repo fires one without any model action
     - `true` honors them, as Git LFS installed in the repository (`git lfs install --local`) needs; a global `git lfs install` works without it
-- Review asks each selected submodule for its status with that submodule's hooks and drivers off, whatever `git.run_repo_hooks` and `git.run_repo_drivers` say.
-    - that is two steps, a listing of the submodule's drivers and then the status: a jailed command that rewrites the submodule's config between them can make the status run a program: in the checkout's jail where a `.git` access record covers it, otherwise on the host
+- Review checks each selected submodule's status with its hooks and drivers off, regardless of `git.run_repo_hooks` and `git.run_repo_drivers`.
+    - a jailed command that rewrites the submodule's config between the driver listing and the status check can make the check run a program (in the checkout's jail if a `.git` access record covers the submodule, otherwise on the host)
 - On macOS, agent6's own git runs on the host, outside any jail, under both `none` and `container`.
   Even when commands run in a Linux container, a change to the mounted checkout's `.git` can affect git on the Mac.
 - The Git page's **Fetch** brings a remote's branches, or one pull request, into `refs/remotes/<name>/` and merges nothing.
@@ -617,7 +617,7 @@ Agent6 does not screen its argv.
 - `git.control = "agent6"` is enforced where `.git` is read-only to jailed commands; under `sandbox.isolation = "none"` the run warns that `git commit` run by the model commits directly to the checkout's branch.
 - The jail limits which files git can read, but does not verify the history or content git shows you.
   Where a command can write `.git`, it can change what you see.
-- Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), agent6's own git at or under that checkout runs in the checkout's jail (`tools/git_jail.py`); where only a write grant lets commands write or replace `.git`, which `sandbox.protect_git = "auto"` warns of, that git runs on the host.
+- For git at or below the checkout, agent6 uses the checkout's jail (`tools/git_jail.py`) when jailed commands can write `.git` (`sandbox.isolation = "partial"`, `sandbox.protect_git = "off"` or `git.control = "model"`), but runs git on the host when only a write grant allows writing or replacing `.git` (`sandbox.protect_git = "auto"` warns about the grant).
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
     - under `none` `sandbox.isolation`, and under `container` on a host with no jail, that git runs on the host, where such a driver runs a program
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects (an alternate, a `gitdir:` file, a `commondir`, a symlinked ref).
@@ -667,7 +667,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
 ## MCP sign-in
 
 - **What a sign-in dials, in order:**
-    - the start of a run's connection, without a token, to the configured `url`, and the server's metadata on that `url`'s origin, both dialled as a run dials the server (`http_trust_env` applies)
+    - the configured `url` for the same startup requests as a run, without a token, then the server's metadata on the same origin (`http_trust_env` applies to both)
     - after the operator answers `y` to `Continue? [y/N]`: the sign-in service's metadata, its registration endpoint (when agent6 registers itself) and its token endpoint
     - the operator's browser opens the authorization address; agent6 does not dial it
 - **The guard** (`oauth_guard`) holds every address a remote names:
@@ -815,7 +815,7 @@ A screenshot or PDF can contain credentials even when configuration directories 
 
 Under the state base, agent6 writes UTF-8 text to `<session directory>/outputs/<sha256>.txt` through a temporary file and a rename.
 The folder has mode `0700` and each file has mode `0600`.
-On Linux, agent6 also copies each saved command stream and harness verify notice to a folder the run's commands share, except in a container run or where that folder resolves inside the workspace or a hidden path.
+For Linux runs outside containers, agent6 also copies each saved command stream and harness verify notice to a folder the run's commands share, unless the folder resolves inside the workspace or a hidden path.
 Under `partial` and `none`, every other process of your user can read, change and remove a copy.
 
 ## Known limitations

@@ -47,9 +47,7 @@ class CompactSizing(pydantic.BaseModel, frozen=True, extra="forbid"):
         description="Characters of tool results that count toward the drop limit."
     )
     prompt_tokens: int | None = pydantic.Field(
-        description=(
-            "The provider's count of the last prompt; null without a count that still applies."
-        )
+        description=("The provider's token count for the last prompt, or null if no count applies.")
     )
     window_tokens: int | None = pydantic.Field(
         description="The model's context window; null when unknown."
@@ -62,13 +60,13 @@ class CompactSizing(pydantic.BaseModel, frozen=True, extra="forbid"):
     )
     chars_per_token: float = pydantic.Field(description="The ratio the automatic limits used.")
     ratio_call_id: str = pydantic.Field(
-        description="The model call the ratio was measured on; empty for the constant 4."
+        description="Call ID for the ratio, empty for the default of 4 characters per token."
     )
     ratio_chars: int = pydantic.Field(
         description="Characters counted for that call's request, or zero."
     )
     ratio_tokens: int = pydantic.Field(
-        description="Prompt tokens the provider counted for it, or zero."
+        description="Prompt tokens the provider counted for that call, or zero."
     )
     limits: kinds.LimitsFrom = pydantic.Field(
         description=(
@@ -77,7 +75,7 @@ class CompactSizing(pydantic.BaseModel, frozen=True, extra="forbid"):
     )
     drop_at_chars: int = pydantic.Field(description="The drop limit in force.")
     summarize_at_chars: int = pydantic.Field(description="The summary limit in force.")
-    keep_recent_chars: int = pydantic.Field(description="The cap on kept turns in force.")
+    keep_recent_chars: int = pydantic.Field(description="The character limit for retained turns.")
 
 
 class CompactDeduped(journal.Event):
@@ -87,7 +85,7 @@ class CompactDeduped(journal.Event):
     count: int = pydantic.Field(description="Number of affected entries or notices.")
     calls: tuple[str, ...] = pydantic.Field(description="The affected tool call identities.")
     sizing: CompactSizing | None = pydantic.Field(
-        default=None, description="The numbers of the decision; null in older records."
+        default=None, description="Decision inputs and limits, null in older records."
     )
 
 
@@ -98,7 +96,7 @@ class CompactDropped(journal.Event):
     count: int = pydantic.Field(description="Number of affected entries or notices.")
     calls: tuple[str, ...] = pydantic.Field(description="The affected tool call identities.")
     sizing: CompactSizing | None = pydantic.Field(
-        default=None, description="The numbers of the decision; null in older records."
+        default=None, description="Decision inputs and limits, null in older records."
     )
 
 
@@ -171,7 +169,7 @@ class CompactSummarizeCall(journal.Event):
     model_call_id: str = pydantic.Field(default="", description="The summary attempt identity.")
     messages: int = pydantic.Field(description="Number of conversation messages.")
     sizing: CompactSizing | None = pydantic.Field(
-        default=None, description="The numbers of the decision; null in older records."
+        default=None, description="Decision inputs and limits, null in older records."
     )
 
 
@@ -249,7 +247,7 @@ class CompactTooLong(journal.Event):
     error: str = pydantic.Field(description="The provider's diagnostic.")
     compacted: bool = pydantic.Field(description="The provider refused the shortened request.")
     sizing: CompactSizing | None = pydantic.Field(
-        default=None, description="The numbers of the decision; null in older records."
+        default=None, description="Decision inputs and limits, null in older records."
     )
 
 
@@ -359,7 +357,7 @@ class NudgeVerifySettled(journal.Event):
 
 
 class NudgeWentQuiet(journal.Event):
-    """A response with no complete tool call prompted the model to continue."""
+    """agent6 asked the model to continue after a response with no complete tool call."""
 
     TYPE: ClassVar[str] = "nudge.went_quiet"
     turn: int = pydantic.Field(description="The session's turn number.")
@@ -376,8 +374,8 @@ class NudgeWentQuiet(journal.Event):
     setting: str = pydantic.Field(
         default="",
         description=(
-            "The config key that sets the output cap; empty when the output cap did not cut the"
-            " response or the route has none."
+            "The config key that sets the output cap, empty if the cap did not cut the response"
+            " off or the route has no such key."
         ),
     )
 

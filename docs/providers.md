@@ -108,7 +108,7 @@ The Responses API on an endpoint the operator names: `/responses` is appended to
 `agent6 connect openai` writes this backend with `base_url = "https://api.openai.com/v1"`.
 A key (`agent6 connect <name>`), a `token_command` or a configured [`oauth`](config.md#configured-oauth) issuer authenticates it.
 
-agent6 sends no output cap here, so `compaction.summary_max_tokens` and the caps of its other calls do not apply; `extra_body.max_output_tokens` caps every call of the entry.
+Instead of `compaction.summary_max_tokens` or any other output cap of its own, agent6 sends `providers.<name>.extra_body.max_output_tokens` on every call to this endpoint if set.
 
 `responses` and `chatgpt` use `stream_block_idle_timeout_s` while reasoning or receiving tool arguments.
 Chat Completions (`openai`) has no block markers: the first reasoning or tool-call delta starts the block, and visible text or the end of the choice closes it.
@@ -159,10 +159,10 @@ Clearing more results causes one cache miss from the first newly cleared result 
 If the endpoint returns no block, the journal records the reason and the helper gets one attempt at a local restart.
 Anthropic advises at least 16,000 output tokens for a summary on Opus 5.6 (64,000 at `xhigh` or `max` effort), so agent6 raises a smaller `compaction.summary_max_tokens` there.
 
-**Thinking.** When the API refuses a request because the text before a signed thinking block changed, agent6 sends it again with `prefix_mismatch_behavior = "drop_block"` and keeps that setting for this model in this conversation until the execution ends.
+**Thinking.** If the API rejects a change to the text before a signed thinking block, agent6 uses `prefix_mismatch_behavior = "drop_block"` for the retry and later requests to that model in the same conversation until the execution ends.
 This also applies when agent6 compacts by itself.
-A worker turn may use the model's maximum output from the provider's model list (128,000 tokens on current models), or 32,000 tokens without one; `extra_body.max_tokens` sets another cap.
-An operator's own `extra_body.thinking.block_binding.prefix_mismatch_behavior` is sent as written.
+A worker turn may use the model's listed output limit (128,000 tokens on current models) or 32,000 tokens if the provider lists no limit, unless `providers.<name>.extra_body.max_tokens` overrides it.
+agent6 sends `providers.<name>.extra_body.thinking.block_binding.prefix_mismatch_behavior` as you set it.
 `/clear` drops thinking signed for the discarded history and warns in the log.
 With `prefix_mismatch_behavior = "error"`, agent6 refuses the clear if the unread tool turn has signed thinking.
 `agent6 sessions receipt ID` reports the most thinking blocks the endpoint dropped and the most tool results it cleared on one request.

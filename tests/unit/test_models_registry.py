@@ -309,9 +309,10 @@ def test_the_config_describes_the_automatic_limits_as_they_are_sized() -> None:
         description = str(field.description)
         assert "about" not in description
         assert description.endswith(
-            "; `auto` is in characters by the provider's token count of the last request"
-            f" ({models_registry.CHARS_PER_TOKEN} per token before one), or {chars:,} characters"
-            " where neither the provider's own model list nor agent6 knows the window"
+            f"; `auto` uses {models_registry.CHARS_PER_TOKEN} characters per token until the"
+            " provider counts a request, then the ratio from the last measured request;"
+            f" `auto` uses {chars:,} characters if neither the provider's model list nor"
+            " agent6's table gives the context window"
         )
 
 

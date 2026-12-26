@@ -277,7 +277,7 @@ An `agent` state spins up a normal agent6 run: its own transcript, budget slice,
 
 Where a run state's commits go:
 
-- `mode = "run"` machines work outside the operator's checkout: fresh clones per state, commits on `agent6/machine-<id>`, tool-state tree writes discarded with the clone
+- machines with a `mode = "run"` state use fresh clones outside your checkout, one per state: commits go to `agent6/machine-<id>` and tool states lose their tree changes with the clone
 - merge the branch when you want the work (the run's ending names it and the `git merge` line)
 - a machine with no run states runs its tool states in your checkout
 - each clone runs the [setup command](usage.md#worktrees-and-parallel-attempts) before the state executes

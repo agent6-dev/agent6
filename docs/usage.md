@@ -69,7 +69,7 @@ For uncommitted changes to tracked files, [`git.dirty_tree`](config.md#git) deci
 During the run:
 
 - commands run unasked under `full` isolation with a private network and ask for approval elsewhere (`sandbox.run_commands = "auto"`): allow one call or the whole session
-  In `ask` and `plan` modes commands cannot write the workspace under `full` isolation (`sandbox.protect_workspace = "auto"`), except in an execution that has a worktree setup command to run; a tool that needs a cache or a build folder there fails unless it is pointed at `/tmp`.
+  Under `full` isolation with `sandbox.protect_workspace = "auto"`, `ask` and `plan` commands cannot write to the workspace (tools that cache or build there fail unless pointed at `/tmp`) except in executions with a worktree setup command to run.
 - `/task <text>` queues work after the opening job, even if the model added no subtasks
 - the run ends when the model finishes the work, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it
 - at a terminal it then asks for the next input: type to continue, `/exit` to finish
@@ -221,7 +221,7 @@ With a pattern, the first capture group supplies the score; without one, agent6 
 `/review A..B` compares the endpoints; `/review A...B` compares their merge base to B.
 The argument always names the reviewed side: use `/review main...HEAD` for the current branch against main, or `/review SHA^..SHA` for one commit (a root commit uses the empty tree).
 
-Start with `agent6 ask "/review main...HEAD"` for a review without edit tools, or `agent6 run "/review feature-x"` to allow fixes too; to record findings, first set `review.when` to a value other than `"never"`, its default.
+To record findings, set `review.when` to a value other than its default (`"never"`) before starting `agent6 ask "/review main...HEAD"` (no edit tools) or `agent6 run "/review feature-x"` (allows fixes too).
 
 A finding grounds on the path, side and lines it cites against the diff; an ungrounded finding is dropped.
 Findings injected in an earlier round or execution neither repeat nor count toward a later panel's gate while the blob they cite is unchanged.
