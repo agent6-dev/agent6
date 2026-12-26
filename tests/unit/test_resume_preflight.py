@@ -781,7 +781,10 @@ def test_a_parked_resumes_detach_leaves_the_pid_with_the_spawned_child(
                     execution_id="execution",
                 )
             )
-            return execution.ExecutionEnd(0, detach_requested=True)
+            return execution.ExecutionEnd(
+                0,
+                detached=journal.SessionStop(execution_id="execution", reason="detached", turns=1),
+            )
 
         monkeypatch.setattr(execution, "run_execution", _execution)
         monkeypatch.setattr(session_runtime, "select_isolation", _unconfined)

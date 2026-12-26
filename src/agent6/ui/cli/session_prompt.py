@@ -46,12 +46,12 @@ def follow_up_on_offer(session_dir: pathlib.Path) -> bool:
         session_dir: The session dir, whose log says whether and why the execution ended.
 
     Returns:
-        False after a detach (the run goes on in the background), an `/undo` (the fork
-        it named is the continuation) or an `/exit` (asking again would reopen what the
-        operator closed); each printed its own line.
+        False after a detach (the run goes on in the background, or its resume was refused), an
+        `/undo` (the fork it named is the continuation) or an `/exit` (asking again would reopen
+        what the operator closed); each printed its own line.
     """
     scan = session_log.scan_session_log(session_dir / layout.LOGS_NAME)
-    return scan.finished and scan.stop_reason not in ("undone", "steer_exit")
+    return scan.finished and scan.stop_reason not in ("detached", "steer_exit", "undone")
 
 
 def end_of_session_prompt(

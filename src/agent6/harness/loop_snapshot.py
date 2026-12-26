@@ -82,7 +82,8 @@ class SessionResult:
         interactive_stop: the operator chose stop at the after-commit hook.
         steer_abort: the operator stopped the run, mid-call, at a turn boundary or while parked.
         undone: the operator sent /undo; a child was forked at the state before their message.
-        detached: the operator chose detach; the CLI respawns a detached resume.
+        detached: the operator chose detach; the CLI respawns a detached resume, and records this
+            end only when that resume is refused.
         plan_unreadable: plan mode could not re-read plan.md (resumable).
         max_turns: the turn cap was hit without a finish.
         gate_stale: the worker finished over a red gate it declares stale, with a replacement
@@ -105,6 +106,7 @@ class SessionResult:
             of the execution; recorded, never acted on.
         verification: The gate's word for the final tree, also carried by `session.stop`.
         child_verification: The child attempt behind a pass the parent did not run.
+        unrecorded: The end a detach leaves out of the journal; None for an end it holds.
     """
 
     completed: bool
@@ -117,6 +119,7 @@ class SessionResult:
     verification: kinds.Verification = "not_applicable"
     final_verify_id: str | None = None
     child_verification: journal.ChildVerification | None = None
+    unrecorded: journal.SessionStop | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -133,7 +136,7 @@ class End:
         verdict: How completion affects pending tasks: `failed`, `grounded` on the final tree's
             verify state, or `passed`.
         checkpoint: Whether to checkpoint a dirty worktree; an operator's stop keeps the choice.
-        event: Whether to write the event; a detach writes none, the caller respawns the run.
+        event: Whether to write the event; a detach hands it to the caller, which respawns the run.
         roots: Whether to pass the pending root tasks; None passes them on a clean verdict only.
         scoped: Whether a scoped gate certified the tree, for a `passed` verdict.
         list_open_tasks: Include every open subtask in the receipt, not just those awaiting a mark.

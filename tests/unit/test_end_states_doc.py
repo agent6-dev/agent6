@@ -55,15 +55,13 @@ _COMPLETED: dict[str, tuple[_Gate, ...]] = {
     # The ranked opening replaces the model call, so `never` leaves no parent gate attempt.
     "children_ranked": (_GREEN, _NO_GATE, _RED, _TIMED_OUT, _UNVERIFIED, _UNJUDGED),
 }
-# Exit codes another owner decides: `execution` for the operator's detach, and the CLI for a
-# refused sandbox and a closed output pipe.
+# Exit codes another owner decides: the CLI for a refused sandbox and a closed output pipe.
 _OTHER_EXITS: dict[str, dict[int, list[str]]] = {
-    "detached": {0: []},
     "sandbox_unavailable": {2: []},
     "interrupted": {130: [], 141: ["closed output pipe"]},
 }
-# Ends that write no session.stop, so no surface shows a headline for them.
-_NO_HEADLINE = frozenset({"detached"})
+# When a detach records an end; one whose background resume starts records none and exits 0.
+_DETACH_ENDS = "background resume refused"
 
 _Reasons = tuple[loop_snapshot.SessionEndReason, ...]
 _FINISHED: _Reasons = (
@@ -74,7 +72,7 @@ _FINISHED: _Reasons = (
     "gate_red_at_base",
     "children_ranked",
 )
-_STOPPED: _Reasons = ("interactive_stop", "interrupted", "steer_abort", "steer_exit")
+_STOPPED: _Reasons = ("detached", "interactive_stop", "interrupted", "steer_abort", "steer_exit")
 _FAILED: _Reasons = (
     "went_quiet",
     "provider_error",
@@ -113,7 +111,7 @@ _RECORDS: tuple[
 def _exit_code(
     reason: loop_snapshot.SessionEndReason, verification: kinds.Verification, *, harness_gate: bool
 ) -> int:
-    """Return an end's exit code: another owner's, else the one its result maps to."""
+    """Return a recorded end's exit code: another owner's, else the one its result maps to."""
     if reason in _OTHER_EXITS:
         return next(iter(_OTHER_EXITS[reason]))
     result = loop_snapshot.SessionResult(
@@ -164,11 +162,10 @@ def _row(reason: loop_snapshot.SessionEndReason) -> str:
         code = _exit_code(reason, verification, harness_gate=harness_gate)
         exits.setdefault(code, []).append(name)
     exits = _OTHER_EXITS.get(reason, exits)
-    headline = (
-        "none: no end is recorded"
-        if reason in _NO_HEADLINE
-        else ", ".join(f"`{label}`" for label in labels)
-    )
+    headline = ", ".join(f"`{label}`" for label in labels)
+    if reason == "detached":
+        headline = f"none: no end is recorded, {headline} ({_DETACH_ENDS})"
+        exits = {0: [], **{code: [_DETACH_ENDS] for code in exits}}
     codes = (
         f"`{next(iter(exits))}`"
         if len(exits) == 1
@@ -192,9 +189,7 @@ def test_the_end_state_table_matches_the_code() -> None:
     A label or an exit code that moves without its row would leave the page naming an end the
     surfaces no longer show.
     """
-    assert set(_COMPLETED) | set(_OTHER_EXITS) | _NO_HEADLINE <= set(
-        get_args(loop_snapshot.SessionEndReason)
-    )
+    assert set(_COMPLETED) | set(_OTHER_EXITS) <= set(get_args(loop_snapshot.SessionEndReason))
     assert end_states_table() in _CLI.read_text(encoding="utf-8"), (
         "docs/cli.md is stale; paste the table printed by:"
         " uv run python tests/unit/test_end_states_doc.py"
@@ -235,7 +230,7 @@ def test_an_end_logs_info_when_it_exits_0_and_error_when_its_span_is_one(
 
 def test_each_recorded_end_has_an_exit_code_and_a_severity() -> None:
     """An end reason missing from the table would log a severity nothing pins."""
-    recorded = set(get_args(loop_snapshot.SessionEndReason)) - _NO_HEADLINE
+    recorded = set(get_args(loop_snapshot.SessionEndReason))
     assert {reason for reasons, *_ in _RECORDS for reason in reasons} == recorded
 
 

@@ -20,15 +20,17 @@ from agent6.app.parallel import launch as child_launch
 from agent6.config import model as config_model
 from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.sandbox import detect, jail_launcher
-from agent6.sessions import event_log, ipc, ipc_approvals, journal, process
+from agent6.sessions import event_log, ipc, ipc_approvals, journal, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs.git import ref_read, worktree_ops
+from agent6.viewmodel.session import status as session_status
 
 if TYPE_CHECKING:
     from agent6.app import execution
 
 
 def detach_to_background(
+    end: journal.SessionStop,
     *,
     frontend: app_frontend.SessionFrontend,
     cfg: config_model.Config,
@@ -36,19 +38,24 @@ def detach_to_background(
     cwd: pathlib.Path,
     flags: Sequence[str],
     reporter: app_reporter.Reporter,
-) -> None:
+) -> int:
     """Hand a detached execution to a background `resume` under this invocation's flags.
 
     Called once the caller has released the run's locks. Asks how approvals are answered while
     nothing watches, spawns, then prints the reattach line only for a spawn that happened.
+    A refused resume makes the detach the session's end.
 
     Args:
+        end: The end the execution left out of the journal.
         frontend: The injected front-end.
         cfg: The resolved config.
         layout: The session's directory layout.
         cwd: The workspace.
         flags: This invocation's overrides as CLI options.
         reporter: Where the reattach line goes.
+
+    Returns:
+        The process exit code: 130 when the end was recorded, 0 when a worker took the session.
     """
     if (
         cfg.sandbox.run_commands == "ask"
@@ -57,13 +64,43 @@ def detach_to_background(
     ):
         frontend.prompt_detach_away_mode(layout.session_dir, app_frontend.approval_scopes(cfg))
     err = frontend.spawn_detached_resume(cwd, layout.session_id, flags)
-    if err:
-        # The handoff failed, so the pid this process kept through the spawn goes now.
+    if not err:
+        reporter.out(f"\n[agent6] detached: {layout.session_id} continues in the background.")
+        reporter.out(f"          reattach:  agent6 attach {layout.session_id}")
+        return 0
+    reporter.note(err)
+    summary = (
+        f"operator detached at turn {end.turns};"
+        f" the background resume was refused: {err.splitlines()[0]}"
+    )
+    if not _record_end(layout, end.model_copy(update={"summary": summary})):
+        return 0
+    reporter.out(f"\nresume with:  agent6 resume {layout.session_id}")
+    return session_status.EXIT_OPERATOR_STOP
+
+
+def _record_end(layout: sessions_layout.SessionLayout, end: journal.SessionStop) -> bool:
+    """Journal the end of an execution that released its locks, then clear its worker pid.
+
+    The pid goes last, or a reader between the two finds a session with no worker and no end.
+
+    Args:
+        layout: The session's directory layout.
+        end: The end.
+
+    Returns:
+        False when another worker holds the session or has held it since: its record stands.
+    """
+    writer = lock.acquire_single_writer(layout.session_dir)
+    try:
+        worker = process.read_worker_identity(layout.session_dir)
+        if writer is None or worker is None or worker.execution != end.execution_id:
+            return False
+        event_log.EventSink(layout.logs_path).emit(end)
+        return True
+    finally:
         process.clear_worker_pid(layout.session_dir)
-        reporter.note(err)
-        return
-    reporter.out(f"\n[agent6] detached: {layout.session_id} continues in the background.")
-    reporter.out(f"          reattach:  agent6 attach {layout.session_id}")
+        lock.release_single_writer(writer)
 
 
 def escape_reason(exc: BaseException) -> loop_snapshot.SessionEndReason:

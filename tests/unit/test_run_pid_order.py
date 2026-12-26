@@ -24,7 +24,7 @@ from agent6.app import execution
 from agent6.app import run as run_mod
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.sessions import process
+from agent6.sessions import journal, process
 from agent6.tools import operator_prompts
 
 
@@ -236,8 +236,9 @@ def test_a_failed_detach_leaves_the_pid_of_the_worker_that_took_the_session(
     def _full(*_args: object, **_kwargs: object) -> str:
         return "full"
 
-    def _detached(*_args: object, **_kwargs: object) -> execution.ExecutionEnd:
-        return execution.ExecutionEnd(0, detach_requested=True)
+    def _detached(*_args: object, execution_id: str, **_kwargs: object) -> execution.ExecutionEnd:
+        end = journal.SessionStop(execution_id=execution_id, reason="detached", turns=1)
+        return execution.ExecutionEnd(0, detached=end)
 
     monkeypatch.setattr(session_runtime, "select_isolation", _full)
     monkeypatch.setattr(execution, "run_execution", _detached)
@@ -254,16 +255,16 @@ def test_a_failed_detach_leaves_the_pid_of_the_worker_that_took_the_session(
         process.write_worker_pid(runs / session_id, winner)
         return f"run {session_id!r} is already being driven by another agent6 process"
 
-    for session_id, spawn, left in (
-        ("detach-alone", _nobody_else, None),
-        ("detach-lost", _lost_the_session, winner),
+    for session_id, spawn, left, code in (
+        ("detach-alone", _nobody_else, None, 130),
+        ("detach-lost", _lost_the_session, winner, 0),
     ):
         frontend = mock.MagicMock()
         frontend.spawn_detached_resume.side_effect = spawn
         rc = run_mod.run_task(
             cfg, "t", started_at=time.time(), frontend=frontend, session_id=session_id, mode="run"
         )
-        assert rc == 0
+        assert rc == code, session_id
         assert process.read_worker_pid(runs / session_id) == left, session_id
     # The detaching run kept its own pid through the spawn, and cleared it when nobody took over.
     assert at_spawn == [os.getpid()]

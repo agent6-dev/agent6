@@ -15,17 +15,26 @@ from unittest import mock
 
 import pytest
 
-from agent6 import budget_summary
+from agent6 import budget_summary, paths
 from agent6.app import execution, execution_finish, frontend, reporter
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop as harness_loop
 from agent6.harness import loop_snapshot
-from agent6.sessions import event_log, ipc_approvals, process
+from agent6.sessions import event_log, ipc_approvals, ipc_steer, journal, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts
 from agent6.ui.acp import frontend as acp_frontend
+from agent6.ui.cli import entry, session_prompt
+from agent6.viewmodel.session import log as session_log
+from agent6.viewmodel.session import status as session_status
+from tests import child_env, launch_env
+from tests.unit import test_parent_stop as parent_stop
+from tests.unit import test_stop_reply as stop_reply
+
+# The end a detach at turn 3 leaves out of the journal.
+_LEFT_OUT = journal.SessionStop(execution_id="exec-test", reason="detached", turns=3)
 
 
 def _frontend(calls: list[tuple[str, Any]], *, spawn_err: str = "") -> frontend.SessionFrontend:
@@ -55,6 +64,7 @@ def test_ask_policy_is_asked_before_the_spawn_and_the_flags_ride_along(
     layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="runny-one-AAAAAA")
     layout.ensure()
     execution_finish.detach_to_background(
+        _LEFT_OUT,
         frontend=_frontend(calls),
         cfg=config_model.Config(),  # run_commands = ask, nothing granted
         layout=layout,
@@ -78,6 +88,7 @@ def test_a_torn_command_pair_is_asked_about_before_the_spawn(tmp_path: pathlib.P
     for name in ("session.allow.command", "session.deny.command"):
         (approvals / name).write_text("1")
     execution_finish.detach_to_background(
+        _LEFT_OUT,
         frontend=_frontend(calls),
         cfg=config_model.Config(),
         layout=layout,
@@ -95,7 +106,9 @@ def test_a_failed_spawn_is_reported_and_never_called_a_continuation(tmp_path: pa
     layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="runny-one-AAAAAA")
     layout.ensure()
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
-    execution_finish.detach_to_background(
+    process.write_worker_pid(layout.session_dir, os.getpid(), "exec-test")
+    code = execution_finish.detach_to_background(
+        _LEFT_OUT,
         frontend=_frontend(calls, spawn_err="agent6 exe not found"),
         cfg=cfg,
         layout=layout,
@@ -104,7 +117,11 @@ def test_a_failed_spawn_is_reported_and_never_called_a_continuation(tmp_path: pa
         reporter=reporter.Reporter(out=said.append, err=said.append),
     )
     assert [c[0] for c in calls] == ["spawn"]  # allow-policy: nothing to ask
-    assert said == ["[agent6] agent6 exe not found"]
+    assert said == [
+        "[agent6] agent6 exe not found",
+        "\nresume with:  agent6 resume runny-one-AAAAAA",
+    ]
+    assert code == 130
 
 
 def test_a_recorded_away_mode_is_the_runs_away_answer(
@@ -177,15 +194,38 @@ def test_a_resume_names_what_the_tree_holds_that_no_commit_does(tmp_path: pathli
     assert tree_read.chain_dirty_paths(repo, ref, base, 5) == ["a.py"]
 
 
-def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(tmp_path: pathlib.Path) -> None:
-    """The worker pid is cleared after the spawn, so a detaching run never reads as dead."""
+def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker pid is cleared after the spawn, so a detaching run never reads as dead.
+
+    After a refusal the end is in the journal before the pid goes: a reader that finds no worker
+    finds the end.
+    """
     calls: list[tuple[str, Any]] = []
     layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="runny-one-AAAAAA")
     layout.ensure()
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
-    process.write_worker_pid(layout.session_dir, os.getpid())
+    event_log.EventSink(layout.logs_path).emit(
+        journal.SessionStart(
+            session_id=layout.session_id, mode="run", user_task="t", execution_id="exec-test"
+        )
+    )
+    process.write_worker_pid(layout.session_dir, os.getpid(), "exec-test")
+    clear = process.clear_worker_pid
+    read_without_worker: list[str] = []
 
-    execution_finish.detach_to_background(
+    def _clear(session_dir: pathlib.Path) -> None:
+        clear(session_dir)
+        scan = session_log.scan_session_log(layout.logs_path)
+        read_without_worker.append(
+            session_status.status_for_session_dir(session_dir, scan.status_facts())[0]
+        )
+
+    monkeypatch.setattr(process, "clear_worker_pid", _clear)
+
+    handed_over = execution_finish.detach_to_background(
+        _LEFT_OUT,
         frontend=_frontend(calls),
         cfg=cfg,
         layout=layout,
@@ -195,8 +235,10 @@ def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(tmp_path: pa
     )
     # the child overwrites it
     assert process.read_worker_pid(layout.session_dir) == os.getpid()
+    assert (handed_over, session_log.scan_session_log(layout.logs_path).finished) == (0, False)
 
-    execution_finish.detach_to_background(
+    refused = execution_finish.detach_to_background(
+        _LEFT_OUT,
         frontend=_frontend(calls, spawn_err="agent6 exe not found"),
         cfg=cfg,
         layout=layout,
@@ -204,8 +246,8 @@ def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(tmp_path: pa
         flags=[],
         reporter=reporter.Reporter(out=lambda _s: None, err=lambda _s: None),
     )
-    # nothing took over: really dead
     assert process.read_worker_pid(layout.session_dir) is None
+    assert (refused, read_without_worker) == (130, ["stopped"])
 
 
 def _returning(value: object) -> Callable[..., object]:
@@ -213,6 +255,38 @@ def _returning(value: object) -> Callable[..., object]:
         return value
 
     return stub
+
+
+@pytest.mark.parametrize("other_worker", ["in_preflight", "running", "ended"])
+def test_a_refused_detach_leaves_the_record_to_a_worker_that_took_the_session(
+    tmp_path: pathlib.Path, other_worker: str
+) -> None:
+    """The end of a refused detach would close, or follow, the execution of another worker."""
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="runny-one-AAAAAA")
+    layout.ensure()
+    process.write_worker_pid(layout.session_dir, os.getpid(), "exec-test")
+    writer: int | None = None
+    if other_worker == "in_preflight":
+        writer = lock.acquire_single_writer(layout.session_dir)
+    elif other_worker == "running":
+        process.write_worker_pid(layout.session_dir, os.getppid(), "exec-other")
+    else:
+        (layout.session_dir / process.WORKER_PID_FILE).unlink()
+    said: list[str] = []
+    try:
+        code = execution_finish.detach_to_background(
+            _LEFT_OUT,
+            frontend=_frontend([], spawn_err="run is already being driven"),
+            cfg=config_model.Config(),
+            layout=layout,
+            cwd=tmp_path,
+            flags=[],
+            reporter=reporter.Reporter(out=said.append, err=said.append),
+        )
+    finally:
+        lock.release_single_writer(writer)
+    assert not layout.logs_path.exists()
+    assert (code, said) == (0, ["[agent6] run is already being driven"])
 
 
 def _stub_execution_internals(
@@ -348,6 +422,7 @@ def test_a_detached_ask_execution_hands_the_run_over_instead_of_answering_with_i
             summary="operator detached at turn 3; resuming in the background",
             turns=3,
             tool_calls=7,
+            unrecorded=_LEFT_OUT,
         ),
     )
     layout = sessions_layout.SessionLayout(
@@ -400,7 +475,7 @@ def test_a_detached_ask_execution_hands_the_run_over_instead_of_answering_with_i
         state_dir=tmp_path / "state",
     )
 
-    assert (end.rc, end.detach_requested) == (0, True)
+    assert (end.rc, end.detached) == (0, _LEFT_OUT)
     assert saved == []
     assert not any("operator detached at turn" in s for s in said)
 
@@ -553,3 +628,54 @@ def test_an_answer_streamed_to_the_terminal_is_not_printed_on_it_again(
     )
     assert end.rc == 0
     assert out.count("CoreTest") == (0 if stdout_is_tty and stderr_is_tty else 1)
+
+
+def test_a_detach_whose_resume_is_refused_reads_stopped_with_the_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A config broken during the run left the detached session `dead`, and the command exited 0."""
+    session = parent_stop.prepare(tmp_path, monkeypatch)
+    broken = paths.repo_config_path(pathlib.Path.cwd())
+    asked: list[str] = []
+
+    def detach(_body: dict[str, Any]) -> launch_env.Reply:
+        broken.parent.mkdir(parents=True, exist_ok=True)
+        broken.write_text("[harness]\nno_such_key = 1\n", encoding="utf-8")
+        assert ipc_steer.submit_steer(session, "detach")
+        return "list_dir", {}
+
+    def ask(prompt: str) -> str:
+        asked.append(prompt)
+        return "/exit"
+
+    monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
+    monkeypatch.setattr("builtins.input", ask)
+    assert stop_reply.run(session, detach) == 130
+
+    refusal = "Config validation failed: (merged config layers)"
+    told = capsys.readouterr()
+    assert f"[agent6] {refusal}\n" in told.err
+    assert told.out.endswith(f"\nresume with:  agent6 resume {session.name}\n")
+    assert asked == []
+
+    events = [json.loads(line) for line in (session / "logs.jsonl").read_text().splitlines()]
+    (start,) = [event for event in events if event["type"] == "session.start"]
+    summary = f"operator detached at turn 1; the background resume was refused: {refusal}"
+    end = events[-1]
+    assert (end["type"], end["reason"], end["summary"]) == ("session.stop", "detached", summary)
+    assert (end["execution_id"], end["turns"]) == (start["execution_id"], 1)
+    # As every other end does, it names the tree the next resume compares the checkout with.
+    assert end["tree"] == child_env.git(pathlib.Path.cwd(), "rev-parse", "HEAD^{tree}")
+    assert process.read_worker_pid(session) is None
+
+    broken.unlink()
+    assert entry.cli_main(["sessions", "list"]) == 0
+    (row,) = [line for line in capsys.readouterr().out.splitlines() if session.name in line]
+    assert "stopped" in row and "dead" not in row
+    assert entry.cli_main(["sessions", "show", session.name]) == 0
+    shown = capsys.readouterr().out
+    assert "stopped" in shown and f"ended:      {summary}\n" in shown
+
+    # Nothing sealed the session: it continues once the config is right.
+    assert stop_reply.run(session, lambda _body: launch_env.FINISH, resume=True) == 0
+    assert parent_stop._end(session)["reason"] == "finish_session"

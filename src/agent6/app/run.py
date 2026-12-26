@@ -338,21 +338,22 @@ def run_task(
                 cwd=start.cwd,
                 state_dir=start.state,
             )
-            held.detached = end.detach_requested
+            held.detached = end.detached is not None
     except preflight.SessionRefusedError as refusal:
         return refusal.rc
-    if end.detach_requested:
-        # The worker lock is released, so the detached `resume` can acquire it.
-        execution_finish.detach_to_background(
-            frontend=frontend,
-            cfg=start.cfg,
-            layout=start.layout,
-            cwd=start.repo,
-            flags=session_setup.override_flags(
-                budget_overrides,
-                sandbox_overrides,
-                session_setup.flag_route(start.cfg, mode, model),
-            ),
-            reporter=reporter,
-        )
-    return end.rc
+    if end.detached is None:
+        return end.rc
+    # The worker lock is released, so the detached `resume` can acquire it.
+    return execution_finish.detach_to_background(
+        end.detached,
+        frontend=frontend,
+        cfg=start.cfg,
+        layout=start.layout,
+        cwd=start.repo,
+        flags=session_setup.override_flags(
+            budget_overrides,
+            sandbox_overrides,
+            session_setup.flag_route(start.cfg, mode, model),
+        ),
+        reporter=reporter,
+    )

@@ -371,20 +371,21 @@ def resume_task(
                 state_dir=target.state,
                 from_next_prompt=from_next_prompt,
             )
-            held.detached = end.detach_requested
+            held.detached = end.detached is not None
     except preflight.SessionRefusedError as refusal:
         return refusal.rc
-    if end.detach_requested:
-        execution_finish.detach_to_background(
-            frontend=frontend,
-            cfg=start.cfg,
-            layout=layout,
-            cwd=repo,
-            flags=session_setup.override_flags(
-                target.budget,
-                sandbox_overrides,
-                session_setup.flag_route(start.cfg, target.mode, target.route),
-            ),
-            reporter=reporter,
-        )
-    return end.rc
+    if end.detached is None:
+        return end.rc
+    return execution_finish.detach_to_background(
+        end.detached,
+        frontend=frontend,
+        cfg=start.cfg,
+        layout=layout,
+        cwd=repo,
+        flags=session_setup.override_flags(
+            target.budget,
+            sandbox_overrides,
+            session_setup.flag_route(start.cfg, target.mode, target.route),
+        ),
+        reporter=reporter,
+    )

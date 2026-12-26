@@ -599,7 +599,8 @@ def steer_outcome(
             turn=turn,
         )
     if steer_result == "detach":
-        # No session.stop: the caller respawns a detached `resume` that appends to this log.
+        # The caller respawns a detached `resume` that appends to this log, and writes this end
+        # only when that resume is refused.
         return loop_finish.finish(
             harness,
             state,

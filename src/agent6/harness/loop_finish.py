@@ -221,7 +221,7 @@ def finish(
     roots = end.roots if end.roots is not None else end.verdict != "failed"
     if roots:
         pass_pending_root_tasks(harness)
-    tree, staged = harness.chain.tree_ids() if end.event and harness.mode == "run" else ("", "")
+    tree, staged = harness.chain.tree_ids() if harness.mode == "run" else ("", "")
     verification = harness.gate.verification(state.verify)
     child_pass = (
         child_verification(harness, state, tree)
@@ -238,20 +238,19 @@ def finish(
         left["tree"] = tree
         if staged:
             left["index_tree"] = staged
+    recorded = journal.SessionStop(
+        execution_id=harness.execution_id,
+        reason=end.reason,
+        summary=end.summary,
+        turns=turn,
+        verification=verification,
+        scoped=not child_pass
+        and (state.verify.scoped if end.verdict == "grounded" else end.scoped),
+        **left,
+        **end.fields,
+    )
     if end.event:
-        harness.emit(
-            journal.SessionStop(
-                execution_id=harness.execution_id,
-                reason=end.reason,
-                summary=end.summary,
-                turns=turn,
-                verification=verification,
-                scoped=not child_pass
-                and (state.verify.scoped if end.verdict == "grounded" else end.scoped),
-                **left,
-                **end.fields,
-            )
-        )
+        harness.emit(recorded)
     record_memory_use(harness, state)
     if harness.contract is not None and harness.resume_state_path is not None:
         completion.write_completion(
@@ -293,6 +292,7 @@ def finish(
         stale_gate=state.gates.stale_gate,
         final_verify_id=final_verify_id,
         child_verification=child_pass,
+        unrecorded=None if end.event else recorded,
     )
 
 

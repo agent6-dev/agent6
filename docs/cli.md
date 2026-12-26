@@ -480,7 +480,7 @@ Exit codes for `agent6 run`, `ask` and `resume`, for scripts to branch on:
 | `3` | budget exhausted, including a `run --parallel` run whose budget ended every child |
 | `4` | finished with a red gate even under `models.worker.verify = "never"`, or an unverified final tree (including a gate timeout) under `"finish"` or `"turn"` |
 | `5` | finished, but the run made no commit and left uncommitted edits (a run that changed nothing, or one with `[git].commit_per_turn = false`, stays `0`) |
-| `130` | interrupted, or stopped by the operator: Ctrl-C, SIGTERM to a run, ask or plan (`timeout`, CI, the kill `agent6 stop` falls back to), `agent6 stop`, abort or exit at the pause menu, stop after a commit |
+| `130` | interrupted, or stopped by the operator: Ctrl-C, SIGTERM to a run, ask or plan (`timeout`, CI, the kill `agent6 stop` falls back to), `agent6 stop`, abort or exit at the pause menu, a detach whose background resume was refused, stop after a commit |
 | `141` | the output pipe closed (`agent6 ... \| head`) |
 
 `passed` means the model called `finish_session` and the gate was green; it does not certify the task.
@@ -516,7 +516,7 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 | `steer_abort` | `stopped` | `130` |
 | `steer_exit` | `stopped` | `130` |
 | `undone` | `undone` | `0` |
-| `detached` | none: no end is recorded | `0` |
+| `detached` | none: no end is recorded, `stopped` (background resume refused) | `0`, `130` (background resume refused) |
 | `plan_unreadable` | `failed · plan unreadable` | `1` |
 | `max_turns` | `failed · max turns` | `1` |
 | `gate_stale` | `finished · gate stale` | `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`), `0` (gate timed out with `never`, unverified with `never`) |

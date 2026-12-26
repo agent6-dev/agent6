@@ -123,8 +123,11 @@ def usage_cell(
     )
 
 
-# The operator's own stops: each reads "stopped" and exits 130.
-OPERATOR_STOPS = frozenset({"interactive_stop", "interrupted", "steer_abort", "steer_exit"})
+# The operator's own stops: each reads "stopped" and exits 130. A detach records an end only when
+# its background resume was refused.
+OPERATOR_STOPS = frozenset(
+    {"detached", "interactive_stop", "interrupted", "steer_abort", "steer_exit"}
+)
 
 # Ends whose sentence is the model's own finish summary; every other end's sentence is agent6's.
 MODEL_ENDS = frozenset({"", "finish_session", "finish_planning"})

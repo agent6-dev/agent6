@@ -863,7 +863,7 @@ _DONE_LABELS = {
     "steer_abort": "stopped",
     "steer_exit": "stopped",
     "undone": "undone",
-    "detached": "failed · detached",
+    "detached": "stopped",
     "plan_unreadable": "failed · plan unreadable",
     "max_turns": "failed · max turns",
     "gate_stale": "finished · gate stale",

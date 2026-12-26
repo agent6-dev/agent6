@@ -152,12 +152,12 @@ class ExecutionEnd:
 
     Attributes:
         rc: The process exit code.
-        detach_requested: The operator detached; the caller releases its locks and spawns the
-            continuation.
+        detached: The end a detach left out of the journal: the caller releases its locks, spawns
+            the continuation and writes this end when that is refused. None for any other end.
     """
 
     rc: int
-    detach_requested: bool = False
+    detached: journal.SessionStop | None = None
 
 
 def report_end(
@@ -196,7 +196,7 @@ def report_end(
         cwd: The workspace.
 
     Returns:
-        The exit code, and whether the operator detached.
+        The exit code, with the end a detach left out of the journal.
     """
     mode = inputs.mode
     finalize.settle_budget(budget, events)
@@ -214,9 +214,9 @@ def report_end(
         reporter.out(f"\n[agent6] undone: continue as {new_id} with your message back to edit:")
         reporter.out(f"    agent6 resume {new_id} --steer {undone_text!r}")
         return ExecutionEnd(finalize.session_exit_code(result, harness_gate=harness_gate))
-    if result.reason == "detached":
+    if result.unrecorded is not None:
         # The caller releases the worker lock before spawning the background resume.
-        return ExecutionEnd(0, detach_requested=True)
+        return ExecutionEnd(0, detached=result.unrecorded)
 
     if mode == "ask":
         # stdout gets the answer alone, for a pipe; when the stream (on stderr) and stdout are
@@ -289,7 +289,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         from_next_prompt: Whether the terminal command already printed its start lines.
 
     Returns:
-        The exit code, and whether the operator detached.
+        The exit code, with the end a detach left out of the journal.
 
     Raises:
         KeyboardInterrupt: An interrupt before the loop, journaled and re-raised.
