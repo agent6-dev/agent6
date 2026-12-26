@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import re
 import sys
 import types
 
@@ -25,6 +26,17 @@ def test_formats_page_is_not_stale() -> None:
     assert generated == (_ROOT / "docs/formats.md").read_text(encoding="utf-8"), (
         "Regenerate with: uv run python docs/gen_formats.py"
     )
+
+
+def test_formats_defines_the_support_levels() -> None:
+    """Formats linked to Data contracts for the levels, a page that left the site."""
+    page = _generator().build_markdown()
+    support = page.split("## Support levels\n\n", 1)[1].split("\n## ", 1)[0]
+    assert re.findall(r"^- \*\*([^*]+):\*\*", support, re.MULTILINE) == [
+        "Public",
+        "Durable but private",
+        "Disposable",
+    ]
 
 
 @pytest.mark.parametrize(

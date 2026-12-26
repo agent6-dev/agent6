@@ -15,6 +15,7 @@ site_dir: site
 
 # Tooling and seed fixtures live under docs/screenshots/ next to the tapes that
 # use them; only the generated media (screenshots/out/) ships in the site.
+# data-contracts.md is for whoever maintains agent6.
 exclude_docs: |
   .gitignore
   __pycache__/
@@ -25,6 +26,7 @@ exclude_docs: |
   gen_slash_commands.py
   config_template.md
   architecture_template.md
+  data-contracts.md
   screenshots/*.tape
   screenshots/*.sh
   screenshots/*.py
@@ -144,4 +146,3 @@ nav:
   - Security: security.md
   - Workflows: state-machines.md
   - Architecture: architecture.md
-  - Data contracts: data-contracts.md

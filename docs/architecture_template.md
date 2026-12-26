@@ -1,6 +1,6 @@
 # Architecture
 
-What an operator sees is in [Usage](usage.md), every setting in [Configuration](config.md), the threat model in [Security](security.md), and the saved formats in [Formats](formats.md) and [Data contracts](data-contracts.md).
+What an operator sees is in [Usage](usage.md), every setting in [Configuration](config.md), the threat model in [Security](security.md), and the saved formats in [Formats](formats.md).
 
 ## Layering
 
@@ -351,7 +351,7 @@ On Linux a spawn starts one command on the caller's own descriptors.
 - `/review [TARGET]` is an ordinary session whose first message is the review instruction: `directive.parse_review` parses it, and `app/review/directive.py` builds the comparison and the message.
 - `agent6 sessions review ID` reviews a finished session's record in one provider call (`app/review/recap.py`), and writes nothing to the repo or the memory.
 
-- `review_records.py` owns the findings, verdicts, targets and observations ([Review records](data-contracts.md#review-records)).
+- `review_records.py` owns the findings, verdicts, targets and observations.
 - `viewmodel/review.py` folds panel evidence and finding history for the live state and for `scan_session_log`.
 - `vcs/review.py` owns diff hunk ranges and line-origin classification.
 - A panel's reviewers are children, dispatched through `harness/parallel/panel.py`.
@@ -456,7 +456,7 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 - The source run and the operator's checkout are never mutated, except by `/undo`.
 - One fork edge per line lands in a per-repo `lineage.jsonl`.
 - A fork is a commit plus the conversation up to that turn: no checkpoint holds uncommitted bytes.
-- The format pages cover the [provider transcripts](formats.md#provider-transcripts) and the [support levels](data-contracts.md#support-levels) of every saved format.
+- [Formats](formats.md) covers the [support levels](formats.md#support-levels) of every saved format.
 
 ## Machines
 

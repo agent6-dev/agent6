@@ -15,7 +15,17 @@ Nested dictionary keys use dots and array items use `[]`.
 
 ## Support levels
 
-[Data contracts](data-contracts.md#support-levels) defines support and compatibility.
+These levels describe serialized formats, not Python imports.
+
+- **Public:** CLI `--json` rows, the `logs.jsonl` event envelope, [Config TOML](config.md) and [`.asm.toml` machine files](state-machines.md).
+- **Durable but private:** state agent6 retains for resume, replay and diagnostics, not an integration API.
+- **Disposable:** caches, live coordination files, and telemetry export cursors have no format-compatibility or migration guarantee.
+
+The web API serves agent6's own pages and can change in any release.
+
+Formats are not stable until 1.0.
+From 1.0, changes will be backwards compatible, and deprecations will carry a warning for a period before removal.
+
 [Session state on disk](architecture.md#session-state-on-disk) lists the files each session keeps.
 
 ## Journal
