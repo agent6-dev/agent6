@@ -333,6 +333,12 @@ function renderLines(lines, spans, marks, lineHref, selected = 1) {
   if (lineHref) rovingRows(box, 'a.g');
   return box;
 }
+// A failed read says why, and offers to read again unless the server refused it with a 4xx.
+function failure(cls, e, retry) {
+  const note = el('div', cls, e.message);
+  if (!(e.status < 500)) { const again = el('button', 'mini', 'Try again'); again.onclick = retry; note.append(' ', again); }
+  return note;
+}
 // The note over a file or a diff that shows no row for the line its address names.
 function missingLine(line, cut, what) {
   return el('div', 'err gf-note', `Line ${line} is ${cut ? 'beyond the part shown' : 'not in this ' + what}.`);

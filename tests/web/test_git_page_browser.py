@@ -1757,6 +1757,57 @@ def test_a_side_panels_loading_and_error_lines_keep_their_contents_margins(
     assert [e for e in errors if "status of 422" not in e] == [], errors
 
 
+# A view of the Git page, the read it needs, the diff's mode, and what the read brings.
+READS = [
+    pytest.param("commit/main", "commit/*", "inline", ".gd-subject", id="a commit"),
+    pytest.param("compare/v1..v2", "compare?*", "inline", ".gcmp-sum", id="a comparison"),
+    pytest.param("commit/main?path=b.txt", "diff?*", "inline", ".dl.add", id="a diff"),
+    pytest.param("commit/main?path=b.txt", "text?*", "new", ".sl.changed", id="a diff's new side"),
+]
+
+
+@pytest.mark.parametrize(("view", "read", "mode", "content"), READS)
+def test_a_failed_read_of_the_git_page_offers_to_read_again(
+    open_page: OpenPage, git_port: int, view: str, read: str, mode: str, content: str
+) -> None:
+    """With the server gone, a commit or a diff showed the reason and no way to read it again."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.add_init_script(f"localStorage.setItem('a6-diff-mode', '{mode}')")
+    page.route(f"**/api/git/{read}", lambda route: route.abort())
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/{view}")
+    again = page.locator(".git-body .err").get_by_role("button", name="Try again", exact=True)
+    expect(again).to_be_visible()
+    expect(again.locator("..")).to_contain_text("no answer from the agent6 web server")
+    expect(page.locator(content)).to_have_count(0)
+    page.unroute(f"**/api/git/{read}")
+    entries = page.evaluate("history.length")
+    again.click()
+    expect(page.locator(content).first).to_be_visible()
+    expect(again).to_have_count(0)
+    assert page.evaluate("history.length") == entries
+    assert [e for e in errors if "ERR_FAILED" not in e] == [], errors
+
+
+@pytest.mark.parametrize(("view", "read", "mode", "content"), READS)
+def test_a_refused_read_of_the_git_page_offers_no_second_one(
+    open_page: OpenPage, git_port: int, view: str, read: str, mode: str, content: str
+) -> None:
+    """The server gives the same answer to the same request."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.add_init_script(f"localStorage.setItem('a6-diff-mode', '{mode}')")
+    page.route(
+        f"**/api/git/{read}", lambda route: route.fulfill(status=422, json={"error": "refused"})
+    )
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/{view}")
+    expect(page.locator(".git-body .err")).to_have_text("refused")
+    expect(page.locator(content)).to_have_count(0)
+    assert [e for e in errors if "status of 422" not in e] == [], errors
+
+
 def test_a_linked_compare_names_the_working_tree_as_the_picker_does(
     open_page: OpenPage, dirty_git_port: int
 ) -> None:

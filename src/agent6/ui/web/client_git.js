@@ -893,7 +893,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     refocus();
     let c;
     try { c = await getJSON('/api/git/commit/' + encodeURIComponent(sha)); }
-    catch (e) { if (selected === sha && wait.isConnected && gen === routeGen) { wait.remove(); side.appendChild(el('div', 'err page-pad gd-status', e.message)); } return; }
+    catch (e) { if (selected === sha && wait.isConnected && gen === routeGen) { wait.remove(); side.appendChild(failure('err page-pad gd-status', e, () => showCommit(sha, link))); } return; }
     if (selected !== sha || !wait.isConnected || gen !== routeGen) return;
     selected = anchor = c.sha; opened = c;
     const ctx = diffContext('#/git/commit/' + encodeURIComponent(c.sha), c.base, c.sha, c.files, link || new URLSearchParams());
@@ -1003,7 +1003,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         ]);
       } catch (e) {
         if (n !== compareRun || !result.isConnected) return;
-        result.replaceChildren(el('div', 'err gcmp-status', e.message));
+        result.replaceChildren(failure('err gcmp-status', e, () => run()));
         await showCompared(null);
       }
     };

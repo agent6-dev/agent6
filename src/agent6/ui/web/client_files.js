@@ -441,12 +441,6 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     pane.innerHTML = ''; if (entries.length) pane.appendChild(unopened); body.classList.remove('viewing');
     shown = null; for (const r of tree.querySelectorAll('.gf[aria-selected=true]')) r.setAttribute('aria-selected', 'false');
   };
-  // A failed read says why, and offers to read again unless the server refused it with a 4xx.
-  const failure = (cls, e, retry) => {
-    const note = el('div', cls, e.message);
-    if (!(e.status < 500)) { const again = el('button', 'mini', 'Try again'); again.onclick = retry; note.append(' ', again); }
-    return note;
-  };
   // A new listing (another revision, ignored files shown or hidden) keeps the open file open
   // when it still lists it; the file stays on screen until the listing answers, and the hash
   // names it again only then.

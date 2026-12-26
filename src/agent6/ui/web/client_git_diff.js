@@ -43,6 +43,7 @@ function gitDiffViewer(body) {
   const showDiff = async (ctx, i, whole, fullContext = false) => {
     const request = ++showing;
     const f = ctx.files[i];
+    const again = (all = whole) => showDiff(ctx, i, all, fullContext);
     setViewHash(diffHash(ctx, f));
     const generation = routeGen;
     const current = () => request === showing && generation === routeGen && diffView.isConnected;
@@ -100,7 +101,7 @@ function gitDiffViewer(body) {
     if (!DIFF_MODES.includes(mode)) mode = 'inline';
     // The pane's width decides whether split fits; the saved choice survives a resize.
     const narrow = isNarrow(); narrowLayout = narrow;
-    repaint = () => showDiff(ctx, i, whole, fullContext);
+    repaint = again;
     const splitWanted = narrow && mode === 'split';
     if (splitWanted) mode = 'inline';
     // A deleted file has no new side and an added one no old side, handled as split is on a phone.
@@ -115,7 +116,7 @@ function gitDiffViewer(body) {
         b.title = { inline: 'the unified patch', split: 'old and new side by side', old: 'the file at the base, deletions marked', new: 'the file at the head, additions marked' }[m];
         if (m === 'split' && narrow) { b.disabled = true; b.title = 'split needs a wider pane'; }
         if (m === absent) { b.disabled = true; b.title = gone; }
-        b.onclick = () => { remember(DIFF_MODE_KEY, m); showDiff(ctx, i, whole, fullContext); };
+        b.onclick = () => { remember(DIFF_MODE_KEY, m); again(); };
         modes.appendChild(b);
       }
       tools.appendChild(modes);
@@ -155,7 +156,7 @@ function gitDiffViewer(body) {
           + (whole ? '&whole=1' : '') + (fullContext ? '&full_context=1' : '');
         d = await getJSON(ctx.panel ? '/api/reviews/' + encodeURIComponent(ctx.panel) + '/diff?path=' + encodeURIComponent(f.path) + (whole ? '&whole=1' : '') : '/api/git/diff' + q);
       } catch (e) {
-        if (current()) { box.innerHTML = ''; box.appendChild(el('div', 'err', e.message)); }
+        if (current()) { box.innerHTML = ''; box.appendChild(failure('err', e, () => again())); }
         return;
       }
       if (ctx.head !== GIT_WORKTREE) diffs.set(key, d); // the working tree changes under the tab
@@ -167,7 +168,7 @@ function gitDiffViewer(body) {
     if (d.binary) box.appendChild(el('div', 'muted gf-note', 'binary file: no text diff'));
     if (d.truncated) {
       const note = el('div', 'err gf-note', 'the patch is cut at ' + Math.round(d.max_bytes / 1024) + 'KiB ');
-      const all = el('button', 'mini', 'Show the whole patch'); all.onclick = () => showDiff(ctx, i, true, fullContext);
+      const all = el('button', 'mini', 'Show the whole patch'); all.onclick = () => again(true);
       note.appendChild(all); box.appendChild(note);
     }
     const patch = el('div', 'gf-patch'); box.appendChild(patch);
@@ -185,7 +186,7 @@ function gitDiffViewer(body) {
     let sideText = null;
     if (mode === 'inline') patch.appendChild(renderUnified(parsed, true, d.old_spans, d.new_spans));
     else if (mode === 'split') patch.appendChild(renderSplit(file, d.old_spans, d.new_spans));
-    else sideText = await showSide(patch, ctx, f, file, mode, current, whole, () => showDiff(ctx, i, true, fullContext));
+    else sideText = await showSide(patch, ctx, f, file, mode, current, whole, again);
     if (!current()) return;
     // A line number quotes its line for the new-work composer; several lines queue up there.
     patch.dataset.oldPath = f.old_path || f.path; patch.dataset.newPath = f.path;
@@ -260,19 +261,20 @@ function gitDiffViewer(body) {
     await load();
   };
   // The file at one side of a diff, its changed lines marked: the deletions on the old
-  // side, the additions on the new. The text comes highlighted from /api/git/text.
-  const showSide = async (host, ctx, f, file, side, current, whole, openWhole) => {
+  // side, the additions on the new. The text comes highlighted from /api/git/text. `again(whole)`
+  // opens the diff anew.
+  const showSide = async (host, ctx, f, file, side, current, whole, again) => {
     const rev = side === 'old' ? ctx.base : ctx.head, path = side === 'old' ? (f.old_path || f.path) : f.path;
     host.appendChild(el('div', 'muted', 'loading…'));
     let t;
     try { t = await getJSON(ctx.panel ? '/api/reviews/' + encodeURIComponent(ctx.panel) + '/file?' + new URLSearchParams({path, side: side === 'old' ? 'base' : 'head', ...(whole ? {whole: '1'} : {})}) : '/api/git/text?rev=' + encodeURIComponent(rev) + '&path=' + encodeURIComponent(path) + (whole ? '&whole=1' : '')); }
-    catch (e) { if (current()) { host.innerHTML = ''; host.appendChild(el('div', 'err', e.message)); } return; }
+    catch (e) { if (current()) { host.innerHTML = ''; host.appendChild(failure('err', e, () => again())); } return; }
     if (!current() || !host.isConnected) return;
     host.innerHTML = '';
     if (t.binary) { host.appendChild(el('div', 'muted gf-note', 'binary file: no text')); return; }
     if (t.truncated) {
       const note = el('div', 'err gf-note', 'the file is cut at ' + Math.round(t.max_bytes / 1024) + 'KiB ');
-      const all = el('button', 'mini', 'Show the whole file'); all.onclick = openWhole;
+      const all = el('button', 'mini', 'Show the whole file'); all.onclick = () => again(true);
       note.appendChild(all); host.appendChild(note);
     }
     const marks = new Set();
