@@ -609,6 +609,7 @@ depends_on = [
   "agent6.sessions.ipc_steer",  # the launch record that carries a new session's images
   "agent6.sessions.layout",
   "agent6.sessions.lock",
+  "agent6.sessions.manifest",  # a plan and an ask take no `/parallel`
   "agent6.sessions.process",
   "agent6.ui.operator_images",
   "agent6.unicode_text",

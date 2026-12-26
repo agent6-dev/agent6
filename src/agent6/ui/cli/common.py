@@ -22,7 +22,7 @@ except ImportError:
 
 from agent6 import directive, paths
 from agent6.app import reporter
-from agent6.sessions import id
+from agent6.sessions import id, manifest
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import keymap
 from agent6.ui.cli import terminal_guard
@@ -246,9 +246,18 @@ def prompt_choice(
     return None
 
 
-def steer_problem(text: str, surface: directive.Surface = "start") -> str | None:
+def recorded_mode(session_id: str) -> str:
+    """Return the mode in a session's record, "" where none reads; an empty id is the newest."""
+    try:
+        layout = resolve_or_newest_layout(pathlib.Path.cwd(), session_id)
+        return manifest.read_manifest(layout.session_dir).mode if layout is not None else ""
+    except (id.SessionIdError, manifest.ManifestError):
+        return ""
+
+
+def steer_problem(text: str, surface: directive.Surface = "start", mode: str = "") -> str | None:
     """Return a steer refusal with the terminal's remedy, or None for valid text."""
-    problem = directive.steer_problem(text, surface)
+    problem = directive.steer_problem(text, surface, mode)
     if problem is not None and "composer command" in problem:
         return f"{problem}; start this execution, then type it in the composer"
     return problem

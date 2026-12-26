@@ -175,7 +175,8 @@ def end_of_session_prompt(
             continue
         if typed.take(answer, session_dir):
             continue
-        if (problem := common.steer_problem(answer, "next")) is not None:
+        mode = common.recorded_mode(session_id)
+        if (problem := common.steer_problem(answer, "next", mode)) is not None:
             print(f"[agent6] {problem}", file=sys.stderr)
             continue
         if answer.startswith("/") and len(answer.split()) == 1 and answer != "/undo":
@@ -347,7 +348,7 @@ def ask_prompt(
                     # This session took the command line's id, context and images.
                     resumes, session_id, context, source_session_id = current, "", "", ""
                     images = ()
-            elif (problem := common.steer_problem(asked, "ask -i")) is not None:
+            elif (problem := common.steer_problem(asked, "ask -i", "ask")) is not None:
                 common.error(problem)
                 rc = 2
             else:

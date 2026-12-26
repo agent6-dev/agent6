@@ -261,6 +261,7 @@ class Steering:
         log: The run's text logger.
         emit: The run's event sink.
         session_dir: The session directory, which holds the images sent with a steer.
+        mode: The session mode: a plan and an ask start no children.
     """
 
     bridge: OperatorBridge
@@ -269,6 +270,7 @@ class Steering:
     log: Callable[[str], None]
     emit: Callable[..., None]
     session_dir: pathlib.Path | None = None
+    mode: str = "run"
 
     def handle(
         self,
@@ -542,7 +544,8 @@ class Steering:
     ) -> bool:
         """Handle a `/parallel` steer: dispatch a valid one, answer a refused one and continue.
 
-        A refusal reaches the model and, as steer feedback, the operator who sent it.
+        A refusal reaches the model and, as steer feedback, the operator who sent it. What the
+        session may start comes before the spec: no form of the line starts a child in a plan.
 
         Args:
             conversation: The run's conversation.
@@ -553,16 +556,22 @@ class Steering:
         Returns:
             True when handled; False when the text is ordinary steering to inject.
         """
-        try:
-            segments = agent6_directive.parse_directive(steer_text)
-        except agent6_directive.DirectiveError as exc:
-            started = self.parallel().refused("operator", f"nothing dispatched: {exc}")
-        else:
-            if segments is None:
-                return False
-            # The children run while the run goes on; the boundary after they end merges their work.
-            started = self.parallel().dispatch(
-                conversation, turn, state, segments, source="operator"
-            )
+        if not agent6_directive.is_parallel(steer_text):
+            return False
+        dispatcher = self.parallel()
+        refusal = agent6_directive.no_children(steer_text, self.mode)
+        segments: list[agent6_directive.Segment] = []
+        # The dispatch of a child refuses whatever the spec says, so the spec is not read there.
+        if not refusal and dispatcher.authority.work:
+            try:
+                segments = agent6_directive.parse_directive(steer_text) or []
+            except agent6_directive.DirectiveError as exc:
+                refusal = str(exc)
+        # The children run while the run goes on; the boundary after they end merges their work.
+        started = (
+            dispatcher.refused("operator", f"nothing dispatched: {refusal}")
+            if refusal
+            else dispatcher.dispatch(conversation, turn, state, segments, source="operator")
+        )
         conversation.notice("\n".join(parallel_merge.delivery(line) for line in started.messages))
         return True

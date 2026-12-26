@@ -34,7 +34,7 @@ The pause menu and an editor's prompt refuse such a lone word, unless it names a
 `/model`, `/preset` and `/undo`.
 
 A valid opening `/parallel` is text in a plan, an ask or a child's task.
-A later one there dispatches nothing.
+A later one there is refused.
 See [parallel task syntax and examples](usage.md#worktrees-and-parallel-attempts).
 The editor offers `/parallel` only in a top-level run.
 The web composer withholds `/undo` when `git.control = "model"`.

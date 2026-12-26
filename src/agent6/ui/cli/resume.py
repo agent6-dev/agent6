@@ -79,7 +79,8 @@ def _cmd_resume(
         The exit code from `app.resume.resume_task`; for an `/undo`, which starts no execution, 0
         or 2 when it was declined.
     """
-    if (problem := common.steer_problem(steer, "next")) is not None:
+    mode = common.recorded_mode(session_id)
+    if (problem := common.steer_problem(steer, "next", mode)) is not None:
         common.error(f"--steer: {problem}")
         return 2
     if steer.strip().lower() == "/undo" and not merge_from:

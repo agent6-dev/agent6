@@ -214,9 +214,6 @@ def find_resume(
     record, state = session_prepare.record_dirs(
         repo, launch if launch is not None and launch.continuation else None, reporter=reporter
     )
-    if problem := directive.steer_problem(steer, "next" if allow_task else "acp"):
-        reporter.error(problem)
-        raise preflight.SessionRefusedError(2)
     # One resolver across buckets: a runs/-only fallback would pick a run over an ask.
     try:
         layout = id.resolve_session(record, session_id)
@@ -230,6 +227,9 @@ def find_resume(
     except sessions_manifest.ManifestError as exc:
         reporter.error(f"cannot resume {layout.session_id}: {exc}")
         raise preflight.SessionRefusedError(2) from exc
+    if problem := directive.steer_problem(steer, "next" if allow_task else "acp", mode):
+        reporter.error(problem)
+        raise preflight.SessionRefusedError(2)
     # The execution's first stop check reads the record: a damaged one would end it as a crash.
     try:
         ipc.read_stop_request(layout.session_dir)

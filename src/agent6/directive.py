@@ -413,7 +413,7 @@ def stray_directive(text: str) -> str | None:
     return m.group(1).lower() if m is not None else None
 
 
-def steer_problem(text: str, surface: Surface = "start") -> str | None:
+def steer_problem(text: str, surface: Surface = "start", mode: str = "") -> str | None:
     """Explain why the text cannot start an execution from the surface.
 
     A malformed directive or a command the surface refuses: an execution spent on a
@@ -422,6 +422,8 @@ def steer_problem(text: str, surface: Surface = "start") -> str | None:
     Args:
         text: The task or steer.
         surface: Where the text was sent; `next` for any `agent6 resume --steer`.
+        mode: The mode of the session that goes on with it; "" for a first task, which is text in a
+            plan and an ask.
 
     Returns:
         The refusal, or None for ordinary text and a well-formed directive.
@@ -433,8 +435,9 @@ def steer_problem(text: str, surface: Surface = "start") -> str | None:
     word = next(iter(text.split(maxsplit=1)), "").lower()
     if any(c.name == word and surface in c.refuses for c in COMMANDS):
         return f"{word} is a composer command, not an instruction"
-    if parse_task(text) == "":
-        return "/task needs the work: /task <text>"
+    bare_task = "/task needs the work: /task <text>" if parse_task(text) == "" else ""
+    if refusal := no_children(text, mode) or bare_task:
+        return refusal
     try:
         parse_pin(text)
         parse_directive(text)
@@ -445,6 +448,11 @@ def steer_problem(text: str, surface: Surface = "start") -> str | None:
     except DirectiveError as exc:
         return str(exc)
     return None
+
+
+def is_parallel(text: str) -> bool:
+    """Return whether a line starts with `/parallel`, whatever follows."""
+    return _SEPARATOR.match(text.lstrip()) is not None
 
 
 def parse_directive(text: str) -> list[Segment] | None:
@@ -923,7 +931,26 @@ _STRAY = re.compile(
 )
 
 
+def _a_session(mode: str) -> str:
+    """Return the start of a sentence on every session of a mode."""
+    return f"{'an' if mode[:1] in 'aeiou' else 'a'} {mode} session"
+
+
 def no_metric(mode: str) -> str:
     """Return why a session of a mode that measures nothing refuses `/metric`."""
-    article = "an" if mode[:1] in "aeiou" else "a"
-    return f"{article} {mode} session has no metric"
+    return f"{_a_session(mode)} has no metric"
+
+
+def no_children(text: str, mode: str) -> str:
+    """Return why a plan or an ask refuses a `/parallel` line of any form.
+
+    Args:
+        text: The line.
+        mode: The mode of the session that takes it.
+
+    Returns:
+        The refusal; "" for any other line and any other mode.
+    """
+    if mode not in ("ask", "plan") or not is_parallel(text):
+        return ""
+    return f'{_a_session(mode)} starts no children; start agent6 run "/parallel TASK"'

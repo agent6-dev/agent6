@@ -236,6 +236,7 @@ def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] |
     posts: list[tuple[str, dict[str, Any]]] = [
         ("/api/login", {"secret": signin.SECRET}),
         ("/api/parallel_preview", {"text": "do it"}),
+        ("/api/pick", {"text": "/model"}),
         ("/api/session/new", {"mode": "run", "task": "do it"}),
         ("/api/machine/create", {"task": "a machine"}),
         ("/api/machine/run", {"file": "machine.asm.toml"}),

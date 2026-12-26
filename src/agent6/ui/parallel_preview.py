@@ -46,14 +46,16 @@ def describe(
         The requested work, or the error in its spec, a selector or the config. Ordinary text has
         no preview.
     """
+    if not directive.is_parallel(text):
+        return None
+    record = None
+    if session_dir is not None:
+        with contextlib.suppress(manifest.ManifestError):
+            record = manifest.read_manifest(session_dir)
+    if record is not None and (refusal := directive.no_children(text, record.mode)):
+        return ParallelPreview(refusal, ready=False)
     try:
-        tasks = directive.parse_directive(text)
-        if tasks is None:
-            return None
-        record = None
-        if session_dir is not None:
-            with contextlib.suppress(manifest.ManifestError):
-                record = manifest.read_manifest(session_dir)
+        tasks = directive.parse_directive(text) or []
         recorded = record.harness.ranked_preset if record is not None else ""
         cfg = layer.load_effective(cwd, config_paths, preset=preset or recorded).config
         if record is not None and record.mode == "run":

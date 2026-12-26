@@ -419,6 +419,9 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     word = first.lower()
     if word in ("/h", "/?"):
         word = "/help"
+    if refusal := directive_actions.children_refusal(session_dir, stripped):
+        print(f"[agent6] {refusal}")
+        return AGAIN
     if word in ("/compact", "/clear") or directive.parse_pick(stripped) is not None:
         # Complete with or without an argument; the owner composers share acts on it.
         acted = directive_actions.act_on_directive(session_dir, stripped, config_paths=config_paths)

@@ -66,7 +66,8 @@ def _cmd_fork(
         )
         return 2
     # The resume below would refuse the same way, after the fork existed.
-    if (problem := common.steer_problem(steer, "next")) is not None:
+    source_mode = common.recorded_mode(source_session_id)
+    if (problem := common.steer_problem(steer, "next", source_mode)) is not None:
         common.error(f"--steer: {problem}")
         return 2
     source_finished = False

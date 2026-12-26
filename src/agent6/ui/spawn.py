@@ -27,7 +27,7 @@ from agent6.app.parallel import wait as child_wait
 from agent6.config import layer, write
 from agent6.models import validate
 from agent6.sandbox import jail_launcher, jail_sweep
-from agent6.sessions import id, ipc_steer, layout, lock, process
+from agent6.sessions import id, ipc_steer, layout, lock, manifest, process
 from agent6.ui import operator_images
 from agent6.viewmodel import listing, tail
 
@@ -429,10 +429,13 @@ def spawn_detached_resume(
         "" once the child owns the run, else why it did not.
     """
     steer = unicode_text.valid_unicode(steer)  # the child's argv carries it, as the task's does
-    if steer and (problem := directive.steer_problem(steer, "next")) is not None:
+    state, mode = paths.state_dir(cwd), ""
+    with contextlib.suppress(id.SessionIdError, manifest.ManifestError):  # refused below, or there
+        mode = manifest.read_manifest(id.resolve_session(state, session_id).session_dir).mode
+    if steer and (problem := directive.steer_problem(steer, "next", mode)) is not None:
         return problem
     try:
-        session_dir = id.resolve_session(paths.state_dir(cwd), session_id).session_dir
+        session_dir = id.resolve_session(state, session_id).session_dir
     except id.SessionIdError as exc:
         return str(exc)
     if images:

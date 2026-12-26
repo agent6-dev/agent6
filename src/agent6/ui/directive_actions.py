@@ -306,6 +306,24 @@ _DIRECTIVES: tuple[_Directive, ...] = (
 )
 
 
+def children_refusal(session_dir: pathlib.Path, text: str) -> str:
+    """Return why a live session starts no child for a `/parallel` line, or "".
+
+    Args:
+        session_dir: The live session, whose record holds its mode.
+        text: The line as the operator typed it.
+
+    Returns:
+        The refusal of a plan or an ask; "" for another session, another line and no record.
+    """
+    if not agent6_directive.is_parallel(text):
+        return ""
+    try:
+        return agent6_directive.no_children(text, manifest.read_manifest(session_dir).mode)
+    except manifest.ManifestError:
+        return ""
+
+
 def steer_refusal(
     session_dir: pathlib.Path, text: str, config_paths: tuple[pathlib.Path, ...] = ()
 ) -> str | None:
@@ -326,6 +344,8 @@ def steer_refusal(
     if sent == "":
         return "/now needs the instruction: /now <text>"
     sent = sent or text
+    if refusal := children_refusal(session_dir, sent):
+        return refusal
     try:
         agent6_directive.parse_pin(sent)
         agent6_directive.parse_review(sent)

@@ -481,6 +481,7 @@ class Harness:
             log=self.log,
             emit=self.emit,
             session_dir=self.session_dir,
+            mode=self.mode,
         )
 
     @functools.cached_property
