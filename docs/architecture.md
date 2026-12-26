@@ -474,7 +474,7 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `apply_edit`, `apply_pat
   `ChildSpec` supplies `PATH=/usr/bin:/bin` and `HOME=/home` only for names missing from that command's environment.
   The build selects the `system` module for the target OS.
 - `jail/src/linux/` prepares the Linux session.
-  In `linux/plan.rs`, `decide` turns the policy into one `Plan` without system calls.
+  In `linux/plan.rs`, `decide` maps the policy's mode and isolation level to a `Plan` without system calls.
   The plan checks resolved paths before the network settings and orders the setup steps for `Session::new`.
   `linux/plan.rs` selects namespaces and Landlock scopes and formats the identity maps.
   For `full`, it orders mounts, protection, masks and rebinds and selects the flags for each bind remount.
