@@ -204,7 +204,8 @@ def build_approver(
         # Nothing attached: the detached run's away-mode governs.
         away = ipc_approvals.away_mode(session_dir)
         if away == "deny":
-            return answered("no", "away-deny")
+            # A stop can have ended a front-end's wait above.
+            return answered("" if request.interrupted() else "no", "away-deny")
         if away == "wait" or headless:
             # Block until a front-end answers; a deny would discard the run's work.
             park()
@@ -219,7 +220,7 @@ def build_approver(
                 ),
                 interrupted=request.interrupted,
             )
-            return answered(reply or "no", "await-frontend")
+            return answered(reply or "", "await-frontend")
         steer = steer_cell[0] if steer_cell else None
         # The view is attached after the prompts are built, so it is read now.
         with _pause(console_cell[0] if console_cell else None):
@@ -241,7 +242,7 @@ def build_approver(
         if answer_s is None:
             filed = ipc_approvals.read_answer(session_dir, request.id, timeout_s=0.0)
             if filed is None:
-                answer_s = "no"
+                answer_s = ""
             else:
                 steer_tty.tty_message("[agent6] answered elsewhere.\n")
                 answer_s, source = filed, "frontend"

@@ -100,16 +100,26 @@ class QuestionRequest:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ApprovalAnswer:
-    """One approval's answer and who gave it.
+    """One approval's answer, who gave it, and what the gate made of it.
+
+    An approver gives the first two; the gate sets the rest.
 
     Attributes:
         answer: The literal choice the gate applies, one the request offered; anything else
-            denies.
-        source: Who answered.
+            denies. "" when the wait ended with no answer.
+        source: Who answered, or who was asked when nobody did.
+        id: The prompt's id.
+        approved: The answer approves the call.
+        standing: The answer covers the scope's later calls.
+        stopped: The request's `interrupted` ended the wait before anyone answered.
     """
 
     answer: str
     source: Source
+    id: str = ""
+    approved: bool = False
+    standing: bool = False
+    stopped: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -157,7 +167,7 @@ class Approver(Protocol):
     """Answer one approval and say who answered."""
 
     def __call__(self, request: ApprovalRequest, /) -> ApprovalAnswer:
-        """Answer the request."""
+        """Answer the request, with "" when the wait ended and nobody had answered."""
         ...
 
 
@@ -306,7 +316,7 @@ class OperatorPrompts:
         answers: tuple[str, ...] | None = None,
         call_id: int | None = None,
         interrupted: Callable[[], bool] = never_interrupted,
-    ) -> journal_operator.ApprovalAnswer:
+    ) -> ApprovalAnswer:
         """Ask, unless the session's standing answer for the scope already answers.
 
         The standing answer is read again once the gate is free: an ask that waited behind
@@ -327,7 +337,7 @@ class OperatorPrompts:
             interrupted: Ends a relayed prompt without an operator answer.
 
         Returns:
-            The answer row it journaled.
+            The answer, with the verdict it journaled.
         """
         prompt = terminal.escape_unprintable(prompt)
         if answers is None:
@@ -363,7 +373,7 @@ class OperatorPrompts:
                 self.waited_s += time.monotonic() - started
             verdict = ipc_approvals.record_answer(self._session_dir, answer.answer, scope, answers)
             self._journal(
-                row := journal_operator.ApprovalAnswer(
+                journal_operator.ApprovalAnswer(
                     id=request.id,
                     approved=verdict.approved,
                     standing=verdict.standing,
@@ -371,7 +381,13 @@ class OperatorPrompts:
                     call_id=call_id,
                 )
             )
-        return row
+        return dataclasses.replace(
+            answer,
+            id=request.id,
+            approved=verdict.approved,
+            standing=verdict.standing,
+            stopped=not answer.answer and request.interrupted(),
+        )
 
     def _interruption(self, interrupted: Callable[[], bool]) -> Callable[[], bool]:
         """Return a wait predicate bound to the execution that asked the question."""
@@ -380,29 +396,28 @@ class OperatorPrompts:
         stop = ipc.worker_stop(self._session_dir)
         return lambda: interrupted() or stop.interrupted()
 
-    def _standing(self, request: ApprovalRequest) -> journal_operator.ApprovalAnswer | None:
+    def _standing(self, request: ApprovalRequest) -> ApprovalAnswer | None:
         """Journal and return the answer the session's markers give the request's scope.
 
         Args:
             request: The approval.
 
         Returns:
-            The answer row, approved for `session` and denied for a standing deny; None when
-            the session holds no standing answer for the scope.
+            The answer, approved for `session` and denied for a standing deny; None when the
+            session holds no standing answer for the scope.
         """
         if not request.scope or self._session_dir is None:
             return None
         standing = ipc_approvals.standing_answer(self._session_dir, request.scope)
         if not standing:
             return None
-        row = journal_operator.ApprovalAnswer(
-            id=request.id,
-            approved=standing == "session",
-            source="session",
-            call_id=request.call_id,
+        approved = standing == "session"
+        self._journal(
+            journal_operator.ApprovalAnswer(
+                id=request.id, approved=approved, source="session", call_id=request.call_id
+            )
         )
-        self._journal(row)
-        return row
+        return ApprovalAnswer(standing, "session", id=request.id, approved=approved)
 
     def ask(
         self,

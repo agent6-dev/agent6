@@ -34,7 +34,6 @@ from agent6.sessions import (
     ipc_steer,
     journal,
     journal_gates,
-    journal_operator,
     journal_tools,
     shells,
 )
@@ -85,7 +84,6 @@ _CONFIG_DENY = 'sandbox.run_commands = "deny"'
 _DENY_ALL = 'the operator answered "deny all" for commands this session'
 _AWAY_DENY = "the away mode denies commands"
 _UNANSWERED = "nobody answered the approval within its time limit"
-_STOPPED_APPROVAL = "{name} not run: the run was asked to stop while awaiting approval"
 
 _BACKGROUND_TOOLS = frozenset(
     {schema.ReadBackgroundInput.TOOL_NAME, schema.StopBackgroundInput.TOOL_NAME}
@@ -499,8 +497,7 @@ class ToolDispatcher:
         try:
             result = self._dispatch_inner(name, raw_input)
         except tool_errors.ToolError as exc:
-            if isinstance(exc, tool_errors.ToolDeniedError) and self.stop():
-                # A stop ends an open approval: it refused the call, and nobody answered.
+            if isinstance(exc, tool_errors.ApprovalStoppedError):
                 identity["stopped_by_operator"] = True
             self._emit(journal_tools.ToolResult(name=name, ok=False, summary=str(exc), **identity))
             raise
@@ -788,6 +785,7 @@ class ToolDispatcher:
                 chooses tool names), the server did not advertise the tool, or consent was denied
                 for the session.
             ToolDeniedError: The operator did not approve.
+            ApprovalStoppedError: A stop ended the approval.
         """
         server = mcp_catalog.server_of(name)
         spec = self._mcp_manager.server_spec(server) if self._mcp_manager else None
@@ -817,6 +815,8 @@ class ToolDispatcher:
         if answer.approved:
             self._check_approval_stop(name)
             return
+        if answer.stopped:
+            raise tool_errors.ApprovalStoppedError(name)
         if answer.standing or answer.source == "session":
             raise tool_errors.ToolDeniedError(
                 f'{name} not approved: the operator answered "deny all" for server'
@@ -840,25 +840,25 @@ class ToolDispatcher:
             name: The tool awaiting approval.
 
         Raises:
-            ToolDeniedError: A stop arrived while the prompt was open.
+            ApprovalStoppedError: A stop arrived while the prompt was open.
         """
         if self._operator_wants_out_now():
-            raise tool_errors.ToolDeniedError(_STOPPED_APPROVAL.format(name=name))
+            raise tool_errors.ApprovalStoppedError(name)
 
     def _not_approved(
-        self, name: str, answer: journal_operator.ApprovalAnswer
+        self, name: str, answer: operator_prompts.ApprovalAnswer
     ) -> tool_errors.ToolDeniedError:
         """Return the refusal for an unapproved command, naming who or what denied it.
 
         Args:
             name: What the refusal calls the command, such as `run_command`.
-            answer: The answer row the gate journaled.
+            answer: The gate's answer.
 
         Returns:
             The error to raise.
         """
-        if self.stop():
-            return tool_errors.ToolDeniedError(_STOPPED_APPROVAL.format(name=name))
+        if answer.stopped:
+            return tool_errors.ApprovalStoppedError(name)
         causes = {
             "session": _DENY_ALL,
             "away-deny": _AWAY_DENY,
@@ -939,7 +939,8 @@ class ToolDispatcher:
             refused = isinstance(exc, tool_errors.ToolDeniedError)
             if refused:
                 self.verify_withheld = True
-                outcome = "interrupted" if self.stop() else "denied"
+                stopped = isinstance(exc, tool_errors.ApprovalStoppedError)
+                outcome = "interrupted" if stopped else "denied"
             record = dataclasses.replace(
                 record,
                 outcome=outcome,

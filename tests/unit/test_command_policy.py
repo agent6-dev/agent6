@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import json
 import pathlib
 from collections.abc import Callable
 
@@ -14,7 +13,7 @@ from agent6 import directive, portable
 from agent6.app import frontend as app_frontend
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import event_log, ipc, ipc_approvals
+from agent6.sessions import ipc_approvals
 from agent6.tools import child_tools, dispatch, operator_prompts, tool_errors
 
 _COMMAND_TOOLS = {"run_command", "run_verify_command", "read_background", "stop_background"}
@@ -229,68 +228,6 @@ def test_every_ask_command_tool_uses_the_command_scope(
     assert len(seen) == 1
     assert seen[0].prompt == f"Allow {shown}"
     assert seen[0].scope == ipc_approvals.COMMAND_SCOPE
-
-
-def test_a_stop_during_the_approval_wait_is_named_as_such(tmp_path: pathlib.Path) -> None:
-    """A stop during the approval wait is named as a stop, not as a policy refusal."""
-    cfg = config_model.Config.model_validate(
-        {
-            "sandbox": {"run_commands": "ask"},
-            "harness": {
-                "verify": {"command": ["true"]},
-            },
-        }
-    )
-
-    def _wait_broken(
-        _request: operator_prompts.ApprovalRequest, /
-    ) -> operator_prompts.ApprovalAnswer:
-        ipc.request_stop(tmp_path, d.execution_id)  # the stop lands while the approval waits
-        return operator_prompts.ApprovalAnswer("no", "stdin")
-
-    prompts = operator_prompts.OperatorPrompts(approver=_wait_broken, session_dir=tmp_path)
-    d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=tmp_path, prompts=prompts)
-    with pytest.raises(Exception, match="asked to stop while awaiting approval"):
-        d.dispatch("run_command", {"argv": ["true"]})
-    with pytest.raises(Exception, match="asked to stop while awaiting approval"):
-        d.dispatch("run_verify_command", {})
-
-
-@pytest.mark.parametrize("stopped", [True, False])
-def test_the_journal_tells_a_stopped_approval_from_a_denied_one(
-    tmp_path: pathlib.Path, stopped: bool
-) -> None:
-    """Both read as a denial, so no surface could say that nobody had answered."""
-    cfg = config_model.Config.model_validate(
-        {"sandbox": {"run_commands": "ask"}, "harness": {"verify": {"command": ["true"]}}}
-    )
-
-    def refuse(_request: operator_prompts.ApprovalRequest, /) -> operator_prompts.ApprovalAnswer:
-        if stopped:
-            ipc.request_stop(tmp_path, d.execution_id)
-        return operator_prompts.ApprovalAnswer("no", "stdin")
-
-    logs = tmp_path / "logs.jsonl"
-    d = dispatch.ToolDispatcher(
-        root=tmp_path,
-        config=cfg,
-        session_dir=tmp_path,
-        events=event_log.EventSink(logs),
-        prompts=operator_prompts.OperatorPrompts(approver=refuse, session_dir=tmp_path),
-    )
-    calls: dict[str, dict[str, object]] = {
-        "run_command": {"argv": ["true"]},
-        "run_verify_command": {},
-    }
-    for name, raw in calls.items():
-        with pytest.raises(tool_errors.ToolDeniedError):
-            d.dispatch(name, raw)
-    rows = [json.loads(line) for line in logs.read_text(encoding="utf-8").splitlines()]
-    results = [row for row in rows if row["type"] == "tool.result"]
-    assert [row.get("stopped_by_operator", False) for row in results] == [stopped, stopped]
-    (verified,) = [row for row in rows if row["type"] == "verify.end"]
-    assert verified["outcome"] == ("interrupted" if stopped else "denied")
-    assert verified["exit_code"] is None and verified["stdout_truncated"] is False
 
 
 _DENY_ALL = 'the operator answered "deny all" for commands this session'

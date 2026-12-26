@@ -42,10 +42,12 @@ class Verdict:
     Attributes:
         allowed: The host may be reached.
         refusal: Why it may not, as the tool's error says it; "" when allowed or answered no.
+        stopped: A stop ended the ask before the operator answered.
     """
 
     allowed: bool
     refusal: str = ""
+    stopped: bool = False
 
 
 def scope(host: str) -> str:
@@ -242,4 +244,5 @@ def check(
     standing = (
         ipc_approvals.standing_answer(session_dir, host_scope) if session_dir is not None else ""
     )
-    return Verdict(allowed=False, refusal=_SESSION_REFUSALS.get(standing, ""))
+    refusal = _SESSION_REFUSALS.get(standing, "")
+    return Verdict(allowed=False, refusal=refusal, stopped=answer.stopped)

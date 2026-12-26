@@ -163,7 +163,9 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
             filed = ipc_approvals.read_answer(session_dir, request.id, timeout_s=0.0)
             if filed is not None:
                 return operator_prompts.ApprovalAnswer(filed, "frontend")
-            return operator_prompts.ApprovalAnswer("no", "timeout" if timed_out else "acp")
+            if timed_out:
+                return operator_prompts.ApprovalAnswer("no", "timeout")
+            return operator_prompts.ApprovalAnswer("", "acp")
 
         return approve
 

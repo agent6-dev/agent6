@@ -9,6 +9,7 @@ does less, never one that does something unwatched.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import time
 from collections.abc import Callable
@@ -20,7 +21,7 @@ from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import event_log, ipc, ipc_approvals, ipc_steer, journal_tools
+from agent6.sessions import event_log, ipc, ipc_approvals, ipc_steer, journal_tools, process
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.acp import frontend as acp_frontend
 
@@ -449,10 +450,6 @@ def test_the_editor_is_the_attached_front_end_while_the_run_executes(
     tmp_path: pathlib.Path,
 ) -> None:
     """The run reads the editor as present from the console attach to the close, not before."""
-    import os
-
-    from agent6.sessions import process
-
     front, _asked = _frontend()
     session_dir = tmp_path / "run"
     session_dir.mkdir()
@@ -487,6 +484,53 @@ def test_an_unanswered_approval_journals_a_timeout(tmp_path: pathlib.Path) -> No
     answer = _journal(tmp_path / "logs.jsonl")[-1]
     assert (answer["approved"], answer["source"]) == (False, "timeout")
     assert not ipc_approvals.session_deny_set(tmp_path, "command")
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_fetch_the_editor_left_unanswered_names_the_stop_that_ended_it(
+    tmp_path: pathlib.Path, stopped: bool
+) -> None:
+    """A cancel at an open `fetch` permission told the model to add the host to `sandbox.hosts`.
+
+    An editor that dismisses the prompt and cancels nothing is no stop.
+    """
+
+    def _unanswered(
+        _prompt: str,
+        _options: tuple[str, ...],
+        _standing: bool | None,
+        _call_id: int | None,
+        until: Callable[[], bool] | None = None,
+    ) -> str | None:
+        if stopped:
+            assert ipc.request_stop(tmp_path, "e1", now=True)
+        assert until is not None and until() is stopped
+        return None
+
+    front = acp_frontend.acp_frontend(
+        say=lambda _line: None,
+        ask=_unanswered,
+        capabilities=frontend.FrontendCapabilities(can_ask=True),
+        agent6_exe=lambda: "agent6",
+        spawn_detached_resume=lambda _cwd, _rid, _flags: "",
+    )
+    process.write_worker_pid(tmp_path, os.getpid(), execution="e1")
+    dispatcher = dispatch.ToolDispatcher(
+        root=tmp_path,
+        config=config_model.Config(),
+        session_dir=tmp_path,
+        prompts=_prompts(front, tmp_path),
+        execution_id="e1",
+    )
+    with pytest.raises(tool_errors.ToolDeniedError) as refused:
+        dispatcher.dispatch("fetch", {"url": "https://docs.example/a"})
+    assert str(refused.value) == (
+        "fetch not run: the run was asked to stop while awaiting approval"
+        if stopped
+        else "fetch not approved for docs.example (add it to sandbox.hosts to allow it)"
+    )
+    answer = _journal(tmp_path / "logs.jsonl")[-1]
+    assert (answer["approved"], answer["source"]) == (False, "acp")
 
 
 def test_the_answer_clock_starts_when_the_request_is_sent(

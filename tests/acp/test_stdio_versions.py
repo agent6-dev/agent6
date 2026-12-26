@@ -483,18 +483,23 @@ def test_a_stopped_command_reads_cancelled_live_and_on_replay(
 
 @pytest.mark.parametrize("scripted", ["ask"], indirect=True)
 @pytest.mark.parametrize("version", [1, 2])
-@pytest.mark.parametrize("tool", ["run_command", "run_verify_command"])
+@pytest.mark.parametrize("tool", ["run_command", "run_verify_command", "mcp__fake__echo"])
 def test_a_cancel_at_an_open_permission_is_no_denial_live_or_on_replay(
     scripted: tuple[_Provider, Callable[[int], _Editor]],
     tmp_path: pathlib.Path,
     version: int,
     tool: str,
 ) -> None:
-    """The call read `denied`, then `failed`, though nobody had answered its approval."""
+    """The call read `denied`, then `failed`, though nobody had answered its approval.
+
+    The model read `not approved` of an MCP call when the next prompt resumed the run.
+    """
     provider, connect = scripted
     repo = tmp_path / "repo"
     with (tmp_path / "config.toml").open("a", encoding="utf-8") as config:
         config.write('[harness.verify]\ncommand = ["true"]\n[models.worker]\nverify = "never"\n')
+        server = json.dumps(test_mcp_client._fake_server_argv())
+        config.write(f"[mcp]\nenabled = true\n[mcp.servers.fake]\ncommand = {server}\n")
     editor = connect(version)
     session = _open(editor, repo)
     provider.script.append(_chunk(tool, {"argv": ["true"]} if tool == "run_command" else {}))
@@ -511,6 +516,12 @@ def test_a_cancel_at_an_open_permission_is_no_denial_live_or_on_replay(
         statuses = [call["status"] for call in calls]
         assert statuses[0] == "in_progress" and statuses[-2:] == [waiting, ended], calls
         assert "denied" not in json.dumps(calls)
+    prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Go on.")})
+    editor.until(_idle if version == 2 else lambda f: f.get("id") == prompt)
+    messages = json.loads(provider.requests[1])["messages"]
+    (read,) = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+    said = "not run: the run was asked to stop while awaiting approval"
+    assert read == {"error": f"{tool} {said}"}
 
 
 _ACP_MCP_OPT_IN = "acp_stdio_servers = true\nacp_http_servers = true\n"

@@ -211,6 +211,7 @@ def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult
     Raises:
         ToolError: The URL or the response was refused.
         ToolDeniedError: The host gate refused the host, or the operator did not approve.
+        ApprovalStoppedError: A stop ended the ask.
     """
     args = schema.FetchInput.model_validate(raw)
     try:
@@ -227,6 +228,8 @@ def fetch(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.FetchResult
         answers=ANSWERS,
         call_id=ctx.call_id,
     )
+    if verdict.stopped:
+        raise tool_errors.ApprovalStoppedError("fetch")
     if verdict.refusal:
         raise tool_errors.ToolDeniedError(f"fetch refused for {checked.host}: {verdict.refusal}")
     if not verdict.allowed:

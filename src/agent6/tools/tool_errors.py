@@ -30,6 +30,17 @@ class ToolDeniedError(ToolError):
     """
 
 
+class ApprovalStoppedError(ToolDeniedError):
+    """A stop of the run ended a call's approval, so the call did not run.
+
+    Args:
+        name: What the refusal calls the tool, such as `run_command`.
+    """
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"{name} not run: the run was asked to stop while awaiting approval")
+
+
 class DispatchStoppedError(Exception):
     """An immediate stop prevented the next tool from running."""
 

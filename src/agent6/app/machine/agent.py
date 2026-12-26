@@ -312,8 +312,9 @@ def _build_machine_bridges(
                 ),
                 interrupted=request.interrupted,
             )
-            return operator_prompts.ApprovalAnswer(reply or "no", "await-frontend")
-        return operator_prompts.ApprovalAnswer("no", "headless")  # no operator to ask
+            return operator_prompts.ApprovalAnswer(reply or "", "await-frontend")
+        # No operator to ask, unless a stop ended a front-end's wait above.
+        return operator_prompts.ApprovalAnswer("" if request.interrupted() else "no", "headless")
 
     def ask(request: operator_prompts.QuestionRequest, /) -> operator_prompts.QuestionAnswer:
         empty = tuple("" for _ in request.questions)

@@ -21,7 +21,7 @@ from agent6.app.parallel import children, relay
 from agent6.app.parallel import wait as child_wait
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sessions import ipc_approvals, journal, journal_operator
+from agent6.sessions import ipc_approvals, journal
 from agent6.tools import dispatch, fetch, mcp_client, operator_prompts, tool_errors
 from agent6.ui.cli import interact
 from agent6.ui.cli import parallel as cli_parallel
@@ -239,7 +239,7 @@ def test_a_queued_ask_takes_the_answer_given_while_it_waited(
     )
     monkeypatch.setattr(prompts, "one_at_a_time", queue)
     answers = fetch.ANSWERS if scopes[0].startswith("host.") else ipc_approvals.SCOPE_ANSWERS
-    second: list[journal_operator.ApprovalAnswer] = []
+    second: list[operator_prompts.ApprovalAnswer] = []
     asking = threading.Thread(
         target=lambda: prompts.approve(f"ask {scopes[0]}", scope=scopes[0], answers=answers)
     )
@@ -332,7 +332,7 @@ def test_a_standing_answer_does_not_wait_for_the_gate(tmp_path: pathlib.Path) ->
     holder = threading.Thread(target=_hold)
     holder.start()
     assert held.wait(5)
-    answered: list[journal_operator.ApprovalAnswer] = []
+    answered: list[operator_prompts.ApprovalAnswer] = []
     asking = threading.Thread(
         target=lambda: answered.append(
             prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
