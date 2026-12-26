@@ -296,7 +296,7 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     steps.push(Dir(root.join("proc")));
     // Plain binds keep the nodes usable. No /dev/tty: it would give the child
     // a channel to the host terminal. Only the private devpts supplies ptys.
-    for path in DEVICE_READS {
+    for path in device_reads() {
         steps.push(DeviceIfPresent(bind(Path::new(path), MsFlags::MS_BIND)));
     }
     for path in &policy.extra_device_paths {
@@ -386,16 +386,22 @@ pub fn landlock_sets() -> LandlockSets {
     }
 }
 
-const SYSTEM_RO: [&str; 6] = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"];
-const PARTIAL_SYSTEM_RW: [&str; 1] = ["/tmp"];
-const DEVICE_READS: [&str; 5] = [
-    "/dev/null",
-    "/dev/zero",
-    "/dev/urandom",
-    "/dev/random",
-    "/dev/full",
-];
-const DEVICE_WRITES: [&str; 3] = ["/dev/null", "/dev/zero", "/dev/full"];
+const fn system_ro() -> [&'static str; 6] {
+    ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"]
+}
+const PARTIAL_SYSTEM_RW: &str = "/tmp";
+const fn device_reads() -> [&'static str; 5] {
+    [
+        "/dev/null",
+        "/dev/zero",
+        "/dev/urandom",
+        "/dev/random",
+        "/dev/full",
+    ]
+}
+const fn device_writes() -> [&'static str; 3] {
+    ["/dev/null", "/dev/zero", "/dev/full"]
+}
 
 /// A system path is opened by name, with links followed, and only `Required` fails the launch
 /// on an open error. A configured path takes the handle of its source, or gets no rule.
@@ -431,7 +437,7 @@ impl LandlockSets {
             fixed("/dev/shm", self.all),
             fixed("/proc", self.read_noexec),
         ];
-        for path in SYSTEM_RO {
+        for path in system_ro() {
             rules.push(fixed(path, self.read));
         }
         rules.push(fixed("/dev", self.read));
@@ -440,7 +446,7 @@ impl LandlockSets {
             let source = paths::grant_source(policy, path);
             rules.push(Source(source, self.read, "tool"));
         }
-        for path in DEVICE_WRITES {
+        for path in device_writes() {
             rules.push(fixed(path, AccessFs::WriteFile));
         }
         for path in &policy.extra_device_paths {
@@ -458,46 +464,110 @@ impl LandlockSets {
         rules
     }
 
+    fn workspace_rules<'a>(
+        &self,
+        policy: &'a Policy,
+        protect_set: &'a HashSet<PathBuf>,
+    ) -> Vec<FsRule<'a>> {
+        use FsRule::*;
+        if protect_set.is_empty() {
+            Vec::from([Source(&policy.cwd, self.all, "rw cwd")])
+        } else {
+            Vec::from([
+                Source(&policy.cwd, self.read, "r cwd"),
+                Walk(&policy.cwd, self.all, protect_set),
+            ])
+        }
+    }
+
     pub fn partial_rules<'a>(
         &self,
         policy: &'a Policy,
         protect_set: &'a HashSet<PathBuf>,
     ) -> Vec<FsRule<'a>> {
         use FsRule::*;
-        let mut rules = if protect_set.is_empty() {
-            vec![Source(&policy.cwd, self.all, "rw cwd")]
-        } else {
-            vec![
-                Source(&policy.cwd, self.read, "r cwd"),
-                Walk(&policy.cwd, self.all, protect_set),
-            ]
-        };
-        for path in &policy.extra_device_paths {
-            rules.push(Source(path, self.read | AccessFs::WriteFile, "dev"));
-        }
-        for path in PARTIAL_SYSTEM_RW {
-            rules.push(HostWrite(Path::new(path), self.all, protect_set));
-        }
-        for path in &policy.extra_rw_paths {
-            let source = paths::grant_source(policy, path);
-            rules.push(SourceWrite(source, self.all, protect_set));
-        }
-        for path in SYSTEM_RO {
-            rules.push(OptionalWithPath(Path::new(path), self.read, "ro"));
-        }
-        for path in policy.extra_ro_paths.iter().chain(&policy.tool_paths) {
-            let source = paths::grant_source(policy, path);
-            rules.push(Source(source, self.read, "ro"));
-        }
+        let rules = self.workspace_rules(policy, protect_set);
+        let mut rules = device_rules(rules, policy, self.read | AccessFs::WriteFile);
+        rules.push(HostWrite(
+            Path::new(PARTIAL_SYSTEM_RW),
+            self.all,
+            protect_set,
+        ));
+        let rules = write_rules(rules, policy, &policy.extra_rw_paths, self.all, protect_set);
+        let rules = system_rules(rules, self.read);
+        let rules = read_rules(rules, policy, &policy.extra_ro_paths, self.read);
+        let mut rules = read_rules(rules, policy, &policy.tool_paths, self.read);
         // A recursive read of the host's /dev would expose /dev/shm too.
-        for path in DEVICE_READS {
-            rules.push(fixed(path, AccessFs::ReadFile));
-        }
-        for path in DEVICE_WRITES {
-            rules.push(fixed(path, AccessFs::WriteFile));
-        }
+        rules.extend(fixed_rules(Vec::new(), &device_reads(), AccessFs::ReadFile));
+        rules.extend(fixed_rules(
+            Vec::new(),
+            &device_writes(),
+            AccessFs::WriteFile,
+        ));
         rules
     }
+}
+
+fn device_rules<'a>(
+    mut rules: Vec<FsRule<'a>>,
+    policy: &'a Policy,
+    access: BitFlags<AccessFs>,
+) -> Vec<FsRule<'a>> {
+    for path in &policy.extra_device_paths {
+        rules.push(FsRule::Source(path, access, "dev"));
+    }
+    rules
+}
+
+fn system_rules<'a>(mut rules: Vec<FsRule<'a>>, access: BitFlags<AccessFs>) -> Vec<FsRule<'a>> {
+    for path in system_ro() {
+        rules.push(FsRule::OptionalWithPath(Path::new(path), access, "ro"));
+    }
+    rules
+}
+
+// Recursive, because Aeneas does not translate it as a loop.
+fn write_rules<'a>(
+    mut rules: Vec<FsRule<'a>>,
+    policy: &'a Policy,
+    names: &'a [PathBuf],
+    access: BitFlags<AccessFs>,
+    protect_set: &'a HashSet<PathBuf>,
+) -> Vec<FsRule<'a>> {
+    let Some((name, names)) = names.split_first() else {
+        return rules;
+    };
+    let source = paths::grant_source(policy, name);
+    rules.push(FsRule::SourceWrite(source, access, protect_set));
+    write_rules(rules, policy, names, access, protect_set)
+}
+
+// Recursive, because Aeneas does not translate it as a loop.
+fn read_rules<'a>(
+    mut rules: Vec<FsRule<'a>>,
+    policy: &'a Policy,
+    names: &'a [PathBuf],
+    access: BitFlags<AccessFs>,
+) -> Vec<FsRule<'a>> {
+    let Some((name, names)) = names.split_first() else {
+        return rules;
+    };
+    let source = paths::grant_source(policy, name);
+    rules.push(FsRule::Source(source, access, "ro"));
+    read_rules(rules, policy, names, access)
+}
+
+// Recursive, because Aeneas does not translate it as a loop.
+fn fixed_rules(
+    mut rules: Vec<FsRule<'static>>,
+    paths: &[&'static str],
+    access: AccessFs,
+) -> Vec<FsRule<'static>> {
+    let Some((path, paths)) = paths.split_first() else {
+        return rules;
+    };
+    rules.push(fixed(path, access));
+    fixed_rules(rules, paths, access)
 }
 
 #[derive(Debug, PartialEq)]

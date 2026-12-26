@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """`agent6 check sandbox` tells the truth about what the launcher enforces.
 
-The report's system-path lists are Python mirrors of constants the Rust launcher owns:
+The report's system-path lists are Python mirrors of lists the Rust launcher owns:
 SYSTEM_BINDS, and the `partial` system read, write and device grants. The `partial`
 hide_paths preflight reads them too. A drift from the enforcer would make the report or the
 preflight lie, so the mirrors are pinned against the launcher's source text.
@@ -38,65 +38,62 @@ _ENV = detect.Environment(
 _TOOL_DIR = pathlib.Path("/opt/tools/bin")
 
 
-def _rules(level: str) -> str:
+def _function(name: str) -> str:
+    """Return one function of the launcher's plan on one line, however rustfmt wraps it."""
     src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
-    body = re.search(rf"fn {level}_rules\b.*?\n    }}", src, re.S)
-    assert body, f"{level}_rules not found in plan.rs"
-    return " ".join(body[0].split())
+    body = re.search(rf"^( *)(?:pub )?(?:const )?fn {name}\b.*?^\1}}", src, re.S | re.M)
+    assert body, f"{name} not found in plan.rs"
+    return " ".join(body[0].split()).replace("( ", "(").replace(", )", ")")
 
 
-def _table_paths(table: str) -> tuple[str, ...]:
-    src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
-    paths = re.search(rf"const {table}[^=]*=\s*\[(.*?)\];", src, re.S)
-    assert paths, f"{table} not found in plan.rs"
-    return tuple(re.findall(r'"([^"]+)"', paths[1]))
-
-
-def _rule_paths(level: str, table: str, rule: str) -> tuple[str, ...]:
-    """Read the table only if the level uses it for the expected grant."""
-    assert f"for path in {table} {{ rules.push({rule}); }}" in _rules(level)
-    return _table_paths(table)
-
-
-def _bind_paths(table: str) -> tuple[str, ...]:
-    """Read the table only if the root plan binds its entries."""
-    src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
-    steps = re.search(r"fn root_steps\b.*?\n}", src, re.S)
-    assert steps, "root_steps not found in plan.rs"
-    assert re.search(rf"for path in {table} {{[^}}]*bind\(Path::new\(path\)", steps[0])
-    return _table_paths(table)
+def _listed(name: str) -> tuple[str, ...]:
+    return tuple(re.findall(r'"([^"]+)"', _function(name)))
 
 
 def test_full_system_binds_mirror_the_launcher() -> None:
-    assert _bind_paths("SYSTEM_BINDS") == tuple(map(str, tool_paths.SYSTEM_BINDS))
+    assert (
+        "for path in SYSTEM_BINDS { steps.push(Tree(bind(Path::new(path), recursive),"
+        in _function("root_steps")
+    )
+    src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
+    table = re.search(r"const SYSTEM_BINDS[^=]*=\s*\[(.*?)\];", src, re.S)
+    assert table, "SYSTEM_BINDS not found in plan.rs"
+    launcher = tuple(re.findall(r'"([^"]+)"', table[1]))
+    assert launcher == tuple(map(str, tool_paths.SYSTEM_BINDS))
 
 
 def test_partial_ro_base_mirrors_the_launcher() -> None:
-    launcher = _rule_paths(
-        "partial", "SYSTEM_RO", 'OptionalWithPath(Path::new(path), self.read, "ro")'
-    )
-    assert launcher == sandbox_paths.PARTIAL_SYSTEM_RO
+    assert "system_rules(rules, self.read)" in _function("partial_rules")
+    rule = 'rules.push(FsRule::OptionalWithPath(Path::new(path), access, "ro"));'
+    assert f"for path in system_ro() {{ {rule} }}" in _function("system_rules")
+    assert _listed("system_ro") == sandbox_paths.PARTIAL_SYSTEM_RO
 
 
 def test_partial_rw_base_mirrors_the_launcher() -> None:
     """The preflight's writable host regions are the base `landlock_partial` grants."""
-    launcher = _rule_paths(
-        "partial", "PARTIAL_SYSTEM_RW", "HostWrite(Path::new(path), self.all, protect_set)"
-    )
-    assert launcher == sandbox_paths.PARTIAL_SYSTEM_RW
+    rule = "HostWrite(Path::new(PARTIAL_SYSTEM_RW), self.all, protect_set)"
+    assert f"rules.push({rule});" in _function("partial_rules")
+    src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
+    launcher = re.findall(r'const PARTIAL_SYSTEM_RW: &str = "([^"]+)";', src)
+    assert tuple(launcher) == sandbox_paths.PARTIAL_SYSTEM_RW
 
 
 def test_partial_device_nodes_mirror_the_launcher() -> None:
     """The preflight's device-node regions are the nodes `landlock_partial` grants.
 
-    The read loop names them all; the write loop for the sink devices names a subset.
+    The read rules name them all; the write rules for the sink devices name a subset.
     """
-    reads = _rule_paths("partial", "DEVICE_READS", "fixed(path, AccessFs::ReadFile)")
-    assert reads == sandbox_paths.PARTIAL_DEVICE_NODES
-    for level in ("partial", "full"):
-        writes = _rule_paths(level, "DEVICE_WRITES", "fixed(path, AccessFs::WriteFile)")
-        assert writes == sandbox_paths.DEVICE_WRITES
-    assert _bind_paths("DEVICE_READS") == reads
+    partial = _function("partial_rules")
+    for nodes, access in (("device_reads", "ReadFile"), ("device_writes", "WriteFile")):
+        rules = f"fixed_rules(Vec::new(), &{nodes}(), AccessFs::{access})"
+        assert f"rules.extend({rules});" in partial
+    assert "rules.push(fixed(path, access));" in _function("fixed_rules")
+    write = "rules.push(fixed(path, AccessFs::WriteFile));"
+    assert f"for path in device_writes() {{ {write} }}" in _function("full_rules")
+    step = "steps.push(DeviceIfPresent(bind(Path::new(path), MsFlags::MS_BIND)));"
+    assert f"for path in device_reads() {{ {step} }}" in _function("root_steps")
+    assert _listed("device_reads") == sandbox_paths.PARTIAL_DEVICE_NODES
+    assert _listed("device_writes") == sandbox_paths.DEVICE_WRITES
 
 
 # A host keeps its skills and machines outside /tmp, which commands write under `partial`.
@@ -145,7 +142,7 @@ def test_both_levels_build_their_landlock_rules_from_the_one_set_owner() -> None
     assert plan.count("let handled = AccessFs::from_all(ABI::V3);") == 1
     assert plan.count("all: handled & !AccessFs::MakeChar & !AccessFs::MakeBlock,") == 1
     assert plan.count("read_noexec: read & !AccessFs::Execute,") == 1
-    assert re.findall(r'fixed\("/proc", (.*?)\)', _rules("full")) == ["self.read_noexec"]
+    assert re.findall(r'fixed\("/proc", (.*?)\)', _function("full_rules")) == ["self.read_noexec"]
     src = (_LINUX / "landlock.rs").read_text(encoding="utf-8")
     handled = re.findall(r"\.handle_access\((.*?)\)", src)
     assert handled == ["sets.handled", "AccessFs::Refer"]
