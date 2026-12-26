@@ -257,13 +257,42 @@ def session_config(
     return clamped if overrides is None else overrides.apply(clamped)
 
 
+def session_driver(
+    cfg: config_model.Config,
+    role: kinds.BuiltinRole,
+    model: str | kinds.SessionDriver | None,
+    effort: kinds.EffortSetting | None,
+) -> kinds.SessionDriver:
+    """Return what drives a session: the `--model` pick or the record, at the `--effort` pick.
+
+    Args:
+        cfg: The loaded config.
+        role: The role that drives the session's mode.
+        model: A typed selector, which picks the effort anew; or a record's driver.
+        effort: The effort in place of the driver's; None keeps it.
+
+    Returns:
+        The driver; the mode's own role when nothing was picked or recorded.
+
+    Raises:
+        ConfigError: The selector names no role and no usable route.
+    """
+    if isinstance(model, kinds.SessionDriver):
+        driver = model
+    else:
+        driver = cfg.selected_driver(role, model) if model else kinds.SessionDriver(role)
+    if effort is None:
+        return driver
+    return dataclasses.replace(driver, effort=effort, effort_source="flag")
+
+
 def _with_driver(
     cfg: config_model.Config,
     role: kinds.BuiltinRole,
     launch: child_launch.ChildLaunch | None,
     model: str | kinds.SessionDriver | None,
     effort: kinds.EffortSetting | None,
-) -> tuple[config_model.Config, dict[str, str]]:
+) -> tuple[config_model.Config, dict[str, str], str]:
     """Put what drives the session in the place of its mode's role.
 
     Args:
@@ -274,7 +303,8 @@ def _with_driver(
         effort: The reasoning effort in place of the driver's.
 
     Returns:
-        The config, and what set each key of the role that its own layers did not.
+        The config, what set each key of the role that its own layers did not, and what set the
+        driver's effort: "" for the key of its role.
 
     Raises:
         ConfigError: The selector or the driver cannot run.
@@ -282,20 +312,17 @@ def _with_driver(
     leaves = [f"models.{role}.{leaf}" for leaf in cfg.models.effective(role).model_dump()]
     if launch is not None:
         cfg = cfg.with_model_settings(role, launch.settings, driver_role=launch.driver_role)
-        return cfg, dict.fromkeys(leaves, "launch")
-    picked, driver = "flag", kinds.SessionDriver(role)
-    if isinstance(model, kinds.SessionDriver):
-        picked, driver = "execution", model
-    elif model:
-        driver = cfg.session_driver(role, model)
+        return cfg, dict.fromkeys(leaves, "launch"), ""
+    driver = session_driver(cfg, role, model, effort)
+    picked = "execution" if isinstance(model, kinds.SessionDriver) else "flag"
     sources: dict[str, str] = {}
     if driver.role != role:
         sources = dict.fromkeys(leaves, picked)
     elif driver.route is not None:
         sources[f"models.{role}.model"] = picked
-    if effort:
-        sources[f"models.{role}.effort"] = "flag"
-    return cfg.with_session_driver(role, driver, effort=effort), sources
+    if driver.effort is not None:
+        sources[f"models.{role}.effort"] = "flag" if effort else picked
+    return cfg.with_session_driver(role, driver), sources, driver.effort_source
 
 
 def load_session_config(
@@ -322,7 +349,8 @@ def load_session_config(
         budget_overrides: The `--max-*` flags.
         sandbox_overrides: The sandbox and approval flags, landing last.
         model: A typed `--model` selector, parsed once here, or a record's driver applied as is.
-        effort: The reasoning effort this execution's role runs at; None keeps the config's.
+        effort: The reasoning effort this execution runs at; None keeps the one of the record, of
+            the picked role or of the config.
 
     Returns:
         The effective config, checked runnable for the mode's role.
@@ -356,7 +384,7 @@ def load_session_config(
             if value is not None
         )
     role = kinds.session_kind(mode).role
-    cfg, driven = _with_driver(cfg, role, envelope, model, effort)
+    cfg, driven, effort_source = _with_driver(cfg, role, envelope, model, effort)
     sources.update(driven)
     clamped = session_config(cfg, mode)
     if clamped.sandbox.run_commands != cfg.sandbox.run_commands:
@@ -377,10 +405,7 @@ def load_session_config(
     runnable = cfg if cfg.models.resolve("default") else effective.config
     runnable.require_runnable(role)
     return dataclasses.replace(
-        effective,
-        config=cfg,
-        applied_sources=sources,
-        effort_source="flag" if effort and envelope is None else "",
+        effective, config=cfg, applied_sources=sources, effort_source=effort_source
     )
 
 

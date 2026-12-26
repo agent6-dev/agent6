@@ -35,6 +35,7 @@ def _cmd_fork(
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
     steer: str = "",
     model: str = "",
+    effort: kinds.EffortSetting | None = None,
 ) -> int:
     """Create a session cloned from a source at a checkpoint, then continue it.
 
@@ -52,6 +53,7 @@ def _cmd_fork(
         sandbox_overrides: The sandbox flags.
         steer: A steering instruction for the continuation's first safe boundary.
         model: The `--model` selector, which the fork alone records.
+        effort: The `--effort` value, which the fork alone records.
 
     Returns:
         The exit code; 2 when the flags conflict, the steer is no instruction or the source
@@ -110,6 +112,7 @@ def _cmd_fork(
         sandbox_overrides=None if no_run else sandbox_overrides,
         refuse_continuation=None if no_run else refuse_continuation,
         model=model,
+        effort=effort,
     )
     if rc != 0:
         return rc

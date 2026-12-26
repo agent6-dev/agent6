@@ -285,7 +285,7 @@ The list stays in the ACP conversation: child runs, CLI resumes and detached res
   Unsupported picks are ignored; the reply shows the actual values.
 - `model` (category `model`): the routes the configured providers offer, the list every other front-end's picker offers.
   Its current value is the route the next prompt runs: the picked one, else the one the run recorded, else the config's.
-- `effort` (category `thought_level`): `inherit`, which takes the config's effort, then `auto`, `off`, `low`, `medium`, `high`, `xhigh` and `max`
+- `effort` (category `thought_level`): `inherit`, which picks none (a run keeps the effort it recorded, and a new one takes the config's), then `auto`, `off`, `low`, `medium`, `high`, `xhigh` and `max`
 - `session/set_config_option` picks a value for that session alone and answers with the complete list.
   The pick applies from the next prompt, a prompt that resumes the run included.
   It changes no running turn and writes no config file.
@@ -294,7 +294,7 @@ The list stays in the ACP conversation: child runs, CLI resumes and detached res
 - there is no `mode` option and no `modes`: an ACP session only opens runs
 - a session with no route to run offers no option: its config names no model or broke after the session opened, and no run is recorded.
   The first prompt says why it cannot run.
-- a run another front-end detaches to the background keeps the picked model and takes the config's effort
+- a run another front-end detaches to the background keeps the picked model and effort
 
 ## What v2 changes
 

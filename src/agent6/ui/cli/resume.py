@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import Callable
 
-from agent6 import budget, errors
+from agent6 import budget, errors, kinds
 from agent6.app import finalize, reporter, resume, undo
 from agent6.app.session import setup as session_setup
 from agent6.ui.cli import common, run
@@ -53,6 +53,7 @@ def _cmd_resume(
     steer: str = "",
     interactive: bool = False,
     model: str = "",
+    effort: kinds.EffortSetting | None = None,
     merge_from: str = "",
     budget_settled: Callable[[budget.BudgetTracker], None] = lambda _budget: None,
 ) -> int:
@@ -69,7 +70,8 @@ def _cmd_resume(
         preset: The `--preset` name.
         steer: A steering instruction for the first safe boundary.
         interactive: Stay attached for a conversation.
-        model: The `--model` override.
+        model: The `--model` selector.
+        effort: The `--effort` value.
         merge_from: The `--merge BRANCH` value; "" merges nothing.
         budget_settled: Receives the execution's budget tracker once its spend is settled.
 
@@ -100,5 +102,6 @@ def _cmd_resume(
         steer=steer,
         interactive=interactive,
         model=model,
+        effort=effort,
         merge_from=merge_from,
     )

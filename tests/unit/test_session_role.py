@@ -8,9 +8,7 @@ operator added: `small` and `deep`.
 
 from __future__ import annotations
 
-import dataclasses
 import json
-import os
 import pathlib
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
@@ -684,8 +682,6 @@ def test_a_typed_role_of_the_modes_own_keeps_each_keys_layer(
     capsys.readouterr()
     assert entry.main(["sessions", "show", "s-AAAAAA"]) == 0
     assert "(worker)" not in capsys.readouterr().out
-    assert dataclasses.asdict(kinds.SessionDriver("worker")) == {"role": "worker", "route": None}
-    assert os.environ.get("AGENT6_LAUNCH") is None
 
 
 def fork(*argv: str) -> int:

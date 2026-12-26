@@ -48,7 +48,7 @@ def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         ),
     )
     common.bind_completer(plan_profile, completers._complete_presets)
-    run_args._add_model_flag(plan_run)
+    run_args._add_driver_flags(plan_run)
     common._add_config_flag(plan_run)
     plan_run.add_argument(
         "--tui",
@@ -149,7 +149,7 @@ def _add_ask_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         ),
     )
     common.bind_completer(ask_profile, completers._complete_presets)
-    run_args._add_model_flag(ask_query)
+    run_args._add_driver_flags(ask_query)
     common._add_config_flag(ask_query)
     ask_query.add_argument(
         "-i",

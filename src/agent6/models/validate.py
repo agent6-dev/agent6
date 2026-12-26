@@ -313,7 +313,7 @@ def directive_model_refusal(
     try:
         cfg = layer.load_effective(cwd, config_paths, preset=preset).config
         if model:
-            driver = cfg.session_driver("worker", model) if isinstance(model, str) else model
+            driver = cfg.selected_driver("worker", model) if isinstance(model, str) else model
             cfg = cfg.with_session_driver("worker", driver)
     except validation.ConfigError:
         return None  # a broken config is its own error elsewhere

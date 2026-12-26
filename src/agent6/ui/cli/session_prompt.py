@@ -152,6 +152,7 @@ def ask_prompt(
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
     preset: str = "",
     model: str = "",
+    effort: kinds.EffortSetting | None = None,
     images: Sequence[pathlib.Path] = (),
 ) -> int:
     """Answer questions at the `ask>` prompt until `/exit`, each question one execution.
@@ -170,6 +171,7 @@ def ask_prompt(
         sandbox_overrides: The invocation's sandbox flags.
         preset: The invocation's `--preset`.
         model: The invocation's `--model`, which each session that a question starts keeps.
+        effort: The invocation's `--effort`, likewise.
         images: The `--image` files, sent with the first session's question.
 
     Returns:
@@ -226,6 +228,7 @@ def ask_prompt(
                     sandbox_overrides=sandbox_overrides,
                     preset=preset,
                     model=model,
+                    effort=effort,
                     images=images,
                     budget_settled=keep_summary,
                 )

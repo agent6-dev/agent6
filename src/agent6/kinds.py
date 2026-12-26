@@ -797,15 +797,19 @@ NO_PRESET = RankedPreset("none", "default")
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SessionDriver:
-    """What drives a session: a role by name, on the role's model or on another.
+    """What drives a session: a role by name, on the role's model and effort or on others.
 
     Attributes:
         role: The role whose keys the mode's own role takes.
         route: The provider and model in place of the role's; None for the role's.
+        effort: The reasoning effort in place of the role's; None for the role's.
+        effort_source: What set that effort; "" for the role's.
     """
 
     role: str
     route: ModelRoute | None = None
+    effort: EffortSetting | None = None
+    effort_source: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

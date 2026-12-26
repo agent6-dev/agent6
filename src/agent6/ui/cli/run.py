@@ -376,6 +376,7 @@ def _cmd_run(
     standing_goal: str = "",
     pins: tuple[str, ...] = (),
     model: str = "",
+    effort: kinds.EffortSetting | None = None,
     images: Sequence[pathlib.Path] = (),
     budget_settled: Callable[[agent6_budget.BudgetTracker], None] = lambda _budget: None,
 ) -> int:
@@ -405,7 +406,8 @@ def _cmd_run(
         metric: The operator's metric for this run, or None.
         standing_goal: The `--standing` goal, or "".
         pins: The pinned session ids.
-        model: The `--model` override.
+        model: The `--model` selector.
+        effort: The `--effort` value.
         images: The `--image` files, sent with the task.
         budget_settled: Receives the execution's budget tracker once its spend is settled.
 
@@ -433,6 +435,7 @@ def _cmd_run(
             budget_overrides=budget_overrides,
             sandbox_overrides=sandbox_overrides,
             model=model,
+            effort=effort,
         )
         cfg, explicit_leaves = effective.config, effective.explicit_leaves
         try:

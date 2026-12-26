@@ -650,7 +650,7 @@ class Config(pydantic.BaseModel):
             raise validation.ConfigError(refusal[2])
         return settings
 
-    def session_driver(self, own: kinds.BuiltinRole, selector: str) -> kinds.SessionDriver:
+    def selected_driver(self, own: kinds.BuiltinRole, selector: str) -> kinds.SessionDriver:
         """Resolve a `--model` selector to what drives the session.
 
         Args:
@@ -676,19 +676,13 @@ class Config(pydantic.BaseModel):
             return kinds.SessionDriver(name)
         return kinds.SessionDriver(own, self._selected_route(name))
 
-    def with_session_driver(
-        self,
-        own: kinds.BuiltinRole,
-        driver: kinds.SessionDriver,
-        *,
-        effort: kinds.EffortSetting | None = None,
-    ) -> Config:
+    def with_session_driver(self, own: kinds.BuiltinRole, driver: kinds.SessionDriver) -> Config:
         """Return a copy that a session's driver runs; its other roles stay as they are.
 
         Args:
             own: The role that drives the session's mode.
-            driver: The role whose ten keys it takes, and the model in place of the role's.
-            effort: The reasoning effort in place of the role's; None keeps it.
+            driver: The role whose ten keys it takes, and the model and the effort in place of
+                the role's.
 
         Returns:
             The config with the own role's entry replaced.
@@ -699,7 +693,7 @@ class Config(pydantic.BaseModel):
         """
         if driver.role == own:
             cfg = self.with_model_route(own, driver.route) if driver.route else self
-            return cfg.with_model_effort(own, effort) if effort else cfg
+            return cfg.with_model_effort(own, driver.effort) if driver.effort else cfg
         if driver.role not in self.models.roles:
             raise validation.RecordedChoiceError(
                 f'the session runs as the role "{driver.role}", and the config has no such role'
@@ -710,7 +704,7 @@ class Config(pydantic.BaseModel):
         if driver.route is not None:
             settings = dataclasses.replace(settings, route=driver.route)
         source = self.models.source_role(driver.role, "temperature")
-        settings = self._checked_settings(settings, effort, source, driver.role)
+        settings = self._checked_settings(settings, driver.effort, source, driver.role)
         return self.with_model_settings(own, settings, driver_role=driver.role)
 
     def with_model_settings(

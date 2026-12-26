@@ -237,6 +237,7 @@ def dispatch_run_task(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR091
         standing_goal=getattr(args, "standing", ""),
         pins=tuple(args.pins),
         model=getattr(args, "model", ""),
+        effort=getattr(args, "effort", None),
         images=args.images,
     )
     # The TUI owns its screen: no prompt follows it.
@@ -375,6 +376,7 @@ def dispatch_plan(args: argparse.Namespace) -> int:
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
         preset=getattr(args, "preset", ""),
         model=getattr(args, "model", ""),
+        effort=getattr(args, "effort", None),
         images=args.images,
     )
     # The TUI owns its screen; it does not prompt.
@@ -428,6 +430,7 @@ def dispatch_ask(args: argparse.Namespace) -> int:
             sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
             preset=getattr(args, "preset", ""),
             model=getattr(args, "model", ""),
+            effort=getattr(args, "effort", None),
             images=args.images,
         )
     return run._cmd_run(
@@ -442,6 +445,7 @@ def dispatch_ask(args: argparse.Namespace) -> int:
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
         preset=getattr(args, "preset", ""),
         model=getattr(args, "model", ""),
+        effort=getattr(args, "effort", None),
         images=args.images,
     )
 
@@ -491,6 +495,7 @@ def dispatch_resume(args: argparse.Namespace) -> int:
         steer=args.steer,
         interactive=getattr(args, "interactive", False),
         model=getattr(args, "model", ""),
+        effort=getattr(args, "effort", None),
         merge_from=getattr(args, "merge_from", ""),
     )
     # A resumed execution ends the way a fresh one does; the TUI owns its screen.
@@ -515,6 +520,7 @@ def dispatch_fork(args: argparse.Namespace) -> int:
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
         steer=args.steer,
         model=args.model,
+        effort=args.effort,
     )
     # The TUI owns its screen, and `--no-run` ran nothing to follow up on.
     return rc if args.tui or args.no_run else prompt_for_the_next_input(args, rc, session_id)

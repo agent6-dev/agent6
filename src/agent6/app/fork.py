@@ -208,6 +208,7 @@ class ForkPlan:
         mode: The source's mode, kept.
         preset: The source's preset, at the rank it has there.
         cfg: The child's config.
+        effort_source: What set the effort of its driver; "" for the key of its role.
         changed_driver: The note of a `--model` that is not the source's; "" for none.
         gate: The source's inferred or adopted gate, which no config can give again; one with no
             command where the source ran a configured gate or none.
@@ -229,6 +230,7 @@ class ForkPlan:
     mode: kinds.ResumableMode
     preset: kinds.RankedPreset
     cfg: config_model.Config
+    effort_source: str
     changed_driver: str
     config_sources: dict[str, str]
     gate: sessions_manifest.GateStamp
@@ -246,6 +248,7 @@ def plan_fork(
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
     refuse_continuation: Callable[[config_model.Config, str], str | None] | None = None,
     model: str = "",
+    effort: kinds.EffortSetting | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> ForkPlan:
     """Resolve a fork of a source session at a checkpoint.
@@ -263,7 +266,8 @@ def plan_fork(
         refuse_continuation: Given the child's config and mode, returns why the
             continuation would refuse, or None; a reason refuses before anything is
             created, so the id stays free.
-        model: The `--model` selector; "" keeps the source's role and model.
+        model: The `--model` selector; "" keeps the source's role, model and effort.
+        effort: The `--effort` value; None keeps the source's, or the picked role's.
         reporter: Receives each refusal's reason.
 
     Returns:
@@ -310,7 +314,9 @@ def plan_fork(
         # The child's stamp derives from the config a resume of the source would load.
         effective = layer.load_effective(cwd, config_paths, preset=sm.harness.ranked_preset)
         own = kinds.session_kind(src_mode).role
-        driver = effective.config.session_driver(own, model) if model else sm.recorded_driver
+        driver = session_setup.session_driver(
+            effective.config, own, model or sm.recorded_driver, effort
+        )
         driven = effective.config.with_session_driver(own, driver)
         cfg = session_setup.session_config(driven, src_mode, sandbox_overrides)
     except validation.RecordedChoiceError as exc:
@@ -356,6 +362,7 @@ def plan_fork(
         mode=src_mode,
         preset=effective.preset,
         cfg=cfg,
+        effort_source=driver.effort_source,
         changed_driver=resume_record.changed_driver(cfg, sm),
         config_sources=effective.sources,
         gate=sm.harness.gate
@@ -403,6 +410,7 @@ def create_fork(
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
     refuse_continuation: Callable[[config_model.Config, str], str | None] | None = None,
     model: str = "",
+    effort: kinds.EffortSetting | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> tuple[str, int]:
     """Create a new session cloned from a source at a checkpoint, without starting it.
@@ -420,7 +428,8 @@ def create_fork(
         cwd: The repository.
         sandbox_overrides: This invocation's sandbox flags.
         refuse_continuation: Why the continuation would refuse, see `plan_fork`.
-        model: The `--model` selector; "" keeps the source's role and model.
+        model: The `--model` selector; "" keeps the source's role, model and effort.
+        effort: The `--effort` value; None keeps the source's, or the picked role's.
         reporter: Receives the refusal or the "forked" note.
 
     Returns:
@@ -436,6 +445,7 @@ def create_fork(
             sandbox_overrides=sandbox_overrides,
             refuse_continuation=refuse_continuation,
             model=model,
+            effort=effort,
             reporter=reporter,
         )
     except ForkRefusedError as refused:
@@ -630,6 +640,7 @@ def _materialize_fork(
         run_branch=run_branch,
         cfg=plan.cfg,
         config_sources=plan.config_sources,
+        effort_source=plan.effort_source,
         mode=plan.mode,
         preset=plan.preset,
         parent_session_id=src.session_id,

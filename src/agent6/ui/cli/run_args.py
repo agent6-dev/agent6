@@ -5,8 +5,9 @@
 from __future__ import annotations
 
 import argparse
+from typing import get_args
 
-from agent6 import directive
+from agent6 import directive, kinds
 from agent6.config import layer_presets, model
 from agent6.ui.cli import common, completers
 
@@ -35,8 +36,8 @@ def _metric_arg(text: str) -> directive.MetricSpec:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
-def _add_model_flag(parser: argparse.ArgumentParser) -> None:
-    """Add `--model` with completion of the roles and the models."""
+def _add_driver_flags(parser: argparse.ArgumentParser) -> None:
+    """Add `--model`, with completion of the roles and the models, and `--effort`."""
     arg = parser.add_argument(
         "--model",
         default="",
@@ -49,6 +50,15 @@ def _add_model_flag(parser: argparse.ArgumentParser) -> None:
         ),
     )
     common.bind_completer(arg, completers._complete_selectors)
+    parser.add_argument(
+        "--effort",
+        default=None,
+        choices=get_args(kinds.EffortSetting),
+        help=(
+            "Run the session's model at this reasoning effort. Default: the effort of"
+            " the session's role. The session keeps it until another --effort or --model."
+        ),
+    )
 
 
 def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -152,7 +162,7 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         ),
     )
     common.bind_completer(run_profile, completers._complete_presets)
-    _add_model_flag(run_p)
+    _add_driver_flags(run_p)
     common._add_config_flag(run_p)
     run_p.add_argument(
         "-i",
@@ -211,7 +221,7 @@ def _add_resume_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         help=("Use another strategy preset from this resume on. Use none to select no preset."),
     )
     common.bind_completer(resume_preset, completers._complete_presets)
-    _add_model_flag(resume_p)
+    _add_driver_flags(resume_p)
     common._add_config_flag(resume_p)
     resume_p.add_argument(
         "-i",
@@ -272,7 +282,7 @@ def _add_fork_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         action="store_true",
         help="Create the copy without continuing it. Start it later with `agent6 resume`.",
     )
-    _add_model_flag(fork_p)
+    _add_driver_flags(fork_p)
     common._add_config_flag(fork_p)
     fork_p.add_argument(
         "--tui",

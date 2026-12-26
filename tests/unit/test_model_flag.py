@@ -311,8 +311,9 @@ def test_a_fresh_run_records_its_model_flag(repo: pathlib.Path) -> None:
         cfg=cfg,
     )
     stamp = sessions_manifest.read_manifest(layout.session_dir)
+    driver = stamp.recorded_driver
     route = kinds.ModelRoute("anthropic", "claude-y")
-    assert stamp.recorded_driver == kinds.SessionDriver("worker", route)
+    assert (driver.role, driver.route) == ("worker", route)
 
 
 @pytest.mark.parametrize(

@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-from typing import Literal, cast
+from typing import Literal, cast, get_args
 
 import pydantic
 
@@ -427,10 +427,20 @@ class SessionManifest(pydantic.BaseModel):
 
     @property
     def recorded_driver(self) -> kinds.SessionDriver:
-        """What drove the session, which a resume or a fork without `--model` runs again."""
+        """What drove the session, which a resume or a fork without `--model` runs again.
+
+        A null effort sent none, so it runs as `auto`; one without a source was never recorded.
+        """
         driver = self.models.driver
-        route = kinds.ModelRoute(driver.provider, driver.model) if driver is not None else None
-        return kinds.SessionDriver(self.driver_role, route)
+        if driver is None:
+            return kinds.SessionDriver(self.driver_role)
+        route = kinds.ModelRoute(driver.provider, driver.model)
+        if not driver.effort_source:
+            return kinds.SessionDriver(self.driver_role, route)
+        efforts: tuple[kinds.EffortSetting, ...] = get_args(kinds.EffortSetting)
+        none_sent: kinds.EffortSetting = "auto"
+        sent = next((word for word in efforts if word == driver.effort), none_sent)
+        return kinds.SessionDriver(self.driver_role, route, sent, driver.effort_source)
 
     def session_mode(self) -> kinds.ResumableMode:
         """Return the session's mode, refusing one this agent6 does not know.
