@@ -321,15 +321,19 @@ def _tool_text(event: dict[str, object]) -> str | None:
 
 
 def _entry(event: dict[str, object], mode: str) -> tuple[str, str] | None:
-    """Return the kind and visible text of one numbered journal entry."""
+    """Return the kind and visible text of one numbered journal entry.
+
+    The run that started a session is its `parent`: a steer it sent, and a task its model
+    gave, which the dispatching run's own record calls `model`.
+    """
     if said := _speech(event, mode):
         speaker, body = said
-        kind = "operator" if speaker == "user" else "model"
+        kind = {"user": "operator", "parent": "parent"}.get(speaker, "model")
         if event.get("type") == "session.start":
             source = event.get("task_source")
-            kind = source if source in ("operator", "model", "panel") else "task"
-        elif speaker == "parent":
-            body = f"parent: {body}"
+            kind = {"operator": "operator", "model": "parent", "panel": "panel"}.get(
+                str(source), "task"
+            )
         return kind, body
     # The lookup is journaled before it runs. Its own traffic is never a lookup target.
     if event.get("name") != "read_session" and (tool := _tool_text(event)):

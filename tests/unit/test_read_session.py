@@ -263,7 +263,7 @@ def test_filtered_entries_keep_their_journal_number_and_time(tmp_path: pathlib.P
         "#1 12:31 operator: Keep [a].",
         "#2 12:32 model: Check [a].",
         "#3 12:31 operator: Use [A].",
-        "#4 --:-- model: parent: Also [a].",
+        "#4 --:-- parent: Also [a].",
     ]
     assert "no matching entries" in read(query=".*")["conversation"]
 
@@ -566,7 +566,7 @@ def test_a_reader_sees_what_the_assistant_said_in_a_real_journal(tmp_path: pathl
 
 
 def test_dispatch_task_has_the_author_who_requested_it(tmp_path: pathlib.Path) -> None:
-    """A child task from a model is not an operator instruction."""
+    """A child task from a model is not an operator instruction, nor the child's own model's."""
     from agent6 import paths
     from agent6.config import model as config_model
     from agent6.tools import dispatch
@@ -580,9 +580,58 @@ def test_dispatch_task_has_the_author_who_requested_it(tmp_path: pathlib.Path) -
     ]
     (child / "logs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     reader = dispatch.ToolDispatcher(root=tmp_path, state_dir=state, config=config_model.Config())
-    for kind in ("operator", "model"):
-        page = reader.dispatch("read_session", {"id": child.name, "kinds": [kind]}).to_wire()
-        assert f"{kind} task" in page["conversation"]
-        other = "operator" if kind == "model" else "model"
-        assert f"{other} task" not in page["conversation"]
-        assert "panel task" not in page["conversation"]
+
+    def read(*kinds: str) -> str:
+        page = reader.dispatch("read_session", {"id": child.name, "kinds": list(kinds)})
+        return page.to_wire()["conversation"]
+
+    assert read("operator") == "#1 --:-- operator: operator task"
+    # The dispatching run's model is this session's parent: no `kinds` value selects its row.
+    assert read("model") == read("tool") == "(no matching entries)"
+    assert read().splitlines() == [
+        "#1 --:-- operator: operator task",
+        "#2 --:-- parent: model task",
+        "#3 --:-- panel: panel task",
+    ]
+
+
+def test_a_parents_words_read_parent_and_no_kinds_value_selects_them(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A `model:` row is the session's own model alone; its parent's task and steer say so."""
+    read = _reader(
+        tmp_path,
+        [
+            {
+                "ts": "2026-07-31T03:49:07+00:00",
+                "type": "session.start",
+                "task_source": "model",
+                "user_task": "Fix the parser.",
+            },
+            {"ts": "2026-07-31T03:55:00+00:00", "type": "model.result", "text": "Reading."},
+            {"ts": "2026-07-31T04:10:00+00:00", "type": "steer.parent", "text": "And the lexer."},
+            {"ts": "2026-07-31T04:11:00+00:00", "type": "steer.injected", "text": "Be brief."},
+            {"ts": "2026-07-31T04:12:00+00:00", "type": "tool.call", "name": "list_dir"},
+        ],
+    )
+    task, own, steer, operator, tool = (
+        "#1 03:49 parent: Fix the parser.",
+        "#2 03:55 model: Reading.",
+        "#3 04:10 parent: And the lexer.",
+        "#4 04:11 operator: Be brief.",
+        "#5 04:12 tool: list_dir",
+    )
+    assert read()["conversation"].splitlines() == [task, own, steer, operator, tool]
+    assert read(kinds=["model"])["conversation"] == own
+    assert read(kinds=["operator"])["conversation"] == operator
+    assert read(kinds=["tool"])["conversation"] == tool
+    every = read(kinds=["operator", "model", "tool"])["conversation"]
+    assert every.splitlines() == [own, operator, tool]
+    assert read(query="lexer")["conversation"] == steer
+
+
+def test_a_task_whose_journal_names_no_source_reads_task(tmp_path: pathlib.Path) -> None:
+    """A journal written before `task_source` says nothing of who gave the task."""
+    read = _reader(tmp_path, [{"type": "session.start", "user_task": "Fix the parser."}])
+    assert read()["conversation"] == "#1 --:-- task: Fix the parser."
+    assert read(kinds=["operator", "model", "tool"])["conversation"] == "(no matching entries)"
