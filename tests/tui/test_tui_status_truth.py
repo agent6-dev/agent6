@@ -1737,31 +1737,31 @@ def test_a_run_view_stays_open_where_agent6s_git_cannot_run(
     asyncio.run(scenario())
 
 
-def test_dashboard_header_says_what_the_run_serves(tmp_path: pathlib.Path) -> None:
-    """The header names a forwarded port and the `agent6 forward` command that reaches it."""
-    import os
-    import socket
+def test_dashboard_header_says_what_the_run_serves(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The header names the ports that the session serves and the command that reaches one.
 
+    The ports are the test's own: every test process shares one network, whose ports fill the line.
+    """
     d = tmp_path / "serving"
     d.mkdir()
     evs = [{"type": "session.start", "session_id": d.name, "mode": "run", "user_task": "t"}]
     (d / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
-    with socket.socket() as srv:
-        srv.bind(("127.0.0.1", 0))
-        srv.listen(1)
-        port = srv.getsockname()[1]
-        process.write_session_netns_pid(d, os.getpid())
 
-        async def header() -> str:
-            app = tui_app.Agent6TUI(d)
-            async with app.run_test(size=(140, 40)) as pilot:
-                await _open_dash(app, pilot)
-                return str(app._dash.query_one("#top", widgets.Static).render())
+    def ports(_session_dir: pathlib.Path) -> list[int]:
+        return [2468, 24686]
 
-        top = asyncio.run(header())
-    # This process stands in for the network holder, so the test socket shows among the listeners.
-    serving = next(line for line in top.splitlines() if line.startswith("serving: "))
-    assert str(port) in serving and "· agent6 forward serving " in serving
+    monkeypatch.setattr(process, "listening_ports", ports)
+
+    async def header() -> str:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _open_dash(app, pilot)
+            return str(app._dash.query_one("#top", widgets.Static).render())
+
+    lines = asyncio.run(header()).splitlines()
+    assert "serving: 2468, 24686 · agent6 forward serving 2468" in [line.strip() for line in lines]
 
 
 @pytest.mark.parametrize("size", [(80, 24), (120, 40)])
