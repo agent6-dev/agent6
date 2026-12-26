@@ -184,7 +184,7 @@ const KEYS = [
   { label: 'Esc', where: 'Outside a dialog or popup', does: 'dismiss the newest message', match: (e) => e.key === 'Escape' && !e.defaultPrevented && !composing(e) && !(e.target.matches?.('input[type=search]') && e.target.value) && !document.querySelector('dialog[open], :popover-open') && !!newestHeld(), run: () => newestHeld().remove() },
   { label: 'Enter', where: 'In the composer', does: 'send the instruction; resume an ended session' },
   { label: 'Shift+Enter', where: 'In the composer', does: 'newline' },
-  { label: '/', where: 'In the composer', does: 'directive completion; Tab or Enter accepts' },
+  { label: '/', where: 'In the composer', does: 'slash command completion; Tab or Enter accepts' },
   { label: sendNowKey, where: "In a session's composer", does: 'send now, interrupting the call in flight (/now)' },
   { label: 'Ctrl+R', where: "In a session's composer", does: "search this session's past messages" },
   { label: 'Enter', where: 'In Search file contents on Files', does: 'find text at the selected revision; open a match to go to its line' },

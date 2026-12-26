@@ -678,7 +678,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
 
 ## Parallel children
 
-`agent6 run --parallel`, a live run's `/parallel` steer directive and the model's `parallel` tool (see [architecture.md, Parallel runs](architecture.md#parallel-runs)) each dispatch children.
+`agent6 run --parallel`, a live run's `/parallel` slash command and the model's `parallel` tool (see [architecture.md, Parallel runs](architecture.md#parallel-runs)) each dispatch children.
 
 - Every work child is an ordinary run on its own clone, its own jail per `sandbox.isolation`, its own `run_commands` policy, started by the fixed bootstrap `python -P -E -m agent6.ui.cli.child_agent`
     - its selector picks only what a [role](config.md#modelsrole) holds: a route, an effort, a temperature and seven harness keys; a role cannot hold a sandbox, network, approval, git, budget, provider or MCP key

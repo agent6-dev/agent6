@@ -749,11 +749,11 @@ Shared fields: `sha`.
 - `deletions` (`int, optional`): Lines the commit deletes, as git counts them; null when git could not count them. Older records omit this field.
 
 ### directive.refused
-The loop refused an operator's directive.
+The loop refused an operator's slash command.
 
 Shared fields: `text`, `error`.
 
-- `kind` (`str`): The directive's name.
+- `kind` (`str`): The slash command's name.
 
 ### driver.set
 A pick changed the role, the model or the effort that runs the session.
@@ -1344,7 +1344,7 @@ A skill declaration produced a warning.
 - `warning` (`str`): The skill diagnostic.
 
 ### steer.feedback
-A steer directive returned feedback without invoking the model.
+A slash command in a steer returned feedback without invoking the model.
 
 - `text` (`str`): The feedback for the operator.
 

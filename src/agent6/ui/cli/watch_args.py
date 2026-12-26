@@ -139,8 +139,8 @@ def _add_steer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         sub,
         "steer",
         help=(
-            "Queue an instruction for a live session's next step, if it takes one. The composer"
-            " directives work too: `/task <text>` queues work and `/btw <question>` asks beside"
+            "Queue an instruction for a live session's next step, if it takes one. The composer's"
+            " slash commands work too: `/task <text>` queues work and `/btw <question>` asks beside"
             " the session. `/undo` needs a composer: the TUI, the web, a `run -i` prompt or a"
             " live session's pause menu. For a stopped session, `agent6 resume ID --steer TEXT`"
             " queues the instruction for its next execution."
@@ -153,7 +153,7 @@ def _add_steer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "text",
         nargs="?",
         help=(
-            "The instruction, or a composer directive: "
+            "The instruction, or a slash command: "
             + ", ".join(c.name for c in directive.commands_for("script"))
             + "."
         ),

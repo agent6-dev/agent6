@@ -534,7 +534,7 @@ class ACPServer:
             # Checked before the worker starts, so a refused image answers this request.
             if text.startswith("/"):
                 raise rpc.RpcError(
-                    rpc.INVALID_PARAMS, "a directive takes no image; send it with a prompt"
+                    rpc.INVALID_PARAMS, "a slash command takes no image; send it with a prompt"
                 )
             try:
                 operator_images.decode(images)

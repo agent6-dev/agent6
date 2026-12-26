@@ -112,7 +112,7 @@ def test_a_follow_up_prompts_image_goes_with_the_resume(
         ),
         ([{"type": "image", "mimeType": "image/png"}], "block 1 data must be a string"),
         ([_image(n) for n in range(5)], "at most four images"),
-        ([{"type": "text", "text": "/review main"}, _image(1)], "a directive takes no image"),
+        ([{"type": "text", "text": "/review main"}, _image(1)], "a slash command takes no image"),
     ],
 )
 def test_a_refused_image_answers_the_prompt_with_the_reason(

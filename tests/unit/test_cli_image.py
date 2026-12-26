@@ -74,7 +74,7 @@ def test_ask_refuses_an_image_it_cannot_send_and_keeps_nothing(
     [
         (["ask", "/btw what is this?"], "/btw is a composer command"),
         (["run", "/pin keep it short"], "/pin is a composer command"),
-        (["run", "/review HEAD"], "a directive takes no image"),
+        (["run", "/review HEAD"], "a slash command takes no image"),
         (["run"], "--image needs a task to send the image with"),
         (["run", "--parallel", "2", "fix it"], "--parallel cannot combine with --image"),
         (

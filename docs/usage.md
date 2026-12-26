@@ -203,7 +203,7 @@ agent6 run --metric 'minimize -- python3 elapsed.py' "Reduce elapsed time"
 agent6 run --metric "maximize 'score: ([0-9.]+)' target 8 -- python3 bench.py" "Improve the score"
 ```
 
-The flag and the live `/metric` directive take the same spec: `maximize|minimize ["capture pattern"] [target NUMBER] -- command`.
+The flag and the live `/metric` slash command take the same spec: `maximize|minimize ["capture pattern"] [target NUMBER] -- command`.
 Quote the whole spec on the command line so the shell passes one argument.
 With a pattern, the first capture group supplies the score; without one, agent6 takes the last printed number from stdout followed by stderr.
 
@@ -299,7 +299,7 @@ Under agent6-owned git, the other children keep their branches, so `agent6 sessi
 A `run --parallel` parent makes no model call of its own.
 Use `agent6 resume ID --steer "..."` to continue it with the worker model from the parent's tree, including any merged child work.
 
-By default, a top-level run's model can start children without an operator directive.
+By default, a top-level run's model can start children without an operator's slash command.
 Set [`harness.parallel.tool = false`](config.md#harnessparallel) to withhold `parallel` and `steer_child`.
 `steer_child` (`id`, `text`), offered with the `parallel` tool, sends an instruction to a running child or continues an unmerged child.
 `answer_child` (`id`, `question`, `answers`), offered with them under `harness.parallel.parent_answers = true`, answers a question a child asked with `ask_user`.

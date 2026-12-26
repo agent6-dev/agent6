@@ -439,7 +439,7 @@ def spawn_detached_resume(
         return str(exc)
     if images:
         if steer.lstrip().startswith("/"):
-            return "a directive takes no image; send the image with an ordinary instruction"
+            return "a slash command takes no image; send the image with an ordinary instruction"
         try:
             message = operator_images.accept(session_dir, steer, images)
             ipc_steer.write_launch_input(session_dir, message, follow_up=True)

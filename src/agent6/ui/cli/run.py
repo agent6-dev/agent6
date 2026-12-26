@@ -284,7 +284,7 @@ def _attach_images(  # noqa: PLR0911
         why the images cannot be stored there.
     """
     if words.lstrip().startswith("/"):
-        common.error("a directive takes no image; send the image with an ordinary instruction")
+        common.error("a slash command takes no image; send the image with an ordinary instruction")
         return None
     try:
         images = operator_images.read(image_paths)

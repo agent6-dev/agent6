@@ -239,7 +239,7 @@ Each child runs in its own clone.
 - The child forwards approval requests, waiting questions and usage to the parent.
 - The root handles operator answers, accounts for the whole run and writes to the original repository's branches and memory.
 
-Work starts through `run --parallel`, a composer's `/parallel` directive, a live `/parallel` steer or the model's `parallel` tool.
+Work starts through `run --parallel`, a composer's `/parallel` slash command, a live `/parallel` steer or the model's `parallel` tool.
 
 - `sessions/child_dispatch.py` writes the dispatch record to `<session-dir>/dispatch/<group>.json` before any child launches.
 - `harness/parallel/recovery.py` settles the dispatches an earlier execution left behind, before a resumed one's first provider call.

@@ -474,7 +474,7 @@ def submit_composer_line(
         )
     # A token inside the sent text travelled as words, in case it was meant as a directive.
     if (stray := agent6_directive.stray_directive(sent)) is not None:
-        said += f" (`{stray}` mid-line is text; a directive has to start the line)"
+        said += f" (`{stray}` mid-line is text; a slash command has to start the line)"
     return True, said
 
 

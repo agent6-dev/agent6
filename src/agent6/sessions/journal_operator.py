@@ -326,7 +326,7 @@ class SteerExited(journal.Event):
 
 
 class SteerFeedback(journal.Event):
-    """A steer directive returned feedback without invoking the model."""
+    """A slash command in a steer returned feedback without invoking the model."""
 
     TYPE: ClassVar[str] = "steer.feedback"
     text: str = pydantic.Field(description="The feedback for the operator.")
@@ -418,10 +418,10 @@ class DriverSet(journal.Event):
 
 
 class DirectiveRefused(journal.Event):
-    """The loop refused an operator's directive."""
+    """The loop refused an operator's slash command."""
 
     TYPE: ClassVar[str] = "directive.refused"
-    kind: str = pydantic.Field(description="The directive's name.")
+    kind: str = pydantic.Field(description="The slash command's name.")
     text: str = pydantic.Field(description="The event's text.")
     error: str = pydantic.Field(description="The failure diagnostic.")
 
