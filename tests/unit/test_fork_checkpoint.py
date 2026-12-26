@@ -1382,6 +1382,26 @@ def test_fork_steer_with_no_run_is_refused(
     assert "--steer" in capsys.readouterr().err
 
 
+def test_a_fork_with_a_refused_steer_leaves_no_session(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`fork --steer /pin` made the fork, and its resume refused the steer."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    _seed_source_run(state, "src-AAAA11", head_sha=head, turns=(1,))
+
+    assert entry.main(["resume", "src-AAAA11", "--auto-approve", "--steer", "/pin"]) == 2
+    resumed = capsys.readouterr().err
+    assert entry.main(["fork", "src-AAAA11", "--auto-approve", "--steer", "/pin"]) == 2
+
+    err = capsys.readouterr().err
+    assert err == resumed and err.startswith("ERROR: --steer: pin needs an instruction")
+    assert [d.name for d in (state / "sessions" / "runs").iterdir()] == ["src-AAAA11"]
+    assert not (state / "lineage.jsonl").exists()
+
+
 def test_a_past_turn_fork_starts_on_the_task_that_turn_was_on(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

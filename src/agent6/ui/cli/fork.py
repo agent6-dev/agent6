@@ -52,13 +52,18 @@ def _cmd_fork(
         steer: A steering instruction for the continuation's first safe boundary.
 
     Returns:
-        The exit code; 2 when the flags conflict or the source already finished.
+        The exit code; 2 when the flags conflict, the steer is no instruction or the source
+        already finished.
     """
     if no_run and steer.strip():
         common.error(
             "--steer seeds the immediate continuation, which --no-run skips."
             " Drop --no-run, or start the fork later with `agent6 resume ID --steer ...`."
         )
+        return 2
+    # The resume below would refuse the same way, after the fork existed.
+    if (problem := common.steer_problem(steer, "next")) is not None:
+        common.error(f"--steer: {problem}")
         return 2
     source_finished = False
     if at_turn is None:
