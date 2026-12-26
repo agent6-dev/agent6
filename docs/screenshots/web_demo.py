@@ -359,7 +359,8 @@ def drive_machine(page: Page, base: str, t0: float) -> float:
 
     # The agent state streams its reasoning into the current-state pane.
     page.wait_for_selector(".conv .ci", timeout=90000)
-    page.wait_for_timeout(2200)
+    # Collapsed detail shows only "thinking…" while a call streams.
+    click(page, "button.mini:has-text('detail:')", settle=1300)
     toast(page, "The current agent state streams its reasoning, like any run")
     page.wait_for_timeout(2000)
     scroll_card(page, ".conv-box", 4000, wait=2200)
