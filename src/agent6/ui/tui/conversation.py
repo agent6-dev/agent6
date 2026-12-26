@@ -264,7 +264,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         # The unsealed tail: the only widget content the live appends re-render.
         self._tail_text = rich_text.Text()
         self._tail_lines = 0
-        self._note = ""  # the line under the transcript, as last drawn
+        self._note = ""  # the lines under the transcript, as last drawn
         # Whether anything but the task came, and whether any of it rendered at this detail level.
         self._has_items = self._has_reply = False
         # Tool calls in flight by call_id; the live pane shows them until the settled item lands.
@@ -403,25 +403,28 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         tail.update(self._tail_text + rich_text.Text(self._note, style="dim italic"))
 
     def _state_note(self) -> str:
-        """Return the line under the transcript for the state the session is in now.
+        """Return the lines under the transcript for the state the session is in now.
 
         Returns:
-            How a run with no live worker stands and any action left for it; else why nothing
-            shows; "" when the transcript says it all.
+            Why nothing shows, then how a run with no live worker stands and any action left for
+            it; "" when the transcript says it all.
         """
+        lines: list[str] = []
         state, action = self._host.dead_note()
+        if self._detail == "hidden" and self._has_items and not self._has_reply:
+            # Reasoning and tool calls alone render no line at this level.
+            lines.append(
+                "(reasoning and tool calls are hidden at this detail level; Ctrl+T shows them)"
+            )
         if state:
-            return f"{state}: {action}" if action else state
-        if not self._has_items:
-            return (
+            lines.append(f"{state}: {action}" if action else state)
+        elif not self._has_items:
+            lines.append(
                 "(no conversation yet; it appears as the session streams)"
                 if self._host_live()
                 else "this session made no conversation"
             )
-        if self._detail == "hidden" and not self._has_reply:
-            # Reasoning and tool calls alone render no line at this level.
-            return "(reasoning and tool calls are hidden at this detail level; Ctrl+T shows them)"
-        return ""
+        return "\n".join(lines)
 
     def _track_event(self, event: dict[str, object]) -> None:
         """Keep what this screen tracks beyond the fold: the open approval and the live buffers.

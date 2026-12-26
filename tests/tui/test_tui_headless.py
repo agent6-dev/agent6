@@ -2212,6 +2212,7 @@ def test_the_hidden_detail_level_says_what_it_hides(tmp_path: pathlib.Path) -> N
             tail = str(screen._tail_widget().render())
             assert "no conversation" not in tail
             assert "hidden at this detail level" in tail and "Ctrl+T" in tail
+            assert "crashed or killed" in tail  # no worker wrote the end: both hold
             # A call in flight renders no sealed line at any level; the note is for hidden alone.
             (tmp_path / "logs.jsonl").write_text(
                 json.dumps(events[0]) + "\n" + json.dumps(events[2]) + "\n", encoding="utf-8"
