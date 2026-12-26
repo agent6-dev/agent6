@@ -23,7 +23,7 @@ from agent6.app.review import actions as review_actions
 from agent6.app.review import directive as review_directive
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
-from agent6.harness import loop, operator_bridge, provider_call, run_chain
+from agent6.harness import loop, operator_bridge, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import gate as review_gate
 from agent6.sessions import (
@@ -280,7 +280,7 @@ def build_harness(
             concurrency=cfg.review.concurrency,
             max_turns=cfg.review.max_turns,
         ),
-        call=provider_call.CallSettings(temperature=role_providers.role_temperature(cfg, role)),
+        call=role_providers._call_settings(cfg, role),
         compaction=compaction_window.CompactionSettings(
             cold_start=cfg.compaction.cold_start,
             drop_at_chars=tools.compact_drop_at_chars,

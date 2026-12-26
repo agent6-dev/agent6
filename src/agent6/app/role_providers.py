@@ -433,6 +433,11 @@ def role_temperature(cfg: config_model.Config, role: kinds.RoleName) -> float | 
     return rm.temperature if rm is not None else None
 
 
+def _call_settings(cfg: config_model.Config, role: kinds.RoleName) -> provider_call.CallSettings:
+    """Return worker call settings for a session or a machine state."""
+    return provider_call.CallSettings(temperature=role_temperature(cfg, role))
+
+
 def _usage_fields(usage: provider_types.ProviderUsage | None) -> dict[str, Any]:
     """Return a result's reported usage fields; an unobserved usage stays absent."""
     if usage is None:

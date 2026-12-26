@@ -284,7 +284,7 @@ The state's `config` table tunes how that loop runs.
 
 - `[states.<name>.config.models.default]` supplies the required baseline (`model = "provider/model"`, `effort`, `temperature`).
 - `[states.<name>.config.models.<role>]` overrides any of `worker`, `planner`, `reviewer` or `helper`, field by field.
-  Agent states run the worker role.
+  Agent states use the worker role, including its `temperature`.
   They use `compaction.summarizer` only when the endpoint does not write summaries.
   Agent states have no task graph, so [task-start clears](usage.md#compaction) do not run.
 - Legacy state-level `model`, `effort` and `temperature` keys refuse with a remedy pointing to `config.models.default`.

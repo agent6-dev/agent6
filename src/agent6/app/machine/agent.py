@@ -627,6 +627,7 @@ def _drive_state(
         provider=provider,
         budget=budget,
         dispatcher=dispatcher,
+        call=role_providers._call_settings(cfg, "worker"),
         task_source="operator" if r.operator_task is not None else "harness",
         prompts=prompts,
         logger=reporter.err,

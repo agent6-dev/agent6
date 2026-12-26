@@ -16,6 +16,7 @@ import pytest
 
 from agent6.app.machine import agent
 from agent6.machine import contracts
+from tests import child_env, launch_env
 
 
 def _round_trip(
@@ -36,6 +37,31 @@ def _round_trip(
         else None
     )
     return proc.returncode, result
+
+
+def test_machine_worker_sends_its_temperature(tmp_path: pathlib.Path) -> None:
+    """The state resolved the worker temperature but omitted it on the wire."""
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    with launch_env.scripted_provider() as (url, calls):
+        req = agent.MachineAgentRequest(
+            cwd=repo,
+            root=repo,
+            overlay={
+                "providers": {"local": {"backend": "openai", "base_url": url}},
+                "models": {"default": {"model": "local/base"}, "worker": {"temperature": 0.2}},
+                "sandbox": {"isolation": "none", "protect_git": "off"},
+            },
+            isolation="none",
+            transcript_dir=tmp_path / "transcripts",
+            request=contracts.AgentRequest(
+                prompt="Read the repository.", timeout_s=60, mode="read_only"
+            ),
+        )
+        rc, result = _round_trip(tmp_path, req)
+    assert rc == 0 and result is not None
+    (body,) = calls
+    assert body["model"] == "base" and body.get("temperature") == 0.2
 
 
 def test_network_refusal_writes_a_valid_error_result(tmp_path: pathlib.Path) -> None:
