@@ -121,6 +121,7 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
     reasoning_text = ""
     stop_reason = ""
     tool_uses: tuple[dict[str, Any], ...] = ()
+    cut_call = False
     if choices:
         first = choices[0]
         if not json_shape.is_object(first):
@@ -143,6 +144,7 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
         )
         raw_stop = first.get("finish_reason")
         stop_reason = "" if raw_stop is None else response_string(raw_stop, "finish_reason")
+        cut = provider_types.cut_by(stop_reason) is not None
         raw_calls = message.get("tool_calls")
         if raw_calls is None:
             raw_calls = list[object]()
@@ -158,15 +160,21 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
                 raise provider_types.ProviderError(
                     "OpenAI response tool_call.function was not an object"
                 )
+            # A cut falls in the last call or after it.
+            last_of_cut = cut and i == len(raw_calls) - 1
             # A blank-name native call (some open-weight backends) never enters history.
             raw_name = func.get("name") or ""
             name = response_string(raw_name, "tool_call.function.name")
             if not name.strip():
+                cut_call = last_of_cut
                 continue
             raw_args = func.get("arguments")
             args_raw = response_string(
                 "" if raw_args is None else raw_args, "tool_call.function.arguments"
             )
+            if last_of_cut and not provider_types.complete_arguments(args_raw):
+                cut_call = True
+                continue
             # The `_raw_arguments` diagnostic is capped so a degenerate payload cannot re-enter.
             raw_args_cap = 500
             try:
@@ -205,10 +213,10 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
                 }
             )
         tool_uses = tuple(parsed_calls)
-        # Native calls take precedence over a call leaked into the text.
-        if not tool_uses and tool_names:
-            recovered, remaining_text = openai_recovery.coerce_text_tool_calls(
-                text, tool_names, tool_schemas
+        # Native calls, a cut one included, take precedence over a call leaked into the text.
+        if not tool_uses and tool_names and not cut_call:
+            recovered, remaining_text, cut_call = openai_recovery.coerce_text_tool_calls(
+                text, tool_names, tool_schemas, cut=cut
             )
             if recovered:
                 tool_uses = tuple(
@@ -257,4 +265,5 @@ def parse_response(  # noqa: C901, PLR0912, PLR0915  # one branch per provider d
         cache_write_tokens=0,
         cost_usd=provider_types.reported_cost(usage),
         raw=enriched_raw,
+        cut_call=cut_call,
     )

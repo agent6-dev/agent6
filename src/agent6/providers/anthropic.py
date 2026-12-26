@@ -773,6 +773,10 @@ class AnthropicProvider:
         signature_acc: dict[int, list[str]] = {}
         # A cited text block replays with its citations, which a hosted search's results need.
         citations_acc: dict[int, list[object]] = {}
+        # Whether the last block is a tool call whose arguments are not complete.
+        partial_call = False
+        # The error of a call whose arguments do not parse, held back: a cut excuses the last call.
+        unparsed: provider_types.ProviderError | None = None
         stop_reason: str = ""
         # A clean EOF before `message_stop` is a cut mid-message, not a completion.
         saw_message_stop = False
@@ -814,6 +818,7 @@ class AnthropicProvider:
             """
             nonlocal stop_reason, saw_message_stop, usage_input, usage_output
             nonlocal saw_input_usage, saw_output_usage, saw_usage
+            nonlocal partial_call, unparsed
             for event_type, data_str in stream_lifecycle.sse_events(resp):
                 if not data_str:
                     continue
@@ -832,6 +837,9 @@ class AnthropicProvider:
                     clock.mark_data()
                 if et in ("content_block_start", "content_block_delta"):
                     clock.mark_output()
+                # A call before another block, or before an error, is not one that a cut stopped.
+                if unparsed is not None and (et == "error" or et.startswith("content_block")):
+                    raise unparsed
                 if et == "message_start":
                     msg = provider_types.required_mapping(frame, "Anthropic stream event").get(
                         "message"
@@ -986,6 +994,7 @@ class AnthropicProvider:
                             f"Anthropic content block {idx} stopped before it started"
                         )
                     open_blocks.remove(idx)
+                    partial_call = False
                     if idx in text_acc:
                         text_block: dict[str, Any] = {
                             "type": "text",
@@ -1011,13 +1020,18 @@ class AnthropicProvider:
                         clock.exit_block()
                         tu = tool_acc.pop(idx)
                         partial = "".join(json_partial.pop(idx, []))
+                        # An input can also arrive whole in the block's first event.
+                        whole = (
+                            provider_types.complete_arguments(partial) if partial else tu["input"]
+                        )
+                        partial_call = not whole
                         if partial:
                             try:
                                 tu["input"] = json_input.loads(partial)
                             except json.JSONDecodeError as exc:
-                                raise provider_types.ProviderError(
+                                unparsed = provider_types.ProviderError(
                                     f"Anthropic tool_use input JSON did not parse: {exc}"
-                                ) from exc
+                                )
                         content_blocks.append(tu)
                     elif idx in unknown_acc:
                         content_blocks.append(unknown_acc.pop(idx))
@@ -1029,9 +1043,13 @@ class AnthropicProvider:
                             "Anthropic response message_delta.delta was not an object"
                         )
                     if "stop_reason" in d:
-                        stop_reason = anthropic_parse.response_string(
+                        named = anthropic_parse.response_string(
                             d.get("stop_reason"), "stop_reason", empty=False
                         )
+                        # A kept stop reason would bill the failed call as an answered one.
+                        if unparsed is not None and provider_types.cut_by(named) is None:
+                            raise unparsed
+                        stop_reason = named
                     for key in ("input_transformations", "context_management"):
                         if key in d or key in evt:
                             history_fields[key] = d.get(key, evt.get(key))
@@ -1045,6 +1063,8 @@ class AnthropicProvider:
                         saw_output_usage = True
                         usage_output = anthropic_parse.usage_count(u, "output_tokens")
                 elif et == "message_stop":
+                    if unparsed is not None and not stop_reason:
+                        raise unparsed
                     if open_blocks:
                         idx = min(open_blocks)
                         raise provider_types.ProviderError(
@@ -1072,6 +1092,8 @@ class AnthropicProvider:
                         status_code=status,
                     )
                     raise refusal
+            if unparsed is not None:
+                raise unparsed
 
         def _record_billed(*, answered: bool = False) -> provider_types.ProviderUsage | None:
             """Record what the turn cost so far.
@@ -1134,6 +1156,10 @@ class AnthropicProvider:
                     usage=billed_usage,
                 )
 
+            cut = provider_types.cut_by(stop_reason) is not None
+            cut_call = cut and partial_call
+            if cut_call:
+                content_blocks.pop()
             synthesised: dict[str, Any] = {
                 **call.transcript.serving.wire_fields(),
                 "type": "message",
@@ -1150,6 +1176,9 @@ class AnthropicProvider:
                 },
             }
             call.record(status=200, response=synthesised)
+            if cut:
+                kept = anthropic_parse.without_final_thinking(content_blocks)
+                synthesised = {**synthesised, "content": kept}
             if self.budget is not None:
                 try:
                     if not (saw_input_usage and saw_output_usage):
@@ -1168,7 +1197,7 @@ class AnthropicProvider:
             except provider_types.ProviderError as exc:
                 exc.usage = _record_billed()
                 raise
-            parsed = dataclasses.replace(parsed, serving=call.transcript.serving)
+            parsed = dataclasses.replace(parsed, serving=call.transcript.serving, cut_call=cut_call)
             transport.meter_completion(
                 self.budget, kinds.ModelRoute(self.provider_name, self.model), parsed, "Anthropic"
             )

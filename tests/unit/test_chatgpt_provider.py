@@ -397,6 +397,39 @@ def test_incomplete_max_output_tokens_maps_to_max_tokens(
     assert resp.stop_reason == "max_tokens" and resp.text == "partial"
 
 
+def test_a_cut_function_call_is_left_out_of_the_reply(signed_in: oauth.OAuthCredential) -> None:
+    """The arguments of a call that the output cap cut off reached dispatch, or ran as `{}`."""
+    whole = {
+        "type": "function_call",
+        "call_id": "c0",
+        "name": "read_file",
+        "arguments": '{"path": "a.py"}',
+        "status": "completed",
+    }
+    cut = {**whole, "call_id": "c1", "arguments": '{"path": "b.', "status": "incomplete"}
+    lines = [
+        *_evt({"type": "response.output_item.done", "item": whole}),
+        *_evt({"type": "response.output_item.done", "item": cut}),
+        *_evt(
+            {
+                "type": "response.incomplete",
+                "response": {
+                    "status": "incomplete",
+                    "incomplete_details": {"reason": "max_output_tokens"},
+                    "usage": _USAGE,
+                },
+            }
+        ),
+    ]
+    with mock.patch("httpx2.Client.stream", side_effect=_serve(lines)):
+        resp = _provider(signed_in).call(system="s", messages=[{"role": "user", "content": "x"}])
+    use = {"id": "c0", "name": "read_file", "input": {"path": "a.py"}}
+    assert resp.tool_uses == (use,)
+    assert resp.raw["content"] == [{"type": "tool_use", **use}]
+    assert resp.raw["output"] == [whole, cut]
+    assert (resp.cut_call, resp.stop_reason) == (True, "max_tokens")
+
+
 def test_response_done_uses_an_incomplete_response_status(
     signed_in: oauth.OAuthCredential,
 ) -> None:

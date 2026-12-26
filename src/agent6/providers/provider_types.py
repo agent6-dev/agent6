@@ -932,6 +932,8 @@ class ProviderResponse:
             as the result and runs nothing.
         web_searches: The hosted searches the response holds, in order.
         web_searches_billed: The hosted searches the provider bills for this response.
+        cut_call: Whether the cut left a tool call incomplete; `tool_uses` and the content of
+            `raw` do not hold that call.
     """
 
     text: str
@@ -951,6 +953,7 @@ class ProviderResponse:
     serving: kinds.Serving = kinds.UNREPORTED
     web_searches: tuple[WebSearch, ...] = ()
     web_searches_billed: int = 0
+    cut_call: bool = False
 
     def __post_init__(self) -> None:
         # The reply enters the run here: a lone surrogate the model wrote fails every writer after.
@@ -998,3 +1001,19 @@ def cut_by(stop_reason: str) -> kinds.ReplyCut | None:
         The output cap or the context window; None for every other stop reason.
     """
     return _CUT_STOP_REASONS.get(stop_reason.strip().lower())
+
+
+def complete_arguments(text: str | bytes) -> bool:
+    """Return whether the last tool call of a cut reply holds all of its arguments.
+
+    Args:
+        text: The argument text that arrived. An empty one can belong to a call without arguments
+            or to a call that the cut stopped before them, so it does not count as complete.
+
+    Returns:
+        True for a text that strict JSON reads as an object.
+    """
+    try:
+        return json_shape.is_object(json_input.loads(text))
+    except json.JSONDecodeError:
+        return False

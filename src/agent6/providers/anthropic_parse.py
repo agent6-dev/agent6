@@ -229,6 +229,23 @@ def require_metered_usage(usage: object, *, source: str) -> None:
     )
 
 
+def without_final_thinking(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Leave out the thinking at the end of a cut reply.
+
+    The API refuses an assistant message that ends in thinking.
+
+    Args:
+        blocks: The reply's content blocks.
+
+    Returns:
+        The blocks up to the last one of another type; all of them when every block is thinking.
+    """
+    end = len(blocks)
+    while end and blocks[end - 1]["type"] in ("redacted_thinking", "thinking"):
+        end -= 1
+    return blocks[:end] or blocks
+
+
 def parse_response(data: dict[str, object]) -> provider_types.ProviderResponse:
     """Parse one Messages body.
 

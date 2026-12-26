@@ -10,7 +10,8 @@ stalls. Recovery runs only when no native call exists and a tool was offered; ev
 form must name an offered tool except the `<tool_call>` tag, which keeps an unknown
 name for the dispatcher's error. The text is read once, left to right: a call
 quoted inside a closed fence stays text, and a call restated in a second form is
-that call.
+that call. In a reply that was cut off, a form that the cut left open stays text to
+the end, with everything quoted in it.
 """
 
 from __future__ import annotations
@@ -196,6 +197,8 @@ def _xml(
     start: int,
     tool_names: frozenset[str],
     tool_schemas: dict[str, dict[str, Any]] | None,
+    *,
+    cut: bool = False,
 ) -> tuple[int, list[_Call]] | None:
     """Parse the Qwen-Coder XML call opening at a position.
 
@@ -207,9 +210,11 @@ def _xml(
         start: The opener's offset.
         tool_names: The tools offered.
         tool_schemas: The offered tools' input schemas, for coercing parameters.
+        cut: Whether the reply was cut off at the end of the text.
 
     Returns:
-        The block's end and the one call, or None when the name is not an offered tool.
+        The block's end and the one call, or None when the name is not an offered tool;
+        the end of the text and no call for a block that the cut left open.
     """
     fmatch = _FUNCTION_CALL_RE.match(text, start)
     if fmatch is None:
@@ -219,6 +224,8 @@ def _xml(
         return None
     body = fmatch.group(2)
     end = fmatch.end()
+    if cut and fmatch.end(2) == len(text):
+        return end, []
     if fmatch.end(2) == end:
         last = body.rfind(_PARAMETER_CLOSE)
         if last != -1 and "<parameter" not in body[last:]:
@@ -285,7 +292,9 @@ def _extract_tool_call_obj(
     return {"name": name, "input": raw_args}
 
 
-def _fence(text: str, start: int, tool_names: frozenset[str]) -> tuple[int, list[_Call]] | None:
+def _fence(
+    text: str, start: int, tool_names: frozenset[str], *, cut: bool = False
+) -> tuple[int, list[_Call]] | None:
     """Parse the Markdown fence opening at a position.
 
     A `tool_code` fence holds Python calls; a `json` or bare fence holding one JSON
@@ -295,10 +304,11 @@ def _fence(text: str, start: int, tool_names: frozenset[str]) -> tuple[int, list
         text: The whole text.
         start: The opener's offset.
         tool_names: The tools offered.
+        cut: Whether the reply was cut off at the end of the text.
 
     Returns:
         The fence's end and the calls it holds, or None for an opener with no
-        closer, which quotes nothing.
+        closer, which quotes nothing; one that the cut left open quotes the rest.
     """
     opener = _FENCE_OPEN_RE.match(text, start)
     assert opener is not None
@@ -307,7 +317,7 @@ def _fence(text: str, start: int, tool_names: frozenset[str]) -> tuple[int, list
         text, opener.end()
     )
     if closer is None:
-        return None
+        return (len(text), []) if cut else None
     content = text[opener.end() : closer.start()]
     lang = opener.group("lang")
     if lang == "tool_code":
@@ -323,6 +333,8 @@ def _tag(
     start: int,
     tool_names: frozenset[str],
     tool_schemas: dict[str, dict[str, Any]] | None,
+    *,
+    cut: bool = False,
 ) -> tuple[int, list[_Call]] | None:
     """Parse the `<tool_call>` tag opening at a position.
 
@@ -331,14 +343,19 @@ def _tag(
         start: The opener's offset.
         tool_names: The tools offered.
         tool_schemas: The offered tools' input schemas, for nested forms.
+        cut: Whether the reply was cut off at the end of the text.
 
     Returns:
         The tag's end and its calls (one JSON call of any name, or the forms nested
-        in it), or None for a tag with no closer or no call, which stays text.
+        in it), or None for a tag with no closer or no call, which stays text; the end
+        of the text and no call for a tag that the cut left open.
     """
     content_start = start + len("<tool_call>")
     close = text.find(_TOOL_CALL_CLOSE, content_start)
     if close == -1:
+        # A `<function=...>` block in the open tag is read by its own closer.
+        if cut and not text[content_start:].lstrip().startswith("<function"):
+            return len(text), []
         return None
     content = text[content_start:close]
     call = _extract_tool_call_obj(content, tool_names, allow_unknown=True)
@@ -352,28 +369,33 @@ def _scan(
     text: str,
     tool_names: frozenset[str],
     tool_schemas: dict[str, dict[str, Any]] | None,
-) -> tuple[list[_Call], str]:
+    *,
+    cut: bool = False,
+) -> tuple[list[_Call], str, bool]:
     """Read the text once, left to right, parsing each form at its opener.
 
     Args:
         text: The text to scan.
         tool_names: The tools offered.
         tool_schemas: The offered tools' input schemas.
+        cut: Whether the reply was cut off at the end of the text.
 
     Returns:
-        The calls in source order, each once, and the text they leave.
+        The calls in source order, each once, the text they leave, and whether the cut left a
+        `<function=...>` block or a `<tool_call>` open.
     """
     calls: list[_Call] = []
     kept: list[str] = []
+    cut_call = False
     pos = 0
     while (opener := _OPENER_RE.search(text, pos)) is not None:
         opened = opener.group()
         if opened == "<tool_call>":
-            form = _tag(text, opener.start(), tool_names, tool_schemas)
+            form = _tag(text, opener.start(), tool_names, tool_schemas, cut=cut)
         elif opened.startswith("<function"):
-            form = _xml(text, opener.start(), tool_names, tool_schemas)
+            form = _xml(text, opener.start(), tool_names, tool_schemas, cut=cut)
         else:
-            form = _fence(text, opener.start(), tool_names)
+            form = _fence(text, opener.start(), tool_names, cut=cut)
         if form is None:
             kept.append(text[pos : opener.end()])
             pos = opener.end()
@@ -385,33 +407,39 @@ def _scan(
                 if call not in calls:
                     calls.append(call)
         else:
+            # A fence may hold no call; a tag or a block returns none only when it was cut.
+            cut_call = opened.startswith("<")
             kept.append(text[pos:end])
         pos = end
     kept.append(text[pos:])
-    return calls, "".join(kept)
+    return calls, "".join(kept), cut_call
 
 
 def coerce_text_tool_calls(
     text: str,
     tool_names: frozenset[str],
     tool_schemas: dict[str, dict[str, Any]] | None = None,
-) -> tuple[list[_Call], str]:
+    *,
+    cut: bool = False,
+) -> tuple[list[_Call], str, bool]:
     """Recover the tool calls a model wrote into its text.
 
     Args:
         text: The assistant text.
         tool_names: The tools offered; empty recovers nothing.
         tool_schemas: The offered tools' input schemas.
+        cut: Whether the reply was cut off at the end of the text.
 
     Returns:
-        The calls in source order and the unconsumed text; with no call, the text
-        as given.
+        The calls in source order, the unconsumed text (with no call, the text as given),
+        and whether the cut left a `<function=...>` block or a `<tool_call>` incomplete, which
+        is then no call.
     """
     if not text or not tool_names:
-        return [], text
+        return [], text, False
     # A bare JSON call is parsed first so call-shaped text inside its string arguments stays data.
     bare = _extract_tool_call_obj(text, tool_names)
     if bare is not None:
-        return [bare], ""
-    calls, remaining = _scan(text, tool_names, tool_schemas)
-    return (calls, remaining.strip()) if calls else ([], text)
+        return [bare], "", False
+    calls, remaining, cut_call = _scan(text, tool_names, tool_schemas, cut=cut)
+    return calls, remaining.strip() if calls else text, cut_call

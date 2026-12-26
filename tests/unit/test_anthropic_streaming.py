@@ -1056,3 +1056,216 @@ def test_an_unknown_block_streaming_a_delta_is_an_error(monkeypatch: pytest.Monk
             messages=[{"role": "user", "content": "x"}],
             text_delta_callback=lambda _piece: None,
         )
+
+
+# --- a reply that was cut off -----------------------------------------------
+
+_Events = list[tuple[str, dict[str, Any]]]
+
+
+def _block(index: int, block: dict[str, Any], *deltas: dict[str, Any]) -> _Events:
+    """Return the events of one content block that stopped."""
+    return [
+        ("content_block_start", {"index": index, "content_block": block}),
+        *(("content_block_delta", {"index": index, "delta": delta}) for delta in deltas),
+        ("content_block_stop", {"index": index}),
+    ]
+
+
+def _said(index: int) -> _Events:
+    delta = {"type": "text_delta", "text": "On it."}
+    return _block(index, {"type": "text", "text": ""}, delta)
+
+
+def _thought(index: int) -> _Events:
+    deltas = (
+        {"type": "thinking_delta", "thinking": "plan"},
+        {"type": "signature_delta", "signature": "sig"},
+    )
+    return _block(index, {"type": "thinking", "thinking": "", "signature": ""}, *deltas)
+
+
+def _tool(index: int, arguments: str, kind: str = "tool_use", **fields: Any) -> _Events:
+    block: dict[str, Any] = {
+        "type": kind,
+        "id": f"tu_{index}",
+        "name": "read_file",
+        "input": {},
+        **fields,
+    }
+    deltas = [{"type": "input_json_delta", "partial_json": arguments}] if arguments else []
+    return _block(index, block, *deltas)
+
+
+def _ended(*blocks: _Events, stop_reason: str) -> list[str]:
+    """Return the lines of a stream that holds the blocks and names the stop reason."""
+    end = {"delta": {"stop_reason": stop_reason}, "usage": {"output_tokens": 9}}
+    return _sse(
+        [
+            ("message_start", {"message": {"usage": {"input_tokens": 5}}}),
+            *(event for block in blocks for event in block),
+            ("message_delta", end),
+            ("message_stop", {}),
+        ]
+    )
+
+
+_WHOLE = '{"path": "a.py"}'
+_TEXT_BLOCK = {"type": "text", "text": "On it."}
+_THINKING_BLOCK = {"type": "thinking", "thinking": "plan", "signature": "sig"}
+_REDACTED_BLOCK = {"type": "redacted_thinking", "data": "opaque"}
+
+
+def _use(index: int) -> dict[str, Any]:
+    return {
+        "type": "tool_use",
+        "id": f"tu_{index}",
+        "name": "read_file",
+        "input": {"path": "a.py"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("blocks", "content", "cut_call"),
+    [
+        ([_tool(0, '{"path": "a.')], [], True),
+        ([_tool(0, "")], [], True),
+        ([_tool(0, "12")], [], True),
+        ([_tool(0, _WHOLE), _tool(1, '{"path": ')], [_use(0)], True),
+        ([_tool(0, _WHOLE), _tool(1, "")], [_use(0)], True),
+        ([_said(0), _tool(1, '{"path": ')], [_TEXT_BLOCK], True),
+        ([_said(0), _tool(1, '{"query": "a', "server_tool_use")], [_TEXT_BLOCK], True),
+        ([_thought(0), _tool(1, '{"path": ')], [_THINKING_BLOCK], True),
+        ([_tool(0, _WHOLE), _thought(1), _tool(2, "")], [_use(0)], True),
+        ([_tool(0, _WHOLE)], [_use(0)], False),
+        ([_tool(0, "", input={"path": "a.py"})], [_use(0)], False),
+        ([_tool(0, _WHOLE), _said(1)], [_use(0), _TEXT_BLOCK], False),
+        ([_tool(0, ""), _said(1)], [{**_use(0), "input": {}}, _TEXT_BLOCK], False),
+        ([_said(0), _thought(1)], [_TEXT_BLOCK], False),
+        ([_said(0), _thought(1), _block(2, _REDACTED_BLOCK)], [_TEXT_BLOCK], False),
+        ([_thought(0), _said(1)], [_THINKING_BLOCK, _TEXT_BLOCK], False),
+        (
+            [_thought(0), _block(1, _REDACTED_BLOCK)],
+            [_THINKING_BLOCK, _REDACTED_BLOCK],
+            False,
+        ),
+    ],
+    ids=[
+        "in its JSON",
+        "no argument text",
+        "no object",
+        "after a complete call",
+        "no argument text, after a complete call",
+        "after text",
+        "a hosted call",
+        "after thinking alone",
+        "after a complete call and thinking",
+        "complete",
+        "complete in its first event",
+        "complete, then text",
+        "no argument text, then text",
+        "text, then thinking",
+        "text, then both kinds of thinking",
+        "thinking, then text",
+        "thinking alone",
+    ],
+)
+@pytest.mark.parametrize("stop", ["max_tokens", "model_context_window_exceeded"])
+def test_a_cut_stream_keeps_what_the_next_request_can_send(
+    monkeypatch: pytest.MonkeyPatch,
+    blocks: list[_Events],
+    content: list[dict[str, Any]],
+    cut_call: bool,
+    stop: str,
+) -> None:
+    """Cut JSON failed the call, which was billed again; a call without argument text ran."""
+    requests: list[str] = []
+
+    def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
+        requests.append(url)
+        return FakeStreamResponse(status_code=200, lines=_ended(*blocks, stop_reason=stop))
+
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
+    provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
+    resp = provider.call(
+        system="sys",
+        messages=[{"role": "user", "content": "x"}],
+        text_delta_callback=lambda _piece: None,
+    )
+    calls = [block for block in content if block["type"] == "tool_use"]
+    assert resp.tool_uses == tuple(
+        {key: call[key] for key in ("id", "name", "input")} for call in calls
+    )
+    assert resp.raw["content"] == content
+    assert (resp.cut_call, resp.stop_reason) == (cut_call, stop)
+    assert (resp.input_tokens, resp.output_tokens) == (5, 9)
+    assert len(requests) == 1
+
+
+def test_the_transcript_of_a_cut_reply_keeps_its_last_thinking(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
+        lines = _ended(_said(0), _thought(1), stop_reason="max_tokens")
+        return FakeStreamResponse(status_code=200, lines=lines)
+
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
+    sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
+    provider = anthropic.AnthropicProvider(
+        api_key="sk-test", model="claude-test", transcript_sink=sink
+    )
+    resp = provider.call(
+        system="sys",
+        messages=[{"role": "user", "content": "x"}],
+        text_delta_callback=lambda _piece: None,
+    )
+    assert resp.raw["content"] == [_TEXT_BLOCK]
+    (path,) = (tmp_path / "transcripts").glob("*.json")
+    recorded = json.loads(path.read_text(encoding="utf-8"))["response"]["body"]
+    assert recorded["content"] == [_TEXT_BLOCK, _THINKING_BLOCK]
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        _ended(_tool(0, '{"path": '), _said(1), stop_reason="max_tokens"),
+        _ended(_tool(0, '{"path": '), stop_reason="tool_use"),
+        _ended(_tool(0, '{"path": '), stop_reason="max_tokens")[:-6],
+        [*_ended(_tool(0, '{"path": '), stop_reason="x")[:-6], *_sse([("message_stop", {})])],
+        [
+            *_ended(_tool(0, '{"path": '), stop_reason="x")[:-6],
+            *_sse([("error", {"error": {"type": "overloaded_error", "message": "busy"}})]),
+        ],
+        [
+            *_ended(_tool(0, '{"path": ')[:-1], _tool(1, _WHOLE)[:-1], stop_reason="x")[:-6],
+            *_sse([("content_block_stop", {"index": 0}), ("content_block_stop", {"index": 1})]),
+            *_ended(stop_reason="max_tokens")[3:],
+        ],
+    ],
+    ids=[
+        "another block starts",
+        "a stop reason that is no cut",
+        "no end of the message",
+        "no stop reason",
+        "an error event",
+        "a parallel block stops",
+    ],
+)
+def test_only_the_last_call_of_a_cut_reply_may_not_parse(
+    monkeypatch: pytest.MonkeyPatch, lines: list[str]
+) -> None:
+    """Every other call whose input does not parse fails as before, and bills what it did."""
+
+    def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
+        return FakeStreamResponse(status_code=200, lines=lines)
+
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
+    provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
+    with pytest.raises(provider_types.ProviderError, match="tool_use input JSON") as caught:
+        provider.call(
+            system="sys",
+            messages=[{"role": "user", "content": "x"}],
+            text_delta_callback=lambda _piece: None,
+        )
+    usage = caught.value.usage
+    assert usage is not None and (usage.input_tokens, usage.output_tokens) == (5, 0)

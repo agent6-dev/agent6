@@ -196,6 +196,71 @@ def test_an_incomplete_response_reads_as_the_output_cap() -> None:
     assert resp.stop_reason == "max_tokens" and resp.text == "partial"
 
 
+def _function_call(arguments: str, call_id: str = "c1", **fields: Any) -> dict[str, Any]:
+    return {
+        "type": "function_call",
+        "call_id": call_id,
+        "name": "read_file",
+        "arguments": arguments,
+        **fields,
+    }
+
+
+_WHOLE_CALL = _function_call('{"path": "a.py"}', "c0")
+_WHOLE_USE = {"id": "c0", "name": "read_file", "input": {"path": "a.py"}}
+
+
+@pytest.mark.parametrize(
+    ("output", "kept", "cut_call"),
+    [
+        ([_function_call('{"path": "b.')], [], True),
+        ([_function_call("")], [], True),
+        ([_function_call('{"path": "b.py"}', status="incomplete")], [], True),
+        ([_function_call("{}", name=" ")], [], True),
+        ([_WHOLE_CALL, _function_call('{"path": "b.')], [_WHOLE_USE], True),
+        ([_function_call("{}", status="incomplete"), _WHOLE_CALL], [_WHOLE_USE], True),
+        ([_WHOLE_CALL], [_WHOLE_USE], False),
+        ([_function_call("", "c0"), _message("so")], [{**_WHOLE_USE, "input": {}}], False),
+    ],
+    ids=[
+        "in its JSON",
+        "no arguments",
+        "incomplete by its status",
+        "blank name",
+        "after a complete call",
+        "incomplete by its status, before a complete call",
+        "complete",
+        "not the last item",
+    ],
+)
+def test_a_function_call_that_the_cut_left_incomplete_is_left_out(
+    output: list[dict[str, Any]], kept: list[dict[str, Any]], cut_call: bool
+) -> None:
+    """A call cut before its first argument character ran with `{}`; its status went unread."""
+    body = {
+        "status": "incomplete",
+        "incomplete_details": {"reason": "max_output_tokens"},
+        "output": output,
+        "usage": _USAGE,
+    }
+    with mock.patch("agent6.providers.transport.http_post", return_value=_json_response(body)):
+        resp = _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
+    assert resp.tool_uses == tuple(kept)
+    calls = [block for block in resp.raw["content"] if block["type"] == "tool_use"]
+    assert calls == [{"type": "tool_use", **use} for use in kept]
+    assert (resp.cut_call, resp.stop_reason) == (cut_call, "max_tokens")
+    assert resp.raw["output"] == output
+
+
+def test_a_response_that_was_not_cut_keeps_a_call_of_any_status() -> None:
+    output = [_function_call("", status="incomplete")]
+    body = {"status": "completed", "output": output, "usage": _USAGE}
+    with mock.patch("agent6.providers.transport.http_post", return_value=_json_response(body)):
+        resp = _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
+    assert resp.tool_uses == ({"id": "c1", "name": "read_file", "input": {}},)
+    assert (resp.cut_call, resp.stop_reason) == (False, "tool_use")
+
+
 def test_a_failed_response_object_raises_its_error() -> None:
     def fake_post(*_a: Any, **kw: Any) -> httpx2.Response:
         return _json_response(

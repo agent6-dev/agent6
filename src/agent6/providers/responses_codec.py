@@ -311,18 +311,22 @@ def web_searches(items: Sequence[object]) -> tuple[provider_types.WebSearch, ...
     return tuple(found.values())
 
 
-def _tool_use_of(item: dict[str, object], *, n: int, label: str) -> dict[str, object] | None:
+def _tool_use_of(
+    item: dict[str, object], *, n: int, label: str, last_of_cut: bool
+) -> dict[str, object] | None:
     """Translate a `function_call` item into a tool_use.
 
     Args:
         item: The output item.
         n: The call's ordinal, for a synthesised id.
         label: The API the error names.
+        last_of_cut: Whether the item is the last one of a reply that was cut off.
 
     Returns:
-        The tool_use, or None for a blank name, which never enters history.
-        Unparseable text keeps the lenient repair or the `_raw_arguments`
-        sentinel so dispatch can ask for a resend.
+        The tool_use, or None for a blank name, which never enters history, and for a call
+        that the cut left without all of its arguments. Unparseable text of any other call
+        keeps the lenient repair or the `_raw_arguments` sentinel so dispatch can ask for a
+        resend.
 
     Raises:
         ProviderError: Nonempty arguments are neither text nor bytes.
@@ -335,6 +339,8 @@ def _tool_use_of(item: dict[str, object], *, n: int, label: str) -> dict[str, ob
         args_raw = ""
     elif not isinstance(args_raw, (str, bytes)):
         raise provider_types.ProviderError(f"{label} function_call.arguments was not a string")
+    if last_of_cut and not provider_types.complete_arguments(args_raw):
+        return None
     try:
         parsed: object = json_input.loads(args_raw) if args_raw else {}
         if not json_shape.is_object(parsed):
@@ -403,7 +409,7 @@ def parse_output_items(
     item as a `thinking` block (its summary, else its raw content, for display; the raw
     item under `reasoning_replay` with this route for replay), a function_call as
     `tool_use`, a hosted search call as a `web_search_call` block holding the raw item and
-    this route.
+    this route. A function_call that a cut left incomplete stands in `raw["output"]` alone.
 
     Args:
         items: The output items.
@@ -419,7 +425,9 @@ def parse_output_items(
     text_parts: list[str] = []
     tool_uses: list[dict[str, Any]] = []
     blocks: list[dict[str, Any]] = []
-    for item in items:
+    cut = provider_types.cut_by(stop_reason) is not None
+    cut_call = False
+    for position, item in enumerate(items, 1):
         if not json_shape.is_object(item):
             continue
         itype = item.get("type")
@@ -447,8 +455,14 @@ def parse_output_items(
                 }
             )
         elif itype == "function_call":
-            tool_use = _tool_use_of(item, n=len(tool_uses), label=label)
-            if tool_use is not None:
+            last_of_cut = cut and position == len(items)
+            if cut and item.get("status") == "incomplete":
+                cut_call = True
+                continue
+            tool_use = _tool_use_of(item, n=len(tool_uses), label=label, last_of_cut=last_of_cut)
+            if tool_use is None:
+                cut_call = cut_call or last_of_cut
+            else:
                 tool_uses.append(tool_use)
                 blocks.append({"type": "tool_use", **tool_use})
         elif itype == SEARCH_CALL:
@@ -477,6 +491,7 @@ def parse_output_items(
         raw={"content": blocks, "usage": dict(usage), "output": items},
         web_searches=searches,
         web_searches_billed=len(searches),
+        cut_call=cut_call,
     )
 
 

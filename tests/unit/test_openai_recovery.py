@@ -61,7 +61,7 @@ def test_mixed_tag_and_fenced_calls_are_recovered_in_source_order() -> None:
         '```json\n{"name":"read_file","arguments":{"path":"src"}}\n```'
     )
 
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
 
     assert calls == [
         {"name": "read_file", "input": {"path": "a.py"}},
@@ -83,7 +83,7 @@ def test_tagged_call_with_malformed_arguments_is_recovered_for_an_error(
 ) -> None:
     text = f'<tool_call>{{"name":"read_file","arguments":{arguments}}}</tool_call>'
 
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
 
     assert calls == [{"name": "read_file", "input": expected}]
     assert remaining == ""
@@ -92,7 +92,7 @@ def test_tagged_call_with_malformed_arguments_is_recovered_for_an_error(
 def test_tagged_unknown_tool_is_recovered_for_an_error() -> None:
     text = '<tool_call>{"name":"write_file","arguments":{"path":"a.py"}}</tool_call>'
 
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
 
     assert calls == [{"name": "write_file", "input": {"path": "a.py"}}]
     assert remaining == ""
@@ -149,7 +149,7 @@ def test_unknown_tagged_call_returns_the_dispatcher_error(tmp_path: pathlib.Path
     ],
 )
 def test_tool_call_quoted_in_a_markdown_fence_stays_text(text: str) -> None:
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
 
     assert calls == []
     assert remaining == text
@@ -162,7 +162,7 @@ def test_tool_call_quoted_in_a_markdown_fence_stays_text(text: str) -> None:
 def test_tool_code_does_not_dispatch_with_arguments_it_dropped(call: str) -> None:
     text = f"```tool_code\n{call}\n```"
 
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
 
     assert calls == [{"name": "read_file", "input": {"_raw_arguments": call}}]
     assert remaining == ""
@@ -177,7 +177,7 @@ def test_call_markup_inside_an_argument_is_not_a_second_call(form: str) -> None:
     elif form == "tag":
         text = f"<tool_call>{text}</tool_call>"
 
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
 
     assert calls == [{"name": "read_file", "input": {"path": path}}]
     assert remaining == ""
@@ -331,7 +331,7 @@ def test_an_unterminated_fence_hides_no_later_call() -> None:
     quiet.
     """
     tag = '<tool_call>{"name":"read_file","arguments":{"path":"a.py"}}</tool_call>'
-    calls, remaining = openai_recovery.coerce_text_tool_calls(
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(
         f"A sample:\n```\nsome code\n\n{tag}", _TOOLS
     )
     assert [c["name"] for c in calls] == ["read_file"]
@@ -345,14 +345,14 @@ def test_a_json_fence_showing_an_object_with_a_name_key_is_not_a_call() -> None:
     dispatched as a tool and cut out of the answer.
     """
     text = 'The manifest:\n\n```json\n{"name": "my-pkg", "version": "1.0.0"}\n```\n\nOK?'
-    assert openai_recovery.coerce_text_tool_calls(text, _TOOLS) == ([], text)
+    assert openai_recovery.coerce_text_tool_calls(text, _TOOLS) == ([], text, False)
 
 
 def test_the_same_call_in_a_tag_and_a_fence_is_one_call() -> None:
     """A tag followed by the same object restated in a ```json fence dispatched twice."""
     call = '{"name":"read_file","arguments":{"path":"a.py"}}'
     text = f"<tool_call>{call}</tool_call>\nIn JSON that is:\n```json\n{call}\n```"
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
     assert calls == [{"name": "read_file", "input": {"path": "a.py"}}]
     assert remaining == "In JSON that is:"
 
@@ -364,7 +364,7 @@ def test_a_call_in_a_four_backtick_fence_is_recovered() -> None:
     otherwise a call in a longer fence reads as quoted inside itself.
     """
     text = '````json\n{"name":"read_file","arguments":{"path":"a.py"}}\n````'
-    calls, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, _, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
     assert [c["name"] for c in calls] == ["read_file"]
 
 
@@ -390,7 +390,7 @@ def test_a_fence_opened_inside_an_argument_quotes_nothing_after_it() -> None:
     xml = "<function=apply_edit><parameter=new_string>\n```python\nx = 1\n</parameter></function>"
     tag = '<tool_call>{"name":"read_file","arguments":{"path":"a"}}</tool_call>'
     text = f"{xml}\n{tag}\nexpected output:\n```\nok\n```"
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS | {"apply_edit"})
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS | {"apply_edit"})
     assert [c["name"] for c in calls] == ["apply_edit", "read_file"]
     assert remaining == "expected output:\n```\nok\n```"
 
@@ -402,7 +402,7 @@ def test_a_call_restated_in_a_second_fence_is_one_call() -> None:
     """
     call = '{"name":"read_file","arguments":{"path":"a.py"}}'
     text = f"first\n```json\n{call}\n```\nsecond\n```json\n{call}\n```"
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
     assert calls == [{"name": "read_file", "input": {"path": "a.py"}}]
     assert remaining == "first\n\nsecond"
 
@@ -419,7 +419,7 @@ def test_a_form_wrapped_in_a_tag_leaves_no_marker(inner: str) -> None:
 
     Qwen's template wraps its XML call in `<tool_call>` tags; the tag's markers go with the call.
     """
-    calls, remaining = openai_recovery.coerce_text_tool_calls(
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(
         f"ok\n<tool_call>\n{inner}\n</tool_call>\ndone", _TOOLS
     )
     assert calls == [{"name": "read_file", "input": {"path": "a.py"}}]
@@ -433,10 +433,94 @@ def test_an_unclosed_function_ends_at_its_last_closed_parameter() -> None:
     prose after it; a truncated last parameter still runs to the end.
     """
     text = "<function=read_file><parameter=path>a.py</parameter>\nAfter that I summarize."
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, _TOOLS)
     assert calls == [{"name": "read_file", "input": {"path": "a.py"}}]
     assert remaining == "After that I summarize."
     truncated = "<function=apply_edit><parameter=path>x</parameter><parameter=new_string>abc"
-    calls, remaining = openai_recovery.coerce_text_tool_calls(truncated, _TOOLS | {"apply_edit"})
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(truncated, _TOOLS | {"apply_edit"})
     assert calls == [{"name": "apply_edit", "input": {"path": "x", "new_string": "abc"}}]
     assert remaining == ""
+
+
+_EDIT_TOOLS = _TOOLS | {"apply_edit"}
+_READ_A = {"name": "read_file", "input": {"path": "a.py"}}
+_READ_BLOCK = "<function=read_file><parameter=path>a.py</parameter></function>"
+_READ_TAG = '<tool_call>{"name":"read_file","arguments":{"path":"a.py"}}</tool_call>'
+_READ_FENCE = '```json\n{"name":"read_file","arguments":{"path":"a.py"}}\n```'
+_CUT_BLOCK = "<function=apply_edit><parameter=path>x</parameter><parameter=new_string>abc"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _CUT_BLOCK,
+        "<function=read_file><parameter=path>a.py</parameter>",
+        "<function=read_file><parameter=path>a.py</parameter></funct",
+        "<function=apply_edit>",
+        f"<function=apply_edit><parameter=new_string>\n{_READ_FENCE}\nand",
+        f"<function=apply_edit><parameter=new_string>\n{_READ_FENCE}",
+        'Now:\n<tool_call>{"name":"read_file","arguments":{"path":"a.',
+        f'<tool_call>{{"name":"apply_edit","arguments":{{"new_string":"{_READ_BLOCK}',
+        f"<tool_call>\n{_CUT_BLOCK}",
+    ],
+    ids=[
+        "in an argument",
+        "after a closed parameter",
+        "in its closer",
+        "before its first parameter",
+        "a fenced call in its argument",
+        "a fenced call at the end of its argument",
+        "a tag",
+        "a tag with a call in its argument",
+        "a block in a tag",
+    ],
+)
+def test_a_call_in_the_text_that_the_cut_left_incomplete_stays_text(text: str) -> None:
+    """A cut `<function=...>` block ran with a shortened argument, or without its later ones."""
+    assert openai_recovery.coerce_text_tool_calls(text, _EDIT_TOOLS, cut=True) == ([], text, True)
+
+
+@pytest.mark.parametrize(
+    ("text", "remaining"),
+    [
+        (f"<tool_call>\n{_READ_BLOCK}", "<tool_call>"),
+        (f"{_READ_BLOCK}\nThen I will", "Then I will"),
+        (f"{_READ_TAG}\nThen I will", "Then I will"),
+        (f"{_READ_FENCE}\nThen I will", "Then I will"),
+        (
+            "<tool_call><function=read_file><parameter=path>a.py</parameter></tool_call>\nThen",
+            "Then",
+        ),
+    ],
+    ids=["a block in an open tag", "a block", "a tag", "a fence", "a block that its tag closes"],
+)
+def test_a_complete_call_in_the_text_of_a_cut_reply_is_a_call(text: str, remaining: str) -> None:
+    calls = openai_recovery.coerce_text_tool_calls(text, _EDIT_TOOLS, cut=True)
+    assert calls == ([_READ_A], remaining, False)
+
+
+def test_a_complete_call_before_a_cut_one_is_the_only_call() -> None:
+    text = f"{_READ_BLOCK}\n{_CUT_BLOCK}"
+    calls = openai_recovery.coerce_text_tool_calls(text, _EDIT_TOOLS, cut=True)
+    assert calls == ([_READ_A], _CUT_BLOCK, True)
+
+
+def test_an_open_fence_of_a_cut_reply_quotes_the_rest_and_is_no_call() -> None:
+    text = f"A sample:\n```xml\n{_READ_BLOCK}\n"
+    assert openai_recovery.coerce_text_tool_calls(text, _TOOLS, cut=True) == ([], text, False)
+    before = f"{_READ_TAG}\n{text}"
+    calls = openai_recovery.coerce_text_tool_calls(before, _TOOLS, cut=True)
+    assert calls == ([_READ_A], text.strip(), False)
+
+
+def test_a_cut_reply_with_a_cut_text_call_is_parsed_without_the_call() -> None:
+    payload = _Response(f"{_READ_BLOCK}\n{_CUT_BLOCK}").payload()
+    payload["choices"][0]["finish_reason"] = "length"
+    response = openai_parse.parse_response(payload, tool_names=_EDIT_TOOLS)
+    use = {"id": "call_text_0", **_READ_A}
+    assert response.tool_uses == (use,)
+    assert response.raw["content"] == [
+        {"type": "text", "text": _CUT_BLOCK},
+        {"type": "tool_use", **use},
+    ]
+    assert (response.cut_call, response.stop_reason) == (True, "length")

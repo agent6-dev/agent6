@@ -19,7 +19,13 @@ from typing import Any, ClassVar
 import httpx2
 import pytest
 
-from agent6.providers import openai, openai_messages, openai_recovery, provider_types
+from agent6.providers import (
+    openai,
+    openai_messages,
+    openai_parse,
+    openai_recovery,
+    provider_types,
+)
 
 
 class _FakeResponse:
@@ -742,7 +748,7 @@ def test_qwen_function_xml_does_not_turn_an_invalid_boolean_false() -> None:
     text = "<function=toggle><parameter=enabled>maybe</parameter></function>"
     schemas = {"toggle": {"properties": {"enabled": {"type": "boolean"}}}}
 
-    calls, _ = openai_recovery.coerce_text_tool_calls(text, frozenset({"toggle"}), schemas)
+    calls, _, _ = openai_recovery.coerce_text_tool_calls(text, frozenset({"toggle"}), schemas)
 
     assert calls[0]["input"]["enabled"] == "maybe"
 
@@ -850,7 +856,7 @@ def test_gemma_tool_code_preserves_source_order_mixed_depth(
 def test_gemma_tool_code_keeps_an_unrecovered_sibling_fence_visible() -> None:
     text = "```tool_code\n[read_file(path='a.py')]\n```\n```tool_code\nnot valid Python (\n```"
 
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
 
     assert calls == [{"name": "read_file", "input": {"path": "a.py"}}]
     assert "not valid Python" in remaining
@@ -1038,7 +1044,7 @@ def test_fence_recovery_preserves_other_json_fences() -> None:
         'Call:\n```json\n{"name": "read_file", "arguments": {"path": "a.py"}}\n```\n'
         'Reference config:\n```json\n{"key": "value"}\n```'
     )
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
     assert [c["name"] for c in calls] == ["read_file"]
     assert '"key": "value"' in remaining  # the second fence is content, not a call
 
@@ -1053,7 +1059,7 @@ def test_two_json_fenced_tool_calls_are_both_recovered_in_order() -> None:
         "then\n"
         '```json\n{"name": "read_file", "arguments": {"path": "b.py"}}\n```'
     )
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
     assert [c["input"]["path"] for c in calls] == ["a.py", "b.py"]
     assert "read_file" not in remaining
 
@@ -1064,7 +1070,7 @@ def test_fence_recovery_finds_a_call_after_a_content_fence() -> None:
         'Call:\n```json\n{"name": "read_file", "arguments": {"path": "a.py"}}\n```'
     )
 
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
 
     assert calls == [{"name": "read_file", "input": {"path": "a.py"}}]
     assert '"key": "value"' in remaining
@@ -1076,7 +1082,7 @@ def test_tool_call_tag_recovery_keeps_malformed_tag_visible() -> None:
         '<tool_call>{"name": "read_file", "arguments": {"path": "a.py"}}</tool_call>\n'
         "<tool_call>{not json}</tool_call>"
     )
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
     assert len(calls) == 1
     # The malformed second call stays visible so the model can see it failed.
     assert "{not json}" in remaining
@@ -1170,6 +1176,105 @@ def test_qwen_function_xml_keeps_unmatched_call_visible() -> None:
         "<function=read_file><parameter=path>a.py</parameter></function>\n"
         "<function=write_notes><parameter=text>x</parameter></function>"
     )
-    calls, remaining = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
+    calls, remaining, _ = openai_recovery.coerce_text_tool_calls(text, frozenset({"read_file"}))
     assert [c["name"] for c in calls] == ["read_file"]
     assert "<function=write_notes>" in remaining  # the unrecovered call stays visible
+
+
+# --- a reply that was cut off -----------------------------------------------
+
+
+def _cut_reply(
+    *calls: tuple[str, str], text: str = "", finish_reason: str = "length"
+) -> provider_types.ProviderResponse:
+    """Parse a reply that ended on the output cap with native calls of (name, arguments)."""
+    message: dict[str, Any] = {
+        "role": "assistant",
+        "content": text,
+        "tool_calls": [
+            {
+                "id": f"c{i}",
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+            for i, (name, arguments) in enumerate(calls)
+        ],
+    }
+    return openai_parse.parse_response(
+        {"choices": [{"message": message, "finish_reason": finish_reason}]},
+        tool_names=frozenset({"apply_edit", "read_file"}),
+    )
+
+
+_WHOLE = ("read_file", '{"path": "a.py"}')
+_WHOLE_USE = {"id": "c0", "name": "read_file", "input": {"path": "a.py"}}
+
+
+@pytest.mark.parametrize(
+    ("calls", "kept"),
+    [
+        ([("read_file", '{"path": "a.')], []),
+        ([("read_file", "")], []),
+        ([_WHOLE, ("apply_edit", '{"path": "a.py", "edi')], [_WHOLE_USE]),
+        ([_WHOLE, ("list_dir", "")], [_WHOLE_USE]),
+        ([("read_file", '{"path": "a.py"}}')], []),
+        ([("read_file", '{"path": "a\nb"}')], []),
+        ([("read_file", "12")], []),
+        ([_WHOLE, (" ", "{}")], [_WHOLE_USE]),
+    ],
+    ids=[
+        "in its JSON",
+        "before its first argument character",
+        "after a complete call",
+        "before the arguments of the second call",
+        "lenient: a trailing brace",
+        "lenient: a raw line break",
+        "no object",
+        "blank name",
+    ],
+)
+@pytest.mark.parametrize("stop", ["length", "model_context_window_exceeded"])
+def test_a_native_call_that_the_cut_left_incomplete_is_left_out(
+    calls: list[tuple[str, str]], kept: list[dict[str, Any]], stop: str
+) -> None:
+    """A call cut before its first argument character ran with `{}`."""
+    resp = _cut_reply(*calls, text="On it.", finish_reason=stop)
+    assert resp.tool_uses == tuple(kept)
+    assert resp.raw["content"] == [
+        {"type": "text", "text": "On it."},
+        *({"type": "tool_use", **use} for use in kept),
+    ]
+    assert resp.cut_call is True
+    assert resp.stop_reason == stop
+
+
+def test_a_complete_native_call_of_a_cut_reply_is_kept() -> None:
+    resp = _cut_reply(_WHOLE)
+    assert resp.tool_uses == (_WHOLE_USE,)
+    assert resp.raw["content"] == [{"type": "tool_use", **_WHOLE_USE}]
+    assert resp.cut_call is False
+    assert resp.stop_reason == "length"
+
+
+def test_only_the_last_native_call_of_a_cut_reply_can_be_left_out() -> None:
+    resp = _cut_reply(("read_file", '{"path": "b.'), ("read_file", '{"path": "a.py"}'))
+    assert [use["input"] for use in resp.tool_uses] == [
+        {"_raw_arguments": '{"path": "b.'},
+        {"path": "a.py"},
+    ]
+    assert resp.cut_call is False
+
+
+def test_no_call_is_read_from_the_text_beside_a_native_call_left_out() -> None:
+    text = "<function=read_file><parameter=path>a.py</parameter></function>"
+    resp = _cut_reply(("apply_edit", '{"path": '), text=text)
+    assert resp.tool_uses == ()
+    assert resp.raw["content"] == [{"type": "text", "text": text}]
+    assert resp.cut_call is True
+
+
+def test_a_reply_that_was_not_cut_keeps_its_unparsed_calls() -> None:
+    """Outside a cut, broken arguments still reach dispatch, which asks for the call again."""
+    resp = _cut_reply(("read_file", ""), ("read_file", '{"path": "a.'), finish_reason="tool_calls")
+    assert [use["input"] for use in resp.tool_uses] == [{}, {"_raw_arguments": '{"path": "a.'}]
+    assert resp.cut_call is False
