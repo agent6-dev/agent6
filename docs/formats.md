@@ -2065,13 +2065,16 @@ Source: `ui.web.model.list_machine_files`.
 
 ### `/api/model_routes` payload
 
-Return the new-work composer's model rows and USD cap.
+Return the new-work composer's model and effort rows and USD cap.
 
 Source: `ui.web.model.model_routes_payload`.
 
 - `model_rows` (`JSON`): The model picker's rows: the config's model, the roles the operator added, then every provider/model.
 - `model_rows[].value` (`JSON`): The role or provider/model a pick starts; empty on the first row.
 - `model_rows[].label` (`JSON`): The row's text.
+- `effort_rows` (`JSON`): The effort picker's rows: the one of the picked or configured model, then every level.
+- `effort_rows[].value` (`JSON`): The effort a pick runs at; empty on the first row.
+- `effort_rows[].label` (`JSON`): The row's text.
 - `cap_label` (`JSON`): The USD cap and its source under the selected preset, or `config error`.
 
 ### `GET /api/session/<id>/merge` payload
@@ -2085,7 +2088,7 @@ Source: `ui.web.model.merge_preview_payload`.
 
 ### `/api/session/<id>/resume_defaults` payload
 
-Return the resume row's no-flag preset label, and its model rows under a picked preset.
+Return the resume row's no-flag preset label, and its model and effort rows for its picks.
 
 Source: `ui.web.model.resume_defaults_payload`.
 
@@ -2093,6 +2096,9 @@ Source: `ui.web.model.resume_defaults_payload`.
 - `model_rows` (`JSON`): The model picker's rows: what the session recorded, the roles the operator added, then every provider/model.
 - `model_rows[].value` (`JSON`): The role or provider/model a pick continues as; empty on the first row.
 - `model_rows[].label` (`JSON`): The row's text.
+- `effort_rows` (`JSON`): The effort picker's rows: the recorded one or the picked model's, then every level.
+- `effort_rows[].value` (`JSON`): The effort a pick runs at; empty on the first row.
+- `effort_rows[].label` (`JSON`): The row's text.
 
 ### `/api/session/<id>/conversation` payload
 
@@ -2911,7 +2917,8 @@ Source: `ui.web.server_bodies.NewWorkBody`.
 - `mode` (`str`): The session mode to start.
 - `task` (`str`): The operator's task text; empty only with `seed_from` or `images`.
 - `preset` (`str`): The preset override, empty for configured selection.
-- `model` (`str`): The provider/model override, empty for configured selection.
+- `model` (`str`): The role or provider/model override, empty for configured selection.
+- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | Literal['']`): The reasoning effort override, empty for the one of the picked or configured model.
 - `worktree` (`bool`): Work in a new git worktree (`run --worktree`); run mode only.
 - `seed_from` (`str`): The session whose context seeds the run (`run --from`); a plan becomes the task when `task` is empty.
 - `max_usd` (`float | None`): The metered spend ceiling (`--max-usd`), or null for the config's.
@@ -3003,7 +3010,8 @@ Source: `ui.web.server_bodies.ResumeBody`.
 
 - `text` (`str`): The continuation instruction, empty to continue without new work.
 - `preset` (`str`): The preset override, empty to use the recorded selection.
-- `model` (`str`): The provider/model override, empty to use the recorded selection.
+- `model` (`str`): The role or provider/model override, empty to use the recorded selection.
+- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | Literal['']`): The reasoning effort override, empty for the recorded or the picked model's one.
 - `merge` (`str`): The branch to merge into the run's work before its first turn, empty for none.
 - `images` (`list[ImageBody]`): The images sent with the instruction.
 

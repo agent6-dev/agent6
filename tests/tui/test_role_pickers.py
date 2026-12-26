@@ -48,8 +48,8 @@ def _ended(repo: pathlib.Path, name: str, route: str, role: str) -> pathlib.Path
     return session
 
 
-def _stamp(session: pathlib.Path, route: str, role: str) -> None:
-    models = test_picker_rows.drove(route, role)
+def _stamp(session: pathlib.Path, route: str, role: str, effort: str | None = None) -> None:
+    models = test_picker_rows.drove(route, role, effort)
     body = {"session_id": session.name, "mode": "run", "user_task": "port it", "models": models}
     (session / "manifest.json").write_text(json.dumps(body), encoding="utf-8")
 
@@ -116,9 +116,24 @@ def test_a_new_session_starts_as_a_picked_role(
             assert _shown(model) == "chatgpt/gpt-6.1-terra (config default)"
             preset.value = ""
             await waits.wait_for(pilot, lambda: "tiny" not in _values(model), "the config's roles")
+            effort = screen.query_one("#draft-effort", widgets.Select)
+            assert _shown(effort) == "auto (config default)"
+            assert _values(effort)[1:] == ["auto", "off", "low", "medium", "high", "xhigh", "max"]
+            model.value = "small"
+            await waits.wait_for(
+                pilot, lambda: _shown(effort) == "low (config default)", "the role's effort"
+            )
+            assert _shown(model) == "small (chatgpt/gpt-6.1-terra)"
+            effort.value = "high"
+            model.value = "deep"  # the pick stays while the first row follows the model
+            await waits.wait_for(
+                pilot,
+                lambda: str(effort._options[0][0]) == "high (config default)",
+                "the other role's effort",
+            )
             model.value = "small"
             await pilot.pause()
-            assert _shown(model) == "small (chatgpt/gpt-6.1-terra)"
+            assert effort.value == "high"
             screen.query_one("#draft-input", composer.SteerInput).load_text("port it")
             for _ in range(2):  # a refused start leaves the task and the pick to send again
                 screen.query_one("#draft-input", composer.SteerInput).focus()
@@ -127,11 +142,12 @@ def test_a_new_session_starts_as_a_picked_role(
                 await waits.wait_for(pilot, lambda n=sent: len(argvs) >= n, "the start")
                 await app.workers.wait_for_complete()
                 await pilot.pause()
-                assert model.value == "small"
+                assert (model.value, effort.value) == ("small", "high")
 
     asyncio.run(scenario())
     assert len(argvs) == 2
-    assert all(argv[1:] == ["run", "--model=small", "--", "port it"] for argv in argvs)
+    flags = ["--model=small", "--effort=high"]
+    assert all(argv[1:] == ["run", *flags, "--", "port it"] for argv in argvs)
 
 
 def test_a_pick_in_the_resume_row_goes_out_with_one_message(
@@ -143,24 +159,36 @@ def test_a_pick_in_the_resume_row_goes_out_with_one_message(
     outcome = ["refused"]
 
     def _confirm(argv: list[str], _cwd: pathlib.Path, **_kwargs: object) -> str:
-        flags.append([word for word in argv if word.startswith(("--preset", "--model"))])
+        picked = ("--preset", "--model", "--effort")
+        flags.append([word for word in argv if word.startswith(picked)])
         if outcome[0] == "refused":
             return REFUSED
         if outcome[0] == "started":
-            _stamp(session, "chatgpt/gpt-6.1-terra", "small")
+            _stamp(session, "chatgpt/gpt-6.1-terra", "small", "high")
             _journal(session, "session.resume", f"e{len(flags)}")
         return ""
 
     monkeypatch.setattr(spawn, "spawn_and_confirm", _confirm)
-    picks = ["--preset=none", "--model=small"]
+    picks = ["--preset=none", "--model=small", "--effort=high"]
+    notes: list[str] = []
+
+    def _note(said: object, **_kwargs: object) -> None:
+        notes.append(str(said))
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(session)
         async with app.run_test(size=(140, 40)) as pilot:
             row = await _resume_row(app, pilot)
             assert _shown(_picker(row, "model")) == "chatgpt/gpt-6.3-astra (as recorded)"
+            assert _shown(_picker(row, "effort")) == "auto (as recorded)"
             _picker(row, "preset").value = "none"
             _picker(row, "model").value = "small"
+            await waits.wait_for(
+                pilot,
+                lambda: _shown(_picker(row, "effort")) == "low (config default)",
+                "the picked role's effort",
+            )
+            _picker(row, "effort").value = "high"
             await pilot.pause()
 
             # A message the resume refuses leaves the picks, and the text, to send again.
@@ -190,9 +218,19 @@ def test_a_pick_in_the_resume_row_goes_out_with_one_message(
                 ),
                 "the row to show the record",
             )
-            assert (_picker(row, "preset").value, _picker(row, "model").value) == ("", "")
+            assert _shown(_picker(row, "effort")) == "high (as recorded)"
+            assert app.resume_picks == composer.ResumePicks()
             await _send(app, pilot, "and the tests")
             assert flags[-1] == []
+
+            # The notice of a bare resume names each pick.
+            monkeypatch.setattr(app, "notify", _note)
+            _picker(row, "effort").value = "max"
+            await pilot.pause()
+            app.action_resume()
+            await app.workers.wait_for_complete()
+            assert flags[-1] == ["--effort=max"]
+            assert f"resuming {session.name} under effort max in the background…" in notes
 
     asyncio.run(scenario())
 
@@ -291,3 +329,32 @@ def test_a_role_only_the_picked_preset_has_leaves_with_it(repo: pathlib.Path) ->
             assert app.resume_picks == composer.ResumePicks(preset="none")
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("width", [80, 100, 120])
+def test_the_effort_picker_stands_whole_on_a_second_row(repo: pathlib.Path, width: int) -> None:
+    """A fifth picker on the first row was cut off at 80 and at 100 columns."""
+    session = _ended(repo, "own-AAA111", "chatgpt/gpt-6.3-astra", "worker")
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(paths.state_dir(repo), repo)
+        async with app.run_test(size=(width, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("n")
+            screen = await waits.mounted(pilot, new_work.NewWorkScreen)
+            effort, seed = (screen.query_one(i) for i in ("#draft-effort", "#draft-seed"))
+            await waits.wait_for(pilot, lambda: effort.region.width > 0, "the layout")
+            assert effort.region.y == seed.region.y == screen.query_one("#draft-model").region.y + 1
+            assert effort.region.x < seed.region.x
+            assert _painted(screen, "effort  auto (config default)")
+        view = tui_app.Agent6TUI(session)
+        async with view.run_test(size=(width, 30)) as pilot:
+            row = await _resume_row(view, pilot)
+            assert _picker(row, "effort").region.y == _picker(row, "model").region.y + 1
+            assert _painted(view.screen, "effort  auto (as recorded)")
+
+    asyncio.run(scenario())
+
+
+def _painted(screen: Any, text: str) -> bool:
+    return any(text in line.text for line in screen._compositor.render_strips())

@@ -227,12 +227,15 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     def resume_rows(self) -> dict[str, list[choices.Row]]:
         """Return the rows of the resume row's pickers under the picks, by the pick's name."""
-        cwd, record = pathlib.Path.cwd(), self._resumed_dir
+        cwd, record, picks = pathlib.Path.cwd(), self._resumed_dir, self.resume_picks
         label = choices.resume_preset_label(cwd, self.config_paths, record)
         return {
             "preset": [choices.Row("", label), *(choices.Row(p, p) for p in self._presets)],
             "model": choices.model_rows(
-                cwd, self.config_paths, preset=self.resume_picks.preset, session_dir=record
+                cwd, self.config_paths, preset=picks.preset, session_dir=record
+            ),
+            "effort": choices.effort_rows(
+                cwd, self.config_paths, preset=picks.preset, model=picks.model, session_dir=record
             ),
         }
 
@@ -718,7 +721,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._spawn_resume(self._sent_now(), steer=text, bar=bar)
 
     def _resume_under(self) -> str:
-        """Return the row's picks for a notice: " under preset P, model M", or ""."""
+        """Return the row's picks for a notice: " under preset P, model M, effort E", or ""."""
         picks = dataclasses.asdict(self.resume_picks)
         picked = ", ".join(f"{name} {value}" for name, value in picks.items() if value)
         return f" under {picked}" if picked else ""
@@ -777,6 +780,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             steer=steer,
             preset=sent.picks.preset,
             model=sent.picks.model,
+            effort=sent.picks.effort,
             config_paths=self.config_paths,
             flags=self.budget_flags,
         )

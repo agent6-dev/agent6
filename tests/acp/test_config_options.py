@@ -25,6 +25,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.acp import rpc, runner
 from agent6.ui.acp import server as acp_server
+from agent6.ui.acp import session as acp_session
 from tests.acp import schema_check
 
 _CONFIG = """
@@ -656,3 +657,88 @@ def test_a_recorded_session_lists_the_roles_of_its_own_preset(
 
     first = opened["result"]["configOptions"][0]["options"][0]
     assert first == _role("tester", "anthropic/tester-model")
+
+
+def _effort(editor: _Editor, session: acp_session.Session) -> str:
+    return editor.bridge.config_options(session)[1]["currentValue"]
+
+
+def test_the_effort_option_shows_what_the_run_keeps_and_inherit_reads_the_config_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It read `inherit` after every prompt, though the run kept the effort it had recorded."""
+    editor = _Editor(tmp_path, monkeypatch)
+    editor.config.write_text(_CONFIG + _ROLES, encoding="utf-8")
+    runs = _Runs(monkeypatch)
+    repo = _repo(tmp_path / "repo")
+    assert _current(editor.new(repo)[1])["effort"] == "inherit"  # nothing recorded or picked
+    session_id = "run-AAAA11"
+    _recorded_run(repo, session_id)
+    params = {"sessionId": session_id, "cwd": str(repo)}
+    editor.call("session/resume", params)
+    session = editor.sessions.get(params)
+
+    editor.set(session_id, "model", "small")
+    picked = editor.set(session_id, "effort", "high")["result"]["configOptions"]
+    assert _current(picked) == {"model": "small", "effort": "high"}
+    assert editor.bridge.run(session, "do the thing") == "end_turn"
+    assert runs.built == [("anthropic/small-model", "high", "small")]
+    assert (session.effort, _effort(editor, session)) == (None, "high")
+
+    # A later prompt sends no pick and keeps the record, whatever the config names by then.
+    moved = _ROLES.replace("small-model", "other-model").replace('"low"', '"medium"')
+    editor.config.write_text(_CONFIG + moved, encoding="utf-8")
+    assert editor.bridge.run(session, "and again") == "end_turn"
+    assert runs.built[-1] == ("anthropic/small-model", "high", "small")
+
+    # `inherit` is a pick: the role's effort of now, on the model the session keeps.
+    options = editor.set(session_id, "effort", "inherit")["result"]["configOptions"]
+    assert _current(options) == {"model": "small", "effort": "inherit"}
+    assert editor.bridge.run(session, "as configured") == "end_turn"
+    assert runs.built[-1] == ("anthropic/small-model", "medium", "small")
+    assert (session.effort, _effort(editor, session)) == (None, "medium")
+    driver = sessions_manifest.read_manifest(
+        paths.state_dir(repo) / "sessions" / "runs" / session_id
+    ).models.driver
+    assert driver is not None
+    assert (driver.effort, driver.effort_source) == ("medium", "flag (" + str(editor.config) + ")")
+    editor.config.write_text(_CONFIG + _ROLES, encoding="utf-8")
+    assert editor.bridge.run(session, "once more") == "end_turn"
+    assert runs.built[-1] == ("anthropic/small-model", "medium", "small")
+
+
+@pytest.mark.parametrize(
+    ("driver", "shown"),
+    [
+        ({"effort": "high", "effort_source": "flag"}, "high"),
+        ({"effort": None, "effort_source": "provider default"}, "auto"),
+        ({}, "inherit"),  # an older record: its next prompt takes the config's
+    ],
+)
+def test_an_opened_run_shows_the_effort_it_recorded(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, driver: dict[str, Any], shown: str
+) -> None:
+    editor = _Editor(tmp_path, monkeypatch)
+    repo = _repo(tmp_path / "repo")
+    route = {"provider": "anthropic", "model": "recorded-model"}
+    _recorded_run(repo, "run-EEEE55", models={"driver": {**route, **driver}})
+    params = {"sessionId": "run-EEEE55", "cwd": str(repo)}
+    opened = editor.call("session/resume", params)["result"]["configOptions"]
+    assert _current(opened)["effort"] == shown
+
+
+def test_a_prompt_refused_before_its_execution_leaves_the_effort_pick(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = _Editor(tmp_path, monkeypatch)
+    runs = _Runs(monkeypatch)
+    runs.refuses = True
+    repo = _repo(tmp_path / "repo")
+    _recorded_run(repo, "run-AAAA11")
+    params = {"sessionId": "run-AAAA11", "cwd": str(repo)}
+    editor.call("session/resume", params)
+    editor.set("run-AAAA11", "effort", "max")
+    session = editor.sessions.get(params)
+    with pytest.raises(rpc.RpcError):
+        editor.bridge.run(session, "carry on")
+    assert (session.effort, _effort(editor, session)) == ("max", "max")

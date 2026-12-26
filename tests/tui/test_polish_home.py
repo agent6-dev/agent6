@@ -62,7 +62,7 @@ def test_new_work_cap_is_only_a_placeholder(
 
     async def scenario() -> None:
         app = home.Agent6HomeApp(plan.state_dir, tmp_path, (flag,))
-        async with app.run_test(size=(80, 24)) as pilot:
+        async with app.run_test(size=(120, 24)) as pilot:
             await waits.mounted(pilot, home.HomeScreen)
             await pilot.press("n")
             draft = await waits.mounted(pilot, new_work.NewWorkScreen)

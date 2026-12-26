@@ -16,7 +16,7 @@ For plain terminal output, [run without the full-screen interface](cli.md#foregr
 
 ## Hub
 
-The new-work composer (`n`) picks the mode, the checkout (this one or a new worktree), the preset and the model or a role you added; a second row picks the plan to run from and a spend cap in USD.
+The new-work composer (`n`) picks the mode, the checkout (this one or a new worktree), the preset and the model or a role you added; a second row picks the effort, the plan to run from and a spend cap in USD.
 Press Enter to open the conversation.
 You can draft your next message while the session starts.
 A plan's **Run this plan…** opens the same composer with the plan chosen.

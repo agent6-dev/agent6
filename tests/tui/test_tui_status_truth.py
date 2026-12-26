@@ -457,6 +457,7 @@ def test_parked_run_tells_the_truth_on_every_pane(tmp_path: pathlib.Path, monkey
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:
@@ -713,6 +714,7 @@ def test_a_resume_from_the_composer_carries_the_picked_preset(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:

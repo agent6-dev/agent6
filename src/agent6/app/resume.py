@@ -200,7 +200,7 @@ def resume_task(
     steer: str = "",
     interactive: bool = False,
     model: str = "",
-    effort: kinds.EffortSetting | None = None,
+    effort: kinds.EffortPick | None = None,
     merge_from: str = "",
     _child_config: layer_data.EffectiveConfig | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
@@ -231,8 +231,9 @@ def resume_task(
         steer: An operator follow-up queued for the loop's first boundary.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
         model: The `--model` value for this execution.
-        effort: The reasoning effort from this execution on; None keeps the recorded one, or takes
-            the one of the role that `model` picks.
+        effort: The reasoning effort from this execution on; `inherit` takes the role's from the
+            config again; None keeps the recorded one, or takes the one of the role that `model`
+            picks.
         merge_from: A branch to merge into the run's chain before the first turn, its
             conflicts left as markers for the run to resolve; "" merges nothing.
         _child_config: The snapshot the continuing child's Git preflight used.

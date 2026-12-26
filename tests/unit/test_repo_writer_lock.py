@@ -396,6 +396,7 @@ def test_hub_new_work_fans_out_while_checkout_busy(
         *,
         preset: str,
         model: str,
+        effort: str,
         spec: str,
         options: object = None,
         config_paths: object = (),
@@ -412,6 +413,7 @@ def test_hub_new_work_fans_out_while_checkout_busy(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
     ) -> None:
         return None
 

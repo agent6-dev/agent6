@@ -650,7 +650,9 @@ def test_a_phones_pickers_fold_behind_one_line_that_names_their_picks(
     page.goto(f"http://127.0.0.1:{port}/#/")
     summary = page.locator(".dock").get_by_role("button", name=re.compile("^run · "))
     pickers = page.locator(".dock .pickers").first
-    expect(summary).to_have_text("run · preset: none · configured · max USD: 10 (default)")
+    expect(summary).to_have_text(
+        "run · preset: none · configured · effort: auto · max USD: 10 (default)"
+    )
     expect(summary).to_have_attribute("aria-expanded", "false")
     expect(pickers).to_be_hidden()
     summary.click()
@@ -658,13 +660,14 @@ def test_a_phones_pickers_fold_behind_one_line_that_names_their_picks(
     expect(pickers).to_be_visible()
     page.locator(".dock input[type=checkbox]").check()
     expect(summary).to_have_text(
-        "run · preset: none · configured · worktree · max USD: 10 (default)"
+        "run · preset: none · configured · effort: auto · worktree · max USD: 10 (default)"
     )
     page.locator(".dock .pickers").get_by_role("button", name="advanced", exact=True).click()
     page.locator(".dock select[title^='seed the run']").select_option("plan-AAAAAA")
     page.get_by_role("textbox", name="max USD").fill("2.5")
     expect(summary).to_have_text(
-        "run · preset: none · configured · worktree · from plan: plan-AAAAAA · max USD: 2.5"
+        "run · preset: none · configured · effort: auto · worktree"
+        " · from plan: plan-AAAAAA · max USD: 2.5"
     )
     summary.click()
     expect(pickers).to_be_hidden()
@@ -701,7 +704,9 @@ def test_a_folds_chevron_keeps_to_its_first_line(
         )
         return (min(ys) + max(ys)) / 2 - first
 
-    expect(summary).to_have_text("run · preset: none · no model · max USD: 10 (default)")
+    expect(summary).to_have_text(
+        "run · preset: none · no model · effort: auto · max USD: 10 (default)"
+    )
     assert abs(offset()) <= 2
     summary.click()
     page.locator(".dock input[type=checkbox]").check()
@@ -792,7 +797,7 @@ def test_a_phones_summary_line_says_when_no_model_resolves(
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(f"http://127.0.0.1:{port}/#/")
     expect(page.locator(".dock .picker-summary")).to_have_text(
-        "run · preset: none · no model · max USD: 10 (default)"
+        "run · preset: none · no model · effort: auto · max USD: 10 (default)"
     )
     assert not errors
 
@@ -940,7 +945,7 @@ def test_a_cut_picker_label_ends_in_an_ellipsis(
     option = page.locator(".dock select[title^='seed the run'] option").nth(1)
     expect(option).to_have_text(f"plan-AAAAAA · {task[:40]}…")
     selects = page.locator(".dock .pickers select")
-    expect(selects).to_have_count(4)
+    expect(selects).to_have_count(5)
     assert set(selects.evaluate_all("ss => ss.map(s => getComputedStyle(s).textOverflow)")) == {
         "ellipsis"
     }
@@ -986,12 +991,12 @@ def test_only_the_last_preset_sets_the_blank_spend_cap(
     def hold(route: Route) -> None:
         held.append(route)
 
-    page.route("**/api/model_routes*preset=none", hold)
+    page.route("**/api/model_routes*preset=none*", hold)
     preset.select_option("none")
     blank("…")
     preset.select_option("free")
     blank("unlimited (preset)")
-    with page.expect_request_finished(lambda r: r.url.endswith("preset=none")):
+    with page.expect_request_finished(lambda r: "preset=none" in r.url):
         held[0].continue_()
     blank("unlimited (preset)")
     assert cap.evaluate("""e => {

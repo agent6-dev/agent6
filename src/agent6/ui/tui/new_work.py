@@ -4,7 +4,7 @@
 
 The hub's `n` opens it, and so does a plan's `Run this plan…`: a run's chrome with
 the transcript pane empty and the picker rows above the composer (mode, checkout,
-preset and model; the plan to run from and a spend cap). Enter starts the session
+preset and model; effort, the plan to run from and a spend cap). Enter starts the session
 detached and hands it to the live view; a refusal renders where the transcript
 will be, and the typed text stays in the composer to fix and resend.
 """
@@ -34,8 +34,8 @@ if TYPE_CHECKING:
 
 _INTRO = (
     "Describe the task (or the question, for ask).\n"
-    "Tab reaches the pickers below: mode, checkout, preset and model, then the plan to run"
-    " from and a spend cap in USD.\n"
+    "Tab reaches the pickers below: mode, checkout, preset and model, then the effort, the plan"
+    " to run from and a spend cap in USD.\n"
     "A run from a plan needs no task."
 )
 _WORKTREE = "worktree"
@@ -66,11 +66,11 @@ def plan_choices(summaries: Iterable[listing.SessionSummary]) -> list[tuple[str,
 
 
 class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
-    """Type a task, pick a mode, a preset and a model; Enter starts it.
+    """Type a task, pick a mode, a preset, a model and an effort; Enter starts it.
 
     The hub follows the located session in place. The
-    preset and model pickers open on the config's own choice, which adds no flag;
-    any other pick rides as `--preset` or `--model`.
+    preset, model and effort pickers open on the config's own choice, which adds no
+    flag; any other pick rides as `--preset`, `--model` or `--effort`.
     """
 
     CSS = """
@@ -82,7 +82,8 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     #draft-options Picker { margin-right: 1; }
     #draft-model { margin-right: 0; }
     #draft-checkout, #draft-preset { max-width: 17%; }
-    #draft-seed { max-width: 25%; }
+    #draft-advanced Picker { margin-right: 1; }
+    #draft-seed { max-width: 16%; }
     #draft-advanced .picker-input { height: 1; width: 1fr; border: none; padding: 0 1; }
     """
 
@@ -116,7 +117,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     HELP_HINTS: ClassVar = (
         "Enter starts the task; Ctrl-J or Shift+Enter inserts a newline",
         "Tab moves between the text, the mode, the checkout, the preset and the model, then"
-        " the plan to run from and the spend cap",
+        " the effort, the plan to run from and the spend cap",
     )
 
     def __init__(
@@ -195,6 +196,10 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 self._model_options("run", ""), value="", allow_blank=False, id="draft-model"
             )
         with forms.PickerRow(id="draft-advanced"):
+            yield widgets.Static("effort", classes="picker-label")
+            yield forms.Picker(
+                self._effort_options("run", "", ""), value="", allow_blank=False, id="draft-effort"
+            )
             yield widgets.Static("from plan", classes="picker-label")
             yield forms.Picker(
                 [("none", ""), *self._plans],
@@ -237,6 +242,27 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         return forms.row_options(
             choices.model_rows(self.repo_cwd, self.config_paths, mode=mode, preset=preset)
         )
+
+    def _effort_options(self, mode: str, preset: str, model: str) -> list[tuple[str, str]]:
+        """Return the effort picker's rows for a mode, a preset and a model."""
+        return forms.row_options(
+            choices.effort_rows(
+                self.repo_cwd, self.config_paths, mode=mode, preset=preset, model=model
+            )
+        )
+
+    @textual.on(widgets.Select.Changed, "#draft-model")
+    def _follow_model(self) -> None:
+        """Read the effort's rows for the model, which a mode or a preset resets; its pick stays."""
+        mode, preset, model = (
+            str(self.query_one(f"#draft-{name}", widgets.Select).value)
+            for name in ("mode", "preset", "model")
+        )
+        picker = self.query_one("#draft-effort", widgets.Select)
+        pick, options = picker.value, self._effort_options(mode, preset, model)
+        picker.set_options(options)
+        if any(value == pick for _label, value in options):
+            picker.value = pick
 
     @textual.on(widgets.Select.Changed, "#draft-mode")
     @textual.on(widgets.Select.Changed, "#draft-preset")
@@ -289,13 +315,14 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         self.query_one("#draft-completions", composer.SteerCompletions).show_text(hint)
 
     def on_steer_input_submitted(self, message: composer.SteerInput.Submitted) -> None:
-        """Start the session with the picked mode, checkout, preset, model, plan and cap."""
+        """Start the session with the picked mode, checkout, preset, model, effort, plan and cap."""
         if self._starting:
             self.query_one("#draft-input", composer.SteerInput).insert(message.text)
             return
         mode = str(self.query_one("#draft-mode", widgets.Select).value)
         preset = str(self.query_one("#draft-preset", widgets.Select).value)
         model = str(self.query_one("#draft-model", widgets.Select).value)
+        effort = str(self.query_one("#draft-effort", widgets.Select).value)
         cap = self.query_one("#draft-max-usd", widgets.Input).value.strip()
         try:
             max_usd = float(cap) if cap else None
@@ -316,7 +343,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             bar.set_mode(mode="steer")
             bar.allow_empty = False
         self._notice(f"starting the {mode}…", "bold cyan")
-        self._start(self.app, mode, message.text, preset, model, options)
+        self._start(self.app, mode, message.text, preset, model, effort, options)
 
     @textual.work(thread=True, exclusive=True)
     def _start(
@@ -326,6 +353,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         task: str,
         preset: str,
         model: str,
+        effort: str,
         options: spawn.RunOptions,
     ) -> None:
         """Spawn the session detached and locate it, off the UI thread.
@@ -338,6 +366,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             task: The typed text; a refusal loads it back into the composer.
             preset: The picked preset, "" for the config's own.
             model: The picked role or route, "" for the config's own.
+            effort: The picked effort, "" for the one of the config or of the picked model.
             options: The picked checkout, plan and spend cap.
         """
         session_dir, message = spawn.spawn_new_work(
@@ -346,6 +375,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             task,
             preset=preset,
             model=model,
+            effort=effort,
             options=options,
             config_paths=self.config_paths,
         )

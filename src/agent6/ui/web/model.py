@@ -288,15 +288,24 @@ def list_machine_files(rows: list[machine_listing.MachineRow]) -> list[dict[str,
 
 
 def model_routes_payload(
-    cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], *, mode: str, preset: str
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    *,
+    mode: str,
+    preset: str,
+    model: str,
 ) -> dict[str, Any]:
-    """Return the new-work composer's model rows and USD cap.
+    """Return the new-work composer's model and effort rows and USD cap.
 
     Attributes:
         model_rows: The model picker's rows: the config's model, the roles the operator added,
             then every provider/model.
         model_rows[].value: The role or provider/model a pick starts; empty on the first row.
         model_rows[].label: The row's text.
+        effort_rows: The effort picker's rows: the one of the picked or configured model, then every
+            level.
+        effort_rows[].value: The effort a pick runs at; empty on the first row.
+        effort_rows[].label: The row's text.
         cap_label: The USD cap and its source under the selected preset, or `config error`.
 
     Args:
@@ -304,13 +313,16 @@ def model_routes_payload(
         config_paths: The `--config` files in command-line order.
         mode: The session mode the rows are for.
         preset: The preset the rows and the cap are read under.
+        model: The picked role or provider/model, which the first effort row follows.
 
     Returns:
         The rows and the cap's label.
     """
-    rows = choices.model_rows(cwd, config_paths, mode=mode, preset=preset)
+    models = choices.model_rows(cwd, config_paths, mode=mode, preset=preset)
+    efforts = choices.effort_rows(cwd, config_paths, mode=mode, preset=preset, model=model)
     return {
-        "model_rows": [{"value": row.value, "label": row.label} for row in rows],
+        "model_rows": [{"value": row.value, "label": row.label} for row in models],
+        "effort_rows": [{"value": row.value, "label": row.label} for row in efforts],
         "cap_label": choices.cap_label(cwd, config_paths, preset),
     }
 
@@ -321,8 +333,9 @@ def resume_defaults_payload(
     session_dir: pathlib.Path,
     *,
     preset: str,
+    model: str,
 ) -> dict[str, Any]:
-    """Return the resume row's no-flag preset label, and its model rows under a picked preset.
+    """Return the resume row's no-flag preset label, and its model and effort rows for its picks.
 
     Attributes:
         preset_label: The resume's no-flag preset label.
@@ -330,20 +343,29 @@ def resume_defaults_payload(
             added, then every provider/model.
         model_rows[].value: The role or provider/model a pick continues as; empty on the first row.
         model_rows[].label: The row's text.
+        effort_rows: The effort picker's rows: the recorded one or the picked model's, then every
+            level.
+        effort_rows[].value: The effort a pick runs at; empty on the first row.
+        effort_rows[].label: The row's text.
 
     Args:
         cwd: The repository.
         config_paths: Config overlays in command-line order.
         session_dir: The session directory.
         preset: The selected preset override.
+        model: The selected role or provider/model override, which the first effort row follows.
 
     Returns:
         The label and the rows.
     """
-    rows = choices.model_rows(cwd, config_paths, preset=preset, session_dir=session_dir)
+    models = choices.model_rows(cwd, config_paths, preset=preset, session_dir=session_dir)
+    efforts = choices.effort_rows(
+        cwd, config_paths, preset=preset, model=model, session_dir=session_dir
+    )
     return {
         "preset_label": choices.resume_preset_label(cwd, config_paths, session_dir),
-        "model_rows": [{"value": row.value, "label": row.label} for row in rows],
+        "model_rows": [{"value": row.value, "label": row.label} for row in models],
+        "effort_rows": [{"value": row.value, "label": row.label} for row in efforts],
     }
 
 

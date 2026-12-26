@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "38193d17e4c7e373c99ea5af9022d7c073defb556c5cd389c001c3012d09386a"
+PAGE_SHA256 = "0ad2a6078cfb83a295e370bff2913cfefea192dd7226bd84577aebf3e3e5e448"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -254,7 +254,7 @@ def test_new_work_route_refresh_clears_and_ignores_stale_models() -> None:
     refresh = client_assets.script("docks")
     request = refresh.index("const request = ++routeRequest;")
     cleared = refresh.index("model.value = '';")
-    awaited = refresh.index("await getJSON('/api/model_routes")
+    awaited = refresh.index("\n      d = await modelRows();")
     stale_guard = refresh.index("if (request !== routeRequest) return;")
     populated = refresh.index("fillRows(model, d.model_rows, draft.model);")
     assert request < cleared < awaited < stale_guard < populated
@@ -265,11 +265,15 @@ def test_the_pickers_sit_in_a_row_above_each_composer() -> None:
     dock = client_assets.script("docks")
     assert "row.appendChild(task); row.appendChild(go);" in dock
     picks = dock.index(
-        "pickerRow([['mode', mode], ['worktree', worktree], ['preset', preset], ['model', model]])"
+        "pickerRow([['mode', mode], ['worktree', worktree], ['preset', preset], ['model', model],"
+        " ['effort', effort]])"
     )
     assert picks < dock.index("root.appendChild(row);")
     composer = client_assets.script("composer")
-    assert "pickerRow([['continue under preset', preset], ['model', model]])" in composer
+    assert (
+        "pickerRow([['continue under preset', preset], ['model', model], ['effort', effort]])"
+        in composer
+    )
     assert "row.appendChild(ta); row.appendChild(sendBtn);" in composer
     assert composer.index("root.appendChild(presetRow);") < composer.index("root.appendChild(row);")
 
@@ -351,7 +355,7 @@ def test_the_resume_row_asks_what_a_bare_resume_runs_under() -> None:
     composer = client_assets.script("composer")
     assert "'/resume_defaults?preset=' + encodeURIComponent(preset.value)" in composer
     assert "if (request !== rowRequest) return;" in composer
-    assert "preset.onchange = readRows;" in composer
+    assert "preset.onchange = model.onchange = readRows;" in composer
     assert "if (finished && !rowShown) { settlePicks(); readRows(); }" in composer
     assert "/api/model_routes" not in composer
 

@@ -44,7 +44,21 @@ function newWorkDock(presets, presetDefault, sessions) {
   const model = el('select', 'field');
   model.title = 'the model for this session, over every config layer; re-resolved whenever the mode or preset changes';
   fillRows(model, [{ value: '', label: '…' }]);
+  const effort = el('select', 'field');
+  fillRows(effort, [{ value: '', label: '…' }]);
   const restore = (select, value) => { if (value && [...select.options].some(o => o.value === value)) select.value = value; };
+  const modelRows = () => getJSON('/api/model_routes?mode=' + encodeURIComponent(mode.value) + '&preset=' + encodeURIComponent(preset.value) + '&model=' + encodeURIComponent(model.value));
+  const followModel = async () => {
+    const request = routeRequest, asked = model.value;
+    try {
+      const d = await modelRows();
+      if (request === routeRequest && asked === model.value) fillEfforts(d.effort_rows);
+    } catch (e) { toast('could not list the models: ' + e.message, true); }
+  };
+  const fillEfforts = (rows) => {
+    fillRows(effort, rows, draft.effort || effort.value); draft.effort = '';
+    effort.dispatchEvent(new Event('input', { bubbles: true }));
+  };
   let routeRequest = 0;
   const fillRoutes = async () => {
     const request = ++routeRequest;
@@ -54,11 +68,13 @@ function newWorkDock(presets, presetDefault, sessions) {
     model.disabled = true;
     let d;
     try {
-      d = await getJSON('/api/model_routes?mode=' + encodeURIComponent(mode.value) + '&preset=' + encodeURIComponent(preset.value));
+      d = await modelRows();
     } catch (e) {
       if (request === routeRequest) {
         cap.placeholder = 'config unavailable';
-        fillRows(model, [{ value: '', label: 'config default' }]); model.disabled = false;
+        draft.effort = effort.value || draft.effort;
+        for (const select of [model, effort]) fillRows(select, [{ value: '', label: 'config default' }]);
+        model.disabled = false;
         model.dispatchEvent(new Event('input', { bubbles: true }));
         toast('could not list the models: ' + e.message, true);
       }
@@ -69,11 +85,12 @@ function newWorkDock(presets, presetDefault, sessions) {
     fillRows(model, d.model_rows, draft.model); draft.model = '';
     model.disabled = false;
     model.dispatchEvent(new Event('input', { bubbles: true }));
+    if (model.value) followModel(); else fillEfforts(d.effort_rows);
   };
   restore(mode, draft.mode); restore(preset, draft.preset); restore(seed, pending.seed_from || draft.seed);
   worktree.checked = !!draft.worktree; cap.value = draft.cap || '';
   fold(!!(seed.value || cap.value));
-  mode.onchange = () => { followMode(); fillRoutes(); }; preset.onchange = fillRoutes; fillRoutes(); followMode();
+  mode.onchange = () => { followMode(); fillRoutes(); }; preset.onchange = fillRoutes; model.onchange = followModel; fillRoutes(); followMode();
   const go = el('button', 'primary', 'Start');
   const attached = attachImages(task, root, () => go.sync());
   let started = false;
@@ -86,7 +103,7 @@ function newWorkDock(presets, presetDefault, sessions) {
     task.readOnly = true;
     try {
       const d = await postJSON('/api/session/new', attached.into({
-        mode: mode.value, task: task.value, preset: preset.value, model: model.value,
+        mode: mode.value, task: task.value, preset: preset.value, model: model.value, effort: effort.value,
         worktree: mode.value === 'run' && worktree.checked,
         seed_from: mode.value === 'run' ? seed.value : '',
         max_usd: cap.value.trim() ? Number(cap.value) : null,
@@ -105,9 +122,9 @@ function newWorkDock(presets, presetDefault, sessions) {
   cap.oninput = checkCap; checkCap();
   const save = () => {
     if (started) return; // Chromium sends `change` for a focused box that leaves the page, and the model list can land after the start
-    const d = { task: task.value, mode: mode.value, preset: preset.value, model: model.value || draft.model,
+    const d = { task: task.value, mode: mode.value, preset: preset.value, model: model.value || draft.model, effort: effort.value || draft.effort,
       worktree: worktree.checked, seed: seed.value, cap: cap.value };
-    if (d.task || d.mode !== 'run' || d.preset || d.model || d.worktree || d.seed || d.cap) remember('a6-draft-new', JSON.stringify(d));
+    if (d.task || d.mode !== 'run' || d.preset || d.model || d.effort || d.worktree || d.seed || d.cap) remember('a6-draft-new', JSON.stringify(d));
     else forget('a6-draft-new');
   };
   root.addEventListener('input', save); root.addEventListener('change', save);
@@ -123,11 +140,11 @@ function newWorkDock(presets, presetDefault, sessions) {
     if (enterSends(e)) { e.preventDefault(); go.click(); }
   };
   row.appendChild(task); row.appendChild(go);
-  const picks = pickerRow([['mode', mode], ['worktree', worktree], ['preset', preset], ['model', model]]);
+  const picks = pickerRow([['mode', mode], ['worktree', worktree], ['preset', preset], ['model', model], ['effort', effort]]);
   picks.appendChild(advanced);
   root.appendChild(pickerSummary([picks, more], () => {
     const run = mode.value === 'run';
-    return [mode.value, 'preset: ' + pickedName(preset), pickedModel(model),
+    return [mode.value, 'preset: ' + pickedName(preset), pickedModel(model), 'effort: ' + pickedName(effort),
       run && worktree.checked && 'worktree', run && seed.value && 'from plan: ' + seed.value,
       'max USD: ' + (cap.value.trim() || cap.placeholder) + (capOk() ? '' : ' (not a number)')];
   }));

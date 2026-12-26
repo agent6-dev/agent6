@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 
 import pydantic
 
+from agent6 import kinds
 from agent6.config import validation, write_entries
 from agent6.ui import operator_images
 from agent6.ui.web import files_edit
@@ -68,7 +69,8 @@ class NewWorkBody(Body):
         mode: The session mode to start.
         task: The operator's task text; empty only with `seed_from` or `images`.
         preset: The preset override, empty for configured selection.
-        model: The provider/model override, empty for configured selection.
+        model: The role or provider/model override, empty for configured selection.
+        effort: The reasoning effort override, empty for the one of the picked or configured model.
         worktree: Work in a new git worktree (`run --worktree`); run mode only.
         seed_from: The session whose context seeds the run (`run --from`); a plan becomes
             the task when `task` is empty.
@@ -80,6 +82,7 @@ class NewWorkBody(Body):
     task: str
     preset: str = ""
     model: str = ""
+    effort: kinds.EffortSetting | Literal[""] = ""
     worktree: bool = False
     seed_from: str = ""
     max_usd: float | None = None
@@ -208,7 +211,8 @@ class ResumeBody(Body):
     Attributes:
         text: The continuation instruction, empty to continue without new work.
         preset: The preset override, empty to use the recorded selection.
-        model: The provider/model override, empty to use the recorded selection.
+        model: The role or provider/model override, empty to use the recorded selection.
+        effort: The reasoning effort override, empty for the recorded or the picked model's one.
         merge: The branch to merge into the run's work before its first turn, empty for none.
         images: The images sent with the instruction.
     """
@@ -216,6 +220,7 @@ class ResumeBody(Body):
     text: str = ""
     preset: str = ""
     model: str = ""
+    effort: kinds.EffortSetting | Literal[""] = ""
     merge: str = ""
     images: list[ImageBody] = []
 

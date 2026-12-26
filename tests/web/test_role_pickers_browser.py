@@ -47,8 +47,8 @@ def session(tmp_path: pathlib.Path) -> pathlib.Path:
     return session
 
 
-def _stamp(session: pathlib.Path, route: str, role: str) -> None:
-    models = test_picker_rows.drove(route, role)
+def _stamp(session: pathlib.Path, route: str, role: str, effort: str | None = None) -> None:
+    models = test_picker_rows.drove(route, role, effort)
     body = {"session_id": NAME, "mode": "run", "user_task": "port it", "models": models}
     (session / "manifest.json").write_text(json.dumps(body))
 
@@ -67,14 +67,14 @@ def _write(session: pathlib.Path, *rows: dict[str, object]) -> None:
         log.writelines(json.dumps(row) + "\n" for row in rows)
 
 
-def _pickers(page: Page) -> tuple[Locator, Locator]:
-    """Return the resume row's preset and model pickers."""
+def _pickers(page: Page) -> tuple[Locator, Locator, Locator]:
+    """Return the resume row's preset, model and effort pickers."""
     selects = page.locator(".composer select")
-    return selects.nth(0), selects.nth(1)
+    return selects.nth(0), selects.nth(1), selects.nth(2)
 
 
 def _flags(argv: list[str]) -> list[str]:
-    return [word for word in argv if word.startswith(("--preset", "--model"))]
+    return [word for word in argv if word.startswith(("--preset", "--model", "--effort"))]
 
 
 @pytest.mark.parametrize("width", [1280, 390])
@@ -111,21 +111,38 @@ def test_a_new_session_starts_as_a_picked_role(
     )
     summary = page.locator(".dock .picker-summary")
     if width == 390:
-        expect(summary).to_contain_text("run · preset: none · gpt-6.3-astra · max USD")
+        expect(summary).to_contain_text("· preset: none · gpt-6.3-astra · effort: auto · max USD")
         summary.click()
     preset.select_option("cheap")  # the preset adds a role and moves the default
     expect(model.locator("option[value='tiny']")).to_have_count(1)
     expect(default).to_have_text("chatgpt/gpt-6.1-terra (config default)")
     preset.select_option("")
     expect(model.locator("option[value='tiny']")).to_have_count(0)
+    effort = page.get_by_role("combobox", name="effort", exact=True)
+    levels = ["auto", "off", "low", "medium", "high", "xhigh", "max"]
+    expect(effort.locator("option")).to_have_text(["auto (config default)", *levels])
     model.select_option("small")
+    expect(effort.locator("option").first).to_have_text("low (config default)")
+    effort.select_option("high")
+    model.select_option("deep")  # the pick stays while the first row follows the model
+    expect(effort.locator("option").first).to_have_text("high (config default)")
+    model.select_option("small")
+    expect(effort.locator("option").first).to_have_text("low (config default)")
     if width == 390:
-        expect(summary).to_contain_text("run · preset: none · small · max USD")
+        expect(summary).to_contain_text("run · preset: none · small · effort: high · max USD")
     page.locator(".dock textarea").fill("port it")
     page.get_by_role("button", name="Start", exact=True).click()
     expect(page.locator(".toast.bad")).to_contain_text(REFUSED)
     expect(model).to_have_value("small")
-    assert [argv[1:] for argv in argvs] == [["run", "--model=small", "--", "port it"]]
+    expect(effort).to_have_value("high")
+    started = ["run", "--model=small", "--effort=high", "--", "port it"]
+    assert [argv[1:] for argv in argvs] == [started]
+    page.reload()  # the draft keeps the picks with the task
+    if width == 390:
+        summary.click()
+    expect(model).to_have_value("small")
+    expect(effort).to_have_value("high")
+    expect(effort.locator("option").first).to_have_text("low (config default)")
     errors[:] = [e for e in errors if "422" not in e]  # the refused start's console line
     assert not errors
 
@@ -156,20 +173,23 @@ def test_a_pick_in_the_resume_row_goes_out_with_one_message(
             asked = {"question": "Stash them?", "options": ["stash", "cancel"]}
             _write(session, {"type": "question.prompt", "id": "q1", "questions": [asked]})
         if outcome[0] == "over at once":
-            _stamp(session, "chatgpt/gpt-6.1-terra", "small")
+            _stamp(session, "chatgpt/gpt-6.1-terra", "small", "high")
             _journal(session, "session.resume", f"e{len(flags)}")
         return ""
 
     monkeypatch.setattr(spawn, "spawn_and_confirm", _confirm)
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/{NAME}")
-    preset, model = _pickers(page)
+    preset, model, effort = _pickers(page)
     entry = page.locator(".composer textarea")
     first = model.locator("option").first
     expect(first).to_have_text("chatgpt/gpt-6.3-astra (as recorded)")
     expect(preset.locator("option[value='none']")).to_have_count(1)
+    expect(effort.locator("option").first).to_have_text("auto (as recorded)")
     preset.select_option("none")
     model.select_option("small")
+    expect(effort.locator("option").first).to_have_text("low (config default)")
+    effort.select_option("high")
 
     # A message the resume refuses leaves the picks, and the text, to send again.
     entry.fill("go on")
@@ -185,21 +205,22 @@ def test_a_pick_in_the_resume_row_goes_out_with_one_message(
         expect(page.locator(".composer .pickers")).to_be_hidden()
         _write(session, {"type": "question.answer", "id": "q1", "answers": ["cancel"]})
         (session / "worker.pid").unlink()  # the operator cancelled: no execution starts
-        preset, model = _pickers(page)
         expect(page.locator(".composer .pickers")).to_be_visible()
         expect(preset).to_have_value("none")
         expect(model).to_have_value("small")
+        expect(effort).to_have_value("high")
         expect(model.locator("option:checked")).to_have_text("small (chatgpt/gpt-6.1-terra)")
         outcome[0] = "over at once"
         entry.fill("go on")
         entry.press("Enter")
     expect(first).to_have_text("small (chatgpt/gpt-6.1-terra, as recorded)")
-    expect(preset).to_have_value("")
-    expect(model).to_have_value("")
+    expect(effort.locator("option").first).to_have_text("high (as recorded)")
+    for picker in (preset, model, effort):
+        expect(picker).to_have_value("")
     entry.fill("and the tests")
     entry.press("Enter")
     expect(entry).to_have_value("")
-    picks = ["--preset=none", "--model=small"]
+    picks = ["--preset=none", "--model=small", "--effort=high"]
     assert flags == [picks] * (3 if seen == "asks first" else 2) + [[]]
     errors[:] = [e for e in errors if "422" not in e]  # the refused resume's console line
     assert not errors
@@ -213,14 +234,16 @@ def test_a_role_only_the_picked_preset_has_leaves_with_it(
 
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/{NAME}")
-    preset, model = _pickers(page)
+    preset, model, effort = _pickers(page)
     expect(preset.locator("option[value='cheap']")).to_have_count(1)
     preset.select_option("cheap")
     expect(model.locator("option[value='tiny']")).to_have_text("tiny (chatgpt/gpt-6.1-terra-mini)")
     model.select_option("tiny")
+    expect(effort.locator("option").first).to_have_text("auto (config default)")
     preset.select_option("none")
     expect(model.locator("option[value='tiny']")).to_have_count(0)
     expect(model).to_have_value("")
+    expect(effort.locator("option").first).to_have_text("auto (as recorded)")
     assert not errors
 
 
@@ -232,8 +255,10 @@ def test_a_phones_folded_line_names_a_recorded_role(
     page, errors = open_page(port)
     page.set_viewport_size({"width": 390, "height": 844})
     for role, said in (("small", "small"), ("tester", "tester (not in the config)")):
-        _stamp(session, "chatgpt/gpt-6.1-terra", role)
+        _stamp(session, "chatgpt/gpt-6.1-terra", role, "max")
         page.goto(f"http://127.0.0.1:{port}/#/session/{NAME}")
         page.reload()
-        expect(page.locator(".composer .picker-summary")).to_have_text(f"preset: none · {said}")
+        expect(page.locator(".composer .picker-summary")).to_have_text(
+            f"preset: none · {said} · effort: max"
+        )
     assert not errors

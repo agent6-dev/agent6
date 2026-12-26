@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 from collections.abc import Callable
-from typing import Any
+from typing import Any, get_args
 
 from agent6 import kinds
 from agent6.config import (
@@ -24,7 +24,7 @@ from agent6.config import (
     validation,
 )
 from agent6.config import model as config_model
-from agent6.models import cache
+from agent6.models import cache, registry
 from agent6.sessions import manifest as sessions_manifest
 
 
@@ -322,6 +322,12 @@ def model_values(
     return current, dict(sorted(roles.items())) | dict.fromkeys(sorted(routes), "")
 
 
+def recorded_effort(session_dir: pathlib.Path | None) -> str:
+    """Return the effort a session's next execution replays, "" when none is recorded."""
+    record = _resumed(session_dir)
+    return (record.recorded_driver.effort or "") if record is not None else ""
+
+
 def _model_default(
     cfg: config_model.Config | None, record: sessions_manifest.SessionManifest | None, mode: str
 ) -> str:
@@ -344,6 +350,69 @@ def _model_default(
     if cfg is not None and role not in cfg.models.roles:
         return f"{role} (not in the config)"
     return f"{role} ({route}, as recorded)"
+
+
+def effort_rows(
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    *,
+    mode: str = "run",
+    preset: str = "",
+    model: str = "",
+    session_dir: pathlib.Path | None = None,
+) -> list[Row]:
+    """Return the `effort` picker's rows for a new session or a resume.
+
+    Args:
+        cwd: The hub's directory.
+        config_paths: The `--config` files in command-line order.
+        mode: The mode of a new session; a resume keeps the recorded one.
+        preset: The picked preset; "" for the recorded one, else the config's.
+        model: The picked role or `provider/model`, which picks the effort anew; "" for none.
+        session_dir: The session to resume; None for a new one.
+
+    Returns:
+        The effort that runs without a flag, then every effort a flag takes. A config that does
+        not load leaves the first row alone.
+    """
+    record = _resumed(session_dir)
+    cfg = _next_config(cwd, config_paths, preset, record)
+    first = Row("", _effort_default(cfg, record, mode, model))
+    levels = get_args(kinds.EffortSetting) if cfg is not None else ()
+    return [first, *(Row(level, level) for level in levels)]
+
+
+def _effort_default(
+    cfg: config_model.Config | None,
+    record: sessions_manifest.SessionManifest | None,
+    mode: str,
+    model: str,
+) -> str:
+    """Return the label of the `effort` row that adds no flag.
+
+    Args:
+        cfg: The effective config; None when it does not load.
+        record: The record a resume replays; None for a new session.
+        mode: The mode of a new session.
+        model: The picked role or `provider/model`, or "".
+
+    Returns:
+        The recorded effort while no model is picked; else what the config resolves for the pick,
+        the record or the mode, `auto` where agent6 sends none and `none` where nothing resolves.
+    """
+    own = kinds.session_kind(record.mode if record is not None else mode).role
+    driver = record.recorded_driver if record is not None else kinds.SessionDriver(own)
+    if not model and driver.effort is not None:
+        return default_label(driver.effort, recorded=True)
+    try:
+        if cfg is None:
+            return default_label("")
+        if model:
+            driver = cfg.selected_driver(own, model)
+        runs = cfg.with_session_driver(own, driver)
+    except validation.ConfigError:
+        return default_label("")
+    return default_label(registry.model_effort(runs, runs.models.resolve(own)) or "auto")
 
 
 def model_picker_role(key: str) -> str | None:

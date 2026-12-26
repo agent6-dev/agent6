@@ -26,9 +26,9 @@ MODEL = "model"
 EFFORT = "effort"
 # The effort value that takes the config's own.
 INHERIT = "inherit"
-# The setting each other effort value names: the values a role's `effort` allows.
-EFFORT_LEVELS: dict[str, kinds.EffortSetting] = {
-    level: level for level in typing.get_args(kinds.EffortSetting)
+# The pick each effort value names, `inherit` first.
+EFFORT_PICKS: dict[str, kinds.EffortPick] = {
+    pick: pick for pick in typing.get_args(kinds.EffortPick)
 }
 
 
@@ -39,7 +39,7 @@ def config_options(
     *,
     mode: str,
     model: str,
-    effort: kinds.EffortSetting | None,
+    effort: kinds.EffortPick | None,
 ) -> list[dict[str, Any]]:
     """Return a session's complete `configOptions` list: the model, then the effort.
 
@@ -49,12 +49,13 @@ def config_options(
         session_dir: The session's recorded run; None before its first prompt.
         mode: The session mode, whose role the options set.
         model: The role or route picked for the next prompt, or "".
-        effort: The effort picked for the session; None takes the config's.
+        effort: The effort picked for the next prompt; None for no pick.
 
     Returns:
         Two flat selects. The model's current value is what the next prompt runs: the picked
         role or route, else what the run recorded, else the config's route. No option when
-        none of the three names one.
+        none of the three names one. The effort's is the picked one, else the recorded one, else
+        `inherit`.
     """
     current, values = choices.model_values(
         cwd, config_paths, mode=mode, session_dir=session_dir, picked=model
@@ -63,6 +64,7 @@ def config_options(
         return []
     schema = config_view.field_schema(harness_config.RoleModel, ["effort"])
     meanings: dict[str, str] = schema.choice_meanings if schema is not None else {}
+    meanings = {INHERIT: "Take the config's effort", **meanings}
     return [
         {
             "configId": MODEL,
@@ -84,13 +86,10 @@ def config_options(
             "description": "The worker's reasoning effort, from the next prompt.",
             "category": "thought_level",
             "type": "select",
-            "currentValue": effort or INHERIT,
+            "currentValue": effort or choices.recorded_effort(session_dir) or INHERIT,
             "options": [
-                {"value": INHERIT, "name": INHERIT, "description": "Take the config's effort"},
-                *(
-                    {"value": level, "name": level, "description": meanings.get(level, "")}
-                    for level in EFFORT_LEVELS
-                ),
+                {"value": pick, "name": pick, "description": meanings.get(pick, "")}
+                for pick in EFFORT_PICKS
             ],
         },
     ]
@@ -184,4 +183,4 @@ def pick(
     if config_id == MODEL:
         session.model = value
     else:
-        session.effort = EFFORT_LEVELS.get(value)
+        session.effort = EFFORT_PICKS[value]

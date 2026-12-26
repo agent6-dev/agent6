@@ -189,3 +189,82 @@ def test_a_resume_without_a_recorded_model_leads_with_the_configs(
     assert model_rows(repo, session=ran)[0] == ("", "chatgpt/gpt-6.1-terra (config default)")
     (ran / "manifest.json").write_text("{", encoding="utf-8")
     assert model_rows(repo, session=ran)[0] == ("", "chatgpt/gpt-6.3-astra (config default)")
+
+
+LEVELS = same("auto", "off", "low", "medium", "high", "xhigh", "max")
+
+
+def effort_rows(
+    repo: pathlib.Path,
+    *,
+    mode: str = "run",
+    preset: str = "",
+    model: str = "",
+    session: pathlib.Path | None = None,
+) -> list[tuple[str, str]]:
+    rows = choices.effort_rows(repo, (), mode=mode, preset=preset, model=model, session_dir=session)
+    return [(row.value, row.label) for row in rows]
+
+
+@pytest.mark.parametrize(
+    ("mode", "preset", "model", "effort"),
+    [
+        ("run", "", "", "auto"),
+        ("plan", "", "", "medium"),
+        ("run", "", "small", "low"),
+        ("run", "", "deep", "high"),
+        ("plan", "", "chatgpt/gpt-6.3-astra", "medium"),  # the mode's own role on that model
+        ("run", "cheap", "", "max"),
+        ("run", "cheap", "small", "low"),
+        ("run", "", "o/deepseek-r1", "low"),  # what agent6 sends such a model without a setting
+        ("run", "", "fixed/m", "xhigh"),  # its provider's extra_body stands over the role's
+    ],
+)
+def test_a_new_session_offers_the_effort_its_pick_would_run_at_then_every_level(
+    repo: pathlib.Path, tmp_path: pathlib.Path, mode: str, preset: str, model: str, effort: str
+) -> None:
+    extra = (
+        '[models.planner]\nmodel = "anthropic/claude-fable-5"\neffort = "medium"\n'
+        '[presets.cheap.models.worker]\neffort = "max"\n'
+        '[providers.o]\nbackend = "openai"\nbase_url = "https://o.example/v1"\n'
+        '[providers.fixed]\nbackend = "responses"\nbase_url = "https://x/v1"\n'
+        'extra_body = {reasoning = {effort = "xhigh"}}\n'
+    )
+    base = CONFIG.replace('[models.planner]\nmodel = "anthropic/claude-fable-5"\n', "")
+    configure(tmp_path, base + ROLES + extra)
+    first = ("", f"{effort} (config default)")
+    assert effort_rows(repo, mode=mode, preset=preset, model=model) == [first, *LEVELS]
+
+
+def test_a_resume_leads_with_the_effort_it_recorded_until_a_model_is_picked(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """`--model` picks the effort anew; `--preset` leaves the recorded one."""
+    ran = record(tmp_path, models=drove("chatgpt/gpt-6.1-terra", "small", "high"))
+    assert effort_rows(repo, session=ran) == [("", "high (as recorded)"), *LEVELS]
+    assert effort_rows(repo, preset="cheap", session=ran)[0] == ("", "high (as recorded)")
+    assert effort_rows(repo, preset="no-such", session=ran)[0] == ("", "high (as recorded)")
+    assert effort_rows(repo, model="small", session=ran)[0] == ("", "low (config default)")
+    picked = effort_rows(repo, model="anthropic/claude-fable-5", session=ran)
+    assert picked[0] == ("", "auto (config default)")
+    none_sent = record(tmp_path, models=drove("chatgpt/gpt-6.1-terra", "small"))
+    assert effort_rows(repo, session=none_sent)[0] == ("", "auto (as recorded)")
+
+
+def test_a_record_without_an_effort_leads_with_the_one_its_role_runs_at(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """An older record holds no source, so a resume takes the role's effort from the config."""
+    driver = {"provider": "chatgpt", "model": "gpt-6.1-terra"}
+    old = record(tmp_path, models={"driver": driver, "driver_role": "small"})
+    assert effort_rows(repo, session=old)[0] == ("", "low (config default)")
+
+
+def test_no_effort_is_named_where_nothing_can_resolve_one(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    first = ("", "none (config default)")
+    assert effort_rows(repo, model="tiny") == [first, *LEVELS]
+    assert effort_rows(repo, preset="no-such") == [first]
+    ran = record(tmp_path, models=drove("chatgpt/gpt-6.1-terra", "small", "high"))
+    assert effort_rows(repo, preset="no-such", session=ran) == [("", "high (as recorded)")]

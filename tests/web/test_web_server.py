@@ -22,7 +22,7 @@ import time
 import tomllib
 import types
 from collections.abc import Callable, Iterator
-from typing import Any, cast
+from typing import Any, cast, get_args
 from urllib import parse
 
 import pytest
@@ -400,6 +400,7 @@ def test_resume_spawns_a_detached_resume_with_the_follow_up(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
         flags: tuple[str, ...] = (),
@@ -3939,7 +3940,7 @@ def test_model_rows_name_the_modes_default_the_added_roles_and_every_route(
         '[providers.o]\nbackend = "openai"\nbase_url = "https://x/v1"\n'
         '[models.worker]\nmodel = "o/m"\n'
         '[models.planner]\nmodel = "o/p"\n'
-        '[models.small]\nmodel = "o/s"\n'
+        '[models.small]\nmodel = "o/s"\neffort = "low"\n'
         '[presets.fast.models.worker]\nmodel = "o/f"\n'
         "[presets.fast.budget]\nmax_usd = 3\n",
         encoding="utf-8",
@@ -3955,8 +3956,15 @@ def test_model_rows_name_the_modes_default_the_added_roles_and_every_route(
             {"value": "o/p", "label": "o/p"},
             {"value": "o/s", "label": "o/s"},
         ],
+        "effort_rows": [
+            {"value": "", "label": "auto (config default)"},
+            *({"value": e, "label": e} for e in get_args(kinds.EffortSetting)),
+        ],
         "cap_label": "10 (default)",
     }
+    status, body, _ = _get(port, "/api/model_routes?mode=run&preset=&model=small")
+    first = {"value": "", "label": "low (config default)"}
+    assert json.loads(body)["effort_rows"][0] == first
     status, body, _ = _get(port, "/api/model_routes?mode=plan&preset=fast")
     assert json.loads(body)["model_rows"][0] == {"value": "", "label": "o/p (config default)"}
     status, body, _ = _get(port, "/api/model_routes?mode=run&preset=fast")
@@ -3984,7 +3992,9 @@ def test_model_rows_name_the_modes_default_the_added_roles_and_every_route(
     manifest.write_text(json.dumps({"session_id": "run-r", "mode": "run", **pinned}))
     status, body, _ = _get(port, "/api/session/run-r/resume_defaults")
     resumed = json.loads(body)
-    assert resumed.keys() == {"preset_label", "model_rows"}
+    assert resumed.keys() == {"preset_label", "model_rows", "effort_rows"}
+    status, body, _ = _get(port, "/api/session/run-r/resume_defaults?preset=&model=small")
+    assert json.loads(body)["effort_rows"][0] == first
     assert resumed["preset_label"] == "fast (as recorded)"
     assert resumed["model_rows"][0] == {"value": "", "label": "o/recorded (as recorded)"}
 
@@ -4005,6 +4015,7 @@ def test_new_work_carries_the_picked_model(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
         images: object = (),

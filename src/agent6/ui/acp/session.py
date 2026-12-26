@@ -74,7 +74,8 @@ class Session:
         settled: Called once a closed conversation's execution has ended.
         model: The role or route the editor picked for the next prompt; "" runs the recorded or
             configured one. An execution that starts records it, and it is cleared.
-        effort: The effort the editor picked; None takes the config's.
+        effort: The effort the editor picked for the next prompt, cleared as the model is; None
+            runs the recorded or configured one.
         pending_title: The editor title until the run directory exists.
         title_lock: Orders a rename against the journal tail announcing the title.
         config_options: The config options the editor holds, as last sent to it.
@@ -99,7 +100,7 @@ class Session:
     closed: bool = False
     settled: Callable[[], None] = lambda: None
     model: str = ""
-    effort: kinds.EffortSetting | None = None
+    effort: kinds.EffortPick | None = None
     pending_title: str = ""
     title_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     config_options: list[dict[str, Any]] = dataclasses.field(default_factory=list[dict[str, Any]])

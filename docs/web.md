@@ -122,7 +122,7 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 - Under **advanced**, enter a number in **max USD**, for example `2.5` for a 2.5 USD spending limit.
   Leave it blank to use the configured limit.
   A nonnumeric entry keeps **advanced** open and blocks **Start**.
-- on a phone the pickers fold behind one line that names the mode, the preset, the model and any run option set; a tap on it opens them
+- on a phone the pickers fold behind one line that names the mode, the preset, the model, the effort and any run option set; a tap on it opens them
 - In a window under 576 pixels tall at the default text size, the composer sits below the list and messages appear under the top bar on both the Sessions and State machines pages.
 - **Run this plan…** on a plan's view opens this composer with the plan chosen; Enter on an empty task runs the plan as written
 - on a phone, **Maintenance** folds the notification, prune and clear-saved-asks controls
@@ -176,7 +176,7 @@ Start a machine on the State machines page and watch the current state stream, a
   These controls also work on a reviewer.
 - The composer takes [slash commands](slash-commands.md) for a live or ended run.
   In a live run, `/stop ID` stops a live or queued child without confirmation and `/stop bgN` stops one of this run's background commands.
-  To resume, choose the preset and model above it (on a phone, open the line that names them).
+  To resume, choose the preset, model and effort above it (on a phone, open the line that names them).
   Enter sends the message, as does **Send** or **Resume** (the send icon on a phone).
   Ctrl+Enter sends a live steer as `/now`.
   Ctrl+R searches past messages.
@@ -377,13 +377,13 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
 - sign-in: `POST` `/api/login` with `{"secret": "<secret>"}` answers the token; a wrong secret answers `403`
 - every other `/api/...` route answers `401` with `{"error": ..., "login": true}` without the token
 - `GET /metrics` answers Prometheus text when `web.metrics_route = true`, with the web secret as the bearer, not the sign-in token ([telemetry export](cli.md#telemetry-export))
-- reads: `/api/server_metadata` (version and launch target), `/api/hub`, `/api/questions` (the open question sets), `/api/model_routes?mode=&preset=` (the model picker's `model_rows`, and the spend cap)
+- reads: `/api/server_metadata` (version and launch target), `/api/hub`, `/api/questions` (the open question sets), `/api/model_routes?mode=&preset=&model=` (the pickers' `model_rows` and `effort_rows`, and the spend cap)
 - completion (`GET`):
     - `/api/path/completion?q=&session=` lists [workspace paths](usage.md#files-and-images-in-a-message) matching the text after `@`
     - `/api/directive/completion/<kind>?session=&preset=` lists roles and model routes for `models` (under the preset, else the one the session runs under) or live child and unfinished command IDs for `running` (only in a session)
     - `/api/config/completion/<key>?provider=<name>` lists config values with an optional provider filter
 - config reads: `/api/config`, `/api/config/entry_tables` and `/api/config/reviewer_choices`
-- session reads: `/api/session/<id>` (what `attach --json` prints; `?commit=<sha>` folds up to that commit) with `/conversation` (`?recent=1` reads the live conversation tail), `/restate`, `/diff` (`?sha=&cumulative=1`), `/events`, `/receipt`, `/findings`, `/merge` (merge preview) and `/resume_defaults?preset=`
+- session reads: `/api/session/<id>` (what `attach --json` prints; `?commit=<sha>` folds up to that commit) with `/conversation` (`?recent=1` reads the live conversation tail), `/restate`, `/diff` (`?sha=&cumulative=1`), `/events`, `/receipt`, `/findings`, `/merge` (merge preview) and `/resume_defaults?preset=&model=`
 - reviews: `/api/reviews/<panel_id>` with `/diff` and `/file`
 - [draft answers](usage.md#answer-questions-and-approvals): `/api/session/<id>/draft?id=` and `/api/machine/<name>/draft?id=&state=`
 - machine reads: `/api/machine/<name>` with `/reasoning`, `/conversation` and `/events`, `/api/draft/<name>` with `/conversation`, `/diff` and `/events`

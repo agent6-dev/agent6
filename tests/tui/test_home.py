@@ -476,6 +476,7 @@ def test_new_task_view_starts_the_chosen_mode_and_preset(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
     ):
@@ -536,6 +537,7 @@ def test_a_start_whose_screen_was_left_still_opens_the_session(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
     ):
@@ -591,6 +593,7 @@ def test_a_refusal_after_the_screen_was_left_still_reaches_the_operator(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
     ):
@@ -645,6 +648,7 @@ def test_new_task_view_keeps_the_text_on_a_refusal(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
     ):
@@ -769,6 +773,7 @@ def test_the_starting_notice_paints_ansi_cyan(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
     ):
@@ -821,6 +826,7 @@ def test_the_refusal_notice_paints_ansi_red(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
     ):
@@ -1761,6 +1767,7 @@ def test_new_task_view_model_box_follows_the_mode_and_preset(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
     ):
@@ -1849,6 +1856,7 @@ def test_new_task_view_model_box_says_none_when_no_route_resolves(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
         options: object = None,
         config_paths: object = (),
     ):
@@ -1920,7 +1928,7 @@ def test_new_task_view_tab_reaches_the_mode_picker_first(tmp_path: pathlib.Path)
             first = app.focused
             assert first is not None and first.id == "draft-input"
             stops: list[str | None] = []
-            for _ in range(6):
+            for _ in range(7):
                 await pilot.press("tab")
                 await pilot.pause()
                 focused = app.focused
@@ -1931,6 +1939,7 @@ def test_new_task_view_tab_reaches_the_mode_picker_first(tmp_path: pathlib.Path)
                 "draft-checkout",
                 "draft-preset",
                 "draft-model",
+                "draft-effort",
                 "draft-seed",
                 "draft-max-usd",
             ]

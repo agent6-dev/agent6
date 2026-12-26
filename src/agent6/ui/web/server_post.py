@@ -128,6 +128,7 @@ def route_composer_post(handler: server._Handler, path: str) -> None:
         body.task,
         preset=body.preset,
         model=body.model,
+        effort=body.effort,
         options=spawn.RunOptions(
             worktree=body.worktree, seed_from=body.seed_from, max_usd=body.max_usd
         ),
@@ -310,6 +311,7 @@ def route_session_post(handler: server._Handler, session_id: str, verb: str) -> 
             rb.text,
             preset=rb.preset,
             route=rb.model,
+            effort=rb.effort,
             merge=rb.merge,
             config_paths=handler.config_paths,
             images=server_bodies.encoded(rb.images),

@@ -370,6 +370,7 @@ def resume_run(
     *,
     preset: str = "",
     route: str = "",
+    effort: str = "",
     merge: str = "",
     config_paths: tuple[pathlib.Path, ...] = (),
     images: Sequence[operator_images.EncodedImage] = (),
@@ -381,7 +382,8 @@ def resume_run(
         session_id: The run.
         text: The first steering instruction, or "".
         preset: The preset to continue under; "" as recorded.
-        route: The `provider/model` to continue on; "" as recorded.
+        route: The role or `provider/model` to continue as; "" as recorded.
+        effort: The reasoning effort to continue at; "" as recorded, or the picked model's.
         merge: The branch to merge into the run's work before its first turn, or "".
         config_paths: The `--config` files in command-line order.
         images: The images sent with the instruction.
@@ -411,6 +413,7 @@ def resume_run(
         steer=text,
         preset=preset,
         model=route,
+        effort=effort,
         config_paths=config_paths,
         flags=(f"--merge={merge}",) if merge else (),
         images=images,

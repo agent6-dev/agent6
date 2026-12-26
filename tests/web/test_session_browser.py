@@ -492,7 +492,7 @@ def test_a_phones_resume_pickers_fold_behind_one_line_that_names_their_picks(
     composer = page.locator(".composer")
     summary = composer.get_by_role("button", name=re.compile("^preset: "))
     row = composer.locator(".pickers")
-    expect(summary).to_have_text("preset: none · " + line)
+    expect(summary).to_have_text("preset: none · " + line + " · effort: auto")
     expect(row).to_be_hidden()
     summary.click()
     expect(summary).to_have_attribute("aria-expanded", "true")

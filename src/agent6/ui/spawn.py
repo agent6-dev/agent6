@@ -92,7 +92,7 @@ DETACHED_RUN_ENV: dict[str, str] = {"AGENT6_STREAM_TO_LOG": "1", **DETACHED_AWAY
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class RunOptions:
-    """The run options a composer offers beside the mode, preset and model.
+    """The run options a composer offers beside the mode, preset, model and effort.
 
     Attributes:
         worktree: Work in a new git worktree (`run --worktree`); run mode only.
@@ -124,6 +124,7 @@ def spawn_new_work(  # noqa: PLR0911
     *,
     preset: str = "",
     model: str = "",
+    effort: str = "",
     options: RunOptions | None = None,
     config_paths: tuple[pathlib.Path, ...] = (),
     images: Sequence[operator_images.EncodedImage] = (),
@@ -143,7 +144,8 @@ def spawn_new_work(  # noqa: PLR0911
         task: The task text; empty only with a seed session.
         preset: The `--preset` value, when any.
         model: The `--model` value, when any.
-        options: The run options beside the preset and model.
+        effort: The `--effort` value, when any.
+        options: The run options beside the preset, the model and the effort.
         config_paths: The front-end's explicit config, when any.
         images: The images sent with the task, which a run's or a plan's task carries.
 
@@ -183,6 +185,7 @@ def spawn_new_work(  # noqa: PLR0911
         segments,
         preset=preset,
         model=model,
+        effort=effort,
         options=options,
         config_paths=config_paths,
         images=images,
@@ -233,6 +236,7 @@ def _start(
     *,
     preset: str,
     model: str,
+    effort: str,
     options: RunOptions,
     config_paths: tuple[pathlib.Path, ...],
     images: Sequence[operator_images.EncodedImage],
@@ -246,7 +250,8 @@ def _start(
         segments: The task's `/parallel` segments, or None when it has none.
         preset: The `--preset` value, when any.
         model: The `--model` value, when any.
-        options: The run options beside the preset and model.
+        effort: The `--effort` value, when any.
+        options: The run options beside the preset, the model and the effort.
         config_paths: The front-end's explicit config, when any.
         images: The images sent with the task; a group's children take none.
 
@@ -260,6 +265,7 @@ def _start(
             task,
             preset=preset,
             model=model,
+            effort=effort,
             spec="",
             options=options,
             config_paths=config_paths,
@@ -280,6 +286,7 @@ def _start(
             seg.task,
             preset=preset,
             model=model,
+            effort=effort,
             spec=seg.spec or "1",
             options=options,
             config_paths=config_paths,
@@ -320,6 +327,7 @@ def _spawn_run(
     *,
     preset: str,
     model: str,
+    effort: str,
     spec: str,
     options: RunOptions,
     config_paths: tuple[pathlib.Path, ...],
@@ -336,8 +344,9 @@ def _spawn_run(
         task: The task text, passed after `--` so it never reads as a flag; "" passes none.
         preset: The `--preset` value, when any.
         model: The `--model` value, when any.
+        effort: The `--effort` value, when any.
         spec: The `--parallel` spec of a child; "" for a plain run.
-        options: The run options beside the preset and model.
+        options: The run options beside the preset, the model and the effort.
         config_paths: The front-end's explicit config, when any.
         images: The images sent with the task.
 
@@ -349,6 +358,8 @@ def _spawn_run(
         argv += ["--preset", preset]
     if model:
         argv.append(f"--model={model}")
+    if effort:
+        argv.append(f"--effort={effort}")
     if spec:
         argv.append(f"--parallel={spec}")
     argv += options.argv()
@@ -388,6 +399,7 @@ def spawn_detached_resume(
     steer: str = "",
     preset: str = "",
     model: str = "",
+    effort: str = "",
     config_paths: tuple[pathlib.Path, ...] = (),
     flags: Sequence[str] = (),
     images: Sequence[operator_images.EncodedImage] = (),
@@ -407,6 +419,7 @@ def spawn_detached_resume(
             directive refuses here with the message the child would print.
         preset: The `--preset` the execution continues under, when any.
         model: The `--model` the execution continues under, when any.
+        effort: The `--effort` the execution continues at, when any.
         config_paths: The front-end's explicit config, when any.
         flags: Further `resume` options.
         images: The images sent with the instruction, stored in the session before the
@@ -436,6 +449,8 @@ def spawn_detached_resume(
         argv.append(f"--preset={preset}")
     if model:
         argv.append(f"--model={model}")
+    if effort:
+        argv.append(f"--effort={effort}")
     if steer:
         argv.append(f"--steer={steer}")
     argv.extend(flags)

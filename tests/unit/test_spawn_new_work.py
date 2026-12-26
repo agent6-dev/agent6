@@ -332,6 +332,7 @@ def test_parallel_partial_spawn_failure_surfaces(
         *,
         preset: str,
         model: str,
+        effort: str,
         spec: str,
         options: object = None,
         config_paths: object = (),
@@ -349,6 +350,7 @@ def test_parallel_partial_spawn_failure_surfaces(
         *,
         preset: str = "",
         model: str = "",
+        effort: str = "",
     ) -> None:
         del cwd, segments, config_paths, preset, model
 
@@ -448,6 +450,9 @@ def test_argv_carries_the_model_route(
     assert captured[-1][1:] == ["plan", "--preset", "no_review", "--model=o/m", "--", "t"]
     spawn.spawn_new_work(tmp_path, "run", "/parallel 2 -- t", model="o/m")
     assert captured[-1][1:] == ["run", "--model=o/m", "--parallel=2", "--", "t"]
+    spawn.spawn_new_work(tmp_path, "run", "/parallel 2 -- t", model="small", effort="high")
+    flags = ["--model=small", "--effort=high", "--parallel=2"]
+    assert captured[-1][1:] == ["run", *flags, "--", "t"]
 
 
 @pytest.mark.parametrize("mode", ["run", "plan", "ask"])

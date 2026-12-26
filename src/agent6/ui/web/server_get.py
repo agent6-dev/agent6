@@ -57,7 +57,7 @@ def send_metrics(handler: server._Handler) -> None:
 
 
 def send_model_routes(handler: server._Handler) -> None:
-    """Send model routes for a mode and preset; an unknown mode is 422."""
+    """Send the new-work rows for a mode, a preset and a model; an unknown mode is 422."""
     q = parse.parse_qs(parse.urlsplit(handler.path).query)
     mode = (q.get("mode") or ["run"])[0]
     if mode not in kinds.OPERATOR_MODES:
@@ -65,7 +65,11 @@ def send_model_routes(handler: server._Handler) -> None:
         return
     handler.send_json(
         model.model_routes_payload(
-            handler.cwd, handler.config_paths, mode=mode, preset=(q.get("preset") or [""])[0]
+            handler.cwd,
+            handler.config_paths,
+            mode=mode,
+            preset=(q.get("preset") or [""])[0],
+            model=(q.get("model") or [""])[0],
         )
     )
 
@@ -393,10 +397,14 @@ def route_session(handler: server._Handler, session_id: str, sub: str) -> None:
         question = (parse.parse_qs(parse.urlsplit(handler.path).query).get("id") or [""])[0]
         handler.send_json(actions.question_draft_payload(session_dir, question))
     elif sub == "resume_defaults":
-        preset = (parse.parse_qs(parse.urlsplit(handler.path).query).get("preset") or [""])[0]
+        query = parse.parse_qs(parse.urlsplit(handler.path).query)
         handler.send_json(
             model.resume_defaults_payload(
-                handler.cwd, handler.config_paths, session_dir, preset=preset
+                handler.cwd,
+                handler.config_paths,
+                session_dir,
+                preset=(query.get("preset") or [""])[0],
+                model=(query.get("model") or [""])[0],
             )
         )
     else:

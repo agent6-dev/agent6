@@ -261,7 +261,7 @@ def session_driver(
     cfg: config_model.Config,
     role: kinds.BuiltinRole,
     model: str | kinds.SessionDriver | None,
-    effort: kinds.EffortSetting | None,
+    effort: kinds.EffortPick | None,
 ) -> kinds.SessionDriver:
     """Return what drives a session: the `--model` pick or the record, at the `--effort` pick.
 
@@ -269,7 +269,8 @@ def session_driver(
         cfg: The loaded config.
         role: The role that drives the session's mode.
         model: A typed selector, which picks the effort anew; or a record's driver.
-        effort: The effort in place of the driver's; None keeps it.
+        effort: The effort in place of the driver's; `inherit` takes the one of its role, None
+            keeps it.
 
     Returns:
         The driver; the mode's own role when nothing was picked or recorded.
@@ -283,6 +284,8 @@ def session_driver(
         driver = cfg.selected_driver(role, model) if model else kinds.SessionDriver(role)
     if effort is None:
         return driver
+    if effort == "inherit":
+        return dataclasses.replace(driver, effort=None, effort_source="")
     return dataclasses.replace(driver, effort=effort, effort_source="flag")
 
 
@@ -291,7 +294,7 @@ def _with_driver(
     role: kinds.BuiltinRole,
     launch: child_launch.ChildLaunch | None,
     model: str | kinds.SessionDriver | None,
-    effort: kinds.EffortSetting | None,
+    effort: kinds.EffortPick | None,
 ) -> tuple[config_model.Config, dict[str, str], str]:
     """Put what drives the session in the place of its mode's role.
 
@@ -300,7 +303,7 @@ def _with_driver(
         role: The role that drives the session's mode.
         launch: A child's launch file, whose settings stand over the model and the effort.
         model: A typed selector, or a record's driver.
-        effort: The reasoning effort in place of the driver's.
+        effort: The reasoning effort in place of the driver's; `inherit` for the one of its role.
 
     Returns:
         The config, what set each key of the role that its own layers did not, and what set the
@@ -335,7 +338,7 @@ def load_session_config(
     budget_overrides: BudgetOverrides | None = None,
     sandbox_overrides: SandboxOverrides | None = None,
     model: str | kinds.SessionDriver | None = None,
-    effort: kinds.EffortSetting | None = None,
+    effort: kinds.EffortPick | None = None,
 ) -> layer_data.EffectiveConfig:
     """Load the config a session starts or resumes under, the same way at every entry point.
 
@@ -349,8 +352,8 @@ def load_session_config(
         budget_overrides: The `--max-*` flags.
         sandbox_overrides: The sandbox and approval flags, landing last.
         model: A typed `--model` selector, parsed once here, or a record's driver applied as is.
-        effort: The reasoning effort this execution runs at; None keeps the one of the record, of
-            the picked role or of the config.
+        effort: The reasoning effort this execution runs at; `inherit` takes the role's from the
+            config, and None keeps the one of the record, of the picked role or of the config.
 
     Returns:
         The effective config, checked runnable for the mode's role.

@@ -32,6 +32,8 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = ("default", "helper", "planner", "revie
 EffortLevel = Literal["off", "low", "medium", "high", "xhigh", "max"]
 # A written effort: a level, or `auto` for the level each backend works out for the model.
 EffortSetting = Literal["auto", "off", "low", "medium", "high", "xhigh", "max"]
+# What can be picked for a session: a written effort, or `inherit` for its role's in the config.
+EffortPick = Literal["inherit", "auto", "off", "low", "medium", "high", "xhigh", "max"]
 # When the harness runs the verify gate itself.
 VerifyWhen = Literal["finish", "turn", "never"]
 ServiceTier = Literal["standard", "flex", "fast", "auto"]

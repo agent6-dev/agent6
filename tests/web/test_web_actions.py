@@ -849,6 +849,7 @@ def test_the_composer_refuses_an_empty_resume_of_a_finished_run(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: tuple[str, ...] = (),
         images: object = (),

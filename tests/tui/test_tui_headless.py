@@ -1236,6 +1236,7 @@ def test_finished_run_bar_resumes_with_the_instruction(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:
@@ -1293,6 +1294,7 @@ def test_end_hold_follows_the_resumed_execution(tmp_path: pathlib.Path, monkeypa
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:
@@ -2026,6 +2028,7 @@ def test_dashboard_detects_a_dead_worker_and_tells_the_truth(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:

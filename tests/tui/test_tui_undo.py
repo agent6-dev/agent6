@@ -54,6 +54,7 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:
@@ -115,6 +116,7 @@ def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:
@@ -215,6 +217,7 @@ def test_fork_of_a_finished_run_hands_the_composer_to_the_unstarted_fork(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:
@@ -301,6 +304,7 @@ def test_resume_of_a_finished_run_refuses_here_and_points_at_the_composer(
         steer: str = "",
         preset: str = "",
         model: str = "",
+        effort: str = "",
         config_paths: object = (),
         flags: object = (),
     ) -> str:

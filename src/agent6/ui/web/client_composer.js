@@ -59,22 +59,26 @@ function makeComposer(id) {
   // The rows follow the session's record and the selected preset.
   const preset = el('select', 'field');
   const model = el('select', 'field');
-  for (const select of [preset, model]) fillRows(select, [{ value: '', label: '…' }]);
-  const presetRow = pickerRow([['continue under preset', preset], ['model', model]]);
-  const summary = pickerSummary([presetRow], () => ['preset: ' + pickedName(preset), pickedModel(model)]);
+  const effort = el('select', 'field');
+  const picks = { preset, model, effort };
+  for (const select of [preset, model, effort]) fillRows(select, [{ value: '', label: '…' }]);
+  const presetRow = pickerRow([['continue under preset', preset], ['model', model], ['effort', effort]]);
+  const summary = pickerSummary([presetRow], () => ['preset: ' + pickedName(preset), pickedModel(model), 'effort: ' + pickedName(effort)]);
   presetRow.style.display = summary.style.display = 'none';
   let rowRequest = 0;
   const readRows = () => {
-    const request = ++rowRequest;
-    getJSON('/api/session/' + encodeURIComponent(id) + '/resume_defaults?preset=' + encodeURIComponent(preset.value))
+    const request = ++rowRequest, asked = model.value;
+    getJSON('/api/session/' + encodeURIComponent(id) + '/resume_defaults?preset=' + encodeURIComponent(preset.value) + '&model=' + encodeURIComponent(asked))
       .then(d => {
         if (request !== rowRequest) return;
         preset.options[0].textContent = d.preset_label;
         fillRows(model, d.model_rows);
+        fillRows(effort, d.effort_rows);
+        if (model.value !== asked) readRows(); // the preset does not offer the model that the effort followed
         model.dispatchEvent(new Event('input', { bubbles: true }));
       }).catch(() => {});
   };
-  preset.onchange = readRows;
+  preset.onchange = model.onchange = readRows;
   let rowShown = false;
   let presetsFilled = false;
   const fillPresets = () => {
@@ -90,8 +94,8 @@ function makeComposer(id) {
   const settlePicks = () => {
     const sent = sentPicks.get(id);
     if (!sentPicks.delete(id)) return;
-    for (const [select, value] of [[preset, sent.preset], [model, sent.model]]) {
-      const pick = sent.execution === execution ? value : '';
+    for (const [name, select] of Object.entries(picks)) {
+      const pick = sent.execution === execution ? sent[name] : '';
       if (![...select.options].some(o => o.value === pick)) select.append(new Option(pick, pick));
       select.value = pick;
     }
@@ -109,9 +113,10 @@ function makeComposer(id) {
       (command !== '/clear' || actions?.clear === true) &&
       (command !== '/compact' || actions?.compact === true));
   };
-  const picked = () => finished ? preset.value : ''; // a live session has its own preset
+  const picked = () => ({ preset: preset.value, model: model.value, effort: effort.value });
+  const pickedPreset = () => finished ? preset.value : ''; // a live session has its own preset
   const commands = attachCommandCompletion(ta, root, commandRows);
-  const args = attachDirectiveCompletion(ta, root, commandRows, () => id, picked);
+  const args = attachDirectiveCompletion(ta, root, commandRows, () => id, pickedPreset);
   const paths = attachPathCompletion(ta, root, () => id);
   const attached = attachImages(ta, root, () => sendBtn.sync());
   const apply = () => {
@@ -156,9 +161,9 @@ function makeComposer(id) {
     const bare = !text && !attached.count();
     busy = true; apply();
     try {
-      await postJSON('/api/session/' + encodeURIComponent(id) + '/resume', attached.into({ text, preset: preset.value, model: model.value }));
-      sentPicks.set(id, { execution, preset: preset.value, model: model.value });
-      const under = [preset.value && 'preset ' + preset.value, model.value && 'model ' + model.value].filter(Boolean).join(', ');
+      await postJSON('/api/session/' + encodeURIComponent(id) + '/resume', attached.into({ text, ...picked() }));
+      sentPicks.set(id, { execution, ...picked() });
+      const under = Object.entries(picked()).filter(([, value]) => value).map(pick => pick.join(' ')).join(', ');
       if (bare) toast(under ? 'resuming the session under ' + under + '…' : 'resuming the session…');
       // A parked run is already unfinished; only a live worker or a new execution confirms a resume.
       for (let i = 0; i < 25; i++) {
@@ -244,7 +249,7 @@ function makeComposer(id) {
   }, () => finished !== null && !busy && !closed && (!!ta.value.trim() || attached.count() > 0 || (finished && !needsWork)), ta);
   row.appendChild(ta); row.appendChild(sendBtn);
   root.appendChild(summary); root.appendChild(presetRow); root.appendChild(attached.head(fieldLabel(ta, 'Message to the session'))); root.appendChild(attached.tray); root.appendChild(row); root.appendChild(refusal); root.appendChild(hint);
-  const preview = attachParallelPreview(ta, root, () => closed ? null : {preset: picked(), session_id: id});
+  const preview = attachParallelPreview(ta, root, () => closed ? null : {preset: pickedPreset(), session_id: id});
   preset.addEventListener('change', preview);
   root.quote = (note) => {
     const typed = ta.value.replace(/\s+$/, '');

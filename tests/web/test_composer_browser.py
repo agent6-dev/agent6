@@ -88,7 +88,7 @@ def test_a_sessions_button_sits_right_of_its_entry_and_sends_what_enter_sends(
     page.route("**/api/session/*/resume", lambda route: route.fulfill(json={}))
     entry = page.locator(".composer textarea")
     steer = {"text": "check the tests"}
-    resume = {"text": "check the tests", "preset": "", "model": ""}
+    resume = {"text": "check the tests", "preset": "", "model": "", "effort": ""}
     for session, name, verb, body in (
         ("live-AAA111", "Send", "steer", steer),
         ("ended-AAA111", "Send", "resume", resume),
@@ -214,7 +214,7 @@ def test_enter_in_an_empty_composer_resumes_nothing(
     expect(entry).to_have_value("")
     with page.expect_request("**/api/session/short-AAA111/resume") as request:
         button.click()
-    assert request.value.post_data_json == {"text": "", "preset": "", "model": ""}
+    assert request.value.post_data_json == {"text": "", "preset": "", "model": "", "effort": ""}
     assert not errors
 
 
@@ -590,7 +590,7 @@ def test_an_ended_session_resumes_under_a_picked_preset(
     page.locator(".composer textarea").fill("check the tests")
     with page.expect_request("**/api/session/ended-AAA111/resume") as request:
         page.get_by_role("button", name="Send", exact=True).click()
-    sent = {"text": "check the tests", "preset": "no_review", "model": ""}
+    sent = {"text": "check the tests", "preset": "no_review", "model": "", "effort": ""}
     assert request.value.post_data_json == sent
     assert not errors
 

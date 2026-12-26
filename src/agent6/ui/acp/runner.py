@@ -603,7 +603,8 @@ class RunBridge:
             tail.join(timeout=DRAIN_S)
             order.flush(None)  # a tail that outlived the drain still owes these
             if announced.execution_id == session.execution_id:
-                session.model = ""  # the run recorded it before the start row that the tail read
+                # The run recorded the picks before the start row that the tail read.
+                session.model, session.effort = "", None
         current = self.config_options(session)
         if current != session.config_options:
             # The execution recorded its route or cached a provider's listing: agent6's change.

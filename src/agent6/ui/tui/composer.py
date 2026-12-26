@@ -193,10 +193,12 @@ class ResumePicks:
     Attributes:
         preset: The preset.
         model: The role or the `provider/model`.
+        effort: The reasoning effort.
     """
 
     preset: str = ""
     model: str = ""
+    effort: str = ""
 
 
 class ResumeHost(Protocol):
@@ -209,8 +211,8 @@ class ResumeHost(Protocol):
         ...
 
 
-class ResumeOptions(forms.PickerRow):
-    """The row above a resume composer: the preset and the model the next execution runs under.
+class ResumeOptions(containers.Vertical):
+    """The rows above a resume composer: what the next execution runs under, and at which effort.
 
     Shown only while the composer resumes; the picks live on the host app, so both
     run views agree. Each first entry adds no flag and names what the resume runs
@@ -219,9 +221,13 @@ class ResumeOptions(forms.PickerRow):
     """
 
     DEFAULT_CSS = """
-    ResumeOptions { display: none; padding: 0 1; }
+    ResumeOptions { display: none; height: auto; padding: 0 1; }
     """
-    _LABELS: ClassVar = {"preset": "continue under preset", "model": "model"}
+    # The pickers of each row: a third one on the first is cut off at 80 columns.
+    _LABELS: ClassVar = (
+        {"preset": "continue under preset", "model": "model"},
+        {"effort": "effort"},
+    )
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -233,14 +239,16 @@ class ResumeOptions(forms.PickerRow):
         """Yield the labelled pickers."""
         host = self._host()
         self._rows, self._read_for = host.resume_rows(), host.resume_picks
-        for name, label in self._LABELS.items():
-            yield widgets.Static(label, classes="picker-label")
-            yield forms.Picker(
-                forms.row_options(self._rows[name]),
-                value="",
-                allow_blank=False,
-                id=f"resume-{name}",
-            )
+        for labels in self._LABELS:
+            with forms.PickerRow():
+                for name, label in labels.items():
+                    yield widgets.Static(label, classes="picker-label")
+                    yield forms.Picker(
+                        forms.row_options(self._rows[name]),
+                        value="",
+                        allow_blank=False,
+                        id=f"resume-{name}",
+                    )
 
     def _host(self) -> ResumeHost:
         """Return the app the picks live on."""
