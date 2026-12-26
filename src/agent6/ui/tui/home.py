@@ -206,6 +206,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         # The last poll's status per session; None before the first, which announces nothing.
         self._statuses: dict[str, str] | None = None
         self._marks_missing = False  # the last rows had no unmerged marks, and a notice said why
+        self._config_error = ""  # why the config did not load at the last refresh
         # The groups listed, by parent id, and the ones the operator expanded.
         self._groups: dict[str, viewmodel_listing.ListingRow] = {}
         self._expanded: set[str] = set()
@@ -262,7 +263,20 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         except errors.PackError as exc:
             self.app.sub_title = str(exc)
             return
+        self._check_config()
         self._refresh_table()
+
+    def _check_config(self) -> None:
+        """Show once why the config does not load; the rows need only the git policy in force."""
+        said = ""
+        try:
+            layer.load_effective(self.repo_cwd, self.config_paths)
+        except validation.ConfigError as exc:
+            said = str(exc)
+        # Each refresh repeats a reason that still holds.
+        if said and said != self._config_error:
+            self.app.notify(said, severity="error", timeout=15.0)
+        self._config_error = said
 
     def _read_rows(
         self, dirs: Collection[pathlib.Path]
@@ -781,7 +795,7 @@ def run_home(
     """Return the session dir the hub chose to open, or None to quit."""
     while True:
         hub = Agent6HomeApp(agent6_dir, repo_cwd, config_paths)
-        result = hub.run()
+        result = tui_app.run_view(hub)
         hub.print_detach_hint()
         if not isinstance(result, tui_app.TuiExit):
             return result

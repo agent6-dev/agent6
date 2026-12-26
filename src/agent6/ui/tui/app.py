@@ -42,6 +42,7 @@ from agent6.sessions import ipc, ipc_questions, ipc_steer, journal_types, layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import directive_actions, keymap, spawn
 from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, prompts, theme
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import format, listing, merges, policy, tail, transcript, transcript_items
 from agent6.viewmodel.session import records as state_types
@@ -1105,6 +1106,22 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             print(f"          reattach:  agent6 attach {sid}")
 
 
+def run_view(view: Agent6TUI) -> TuiExit | None:
+    """Run a view on this terminal, once the config loads.
+
+    The first git call reads agent6's git policy from the config. Read here, a config that does
+    not load raises `ConfigError` before the view takes the terminal, not inside the view.
+
+    Args:
+        view: The hub or a run view.
+
+    Returns:
+        What the view exited with.
+    """
+    git_policy.current_policy()
+    return view.run()
+
+
 def run_tui(
     session_dir: pathlib.Path,
     *,
@@ -1126,11 +1143,11 @@ def run_tui(
     app = Agent6TUI(
         session_dir, exit_on_end=exit_on_end, from_hub=from_hub, config_paths=config_paths
     )
-    result = app.run() or TuiExit()
+    result = run_view(app) or TuiExit()
     while result.open_next is not None and not from_hub:
         session_dir = result.open_next
         app = Agent6TUI(session_dir, from_hub=from_hub, config_paths=config_paths)
-        result = app.run() or TuiExit()
+        result = run_view(app) or TuiExit()
     app.print_detach_hint()
     return result
 

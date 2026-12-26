@@ -264,6 +264,58 @@ def test_the_hub_stays_open_where_agent6s_git_cannot_run(
     asyncio.run(scenario())
 
 
+def test_a_config_that_breaks_under_the_open_hub_is_shown_and_the_list_stays(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub ended when the config broke, with a traceback that held the config's values.
+
+    The hub opens on an empty list, which runs no git: agent6 reads its git policy from the
+    config at the first git call, here the one the first session brings.
+    """
+    import functools
+
+    from textual import widgets
+
+    from agent6.ui.tui import home
+
+    monkeypatch.chdir(tmp_path)
+    state = paths.state_dir(tmp_path)
+    config = paths.repo_config_path(tmp_path)
+    config.parent.mkdir(parents=True)
+    session_setup.defer_git_ops_policy(tmp_path, ())  # as `agent6` does for every command
+    seen: list[list[tuple[str, str]]] = []
+
+    async def scenario(pilot: Any) -> None:
+        screen = await waits.mounted(pilot, home.HomeScreen)
+
+        async def refresh(text: str) -> None:
+            config.write_text(text, encoding="utf-8")
+            screen.action_refresh()
+            await pilot.pause()
+            seen.append([(n.message, n.severity) for n in pilot.app._notifications])
+            pilot.app.clear_notifications()
+
+        _write_run(state, "runs", "r1", [{"type": "session.start", "mode": "run"}])
+        bad = "[sandbox]\nno_such_key = 1\n"
+        for text in (bad, bad, "", bad):
+            await refresh(text)
+        assert screen.query_one("#sessions", widgets.DataTable).row_count == 1
+        pilot.app.exit()
+
+    monkeypatch.setattr(
+        home.Agent6HomeApp,
+        "run",
+        functools.partialmethod(home.Agent6HomeApp.run, headless=True, auto_pilot=scenario),
+    )
+    assert home.run_home(state, tmp_path) is None
+    # Once per break: each refresh repeats a reason that still holds.
+    shown, repeated, fixed, again = seen
+    ((message, severity),) = shown
+    assert "sandbox.no_such_key: Extra inputs are not permitted" in message
+    assert "fix: agent6 config fix" in message and severity == "error"
+    assert (repeated, fixed, again) == ([], [], shown)
+
+
 def test_home_app_lists_runs_and_opens_the_new_task_view(tmp_path: pathlib.Path) -> None:
     import asyncio
 

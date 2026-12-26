@@ -1,20 +1,86 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The `python -m agent6.ui.tui --watch <session-dir>` entry point."""
+"""How the TUI starts and ends: `agent6 tui`, `attach --tui` and `python -m agent6.ui.tui`."""
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import pathlib
+from typing import Any
 
 import pytest
 
+from agent6 import paths
 from agent6.app.session import setup as session_setup
-from agent6.ui.cli import live
+from agent6.ui.cli import entry, live
 from agent6.ui.cli import run as cli_run
 from agent6.ui.tui import __main__ as tui_entry
 from agent6.ui.tui import app as tui_app
 from agent6.vcs.git import policy as git_policy
+from tests.unit import test_cli_sessions_list
+
+_HEADER_VALUE = "DUMMY-NOT-A-REAL-SECRET"
+# The transport owns this header, so the config does not load.
+_BAD_CONFIG = f'''
+[providers.local]
+backend = "openai"
+auth_style = "none"
+base_url = "http://127.0.0.1:9/v1"
+extra_headers = {{ "X-Api-Key" = "{_HEADER_VALUE}" }}
+'''
+
+
+def _open(
+    how: str, repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, keys: tuple[str, ...] = ()
+) -> int:
+    """Return the exit code of a TUI started one of its ways, over the session `r1`.
+
+    Each view runs without a terminal, and leaves once it is up and the keys are pressed.
+    """
+
+    async def leave(pilot: Any) -> None:
+        await pilot.pause()
+        await pilot.press(*keys)
+        pilot.app.exit()
+
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
+    monkeypatch.setattr(
+        tui_app.Agent6TUI,
+        "run",
+        functools.partialmethod(tui_app.Agent6TUI.run, headless=True, auto_pilot=leave),
+    )
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    test_cli_sessions_list._run(runs, "r1")
+    if how == "module":
+        return tui_entry.main(["--watch", str(runs / "r1")])
+    return entry.run_guarded(lambda: entry.main(how.split()))
+
+
+_WAYS = ("tui", "tui r1", "attach --tui r1", "module")
+
+
+@pytest.mark.parametrize("how", _WAYS)
+def test_a_config_that_does_not_load_refuses_before_a_view_opens(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    how: str,
+) -> None:
+    """The view crashed on it: 300 lines of traceback, the header values among them, and exit 0."""
+    config = paths.repo_config_path(tmp_path)
+    config.parent.mkdir(parents=True)
+    config.write_text(_BAD_CONFIG, encoding="utf-8")
+
+    assert _open(how, tmp_path, monkeypatch) == 2
+
+    said = capsys.readouterr()
+    first, *rest = said.err.splitlines()
+    prefix = "agent6 tui: " if how == "module" else "ERROR: "
+    assert first == f"{prefix}Config validation failed: (merged config layers)"
+    assert len(rest) == 3 and str(config) in rest[1]
+    assert _HEADER_VALUE not in said.out + said.err
 
 
 def test_a_watch_path_that_names_an_unknown_user_is_refused(

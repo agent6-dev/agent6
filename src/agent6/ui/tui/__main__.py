@@ -20,8 +20,8 @@ def main(argv: list[str] | None = None) -> int:
         argv: The command line; None reads the process's own.
 
     Returns:
-        The exit code: 2 for a missing session dir or an unknown `~user`, 3 when textual is
-        not installed.
+        The exit code: 2 for a missing session dir, an unknown `~user` or a config that does
+        not load, 3 when textual is not installed.
     """
     host_path.drop_workspace(pathlib.Path.cwd())
     parser = argparse.ArgumentParser(prog="python -m agent6.ui.tui")
@@ -60,7 +60,11 @@ def main(argv: list[str] | None = None) -> int:
     # Started from the run's workspace, with its layers: its git runs as the run's does.
     layers = tuple(args.config)
     session_setup.defer_git_ops_policy(pathlib.Path.cwd(), layers)
-    app.run_tui(session_dir, exit_on_end=args.exit_on_end, config_paths=layers)
+    try:
+        app.run_tui(session_dir, exit_on_end=args.exit_on_end, config_paths=layers)
+    except validation.ConfigError as exc:
+        print(f"agent6 tui: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 
