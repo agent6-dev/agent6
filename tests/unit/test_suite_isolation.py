@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""What a test leaves in the pytest process reaches neither the operator nor the next test."""
+"""What a test leaves in the pytest process reaches neither the operator nor the next test.
+
+A test's failure always reaches the report.
+"""
 
 from __future__ import annotations
 
@@ -40,6 +43,19 @@ def test_starts_as_no_subreaper_and_can_become_one():
     assert is_subreaper()
 """
 
+_FAILS_ON_A_NAME = """\
+import os
+
+
+def test_fails_with_a_name_that_is_not_utf8():
+    name = os.fsdecode(b"bad\\xff.txt")
+    assert not name, name
+
+
+def test_passes():
+    pass
+"""
+
 
 @pytest.fixture(scope="module")
 def between_tests() -> dict[str, str]:
@@ -61,11 +77,11 @@ def test_outside_a_test_the_environment_names_no_operator_home(
         assert pathlib.Path(value).resolve().is_relative_to(tmp), f"{name} = {value}"
 
 
-def _run_in_one_process(tmp_path: pathlib.Path, *args: str) -> None:
-    """Run a pytest session in one process of its own; every test in it passes or skips."""
+def _session(tmp_path: pathlib.Path, *args: str) -> tuple[int, str]:
+    """Run a pytest session in a process of its own; return its exit code and its output."""
     session = subprocess.run(
         [
-            *(sys.executable, "-m", "pytest", "-q", "-n", "0", "-p", "no:cacheprovider"),
+            *(sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"),
             *("--basetemp", str(tmp_path / "inner-bt"), *args),
         ],
         check=False,
@@ -74,7 +90,22 @@ def _run_in_one_process(tmp_path: pathlib.Path, *args: str) -> None:
         text=True,
         timeout=120,
     )
-    assert session.returncode == 0, session.stdout + session.stderr
+    return session.returncode, session.stdout + session.stderr
+
+
+def _run_in_one_process(tmp_path: pathlib.Path, *args: str) -> None:
+    """Run a pytest session in one process of its own; every test in it passes or skips."""
+    code, said = _session(tmp_path, "-n", "0", *args)
+    assert code == 0, said
+
+
+def _inner(tmp_path: pathlib.Path, tests: str) -> str:
+    """Return a new folder that holds the tests and a pytest configuration of its own."""
+    inner = tmp_path / "inner"
+    inner.mkdir()
+    (inner / "test_inner.py").write_text(tests, encoding="utf-8")
+    (inner / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    return str(inner)
 
 
 @jail_cases.needs_subreaper
@@ -84,11 +115,16 @@ def test_each_test_starts_in_a_process_that_is_no_subreaper(tmp_path: pathlib.Pa
     The orphans that the jail crate's tests kill became zombies of pytest. A zombie keeps its
     process group, so three of those tests failed on a group that never emptied.
     """
-    inner = tmp_path / "inner"
-    inner.mkdir()
-    (inner / "test_inner.py").write_text(_INNER_TESTS, encoding="utf-8")
-    (inner / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-    _run_in_one_process(tmp_path, "-p", "tests.conftest", str(inner))
+    _run_in_one_process(tmp_path, "-p", "tests.conftest", _inner(tmp_path, _INNER_TESTS))
+
+
+def test_a_failure_whose_message_is_not_utf8_is_reported(tmp_path: pathlib.Path) -> None:
+    """No worker could send the report: the run said `1 passed` and exited 0."""
+    inner = _inner(tmp_path, _FAILS_ON_A_NAME)
+    code, said = _session(tmp_path, "-n", "2", "-p", "tests.conftest", inner)
+    assert "INTERNALERROR" not in said, said
+    assert code == 1 and "1 failed, 1 passed" in said, said
+    assert r"AssertionError: bad\udcff.txt" in said, said
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ import pathlib
 import shutil
 import tempfile
 import termios
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from typing import Any
 
 import pytest
@@ -88,6 +88,30 @@ def _link_grammars(cache_home: pathlib.Path, grammar_cache: str) -> None:
 def pytest_configure_node(node: workermanage.WorkerController) -> None:
     """Pass the original grammar cache to workers before their XDG homes are isolated."""
     node.workerinput["grammar_cache"] = node.config.stash[_SESSION_GRAMMAR_CACHE]
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_report_to_serializable() -> Generator[None, object, object]:
+    """Let a worker send a failure whose message is not UTF-8.
+
+    execnet refuses a lone surrogate: the run then ends without the failure, and can pass.
+    """
+    return _escape_surrogates((yield))
+
+
+def _escape_surrogates(value: object) -> object:
+    """Return a report's data with each lone surrogate in its texts written as an escape."""
+    match value:
+        case str():
+            return value.encode("utf-8", "backslashreplace").decode("utf-8")
+        case dict():
+            return {_escape_surrogates(k): _escape_surrogates(v) for k, v in value.items()}
+        case list():
+            return [_escape_surrogates(item) for item in value]
+        case tuple():
+            return tuple(_escape_surrogates(item) for item in value)
+        case _:
+            return value
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
