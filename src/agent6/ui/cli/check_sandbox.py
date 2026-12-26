@@ -522,7 +522,6 @@ def _git_exposure(controls: tuple[kinds.EffectiveControl, ...]) -> None:
 
 def _folder_rows(
     cfg: config_model.Config,
-    root: pathlib.Path,
     regions: Mapping[pathlib.Path, tuple[str, str]],
     resolved_skills: skills.ResolvedSkills | None = None,
 ) -> list[kinds.DoctorCheck]:
@@ -530,7 +529,6 @@ def _folder_rows(
 
     Args:
         cfg: The config.
-        root: The workspace root.
         regions: What the commands write.
         resolved_skills: Skills discovered for the command grants, if any.
 
@@ -538,7 +536,7 @@ def _folder_rows(
         A `sandbox.skills` or `sandbox.machines` row per warning.
     """
     out: list[kinds.DoctorCheck] = []
-    for noun, warning in skill_folders.write_warnings(cfg, root, regions, resolved_skills):
+    for noun, warning in skill_folders.write_warnings(cfg, regions, resolved_skills):
         check_render.line("  ", warning, warning=True)
         out.append(kinds.DoctorCheck(name=f"sandbox.{noun}", status="WARN", detail=warning))
     return out
@@ -592,7 +590,7 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     else:
         detail = "every explicit setting works inside a container"
         out.append(kinds.DoctorCheck(name="sandbox.refusal", status="PASS", detail=detail))
-    out += _folder_rows(cfg, ws.root, skill_folders.container_regions(ws.root, writable))
+    out += _folder_rows(cfg, skill_folders.container_regions(ws.root, writable))
     _host_programs(cfg, runtime)
     check_render.line(f"  {common.sgr('effective controls', '1')} ", "(as a run resolves them):")
     for control in target_policy.container_controls(cfg):
@@ -727,9 +725,8 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         out.append(kinds.DoctorCheck(name="sandbox.grants", status="WARN", detail=warning))
     writes = tools_policy.write_grants(cfg, ws.root, grants)
     resolved_skills = None if selected == "none" else skill_tools.configured_skills(cfg)
-    out += _folder_rows(
-        cfg, ws.root, skill_folders.jail_regions(ws.root, selected, writes), resolved_skills
-    )
+    regions = skill_folders.jail_regions(ws.root, selected, writes)
+    out += _folder_rows(cfg, regions, resolved_skills)
     _host_programs(cfg)
     check_render.line(
         f"  {common.sgr('in-process file tools', '1')} ", f"({_FILE_TOOLS}; no approval):"

@@ -252,7 +252,7 @@ def test_a_skills_folder_in_a_region_that_holds_one_warns_once_for_the_whole(
     )
     machines = data / "agent6" / "machines"
     regions = skill_folders.jail_regions(workspace, "full", writes)
-    assert skill_folders.write_warnings(config, workspace, regions) == (
+    assert skill_folders.write_warnings(config, regions) == (
         (
             "skills",
             f"commands can write the skills in {store} (`sandbox.extra_write_paths` covers it):"
@@ -371,7 +371,7 @@ def _warnings(
     )
     writes = tools_policy.write_grants(config, root, tools_policy.resolve_grants(config, root))
     regions = skill_folders.jail_regions(root, isolation, writes)
-    return [line for _noun, line in skill_folders.write_warnings(config, root, regions)]
+    return [line for _noun, line in skill_folders.write_warnings(config, regions)]
 
 
 @pytest.mark.usefixtures("home_outside_tmp")
@@ -474,7 +474,7 @@ def test_a_linked_skill_a_write_grant_lies_inside_warns_for_part_of_it(
     )
     writes = tools_policy.write_grants(config, root, tools_policy.resolve_grants(config, root))
     regions = skill_folders.jail_regions(root, "full", writes)
-    assert [line for _noun, line in skill_folders.write_warnings(config, root, regions)] == [
+    assert [line for _noun, line in skill_folders.write_warnings(config, regions)] == [
         f"commands can write part of the skill in {folder / 'demo'}, which resolves to {real}"
         f" (`sandbox.extra_write_paths` entry {scripts} lies inside it): a command can rewrite"
         f" part of it, and every later run that lists `{folder}` in `skills.extra_dirs` loads it."

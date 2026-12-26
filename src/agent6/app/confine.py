@@ -148,9 +148,8 @@ def warn_sandbox_gaps(
         reporter.warn(warning)
     if cfg.sandbox.isolation == "container":
         # The container is not known yet; its commands write the workspace it mounts.
-        _warn_folders(
-            cfg, root, skill_folders.container_regions(root, None), reporter, resolved_skills
-        )
+        regions = skill_folders.container_regions(root, None)
+        _warn_folders(cfg, regions, reporter, resolved_skills)
         # Local-jail warnings follow; `sessions show` lists what a container does not enforce.
         return
     warn_unscoped(isolation, env, cfg, reporter=reporter)
@@ -363,20 +362,18 @@ def _warn_grants(
     for line in home_grant_warnings(cfg):
         reporter.warn(line)
     writes = tools_policy.write_grants(cfg, root, grants)
-    _warn_folders(
-        cfg, root, skill_folders.jail_regions(root, isolation, writes), reporter, resolved_skills
-    )
+    regions = skill_folders.jail_regions(root, isolation, writes)
+    _warn_folders(cfg, regions, reporter, resolved_skills)
 
 
 def _warn_folders(
     cfg: config_model.Config,
-    root: pathlib.Path,
     regions: Mapping[pathlib.Path, tuple[str, str]],
     reporter: app_reporter.Reporter,
     resolved_skills: skills.ResolvedSkills | None,
 ) -> None:
     """Warn for each skills or machines folder the commands write, from their regions."""
-    for _noun, line in skill_folders.write_warnings(cfg, root, regions, resolved_skills):
+    for _noun, line in skill_folders.write_warnings(cfg, regions, resolved_skills):
         reporter.warn(line)
 
 

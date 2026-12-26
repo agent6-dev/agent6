@@ -338,14 +338,13 @@ def mount_warnings(
     """
     if resolved is None:
         resolved = skill_tools.configured_skills(config)
-    said = set(write_warnings(config, root, container_regions(root, None), resolved))
-    known = write_warnings(config, root, container_regions(root, writable), resolved)
+    said = set(write_warnings(config, container_regions(root, None), resolved))
+    known = write_warnings(config, container_regions(root, writable), resolved)
     return tuple(warning for warning in known if warning not in said)
 
 
 def write_warnings(
     config: config_model.Config,
-    root: pathlib.Path,
     regions: Mapping[pathlib.Path, tuple[str, str]],
     resolved: skills.ResolvedSkills | None = None,
 ) -> tuple[tuple[str, str], ...]:
@@ -359,7 +358,6 @@ def write_warnings(
 
     Args:
         config: The run's config: `[skills]` and `sandbox.hide_paths`.
-        root: The workspace root.
         regions: What the commands write (`jail_regions` or `container_regions`).
         resolved: Skills already discovered for this execution, if any.
 
