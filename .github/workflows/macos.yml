@@ -135,6 +135,13 @@ jobs:
           "${WHEEL_PYTHON%/*}/agent6" --config none.toml check | tee check.log
           grep -Fq '[WARN] sandbox: no jail to probe: sandbox.isolation = none; commands run unconfined' check.log
 
+      - name: Run the launcher's Rust tests
+        if: inputs.run-tests
+        working-directory: src/agent6/jail
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: cargo test --locked
+
       - name: Install the test dependencies without installing the checkout
         if: inputs.run-tests
         run: uv pip install --python "$WHEEL_PYTHON" --group dev
