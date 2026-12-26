@@ -952,6 +952,53 @@ def test_model_set_requires_the_provider_before_an_openrouter_slug(
     assert 'model = "openrouter/moonshotai/kimi-k2.6"' in text
 
 
+@pytest.mark.parametrize(
+    ("entry", "piped", "prompted"),
+    [
+        (
+            'backend = "claude_code"',
+            "no known models for sub: Claude Code lists none and resolves the id itself. Set one"
+            " with: agent6 model reviewer sub/<model>, an id its --model flag accepts",
+            "No known models for sub: Claude Code lists none. Type an id its --model flag accepts.",
+        ),
+        (
+            'backend = "openai"\nbase_url = "http://localhost:1/v1"',
+            "no known models for sub: none listed or configured for a role."
+            " Set one with: agent6 model reviewer sub/<model>",
+            "No known models for sub.",
+        ),
+    ],
+    ids=["claude_code", "openai"],
+)
+def test_an_empty_model_list_says_what_to_type(
+    iso: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entry: str,
+    piped: str,
+    prompted: str,
+) -> None:
+    """Claude Code never lists a model, and neither text said so or which ids it takes."""
+
+    def signed_in(binary: str) -> str | None:
+        return None
+
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text(f"[providers.sub]\n{entry}\n", encoding="utf-8")
+    monkeypatch.setattr("agent6.providers.claude_code.login_status", signed_in)
+    monkeypatch.setattr("agent6.models.cache.list_models", _models_stub([]))
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert cli_entry.main(["model", "reviewer", "sub"]) == 2
+    assert capsys.readouterr() == ("", f"ERROR: {piped}\n")
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    assert cli_entry.main(["model", "reviewer", "sub"]) == 2
+    assert capsys.readouterr() == (f"{prompted}\n", "ERROR: no model given.\n")
+
+
 def test_model_piped_unknown_provider_errors(
     iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

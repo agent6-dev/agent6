@@ -37,6 +37,28 @@ def _models_for(config_paths: tuple[pathlib.Path, ...], provider: str) -> list[s
     return choices.provider_model_choices(eff.config, provider, on_error=common.warn)
 
 
+def _no_models_text(config_paths: tuple[pathlib.Path, ...], provider: str, role: str = "") -> str:
+    """Return what an empty model list tells the operator.
+
+    Args:
+        config_paths: The `--config` files in command-line order, if any.
+        provider: The provider without known models.
+        role: The role the command to type sets; "" at the model prompt.
+
+    Returns:
+        Claude Code's own sentence for a provider that runs it, else the general one.
+    """
+    cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
+    if isinstance(cfg.providers.get(provider), provider_config.ClaudeCodeProviderEntry):
+        return claude_code.no_models_text(provider, role)
+    if role:
+        return (
+            f"no known models for {provider}: none listed or configured for a role."
+            f" Set one with: agent6 model {role} {provider}/<model>"
+        )
+    return f"No known models for {provider}."
+
+
 def _prompt_for_provider(config_paths: tuple[pathlib.Path, ...]) -> str:
     """Return the provider picked interactively.
 
@@ -86,7 +108,7 @@ def _prompt_for_model(config_paths: tuple[pathlib.Path, ...], provider: str) -> 
             common.error(f"no model {choice}: the list has {len(options)}.")
             return None
         return choice
-    print(f"No known models for {provider}.")
+    print(_no_models_text(config_paths, provider))
     return common.safe_input("Model: ") or ""
 
 
@@ -138,10 +160,7 @@ def _print_catalog(config_paths: tuple[pathlib.Path, ...], role: str, provider: 
     """
     options = _models_for(config_paths, provider)
     if not options:
-        common.error(
-            f"no known models for {provider}: none listed or configured for a role."
-            f" Set one with: agent6 model {role} {provider}/<model>"
-        )
+        common.error(_no_models_text(config_paths, provider, role))
         return 2
     for m in options:
         print(m)

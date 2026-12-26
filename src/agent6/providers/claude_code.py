@@ -86,6 +86,27 @@ def model_id_refusal(provider: str, model: str) -> str | None:
     )
 
 
+def no_models_text(provider: str, role: str = "") -> str:
+    """Return why a Claude Code provider's model list is empty and which id to give instead.
+
+    Args:
+        provider: The provider's config name.
+        role: The role the command to type sets; "" at a prompt that takes the id itself.
+
+    Returns:
+        The sentence.
+    """
+    if role:
+        return (
+            f"no known models for {provider}: Claude Code lists none and resolves the id itself."
+            f" Set one with: agent6 model {role} {provider}/<model>, an id its --model flag accepts"
+        )
+    return (
+        f"No known models for {provider}: Claude Code lists none."
+        " Type an id its --model flag accepts."
+    )
+
+
 def _missing_binary(binary: str) -> str:
     """Return the remedy for a binary not on PATH."""
     return (
