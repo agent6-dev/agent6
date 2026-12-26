@@ -9,7 +9,8 @@ tool round returns while the CLI is blocked on its first `tools/call`; the next
 call answers every pending request in order, with later notice text in a user line
 before the last answer. When the CLI refused the whole round, that text waits for a
 later answer or for the turn's end, where it starts a turn whose first round joins
-the reply. A call that passes no tools is one process per call.
+the reply. A cut reply ends the process after the plan reading instead of
+letting the CLI continue the turn. A call that passes no tools is one process per call.
 
 The process continues only when the new history extends what this session
 produced; anything else (resume, fork, a compaction restart, a retried or
@@ -475,13 +476,12 @@ class ClaudeCodeProvider:
             thinking_cb: Receives reasoning text as it streams.
 
         Returns:
-            The reply. A prose reply has read every text the call sent, unless the first
-            round crossed a budget cap: no request follows it then.
+            The reply. No request for held texts follows a cut or a budget cap.
         """
         first = rounds[0]
         reply = self._read_round(s, first, watch, text_cb, thinking_cb)
         over = self.budget is not None and self.budget.is_exhausted()
-        if s.pending or not s.held.texts or over:
+        if s.pending or not s.held.texts or over or not s.reap.alive:
             return reply
         claude_code_protocol.send_held(s)
         rounds.append(claude_code_stream.Round(serving=first.serving, on_reply=first.on_reply))
@@ -530,6 +530,11 @@ class ClaudeCodeProvider:
             else:
                 claude_code_protocol.absorb(s, line)
         ids = tuple(str(b.get("id", "")) for b in r.blocks if b.get("type") == "tool_use")
+        if provider_types.cut_by(r.stop_reason) is not None:
+            # The CLI starts another round on its own. Wait only for the plan reading.
+            self._drain_after_round(s, (), plan_before)
+            self._close(s)
+            return self._finish_round(s, r, ids, cut_call=not r.started_calls.issubset(ids))
         if not ids:
             self._read_to_result(s, watch)
         self._drain_after_round(s, ids, plan_before)
@@ -537,7 +542,12 @@ class ClaudeCodeProvider:
         return self._finish_round(s, r, ids)
 
     def _finish_round(
-        self, s: claude_code_session.Session, r: claude_code_stream.Round, ids: tuple[str, ...]
+        self,
+        s: claude_code_session.Session,
+        r: claude_code_stream.Round,
+        ids: tuple[str, ...],
+        *,
+        cut_call: bool = False,
     ) -> provider_types.ProviderResponse:
         """Meter the round and build its response.
 
@@ -545,6 +555,7 @@ class ClaudeCodeProvider:
             s: The session.
             r: The round as read.
             ids: The round's tool_use ids.
+            cut_call: Whether the cut left a call without an assistant line.
 
         Returns:
             The response, with the CLI's own refusals under `refused`.
@@ -567,6 +578,7 @@ class ClaudeCodeProvider:
                 if b.get("type") == "tool_use"
             ),
             stop_reason=r.stop_reason,
+            cut_call=cut_call,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cache_read_tokens=cache_read,

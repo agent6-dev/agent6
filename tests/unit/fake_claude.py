@@ -17,6 +17,7 @@ Scenario keys (all optional):
   also carries an email and org, as the real one does.
 - `account_email`: what the initialize response's account block carries.
 - `malformed_initialize`: send a non-object initialize response.
+- `replay`: stdout from `system/init` on, in place of the scripted turns.
 - `init`: `{"model", "apiKeySource", "tools" (null = the advertised set),
   "version"}` for the `system/init` line.
 - `rate_limit`: `{"five_hour", "seven_day", "status", "overageStatus",
@@ -639,6 +640,11 @@ class _Fake:
                 continue
             if turn_index == 0:
                 self.first_turn_setup()
+                if replay := self.scenario.get("replay"):
+                    sys.stdout.write(replay)
+                    sys.stdout.flush()
+                    self.read_line()
+                    return
             else:
                 self.hear(msg)
             self.system_init()

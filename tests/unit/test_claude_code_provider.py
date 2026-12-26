@@ -492,6 +492,126 @@ def test_a_tool_called_by_the_name_agent6s_prompts_use_reaches_agent6(
     assert _tool_answers(cap) == [[{"type": "text", "text": "R1"}]]
 
 
+@pytest.mark.parametrize(
+    ("capture", "output", "read", "write"),
+    [("tool", 1000, 0, 9235), ("thinking", 1000, 8868, 366), ("text-to-result", 250, 723, 382)],
+)
+def test_a_cut_ends_the_process_after_the_rounds_plan_reading(
+    tmp_path: pathlib.Path, capture: str, output: int, read: int, write: int
+) -> None:
+    """The CLI starts a second round without a result, which made the provider retry the first."""
+    path = pathlib.Path(__file__).with_name("data") / f"claude-cut-{capture}.jsonl"
+    lines = _captured(path)
+    tools = [dataclasses.replace(TOOLS[0], name=name) for name in lines[0]["tools"]]
+    first = next(line["message"] for line in lines if line["type"] == "assistant")
+    binary, cap = _install(tmp_path, {"replay": path.read_text(encoding="utf-8")})
+    sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
+    budget = _budget()
+    provider = _provider(binary, budget=budget, transcript_sink=sink)
+    streamed: list[str] = []
+    try:
+        reply = provider.call(
+            system="s",
+            messages=USER0,
+            tools=tools,
+            text_delta_callback=streamed.append,
+            thinking_delta_callback=streamed.append,
+        )
+        (spawn,) = _spawns(cap)
+        assert not _alive(spawn["pid"])
+        assert not pathlib.Path(spawn["cwd"]).exists()
+        assert (reply.stop_reason, reply.cut_call) == ("max_tokens", capture == "tool")
+        assert not reply.tool_uses and reply.cost_usd is None
+        assert reply.raw["id"] == "msg_test_1"
+        assert reply.raw["content"] == first["content"]
+        assert reply.text == first["content"][0].get("text", "")
+        snap = budget.snapshot()
+        assert snap.plan_latest is not None
+        window_read = snap.plan_latest.binding
+        assert (window_read.name, window_read.used_percent) == ("seven_day", 50)
+        (usage,) = snap.per_model.values()
+        assert usage.calls == 1
+        for counts in (reply, usage):
+            assert (counts.input_tokens, counts.output_tokens) == (2, output)
+            assert (counts.cache_read_tokens, counts.cache_write_tokens) == (read, write)
+        _rescenario(tmp_path, {})
+        history = [*USER0, {"role": "assistant", "content": reply.raw["content"]}, *USER0]
+        assert provider.call(system="s", messages=history, tools=tools).text == "DONE"
+        assert len(_spawns(cap)) == 2
+    finally:
+        provider.close()
+    records = [
+        file.read_text(encoding="utf-8") for file in (tmp_path / "transcripts").glob("*.json")
+    ]
+    assert len(records) == 2
+    for record in [*records, cap.read_text(encoding="utf-8"), "".join(streamed)]:
+        assert "Output token limit hit" not in record
+        assert "neighboring slots" not in record
+
+
+@pytest.mark.parametrize("cut_call", [False, True])
+def test_a_complete_call_in_a_cut_round_needs_no_cli_verdict(
+    tmp_path: pathlib.Path, cut_call: bool
+) -> None:
+    """Built lines: a cut after a complete call, with or without another call in progress."""
+
+    def stream(kind: str, **fields: Any) -> dict[str, Any]:
+        return {"type": "stream_event", "event": {"type": kind, **fields}}
+
+    complete = {"id": "first", "name": "read_file", "input": {"path": "a"}}
+    block = {"type": "tool_use", **complete}
+    lines = [
+        {
+            "type": "system",
+            "subtype": "init",
+            "tools": [t.name for t in TOOLS],
+            "apiKeySource": "none",
+        },
+        stream("message_start", message={"id": "msg"}),
+        stream("content_block_start", index=0, content_block={**block, "input": {}}),
+        {"type": "assistant", "message": {"content": [block]}},
+        stream("content_block_stop", index=0),
+    ]
+    if cut_call:
+        second: dict[str, Any] = {**block, "id": "second", "input": {}}
+        lines.append(stream("content_block_start", index=1, content_block=second))
+    stop = "model_context_window_exceeded"
+    lines += [
+        stream("message_delta", delta={"stop_reason": stop}, usage=_usage(10, 25)),
+        stream("message_stop"),
+        # Waiting for tools/call would consume the second reading as well.
+        *(
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {
+                    "unifiedWindows": {"five_hour": {"utilization": value, "resetsAt": 1800000000}},
+                },
+            }
+            for value in (0.3, 0.4)
+        ),
+        stream("message_start"),
+    ]
+    binary, cap = _install(tmp_path, {"replay": "".join(json.dumps(line) + "\n" for line in lines)})
+    budget = _budget()
+    provider = _provider(binary, budget=budget)
+    try:
+        reply = provider.call(system="s", messages=USER0, tools=TOOLS)
+        assert (reply.stop_reason, reply.cut_call) == (stop, cut_call)
+        assert reply.tool_uses == (complete,)
+        assert reply.raw["content"] == [block]
+        plan = budget.snapshot().plan_latest
+        assert plan is not None and plan.binding.used_percent == 30
+        assert not _alive(_spawns(cap)[0]["pid"])
+    finally:
+        provider.close()
+
+
+def test_an_extra_round_without_a_cut_is_still_an_error(tmp_path: pathlib.Path) -> None:
+    binary, _ = _install(tmp_path, {"turns": [[_round(text="one"), _round(text="two")]]})
+    with pytest.raises(provider_types.ProviderError, match="started another round"):
+        _provider(binary).call(system="s", messages=USER0, tools=TOOLS)
+
+
 def test_tool_round_returns_at_message_stop_with_bare_names_and_plan_metered_budget(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -2122,6 +2242,17 @@ def test_each_round_of_a_call_is_metered_and_the_last_one_is_the_live_context(
         assert reply.last_prompt_tokens == 1030
         assert talk.call(_Q1).text == "answers Q1"
         assert len(_spawns(talk.cap)) == 1
+
+
+def test_held_texts_wait_for_the_replay_after_a_cut(tmp_path: pathlib.Path) -> None:
+    """A cut ends the child even if a notice is waiting for the end of its turn."""
+    cut = _round(text="Half", stop_reason="max_tokens")
+    with _talk(tmp_path, [_refused("t1"), cut], [_ANSWERS]) as talk:
+        assert talk.call(_Q0).text == "Half"
+        assert talk.sent() == []
+        _rescenario(tmp_path, {})
+        assert talk.call(_Q1).text == "DONE"
+        assert _user_texts(talk.cap)[-1].count("Q0") == 1
 
 
 def test_held_texts_start_no_turn_once_a_cap_is_crossed(tmp_path: pathlib.Path) -> None:

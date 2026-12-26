@@ -26,6 +26,7 @@ class Round:
 
     Attributes:
         blocks: The assistant blocks, in Anthropic shape.
+        started_calls: Tool ids from the stream, including calls without an assistant line.
         usage: The usage, from message_start and message_delta.
         stop_reason: The stop reason from message_delta.
         message_id: The message id from message_start.
@@ -36,6 +37,7 @@ class Round:
     """
 
     blocks: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    started_calls: set[str] = dataclasses.field(default_factory=set)
     usage: dict[str, Any] = dataclasses.field(default_factory=dict)
     stop_reason: str = ""
     serving: kinds.Serving = kinds.UNREPORTED
@@ -63,11 +65,13 @@ def stream_event(
         r.usage.update(message.get("usage") or {})
     elif kind == "content_block_start":
         watch.clock.mark_output()
-        block_type = (event.get("content_block") or {}).get("type")
+        opened = event.get("content_block") or {}
+        block_type = opened.get("type")
         if block_type == "thinking":
             watch.clock.enter_block("mid-thinking")
         elif block_type == "tool_use":
             watch.clock.enter_block("mid-tool-call")
+            r.started_calls.add(str(opened.get("id", "")))
     elif kind == "content_block_stop":
         watch.clock.exit_block()
         emit_delta(s, r, "", r.cb, final=True)
