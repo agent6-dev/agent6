@@ -492,6 +492,27 @@ def test_a_runs_terminal_start_clears_the_allows_its_child_holds(
     ]
 
 
+@pytest.mark.parametrize("from_next_prompt", [False, True], ids=["new-command", "next"])
+def test_an_allow_lasts_through_a_follow_up_at_next_but_not_a_new_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, from_next_prompt: bool
+) -> None:
+    """A terminal command's allow lasts through its follow-ups at `next`; a deny lasts both ways.
+
+    With no test of `from_next_prompt`, either regression passed: allows dropped at each
+    follow-up, or kept into a new terminal command.
+    """
+    monkeypatch.setattr(ipc, "_shared_standing", {})
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+    ipc.set_session_allow(tmp_path, ipc.COMMAND_SCOPE)
+    ipc.set_session_deny(tmp_path, "mcp.notes")
+    frontend.settle_away_mode(
+        tmp_path, config_model.Config(), can_ask=True, from_next_prompt=from_next_prompt
+    )
+    kept = "session" if from_next_prompt else ""
+    assert ipc.standing_answer(tmp_path, ipc.COMMAND_SCOPE) == kept
+    assert ipc.standing_answer(tmp_path, "mcp.notes") == "session-deny"
+
+
 def test_a_shared_dir_that_is_gone_reads_as_none(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
