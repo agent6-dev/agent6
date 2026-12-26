@@ -164,7 +164,7 @@ def cloned_repository_refusal(
     states: Mapping[str, schema.StateSpec],
     configs: state_configs.MachineConfigs,
 ) -> str | None:
-    """Return the refusal for a write grant that covers the repository the states clone.
+    """Return the refusal for a write grant on the repository the states clone.
 
     Args:
         cwd: The working directory, the machine's workspace.
@@ -255,10 +255,11 @@ def movable_warnings(
         configs: The run's resolved configs.
 
     Returns:
-        One per grant that covers the repository of states that work in clones of it. Then one per
-        grant that lets commands move the workspace, and one per link that they can change on the
-        way to a file: none unless the workspace holds a file of the machine, under its name or
-        its resolved one, and a `tool` or `mode = "run"` state resolves to `full`.
+        For states that work in clones, one warning per write grant that covers the source
+        repository or targets its git directory or a path inside it. Then one per grant that lets
+        commands move the workspace, and one per link that they can change on the way to a file:
+        none unless the workspace holds a file of the machine, under its name or its resolved one,
+        and a `tool` or `mode = "run"` state resolves to `full`.
     """
     root = cwd.resolve()
     lines: list[str] = []

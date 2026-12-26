@@ -206,7 +206,11 @@ Run start and `agent6 check sandbox` warn about it.
 
 A linked worktree needs the repository git directory, including `worktrees/<name>` with its HEAD and index.
 Commands get a read-only bind at the real path under `full`, a read and execute rule under `partial`, regardless of `protect_git`.
-A write grant that covers the repository lets the commands of a run in another checkout write the repository itself, `.git` included: `sandbox.protect_git = "on"` refuses there, and `"auto"` warns.
+From another checkout, a write grant covering the repository lets commands write the whole repository, including `.git`.
+A grant at or inside its git directory lets them write there.
+With `sandbox.protect_git = "on"`, agent6 refuses to start.
+With `sandbox.protect_git = "auto"`, agent6 warns when commands run in a jail and `git.control = "agent6"`.
+In a linked worktree, agent6 refuses to start if `sandbox.extra_write_paths` grants write access at or inside the repository's git directory, regardless of `sandbox.protect_git`.
 
 ### Masks and refusals
 
