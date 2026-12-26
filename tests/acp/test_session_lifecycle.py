@@ -990,6 +990,36 @@ def test_list_and_resume_start_no_git_past_the_workspace_check(
     assert sessions.list({}) == rows and started == []
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_folder_outside_a_repository_lists_nothing_and_starts_no_git(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, version: int
+) -> None:
+    """An editor listing a plain folder was refused, after git had been started in it."""
+    cwd = _repo(tmp_path)
+    saved = _record(cwd, "run-AAAAAA", "task", mtime=1)
+    (cwd / "sub").mkdir()
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _record(plain, "run-BBBBBB", "from when it was a repository", mtime=1)
+    started: list[object] = []
+    start = subprocess.Popen.__init__
+
+    def recorded(self: subprocess.Popen[Any], args: Any, *rest: Any, **kw: Any) -> None:
+        started.append(args)
+        start(self, args, *rest, **kw)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", recorded)
+    init = _msg(1, "initialize", protocolVersion=version)
+    asked = [str(plain), "plain", str(plain / "gone"), str(cwd / "sub")]
+    lists = [_msg(index, "session/list", cwd=path) for index, path in enumerate(asked, 2)]
+    _, empty, relative, gone, inside = _drive(b"\n".join([init, *lists]), _sessions(None))
+    assert empty["result"] == {"sessions": []}
+    assert relative["error"] == {"code": -32602, "message": "cwd must be an absolute path"}
+    assert gone["error"] == {"code": -32602, "message": f"{plain / 'gone'} is not a directory."}
+    assert [row["sessionId"] for row in inside["result"]["sessions"]] == [saved.name]
+    assert started == []
+
+
 def test_list_without_cwd_refuses_an_open_repository_whose_config_does_not_load(
     tmp_path: pathlib.Path,
 ) -> None:

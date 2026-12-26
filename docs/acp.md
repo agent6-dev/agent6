@@ -204,12 +204,13 @@ A session is one conversation in one directory.
 
 - `session/new` carries an absolute `cwd`, a git repository, whose own layered config applies
   Each execution uses that directory without changing the connection process's cwd.
-  A request that runs git in a directory (`session/new`, `session/options`, `session/list`, `session/load`, `session/resume`, `/receipt`) runs it under that directory's [`[git]` keys](security.md#7-git), and answers `-32603` with the error of a config that does not load.
+  A request that runs git in a directory (`session/new`, `session/options`, `session/load`, `session/resume`, `/receipt`) runs it under that directory's [`[git]` keys](security.md#7-git), and answers `-32603` with the error of a config that does not load, as `session/list` does.
 - the first prompt starts an `agent6 run`; every later prompt resumes it with the text as its steering instruction (an execution that died before its first checkpoint leaves nothing to resume: the next prompt starts a new run, and the editor is told)
   After an undo on another surface, the next prompt follows the run's continuation.
 - under v1 a busy session refuses a prompt rather than queueing it; under v2 the prompt [steers the run](#a-prompt-during-a-run)
 - one connection runs one prompt at a time across its sessions, and a prompt on another session queues and says for which session it waits
 - `session/list` (`cwd` optional, absolute) names the repository's resumable runs, newest first: agent6's run id as `sessionId`, the display title as `title`, the last activity as `updatedAt`; one page, no cursor.
+  It starts no git, and a folder outside a repository lists none.
   A run with no resumable state (a child, a run whose worktree is gone, a run with no checkpoint) is left out.
   A run with a live worker can be listed, but `session/resume` cannot open it yet.
   Without `cwd` it covers every repository the connection has a session open in.

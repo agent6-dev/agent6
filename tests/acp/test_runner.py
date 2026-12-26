@@ -917,7 +917,7 @@ def test_each_request_runs_its_git_under_its_own_directorys_git_keys(
             assert message["result"]["stopReason"] == "end_turn"
             monkeypatch.setattr(git_command, "invocation", recorded)
             wire.open(other, req_id=4)
-            wire.send(id=5, method="session/list", params={"cwd": str(trusting)})
+            wire.send(id=5, method="session/options", params={"cwd": str(trusting)})
             assert "result" in wire.recv()
         finally:
             wire.close()

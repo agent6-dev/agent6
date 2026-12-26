@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable, Generator
 from typing import Any
 
-from agent6 import json_shape, kinds
+from agent6 import json_shape, kinds, paths
 from agent6.app import preflight, stop
 from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
@@ -267,10 +267,7 @@ class Sessions:
             RpcError: The cwd is relative, its config does not load, or a workspace or
                 session check refuses it.
         """
-        raw_cwd = params.get("cwd")
-        if not isinstance(raw_cwd, str) or not pathlib.Path(raw_cwd).is_absolute():
-            raise rpc.RpcError(rpc.INVALID_PARAMS, "cwd must be an absolute path")
-        cwd = pathlib.Path(raw_cwd)
+        cwd = _cwd(params)
         # This directory becomes the jail's.
         with self.git_under_config(cwd) as cfg:
             refusal = preflight.git_repo_refusal(cwd)
@@ -331,6 +328,8 @@ class Sessions:
     def list(self, params: dict[str, Any]) -> dict[str, Any]:
         """Serve `session/list`: the recorded runs an editor can resume, newest first.
 
+        The `.git` on its path says whether a folder is in a repository, so no git starts.
+
         Args:
             params: An optional absolute `cwd` to list; without it, every repository this
                 connection has a session open in.
@@ -338,23 +337,26 @@ class Sessions:
         Returns:
             The reply: `sessions`, each with agent6's run id as its `sessionId`, its `cwd`,
             its display title as `title` and its last activity as `updatedAt`; one page, no cursor.
+            A folder outside a repository has none.
 
         Raises:
-            RpcError: The cwd is relative, a directory's config does not load, or a cursor
-                was passed.
+            RpcError: The cwd is relative or no directory, a repository's config does not
+                load, or a cursor was passed.
         """
         if params.get("cursor") is not None:
             raise rpc.RpcError(rpc.INVALID_PARAMS, "the listing is one page; it takes no cursor")
-        cwds = (
-            [self._repository(params)[0]]
-            if params.get("cwd") is not None
-            else sorted({s.cwd for s in self._by_id.values()})
-        )
+        if params.get("cwd") is None:
+            cwds = sorted({s.cwd for s in self._by_id.values()})
+        else:
+            cwd = _cwd(params)
+            if not cwd.is_dir():
+                raise rpc.RpcError(rpc.INVALID_PARAMS, f"{cwd} is not a directory.")
+            cwds = [cwd] if (paths.checkout_root(cwd) / ".git").exists() else []
         bucket = kinds.session_bucket(ACP_MODE)
         ranked: list[tuple[float, dict[str, Any]]] = []
         for cwd in cwds:
             state_dir = self.state_dir_for(cwd)
-            self._load_config(cwd)  # an open repository whose config does not load refuses
+            self._load_config(cwd)  # a repository whose config does not load refuses
             for row in _recorded_rows(state_dir):
                 saved = sessions_layout.SessionLayout(
                     state_dir, row.summary.session_id, subdir=bucket
@@ -728,6 +730,24 @@ class Sessions:
         if not out.ok:
             # A notification has no reply: stderr is the one channel left.
             print(f"[agent6] {out.message}", file=sys.stderr)
+
+
+def _cwd(params: dict[str, Any]) -> pathlib.Path:
+    """Return the request's `cwd`.
+
+    Args:
+        params: The request's params.
+
+    Returns:
+        The path, existing or not.
+
+    Raises:
+        RpcError: It is missing or relative.
+    """
+    raw_cwd = params.get("cwd")
+    if not isinstance(raw_cwd, str) or not pathlib.Path(raw_cwd).is_absolute():
+        raise rpc.RpcError(rpc.INVALID_PARAMS, "cwd must be an absolute path")
+    return pathlib.Path(raw_cwd)
 
 
 def _recorded_rows(state_dir: pathlib.Path) -> list[listing.ListingRow]:
