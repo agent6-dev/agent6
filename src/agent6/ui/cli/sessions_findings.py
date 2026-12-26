@@ -10,7 +10,7 @@ from typing import Literal
 
 import pydantic
 
-from agent6 import review_records
+from agent6 import errors, review_records
 from agent6.app.review import actions as review_actions
 from agent6.sessions import id
 from agent6.ui import spawn
@@ -122,6 +122,31 @@ def cmd_findings(session_id: str, *, all_findings: bool, as_json: bool) -> int:
     return 0
 
 
+# The flag that sets each field of a finding action; the reason has words of its own.
+_FLAGS = {
+    "disposition": "--as",
+    "duplicate_of": "--duplicate-of",
+    "expected_version": "--expected-version",
+    "request_id": "--request-id",
+}
+
+
+def _flag_error(exc: pydantic.ValidationError) -> str:
+    """Return why a finding action is refused, on one line, each fault by the flag to change."""
+    parts: list[str] = []
+    for issue in exc.errors():
+        field = ".".join(str(part) for part in issue["loc"])
+        if field == "reason":
+            parts.append("--reason must have 1 to 2,000 characters")
+        elif not field and exc.title == review_records.FindingResolution.__name__:
+            # The resolution's one rule over two flags.
+            parts.append("--as duplicate needs --duplicate-of FINDING_ID")
+        else:
+            words = errors.issue_words(issue)
+            parts.append(f"{_FLAGS.get(field, field)}: {words}" if field else words)
+    return "; ".join(parts)
+
+
 def cmd_fix(
     session_id: str,
     finding_ids: tuple[str, ...],
@@ -167,13 +192,10 @@ def cmd_fix(
                 pathlib.Path.cwd(), saved.session_id, steer=text, config_paths=config_paths
             ),
         )
-    except (
-        review_actions.ReviewActionError,
-        id.SessionIdError,
-        pydantic.ValidationError,
-        OSError,
-        ValueError,
-    ) as exc:
+    except pydantic.ValidationError as exc:
+        common.error(_flag_error(exc))
+        return 2
+    except (review_actions.ReviewActionError, id.SessionIdError, OSError, ValueError) as exc:
         common.error(str(exc))
         return 2
     for result in results:
@@ -229,13 +251,10 @@ def cmd_action(
             reason=reason if action == "reopen" else None,
         )
         result = review_actions.act(saved.session_dir, finding_id, request, source="cli")
-    except (
-        review_actions.ReviewActionError,
-        id.SessionIdError,
-        pydantic.ValidationError,
-        OSError,
-        ValueError,
-    ) as exc:
+    except pydantic.ValidationError as exc:
+        common.error(_flag_error(exc))
+        return 2
+    except (review_actions.ReviewActionError, id.SessionIdError, OSError, ValueError) as exc:
         common.error(str(exc))
         return 2
     print(

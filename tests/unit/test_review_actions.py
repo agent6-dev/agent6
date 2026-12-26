@@ -437,6 +437,54 @@ def test_cli_resolve_reopen_and_findings(
     assert review_actions.read_review(saved.session_dir).findings[0].status == "open"
 
 
+_REASON = "--reason must have 1 to 2,000 characters"
+_BLANK = "String should have at least 1 character"
+
+
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        (("resolve", "--as", "fixed", "--reason", " "), _REASON),
+        (("resolve", "--as", "fixed", "--reason", "x" * 2001), _REASON),
+        (("reopen", "--reason", ""), _REASON),
+        (
+            ("resolve", "--as", "duplicate", "--reason", "Same"),
+            "--as duplicate needs --duplicate-of FINDING_ID",
+        ),
+        (
+            ("resolve", "--as", "duplicate", "--duplicate-of", "", "--reason", ""),
+            f"{_REASON}; --duplicate-of: {_BLANK}",
+        ),
+        (
+            ("resolve", "--as", "fixed", "--reason", "Done", "--expected-version", "-1"),
+            "--expected-version: Input should be greater than or equal to 0",
+        ),
+        (("reopen", "--reason", "Again", "--request-id", " "), f"--request-id: {_BLANK}"),
+        (("steer", "--request-id", " "), f"--request-id: {_BLANK}"),
+    ],
+)
+def test_a_refused_finding_action_names_the_flag(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+    said: str,
+) -> None:
+    """It printed `1 validation error for FindingResolution`, the input and a link."""
+    saved = review_helpers.reviewed_session(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    before = saved.logs_path.read_bytes()
+    verb, *flags = command
+    argv = (
+        ["steer", saved.session_id, "--finding", "f1"]
+        if verb == "steer"
+        else ["sessions", verb, saved.session_id, "f1"]
+    )
+    assert cli_entry.main([*argv, *flags]) == 2
+    assert capsys.readouterr() == ("", f"ERROR: {said}\n")
+    assert saved.logs_path.read_bytes() == before
+
+
 def test_cli_finding_fix_refuses_a_finished_run_without_starting_one(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
