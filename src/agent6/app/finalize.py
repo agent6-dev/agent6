@@ -502,6 +502,18 @@ def _print_run_branch_footer(
     _print_left_out(layout, cwd=cwd, ref=ref, reporter=reporter)
 
 
+def print_undone(new_id: str, undone_text: str, *, reporter: app_reporter.Reporter) -> None:
+    """Print the command that continues the fork `/undo` made, with the message taken back.
+
+    Args:
+        new_id: The fork's id.
+        undone_text: The message taken back.
+        reporter: Receives the lines.
+    """
+    reporter.out(f"\n[agent6] undone: continue as {new_id} with your message back to edit:")
+    reporter.out(f"    agent6 resume {new_id} --steer {undone_text!r}")
+
+
 def print_resume(layout: sessions_layout.SessionLayout, *, reporter: app_reporter.Reporter) -> None:
     """Print the command that resumes the session, or why none can.
 

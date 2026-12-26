@@ -252,11 +252,12 @@ def _manifest_refusal(
     session_id: str,
     manifest: sessions_manifest.SessionManifest,
 ) -> str:
-    """Return why the session's record rules out an undo, before anything is committed.
+    """Return why the folder or the session's record rules out an undo, before any commit.
 
-    A model-controlled run has no chain, and a chain ref written for it is one auto_merge
-    would merge. Merged work predates the checkpoint, other sessions' work included. A worktree
-    the manifest cannot place, or that is gone, leaves nothing to rewind.
+    An ask needs no repository, and an undo does. A model-controlled run has no chain, and a
+    chain ref written for it is one auto_merge would merge. Merged work predates the checkpoint,
+    other sessions' work included. A worktree the manifest cannot place, or that is gone, leaves
+    nothing to rewind.
 
     Args:
         cwd: The repository.
@@ -267,6 +268,8 @@ def _manifest_refusal(
     Returns:
         The refusal, "" when the record allows the undo.
     """
+    if not git_read.is_git_repo(cwd):
+        return f"{cwd} is not a git repository."
     if (refusal := sessions_manifest.model_git_refusal(manifest, "undo")) is not None:
         return refusal
     if (stamp := resume_record.covering_stamp(cwd, manifest)) is not None:

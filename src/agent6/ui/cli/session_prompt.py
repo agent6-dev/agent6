@@ -84,7 +84,8 @@ def end_of_session_prompt(
         model: The invocation's `--model`.
 
     Returns:
-        The last execution's exit code. A refusal (exit 2) ends the asking; a failure does not.
+        The last execution's exit code. A refusal (exit 2) ends the asking; a failure or a
+        declined `/undo` does not.
     """
     while True:
         try:
@@ -109,7 +110,7 @@ def end_of_session_prompt(
             )
             continue
         try:
-            rc = resume._cmd_resume(
+            code = resume._cmd_resume(
                 config_paths,
                 session_id,
                 force=False,
@@ -120,7 +121,11 @@ def end_of_session_prompt(
                 model=model,
             )
         except KeyboardInterrupt:
-            rc = session_status.EXIT_OPERATOR_STOP  # Ctrl-C outside the loop leaves as an exception
+            # Ctrl-C outside the loop leaves as an exception.
+            code = session_status.EXIT_OPERATOR_STOP
+        if code == 2 and answer == "/undo":
+            continue  # declined: nothing ran, so the session waits as before
+        rc = code
         if rc == 2:
             return rc
         if session_dir is not None and not follow_up_on_offer(session_dir):

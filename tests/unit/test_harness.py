@@ -9792,6 +9792,41 @@ def test_a_parked_run_wakes_on_a_late_answer(
     assert _texts(conversation)[-1].startswith("OPERATOR ANSWERS")
 
 
+def test_a_parked_run_stays_parked_after_a_declined_undo(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A declined `/undo` woke the parked run, which called the model with nothing to do."""
+    prompts, _log = _gate(tmp_path)
+    ev = _EventCapture()
+    steers = ["/undo"]
+    declined: list[str] = []
+
+    def decline() -> None:
+        declined.append("undo")
+
+    wf = _wf(
+        prompts=prompts,
+        events=ev,
+        bridge=operator_bridge.OperatorBridge(
+            steer_requested=lambda: bool(steers),
+            steer_prompt=lambda: steers.pop(0),
+            undo_forker=decline,
+        ),
+    )
+    polls: list[float] = []
+
+    def steer_after_a_poll(seconds: float) -> None:
+        polls.append(seconds)
+        steers.append("Carry on.")
+
+    monkeypatch.setattr(loop_steer.time, "sleep", steer_after_a_poll)
+    conversation = loop_conversation.Conversation()
+    assert loop_steer.park_for_steer(wf, conversation, _state(), turn=1, reason="quiet") is None
+    assert declined == ["undo"] and len(polls) == 1
+    assert [e["type"] for e in ev.events].count("loop.parked.resumed") == 1
+    assert _texts(conversation)[-1].endswith("Carry on.")
+
+
 def test_the_snapshot_carries_the_delivered_question_ids(tmp_path: pathlib.Path) -> None:
     """Delivered ids survive a resume, so an answer is neither repeated nor lost."""
     snap = _resume_snapshot(delivered_questions=("question-3",))

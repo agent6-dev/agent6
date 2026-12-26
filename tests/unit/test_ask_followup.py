@@ -281,6 +281,49 @@ def test_a_question_after_undo_resumes_the_fork(
     assert {path.name for path in asks.iterdir()} == {"root", fork, last}
 
 
+def test_an_undo_outside_a_repository_is_refused_without_a_model_call(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`/undo` in an ask with no repository printed a git error, and the model was then called."""
+    with launch_env.scripted_provider(["One.", "Two.", "Three."]) as (url, calls):
+        asks = _prepare(tmp_path, monkeypatch, url)
+        terminal = _Terminal("ask", "-i", "--session-id", "root", "question one")
+        for line in ("question two", "/undo"):
+            terminal.answer(line)
+        terminal.answer("/exit")
+        assert terminal.close() == 2, terminal.text()
+
+    shown = terminal.text()
+    assert len(calls) == 2, shown
+    assert shown.count(f"REFUSING: {tmp_path / 'work'} is not a git repository.\r\n") == 1, shown
+    assert "fatal:" not in shown and "could not be committed" not in shown, shown
+    # The session stands as its last answer left it.
+    assert _types(asks / "root", "session.resume", "session.undone") == ["session.resume"]
+    stops = [row["reason"] for row in _rows(asks / "root") if row["type"] == "session.stop"]
+    assert stops == ["answered", "answered"]
+    assert [path.name for path in asks.iterdir()] == ["root"]
+
+
+def test_next_asks_again_after_a_declined_undo(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An `/undo` with nothing to take back resumed the run and called the model."""
+    following = b"next (/exit to finish): "
+    with launch_env.scripted_provider([launch_env.FINISH] * 3) as (url, calls):
+        runs = _prepare(tmp_path, monkeypatch, url).parent / "runs"
+        _commit_the_notes(tmp_path / "work")
+        terminal = _Terminal("run", "--session-id", "root", "Read the notes")
+        terminal.answer("/undo", following)
+        spent = len(calls)
+        terminal.answer("/exit", following)
+        assert terminal.close() == 0, terminal.text()
+
+    shown = terminal.text()
+    assert "nothing to undo: root is at its opening message." in shown, shown
+    assert len(calls) == spent == 1, shown
+    assert _types(runs / "root", "session.resume") == []
+
+
 def test_a_follow_up_takes_what_the_command_page_lists_for_ask(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

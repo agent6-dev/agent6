@@ -13,10 +13,31 @@ import time
 import uuid
 from collections.abc import Callable
 
-from agent6 import budget
-from agent6.app import resume
+from agent6 import budget, errors
+from agent6.app import finalize, reporter, resume, undo
 from agent6.app.session import setup as session_setup
 from agent6.ui.cli import common, run
+
+
+def _undo(config_paths: tuple[pathlib.Path, ...], session_id: str) -> bool:
+    """Take back the last message of a session that is not running, without a model call.
+
+    Args:
+        config_paths: The `--config` files the fork is stamped under.
+        session_id: The session.
+
+    Returns:
+        Whether the fork exists; the reason it does not, or how to continue it, is printed.
+    """
+    try:
+        undone = undo.undo_fork(config_paths, session_id, cwd=pathlib.Path.cwd())
+    except errors.GitError as exc:
+        common.error(str(exc))
+        return False
+    if undone is None:
+        return False
+    finalize.print_undone(*undone, reporter=reporter.STDIO_REPORTER)
+    return True
 
 
 def _cmd_resume(
@@ -53,11 +74,14 @@ def _cmd_resume(
         budget_settled: Receives the execution's budget tracker once its spend is settled.
 
     Returns:
-        The exit code from `app.resume.resume_task`.
+        The exit code from `app.resume.resume_task`; for an `/undo`, which starts no execution, 0
+        or 2 when it was declined.
     """
     if (problem := common.steer_problem(steer, "next")) is not None:
         common.error(f"--steer: {problem}")
         return 2
+    if steer.strip().lower() == "/undo" and not merge_from:
+        return 0 if _undo(config_paths, session_id) else 2
     return resume.resume_task(
         config_paths,
         session_id,

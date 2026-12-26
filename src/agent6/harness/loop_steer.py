@@ -533,7 +533,9 @@ def park_for_steer(
             if harness.bridge.stop():
                 return finish_stop(harness, turn, state, parked=True)
             if verb is not None:
-                return steer_outcome(harness, verb, turn, state)
+                if (end := steer_outcome(harness, verb, turn, state)) is not None:
+                    return end
+                continue  # a declined /undo gives the run nothing to do
             # Injected (or a bare poke): the run continues where it parked.
             harness.emit(journal.LoopParkedResumed(turn=turn))
             return None

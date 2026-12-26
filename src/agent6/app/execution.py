@@ -211,9 +211,7 @@ def report_end(
     harness_gate = cfg.models.effective(inputs.role).verify != "never"
     # The operator's own ends come first: `/undo` and `/detach` end an ask as they end a run.
     if result.reason == "undone" and undo_outcome:
-        new_id, undone_text = undo_outcome[-1]
-        reporter.out(f"\n[agent6] undone: continue as {new_id} with your message back to edit:")
-        reporter.out(f"    agent6 resume {new_id} --steer {undone_text!r}")
+        finalize.print_undone(*undo_outcome[-1], reporter=reporter)
         return ExecutionEnd(finalize.session_exit_code(result, harness_gate=harness_gate))
     if result.unrecorded is not None:
         # The caller releases the worker lock before spawning the background resume.
