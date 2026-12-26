@@ -10,18 +10,16 @@ remote returns is executed: agent6 reads JSON, compares strings and opens one ch
 
 from __future__ import annotations
 
-import json
+import dataclasses
 import secrets
 import time
-from typing import Any
 from urllib import parse
-
-import httpx2
 
 from agent6.config import mcp_sign_in, sandbox_config, secret_store
 from agent6.mcp import challenge as challenge_header
-from agent6.mcp import protocol, redaction
+from agent6.mcp import redaction
 from agent6.providers import oauth_discovery, oauth_guard, oauth_mcp, oauth_protocol, provider_types
+from agent6.tools import mcp_client
 from agent6.ui.cli import common, connect_oauth
 
 # The most characters of a remote's text one line shows.
@@ -48,25 +46,39 @@ def save(name: str, sign_in: mcp_sign_in.SignIn) -> None:
         raise RefusedError(f"the sign-in could not be stored: {exc}") from exc
 
 
+def without_sign_in(spec: mcp_client.MCPServerSpec) -> mcp_client.MCPServerSpec:
+    """Return a `url` server's spec whose requests carry no sign-in, stored or not.
+
+    Args:
+        spec: The server's spec, as `mcp_server_spec` built it.
+
+    Returns:
+        The spec; a spawned server's unchanged.
+    """
+    if spec.http is None:
+        return spec
+    return dataclasses.replace(spec, http=dataclasses.replace(spec.http, credential=None))
+
+
 def sign_in_interactively(
-    name: str, srv: sandbox_config.MCPServerEntry, flow: str
+    spec: mcp_client.MCPServerSpec, srv: sandbox_config.MCPServerEntry, flow: str
 ) -> mcp_sign_in.SignIn | int:
     """Run the sign-in the server asks for and return it, unsaved.
 
     Args:
-        name: The server's name under `mcp.servers`.
+        spec: The server's spec, as `mcp_server_spec` built it.
         srv: The server's entry: a `url` server without `token_env`.
         flow: `auto`, `browser` or `paste`.
 
     Returns:
-        The sign-in; else the HTTP status of the server's answer, which asked for none.
+        The sign-in; else the HTTP status of the server's last answer, which asked for none.
 
     Raises:
         RefusedError: The operator declined, or a step failed; nothing is stored.
     """
     guard = oauth_guard.Guard.for_server(srv.url, trust_env=srv.http_trust_env)
     try:
-        return _sign_in(name, srv, flow, guard)
+        return _sign_in(spec, srv, flow, guard)
     except oauth_guard.NoAnswerError as exc:
         hint = f"; {oauth_guard.DIRECT}" if srv.http_trust_env else ""
         raise RefusedError(f"{shown(str(exc))}{hint}") from exc
@@ -75,27 +87,38 @@ def sign_in_interactively(
 
 
 def _sign_in(
-    name: str, srv: sandbox_config.MCPServerEntry, flow: str, guard: oauth_guard.Guard
+    spec: mcp_client.MCPServerSpec,
+    srv: sandbox_config.MCPServerEntry,
+    flow: str,
+    guard: oauth_guard.Guard,
 ) -> mcp_sign_in.SignIn | int:
     """Discover, ask, register, authorize and exchange, in the MCP authorization page's order.
 
     Args:
-        name: The server's name under `mcp.servers`.
+        spec: The server's spec, started once without a sign-in to see whether it asks for one.
         srv: The server's entry.
         flow: `auto`, `browser` or `paste`.
         guard: The guard for this server's sign-in.
 
     Returns:
-        The sign-in; else the HTTP status of the server's answer, which asked for none.
+        The sign-in; else the HTTP status of the server's last answer, which asked for none.
 
     Raises:
-        RefusedError: The operator declined, or no code came back.
+        RefusedError: The server gave no answer, the operator declined, or no code came back.
     """
-    answer = _first_answer(name, srv.url, guard)
-    if answer.status_code != 401:
-        return answer.status_code
+    name = spec.name
+    asking = without_sign_in(spec)
+    manager = mcp_client.MCPManager.start([asking])
+    try:
+        answered = asking.http.answered if asking.http is not None else None
+        if answered is None:
+            raise RefusedError(shown(manager.failures[0].error))
+    finally:
+        manager.close()
+    if answered.status != 401:
+        return answered.status
     print(f"MCP server {name} at {redaction.display_url(srv.url)} asks for a sign-in.")
-    challenge = challenge_header.parse_challenge(answer.headers.get("www-authenticate", ""))
+    challenge = challenge_header.parse_challenge(answered.challenge)
     resource = oauth_discovery.find_resource(srv.url, challenge, guard)
     stored = stored_sign_in(name, srv)
     wanted = stored.scope_wanted if stored is not None else ""
@@ -159,45 +182,6 @@ def _sign_in(
         scope=oauth_mcp.scope_union(grant.scope) or scope,
         scope_wanted="",
     )
-
-
-def _first_answer(name: str, url: str, guard: oauth_guard.Guard) -> httpx2.Response:
-    """Send the server one `initialize` without a token and return its answer.
-
-    Args:
-        name: The server's name.
-        url: The server's configured `url`, dialled as a run dials it.
-        guard: The guard, for its sender and `http_trust_env`.
-
-    Returns:
-        The answer; any status but 401 asks for no sign-in.
-
-    Raises:
-        RefusedError: The server could not be reached.
-    """
-    payload: dict[str, Any] = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": protocol.HANDSHAKE_VERSIONS[0],
-            "capabilities": {},
-            "clientInfo": protocol.client_info(),
-        },
-    }
-    headers = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
-    try:
-        answer = guard.sender(
-            "POST",
-            httpx2.URL(url),
-            address=None,
-            headers=headers,
-            content=json.dumps(payload).encode("utf-8"),
-            trust_env=guard.trust_env,
-        )
-    except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
-        raise RefusedError(shown(f"could not reach MCP server {name!r}: {exc}")) from exc
-    return answer
 
 
 def stored_sign_in(name: str, srv: sandbox_config.MCPServerEntry) -> mcp_sign_in.SignIn | None:

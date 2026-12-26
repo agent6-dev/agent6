@@ -131,11 +131,24 @@ class MCPSessionExpiredError(MCPHttpError):
     """
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Answered:
+    """What the headers of one answer say about a sign-in.
+
+    Attributes:
+        status: The HTTP status.
+        challenge: The `WWW-Authenticate` header; "" when absent.
+    """
+
+    status: int
+    challenge: str
+
+
 @dataclasses.dataclass(slots=True, repr=False)
 class HttpTransport:
     """A connection to one MCP server.
 
-    Not frozen: `session_id` is live connection state; the rest is
+    Not frozen: `session_id` and `answered` are live connection state; the rest is
     config.
 
     Attributes:
@@ -151,6 +164,8 @@ class HttpTransport:
             on every later request and cleared on the 404 that means it expired; "" for a
             stateless server.
         editor_headers: The editor's validated fields, None for configured servers.
+        answered: The answer to the last request or notification; None when that got none, and
+            before the first. A reply to a server's own request leaves it alone.
     """
 
     name: str
@@ -162,6 +177,7 @@ class HttpTransport:
     editor_headers: tuple[tuple[str, str], ...] | None = None
     # Another call can refresh the token while this one waits for its response.
     _sent: set[str] = dataclasses.field(default_factory=set, init=False)
+    answered: Answered | None = dataclasses.field(default=None, init=False)
 
     @property
     def credentials(self) -> redaction.Redactor:
@@ -319,12 +335,17 @@ class HttpTransport:
                 for resent in (False, True):
                     if token:
                         self._sent.update((token, f"Bearer {token}"))
+                    if "method" in payload:
+                        self.answered = None
                     with client.stream(
                         "POST",
                         self.url,
                         headers=self._headers(version, payload, marks, token),
                         content=content,
                     ) as response:
+                        if "method" in payload:
+                            challenge = response.headers.get("www-authenticate", "")
+                            self.answered = Answered(response.status_code, challenge)
                         if response.status_code == 401 and self.credential is not None:
                             token = self._after_401(self.credential, token, resent=resent)
                             continue

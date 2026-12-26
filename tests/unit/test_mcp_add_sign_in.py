@@ -58,6 +58,43 @@ def test_add_signs_in_lists_the_tools_then_writes_the_entry_and_the_sign_in(
     assert "at-1" not in out and "rt-1" not in out
 
 
+@pytest.mark.parametrize("wire", [env.LEGACY, env.MODERN])
+def test_add_signs_in_to_a_server_that_asks_past_its_initialize(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    wire: str,
+) -> None:
+    """`auth/scope-step-up`: the add asked with one `initialize`, which got no 401.
+
+    It then failed with `needs a sign-in: run agent6 connect mcp.s`, for an entry not written.
+    """
+    fakes.wire = wire
+    code, out, _err = _add(fakes, capsys, monkeypatch, answers=["y", env.paste])
+    assert code == 0
+    assert "\ns: 1 tool\n" in out
+    assert _entry(tmp_path) == {"url": fakes.url, "oauth_client_id": ""}
+    stored = env.stored()
+    assert stored is not None and stored.access_token == "at-1"
+    assert ("initialize" in fakes.methods) is (wire == env.LEGACY)
+
+
+def test_add_of_a_server_on_a_closed_port_says_so_and_writes_nothing(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fakes.close_mcp()
+    assert _add(fakes, capsys, monkeypatch, answers=[]) == (
+        1,
+        "",
+        "ERROR: server 's' unreachable (ConnectError)\n       nothing was written to config.\n",
+    )
+    assert _entry(tmp_path) is None
+
+
 @pytest.mark.parametrize("stop", ["declined", "wrong state", "no tools"])
 def test_a_stopped_sign_in_or_probe_writes_neither_the_entry_nor_the_sign_in(
     fakes: env.Fakes,

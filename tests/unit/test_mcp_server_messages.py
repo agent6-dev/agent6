@@ -162,6 +162,28 @@ def test_a_ping_on_the_stream_is_answered_before_the_answer_arrives(http_server:
         mgr.close()
 
 
+def test_the_answer_to_a_reply_does_not_replace_the_answer_to_the_request(
+    http_server: Any,
+) -> None:
+    """The server's 202 to agent6's reply came after its 200 to the call that carried the ping."""
+
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        handler.wfile.write(_event({"jsonrpc": "2.0", "id": "ping-1", "method": "ping"}))
+        handler.wfile.write(_event(_result(request, "done")))
+
+    url, posted = http_server(answer)
+    mgr = _manager(url)
+    try:
+        assert mgr.call("mcp__s__t", {})["content"][0]["text"] == "done"
+        spec = mgr.server_spec("s")
+    finally:
+        mgr.close()
+    assert {"jsonrpc": "2.0", "id": "ping-1", "result": {}} in posted
+    assert spec is not None and spec.http is not None
+    assert spec.http.answered == mcp_http.Answered(200, "")
+
+
 def test_a_request_the_client_does_not_serve_is_refused_not_taken_as_the_answer(
     http_server: Any,
 ) -> None:

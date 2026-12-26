@@ -659,7 +659,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
 ## MCP sign-in
 
 - **What a sign-in dials, in order:**
-    - one `initialize` without a token to the configured `url`, and the server's metadata on that `url`'s origin, both dialled as a run dials the server (`http_trust_env` applies)
+    - the start of a run's connection, without a token, to the configured `url`, and the server's metadata on that `url`'s origin, both dialled as a run dials the server (`http_trust_env` applies)
     - after the operator answers `y` to `Continue? [y/N]`: the sign-in service's metadata, its registration endpoint (when agent6 registers itself) and its token endpoint
     - the operator's browser opens the authorization address; agent6 does not dial it
 - **The guard** (`oauth_guard`) holds every address a remote names:

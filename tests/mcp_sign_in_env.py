@@ -34,6 +34,7 @@ from agent6.ui.cli import entry
 NAME = "s"
 CODE = "code-do-not-print"
 LEGACY = "2025-11-25"
+MODERN = "2026-07-28"
 PASTE = "Paste the callback URL the browser landed on (hidden): "
 
 # An answer at a prompt: the text, or a function of everything printed so far.
@@ -48,11 +49,19 @@ def free_port() -> int:
 
 @dataclasses.dataclass(slots=True)
 class Fakes:
-    """An MCP server at `/mcp` and its sign-in service, each counting what it takes."""
+    """An MCP server at `/mcp` and its sign-in service, each counting what it takes.
+
+    With `wire` empty the server answers 401 to every request without a valid token. LEGACY lets
+    the handshake pass, and MODERN refuses `initialize` whatever it carries.
+    """
 
     mcp: server.ThreadingHTTPServer | None = None
     auth: server.ThreadingHTTPServer | None = None
+    wire: str = ""
     hits: list[tuple[str, str]] = dataclasses.field(default_factory=list)
+    # The `method` and the `Authorization` header of each POST to the MCP server, in order.
+    methods: list[str] = dataclasses.field(default_factory=list)
+    tokens: list[str] = dataclasses.field(default_factory=list)
     forms: list[dict[str, str]] = dataclasses.field(default_factory=list)
     valid: set[str] = dataclasses.field(default_factory=set)
     status: int = 401
@@ -75,6 +84,12 @@ class Fakes:
     def issuer(self) -> str:
         assert self.auth is not None
         return f"http://127.0.0.1:{self.auth.server_port}"
+
+    def close_mcp(self) -> None:
+        """Stop the MCP server; its `url` then names a closed port."""
+        assert self.mcp is not None
+        self.mcp.shutdown()
+        self.mcp.server_close()
 
     def count(self, who: str) -> int:
         return sum(1 for name, _ in self.hits if name == who)
@@ -111,7 +126,17 @@ class Fakes:
         if method == "GET":
             return 200, {}, json.dumps(self.as_resource()).encode()
         request = json.loads(body)
-        if auth.removeprefix("Bearer ") not in self.valid and self.status == 401:
+        asked = request["method"]
+        with self.lock:
+            self.methods.append(asked)
+            self.tokens.append(auth)
+        if self.wire == MODERN and asked == "initialize":
+            error = {"code": -32020, "message": "Missing MCP-Protocol-Version header"}
+            refused = {"jsonrpc": "2.0", "id": request["id"], "error": error}
+            return 400, {}, json.dumps(refused).encode()
+        handshake = asked == "initialize" or asked.startswith("notifications/")
+        passes = self.wire == LEGACY and handshake
+        if not passes and auth.removeprefix("Bearer ") not in self.valid and self.status == 401:
             prm = f"http://127.0.0.1:{self.mcp.server_port if self.mcp else 0}"
             prm += "/.well-known/oauth-protected-resource/mcp"
             params = {"resource_metadata": prm, "scope": self.scope, **self.challenge}
@@ -124,9 +149,12 @@ class Fakes:
             "tools/list": {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]},
             "tools/call": {"content": []},
         }
+        if self.wire == MODERN:
+            found: dict[str, Any] = {"supportedVersions": [MODERN], "capabilities": {"tools": {}}}
+            results["server/discover"] = found
         answer: dict[str, Any] = {"jsonrpc": "2.0", "id": request["id"]}
-        if request["method"] in results:
-            answer["result"] = results[request["method"]]
+        if asked in results:
+            answer["result"] = results[asked]
         else:
             answer["error"] = {"code": -32601, "message": "Method not found"}
         return (self.status if self.status != 401 else 200), {}, json.dumps(answer).encode()
@@ -267,8 +295,9 @@ def serve(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[F
 
 
 def write_config(tmp_path: pathlib.Path, fakes: Fakes, **keys: str | bool) -> pathlib.Path:
-    lines = [f'url = "{fakes.url}"', f'protocol_version = "{LEGACY}"']
-    lines += [f"{key} = {json.dumps(value)}" for key, value in keys.items()]
+    merged = {"protocol_version": LEGACY, **keys}
+    lines = [f'url = "{fakes.url}"']
+    lines += [f"{key} = {json.dumps(value)}" for key, value in merged.items()]
     path = tmp_path / "config.toml"
     path.write_text(
         "[mcp]\nenabled = true\n"

@@ -264,6 +264,20 @@ def test_http_failure_filters_only_the_body_once() -> None:
             assert str(caught.value) == "server 's' returned HTTP 401: <REDACTED><REDACTED>"
 
 
+def test_a_request_without_an_answer_leaves_no_earlier_one() -> None:
+    """The sign-in reads the last answer, so a connection that then fails must not keep one."""
+    url, _seen, httpd = _serve(_mcp_reply)
+    http = tools_mcp_http.HttpTransport("s", url)
+    assert http.answered is None
+    http.send({"id": 1, "method": "initialize"}, timeout_s=5)
+    assert http.answered == tools_mcp_http.Answered(200, "")
+    httpd.shutdown()
+    httpd.server_close()
+    with pytest.raises(tools_mcp_http.MCPHttpError, match="unreachable"):
+        http.send({"id": 2, "method": "tools/list"}, timeout_s=5)
+    assert http.answered is None
+
+
 def test_an_http_error_body_cannot_quote_a_private_value_as_json() -> None:
     value = 'escaped"private\\input'
     url, _, httpd = _serve(None, status=503, body=json.dumps({"why": [value]}).encode())

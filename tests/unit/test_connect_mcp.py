@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import json
 import pathlib
 import socket
+import sys
 from collections.abc import Iterator
 from typing import Any
 from urllib import parse
@@ -15,10 +17,11 @@ from urllib import parse
 import httpx2
 import pytest
 
-from agent6 import paths
+from agent6 import __version__, paths
 from agent6.config import mcp_sign_in, provider_config
 from agent6.providers import oauth_discovery, oauth_guard, oauth_mcp
 from agent6.ui.cli import completers, connect_mcp, connect_oauth
+from tests import mcp_peer
 from tests import mcp_sign_in_env as env
 
 
@@ -59,6 +62,30 @@ def test_a_refusal_names_the_way_forward_and_dials_nothing(
     assert env.stored() is None
 
 
+def test_an_entry_that_runs_a_command_is_refused_before_its_program_starts(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first question is a server's start, which for a command would run the program."""
+    started = tmp_path / "started"
+    command = json.dumps([sys.executable, "-c", f"open({str(started)!r}, 'w')"])
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f"[mcp]\nenabled = true\n[mcp.servers.tool]\ncommand = {command}\n", encoding="utf-8"
+    )
+    argv = ["--config", str(config), "connect", "mcp.tool"]
+    assert env.drive(capsys, monkeypatch, argv) == (
+        2,
+        "",
+        "ERROR: MCP server 'tool' runs as a command and takes credentials from its environment"
+        " (mcp.servers.tool.env in secrets.toml or mcp.servers.tool.pass_env), not a sign-in\n",
+    )
+    assert not started.exists()
+    assert fakes.hits == []
+
+
 def test_a_provider_name_never_holds_the_mcp_prefix() -> None:
     """`mcp.<name>` is never a provider: a provider name cannot hold a dot."""
     assert provider_config.provider_name_refusal("mcp.s")
@@ -80,6 +107,135 @@ def test_a_server_that_asks_for_no_sign_in_stores_nothing(
     )
     assert fakes.count("auth") == 0
     assert env.stored() is None
+
+
+# The first question
+
+
+@pytest.mark.parametrize(
+    ("setting", "wire", "asked"),
+    [
+        ("auto", env.LEGACY, ["server/discover"]),
+        ("auto", env.MODERN, ["server/discover"]),
+        (env.LEGACY, env.LEGACY, ["initialize", "notifications/initialized", "tools/list"]),
+        (env.MODERN, env.MODERN, ["tools/list"]),
+    ],
+)
+def test_a_401_to_any_request_of_the_start_begins_the_sign_in(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+    wire: str,
+    asked: list[str],
+) -> None:
+    """`auth/scope-step-up`: the server lets an `initialize` pass, or answers it HTTP 400.
+
+    `connect` asked with one `initialize`, so it took the server for one without a sign-in.
+    """
+    fakes.wire = wire
+    code, out, err = env.connect(
+        tmp_path,
+        fakes,
+        capsys,
+        monkeypatch,
+        "--flow",
+        "paste",
+        answers=["y", env.paste],
+        protocol_version=setting,
+    )
+    assert (code, err) == (0, env.PASTE)
+    assert out.endswith("\ns: 1 tool.\n")
+    stored = env.stored()
+    assert stored is not None and stored.access_token == "at-1"
+    assert fakes.methods[: len(asked)] == asked
+    assert fakes.tokens[: len(asked)] == [""] * len(asked)
+    assert set(fakes.tokens[len(asked) :]) == {"Bearer at-1"}
+
+
+def test_a_stored_token_is_not_sent_with_the_first_question(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A server that still takes the stored token is asked without it, and signs in anew."""
+    env.store(fakes)
+    fakes.valid = {"stored-access"}
+    code, _out, _err = env.connect(
+        tmp_path, fakes, capsys, monkeypatch, "--flow", "paste", answers=[env.paste]
+    )
+    assert code == 0
+    assert fakes.tokens == ["", *["Bearer at-1"] * 3]
+
+
+def _connect_to(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    *keys: str,
+) -> tuple[int, str, str]:
+    """Run `agent6 connect mcp.s` over a config whose one server is at `url`."""
+    config = tmp_path / "config.toml"
+    entry = [f"[mcp.servers.{env.NAME}]", f'url = "{url}"', *keys]
+    config.write_text("[mcp]\nenabled = true\n" + "\n".join(entry) + "\n", encoding="utf-8")
+    argv = ["--config", str(config), "connect", f"mcp.{env.NAME}"]
+    return env.drive(capsys, monkeypatch, argv)
+
+
+@pytest.mark.usefixtures("fakes")
+def test_the_first_question_is_the_start_of_a_run(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`http-standard-headers` and `request-metadata`: a bare `initialize` carried none of it."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        url = peer.spec.http.url
+        code, out, err = _connect_to(tmp_path, capsys, monkeypatch, url)
+    assert (code, err) == (0, "")
+    assert out == (
+        f"MCP server s at {url} answered HTTP 200 without asking for a sign-in.\n"
+        "Nothing is stored.\n"
+    )
+    assert peer.methods == ["server/discover", "tools/list"]
+    for request, headers in peer.seen:
+        assert headers["mcp-protocol-version"] == mcp_peer.MODERN
+        assert headers["mcp-method"] == request["method"]
+        assert request["params"]["_meta"] == {
+            mcp_peer.PREFIX + "protocolVersion": mcp_peer.MODERN,
+            mcp_peer.PREFIX + "clientCapabilities": {},
+            mcp_peer.PREFIX + "clientInfo": {"name": "agent6", "version": __version__},
+        }
+        assert "authorization" not in headers
+
+
+def test_a_server_on_a_closed_port_is_unreachable(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The words are the client's: the sign-in had its own, with the system's error text."""
+    fakes.close_mcp()
+    said = env.connect(tmp_path, fakes, capsys, monkeypatch)
+    assert said == (1, "", "ERROR: server 's' unreachable (ConnectError)\n")
+
+
+@pytest.mark.usefixtures("fakes")
+def test_a_silent_server_gets_the_entrys_startup_timeout(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first question had the timeout of a token request, whatever the entry set."""
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        url = f"http://127.0.0.1:{silent.getsockname()[1]}/mcp"
+        said = _connect_to(tmp_path, capsys, monkeypatch, url, "startup_timeout_s = 0.5")
+    assert said == (1, "", "ERROR: server 's' did not answer within 0.5s\n")
 
 
 @pytest.mark.parametrize("answer", ["n", "", "no", None])

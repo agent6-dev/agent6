@@ -275,11 +275,16 @@ def test_no_stored_sign_in_sends_no_header(mcp: _Server) -> None:
     assert mcp.tokens == [""]
 
 
-def test_a_401_with_nothing_stored_fails_with_the_sign_in_text(mcp: _Server) -> None:
-    manager = mcp_client.MCPManager.start([_spec(mcp.url)])
+@pytest.mark.parametrize(
+    ("setting", "asked"), [(_LEGACY, "initialize"), ("auto", "server/discover")]
+)
+def test_a_401_with_nothing_stored_fails_with_the_sign_in_text(
+    mcp: _Server, setting: str, asked: str
+) -> None:
+    manager = mcp_client.MCPManager.start([_spec(mcp.url, protocol_version=setting)])
     manager.close()
     assert [(f.name, f.error) for f in manager.failures] == [(_NAME, _NEEDS)]
-    assert mcp.tokens == [""]
+    assert mcp.seen == [(asked, "")]
 
 
 @pytest.mark.parametrize(
@@ -427,6 +432,7 @@ def test_a_401_without_a_newer_token_sends_nothing_more(mcp: _Server) -> None:
         _call(transport)
     assert (str(caught.value), caught.value.status) == (_NEEDS, 401)
     assert (mcp.tokens, same.asked) == (["Bearer same"], ["same"])
+    assert transport.answered == mcp_http.Answered(401, _CHALLENGE["www-authenticate"])
 
 
 def test_two_calls_that_meet_401_at_once_refresh_once(mcp: _Server, service: _Service) -> None:

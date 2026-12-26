@@ -327,7 +327,7 @@ def _prove(
     sign_in = None
     if spec.http is not None and spec.http.credential is not None:
         try:
-            result = mcp_sign_in_flow.sign_in_interactively(name, entry, "auto")
+            result = mcp_sign_in_flow.sign_in_interactively(spec, entry, "auto")
         except mcp_sign_in_flow.RefusedError as exc:
             common.error(f"{exc}")
             print("       nothing was written to config.", file=sys.stderr)

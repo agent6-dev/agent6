@@ -163,8 +163,9 @@ def connect(
         common.error(found)
         return 2
     cfg, srv = found
+    spec = session_setup.mcp_server_spec(cfg, pathlib.Path.cwd(), "none", name, srv, readonly=True)
     try:
-        result = mcp_sign_in_flow.sign_in_interactively(name, srv, flow)
+        result = mcp_sign_in_flow.sign_in_interactively(spec, srv, flow)
         if isinstance(result, int):
             said = f"answered HTTP {result} without asking for a sign-in."
             print(f"MCP server {name} at {redaction.display_url(srv.url)} {said}")
