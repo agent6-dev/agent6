@@ -433,12 +433,10 @@ def test_returning_to_closed_markdown_opens_a_fresh_preview(
     sync_api.expect(iframe).to_have_count(0)
     if restore == "back":
         page.go_back()
-        sync_api.expect(page).to_have_url(url)
-        heading = "h1"
+        sync_api.expect(page).to_have_url(url + "?anchor=details")
     else:
         page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
-        heading = "#details"
-    sync_api.expect(frame.locator(heading)).to_be_in_viewport()
+    sync_api.expect(frame.locator("#details")).to_be_in_viewport()
     sync_api.expect(iframe).not_to_have_attribute("src", closed)
     assert not errors
 

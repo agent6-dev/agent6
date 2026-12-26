@@ -695,6 +695,58 @@ def test_a_file_open_on_a_phone_keeps_the_focus_out_of_the_tree_under_it(
     assert not errors
 
 
+def test_a_phones_files_button_leaves_the_files_address(
+    open_page: Callable[[int], tuple[Page, list[str]]], big_tree: int
+) -> None:
+    """The button showed the tree under the file's address, and a reload opened the file again."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(big_tree)
+    page.set_viewport_size({"width": 390, "height": 844})
+    base = f"http://127.0.0.1:{big_tree}/#/files/HEAD"
+    page.goto(f"{base}/{LEAF}")
+    row, line = page.locator(_row(LEAF)), page.locator(".files-view [data-line='1']")
+    expect(line).to_be_visible()
+    page.locator(".files-back").click()
+    expect(page).to_have_url(base)
+    expect(row).to_be_focused()
+    expect(row).to_have_attribute("aria-selected", "false")
+    expect(page.locator(".files-tree [tabindex='0']")).to_have_count(1)
+    assert row.evaluate("r => r.tabIndex") == 0  # Tab stops at the row the focus is on
+    page.reload()
+    expect(page.locator(_row("b.txt"))).to_be_visible()
+    expect(page.locator(".files-head")).to_have_count(0)
+    page.go_back()
+    expect(page).to_have_url(f"{base}/{LEAF}")
+    expect(line).to_be_visible()
+    assert not errors
+
+
+def test_a_file_closed_while_it_loads_stays_closed(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """A text that came after the way back opened a preview, which the page went on renewing."""
+    from playwright.sync_api import Route, expect
+
+    (tmp_path / "read.md").write_text("# Read me\n", encoding="utf-8")
+    page, errors = open_page(git_port)
+    page.set_viewport_size({"width": 390, "height": 844})
+    held: list[Route] = []
+    previews: list[str] = []
+    page.route("**/api/git/text*", held.append)
+    page.on("request", lambda r: previews.append(r.url) if "/api/files/preview" in r.url else None)
+    page.goto(f"http://127.0.0.1:{git_port}/#/files/WORKTREE/read.md")
+    while not held:
+        page.wait_for_timeout(50)
+    page.locator(".files-back").click()
+    with page.expect_response("**/api/git/text*"):
+        held[0].continue_()
+    page.wait_for_timeout(300)
+    expect(page.locator(".files-body.viewing")).to_have_count(0)
+    assert previews == []
+    assert not errors
+
+
 def test_the_files_back_button_leaves_its_glyph_out_of_its_name(
     open_page: Callable[[int], tuple[Page, list[str]]], git_port: int
 ) -> None:

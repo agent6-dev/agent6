@@ -444,6 +444,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
   };
   const closeFile = () => {
     closeFilePreview();
+    pane.dataset.key = ''; // a read in flight paints nothing
     pane.innerHTML = ''; if (entries.length) pane.appendChild(unopened); body.classList.remove('viewing');
     shown = null; for (const r of tree.querySelectorAll('.gf[aria-selected=true]')) r.setAttribute('aria-selected', 'false');
   };
@@ -540,7 +541,11 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     pane.innerHTML = '';
     const head = el('div', 'files-head row');
     const back = el('button', 'mini files-back'); back.append(icon('back'), ' Files');
-    back.onclick = () => { closeFilePreview(); body.classList.remove('viewing'); tree.querySelector('[aria-selected=true]')?.focus(); };
+    back.onclick = () => {
+      const row = tree.querySelector('[aria-selected=true]');
+      closeFile(); setViewHash(filesHash());
+      queueMicrotask(() => row?.focus()); // after the tree has moved its Tab stop off the closed file
+    };
     head.appendChild(back);
     const refreshFile = el('button', 'mini files-refresh', 'Refresh');
     refreshFile.onclick = () => relist();
