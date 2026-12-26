@@ -143,6 +143,7 @@ depends_on = [
 
 [[modules]]
 # entry routes run, plan, ask, resume and fork to entry_work.
+# entry routes attach, steer, stop, answer, exec, forward and sessions to entry_sessions.
 # prompt_cmds reads harness.prompt.preview for the first exchange.
 path = "agent6.ui.cli"
 depends_on = [

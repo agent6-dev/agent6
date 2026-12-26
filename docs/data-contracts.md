@@ -46,7 +46,7 @@ Serialized fields: [Formats](formats.md#cli-json).
 Serialized fields: [Formats](formats.md#cli-json).
 
 - **Written by:** ui/cli/sessions_show
-- **Other importers:** ui/cli/entry
+- **Other importers:** ui/cli/entry_sessions
 - **Guarded by:** [test_sessions_show_group.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_show_group.py)
 
 ## Live process rows
