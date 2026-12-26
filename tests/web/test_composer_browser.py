@@ -373,6 +373,35 @@ def test_unsent_parallel_shows_each_task(
     assert not sent and not errors
 
 
+@pytest.mark.parametrize("view", ["session", "new work"])
+def test_the_parallel_preview_keeps_its_place_until_the_next_is_ready(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, view: str
+) -> None:
+    """The preview hid on each keystroke and came back once its reply arrived, moving the button."""
+    from playwright.sync_api import expect
+
+    session_logs.write_run(tmp_path, "live-AAA111", [], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/{COMPOSERS[view][0]}")
+    box = page.locator(".composer textarea")
+    box.fill("/parallel 2 -- fix parser")
+    preview = page.locator(".composer .parallel-preview")
+    expect(preview).to_contain_text("2 attempts (2): fix parser")
+    held: list[Route] = []
+    page.route("**/api/parallel_preview", held.append)
+    box.press_sequentially("s")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the composer asked for no new preview"
+    expect(preview).to_be_visible()
+    expect(preview).to_contain_text("2 attempts (2): fix parser")
+    held.pop().continue_()
+    expect(preview).to_contain_text("2 attempts (2): fix parsers")
+    assert not errors
+
+
 def test_an_at_reference_completes_from_the_workspace_files(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:

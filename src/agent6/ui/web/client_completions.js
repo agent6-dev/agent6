@@ -22,8 +22,8 @@ function attachParallelPreview(field, root, options) {
     const current = ++generation;
     const text = field.value;
     const extra = options();
-    box.hidden = true;
-    if (!extra || !/^\s*\/parallel(?:\s|$)/i.test(text)) return;
+    // The last preview keeps its place until the next one is ready, so the button holds still.
+    if (!extra || !/^\s*\/parallel(?:\s|$)/i.test(text)) { box.hidden = true; return; }
     timer = setTimeout(async () => {
       try {
         const reply = await postJSON('/api/parallel_preview', {text, ...extra});
