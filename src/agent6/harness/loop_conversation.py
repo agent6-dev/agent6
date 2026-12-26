@@ -647,7 +647,7 @@ class Conversation:
             The call IDs and refusal texts of attachments replaced in canonical history; an
             operator's image has no call ID.
         """
-        budget = media.AttachmentBudget()
+        budget = media.AttachmentBudget(append_only=append_only)
         refused: list[tuple[str, str]] = []
         positions = range(len(self._messages))
         for mi in positions if append_only else reversed(positions):

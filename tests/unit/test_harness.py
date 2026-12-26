@@ -9832,6 +9832,61 @@ def test_image_results_cap_the_text_but_keep_the_attachment_on_each_read() -> No
         assert ".png" in envelope["tail"]
 
 
+@pytest.mark.parametrize(
+    ("append_only", "advice"),
+    [
+        (False, "To see this image, call `read_file` on it in a later turn."),
+        (True, "A later turn cannot deliver this image while the request holds four images."),
+    ],
+    ids=["the newest images stay", "the sent images stay"],
+)
+def test_the_advice_for_a_fifth_image_holds_in_the_next_turn(
+    append_only: bool, advice: str
+) -> None:
+    """The advice depends on which images a request keeps; the next turn's read shows it true."""
+
+    def dispatch(
+        _name: str, tool_input: dict[str, str], **_kw: object
+    ) -> tools_results.ReadMediaResult:
+        image = kinds.MediaAttachment(b"x", "image/png", tool_input["path"])
+        return tools_results.ReadMediaResult(image)
+
+    dispatcher = mock.MagicMock(
+        last_verification=None, execution_id="execution", verify_withheld=False
+    )
+    dispatcher.dispatch.side_effect = dispatch
+    endpoint = provider_types.EndpointCompaction(append_only, append_only)
+    wf = _wf(
+        dispatcher=dispatcher, compaction=compaction_window.CompactionSettings(endpoint=endpoint)
+    )
+    state = _state()
+    conversation = loop_conversation.Conversation()
+
+    def read(*names: str) -> loop_conversation.ToolResultItem:
+        """Read the images in one turn, and return the last one's result as the request sends it."""
+        uses = conversation.assistant(
+            [
+                {"type": "tool_use", "id": n, "name": "read_file", "input": {"path": n}}
+                for n in names
+            ]
+        )
+        turn = _turn(assistant=uses)
+        loop_tools.turn_dispatch_tools(wf, state, turn, turn_context.turn_context())
+        conversation.results(turn.tool_results)
+        conversation.limit_attachments(append_only=append_only)
+        sent = conversation.messages[-1]
+        assert isinstance(sent, loop_conversation.UserMessage)
+        item = sent.items[-1]
+        assert isinstance(item, loop_conversation.ToolResultItem)
+        return item
+
+    refused = read("a", "b", "c", "d", "e")
+    assert refused.attachment is None and advice in refused.content
+    again = read("e")
+    assert (again.attachment is None) == append_only
+    assert (advice in again.content) == append_only
+
+
 @pytest.mark.parametrize("modality", ["image", "document"])
 def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
     tmp_path: pathlib.Path, modality: Literal["image", "document"]

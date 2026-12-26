@@ -174,8 +174,16 @@ DOCUMENT_MAX_COUNT = 1
 
 @dataclasses.dataclass(slots=True)
 class AttachmentBudget:
-    """Count accepted attachments within one turn or outbound request."""
+    """Count accepted attachments within one turn or outbound request.
 
+    Attributes:
+        append_only: A request keeps the attachments sent before; otherwise it keeps the newest.
+        image_bytes: The accepted images' bytes.
+        image_count: The accepted images.
+        document_count: The accepted documents.
+    """
+
+    append_only: bool = False
     image_bytes: int = 0
     image_count: int = 0
     document_count: int = 0
@@ -187,20 +195,30 @@ class AttachmentBudget:
             attachment: The original bytes to count.
 
         Returns:
-            Empty text on acceptance, otherwise the limit and a recovery suggestion.
+            Empty text on acceptance, otherwise the limit and what resolves it.
         """
+        kind = attachment.modality
+        document = kind == "document"
+        advice = "Extract the document text." if document else "Crop or convert the image."
+        later = f"To see this {kind}, call `read_file` on it in a later turn."
         reason = ""
-        if attachment.modality == "document":
+        if document:
             if attachment.byte_size > DOCUMENT_MAX_BYTES:
                 reason = "the limit is 10 MiB per document"
             elif self.document_count >= DOCUMENT_MAX_COUNT:
                 reason = "the limit is one document per turn and request"
+                advice = advice if self.append_only else later
             else:
                 self.document_count += 1
         elif attachment.byte_size > IMAGE_MAX_BYTES:
             reason = "the limit is 2 MiB per image"
         elif self.image_count >= IMAGE_MAX_COUNT:
             reason = "the limit is four images per turn and request"
+            advice = (
+                "A later turn cannot deliver this image while the request holds four images."
+                if self.append_only
+                else later
+            )
         elif self.image_bytes + attachment.byte_size > IMAGE_TOTAL_BYTES:
             reason = "the limit is 4 MiB of images per turn and request"
         else:
@@ -208,15 +226,7 @@ class AttachmentBudget:
             self.image_bytes += attachment.byte_size
         if not reason:
             return ""
-        suggestion = (
-            "Extract the document text."
-            if attachment.modality == "document"
-            else "Crop or convert the image."
-        )
-        return (
-            f"Cannot deliver {attachment.modality} {attachment.source_path!r}: {reason}. "
-            f"{suggestion}"
-        )
+        return f"Cannot deliver {kind} {attachment.source_path!r}: {reason}. {advice}"
 
 
 Support = Literal["supported", "unsupported", "unknown"]

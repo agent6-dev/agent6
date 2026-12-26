@@ -719,3 +719,64 @@ def test_media_limits_count_original_bytes_and_separate_documents() -> None:
     for _ in range(4):
         assert budget.refusal(dataclasses.replace(image, data=b"x")) == ""
     assert "four images" in budget.refusal(dataclasses.replace(image, data=b"x"))
+
+
+_MIB = 1024 * 1024
+_SHRINK = "Crop or convert the image."
+_EXTRACT = "Extract the document text."
+
+
+@pytest.mark.parametrize("append_only", [False, True])
+@pytest.mark.parametrize(
+    ("media_type", "held", "size", "limit", "advice", "append_only_advice"),
+    [
+        ("image/png", (), 2 * _MIB + 1, "2 MiB per image", _SHRINK, _SHRINK),
+        (
+            "image/png",
+            (1, 1, 1, 1),
+            1,
+            "four images per turn and request",
+            "To see this image, call `read_file` on it in a later turn.",
+            "A later turn cannot deliver this image while the request holds four images.",
+        ),
+        (
+            "image/png",
+            (2 * _MIB, _MIB),
+            2 * _MIB,
+            "4 MiB of images per turn and request",
+            _SHRINK,
+            _SHRINK,
+        ),
+        ("application/pdf", (), 10 * _MIB + 1, "10 MiB per document", _EXTRACT, _EXTRACT),
+        (
+            "application/pdf",
+            (1,),
+            1,
+            "one document per turn and request",
+            "To see this document, call `read_file` on it in a later turn.",
+            _EXTRACT,
+        ),
+    ],
+    ids=["image size", "image count", "image total", "document size", "document count"],
+)
+def test_each_media_refusal_resolves_its_own_limit(
+    append_only: bool,
+    media_type: str,
+    held: tuple[int, ...],
+    size: int,
+    limit: str,
+    advice: str,
+    append_only_advice: str,
+) -> None:
+    """A count limit was followed by the advice to crop or convert, which changes no count."""
+    from agent6 import media
+
+    budget = media.AttachmentBudget(append_only=append_only)
+    for held_size in held:
+        kept = kinds.MediaAttachment(b"x" * held_size, media_type, "first")
+        assert budget.refusal(kept) == ""
+    refused = kinds.MediaAttachment(b"x" * size, media_type, "last")
+    assert budget.refusal(refused) == (
+        f"Cannot deliver {refused.modality} 'last': the limit is {limit}."
+        f" {append_only_advice if append_only else advice}"
+    )

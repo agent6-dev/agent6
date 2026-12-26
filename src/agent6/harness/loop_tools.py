@@ -93,7 +93,7 @@ def turn_dispatch_tools(
     """  # noqa: DOC501  # the refusal's ToolError is caught below
     # A turn with tool calls refills the went-quiet nudge budget.
     state.quiet.went_quiet_nudges_used = 0
-    media_budget = media.AttachmentBudget()
+    media_budget = media.AttachmentBudget(append_only=harness.compaction.endpoint.writes_summary)
     for tu in turn.assistant.tool_uses:
         name, tool_input = tu.name, tu.input
         if turn.finish is not None:
