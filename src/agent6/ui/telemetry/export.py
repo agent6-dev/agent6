@@ -31,8 +31,8 @@ import pydantic
 
 from agent6 import __version__, json_input, paths, portable
 from agent6.config import surface_config
+from agent6.sessions import id, process
 from agent6.sessions import layout as sessions_layout
-from agent6.sessions import process
 from agent6.ui.telemetry import otlp, prometheus
 from agent6.viewmodel import (
     listing,
@@ -57,7 +57,7 @@ Post = Callable[[str, dict[str, str], bytes], httpx2.Response]
 
 
 class ExportError(Exception):
-    """The export could not start: no such session, or `--follow` without one."""
+    """The export could not start: an id that names no one session, or `--follow` without one."""
 
 
 class TextfileError(ExportError):
@@ -442,6 +442,35 @@ class _Session:
         self.logs = []
 
 
+def _named_dir(state_dir: pathlib.Path, machines: list[pathlib.Path], query: str) -> pathlib.Path:
+    """Return the directory of the session an id or prefix names, else of the machine.
+
+    Args:
+        state_dir: The repository's state directory.
+        machines: The instances with a journal.
+        query: The id, the machine's name, or a prefix of either.
+
+    Returns:
+        The one match.
+
+    Raises:
+        ExportError: Nothing matches, or the prefix is ambiguous.
+    """
+    try:
+        return id.resolve_session(state_dir, query).session_dir
+    except id.SessionIdError as exc:
+        named = [d for d in machines if d.name.startswith(query)] if exc.no_match else []
+        named = [d for d in named if d.name == query] or named
+        if len(named) == 1:
+            return named[0]
+        if not named:
+            raise ExportError(str(exc)) from exc
+        preview = ", ".join(sorted(d.name for d in named)[:5])
+        raise ExportError(
+            f"machine {query!r} is ambiguous ({len(named)} matches): {preview}"
+        ) from exc
+
+
 def _session_dirs(cwd: pathlib.Path, session_id: str) -> list[pathlib.Path]:
     state_dir = paths.state_dir(cwd)
     machines = [
@@ -450,15 +479,7 @@ def _session_dirs(cwd: pathlib.Path, session_id: str) -> list[pathlib.Path]:
         if p.is_file()
     ]
     if session_id:
-        matches = [s.session_dir for s in sessions_layout.session_matches(state_dir, session_id)]
-        matches.extend(d for d in machines if d.name.startswith(session_id))
-        exact = [d for d in matches if d.name == session_id]
-        matches = exact or matches
-        if len(matches) != 1:
-            raise ExportError(
-                f"no session {session_id!r} in this repository, or the id is ambiguous"
-            )
-        return matches
+        return [_named_dir(state_dir, machines, session_id)]
     dirs = listing.session_dirs(state_dir, sessions_layout.SESSION_BUCKETS)
     return [*(d for d in dirs if (d / sessions_layout.LOGS_NAME).is_file()), *machines]
 
@@ -511,7 +532,8 @@ def export(
         The report.
 
     Raises:
-        ExportError: The session does not exist, or `follow` came without a session.
+        ExportError: The id names no session or machine, or several, or `follow` came without
+            one.
         TextfileError: The Prometheus textfile cannot be written, which ends a follow too.
     """
     if follow and not session_id:

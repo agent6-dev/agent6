@@ -662,7 +662,7 @@ def test_follow_posts_as_the_journal_grows_and_drains_when_told_to_stop(
     thread.join(timeout=5)
     assert report.sessions == 1 and report.spans == 4  # three tools and the execution
     assert collector.paths().count("metrics") >= 2  # published with a flush and at the end
-    with pytest.raises(export.ExportError, match="no session 'run-z'"):
+    with pytest.raises(export.ExportError, match="no session matches 'run-z'"):
         export.export(repo, _config(), session_id="run-z", post=collector.post)
 
 
@@ -1218,6 +1218,67 @@ def test_the_cli_refuses_an_unselected_export_and_names_a_missing_header_secret(
     assert entry.main(["--config", str(textfile), "telemetry", "export"]) == 0
     assert f"metrics written to {out}" in capsys.readouterr().out
     assert out.read_text(encoding="utf-8").startswith("# HELP ")
+
+
+@pytest.fixture
+def named(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Return the state directory of a repository with four sessions and eight machines."""
+    monkeypatch.chdir(repo)
+    for session_id in ("calm-fox-A", "calm-owl-B", "boss-C", "boss-C-p1-l1"):
+        _write_session(repo, session_id, fold_tests._journal())
+    state = paths.state_dir(repo)
+    for name in ("nightly", "release", "release-notes", *(f"bot-{i}" for i in range(6, 0, -1))):
+        journal_path = state / "machines" / name / "journal.jsonl"
+        journal_path.parent.mkdir(parents=True)
+        journal_path.write_text(
+            "".join(json.dumps(row) + "\n" for row in machine_tests.journal()), encoding="utf-8"
+        )
+    return state
+
+
+@pytest.mark.parametrize(
+    ("query", "picked"),
+    [
+        ("calm-f", "calm-fox-A"),
+        ("boss-C", "boss-C"),
+        ("bos", "boss-C"),
+        ("boss-C-p", "boss-C-p1-l1"),
+        ("nightly", "nightly"),
+        ("night", "nightly"),
+        ("release", "release"),
+        ("release-", "release-notes"),
+    ],
+)
+def test_an_export_takes_an_id_as_the_other_commands_do(
+    named: pathlib.Path, repo: pathlib.Path, query: str, picked: str
+) -> None:
+    """`bos` was called ambiguous: a child's id extends its parent's."""
+    assert [d.name for d in export._session_dirs(repo, query)] == [picked]
+
+
+@pytest.mark.parametrize(
+    ("query", "said"),
+    [
+        ("calm", "run id 'calm' is ambiguous (2 matches): runs/calm-fox-A, runs/calm-owl-B"),
+        ("nosuch", "no session matches 'nosuch' (looked under {state})"),
+        ("rel", "machine 'rel' is ambiguous (2 matches): release, release-notes"),
+        (
+            "bot",
+            "machine 'bot' is ambiguous (6 matches): bot-1, bot-2, bot-3, bot-4, bot-5",
+        ),
+    ],
+)
+def test_an_unknown_and_an_ambiguous_id_are_two_refusals(
+    named: pathlib.Path, capsys: pytest.CaptureFixture[str], query: str, said: str
+) -> None:
+    """Both read `no session 'ID' in this repository, or the id is ambiguous`."""
+    config = named.parent / "prom.toml"
+    config.write_text(
+        f'[telemetry]\nmetrics = "prometheus"\nprometheus_file = "{named.parent}/a.prom"\n',
+        encoding="utf-8",
+    )
+    assert entry.cli_main(["--config", str(config), "telemetry", "export", query]) == 2
+    assert capsys.readouterr() == ("", f"ERROR: {said.format(state=named)}\n")
 
 
 def _no_handler(_signum: int, _handler: object) -> None:

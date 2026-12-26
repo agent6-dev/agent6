@@ -633,6 +633,7 @@ depends_on = [
   "agent6.json_input",
   "agent6.paths",
   "agent6.portable",
+  "agent6.sessions.id",
   "agent6.sessions.layout",
   "agent6.sessions.process",
   "agent6.viewmodel",
