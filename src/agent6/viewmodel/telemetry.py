@@ -40,8 +40,6 @@ _USAGE_ATTRIBUTES = (
     ("cache_write_tokens", "gen_ai.usage.cache_write.input_tokens"),
 )
 _PROMPT_FIELDS = ("input_tokens", "cache_read_tokens", "cache_write_tokens")
-# The convention's fallback `error.type`: the journal keeps a failure's text, not its class.
-_ERROR_TYPE = "_OTHER"
 _FINDING_ACTIONS = ("review.finding.resolved", "review.finding.reopened")
 # What still folds once an execution has ended: the settled budget, the stranded notice and
 # the review dispositions; everything else belongs to the next execution.
@@ -158,7 +156,7 @@ class TelemetryFold:
         if execution is None or execution.ended:
             return telemetry_records.Emitted()
         now = at_ns if at_ns is not None else self._last_ns
-        spans = [execution.end(s, now, "unset", incomplete=True) for s in execution.open_spans()]
+        spans = [execution.end(s, now, incomplete=True) for s in execution.open_spans()]
         return telemetry_records.Emitted(tuple(spans), ()).under(self._parent)
 
     def metrics(
@@ -216,7 +214,7 @@ class TelemetryFold:
     ) -> list[telemetry_records.Span]:
         spans: list[telemetry_records.Span] = []
         if execution.turn is not None:
-            spans.append(execution.end(execution.turn, now, "unset"))
+            spans.append(execution.end(execution.turn, now))
         execution.turn = telemetry_records.OpenSpan(
             telemetry_records.hex_id(f"{execution.trace_id}:turn:{turn}", 16),
             execution.span.span_id,
@@ -335,11 +333,10 @@ class TelemetryFold:
             span.attributes["gen_ai.response.finish_reasons"] = (str(event["stop_reason"]),)
         if event.get("served_model"):
             span.attributes["gen_ai.response.model"] = str(event["served_model"])
-        if not ok:
-            span.attributes["error.type"] = _ERROR_TYPE
         if not ok and self.capture == "content" and event.get("error"):
             span.attributes["agent6.model.error"] = telemetry_records.excerpt(event["error"])
-        step.spans.append(execution.end(span, step.now, "unset" if ok else "error"))
+        error_type = "" if ok else telemetry_records.ERROR_TYPE_OTHER
+        step.spans.append(execution.end(span, step.now, error_type=error_type))
         if not ok:
             fields = {
                 "gen_ai.request.model": model,
@@ -382,7 +379,7 @@ class TelemetryFold:
         ok = viewmodel_events.tool_result_ok(event.get("ok"))
         code = telemetry_records.as_int(event.get("exit_code"))
         # `ok` says that the handler returned; a command's own failure is its exit code.
-        error_type = "" if ok else _ERROR_TYPE
+        error_type = "" if ok else telemetry_records.ERROR_TYPE_OTHER
         if code and event.get("stopped_by_operator") is not True:
             error_type = str(code)
         tool = self.meter.label("tool", tool_label(str(event.get("name", ""))))
@@ -393,9 +390,7 @@ class TelemetryFold:
         span.attributes["agent6.ok"] = ok
         if code is not None:
             span.attributes["process.exit.code"] = code
-        if error_type:
-            span.attributes["error.type"] = error_type
-        step.spans.append(execution.end(span, step.now, "error" if error_type else "unset"))
+        step.spans.append(execution.end(span, step.now, error_type=error_type))
 
     # --- verification ------------------------------------------------------------
 
@@ -438,7 +433,8 @@ class TelemetryFold:
         span.attributes["agent6.verify.outcome"] = outcome
         if (code := telemetry_records.as_int(event.get("exit_code"))) is not None:
             span.attributes["agent6.verify.exit_code"] = code
-        step.spans.append(execution.end(span, now, "unset" if outcome == "passed" else "error"))
+        error_type = "" if outcome == "passed" else outcome
+        step.spans.append(execution.end(span, now, error_type=error_type))
 
     # --- review ----------------------------------------------------------------------
 
@@ -493,7 +489,7 @@ class TelemetryFold:
         panel.attributes["agent6.panel.completion"] = completion
         if (n_block := telemetry_records.as_int(event.get("n_block"))) is not None:
             panel.attributes["agent6.panel.blocking_routes"] = n_block
-        step.spans.append(execution.end(panel, now, "error" if blocked else "unset"))
+        step.spans.append(execution.end(panel, now, error_type="blocked" if blocked else ""))
         body = "review panel blocked" if blocked else f"review panel {completion}"
         severity: telemetry_records.Severity = "WARN" if blocked else "INFO"
         step.logs.append(
@@ -521,7 +517,7 @@ class TelemetryFold:
         step.logs.append(execution.log(now, "WARN", "review skipped", fields, span_id))
         if panel is not None:
             panel.attributes["agent6.panel.completion"] = "skipped"
-            step.spans.append(execution.end(panel, now, "unset"))
+            step.spans.append(execution.end(panel, now))
 
     def _findings_update(
         self, event: Mapping[str, Any], now: int
@@ -612,7 +608,7 @@ class TelemetryFold:
             span.attributes["agent6.unseen"] = event.get("unseen") is True
         waited = max(0, now - span.start_ns) / 1_000_000_000
         self.meter.observe("agent6_operator_wait_duration_seconds", waited, kind=kind)
-        step.spans.append(execution.end(span, now, "unset"))
+        step.spans.append(execution.end(span, now))
 
     # --- budget, degradation and the end ----------------------------------------------
 
@@ -656,9 +652,9 @@ class TelemetryFold:
         verification = str(event.get("verification") or "unverified")
         for span in execution.open_spans():
             if span is not execution.span and span is not execution.turn:
-                step.spans.append(execution.end(span, now, "unset", incomplete=True))
+                step.spans.append(execution.end(span, now, incomplete=True))
         if execution.turn is not None:
-            step.spans.append(execution.end(execution.turn, now, "unset"))
+            step.spans.append(execution.end(execution.turn, now))
         root = execution.span
         root.attributes["agent6.end.reason"] = reason
         root.attributes["agent6.verification"] = verification
@@ -672,19 +668,21 @@ class TelemetryFold:
             verification=viewmodel_events.verification_word(event.get("verification")),
             stop_reason=str(event.get("reason") or ""),
         )
-        status: telemetry_records.Status = "unset"
-        if word == "failed" or verification in ("failed", "timed_out"):
-            status = "error"
+        error_type = ""
+        if word == "failed":
+            error_type = reason
+        elif verification in ("failed", "timed_out"):
+            error_type = verification
         self.meter.count("agent6_execution_ends_total", reason=reason, verification=verification)
         severity: telemetry_records.Severity = "WARN"
-        if status == "error":
+        if error_type:
             severity = "ERROR"
         elif verification == "passed" or word in ("answered", "passed", "planned"):
             severity = "INFO"
         fields = {"agent6.end.reason": reason, "agent6.verification": verification}
         body = f"execution ended: {reason}, gate {verification}"
         step.logs.append(execution.log(now, severity, body, fields, root.span_id))
-        step.spans.append(execution.end(root, now, status))
+        step.spans.append(execution.end(root, now, error_type=error_type))
         execution.ended = True
 
     def _settings(self, step: telemetry_records.Step) -> None:

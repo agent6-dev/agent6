@@ -38,6 +38,8 @@ SPAN_WAIT = "agent6.wait"
 OPERATION_CHAT = "chat"
 OPERATION_EXECUTE_TOOL = "execute_tool"
 OPERATION_INVOKE_AGENT = "invoke_agent"
+# The convention's fallback `error.type`, for a failure the journal has no word for.
+ERROR_TYPE_OTHER = "_OTHER"
 # Every content excerpt is cut here.
 CONTENT_CHARS = 1024
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
@@ -63,8 +65,8 @@ class Span:
         kind: `client` for a model call, `internal` otherwise.
         start_ns: The start, in nanoseconds since the epoch.
         end_ns: The end, in nanoseconds since the epoch.
-        status: `error` when the work ended in an error, else `unset`.
-        attributes: Metadata, and content excerpts when captured.
+        attributes: Metadata, `error.type` when the work ended in an error, and content excerpts
+            when captured.
     """
 
     trace_id: str
@@ -74,8 +76,12 @@ class Span:
     kind: SpanKind
     start_ns: int
     end_ns: int
-    status: Status
     attributes: Attributes
+
+    @property
+    def status(self) -> Status:
+        """`error` for a span that carries an `error.type`, else `unset`."""
+        return "error" if any(key == "error.type" for key, _ in self.attributes) else "unset"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -210,18 +216,22 @@ class Execution:
         """Return the span id new work hangs from: the open turn, else the root."""
         return self.turn.span_id if self.turn is not None else self.span.span_id
 
-    def end(self, span: OpenSpan, now: int, status: Status, *, incomplete: bool = False) -> Span:
+    def end(
+        self, span: OpenSpan, now: int, *, error_type: str = "", incomplete: bool = False
+    ) -> Span:
         """Close an open span and return the record.
 
         Args:
             span: The open span.
             now: The end time; a span never ends before it starts.
-            status: The outcome.
+            error_type: The kind of error the work ended in, "" for none.
             incomplete: The journal never ended the work; the record says so.
 
         Returns:
             The finished span.
         """
+        if error_type:
+            span.attributes["error.type"] = error_type
         if incomplete:
             span.attributes["agent6.incomplete"] = True
         if span is self.turn:
@@ -238,7 +248,6 @@ class Execution:
             span.kind,
             span.start_ns,
             max(now, span.start_ns),
-            status,
             attributes(span.attributes),
         )
 

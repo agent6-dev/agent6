@@ -17,6 +17,29 @@ def state_parent(session_id: str, journal_id: str, seq: int) -> telemetry_record
     )
 
 
+def _error_type(kind: object, fact: Mapping[str, object]) -> str:
+    """Return the kind of error a visit ended in, "" for none.
+
+    Args:
+        kind: The fact's kind, or `machine.end`.
+        fact: The visit's fact, or the end event.
+
+    Returns:
+        A command's non-zero exit code, else the journal's own word, else the fallback.
+    """
+    if kind == "tool":
+        code = telemetry_records.as_int(fact.get("exit_code"))
+        if code:
+            return str(code)
+        if fact.get("timed_out") is True:
+            return "timed_out"
+        return "" if code == 0 else telemetry_records.ERROR_TYPE_OTHER
+    if kind not in ("agent", "machine.end"):
+        return ""
+    word = fact.get("outcome" if kind == "agent" else "status")
+    return "" if word == "ok" else str(word or telemetry_records.ERROR_TYPE_OTHER)
+
+
 class MachineFold:
     """Fold completed state visits; a parked state waits for its journaled transition."""
 
@@ -52,27 +75,19 @@ class MachineFold:
             "agent6.machine.state": str(event.get("state", "")),
             "agent6.machine.seq": seq,
         }
-        status: telemetry_records.Status = "unset"
         logs: tuple[telemetry_records.LogRecord, ...] = ()
         fact_kind = fact.get("kind")
+        error_type = _error_type(fact_kind or kind, fact)
         if kind == "machine.end":
-            status = "unset" if event.get("status") == "ok" else "error"
             fields["agent6.machine.status"] = str(event.get("status", ""))
         else:
             fields["agent6.machine.kind"] = str(fact_kind or "")
             fields["agent6.machine.label"] = str(event.get("label", ""))
             fields["agent6.machine.goto"] = str(event.get("goto", ""))
         if fact_kind == "tool":
-            code = telemetry_records.as_int(fact.get("exit_code"))
-            ok = code == 0 and fact.get("timed_out") is not True
-            status = "unset" if ok else "error"
-            fields["process.exit.code"] = code
-            fields["error.type"] = str(code) if code else None
-            self.meter.count(
-                "agent6_tool_calls_total", tool="run_command", outcome="ok" if ok else "error"
-            )
-        elif fact_kind == "agent":
-            status = "unset" if fact.get("outcome") == "ok" else "error"
+            fields["process.exit.code"] = telemetry_records.as_int(fact.get("exit_code"))
+            outcome = "error" if error_type else "ok"
+            self.meter.count("agent6_tool_calls_total", tool="run_command", outcome=outcome)
         elif fact_kind == "wait":
             woke_by = str(fact.get("woke_by", ""))
             fields["agent6.wait.woke_by"] = woke_by
@@ -92,6 +107,7 @@ class MachineFold:
                     max(0, now - self._start_ns) / 1e9,
                     kind="machine",
                 )
+        fields["error.type"] = error_type or None
         span = telemetry_records.Span(
             context.trace_id,
             context.span_id,
@@ -100,7 +116,6 @@ class MachineFold:
             "internal",
             self._start_ns,
             max(self._start_ns, now),
-            status,
             telemetry_records.attributes(fields),
         )
         self._start_ns = now

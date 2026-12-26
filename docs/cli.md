@@ -554,7 +554,8 @@ Execution, model-call and tool spans follow OpenTelemetry's [GenAI semantic conv
 `gen_ai.usage.input_tokens` includes the cached tokens, as the convention defines it.
 `gen_ai.provider.name` is the convention's value for Anthropic, OpenAI, Azure OpenAI, Vertex AI and Bedrock, and the configured name for any other provider; `agent6.provider` and the metrics' `provider` label hold the configured name.
 A span's status is `Error` if its work ended in an error and unset otherwise, never `Ok`.
-A tool call that returns a non-zero exit code is an error in its span and in `agent6_tool_calls_total`, unless an operator's stop ended the command; `error.type` holds the code.
+A tool call that returns a non-zero exit code is an error in its span and in `agent6_tool_calls_total`, unless an operator's stop ended the command.
+An error span's `error.type` holds its tool's exit code, else the journal's word for the failure, such as a gate's `timed_out`, else `_OTHER`.
 Nothing is exported until a signal is selected; a run never exports its own events.
 
 ```toml

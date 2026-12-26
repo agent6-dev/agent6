@@ -130,6 +130,41 @@ def test_a_machines_command_carries_its_exit_code(
     }
 
 
+@pytest.mark.parametrize(
+    ("end", "error_type"),
+    [({"status": "ok"}, None), ({"status": "failed"}, "failed"), ({}, "_OTHER")],
+    ids=["ok", "failed", "no status"],
+)
+def test_each_failed_machine_state_names_its_kind_of_error_and_no_other_does(
+    end: dict[str, str], error_type: str | None
+) -> None:
+    """A failed agent state, a failed end and a timeout that exited 0 were errors of no type."""
+    facts: list[tuple[dict[str, Any], str | None]] = [
+        ({"kind": "tool", "exit_code": 0, "timed_out": False}, None),
+        ({"kind": "tool", "exit_code": 1, "timed_out": False}, "1"),
+        ({"kind": "tool", "exit_code": 124, "timed_out": True}, "124"),
+        ({"kind": "tool", "exit_code": 0, "timed_out": True}, "timed_out"),
+        ({"kind": "tool"}, "_OTHER"),
+        ({"kind": "branch", "clause_index": 0}, None),
+        ({"kind": "wait", "woke_by": "tick"}, None),
+        ({"kind": "agent", "outcome": "ok"}, None),
+        ({"kind": "agent", "outcome": "failed"}, "failed"),
+        ({"kind": "agent", "outcome": "budget_exhausted"}, "budget_exhausted"),
+        ({"kind": "agent", "outcome": "timeout"}, "timeout"),
+        ({"kind": "agent"}, "_OTHER"),
+    ]
+    rows: list[dict[str, Any]] = [
+        {"type": "machine.begin"},
+        *({"type": "step", "seq": seq, "fact": fact} for seq, (fact, _) in enumerate(facts)),
+        {"type": "machine.end", "transitions": len(facts), **end},
+    ]
+    fold = telemetry.TelemetryFold("demo", journal_id="test-journal")
+    spans = [span for row in rows for span in fold.feed(row).spans]
+    types = [*(kind for _, kind in facts), error_type]
+    assert [dict(span.attributes).get("error.type") for span in spans] == types
+    assert [span.status for span in spans] == ["error" if kind else "unset" for kind in types]
+
+
 def test_a_pruned_worker_does_not_turn_a_mixed_machine_total_into_call_cost() -> None:
     fold = telemetry.TelemetryFold("demo", journal_id="test-journal")
     for event in journal():

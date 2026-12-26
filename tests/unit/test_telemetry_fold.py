@@ -377,6 +377,88 @@ def test_an_executions_end_reads_as_its_status_word(
     assert (root.status, ended.severity) == (status, severity)
 
 
+@pytest.mark.parametrize(
+    ("reason", "verification", "error_type"),
+    [
+        ("finish_session", "passed", None),
+        ("interrupted", "unverified", None),
+        ("finish_session", "failed", "failed"),
+        ("finish_session", "timed_out", "timed_out"),
+        ("provider_error", "unverified", "provider_error"),
+        ("provider_error", "failed", "provider_error"),
+    ],
+)
+def test_each_error_span_names_its_kind_of_error_and_no_other_span_does(
+    reason: str, verification: str, error_type: str | None
+) -> None:
+    """A gate that did not pass, a blocked panel and a failed execution were errors of no type."""
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "execution_id": "e"},
+        {"type": "budget.turn", "turn": 1},
+        {"type": "approval.prompt", "id": "a"},
+        {"type": "approval.answer", "id": "a", "approved": False, "source": "tui"},
+    ]
+    for key, ok in (("c1", True), ("c2", False)):
+        call = {"model_call_id": key, "model": "m", "provider": "p"}
+        rows += [{"type": "model.call", **call}, {"type": "model.result", **call, "ok": ok}]
+    commands: tuple[dict[str, Any], ...] = (
+        {"ok": True, "exit_code": 0},
+        {"ok": True, "exit_code": 2},
+        {"ok": True, "exit_code": 143, "stopped_by_operator": True},
+        {"ok": False},
+    )
+    for call_id, result in enumerate(commands):
+        call = {"name": "run_command", "call_id": call_id}
+        rows += [{"type": "tool.call", **call}, {"type": "tool.result", **call, **result}]
+    gates = {
+        "passed": 0,
+        "failed": 1,
+        "timed_out": 124,
+        "interrupted": -2,
+        "unavailable": 127,
+        "denied": None,
+    }
+    for outcome, code in gates.items():
+        attempt = {"verify_id": outcome, "outcome": outcome, "exit_code": code}
+        rows += [{"type": "verify.start", **attempt}, {"type": "verify.end", **attempt}]
+    rows += [*review_helpers.panel_rows(), *review_helpers.panel_rows(block=1)]
+    rows.append({"type": "tool.call", "name": "read_file", "call_id": "left open"})
+    rows.append({"type": "session.stop", "reason": reason, "verification": verification})
+    _fold, spans, _logs = _run([{**row, "ts": _ts(i)} for i, row in enumerate(rows)])
+    assert [(_op(span), span.status, _attr(span, "error.type")) for span in spans] == [
+        ("agent6.wait", "unset", None),
+        ("chat", "unset", None),
+        ("chat", "error", "_OTHER"),
+        ("execute_tool", "unset", None),
+        ("execute_tool", "error", "2"),
+        ("execute_tool", "unset", None),
+        ("execute_tool", "error", "_OTHER"),
+        ("agent6.verify", "unset", None),
+        ("agent6.verify", "error", "failed"),
+        ("agent6.verify", "error", "timed_out"),
+        ("agent6.verify", "error", "interrupted"),
+        ("agent6.verify", "error", "unavailable"),
+        ("agent6.verify", "error", "denied"),
+        ("agent6.review_panel", "unset", None),
+        ("agent6.review_panel", "error", "blocked"),
+        ("execute_tool", "unset", None),
+        ("agent6.turn", "unset", None),
+        ("invoke_agent", "error" if error_type else "unset", error_type),
+    ]
+
+
+def test_a_failed_executions_error_type_is_its_bounded_end_reason() -> None:
+    """The raw reason as the type would give a collector a value for each reason ever journaled."""
+    rows: list[dict[str, Any]] = []
+    for i in range(telemetry_metrics.LABEL_VALUES + 1):
+        rows.append({"type": "session.resume", "ts": _ts(i), "execution_id": f"e{i}"})
+        rows.append({"type": "session.stop", "ts": _ts(i), "reason": f"failure_{i}"})
+    _fold, spans, _logs = _run(rows)
+    types = [_attr(span, "error.type") for span in spans]
+    assert types == [_attr(span, "agent6.end.reason") for span in spans]
+    assert (types[0], types[-1]) == ("failure_0", "other")
+
+
 def test_what_follows_an_end_still_folds_against_it() -> None:
     """The settled budget reading, the stranded notice and a disposition land after session.stop."""
     start, panel = review_helpers.panel_rows(block=1)
@@ -844,6 +926,7 @@ def test_execution_model_and_tool_spans_follow_the_genai_conventions() -> None:
         "agent6.execution.kind": "start",
         "agent6.end.reason": "provider_error",
         "agent6.verification": "unverified",
+        "error.type": "provider_error",
     }
     assert dict(ok_call.attributes) == {
         "gen_ai.operation.name": "chat",
