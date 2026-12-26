@@ -179,9 +179,15 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
 
 
 def _steer_note(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> str:
-    """Return the roster's note for a steer a running child has not taken yet, or "".
+    """Return the roster's note for a steer a running child has not taken yet.
 
-    The instruction's first nonblank line without its parent's heading, cut as a task is.
+    Args:
+        dispatcher: The run's dispatcher.
+        child: The child's session id.
+
+    Returns:
+        The instruction's first nonblank line without its parent's heading, cut as a task is;
+        "" without such a steer.
     """
     directory = child_questions.child_dir(dispatcher, child)
     steer = session_status.queued_steer(directory) if directory is not None else None

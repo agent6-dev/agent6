@@ -535,8 +535,12 @@ class OperatorPrompts:
 
 
 def _answerer(answered_by: str) -> dict[str, str]:
-    """Return the `question.answer` field that names who answered; none for the operator.
+    """Return the `question.answer` field that names who answered.
 
-    The journal leaves out a field its writer never set.
+    Args:
+        answered_by: Who answered; "" for the operator.
+
+    Returns:
+        The field, or none for the operator: the journal leaves out a field its writer never set.
     """
     return {"answered_by": answered_by} if answered_by else {}

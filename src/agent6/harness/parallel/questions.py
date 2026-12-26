@@ -77,9 +77,16 @@ def waiting_on(
     task: admission.OpenDispatch,
     started: child_records.StartedChild,
 ) -> str:
-    """Return the id of the question a running child is paused on, or "" when it waits on none.
+    """Return the id of the question a running child is paused on.
 
-    A question whose answer is on disk no longer holds the child: it reads the file next.
+    Args:
+        dispatcher: The run's dispatcher.
+        task: The child's dispatch.
+        started: The child.
+
+    Returns:
+        The id, or "" when it waits on none. A question whose answer is on disk no longer holds
+        the child: it reads the file next.
     """
     directory = child_dir(dispatcher, started.session_id)
     return next(
@@ -98,6 +105,9 @@ def untold(
     dispatcher: parallel_dispatch.ParallelDispatcher,
 ) -> list[tuple[child_records.StartedChild, state_types.QuestionPrompt]]:
     """Return each open question no notice of this execution has told the model of.
+
+    Args:
+        dispatcher: The run's dispatcher.
 
     Returns:
         The child and the prompt, in dispatch order. A question with an answer on disk is

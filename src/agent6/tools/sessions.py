@@ -326,6 +326,13 @@ def _entry(event: dict[str, object], mode: str) -> tuple[str, str] | None:
 
     The run that started a session is its `parent`: a steer it sent, and a task its model
     gave, which the dispatching run's own record calls `model`.
+
+    Args:
+        event: The journal row.
+        mode: The session's mode.
+
+    Returns:
+        The entry, or None for a row that is no entry.
     """
     if said := _speech(event, mode):
         speaker, body = said
