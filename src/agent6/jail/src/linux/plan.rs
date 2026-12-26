@@ -260,6 +260,7 @@ fn bind<'a>(root: &Path, source: &'a Path, flags: MsFlags) -> MountSpec<'a> {
     }
 }
 
+// A function of its own for the proof in docs/sandbox/Launcher/Order.lean.
 fn system_steps<'a>(
     mut steps: Vec<RootStep<'a>>,
     root: &Path,
@@ -272,7 +273,7 @@ fn system_steps<'a>(
     steps
 }
 
-// Recursive, because Aeneas does not translate it as a loop.
+// Recursive for the proof in docs/sandbox/Launcher/Order.lean: Aeneas does not translate the loop.
 fn tool_steps<'a>(
     mut steps: Vec<RootStep<'a>>,
     policy: &'a Policy,
@@ -291,6 +292,7 @@ fn tool_steps<'a>(
     tool_steps(steps, policy, names, root, flags)
 }
 
+// A function of its own for the proof in docs/sandbox/Launcher/Order.lean.
 fn device_steps<'a>(
     mut steps: Vec<RootStep<'a>>,
     policy: &'a Policy,
@@ -505,6 +507,7 @@ impl LandlockSets {
         rules
     }
 
+    // A function of its own for the proof in docs/sandbox/Launcher/Rules.lean.
     fn workspace_rules<'a>(
         &self,
         policy: &'a Policy,
@@ -549,6 +552,7 @@ impl LandlockSets {
     }
 }
 
+// A function of its own for the proof in docs/sandbox/Launcher/Rules.lean.
 fn device_rules<'a>(
     mut rules: Vec<FsRule<'a>>,
     policy: &'a Policy,
@@ -560,6 +564,7 @@ fn device_rules<'a>(
     rules
 }
 
+// A function of its own for the proof in docs/sandbox/Launcher/Rules.lean.
 fn system_rules<'a>(mut rules: Vec<FsRule<'a>>, access: BitFlags<AccessFs>) -> Vec<FsRule<'a>> {
     for path in system_ro() {
         rules.push(FsRule::OptionalWithPath(Path::new(path), access, "ro"));
@@ -567,7 +572,7 @@ fn system_rules<'a>(mut rules: Vec<FsRule<'a>>, access: BitFlags<AccessFs>) -> V
     rules
 }
 
-// Recursive, because Aeneas does not translate it as a loop.
+// Recursive for the proof in docs/sandbox/Launcher/Rules.lean: Aeneas does not translate the loop.
 fn write_rules<'a>(
     mut rules: Vec<FsRule<'a>>,
     policy: &'a Policy,
@@ -583,7 +588,7 @@ fn write_rules<'a>(
     write_rules(rules, policy, names, access, protect_set)
 }
 
-// Recursive, because Aeneas does not translate it as a loop.
+// Recursive for the proof in docs/sandbox/Launcher/Rules.lean: Aeneas does not translate the loop.
 fn read_rules<'a>(
     mut rules: Vec<FsRule<'a>>,
     policy: &'a Policy,
@@ -598,7 +603,7 @@ fn read_rules<'a>(
     read_rules(rules, policy, names, access)
 }
 
-// Recursive, because Aeneas does not translate it as a loop.
+// Recursive for the proof in docs/sandbox/Launcher/Rules.lean: Aeneas does not translate the loop.
 fn fixed_rules(
     mut rules: Vec<FsRule<'static>>,
     paths: &[&'static str],

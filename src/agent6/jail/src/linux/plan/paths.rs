@@ -37,6 +37,7 @@ impl Plan {
     }
 }
 
+// A function of its own for the proof in docs/sandbox/Launcher/Root.lean.
 fn refuse_root_grant(policy: &Policy, root: &Path) -> Result<(), String> {
     for grant in &policy.extra_rw_paths {
         if grant_source(policy, grant) == root {
@@ -49,6 +50,7 @@ fn refuse_root_grant(policy: &Policy, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+// A function of its own for the proof in docs/sandbox/Launcher/Root.lean.
 fn real_paths(
     names: &[PathBuf],
     mut resolve: impl FnMut(&Path) -> Option<PathBuf>,
@@ -190,6 +192,7 @@ pub fn mask_places(hidden: &[PathBuf], binds: &[Shown]) -> Vec<PathBuf> {
     places
 }
 
+// A function of its own for the proof in docs/sandbox/Launcher/Masks.lean.
 fn place_under(bind: &Shown, path: &Path) -> Option<PathBuf> {
     let Ok(rest) = path.strip_prefix(&bind.source) else {
         return None;
@@ -315,6 +318,7 @@ impl GrantPass {
             .filter_map(move |(name, access)| self.grant(policy, masks, &mut exists, name, access))
     }
 
+    // A function of its own for the proof in docs/sandbox/Launcher/Grant.lean.
     fn grant<'a>(
         &self,
         policy: &'a Policy,
@@ -348,6 +352,7 @@ impl GrantPass {
     }
 }
 
+// A function of its own for the proof in docs/sandbox/Launcher/Grant.lean.
 fn under_system_bind(name: &Path) -> bool {
     system_binds().iter().any(|dir| name.starts_with(dir))
 }
