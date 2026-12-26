@@ -508,8 +508,11 @@ def test_only_unmerged_work_names_the_parents_worktree(
     placed: bool,
     tips: dict[str, str] | None,
 ) -> None:
-    """The parent's chain holds merged work, so its child's row names no ref in the clone."""
-    parent, worktree = _session(tmp_path, "root"), tmp_path / "worktree"
+    """The parent's chain holds merged work, so its child's row names no ref in the clone.
+
+    A path with a newline is quoted, so the label stays one line.
+    """
+    parent, worktree = _session(tmp_path, "root"), tmp_path / "work\ntree"
     (worktree / ".git").mkdir(parents=True)
     _in_worktree(parent, worktree)
     child = _session(tmp_path, "root-p1-l1", parent="root", finished=end.status != "stopped")
@@ -521,8 +524,29 @@ def test_only_unmerged_work_names_the_parents_worktree(
 
     (row,) = vm_children.children_of(parent, branch_tips=tips)
 
-    assert row.status_label == label + (f"{_PLACE}{worktree}" if placed else "")
+    assert row.status_label == label + (f"{_PLACE}{json.dumps(str(worktree))}" if placed else "")
     assert row.end is not None and row.end.ref == ("agent6/root-p1-l1" if placed else "")
+
+
+def test_a_child_merged_by_hand_names_no_ref_in_the_parents_worktree(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`sessions merge` in the worktree stamps a retained child: a branch then holds its work."""
+    parent, worktree = _session(tmp_path, "root"), tmp_path / "worktree"
+    (worktree / ".git").mkdir(parents=True)
+    _in_worktree(parent, worktree)
+    child = _session(tmp_path, "root-p1-l1", parent="root")
+    path = child / "manifest.json"
+    merged = {"into": "main", "sha": "0" * 40, "tip": "c" * 40}
+    path.write_text(json.dumps({**json.loads(path.read_text()), "merged": merged}))
+    end = child_records.ChildEnd("finished", ref="agent6/root-p1-l1")
+    outcome = (end, child_records.ChildMerge("retained"))
+    child_dispatch.write_record(parent, _record("root-p1", [(child.name, outcome, 0.0)]), now=1)
+
+    (row,) = vm_children.children_of(parent, branch_tips={})
+
+    assert row.status_label == "finished · unverified · merged into main"
+    assert row.end is not None and row.end.ref == ""
 
 
 @pytest.mark.parametrize("merge", [None, child_records.ChildMerge("no_changes")])
