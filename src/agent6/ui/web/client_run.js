@@ -337,12 +337,14 @@ let promptLines = 0;
 // a draft until Send, in the run's or the agent state's dir (`extra` names the state), and one
 // Send posts them all; a bubbling `prompt-sent` event says that the server replied to it. `sent`
 // promises whether the last Send landed.
-function questionBox(q, base, extra, note) {
+function questionBox(q, base, extra) {
   const box = el('div', 'prompt-box');
   // agent6's own start question (the fold says so): name the asker, since the
   // box otherwise reads as the model's.
   if (q.from_harness) box.appendChild(el('div', 'sub muted', 'agent6 asks'));
-  if (note) box.appendChild(el('div', 'sub muted', note));
+  // When the run reads the answer: its end and its resume change that while the box stays.
+  const note = box.appendChild(el('div', 'sub muted'));
+  box.setNote = (text) => { if (note.textContent !== text) note.textContent = text; };
   const qs = q.questions || [];
   const inputs = [];
   qs.forEach((sub, qi) => {
@@ -392,7 +394,9 @@ async function closePrompt(shell, why, keep) {
   if (!keep) { shell.remove(); return; }
   shell.classList.add('closed');
   const box = shell.closest('.prompt-box') || shell.querySelector('.prompt-box');
-  if (await box.sent) shell.remove(); else closeBox(box, why);
+  if (await box.sent) { shell.remove(); return; }
+  box.setNote('');
+  closeBox(box, why);
 }
 
 // Whether somebody answered the question. A stop, and nobody to ask, close one too: with empty
@@ -443,7 +447,7 @@ function paintPrompts(cards, s) {
   const state = cards._state || '';
   const pfx = state ? state + ':' : '';
   const extra = state ? { state } : {};
-  const build = {};
+  const build = {}, notes = {};
   let policy = '';
   // One box: the approval the run will take an answer to (the server's
   // open_approval_of; an answer to any other is refused as no longer open).
@@ -498,8 +502,8 @@ function paintPrompts(cards, s) {
     // A queued question, or one an earlier execution asked, pauses nothing: the run reads
     // the answer at its next turn, or at its resume once it has ended.
     const kind = q.wait === false ? 'queued' : 'asked by an earlier execution';
-    const note = q.blocking === false ? kind + (s.finished ? ' · the resume delivers the answer' : ' · the session reads the answer at its next turn') : '';
-    build[pfx + 'q:' + q.id] = () => questionBox(q, base, extra, note);
+    notes[pfx + 'q:' + q.id] = q.blocking === false ? kind + (s.finished ? ' · the resume delivers the answer' : ' · the session reads the answer at its next turn') : '';
+    build[pfx + 'q:' + q.id] = () => questionBox(q, base, extra);
   }
   // The prompts the run waits on come last, nearest the composer, where the conversation's tail shows them.
   const keys = Object.keys(build);
@@ -518,6 +522,7 @@ function paintPrompts(cards, s) {
       while (next?.classList.contains('closed')) next = next.nextSibling; // and after any closed there
       host.insertBefore(box, next);
     }
+    box.setNote?.(notes[key]);
     prev = box;
   }
   paintApprovalPolicy(cards, policy);

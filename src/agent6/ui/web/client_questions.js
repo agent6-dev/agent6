@@ -39,9 +39,9 @@ function questionCard(set) {
   who.href = set.machine ? '#/machine/' + encodeURIComponent(set.machine) : '#/session/' + encodeURIComponent(set.session);
   if (set.title) head.appendChild(el('span', 'qset-title', set.title));
   head.appendChild(el('span', 'qset-status'));
-  paintQuestionHead(card, set);
   const base = set.machine ? '/api/machine/' + encodeURIComponent(set.machine) : '/api/session/' + encodeURIComponent(set.session);
-  card.appendChild(questionBox(set, base, set.machine ? { state: set.state } : {}, set.note));
+  card.appendChild(questionBox(set, base, set.machine ? { state: set.state } : {}));
+  paintQuestionHead(card, set);
   // Capture, since an option's fill dispatches an input event that does not bubble.
   card.addEventListener('input', () => { card.dataset.typed = ''; }, { capture: true, once: true });
   return card;
@@ -51,6 +51,7 @@ function paintQuestionHead(card, set) {
   const status = card.querySelector('.qset-status');
   status.textContent = set.status + (set.age ? ' · asked ' + set.age + ' ago' : '');
   card.classList.toggle('waits', set.waits);
+  card.querySelector('.prompt-box').setNote(set.note);
 }
 
 // Reconcile by set so a poll cannot replace a half-typed answer; a new card lands after the one before it.

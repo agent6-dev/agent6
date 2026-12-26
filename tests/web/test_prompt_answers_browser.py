@@ -380,6 +380,51 @@ def test_a_machines_answered_question_does_not_come_back(
     assert not errors
 
 
+NEXT_TURN = "the session reads the answer at its next turn"
+
+
+@SIZES
+def test_a_questions_note_follows_the_end_and_the_resume_of_its_run(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, width: int, height: int
+) -> None:
+    """The next turn stood in the note after the run had ended, until a reload.
+
+    The box stays as it is, with what is typed in it. A resume waits on no question it carries.
+    """
+    from playwright.sync_api import expect
+
+    rows = [_question("Which port?"), _question("Which host?", number=2, wait=False)]
+    session = session_logs.write_run(tmp_path, "notes-AAA111", rows, live=True)
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"http://127.0.0.1:{port}/#/session/notes-AAA111")
+    port_field = page.get_by_role("textbox", name="Which port?")
+    boxes = page.locator(".prompt-box")
+    waiting, queued = boxes.filter(has=port_field), boxes.filter(has_text="Which host?")
+    expect(queued.locator(":scope > .sub")).to_have_text(f"queued · {NEXT_TURN}")
+    expect(waiting.locator(":scope > .sub")).to_be_empty()
+    port_field.click()
+    page.keyboard.type("8080")
+    append(session, {"type": "session.resume", "mode": "run"})
+    earlier = "asked by an earlier execution"
+    expect(waiting.locator(":scope > .sub")).to_have_text(f"{earlier} · {NEXT_TURN}")
+    append(session, ENDED)
+    for box, kind in ((waiting, earlier), (queued, "queued")):
+        expect(box.locator(":scope > .sub")).to_have_text(
+            f"{kind} · the resume delivers the answer"
+        )
+    captures.save(page, "notes-ended")
+    append(session, {"type": "session.resume", "mode": "run"})
+    for box, kind in ((waiting, earlier), (queued, "queued")):
+        expect(box.locator(":scope > .sub")).to_have_text(f"{kind} · {NEXT_TURN}")
+    expect(port_field).to_be_focused()
+    expect(port_field).to_have_value("8080")
+    assert ipc_questions.write_question_answers(session, "question-1", ["9090"])
+    expect(waiting.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE)
+    expect(waiting.locator(":scope > .sub")).to_be_empty()  # a closed box takes no answer
+    assert not errors
+
+
 # Record how many times the conversation shows a text, at every frame from now on.
 COUNT = """text => {
   const card = document.querySelector('.card-conv, .conv-card'), seen = new Set();

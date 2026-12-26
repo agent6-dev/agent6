@@ -85,7 +85,7 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
     expect(cards.nth(2).locator(".prompt-box > .sub")).to_have_text(
         "the session has ended; a resume reads the answer"
     )
-    expect(cards.nth(1).locator(".prompt-box > .sub")).to_have_count(0)
+    expect(cards.nth(1).locator(".prompt-box > .sub")).to_be_empty()
     # The box's bar marked every set; it marks only the set a run waits on.
     bars = [
         c.locator(".prompt-box").evaluate("e => getComputedStyle(e).borderLeftColor")
@@ -124,6 +124,33 @@ def test_the_page_answers_each_set_in_place_and_drops_one_answered_elsewhere(
     assert ipc_questions.peek_question_answers(ended, "question-1") == ("9090", "free")
     # The typed draft's save after the other answer is refused with 422, as the note says.
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+def test_a_sets_note_follows_the_end_of_its_run(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The status went to `ended`; the line that a resume reads the answer needed a reload."""
+    from playwright.sync_api import expect
+
+    ask = _ask(600, "Keep the cache?", wait=False)
+    session = session_logs.write_run(tmp_path, "queued-run-BBB222", [ask], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/questions")
+    card = page.locator(".qset")
+    note = card.locator(".prompt-box > .sub")
+    expect(card.locator(".qset-status")).to_have_text("queued · asked 10min ago")
+    expect(note).to_be_empty()
+    card.get_by_role("textbox", name="Keep the cache?").fill("yes")
+    stop = {"type": "session.stop", "reason": "finish_session", "verification": "passed"}
+    with (session / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(stop) + "\n")
+    expect(note).to_have_text(questions.ENDED_NOTE, timeout=10_000)
+    expect(card.locator(".qset-status")).to_contain_text("ended")
+    with (session / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps({"type": "session.resume", "mode": "run"}) + "\n")
+    expect(note).to_be_empty(timeout=10_000)
+    expect(card.get_by_role("textbox", name="Keep the cache?")).to_have_value("yes")
+    assert not errors
 
 
 def test_an_all_empty_send_asks_before_the_agent_gets_an_empty_answer(
