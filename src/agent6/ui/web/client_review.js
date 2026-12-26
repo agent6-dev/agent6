@@ -363,8 +363,8 @@ async function renderReviewedFile(gen, path, query) {
       box.appendChild(el('div', 'err', 'The file is truncated.'));
       const more = el('button', 'mini', 'Show the whole file'); more.onclick = () => load(true).catch(e => toast(e.message, true)); box.appendChild(more);
     }
-    if (t.binary) box.appendChild(el('div', 'muted', 'binary file: no text'));
-    else box.appendChild(renderLines(splitLines(t.text), t.spans));
+    const text = t.binary ? el('div', 'muted', 'binary file: no text') : renderLines(splitLines(t.text), t.spans);
+    box.appendChild(text);
     const entries = reviewEntries(panel.review, panel.session_id, panel_id).filter(e => e.observation.finding.location.side === side);
     drawDiffFindings(box, entries, {path}, side === 'base' ? 'old' : 'new');
     focusFinding(box, query.get('finding'));
@@ -373,7 +373,9 @@ async function renderReviewedFile(gen, path, query) {
       for (const row of box.querySelectorAll('[data-line]')) {
         if (Number(row.dataset.line) >= start && Number(row.dataset.line) <= end) row.classList.add('finding-selected');
       }
-      box.querySelector('[data-line="' + start + '"]')?.scrollIntoView({block: 'center'});
+      const row = box.querySelector('[data-line="' + start + '"]');
+      if (row) row.scrollIntoView({block: 'center'});
+      else if (!t.binary) box.insertBefore(missingLine(start, t.truncated, 'file'), text);
     }
   };
   await load(false);

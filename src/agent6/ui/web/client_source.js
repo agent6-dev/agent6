@@ -333,6 +333,10 @@ function renderLines(lines, spans, marks, lineHref, selected = 1) {
   if (lineHref) rovingRows(box, 'a.g');
   return box;
 }
+// The note over a file or a diff that shows no row for the line its address names.
+function missingLine(line, cut, what) {
+  return el('div', 'err gf-note', `Line ${line} is ${cut ? 'beyond the part shown' : 'not in this ' + what}.`);
+}
 // Rows name their side, segment (hunk), displayed path, node and BlameLine. A blame cell
 // leads its line. A commit group's card opens over the page by the cell the pointer or the
 // focus is on: the card moves into that cell, which the stylesheet makes its anchor.

@@ -649,7 +649,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
         copyButton(head, 'line link', location.href, {stop: true});
         row.setAttribute('aria-current', 'location'); row.tabIndex = -1;
         row.focus({preventScroll: true}); row.scrollIntoView({block: 'center'});
-      } else sourceBox.prepend(el('div', 'err gf-note', `Line ${line} is not in this file.`));
+      } else sourceBox.prepend(missingLine(line, false, 'file'));
     }
     blame.disabled = false;
     let blaming = false, blameRequest = 0;

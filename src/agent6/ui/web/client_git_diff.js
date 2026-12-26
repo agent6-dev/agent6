@@ -200,9 +200,12 @@ function gitDiffViewer(body) {
       toast(plural(n, 'line') + ' quoted for the new-work composer on Sessions');
     });
     if (blame) await blameDiff(blame, box, patch, ctx, f, d, mode, current, sideText);
-    if (f === ctx.linked && /^\d+$/.test(ctx.query.get('line') || '')) {
-      const line = ctx.query.get('line');
-      patch.querySelector('[data-new="' + line + '"], [data-line="' + line + '"]')?.scrollIntoView({block: 'center'});
+    const line = f === ctx.linked ? Number(ctx.query.get('line')) : 0;
+    if (line > 0) {
+      const row = patch.querySelector('[data-new="' + line + '"], [data-line="' + line + '"]');
+      const sided = mode === 'old' || mode === 'new';
+      if (row) row.scrollIntoView({block: 'center'});
+      else if (sideText || !sided) box.insertBefore(missingLine(line, sided ? sideText.truncated : d.truncated, 'diff'), patch);
     }
     try {
       const evidence = await getJSON('/api/git/findings?' + new URLSearchParams({base: d.base, head: d.head}));

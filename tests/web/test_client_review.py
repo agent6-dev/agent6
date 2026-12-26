@@ -286,6 +286,36 @@ assert.ok(requests.some(url => url.includes('/file?path=' + e.observation.findin
     )
 
 
+def test_a_linked_line_that_a_reviewed_file_does_not_show_is_named() -> None:
+    """A link past the cut, or past the file's end, stayed at the file's top without a word."""
+    _run("""
+const panel = entry().panel;
+getJSON = async url => {
+  const whole = url.includes('whole=1');
+  return url === '/api/reviews/panel'
+    ? {session_id: 'run', panel, review: {panels: [panel], findings: [], version: 1}, files: []}
+    : {rev: 'bt', text: whole ? 'one\\ntwo\\nthree\\n' : 'one\\n', truncated: !whole};
+};
+const box = () => view.querySelector('.files-text'), note = () => box().querySelector('.gf-note');
+const open = async line => {
+  location.hash = '#/files/bt/old.txt?panel=panel&side=base&line=' + line; await route();
+};
+await open(1);
+assert.equal(note(), null);
+await open(3);
+assert.equal(note().textContent, 'Line 3 is beyond the part shown.');
+assert.ok(note().cls.has('err'));
+const at = node => box().children.indexOf(node);
+assert.equal(at(note()) + 1, at(box().querySelector('.src')));
+await box().querySelector('button').onclick();
+assert.equal(note(), null);
+assert.ok(box().querySelector('[data-line="3"]').scrolled);
+await open(4);
+await box().querySelector('button').onclick();
+assert.equal(note().textContent, 'Line 4 is not in this file.');
+""")
+
+
 def test_unpaired_deletion_stays_on_the_old_side() -> None:
     _run("""
 assert.equal(typeof drawDiffFindings, 'function', 'findings renderer is missing');

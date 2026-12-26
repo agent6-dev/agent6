@@ -878,6 +878,74 @@ def test_a_binary_files_diff_offers_no_text_controls(
     assert errors == [], errors
 
 
+@pytest.fixture
+def long_files(git_port: int, tmp_path: pathlib.Path) -> str:
+    """Return the address of a commit that adds a file of forty lines and edits another's first."""
+    lines = [f"line {n}\n" for n in range(1, 41)]
+    (tmp_path / "edited.txt").write_text("".join(lines), encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "a long file")
+    (tmp_path / "edited.txt").write_text("".join(["first\n", *lines[1:]]), encoding="utf-8")
+    (tmp_path / "added.txt").write_text("".join(lines), encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "another")
+    return f"http://127.0.0.1:{git_port}/#/git/commit/{_git(tmp_path, 'rev-parse', 'HEAD')}"
+
+
+@pytest.mark.parametrize(
+    ("mode", "cap", "whole"),
+    [
+        ("inline", "DIFF_MAX_BYTES", "Show the whole patch"),
+        ("split", "DIFF_MAX_BYTES", "Show the whole patch"),
+        ("new", "TEXT_MAX_BYTES", "Show the whole file"),
+    ],
+)
+def test_a_linked_line_beyond_a_cut_says_so(
+    open_page: OpenPage,
+    git_port: int,
+    long_files: str,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    cap: str,
+    whole: str,
+) -> None:
+    """A link to line 30002 stayed at the top of a cut patch, with no word on the line."""
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(git_model, cap, 300)
+    page, errors = open_page(git_port)
+    page.set_viewport_size({"width": 1280, "height": 400})
+    page.add_init_script(f"localStorage.setItem('a6-diff-mode', '{mode}')")
+    page.goto(long_files + "?path=added.txt&line=40")
+    note = page.locator(".git-diff-body > .err", has_text="Line")
+    expect(note).to_have_text("Line 40 is beyond the part shown.")
+    assert note.evaluate("n => n.nextElementSibling.className").startswith("gf-patch")
+    page.get_by_role("button", name=whole).click()
+    row = page.locator("[data-new='40'], [data-line='40']").first
+    expect(row).to_be_in_viewport()
+    expect(note).to_have_count(0)
+    assert errors == [], errors
+
+
+def test_a_linked_line_outside_the_hunks_says_so(
+    open_page: OpenPage, git_port: int, long_files: str
+) -> None:
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.goto(long_files + "?path=edited.txt&line=40")
+    note = page.locator(".git-diff-body > .err")
+    expect(note).to_have_text("Line 40 is not in this diff.")
+    page.get_by_role("button", name="Show full context").click()
+    expect(page.locator("[data-new='40']")).to_be_in_viewport()
+    expect(note).to_have_count(0)
+    page.goto(long_files + "?path=edited.txt&line=2")
+    expect(page.locator("[data-new='2']")).to_be_in_viewport()
+    page.wait_for_load_state("networkidle")
+    expect(note).to_have_count(0)
+    assert errors == [], errors
+
+
 def test_the_diff_tools_keep_their_places_in_every_text_mode(
     open_page: OpenPage, git_port: int
 ) -> None:
