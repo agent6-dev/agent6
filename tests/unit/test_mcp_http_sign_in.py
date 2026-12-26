@@ -502,13 +502,15 @@ def test_a_redirect_with_a_token_reaches_no_other_listener(
         ),
         (
             f'Bearer error="insufficient_scope", scope="files:write x{_ACCESS}y"',
-            "server 's' wants more access (scopes: files:write): run agent6 connect mcp.s",
-            "files:read files:write",
+            "server 's' wants more access (scopes: files:write x<REDACTED>y):"
+            " run agent6 connect mcp.s",
+            f"files:read files:write x{_ACCESS}y",
         ),
         (
             'Bearer error="insufficient_scope", scope="files:write private words"',
-            "server 's' wants more access (scopes: files:write): run agent6 connect mcp.s",
-            "files:read files:write",
+            "server 's' wants more access (scopes: files:write <REDACTED>):"
+            " run agent6 connect mcp.s",
+            "files:read files:write private words",
         ),
         ('Bearer error="invalid_token"', "server 's' returned HTTP 403", ""),
     ],
@@ -516,7 +518,7 @@ def test_a_redirect_with_a_token_reaches_no_other_listener(
 def test_a_403_for_more_scope_records_it_and_names_it(
     mcp: _Server, service: _Service, header: str, text: str, wanted: str
 ) -> None:
-    """A private value in the scope list is neither shown nor stored, even across words."""
+    """Redaction filters the diagnostic, not the scopes requested at the next sign-in."""
     url = mcp.url + "?key=private+words"
     _store(url, service)
     mcp.answer = lambda _request, _authorization: (403, {"www-authenticate": header}, b"")

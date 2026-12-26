@@ -194,7 +194,7 @@ def result_of(
         name: The server's name, for the error.
         method: The method called, for the error.
         status: The HTTP status of an error body, if any.
-        redact: Strips credential values from the error text.
+        redact: Strips private values from the error text, not the negotiation fields.
 
     Returns:
         The result, or None when the response carries none.
@@ -203,23 +203,24 @@ def result_of(
         ResponseError: The response carries an `error`.
     """
     if "error" in response:
-        err = redact.clean(response["error"])
+        err = response["error"]
         if json_shape.is_object(err):
-            text = str(err.get("message", "(no message)"))
+            message = err.get("message", "(no message)")
             code = err.get("code")
             data = err.get("data")
         else:
-            text = str(err)
+            message = err
             code = data = None
+        text = str(redact.clean(message))
         if code == protocol.MISSING_CAPABILITY and json_shape.is_object(data):
             required = data.get("requiredCapabilities", "(not listed)")
-            text += f"; required client capabilities: {required}"
+            text += f"; required client capabilities: {redact.clean(required)}"
         text = bounded_inline_text(text)
         http = f" (HTTP {status})" if status else ""
         raise ResponseError(
             f"server {name!r} {method} returned error{http}: {text}",
             code=code,
-            data=data,
+            data=data if code == protocol.UNSUPPORTED_VERSION else None,
             status=status,
         )
     return response.get("result")

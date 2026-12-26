@@ -328,18 +328,14 @@ class HttpTransport:
                         if response.status_code == 401 and self.credential is not None:
                             token = self._after_401(self.credential, token, resent=resent)
                             continue
-                        redact = self.redactor
-                        for message in self._answer(
+                        yield from self._answer(
                             response,
                             payload,
                             version,
                             deadline=deadline,
                             timeout_s=timeout_s,
-                            redact=redact,
-                        ):
-                            if "error" in message:
-                                message["error"] = redact.clean(message["error"])
-                            yield message
+                            redact=self.redactor,
+                        )
                         return
         except (mcp_headers.HeaderError, http_body.BodyRefusedError) as exc:
             raise MCPHttpError(f"server {self.name!r}: {exc}") from exc
@@ -447,7 +443,6 @@ class HttpTransport:
         error = _response_error(body, request_id) if 400 <= status < 500 else None
         if error is not None:
             detail = redact.text(str(error["message"]))
-            error = redact.clean(error)
         else:
             detail = redact.text(body.decode("utf-8", errors="replace")).strip()
             # A non-RPC body can still be JSON, with quotes and newlines escaped.
@@ -479,14 +474,13 @@ class HttpTransport:
         Args:
             credential: The server's sign-in.
             scope: The challenge's scopes, space-separated; "" for none.
-            redact: Removes private values before splitting the scopes.
+            redact: Removes private values from the displayed scopes.
 
         Returns:
             The error, naming the scopes printable and bounded.
         """
-        scopes = " ".join(w for w in redact.text(scope).split() if redaction.REDACTED not in w)
-        credential.wants_scope(scopes)
-        shown = "".join(ch for ch in scopes if ch.isprintable())
+        credential.wants_scope(scope)
+        shown = "".join(ch for ch in redact.text(scope) if ch.isprintable())
         if len(shown) > _MAX_SCOPES_SHOWN:
             shown = shown[:_MAX_SCOPES_SHOWN] + _TRUNCATED
         named = f" (scopes: {shown})" if shown else ""

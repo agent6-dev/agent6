@@ -56,13 +56,18 @@ def test_tool_call_in_the_newest_shared_era(versions: tuple[str, ...]) -> None:
 
 
 @pytest.mark.parametrize("method", ["server/discover", "tools/list", "tools/call"])
-def test_version_rejection_retries_once_at_a_listed_version(method: str) -> None:
+@pytest.mark.parametrize("status", [200, 400])
+def test_version_rejection_retries_once_at_a_listed_version(method: str, status: int) -> None:
     """sep-2575-client-retry-supported-version: retry even if the listed revision was sent."""
     with mcp_peer.endpoint(_M) as peer:
+        # The query overlaps the code key and a credential overlaps the revision.
+        assert peer.spec.http is not None
+        peer.spec.http.url += "?lang=de"
+        peer.spec.http.editor_headers = (("X-Key", "07"),)
 
         def reject_once(request: mcp_peer.Message) -> mcp_peer.Reply:
             del peer.answers[method]
-            return mcp_peer.error(-32022, "unsupported", supported=[_M])
+            return status, mcp_peer.error(-32022, "unsupported", supported=[_M])[1]
 
         peer.answers[method] = reject_once
         with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
