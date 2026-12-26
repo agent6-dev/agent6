@@ -29,7 +29,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer_data, validation
 from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
-from agent6.sessions import ipc_approvals, journal, lock
+from agent6.sessions import ipc_approvals, ipc_requests, journal, lock
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import merge_ops, ref_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
@@ -455,6 +455,7 @@ def stamp_resume(
     base_sha: str,
     *,
     steer: str,
+    effort: kinds.EffortPick | None,
     reporter: app_reporter.Reporter,
 ) -> None:
     """Record the operator's choices for this execution, once every preflight passed.
@@ -465,11 +466,18 @@ def stamp_resume(
         tree: Whose the working tree's changes are.
         base_sha: The run's base.
         steer: The `--steer` text.
+        effort: The effort this resume picked, or None.
         reporter: Receives the notes.
     """
     layout, manifest, mode, cfg = target.layout, target.manifest, target.mode, start.cfg
     if changed := resume_record.changed_driver(cfg, manifest):
         reporter.note(changed)
+    # A pick typed into the last execution waits in the queue: this resume's own pick wins.
+    if (isinstance(target.driver, str) or effort is not None) and (
+        dropped := ipc_requests.take_driver_pick(layout.session_dir)
+    ):
+        noun = "pick" if len(dropped.typed) == 1 else "picks"
+        reporter.note(f"dropped the typed {noun}: {', '.join(dropped.typed)}")
     if steer.strip() and manifest.parent_session_id:
         stamps.stamp_fork_task(
             layout.session_dir,

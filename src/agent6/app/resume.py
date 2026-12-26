@@ -341,6 +341,7 @@ def resume_task(
                 tree,
                 chain.base_sha,
                 steer=steer,
+                effort=effort,
                 reporter=reporter,
             )
             end = execution.run_execution(

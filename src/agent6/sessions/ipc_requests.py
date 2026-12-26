@@ -45,7 +45,7 @@ def queue_path(session_dir: pathlib.Path) -> pathlib.Path:
     return session_dir / QUEUE_DIR_NAME
 
 
-RequestKind = Literal["task", "standing", "retire", "metric"]
+RequestKind = Literal["task", "standing", "retire", "metric", "driver"]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -53,12 +53,29 @@ class OperatorRequest:
     """One thing the operator asked of a live run from a composer or `agent6 steer`.
 
     Attributes:
-        kind: A change to the task graph or the session metric.
+        kind: A change to the task graph, the session metric or the session's driver.
         text: The operator's argument to the directive.
     """
 
     kind: RequestKind
     text: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class DriverPick:
+    """The model and the effort picked for a running session, the waiting requests joined.
+
+    Attributes:
+        model: The selector as typed, a role or a `provider/model`; "" keeps the session's.
+        effort: The effort level, or `inherit` for the effort of the session's role; "" keeps
+            the session's, or with a model takes the one that the model's role names.
+        typed: The requests the pick joins, oldest first, each `model SELECTOR` or
+            `effort LEVEL`.
+    """
+
+    model: str = ""
+    effort: str = ""
+    typed: tuple[str, ...] = ()
 
 
 def queue_request(session_dir: pathlib.Path, kind: RequestKind, text: str) -> None:
@@ -76,9 +93,27 @@ def queue_request(session_dir: pathlib.Path, kind: RequestKind, text: str) -> No
     portable.atomic_write(target, unicode_text.valid_unicode(text))
 
 
-def drain_requests(session_dir: pathlib.Path) -> list[OperatorRequest]:
-    """Take every queued request, oldest first, removing each as it is read.
+def request_driver(session_dir: pathlib.Path, *, model: str = "", effort: str = "") -> None:
+    """Queue a pick of the session's model, of its effort, or of both.
 
+    The loop takes the waiting picks at the top of a turn, before the model call.
+
+    Args:
+        session_dir: The session directory.
+        model: A role's name or a `provider/model`; "" queues none.
+        effort: An effort level, or `inherit` for the effort of the session's role; "" queues
+            none.
+    """
+    if model:
+        queue_request(session_dir, "driver", f"model {model}")
+    if effort:
+        queue_request(session_dir, "driver", f"effort {effort}")
+
+
+def drain_requests(session_dir: pathlib.Path) -> list[OperatorRequest]:
+    """Take every queued request for the graph or the metric, oldest first.
+
+    Each is removed as it is read. A pick of the driver stays queued for `take_driver_pick`.
     A file that vanishes under the read was drained by someone else; an unreadable or blank
     one is dropped rather than re-read forever.
 
@@ -88,11 +123,40 @@ def drain_requests(session_dir: pathlib.Path) -> list[OperatorRequest]:
     Returns:
         The requests.
     """
+    return _take(session_dir, REQUEST_KINDS - {"driver"})
+
+
+def take_driver_pick(session_dir: pathlib.Path) -> DriverPick | None:
+    """Take every queued pick of the driver and join them, the later value of each field winning.
+
+    Args:
+        session_dir: The session directory.
+
+    Returns:
+        The one pick, or None when none waits.
+    """
+    model = effort = ""
+    typed: list[str] = []
+    for request in _take(session_dir, frozenset({"driver"})):
+        field, _, value = request.text.strip().partition(" ")
+        value = value.strip()
+        if not value or field not in ("model", "effort"):
+            continue
+        typed.append(f"{field} {value}")
+        if field == "model":
+            model = value
+        else:
+            effort = value
+    return DriverPick(model, effort, tuple(typed)) if typed else None
+
+
+def _take(session_dir: pathlib.Path, kinds: frozenset[str]) -> list[OperatorRequest]:
+    """Return the queued requests of some kinds, oldest first, each removed as it is read."""
     directory = queue_path(session_dir)
     if not directory.is_dir():
         return []
     out: list[OperatorRequest] = []
-    for path in sorted(p for p in directory.iterdir() if p.suffix[1:] in REQUEST_KINDS):
+    for path in sorted(p for p in directory.iterdir() if p.suffix[1:] in kinds):
         try:
             text = path.read_text(encoding="utf-8")
         except OSError:
@@ -104,7 +168,7 @@ def drain_requests(session_dir: pathlib.Path) -> list[OperatorRequest]:
     return out
 
 
-REQUEST_KINDS: frozenset[str] = frozenset({"task", "standing", "retire", "metric"})
+REQUEST_KINDS: frozenset[str] = frozenset({"driver", "metric", "retire", "standing", "task"})
 
 
 REVIEW_ACTIONS_DIR = "review-actions"
