@@ -93,8 +93,9 @@ def spawn(
         repo: The repository to harden when git runs elsewhere.
         own_group: Signal git and its helpers together on timeout.
         timeout: Seconds before git is stopped; None means `GIT_TIMEOUT_S`.
-        stdout_limit: End git once its stdout passes this many bytes; None reads it all. A
-            call with a limit takes no `stdin_text`.
+        stdout_limit: End git once its stdout passes this many bytes, and keep the last `_CHUNK`
+            bytes of its stderr; None reads both to their end. A call with a limit takes no
+            `stdin_text`.
 
     Returns:
         The full argv, exit code, stdout and stderr. A stdout past the limit has one byte more
@@ -111,6 +112,11 @@ def spawn(
     proc = git_policy.start(full_argv, cwd, extra=extra, stdin=stdin_text is not None, repo=repo)
 
     def end() -> None:
+        if stdout_limit is not None:
+            # What git writes from here on meets a closed pipe: the wait for its end reads nothing.
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None:
+                    pipe.close()
         # git's TERM handler unlinks its own lockfiles, so a lock left afterwards is another git's.
         killed = _end(proc, own_group=own_group)
         # SIGKILL skips git's cleanup: clear the lock only when it appeared under this child.
@@ -155,7 +161,8 @@ def _read_to(proc: git_policy.Process, limit: int, *, timeout: float) -> tuple[b
         timeout: Seconds before the read is given up.
 
     Returns:
-        Stdout and stderr. git still runs when stdout is longer than the limit.
+        Stdout, and the last `_CHUNK` bytes of stderr, whose end holds git's reason. git still
+        runs when stdout is longer than the limit.
 
     Raises:
         subprocess.TimeoutExpired: The timeout passed first.
@@ -178,6 +185,7 @@ def _read_to(proc: git_policy.Process, limit: int, *, timeout: float) -> tuple[b
                 if not chunk:
                     pipes.unregister(key.fileobj)
                 (out if stdout else err).extend(chunk)
+                del err[:-_CHUNK]
                 if len(out) > limit:
                     return bytes(out), bytes(err)
     # Both pipes are at their end: this closes them and waits for git's.

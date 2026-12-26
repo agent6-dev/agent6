@@ -185,3 +185,44 @@ def test_an_interrupted_read_ends_git(
     with pytest.raises(KeyboardInterrupt):
         tree_read.commit_diff(repo, tip)
     assert started[-1].returncode is not None
+
+
+@in_each_place
+def test_nothing_more_is_read_of_a_git_that_writes_on_after_the_limit(
+    tmp_path: pathlib.Path, place: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A git that ignored SIGTERM went on writing, and agent6 held the other 40 MB."""
+    repo, _base, _tip = _repo(tmp_path, place, b"x\n")
+    after: list[int] = []
+    start = git_policy.start
+
+    def counted(*args: Any, **kwargs: Any) -> git_policy.Process:
+        proc = start(*args, **kwargs)
+        communicate = proc.communicate
+
+        def count(*args: Any, **kwargs: Any) -> tuple[bytes, bytes]:
+            out, err = communicate(*args, **kwargs)
+            after.append(len(out) + len(err))
+            return out, err
+
+        monkeypatch.setattr(proc, "communicate", count)
+        return proc
+
+    monkeypatch.setattr(git_policy, "start", counted)
+    flood = "!trap '' TERM; head -c 20000000 /dev/zero; head -c 20000000 /dev/zero >&2"
+    args = ("-c", f"alias.flood={flood}", "flood")
+    _argv, _code, out, _err = git_command.spawn(repo, args, None, None, stdout_limit=100)
+    assert (len(out), after[-1:]) == (101, [0])
+
+
+@in_each_place
+def test_the_end_of_a_long_stderr_is_kept_beside_a_limited_stdout(
+    tmp_path: pathlib.Path, place: str
+) -> None:
+    """A limit on stdout left stderr without one; git's reason stands at its end."""
+    repo, _base, _tip = _repo(tmp_path, place, b"x\n")
+    noise = "!head -c 5000000 /dev/zero >&2; echo last words >&2"
+    args = ("-c", f"alias.noise={noise}", "noise")
+    _argv, code, out, err = git_command.spawn(repo, args, None, None, stdout_limit=100)
+    assert (code, out, len(err)) == (0, b"", 65_536)
+    assert err.endswith(b"\0last words\n")
