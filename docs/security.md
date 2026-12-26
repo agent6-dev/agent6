@@ -633,6 +633,8 @@ Agent6 does not screen its argv.
 - A sign-in's grant is sent only while its binding matches the entry's transport and issuer settings; a mismatch refuses before any request, naming `agent6 connect <name>`
 - `agent6 connect claude` stores nothing: agent6 never reads or copies Claude Code's own login (`~/.claude/.credentials.json`, `~/.claude.json`)
 - **Command-line exposure:** a value passed to `config set --secret` can remain in shell history and the process list.
+- Keep credentials out of arguments, summaries, answers and session speech.
+  Other sessions in the project can read them.
 
 `agent6 pack` copies credentials into the workspace at `.agent6/config/secrets.toml`.
 A present pack stops every run until it is unpacked or deleted, even on its origin host and home.

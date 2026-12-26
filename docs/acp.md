@@ -72,7 +72,7 @@ Session updates:
 
 - `available_commands_update`: the [slash commands](slash-commands.md) the next prompt can use, sent when a new run starts; under v1 also after each setup reply, and at a start only if the list changed.
   `abort`, `exit` and `detach` are task text over ACP, not terminal commands; a lone `/undo` is refused.
-- `usage_update` shows the last call's whole prompt over the model's context window (the `ctx N%` rule); nothing while the window is unknown.
+- `usage_update` shows the last request's whole prompt over the model's context window (the `ctx N%` rule); nothing while the window is unknown.
 - `plan`: the run's task list in depth-first order.
 
 ## Approvals
