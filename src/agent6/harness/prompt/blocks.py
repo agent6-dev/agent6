@@ -14,8 +14,8 @@ import json
 import pathlib
 
 from agent6 import directive, kinds
+from agent6.config import harness_config, provider_config
 from agent6.config import model as config_model
-from agent6.config import provider_config
 from agent6.context import skills
 from agent6.harness import loop_snapshot
 from agent6.harness.prompt import repo_context
@@ -25,7 +25,7 @@ from agent6.tools import target_policy
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class PromptInputs:
-    """Hold what an execution read once, at its start, for its system prompt.
+    """Hold what an execution read once, at its start, for the system prompt of every request.
 
     Attributes:
         repo: The repository summary, with the AGENTS.md files or a review's base rules in it.
@@ -248,7 +248,10 @@ def build_system_prompt(
     base: str | None = None,
     git_link: bool = False,
     isolation: kinds.IsolationLevel | None = None,
+    gate: harness_config.VerifyConfig | None = None,
+    gate_withheld: bool = False,
     metric: directive.MetricSpec | None = None,
+    metric_denied: bool = False,
     commands_allowed: bool | None = None,
     protected_paths: bool = False,
     dag_available: bool = True,
@@ -263,7 +266,7 @@ def build_system_prompt(
     verify, budget and repository blocks append unchanged. The metric block is run-mode only.
 
     Args:
-        config: The run's config.
+        config: The run's config, with the driver in force.
         repo: The repository summary.
         mode: The run mode.
         memory_index: The rendered memory index.
@@ -273,7 +276,10 @@ def build_system_prompt(
         git_link: Whether the workspace's `.git` is a file, as in a linked worktree.
         isolation: The jail level; None where no level was selected, which names no rule that
             a jail makes true.
+        gate: The gate in force; None reads the config's.
+        gate_withheld: Whether a denial withholds the gate for the rest of the execution.
         metric: This run's operator-set metric.
+        metric_denied: Whether a denial withholds the harness's own readings of the metric.
         commands_allowed: Whether the model may run commands; None reads the config.
         protected_paths: Whether the jail has protect paths beyond `.git`.
         dag_available: Whether the run has a curator.
@@ -312,7 +318,7 @@ def build_system_prompt(
     )
     base = base.replace("__GIT_PROTECT_RULE__", loop.GIT_PROTECT_RULE if git_read_only else "")
     # `run_commands = "deny"` withholds every command tool: gateless whatever the config says.
-    # The caller's answer (a resumed run whose operator denied commands) wins over the config.
+    # The caller's answer (the operator can deny commands for the session) wins over the config.
     allowed = (
         config.sandbox.run_commands != "deny" if commands_allowed is None else commands_allowed
     )
@@ -327,13 +333,15 @@ def build_system_prompt(
         else ""
     )
     base = base.replace("__CONTAINER_RULE__", container_rule)
-    has_gate = bool(config.harness.verify.argv) and allowed
+    gate = config.harness.verify if gate is None else gate
+    may_verify = allowed and not gate_withheld
+    verify_argv = list(gate.argv) if may_verify else []
     # An `ask` or a `plan` at `full` reads that its commands cannot write the workspace.
     protected = target_policy.workspace_protected(config, isolation, mode)
     verify_rule = loop.PLAN_VERIFY_RULE_PROTECTED if protected else loop.PLAN_VERIFY_RULE
     command_rule = loop.READONLY_COMMAND_RULE_PROTECTED if protected else loop.READONLY_COMMAND_RULE
     note = loop.READONLY_COMMAND_NOTE_PROTECTED if protected else loop.READONLY_COMMAND_NOTE
-    base = base.replace("__PLAN_VERIFY_RULE__", verify_rule if has_gate else "")
+    base = base.replace("__PLAN_VERIFY_RULE__", verify_rule if verify_argv else "")
     base = base.replace("__READONLY_COMMAND_RULE__", command_rule if allowed else "")
     base = base.replace("__READONLY_COMMAND_NOTE__", note + " " if allowed else "")
     base = base.replace(
@@ -361,21 +369,20 @@ def build_system_prompt(
         )
         return "\n".join(parts)
 
-    verify_argv = list(config.harness.verify.argv) if has_gate else []
     if verify_argv:
-        retries = config.harness.verify.retries
         parts.append(
             loop.V2_VERIFY_BLOCK_TEMPLATE.format(
                 argv=json.dumps(verify_argv),
-                timeout_s=config.harness.verify.timeout_s,
+                timeout_s=gate.timeout_s,
                 # The harness runs the gate in run mode only.
                 when=loop.V2_VERIFY_RUNS[role.verify if mode == "run" else "never"].format(
-                    retries=retries, plural="" if retries == 1 else "s"
+                    retries=gate.retries, plural="" if gate.retries == 1 else "s"
                 ),
                 stale=loop.V2_STALE_GATE if mode == "run" else "",
             )
         )
-    else:
+    elif may_verify:
+        # Neither block is true once commands or the gate are denied, so neither is sent.
         parts.append(loop.V2_NO_VERIFY_BLOCK)
 
     # Run mode with commands allowed only: elsewhere the model has no run_metric_command.
@@ -386,6 +393,7 @@ def build_system_prompt(
                 pattern=metric.pattern or "last printed number",
                 goal=metric.goal,
                 target=metric.target if metric.target is not None else "none",
+                automatic="" if metric_denied else loop.V2_METRIC_AUTOMATIC,
                 policy=directive.METRIC_POLICY,
             )
         )

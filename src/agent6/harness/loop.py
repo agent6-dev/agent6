@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Run the agent loop: one system prompt, one model driving tool calls, a harness around it.
+"""Run the agent loop: one model driving tool calls, a harness around it.
 
 The harness bounds the loop (jail, budget, verify timeout, turn cap) and records it (events,
 the task graph, per-turn commits of every tree a verify certified). The heuristics that nudge or

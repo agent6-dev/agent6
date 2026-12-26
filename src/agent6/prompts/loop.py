@@ -29,7 +29,7 @@ __DAG_RULES_BLOCK__
 """
 )
 
-# Fills __PLAN_VERIFY_RULE__ only when a gate exists; `<no-verify-command>` says so otherwise.
+# Fills __PLAN_VERIFY_RULE__ only when a gate exists and may run.
 PLAN_VERIFY_RULE = """- run_verify_command runs the operator's gate; a baseline run records the
   failures that predate the execution pass.
 """
@@ -299,6 +299,7 @@ V2_VERIFY_RUNS = {
     "never": "The harness does not run it after a turn or when the run ends.",
 }
 
+# Sent where there is no gate, commands are allowed and no gate was refused.
 V2_NO_VERIFY_BLOCK = """<no-verify-command>
 This run starts with no verify command: `run_verify_command` is initially
 unavailable and there is no automated pass/fail gate. If later edits make
@@ -314,11 +315,14 @@ This run has a continuous-score metric (call via `run_metric_command`):
   goal: {goal}
   target: {target}
 
-After an editing turn that did not call it, the harness runs it and reports
-the latest and best scores in a `<harness topic="metric">` block.
-Manual calls are allowed.
+{automatic}Manual calls are allowed.
 {policy}
 </metric-command>
+"""
+
+# Fills {automatic} until a denial withholds the harness's own readings of the metric.
+V2_METRIC_AUTOMATIC = """After an editing turn that did not call it, the harness runs it and reports
+the latest and best scores in a `<harness topic="metric">` block.
 """
 
 V2_BUDGET_BLOCK_TEMPLATE = """<budget-awareness>

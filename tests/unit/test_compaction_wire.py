@@ -49,7 +49,6 @@ def test_summary_signals_end_the_harness_without_another_call(
     conv = fixtures.history()
     result = loop_drive.turn_provider_call(
         wf,
-        "system",
         conv,
         [],
         state,

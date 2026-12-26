@@ -29,17 +29,19 @@ def tool_definitions(
     dispatcher: tools_dispatch.ToolDispatcher,
     *,
     mode: kinds.SessionMode = "run",
+    policy: str | None = None,
 ) -> list[provider_types.ToolDefinition]:
     """Build the tool list the loop exposes in a mode.
 
     Args:
         dispatcher: The run's dispatcher, whose availability filters the mode's surface.
         mode: The loop mode.
+        policy: The command policy to judge by; None reads the live one.
 
     Returns:
         The tool definitions, with MCP tools appended in the editing modes only.
     """
-    available = set(dispatcher.available_tool_names())
+    available = set(dispatcher.available_tool_names(policy))
     surface = tools_schema.mode_tools(mode)
     descriptions = {
         tools_schema.ReadFileInput.TOOL_NAME: tools_schema.ReadFileInput.TOOL_DESCRIPTION.format(
@@ -60,7 +62,7 @@ def tool_definitions(
     for cls in (*surface.base, *surface.extras):
         if cls.TOOL_NAME not in available and cls not in surface.extras:
             continue  # the extras are exposed without being in ALL_TOOLS
-        if dispatcher.tool_is_withheld(cls.TOOL_NAME):
+        if dispatcher.tool_is_withheld(cls.TOOL_NAME, policy):
             continue
         if cls in DAG_TOOLS and not dispatcher.dag_available:
             continue  # no curator: every task-graph call errors

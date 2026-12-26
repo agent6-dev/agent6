@@ -245,7 +245,7 @@ def test_a_runs_http_request_does_not_say_who_wrote_a_text(
     conv.assistant([{"type": "text", "text": "working"}])
     conv.notice("the parent's steer", origin="parent")
 
-    loop_drive._send_worker_request(harness, "s", conv, [], test_harness._state(), 1)
+    loop_drive._send_worker_request(harness, conv, [], test_harness._state(system="s"), 1)
 
     (body,) = captured
     assert "the operator's task" in body and "the parent's steer" in body

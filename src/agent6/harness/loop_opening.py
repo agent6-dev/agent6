@@ -61,12 +61,20 @@ def prepare_prompt(
     )
 
 
-def render_prompt(harness: loop.Harness, inputs: prompt_blocks.PromptInputs) -> str:
-    """Render the worker's system prompt from what the execution holds, reading no file.
+def render_prompt(
+    harness: loop.Harness,
+    inputs: prompt_blocks.PromptInputs,
+    *,
+    policy: str,
+    metric_denied: bool = False,
+) -> str:
+    """Render the worker's system prompt with the rules in force now.
 
     Args:
-        harness: The execution's harness.
-        inputs: What the execution read at its start.
+        harness: The execution's harness, which holds the driver, the gate and the metric.
+        inputs: What the execution read at its start; nothing of it is read again.
+        policy: The command policy that the request's tool list is built from.
+        metric_denied: Whether a denial withholds the harness's own readings of the metric.
 
     Returns:
         The prompt text.
@@ -83,8 +91,12 @@ def render_prompt(harness: loop.Harness, inputs: prompt_blocks.PromptInputs) -> 
         base=inputs.base,
         git_link=inputs.git_link,
         isolation=harness.dispatcher.isolation,
+        # The tool list reads the gate there too: an adopted one is in no other config.
+        gate=harness.dispatcher.config.harness.verify,
+        gate_withheld=harness.dispatcher.verify_withheld,
         metric=harness.dispatcher.metric,
-        commands_allowed=harness.dispatcher.command_policy() != "deny",
+        metric_denied=metric_denied,
+        commands_allowed=policy != "deny",
         protected_paths=bool(harness.dispatcher.extra_protect_paths),
         dag_available=harness.dispatcher.dag_available,
         container_roots=container_roots(harness),
@@ -119,7 +131,7 @@ def open_task(
         harness.operator_tasks.seed_standing(root_id, harness.standing_goal)
         emit_graph_snapshot(harness)  # show the root in the live task view
 
-    system = render_prompt(harness, inputs)
+    system = render_prompt(harness, inputs, policy=harness.dispatcher.command_policy())
     harness.log(
         f"LOOP: mode={harness.mode} system={len(system)} chars, task={len(user_task)} chars"
     )

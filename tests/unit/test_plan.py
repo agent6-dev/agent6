@@ -551,7 +551,7 @@ def test_run_commands_deny_withholds_the_command_tools_and_every_rule_about_them
         mode="run",
         skills=None,
     )
-    assert "<no-verify-command>" in text
+    assert "verify-command>" not in text
     assert "<metric-command>" not in text
     assert "after each passing verify" not in text
     assert "commits each editing turn" in text

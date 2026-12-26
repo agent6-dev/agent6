@@ -241,9 +241,8 @@ def test_a_withheld_tool_gets_no_block_and_no_offer(tmp_path: pathlib.Path) -> N
         }
     )
     exchange = prompt_preview.model_exchange_for(withheld, tmp_path, "run", state_dir=tmp_path)
-    assert "<verify-command>" not in exchange.system
+    assert "verify-command>" not in exchange.system
     assert "<metric-command>" not in exchange.system
-    assert "<no-verify-command>" in exchange.system
 
     with tempfile.TemporaryDirectory() as td:
         plain = dispatch.ToolDispatcher(root=pathlib.Path(td), config=config_model.Config())

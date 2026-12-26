@@ -59,7 +59,7 @@ class MetricSampler:
         self.revision = setting.revision if setting else 0
 
     def notice(self) -> str:
-        """Return the metric instruction that supersedes the prompt, fixed for the execution."""
+        """Return the notice of the metric in force, which supersedes the earlier ones."""
         if not self.active or self.dispatcher.metric is None:
             return notices.render(
                 notices.Topic.METRIC, "No active metric. Disregard any earlier metric instructions."

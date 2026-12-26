@@ -271,7 +271,6 @@ def test_size_repeats_the_successful_worker_request_before_adopting_its_reply() 
     state = loop_state.LoopState("original task", 1, system="sys")
     got = loop_drive.turn_provider_call(
         wf,
-        "sys",
         conv,
         [],
         state,
@@ -409,7 +408,7 @@ def test_restored_signed_summary_does_not_change_the_task_author(
         resume_state_path=snap,
     )
     inputs, conv, _ = loop_opening.open_task(wf, original)
-    system = loop_opening.render_prompt(wf, inputs)
+    system = loop_opening.render_prompt(wf, inputs, policy="ask")
     state = loop_state.LoopState(original, 0, system=system, operator_task=words)
     ctx = loop_prepare.compaction_context(wf, conv, state, [])
     assert driver.Endpoint().summarize_and_restart(ctx)

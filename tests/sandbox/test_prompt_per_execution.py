@@ -146,8 +146,7 @@ def test_no_commands_takes_the_texts_on_commands_out_of_its_own_execution(
     first = _prompt(execute(_start(verb), gate='["true"]'))
     denied = _prompt(execute((*_RESUME, "--no-commands"), gate='["true"]'))
     assert text in first and "<verify-command>" in first
-    assert text not in denied and "<verify-command>" not in denied
-    assert "<no-verify-command>" in denied
+    assert text not in denied and "verify-command>" not in denied
     assert _prompt(execute(_RESUME, gate='["true"]')) == first
 
 
@@ -190,7 +189,7 @@ def test_a_metric_set_while_a_run_works_is_in_the_prompt_of_its_resume(
     execute: _Execute, level: str
 ) -> None:
     metric = "minimize -- echo 3"
-    first = _prompt(execute(_start("run"), level=level, types=f"/metric {metric}"))
+    first = _prompt(execute(_start("run"), level=level, types=f"/metric {metric}")[:1])
     then = execute(_RESUME, level=level)
     assert "<metric-command>" not in first
     assert "<metric-command>\n" in _prompt(then) and '  argv: ["echo", "3"]\n' in _prompt(then)

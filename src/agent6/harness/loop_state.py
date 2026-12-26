@@ -52,7 +52,7 @@ class LoopState:
         ever_edited: True once any edit landed.
         command_cut: An immediate stop ended a running command this execution.
         root_task_id: The DAG root task id, set once by the loop.
-        system: The system prompt, set once by the loop.
+        system: The system prompt of the turn's requests, set at the top of each turn.
         observed: What the session's first start saw, as `system` states it. Persisted.
         last_prompt: The worker's last measured input, local to this execution.
         parallel_groups_dispatched: How many `/parallel` sibling groups this run

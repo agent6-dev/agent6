@@ -120,7 +120,7 @@ def _drive(
         offered.add("read_session")
     dispatcher.available_tool_names.return_value = offered
 
-    def withheld(name: str) -> bool:
+    def withheld(name: str, _policy: str | None = None) -> bool:
         return name not in offered
 
     dispatcher.tool_is_withheld.side_effect = withheld

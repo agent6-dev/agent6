@@ -269,13 +269,13 @@ def test_wire_schema_strips_schema_titles_but_keeps_a_field_named_title() -> Non
         dag_available = True
         session_id = ""
 
-        def available_tool_names(self) -> tuple[str, ...]:
+        def available_tool_names(self, _policy: str | None = None) -> tuple[str, ...]:
             return ("read_file",)
 
         def metric_configured(self) -> bool:
             return True
 
-        def tool_is_withheld(self, _name: str) -> bool:
+        def tool_is_withheld(self, _name: str, _policy: str | None = None) -> bool:
             return False
 
         def skills_available(self) -> bool:

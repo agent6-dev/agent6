@@ -60,8 +60,8 @@ def drive_loop(  # noqa: PLR0911, PLR0912
 
     Args:
         harness: The execution's harness.
-        system: A contract's system prompt, sent as it is, or what a worker's is rendered from;
-            the text is fixed for the execution.
+        system: A contract's system prompt, sent as it is, or what a worker's is rendered from
+            before every request.
         conversation: The conversation so far.
         tool_calls: Tool calls already made in earlier executions.
         start_turn: The first turn of this execution.
@@ -80,7 +80,6 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         operator_task=operator_task,
         tool_calls=tool_calls,
         root_task_id=root_task_id,
-        system=system if isinstance(system, str) else loop_opening.render_prompt(harness, system),
         observed=None if isinstance(system, str) else system.observed,
         agents_md=agents_md.Given(
             dict.fromkeys(
@@ -108,12 +107,10 @@ def drive_loop(  # noqa: PLR0911, PLR0912
             if opened is not None:
                 return opened
         loop_steer.take_turn_requests(harness, state, conversation)
-        # Rebuilt per turn: a gate adopted or a policy denied mid-run changes the tool list.
-        tools = toolset.tool_definitions(harness.dispatcher, mode=harness.mode)
+        tools = turn_rules(harness, state, system)
         ctx = loop_advice.turn_context(harness, state, turn=turn, execution_start=start_turn)
         got = turn_provider_call(
             harness,
-            state.system,
             conversation,
             tools,
             state,
@@ -204,6 +201,34 @@ def _publish_task_changes(harness: loop.Harness, turn: loop_state.TurnState) -> 
         loop_opening.emit_graph_snapshot(harness)
 
 
+def turn_rules(
+    harness: loop.Harness, state: loop_state.LoopState, system: str | prompt_blocks.PromptInputs
+) -> list[provider_types.ToolDefinition]:
+    """Build the system prompt and the tool list of the turn's request from the rules in force.
+
+    A pick of the driver, a denial, the gate and the metric can each change them between two
+    requests. The command policy is read once here, because another process can change it at any
+    time: the command tools and the texts on commands come and go in one request.
+
+    Args:
+        harness: The execution's harness.
+        state: The execution's state, whose `system` every reader of the turn takes.
+        system: A contract's system prompt, sent as it is, or what a worker's is rendered from.
+
+    Returns:
+        The tools offered this turn.
+    """
+    policy = harness.dispatcher.command_policy()
+    state.system = (
+        system
+        if isinstance(system, str)
+        else loop_opening.render_prompt(
+            harness, system, policy=policy, metric_denied=state.metric.denied
+        )
+    )
+    return toolset.tool_definitions(harness.dispatcher, mode=harness.mode, policy=policy)
+
+
 def start_fresh(
     harness: loop.Harness,
     state: loop_state.LoopState,
@@ -238,7 +263,6 @@ def start_fresh(
 
 def _send_worker_request(
     harness: loop.Harness,
-    system: str,
     conversation: loop_conversation.Conversation,
     tools: list[provider_types.ToolDefinition],
     state: loop_state.LoopState,
@@ -248,10 +272,9 @@ def _send_worker_request(
 
     Args:
         harness: The execution's harness.
-        system: The system prompt.
         conversation: The canonical history, including any recovered media refusals.
         tools: This turn's tool list.
-        state: This execution's loop state.
+        state: This execution's loop state, which holds this turn's system prompt.
         turn: The turn to resume if the new call is interrupted.
 
     Returns:
@@ -271,7 +294,7 @@ def _send_worker_request(
             reviewer_index=binding.reviewer_index if binding else None,
         )
         return harness.parts.caller.call(
-            system,
+            state.system,
             messages,
             tools,
             worker_max_tokens(harness, state),
@@ -335,7 +358,6 @@ def _send_worker_request(
 
 def turn_provider_call(  # noqa: PLR0911
     harness: loop.Harness,
-    system: str,
     conversation: loop_conversation.Conversation,
     tools: list[provider_types.ToolDefinition],
     state: loop_state.LoopState,
@@ -347,10 +369,9 @@ def turn_provider_call(  # noqa: PLR0911
 
     Args:
         harness: The execution's harness.
-        system: The system prompt.
         conversation: The canonical history, updated on a steer or a media refusal.
         tools: The tools offered this turn.
-        state: The execution's state.
+        state: The execution's state, which holds the turn's system prompt.
         turn: The current turn.
         ctx: The turn advice context.
 
@@ -376,7 +397,7 @@ def turn_provider_call(  # noqa: PLR0911
         if harness.budget is not None:
             # A child's settled spend stops the parent before its next call, not after it.
             harness.budget.check()
-        response = _send_worker_request(harness, system, conversation, tools, state, turn)
+        response = _send_worker_request(harness, conversation, tools, state, turn)
         # A reply can beat the stream watchdog's first poll, even with a stop on disk.
         if harness.bridge.stop_now():
             return loop_steer.finish_stop(harness, turn, state, call="discarded")

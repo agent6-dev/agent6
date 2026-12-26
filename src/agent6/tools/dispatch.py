@@ -322,11 +322,19 @@ class ToolDispatcher:
         """Return whether this session has an operator-set metric."""
         return self.metric is not None
 
-    def tool_is_withheld(self, name: str) -> bool:
-        """Return whether the model is denied the tool, extras included."""
-        return self._policy_refusal(name) is not None
+    def tool_is_withheld(self, name: str, policy: str | None = None) -> bool:
+        """Return whether the model is denied the tool, extras included.
 
-    def _policy_refusal(self, name: str) -> str | None:
+        Args:
+            name: The tool's name.
+            policy: The command policy to judge by; None reads the live one.
+
+        Returns:
+            Whether a contract, the policy or a withheld gate denies it.
+        """
+        return self._policy_refusal(name, policy) is not None
+
+    def _policy_refusal(self, name: str, policy: str | None = None) -> str | None:
         if self.allowed_tools is not None and name not in self.allowed_tools:
             return "not available in this conversation contract"
         if name in _BACKGROUND_TOOLS:
@@ -336,11 +344,11 @@ class ToolDispatcher:
                 and self._shells.has_commands
             ):
                 return None
-            refusal = self._policy_refusal(schema.RunCommandInput.TOOL_NAME)
+            refusal = self._policy_refusal(schema.RunCommandInput.TOOL_NAME, policy)
             return refusal if refusal and not self.background_children_available() else None
         if name == schema.RunVerifyInput.TOOL_NAME and self.verify_withheld:
             return "not available (verify gate withheld for the rest of the run after denial)"
-        if name in _COMMAND_TOOLS and self.command_policy() == "deny":
+        if name in _COMMAND_TOOLS and (policy or self.command_policy()) == "deny":
             return f"not available ({self._command_denial()})"
         return None
 
@@ -411,7 +419,7 @@ class ToolDispatcher:
             return "not available (harness.parallel.parent_answers is off)"
         return None
 
-    def _tool_refusal(self, name: str) -> str | None:
+    def _tool_refusal(self, name: str, policy: str | None = None) -> str | None:
         """Return why a built-in tool is withheld right now, or None when it is offered."""
         if name == schema.MergeChildInput.TOOL_NAME and not self.merge_child_available():
             return "not available (requires unmerged child work and git.control = agent6)"
@@ -419,7 +427,7 @@ class ToolDispatcher:
             return why
         if name == schema.AnswerChildInput.TOOL_NAME and (why := self._answer_child_refusal()):
             return why
-        if why := self._policy_refusal(name):
+        if why := self._policy_refusal(name, policy):
             return why
         if name == schema.FetchInput.TOOL_NAME and (
             why := target_policy.fetch_refusal(self._config, self.isolation)
@@ -427,10 +435,19 @@ class ToolDispatcher:
             return why
         return None
 
-    def available_tool_names(self) -> tuple[str, ...]:
-        """Return the base tools on offer right now, MCP tools included, sorted."""
+    def available_tool_names(self, policy: str | None = None) -> tuple[str, ...]:
+        """Return the base tools on offer right now, MCP tools included, sorted.
+
+        Args:
+            policy: The command policy to judge by; None reads the live one.
+
+        Returns:
+            The tools' names.
+        """
         names = [
-            cls.TOOL_NAME for cls in schema.ALL_TOOLS if self._tool_refusal(cls.TOOL_NAME) is None
+            cls.TOOL_NAME
+            for cls in schema.ALL_TOOLS
+            if self._tool_refusal(cls.TOOL_NAME, policy) is None
         ]
         # A gateless run hides run_verify_command rather than offer a tool that would error.
         if not self._config.harness.verify.argv:

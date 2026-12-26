@@ -75,7 +75,7 @@ def test_run_prompt(tmp_path: pathlib.Path, value: str) -> None:
     )
     memory.add(state, "fact", "First line.")
     inputs, *_ = loop_opening.open_task(wf, "task")
-    sent = loop_opening.render_prompt(wf, inputs)
+    sent = loop_opening.render_prompt(wf, inputs, policy="ask")
     for text in (sent, preview.system_prompt_for(cfg, tmp_path, state_dir=state)):
         assert ("<memory>" in text) == (value != "off")
         assert ("- fact: First line." in text) == (value != "off")

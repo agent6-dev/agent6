@@ -31,7 +31,7 @@ A layer imports only the layers below it.
 
 ## A run
 
-- A run is one conversation: one system prompt for each execution, one model driving tool calls, a harness around it.
+- A run is one conversation: a system prompt that states the rules in force, one model driving tool calls, a harness around it.
 - The harness dispatches the tools, snapshots the state and meters the budget.
 - Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
 - `harness/loop.py` starts or resumes the session and owns its cached services.

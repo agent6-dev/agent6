@@ -86,7 +86,7 @@ class _StubDispatcher:
     verify_withheld = False
     output_copier: None = None  # a stub runs no command, so it copies none
 
-    def available_tool_names(self) -> tuple[str, ...]:
+    def available_tool_names(self, policy: str | None = None) -> tuple[str, ...]:
         return ()
 
     def mcp_descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
@@ -104,7 +104,7 @@ class _StubDispatcher:
 
     session_id = ""
 
-    def tool_is_withheld(self, name: str) -> bool:
+    def tool_is_withheld(self, name: str, policy: str | None = None) -> bool:
         """The "ask" policy withholds nothing: the operator is asked at call time."""
         return False
 

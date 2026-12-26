@@ -125,7 +125,7 @@ class _StubDispatcher:
         search = tool_paths.jail_search_path()
         return "/" in executable or shutil.which(executable, path=search) is not None
 
-    def available_tool_names(self) -> tuple[str, ...]:
+    def available_tool_names(self, policy: str | None = None) -> tuple[str, ...]:
         return ()
 
     def mcp_descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
@@ -141,7 +141,7 @@ class _StubDispatcher:
     def command_policy(self) -> str:
         return "ask"
 
-    def tool_is_withheld(self, name: str) -> bool:
+    def tool_is_withheld(self, name: str, policy: str | None = None) -> bool:
         """The "ask" policy withholds nothing: the operator is asked at call time."""
         return False
 
@@ -9762,7 +9762,6 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
     state.system = "s"
     response = loop_drive.turn_provider_call(
         wf,
-        "s",
         conv,
         [],
         state,
@@ -9781,7 +9780,6 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
     add_media("t2")
     loop_drive.turn_provider_call(
         wf,
-        "s",
         conv,
         [],
         state,

@@ -568,6 +568,21 @@ def test_a_turn_without_texts_sends_its_answers_alone_and_in_order(tmp_path: pat
     provider.close()
 
 
+def test_a_changed_prompt_starts_a_new_child_on_a_history_that_extends_the_old_ones(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The live child holds the prompt of its start, so rules that changed need a new child."""
+    provider, cap, history = _two_calls(tmp_path, "R1", "R2")
+    provider.call(system="other rules", messages=history, tools=TOOLS)
+    first, second = _spawns(cap)
+    assert not _alive(first["pid"])
+    assert second["system_prompt"] == claude_code_wire.system_text("other rules", container=False)
+    assert _user_texts(cap)[-1] == claude_code_wire.result_text(
+        claude_code_wire.render_history(history)
+    )
+    provider.close()
+
+
 def _deliver(
     provider: claude_code.ClaudeCodeProvider,
     conv: loop_conversation.Conversation,
@@ -580,7 +595,7 @@ def _deliver(
         provider=provider,
         compaction=window.CompactionSettings(endpoint=claude_code.ENDPOINT_COMPACTION),
     )
-    return loop_drive._send_worker_request(harness, "s", conv, TOOLS, test_harness._state(), 1)
+    return loop_drive._send_worker_request(harness, conv, TOOLS, test_harness._state(system="s"), 1)
 
 
 @pytest.mark.parametrize(
