@@ -9,6 +9,7 @@ profile unshare succeeds while AppArmor denies the jail's mount.
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import re
 
@@ -141,6 +142,67 @@ def test_a_probe_failure_that_is_not_proc_keeps_its_own_text(
         assert jail.namespaces_work() == jail.NamespaceProbe(False, "what the jail said")
     finally:
         jail.namespaces_work.cache_clear()
+
+
+def _failed(failure: str, *signals: str) -> detect.Environment:
+    """Return an environment with these signs of a container, whose trial `full` jail failed so."""
+    return dataclasses.replace(
+        _env(False),
+        in_container=bool(signals),
+        container_signals=signals,
+        full_jail_failure=failure,
+    )
+
+
+_NAMESPACES = "agent6-jail launcher exited 2: agent6-jail: namespace setup failed: {}"
+_EPERM = _NAMESPACES.format("EPERM: Operation not permitted")
+_EACCES = _NAMESPACES.format("EACCES: Permission denied")
+
+
+@pytest.mark.parametrize("signal", ["/.dockerenv", "/run/.containerenv"])
+@pytest.mark.parametrize("failure", [_EPERM, _EACCES], ids=["EPERM", "EACCES"])
+def test_a_container_without_namespaces_is_told_where_its_flags_are(
+    failure: str, signal: str
+) -> None:
+    """The cause gave no way out. The error code does not tell which flags are missing."""
+    env = _failed(failure, signal)
+    cause = (
+        f"the trial full jail launch failed: '{failure}'; this is a container, and"
+        " https://agent6.dev/security/#known-limitations lists the flags that allow `full`"
+    )
+    assert detect.degrade_reason(env) == cause
+    with pytest.raises(detect.IsolationUnavailableError) as caught:
+        detect.resolve_isolation("full", env)
+    assert str(caught.value) == (
+        f"sandbox.isolation = 'full' is unavailable because {cause}. Set sandbox.isolation ="
+        " 'partial' (or 'auto') to run without namespaces while keeping Landlock + seccomp +"
+        " NO_NEW_PRIVS."
+    )
+
+
+@pytest.mark.parametrize(
+    ("failure", "signals"),
+    [
+        (_EPERM, ()),
+        ("the jail has no /proc of its own", ("/.dockerenv",)),
+        (_EPERM, ("agent6-jail", "/.dockerenv")),
+    ],
+    ids=["no container", "no /proc", "an agent6 jail"],
+)
+def test_any_other_failed_trial_launch_keeps_its_text(
+    failure: str, signals: tuple[str, ...]
+) -> None:
+    """No flag helps outside a container or in an agent6 jail, and the /proc text names its own."""
+    env = _failed(failure, *signals)
+    assert detect.degrade_reason(env) == f"the trial full jail launch failed: '{failure}'"
+
+
+def test_the_security_page_lists_the_flags_where_the_cause_says() -> None:
+    page = pathlib.Path(__file__).parents[2] / "docs" / "security.md"
+    limits = page.read_text(encoding="utf-8").partition("\n## Known limitations\n")[2]
+    listed = limits.partition("\n## ")[0].partition("flags allow `full`:\n")[2]
+    for flag in ("seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined", "unmask="):
+        assert flag in listed, flag
 
 
 def test_probe_does_not_probe_where_there_is_no_sandbox(

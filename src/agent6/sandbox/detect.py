@@ -236,7 +236,16 @@ def _read_max_userns() -> str | None:
 def _userns_block_cause(env: Environment) -> str:
     """Return the trial launch failure, or the standalone userns probe's diagnosis."""
     if env.full_jail_failure is not None:
-        return f"the trial full jail launch failed: {env.full_jail_failure!r}"
+        cause = f"the trial full jail launch failed: {env.full_jail_failure!r}"
+        signals = env.container_signals
+        blocked = "namespace setup failed" in env.full_jail_failure
+        if blocked and signals and "agent6-jail" not in signals:
+            # The error code does not tell which flags are missing, so none is named.
+            cause += (
+                "; this is a container, and https://agent6.dev/security/#known-limitations"
+                " lists the flags that allow `full`"
+            )
+        return cause
     if apparmor_userns_restricted():
         return (
             "unprivileged user namespaces are blocked by AppArmor "
