@@ -282,22 +282,39 @@ def test_config_get_suggests_a_key_from_the_layers_it_was_given(
     assert "Did you mean 'providers.zz.base_url'" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("verb", ["show", "get", "set"])
-@pytest.mark.parametrize("key", ["harness.settled_stop_after", "harness.verify_settled_stop_after"])
-def test_config_refuses_a_settled_stop_key(
+@pytest.mark.parametrize("old", config_model.REPLACED_KEYS)
+def test_every_verb_names_what_replaced_an_old_key(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    verb: str,
-    key: str,
+    old: str,
 ) -> None:
-    """A removed key is refused by name, never mapped."""
+    """The verbs guessed at near misses, `models.planner.` keys for one that moved to the default.
+
+    An unset still takes the old key out of the file that holds it.
+    """
     from agent6.ui.cli import entry
 
     monkeypatch.chdir(tmp_path)
-    args = ["config", verb, key, *(["3"] if verb == "set" else [])]
-    assert entry.main(args) == 2
-    assert f"unknown config key '{key}'" in capsys.readouterr().err
+    for key in (old, f"{old}.x", f"presets.p.{old}"):
+        # `set` checks a preset's key as the config key it stands for.
+        told = f": {config_model.REPLACED_KEYS[old]}\n"
+        for args in (
+            ["set", key, "1"],
+            ["add", key, "1"],
+            ["get", key],
+            ["show", key],
+            ["unset", key],
+        ):
+            assert entry.main(["config", *args]) == 2
+            said = capsys.readouterr().err
+            assert "unknown config key '" in said and said.endswith(told), args
+            assert "Did you mean" not in said
+    table, _, leaf = old.rpartition(".")
+    path = paths.global_config_path()
+    path.write_text((f"[{table}]\n" if table else "") + f"{leaf} = 1\n", encoding="utf-8")
+    assert entry.main(["config", "unset", old]) == 0
+    assert path.read_text(encoding="utf-8") == ""
 
 
 def test_config_get_distinguishes_a_section_from_an_unknown_key(

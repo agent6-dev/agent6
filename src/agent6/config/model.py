@@ -881,7 +881,7 @@ _REMOVED_SETTLED = (
     "removed config key; a run ends when the model finishes, when you stop it, or at a limit"
 )
 # A key an earlier release accepted, and what to write instead.
-_REPLACED_KEYS = {
+REPLACED_KEYS = {
     "compaction.task_checkoff": "moved config key; use models.default.task_checkoff",
     "context": "rename the context table to [compaction]; keep its keys and values",
     "git.commit.checkpoint": "moved config key; use git.commit.checkpoint_message",
@@ -912,11 +912,11 @@ _REPLACED_KEYS = {
     "harness.verify_settled_stop_after": _REMOVED_SETTLED,
     "harness.verify_timeout_s": "moved config key; use harness.verify.timeout_s",
     "harness.verify_when": "moved config key; use models.default.verify",
+    "machine.snapshot_keep": "renamed config key; use machine.keep_snapshots",
+    "machine.state_log_keep": "renamed config key; use machine.keep_state_logs",
     "parallel": "moved config table; use [harness.parallel]",
     "preset": "moved config key; use agent6.preset",
     "prompt": "moved config table; use [harness.prompt]",
-    "machine.snapshot_keep": "renamed config key; use machine.keep_snapshots",
-    "machine.state_log_keep": "renamed config key; use machine.keep_state_logs",
     "review.max_review_rejections": "renamed config key; use review.max_rejections",
     "review.repo_max_turns": "renamed config key; use review.max_turns",
     "review.scope": (
@@ -951,8 +951,8 @@ def _format_validation_error(
         msg = issue["msg"]
         if issue["type"] == "union_tag_not_found" and loc.startswith("providers."):
             msg = _MISSING_BACKEND
-        elif issue["type"] == "extra_forbidden" and loc in _REPLACED_KEYS:
-            msg = _REPLACED_KEYS[loc]
+        elif issue["type"] == "extra_forbidden" and loc in REPLACED_KEYS:
+            msg = REPLACED_KEYS[loc]
         lines.append(f"  - {loc or '<root>'}: {msg} (type={issue['type']})")
         # An error of the whole config has no key to locate.
         if loc and locate is not None and (where := locate(loc, issue["type"])):

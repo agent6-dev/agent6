@@ -101,7 +101,7 @@ def unknown_key_error(
     eff: layer_data.EffectiveConfig | None = None,
     allow_pack: bool = False,
 ) -> str:
-    """Return the message for a key the schema forbids, with a did-you-mean.
+    """Return the message for a key the schema forbids: what replaced it, or a did-you-mean.
 
     Args:
         key: The dotted key.
@@ -114,8 +114,11 @@ def unknown_key_error(
         The message; the pool falls back to the schema defaults when the merged config no
         longer loads.
     """
-    if key == "harness.metric" or key.startswith("harness.metric."):
-        return f"unknown config key {key!r}: {validation.REMOVED_METRIC}"
+    parts = io.split_key(key)
+    named = io.render_key(parts[2:]) if parts[0] == "presets" else key
+    for old, instead in config_model.REPLACED_KEYS.items():
+        if f"{named}.".startswith(f"{old}."):
+            return f"unknown config key {key!r}: {instead}"
     try:
         pool = layer.leaf_keys(
             eff if eff is not None else layer.load_effective(repo_root, (), allow_pack=allow_pack)
