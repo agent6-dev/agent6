@@ -349,8 +349,17 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         state["stage"] = 0
         if action is None or not action.strip():
             return
-        # The request marker keeps the action alive across a Ctrl-Z and the next Ctrl-C.
-        if not ipc_steer.submit_steer(session_dir, action):
+        slot = session_dir / ipc_steer.STEER_ANSWER_FILE
+        # The menu took a front-end's steer from the slot and left its marker: it goes back there.
+        try:
+            filed = ipc_steer.steer_request_pending(session_dir) and ipc.publish_answer(
+                slot, action
+            )
+            # The request marker keeps the action alive across a Ctrl-Z and the next Ctrl-C.
+            filed = filed or ipc_steer.submit_steer(session_dir, action)
+        except OSError:
+            filed = False
+        if not filed:
             tty_message("[agent6] could not write the steer request\n")
 
     def restore() -> None:

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from agent6.sessions import ipc, ipc_questions, ipc_steer, process
+from agent6.ui import steer
 from agent6.ui.cli import menu_input, steer_menu
 
 
@@ -842,6 +843,135 @@ def test_the_next_approval_of_the_turn_opens_no_second_menu(
     assert sum("pause armed" in line for line in said) == 1
     assert len(asked) == 1
     assert not any("a steer arrived from a front-end" in line for line in said)
+
+
+def _pause_at_an_approval(
+    session_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch, typed: Callable[[], str | None]
+) -> tuple[steer.SteerState, list[str]]:
+    """One Ctrl-C and the menu after the approval's answer, its line read by the stand-in.
+
+    The caller restores the state; the list holds one entry for each menu opened.
+    """
+    import signal
+
+    from agent6.sessions import event_log
+    from agent6.ui.cli import steer_tty
+
+    opened: list[str] = []
+
+    def prompt(text: str, **_kw: object) -> str | None:
+        opened.append(text)
+        return typed()
+
+    def rich(_session_dir: pathlib.Path, **_kw: object) -> str | None:
+        opened.append("rich")
+        return typed()
+
+    monkeypatch.setattr(steer_tty, "tty_message", lambda _t: None)  # pyrefly: ignore[implicit-any-lambda]
+    monkeypatch.setattr(process, "frontend_is_live", lambda _d: False)  # pyrefly: ignore[implicit-any-lambda]
+    monkeypatch.setattr(steer_tty, "tty_prompt", prompt)
+    monkeypatch.setattr(steer_menu, "pause_menu", rich)
+    state = steer_tty.install_steer_sigint(
+        event_log.EventSink(session_dir / "logs.jsonl"), session_dir
+    )
+    sigint = signal.getsignal(signal.SIGINT)
+    assert callable(sigint)
+    sigint(signal.SIGINT, None)
+    state.prompt_now()
+    return state, opened
+
+
+def _boundary(session_dir: pathlib.Path, state: steer.SteerState) -> str | None:
+    """Take the steer as the loop does at a boundary."""
+    ipc_steer.promote_queued_steer(session_dir)
+    assert state.requested() is True
+    said = state.prompt()
+    state.clear()
+    return said
+
+
+@pytest.mark.parametrize("now", [False, True], ids=["plain", "now"])
+@pytest.mark.parametrize("rich", [False, True], ids=["line", "menu"])
+def test_a_front_ends_steer_in_the_menu_reaches_the_next_boundary(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, rich: bool, now: bool
+) -> None:
+    """The steer went behind its own marker, so the next boundary opened the menu again."""
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: rich)
+
+    def steered() -> str | None:
+        assert ipc_steer.submit_steer(tmp_path, "focus on the parser", now=now)
+        return ipc_steer.take_steer_answer(tmp_path) if rich else None
+
+    state, opened = _pause_at_an_approval(tmp_path, monkeypatch, steered)
+    try:
+        assert state.interrupt() is now
+        assert _boundary(tmp_path, state) == "focus on the parser"
+        assert len(opened) == 1
+        assert ipc_steer.queued_steers(tmp_path) == ()
+        assert state.requested() is False and state.interrupt() is False
+    finally:
+        state.restore()
+
+
+def test_two_steers_sent_to_the_open_menu_reach_two_boundaries_in_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: False)
+
+    def steered() -> None:
+        assert ipc_steer.submit_steer(tmp_path, "focus on the parser")
+        assert ipc_steer.submit_steer(tmp_path, "then the lexer")
+
+    state, opened = _pause_at_an_approval(tmp_path, monkeypatch, steered)
+    try:
+        assert _boundary(tmp_path, state) == "focus on the parser"
+        assert _boundary(tmp_path, state) == "then the lexer"
+        assert len(opened) == 1
+        assert ipc_steer.promote_queued_steer(tmp_path) is False and state.requested() is False
+    finally:
+        state.restore()
+
+
+def test_a_front_ends_steer_goes_before_the_line_typed_in_the_same_menu(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: False)
+
+    def typed() -> str:
+        assert ipc_steer.submit_steer(tmp_path, "focus on the parser")
+        return "my own words"
+
+    state, opened = _pause_at_an_approval(tmp_path, monkeypatch, typed)
+    try:
+        assert _boundary(tmp_path, state) == "focus on the parser"
+        assert _boundary(tmp_path, state) == "my own words"
+        assert len(opened) == 1
+        assert ipc_steer.promote_queued_steer(tmp_path) is False and state.requested() is False
+    finally:
+        state.restore()
+
+
+def test_a_front_ends_steer_that_cannot_go_back_to_the_slot_says_so(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk at the write back is told, as a typed action's is."""
+    from agent6.ui.cli import steer_tty
+
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: False)
+    said: list[str] = []
+
+    def full(_target: pathlib.Path, _content: str) -> bool:
+        raise OSError(28, "No space left on device")
+
+    def steered() -> None:
+        assert ipc_steer.submit_steer(tmp_path, "focus on the parser")
+        monkeypatch.setattr(ipc, "publish_answer", full)
+        monkeypatch.setattr(steer_tty, "tty_message", said.append)
+
+    state, _opened = _pause_at_an_approval(tmp_path, monkeypatch, steered)
+    state.restore()
+    assert said[-1] == "[agent6] could not write the steer request\n"
+    assert ipc_steer.queued_steers(tmp_path) == ()
 
 
 def test_pause_help_lists_the_registered_commands(
