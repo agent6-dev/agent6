@@ -453,6 +453,7 @@ The jail check fails when `auto` resolves to `none` and warns for explicit `none
 | `jail_true` | `/usr/bin/true` runs in the jail, rc=0 |
 | `jail_setup` | the launcher prints nothing as it starts `jail_true`; otherwise `WARN`, quoting it (a refused `/proc` mount, a hostname it could not set) |
 | `jail_proc` | a jailed `cat /proc/self/status` succeeds. n/a under `partial` `sandbox.isolation`, which grants no `/proc` |
+| `jail_git` | `git --version` runs in the jail agent6's own git gets in this checkout, rc=0. n/a under `git.backend = "gitoxide"`, which starts no git |
 | `jail_blocks_network` | a jailed `getent hosts example.com` fails. n/a under `partial` `sandbox.isolation`, which has no network namespace |
 | `jail_blocks_etc_write` | a jailed write to `/etc/agent6-escape` leaves no file on the host |
 

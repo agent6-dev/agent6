@@ -14,21 +14,21 @@ import os
 import pathlib
 import shutil
 
-from agent6 import host_path, paths
+from agent6 import host_path, kinds, paths
 
 # The jail mounts only these system roots; a tool elsewhere needs a read+exec mount of its
 # real dir, or a jailed command dies 127. One owner, so dispatch, machine.engine and
 # `machine check` resolve tools identically.
 _JAIL_BASE_PATH_DIRS = ("/usr/bin", "/bin")
-_SYSTEM_ROOTS = (
+# The roots a jail at every level runs programs from.
+_PROGRAM_ROOTS = (
     pathlib.Path("/usr"),
     pathlib.Path("/bin"),
     pathlib.Path("/sbin"),
     pathlib.Path("/lib"),
     pathlib.Path("/lib64"),
-    pathlib.Path("/etc"),
-    pathlib.Path("/dev"),
 )
+_SYSTEM_ROOTS = (*_PROGRAM_ROOTS, pathlib.Path("/etc"), pathlib.Path("/dev"))
 
 
 def _under_system_root(p: pathlib.Path) -> bool:
@@ -256,6 +256,28 @@ def tool_mount_notes() -> ToolMountNotes:
             elif parent.is_relative_to(home) and parent not in bin_dirs:
                 exposes.append(f"{entry} -> {real}")
     return ToolMountNotes(tuple(sorted(unreachable)), tuple(sorted(exposes)))
+
+
+def unshown_folders(policy: kinds.JailPolicy, program: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """Return the folders a program runs from that no grant of a jail covers.
+
+    Args:
+        policy: The jail's policy.
+        program: The program's absolute path.
+
+    Returns:
+        The program's folder and its link target's, each only where the jail does not show it.
+    """
+    shown = (
+        *_PROGRAM_ROOTS,
+        policy.cwd,
+        *policy.extra_ro_paths,
+        *policy.extra_rw_paths,
+        *(real for _path, real in policy.grant_sources),
+        *policy.tool_paths,
+    )
+    folders = dict.fromkeys((program.parent, program.resolve().parent))
+    return tuple(f for f in folders if not any(f.is_relative_to(root) for root in shown))
 
 
 def jail_search_path() -> str:

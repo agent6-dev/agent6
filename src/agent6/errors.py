@@ -51,7 +51,7 @@ class UnreadableRepositoryError(GitError):
 
 
 class GitJailUnavailableError(GitError):
-    """A recorded checkout's jail cannot open for agent6's git; the reason names the fix."""
+    """A recorded checkout's jail cannot open or cannot run agent6's git; the reason says why."""
 
 
 class GitJailMissingError(Exception):

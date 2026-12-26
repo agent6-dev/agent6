@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pathlib
 from collections.abc import Mapping
+from typing import Literal
 
 from agent6 import errors, evidence, host_path, kinds, path_safety
 from agent6 import paths as agent6_paths
@@ -24,8 +25,8 @@ from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.ui import notify, spawn
 from agent6.ui.cli import check_render, common, connect_oauth, history_cmds
+from agent6.vcs.git import jailed, ref_read
 from agent6.vcs.git import policy as git_policy
-from agent6.vcs.git import ref_read
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 
 _FILE_TOOLS = "read_file, list_dir, apply_edit, apply_patch"
@@ -320,6 +321,8 @@ def _probe(
             )
         )
 
+    reports.append(_git_report(cfg))
+
     # Only `full` has a network namespace to probe; `partial` shares this process's network.
     if isolation == "full":
         try:
@@ -385,11 +388,50 @@ def _probe(
     return reports
 
 
+def _git_report(cfg: config_model.Config) -> kinds.SandboxReport:
+    """Run `git --version` in the jail agent6's own git gets in this checkout.
+
+    Args:
+        cfg: The config.
+
+    Returns:
+        The `jail_git` report: SKIP under a backend that starts no git.
+    """
+
+    def report(status: Literal["PASS", "FAIL", "SKIP"], detail: str) -> kinds.SandboxReport:
+        return kinds.SandboxReport(name="jail_git", status=status, detail=detail)
+
+    if cfg.git.backend != "git":
+        return report("SKIP", f'agent6 starts no git under git.backend = "{cfg.git.backend}"')
+    git = git_policy.git_path()
+    if git is None:
+        return report("FAIL", "git executable not found on PATH")
+    checkout = agent6_paths.checkout_root(pathlib.Path.cwd())
+    try:
+        # `git_jail.for_checkout`'s policy, less the two folders it makes under agent6's state.
+        policy = tools_policy.jail_policy(
+            checkout,
+            cfg,
+            tools_policy.workspace_isolation(checkout, cfg),
+            (git, "--version"),
+            network="none",
+            timeout_s=10.0,
+        )
+        res = jail.run_in_jail(policy)
+    except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError) as exc:
+        return report("FAIL", str(exc))
+    if res.ok:
+        return report("PASS", f"{git} --version exited 0")
+    said = " ".join(res.stderr.split()) or f"{git} --version exited {res.returncode}"
+    return report("FAIL", jailed.refusal(checkout, policy, git, said))
+
+
 _PROBE_NAMES = (
     "landlock_abi",
     "jail_true",
     "jail_setup",
     "jail_proc",
+    "jail_git",
     "jail_blocks_network",
     "jail_blocks_etc_write",
 )

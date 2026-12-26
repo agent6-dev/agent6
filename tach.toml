@@ -254,6 +254,7 @@ depends_on = [
   "agent6.ui.tui",
   "agent6.ui.web",
   "agent6.vcs.git.index_ops",
+  "agent6.vcs.git.jailed",
   "agent6.vcs.git.merge_ops",
   "agent6.vcs.git.ops",
   "agent6.vcs.git.policy",
@@ -873,7 +874,7 @@ depends_on = ["agent6.config.provider_config", "agent6.paths"]
 
 [[modules]]
 path = "agent6.sandbox"
-depends_on = ["agent6.host_path", "agent6.net_safety", "agent6.paths"]
+depends_on = ["agent6.host_path", "agent6.kinds", "agent6.net_safety", "agent6.paths"]
 
 [[modules]]
 # Pure-ctypes Landlock syscall wrapper: a leaf, so detection can probe the
@@ -1066,7 +1067,7 @@ depends_on = ["agent6.child_env", "agent6.errors", "agent6.host_path", "agent6.t
 [[modules]]
 # agent6's git for a recorded checkout starts in the jail the composition root opens for it.
 path = "agent6.vcs.git.jailed"
-depends_on = ["agent6.errors", "agent6.kinds", "agent6.paths", "agent6.sandbox.detect", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_spawn"]
+depends_on = ["agent6.errors", "agent6.kinds", "agent6.paths", "agent6.sandbox", "agent6.sandbox.detect", "agent6.sandbox.jail_launcher", "agent6.sandbox.jail_spawn"]
 
 [[modules]]
 # The sending side of a local fetch runs in the jail of the workspace fetched from.

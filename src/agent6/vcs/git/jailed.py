@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import os
 import pathlib
 from collections.abc import Callable, Generator, Sequence
 from typing import IO, Protocol
 
 from agent6 import errors, kinds, paths
-from agent6.sandbox import detect, jail_launcher, jail_spawn
+from agent6.sandbox import detect, jail_launcher, jail_spawn, tool_paths
 
 
 class Jail(Protocol):
@@ -106,9 +107,9 @@ class Process:
         stderr: git's stderr, to read.
     """
 
-    def __init__(self, proc: jail_spawn.SpawnedProcess, checkout: pathlib.Path) -> None:
+    def __init__(self, proc: jail_spawn.SpawnedProcess, found: Found) -> None:
         self._proc = proc
-        self._checkout = checkout
+        self._found = found
         self.args = proc.args
         self.stdin: IO[bytes] = proc.stdin
         self.stdout: IO[bytes] = proc.stdout
@@ -141,7 +142,8 @@ class Process:
 
         Raises:
             TimeoutExpired: The timeout passed first.
-            GitError: The jail could not run git, or its deadline killed git.
+            GitJailUnavailableError: The jail could not run git.
+            GitError: The jail's deadline killed git.
         """
         with self._mapped():
             return self._proc.wait(timeout)
@@ -160,7 +162,8 @@ class Process:
 
         Raises:
             TimeoutExpired: The timeout passed first.
-            GitError: The jail could not run git, or its deadline killed git.
+            GitJailUnavailableError: The jail could not run git.
+            GitError: The jail's deadline killed git.
         """
         with self._mapped():
             return self._proc.communicate(input, timeout)
@@ -178,9 +181,11 @@ class Process:
         try:
             yield
         except jail_launcher.JailUnavailableError as exc:
-            raise errors.GitError(_failure(self._checkout, exc)) from exc
+            git, found = os.fsdecode(self.args[0]), self._found
+            said = refusal(found.checkout, found.jail.policy, git, exc)
+            raise errors.GitJailUnavailableError(said) from exc
         if self._proc.timed_out:
-            raise errors.GitError(_failure(self._checkout, "the jail's deadline killed it"))
+            raise errors.GitError(_failure(self._found.checkout, "the jail's deadline killed it"))
 
 
 def start(
@@ -199,15 +204,34 @@ def start(
         The process.
 
     Raises:
-        GitError: The jail could not start git.
+        GitJailUnavailableError: The jail's launcher is gone.
     """
     try:
         proc = found.jail.spawn(argv, env=env, cwd=cwd)
     except jail_launcher.JailUnavailableError as exc:
-        raise errors.GitError(_failure(found.checkout, exc)) from exc
+        raise errors.GitJailUnavailableError(_failure(found.checkout, exc)) from exc
     if not stdin:
         proc.stdin.close()
-    return Process(proc, found.checkout)
+    return Process(proc, found)
+
+
+def refusal(checkout: pathlib.Path, policy: kinds.JailPolicy, git: str, reason: object) -> str:
+    """Return the message of a git its checkout's jail could not run, with the remedy it has.
+
+    Args:
+        checkout: The checkout.
+        policy: The jail's policy.
+        git: git's path.
+        reason: Why git did not run.
+
+    Returns:
+        The reason, and where the jail does not show git, git's path and the folders to grant.
+    """
+    said = _failure(checkout, reason)
+    if not (folders := tool_paths.unshown_folders(policy, pathlib.Path(git))):
+        return said
+    named = " and ".join(map(str, folders))
+    return f"{said}. The jail does not show {git}: add {named} to sandbox.extra_read_paths."
 
 
 def _failure(checkout: pathlib.Path, reason: object) -> str:
