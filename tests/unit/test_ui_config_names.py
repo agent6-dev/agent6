@@ -26,7 +26,7 @@ _REFERENCE = re.compile(
     rf"(?<![\w.])\[?(?P<root>{_ROOTS})\]?"
     r"(?P<tail>(?:\.(?:[a-z_][a-z_0-9]*|<name>|\*))+)(?![\w])"
 )
-# Exact non-config literals: events, checks, filenames, modules, telemetry, an id namespace, a URL.
+# No config keys: events, checks, files, modules, telemetry, an id namespace, a URL, a pseudo-key.
 _NON_CONFIG = {
     ("acp/child_stream.py", "budget.update"),
     ("acp/prompt.py", "agent6.acp.prompt\n"),
@@ -45,6 +45,7 @@ _NON_CONFIG = {
     ("telemetry/otlp.py", "agent6.telemetry"),
     ("tui/__main__.py", "python -m agent6.ui.tui"),
     ("tui/machines.py", "machine.asm.toml"),
+    ("web/client_config.js", "review.reviewers.model"),
     ("web/client_review.js", "review.finding.reopened"),
     ("web/client_review.js", "review.finding.resolved"),
     ("web/client_review.js", "review.fix.failed"),
