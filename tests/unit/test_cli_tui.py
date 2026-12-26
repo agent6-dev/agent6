@@ -486,8 +486,6 @@ def test_approver_wait_consumes_a_claimless_answer(
 
     The web UI writes answers without ever registering a claim.
     """
-    import time
-
     log = tmp_path / "logs.jsonl"
     events = event_log.EventSink(log)
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
@@ -495,21 +493,23 @@ def test_approver_wait_consumes_a_claimless_answer(
 
     process.write_worker_pid(tmp_path, os.getpid(), "turn")
 
-    def abort_if_wedged() -> None:
-        # A wait loop that never reads a claim-less answer fails fast instead of hanging the suite.
-        time.sleep(15)
-        ipc.request_stop(tmp_path, "turn", now=True)
-
     _when_called(  # no register_frontend
         monkeypatch,
         ipc,
         "await_frontend_reply",
         lambda: _allow(tmp_path),
     )
-    threading.Thread(target=abort_if_wedged, daemon=True).start()
-    approve = _prompts(tmp_path, events).approve
-    assert approve("run_verify_command", scope=ipc_approvals.COMMAND_SCOPE).approved is True
-    assert _events_of(log, "approval.answer")[0]["source"] == "await-frontend"
+    # A wait loop that never reads a claim-less answer fails fast instead of hanging the suite.
+    watchdog = threading.Timer(15, lambda: ipc.request_stop(tmp_path, "turn", now=True))
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        approve = _prompts(tmp_path, events).approve
+        assert approve("run_verify_command", scope=ipc_approvals.COMMAND_SCOPE).approved is True
+        assert _events_of(log, "approval.answer")[0]["source"] == "await-frontend"
+    finally:
+        watchdog.cancel()
+        watchdog.join()
 
 
 def test_stdin_approver_renders_the_command_on_its_own_lines(
