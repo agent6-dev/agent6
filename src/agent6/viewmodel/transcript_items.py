@@ -176,15 +176,14 @@ class PendingItems:
             first, _preview = self._pending.pop(key)
             out.append(dataclasses.replace(first, ok=False, detail="no result (superseded)"))
         arg = transcript_text.salient_arg(args)
-        pending = TranscriptItem(
-            "tool",
-            name=name,
-            arg=self._question_text(arg) if name == "ask_user" else arg,
-            call_id=str(key),
-            args_detail=""
+        detail = (
+            ""
             if transcript_text.head_shows_every_arg(args)
-            else terminal.scrub_terminal_controls(log_line.render_args_detail(args)),
+            else terminal.scrub_terminal_controls(log_line.render_args_detail(args))
         )
+        if name == "ask_user":
+            arg, detail = self._question_text(arg), self._question_text(detail)
+        pending = TranscriptItem("tool", name=name, arg=arg, call_id=str(key), args_detail=detail)
         self._pending[key] = (pending, transcript_text.call_preview(name, args))
         out.append(pending)
         return out

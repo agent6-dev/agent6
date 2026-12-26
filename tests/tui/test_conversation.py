@@ -92,6 +92,30 @@ def test_terminal_questions_in_scrollback_show_invisible_characters(tmp_path: pa
     asyncio.run(scenario())
 
 
+def test_expanded_terminal_questions_show_invisible_characters(tmp_path: pathlib.Path) -> None:
+    """The expanded ask_user arguments printed a multiline question's bidi override raw."""
+    questions = [{"question": "Pick one\nA\u202eB?", "options": ["p\u200bg", "q"]}]
+    events: list[dict[str, object]] = [
+        _EVENTS[0],
+        {"type": "tool.call", "name": "ask_user", "args_preview": {"questions": questions}},
+        {"type": "tool.result", "name": "ask_user", "ok": True},
+    ]
+
+    async def scenario() -> None:
+        app = _hosted(tmp_path / "run", events)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, conversation.ConversationScreen)
+            screen.action_cycle_detail()
+            await pilot.pause()
+            shown = _body_text(app)
+            assert "Pick one" in shown and r"A\u202eB?" in shown and r"p\u200bg" in shown
+            assert "\u202e" not in shown and "\u200b" not in shown and r"\\u" not in shown
+
+    asyncio.run(scenario())
+
+
 def test_conversation_opens_with_the_task_and_policy_line(tmp_path: pathlib.Path) -> None:
     """The TUI conversation opens with the same task and policy as the CLI stream."""
     from agent6.viewmodel import policy
