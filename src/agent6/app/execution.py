@@ -224,8 +224,10 @@ def report_end(
         # the one terminal, the stream showed it.
         if not (console_stream and sys.stdout.isatty() and sys.stderr.isatty()):
             reporter.out(result.summary)
-        frontend.save_ask_transcript(layout, inputs.ask_transcript_task, result.summary)
-        reporter.err(f"\n[agent6] answer saved to {layout.session_dir / 'transcript.md'}")
+        # The summary of any other end says why there is no answer.
+        if result.reason == "answered":
+            frontend.save_ask_transcript(layout, inputs.ask_transcript_task, result.summary)
+            reporter.err(f"\n[agent6] answer saved to {layout.session_dir / 'transcript.md'}")
         reporter.err(budget_summary.format_summary(budget))
         finalize.print_session_usage(
             session_log.scan_session_log(layout.logs_path), emit=reporter.err

@@ -14,8 +14,10 @@ from typing import Any
 import pytest
 
 from agent6 import budget, errors, kinds, paths
+from agent6.sessions import ipc
 from agent6.ui.cli import ask, entry, session_prompt
-from tests.unit import test_operator_images, test_run_from_session
+from tests import launch_env
+from tests.unit import test_ask_followup, test_operator_images, test_run_from_session
 
 
 def _build_ask_session_digest(cwd: pathlib.Path, session_id: str, *, latest: bool) -> str | None:
@@ -231,6 +233,48 @@ def test_ask_keeps_both_questions_in_the_named_session(
     transcript = (asks / "X" / "transcript.md").read_text(encoding="utf-8")
     assert "## Question\n\nfirst question" in transcript
     assert "## Question (continued)\n\nsecond question" in transcript
+
+
+def test_the_answer_file_holds_only_answers_each_under_its_question(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An ask saved its provider error or its stop as the answer, and said so.
+
+    A bare resume answers the last question asked, and saved that answer under the first one.
+    """
+    session, failed = "kept-AAAAAA", "failed-AAAAAA"
+    replies: list[launch_env.Reply] = [400, "It says alpha.", 400, "too late", "One."]
+
+    def reply(_body: dict[str, Any]) -> launch_env.Reply:
+        got = replies.pop(0)
+        if got == "too late":
+            assert ipc.request_live_stop(asks / session, now=True)
+        return got
+
+    with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
+        asks = test_ask_followup._prepare(tmp_path, monkeypatch, url)
+        saved = asks / session / "transcript.md"
+        assert entry.cli_main(["ask", "--session-id", failed, "What does notes.txt say?"]) == 1
+        assert not (asks / failed / "transcript.md").exists()
+        assert "answer saved" not in capsys.readouterr().err
+
+        assert entry.cli_main(["ask", "--session-id", session, "What does notes.txt say?"]) == 0
+        assert f"answer saved to {saved}" in capsys.readouterr().err
+        answered = saved.read_text(encoding="utf-8")
+        for question, reason, code in (
+            ("How long is it?", "provider error at turn 2 (HTTP 400)", 1),
+            ("How many lines?", "operator stopped the run during turn 2", 130),
+        ):
+            assert entry.cli_main(["resume", session, "--steer", question]) == code
+            told = capsys.readouterr()
+            assert told.out.startswith(reason)
+            assert "answer saved" not in told.err
+            assert saved.read_text(encoding="utf-8") == answered
+
+        assert entry.cli_main(["resume", session]) == 0
+        assert saved.read_text(encoding="utf-8") == (
+            f"{answered}\n## Question (continued)\n\nHow many lines?\n\n## Answer\n\nOne.\n"
+        )
 
 
 @pytest.mark.parametrize(

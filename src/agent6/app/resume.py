@@ -162,8 +162,8 @@ def resume_inputs(
             config_paths, layout.session_id, cwd=target.repo, reporter=reporter
         ),
         prompts=start.channels.prompts,
-        # The follow-up this execution answered, not the original task.
-        ask_transcript_task=steer.strip() or manifest.user_task,
+        # The question this execution answers: without a steer, the last one the conversation holds.
+        ask_transcript_task=steer.strip() or snapshot.last_steer[1] or manifest.user_task,
         resume_steer=steer,
         operator_edits=kept,
         merged_in=chain.merged_in,
