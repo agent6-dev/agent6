@@ -6,7 +6,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
+import json
+import os
 import pathlib
+from collections.abc import AsyncGenerator, Callable
 from typing import override
 
 import pytest
@@ -14,7 +18,8 @@ from textual import app as textual_app
 from textual import widgets
 
 from agent6 import paths
-from agent6.machine import schema
+from agent6.machine import journal as machine_journal
+from agent6.machine import schema, semantics
 from agent6.sessions import process
 from agent6.ui import notify, spawn
 from agent6.ui.tui import composer, modals
@@ -1656,6 +1661,135 @@ reason = "done"
 
     asyncio.run(scenario())
     assert out[0].count("thinking…") == 1, out[0]
+
+
+PAIR = """
+machine = "pair"
+version = 1
+initial = "work"
+
+[budget]
+max_usd = 1.0
+max_transitions = 10
+
+[schemas.verdict]
+approved = "bool"
+
+[vars.agent]
+verdict = { type = "verdict" }
+
+[states.work]
+kind = "agent"
+prompt = "do the thing"
+output = "verdict"
+timeout_s = 600
+on = { ok = "check", failed = "done", budget_exhausted = "done", timeout = "done" }
+
+[states.check]
+kind = "agent"
+prompt = "check the thing"
+output = "verdict"
+timeout_s = 600
+on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "done"
+"""
+
+
+class _Pair:
+    """A live machine of two agent states, whose journals a test writes as its worker would."""
+
+    def __init__(self, tmp_path: pathlib.Path) -> None:
+        self.spec = semantics.load_machine(_write(tmp_path / "pair.asm.toml", PAIR))
+        self.root = tmp_path / "machines" / "pair"
+        self.journal = machine_journal.MachineJournal(self.root)
+        self.journal.ensure_dirs()
+        self.journal.begin(machine="pair", version=1)
+        process.write_worker_pid(self.root, os.getpid())
+
+    def enter(self, state: str) -> None:
+        """Start the state's agent and its first model call."""
+        folder = self.root / "states" / state
+        folder.mkdir(parents=True)
+        process.write_worker_pid(folder, os.getpid())
+        self.log(state, {"type": "session.start", "mode": "run", "user_task": "t"})
+        self.log(state, {"type": "model.call", "actor": "worker", "model": "m1"})
+
+    def log(self, state: str, *events: dict[str, object]) -> None:
+        """Append events to the state's log."""
+        with (self.root / "states" / state / "logs.jsonl").open("a", encoding="utf-8") as log:
+            log.writelines(json.dumps(event) + "\n" for event in events)
+
+    def leave(self, seq: int, state: str, goto: str) -> None:
+        """Journal the state's transition."""
+        fact = machine_journal.AgentFact(outcome="ok", reason="finish_session")
+        step = machine_journal.StepEvent(
+            ts="2026-01-01T00:00:00Z", seq=seq, state=state, label="ok", goto=goto, fact=fact
+        )
+        self.journal.append(step)
+
+
+@contextlib.asynccontextmanager
+async def _watching(
+    pair: _Pair, size: tuple[int, int]
+) -> AsyncGenerator[tuple[machmod.MachineWatchScreen, Callable[[], list[str]]]]:
+    """Open the watch with its timer stopped, so a test polls it; yield it and its log's rows."""
+    app = machmod._MachineWatchApp(pair.root, pair.spec)
+    async with app.run_test(size=size) as pilot:
+        screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
+        assert screen._poll_timer is not None
+        screen._poll_timer.stop()
+        log = screen.query_one("#mw-log", widgets.RichLog)
+        await waits.wait_for(pilot, lambda: bool(log.size.width and log.lines), "the log's size")
+        yield screen, lambda: [strip.text.rstrip() for strip in log.lines]
+
+
+def test_streamed_reasoning_reads_as_running_text_to_its_last_piece(tmp_path: pathlib.Path) -> None:
+    """Each half second's piece of live reasoning stood on a line of its own.
+
+    What a state wrote after the last poll was never shown once the next agent state had begun.
+    """
+    pair = _Pair(tmp_path)
+    pair.enter("0000-work")
+    thought = (
+        "First I read the failing test and the module it imports, then I look for the caller that"
+        " passes the old flag, because the change has to keep it working until the next release."
+    )
+    words = thought.split()
+    answer = "The flag stays, with a note."
+
+    async def scenario() -> None:
+        async with _watching(pair, (120, 40)) as (screen, rows):
+            width = screen.query_one("#mw-log").scrollable_content_region.width
+            (call,) = rows()[1:]
+            for at in range(0, len(words), 4):
+                piece = " ".join(words[at : at + 4]) + " "
+                pair.log("0000-work", {"type": "model.thinking_delta", "text": piece})
+                screen._poll()
+            streamed = rows()[2:]
+            assert streamed, "full rows show while the call is in flight"
+            pair.log("0000-work", {"type": "model.text_delta", "text": answer[:10]})
+            screen._poll()
+            shown = rows()[2:]
+            assert " ".join(row.strip() for row in shown) == thought
+            assert shown[: len(streamed)] == streamed
+            for row, following in itertools.pairwise(shown):
+                assert len(row) + 1 + len(following.split()[0]) > width, (row, following)
+            # The rest of the answer, the state's end and the next state's start in one poll.
+            pair.log("0000-work", {"type": "model.text_delta", "text": answer[10:]})
+            pair.log("0000-work", {"type": "model.result"}, {"type": "session.stop"})
+            pair.leave(0, "work", "check")
+            pair.enter("0001-check")
+            screen._poll()
+            ended = rows()[2 + len(shown) :]
+            assert [row.strip() for row in ended[:1]] == [answer]
+            assert ended[1].endswith("check") and "work" in ended[1]
+            assert ended[2:] == ["-- agent state: 0001-check --", call]
+
+    asyncio.run(scenario())
 
 
 def test_watch_footer_keeps_every_machine_verb_visible_and_gates_it(tmp_path: pathlib.Path) -> None:

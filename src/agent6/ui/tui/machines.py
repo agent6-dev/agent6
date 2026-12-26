@@ -150,7 +150,8 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._spec = spec
         self._journal = machine_journal.MachineJournal(instance_dir)
         self._cursor = machine_watch.MachineWatchCursor()
-        self._pending = ""  # thinking and answer text, flushed in readable chunks
+        # The streamed text the log has yet to show, and the kind of delta it came as.
+        self._pending = self._streaming = ""
         self._ended = False
         # Every verb's refusal, read once per poll: the footer, the keys and the prompt gate agree.
         self._refusals = machine_state.machine_verb_refusals(self._root, self._root.name)
@@ -372,13 +373,26 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self.app.notify("poked", timeout=3.0)
 
     def _flush_pending(self) -> None:
-        """Write the accumulated thinking and answer text as one dim line."""
-        text = self._pending.strip()
-        self._pending = ""
-        if text:
+        """Write the rest of the streamed text; the next piece starts a new block."""
+        if text := self._pending.rstrip():
             self.query_one("#mw-log", textual_widgets.RichLog).write(
-                rich_text.Text(f"  {text}", style="dim")
+                rich_text.Text(text, style="dim")
             )
+        self._pending = ""
+
+    def _write_full_rows(self) -> None:
+        """Write the streamed text's full rows, holding its last row for the words to come.
+
+        The log is append-only, so a row written short would stay short.
+        """
+        log = self.query_one("#mw-log", textual_widgets.RichLog)
+        text, width = self._pending.rstrip(), log.scrollable_content_region.width
+        if not text or not width:  # no width before the first layout
+            return
+        *rows, last = rich_text.Text(text, style="dim").wrap(self.app.console, width)
+        if rows:
+            log.write(rich_text.Text("\n").join(rows))
+            self._pending = last.plain + self._pending[len(text) :]
 
     def _poll(self) -> None:
         """Fold the journal and repaint the header, the markers, the log, the prompts."""
@@ -436,12 +450,23 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         if ms.ended is not None and not self._ended:
             self._ended = True
         live = not self._ended and self._steerable()
+        self._follow_log(ms, live=live)
+        self._dispatch_notifications(ms)
+        self._dispatch_prompts(live=live)
 
+    def _follow_log(self, ms: machine_state.MachineState, *, live: bool) -> None:
+        """Write what the machine's states did since the last poll, in the order they did it.
+
+        Args:
+            ms: The machine's fold.
+            live: The machine runs, so more of the open model call's text can follow.
+        """
         log = self.query_one("#mw-log", textual_widgets.RichLog)
+        # The state followed so far ends its log before its transition is journaled.
+        self._render_log_lines(log, live=live)
         for t in self._cursor.new_transitions(ms):
             self._flush_pending()
             log.write(rich_text.Text(t.line, style="bold"))
-
         newest, switched = self._cursor.advance_log(self._root)
         if switched:
             self._flush_pending()
@@ -449,11 +474,11 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 log.write(
                     rich_text.Text(f"-- agent state: {newest.parent.name} --", style="cyan bold")
                 )
-        self._render_log_lines(log, live=live)
-        self._flush_pending()
-
-        self._dispatch_notifications(ms)
-        self._dispatch_prompts(live=live)
+            self._render_log_lines(log, live=live)
+        if live:
+            self._write_full_rows()
+        else:
+            self._flush_pending()
 
     def _dispatch_notifications(self, ms: machine_state.MachineState) -> None:
         """Notify each new machine.notify in-app and on the desktop, and the end once."""
@@ -516,7 +541,14 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self.sync_approval(None)
 
     def _render_log_lines(self, log: textual_widgets.RichLog, *, live: bool) -> None:
-        """Render the state log's new complete lines: deltas accumulate, discrete events write."""
+        """Render the state log's new complete lines: deltas accumulate, discrete events write.
+
+        The end of a model call, and the change from thinking to answer, end a block of text.
+
+        Args:
+            log: The log pane.
+            live: The machine runs, so its open model call is marked as thinking.
+        """
         batch: list[dict[str, object]] = []
         for raw in self._cursor.read_log_lines():
             try:
@@ -535,11 +567,18 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         for i, evt in enumerate(batch):
             etype = evt.get("type")
             if etype in ("model.thinking_delta", "model.text_delta"):
-                self._pending += str(evt.get("text", ""))
+                if etype != self._streaming:
+                    self._flush_pending()
+                    self._streaming = str(etype)
+                text = str(evt.get("text", ""))
+                self._pending = (
+                    self._pending + text if self._pending.strip() else f"  {text.lstrip()}"
+                )
                 continue
             discrete = _discrete_log_line(evt, in_flight=live and i == open_call)
-            if discrete is not None:
+            if discrete is not None or etype == "model.result":
                 self._flush_pending()
+            if discrete is not None:
                 log.write(discrete)
 
 
