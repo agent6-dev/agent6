@@ -460,7 +460,6 @@ class SteerInput(widgets.TextArea):
         workspace: WorkspaceSource | None = None,
         config_paths: tuple[pathlib.Path, ...] = (),
         session: Callable[[], pathlib.Path] | None = None,
-        models: tuple[str, ...] | None = None,
         **kwargs: Any,
     ) -> None:
         """Build the bar.
@@ -469,14 +468,13 @@ class SteerInput(widgets.TextArea):
             workspace: Where an `@path` completes; None completes none.
             config_paths: The invocation's `--config` files.
             session: The attached directory, absent for new work.
-            models: Routes already loaded by the model picker.
             **kwargs: The widget's own arguments.
         """
         super().__init__(**kwargs)
         self._workspace = workspace
         self._config_paths = config_paths
         self._session = session
-        self._models = models
+        self._models: tuple[str, ...] | None = None
 
     def argument_completions(self) -> tuple[directive_completion.Fragment, list[str]] | None:
         """Return the argument under the caret and the choices matching it."""
@@ -526,8 +524,11 @@ class SteerInput(widgets.TextArea):
         fragment, matches = found
         if not matches:
             return False
-        value = path_completion.common_prefix(matches)
-        if len(matches) == 1 or len(value) > len(fragment.text):
+        # A role's name can sit inside the ids listed after it, so a match by prefix wins.
+        typed = fragment.text.lower()
+        nearest = [m for m in matches if m.lower().startswith(typed)] or matches
+        value = path_completion.common_prefix(nearest)
+        if len(nearest) == 1 or len(value) > len(fragment.text):
             locate = cast(textual_text_area.Document, self.document).get_location_from_index
             self.replace(value, locate(fragment.start), locate(fragment.end))
             self.move_cursor(locate(fragment.start + len(value)))

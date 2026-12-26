@@ -20,6 +20,7 @@ from collections.abc import Callable
 from agent6 import directive, grammar, terminal
 from agent6.config import layer
 from agent6.graph import order
+from agent6.models import choices
 from agent6.sessions import ipc, ipc_questions, ipc_steer, layout, manifest, shells
 from agent6.tools import schema, skill_tools
 from agent6.ui import directive_actions, directive_completion
@@ -51,7 +52,7 @@ def _offered(session_dir: pathlib.Path, btw_runner: BtwRunner | None) -> dict[st
 def menu_choices(
     config_paths: tuple[pathlib.Path, ...] = (),
 ) -> tuple[dict[str, tuple[str, str]], tuple[str, ...]]:
-    """Load skills and model choices from the same effective config.
+    """Load skills and `/parallel` selectors from the same effective config.
 
     A built-in command wins a name collision. A broken config or store degrades to
     no skill commands, loudly.
@@ -60,12 +61,12 @@ def menu_choices(
         config_paths: The invocation's `--config`.
 
     Returns:
-        The skill commands with descriptions and text, then the model ids.
+        The skill commands with descriptions and text, then the roles and routes.
     """
     models: tuple[str, ...] = ()
     try:
         effective = layer.load_effective(pathlib.Path.cwd(), config_paths)
-        models = directive_completion.model_ids(effective)
+        models = tuple(choices.selector_choices(effective.config))
         resolved = skill_tools.configured_skills(effective.config)
     except Exception as exc:  # the pause prompt survives any config error
         print(f"[agent6] skill commands unavailable: {exc}")
@@ -304,7 +305,7 @@ def _line_reader(
         session_dir: The run's dir.
         offered: The commands and their help.
         skills: The skill commands.
-        models: The configured model ids.
+        models: The roles and routes a child's selector can name.
 
     Returns:
         Reads one line for a prompt; raises `LineSuperseded` once a steer answer is on disk.

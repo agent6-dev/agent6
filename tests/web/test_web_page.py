@@ -475,11 +475,15 @@ const type = async (text) => {
   assert.equal(keys.onKeyDown({key: 'Tab', preventDefault() {}}), true);
   assert.equal(task.value, '/stop bg2');
   assert.ok(asked.every(url => url === '/api/directive/completion/running?session=root'), asked);
-  asked = []; roster = ['o/alpha'];
+  asked = []; roster = ['reviewer', 'small', 'o/alpha', 'o/smart'];
   await type('/parallel ');
   await type('/parallel o');
   await type('/parallel o/');
-  assert.deepEqual(offered(), ['o/alpha']);
+  assert.deepEqual(offered(), ['o/alpha', 'o/smart']);
+  await type('/parallel o/alpha, low:sm');
+  assert.deepEqual(offered(), ['small', 'o/smart']);
+  assert.equal(keys.onKeyDown({key: 'Tab', preventDefault() {}}), true);
+  assert.equal(task.value, '/parallel o/alpha, low:small');
   assert.deepEqual(asked, ['/api/directive/completion/models']);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """

@@ -343,7 +343,8 @@ def test_the_model_hint_dims_its_label_not_the_model_ids(tmp_path: pathlib.Path)
     """The `/parallel` model hint dims its `models:` label, never the ids it offers.
 
     `Text("models: ", style="dim") + Text(ids)` keeps the left part's base style over the whole
-    sum, so the ids painted dim too.
+    sum, so the ids painted dim too. The new-task composer completed the model picker's routes,
+    which hold no role.
     """
     from rich import segment
 
@@ -351,12 +352,23 @@ def test_the_model_hint_dims_its_label_not_the_model_ids(tmp_path: pathlib.Path)
     from agent6.ui.tui import home as tui_home
     from agent6.ui.tui import new_work as tui_new_work
 
+    config = tmp_path / "flag.toml"
+    config.write_text(
+        '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n[models.default]\n'
+        'model="o/alpha"\n[models.helper]\nmodel="o/beta"\n'
+        '[models.small]\nmodel="o/mistral-small"\n'
+    )
+
     async def scenario() -> None:
         app = tui_home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
         async with app.run_test() as pilot:
             await pilot.pause()
-            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, routes=["o/alpha", "o/beta"]))
+            app.push_screen(tui_new_work.NewWorkScreen(tmp_path, (config,), routes=["o/picked"]))
             await pilot.pause()
+            bar = app.screen.query_one("#draft-input", composer.SteerInput)
+            await pilot.press(*"/parallel low:sm", "tab")
+            assert bar.text == "/parallel low:small"
+            bar.load_text("")
             await pilot.press(*"/parallel o")
             hint = app.screen.query_one("#draft-completions", composer.SteerCompletions)
 

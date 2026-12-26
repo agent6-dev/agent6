@@ -214,7 +214,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 classes="picker-input",
             )
         yield composer.SteerInput(
-            models=tuple(self._routes),
+            config_paths=self.config_paths,
             id="draft-input",
             workspace=lambda: path_completion.session_workspace(self.repo_cwd, self.config_paths),
         )

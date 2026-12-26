@@ -3,7 +3,7 @@
 """The values a config leaf can take when the schema alone cannot say.
 
 The config editors, web completion routes and Tab completion share the same model
-IDs and `/parallel` routes.
+IDs and `/parallel` selectors.
 """
 
 from __future__ import annotations
@@ -84,6 +84,18 @@ def route_choices(cfg: config_model.Config) -> list[str]:
         if rm is not None and rm.provider in cfg.providers:
             out.add(f"{rm.provider}/{rm.model}")
     return sorted(out)
+
+
+def selector_choices(cfg: config_model.Config) -> list[str]:
+    """Return what a child's selector can name: every role, then every route.
+
+    Args:
+        cfg: The effective config.
+
+    Returns:
+        The roles, sorted, then `route_choices`, which contacts no provider.
+    """
+    return [*cfg.models.roles, *route_choices(cfg)]
 
 
 def route_for(cfg: config_model.Config, mode: str) -> str:
@@ -288,10 +300,10 @@ def config_value_choices(eff: layer_data.EffectiveConfig, key: str) -> list[str]
         key: The leaf, or the pseudo-key `parallel.models` for `/parallel` completion.
 
     Returns:
-        Qualified model routes for a role's model or `parallel.models`, else [].
+        Qualified model routes for a role's model, the selectors for `parallel.models`, else [].
     """
     if key == "parallel.models":
-        return route_choices(eff.config)
+        return selector_choices(eff.config)
     if model_picker_role(key) is not None:
         return sorted(
             f"{provider}/{model}"

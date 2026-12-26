@@ -106,6 +106,28 @@ def test_a_verb_and_an_explicit_verb_complete_as_typed(
 
 
 @pytest.mark.parametrize(
+    ("line", "offered"),
+    [
+        ("agent6 model sm", ["small"]),
+        ("agent6 model small p/", ["p/smart"]),
+        ("agent6 model brandnew p/", ["p/smart"]),
+        ("agent6 run --parallel low:sm", ["low:small"]),
+    ],
+)
+def test_an_added_role_completes_as_a_shell_asks(
+    workdir: pathlib.Path, line: str, offered: list[str]
+) -> None:
+    """Each positional offers its own values: a role never shows where the route goes."""
+    config = workdir / "config" / "agent6" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
+        '[models.default]\nmodel = "p/smart"\n[models.small]\neffort = "low"\n'
+    )
+    assert _complete(workdir, line) == offered
+
+
+@pytest.mark.parametrize(
     "point",
     ["9" * (sys.get_int_max_str_digits() + 1), "1234567", "\u00b2"],
     ids=["past the int digit limit", "past 6 digits", "a digit int does not read"],

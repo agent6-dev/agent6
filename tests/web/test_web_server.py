@@ -3865,7 +3865,7 @@ def test_failed_pick_prefers_recorded_reason(
 def test_directive_completions(
     server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
 ) -> None:
-    """Only a session has running ids. Model completions use the config picker's list."""
+    """Only a session has running ids. A `/parallel` item completes to a role or a route."""
     from tests.web import session_logs
 
     _, port = server
@@ -3877,6 +3877,7 @@ def test_directive_completions(
     home.mkdir(exist_ok=True, parents=True)
     (home / "config.toml").write_text(
         '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n[models.worker]\nmodel="o/alpha"\n'
+        '[models.small]\neffort="low"\n'
     )
 
     def values(path: str) -> list[str]:
@@ -3887,7 +3888,7 @@ def test_directive_completions(
     assert (
         values("/api/directive/completion/models")
         == values("/api/config/completion/parallel.models")
-        == ["o/alpha"]
+        == ["default", "helper", "planner", "reviewer", "small", "worker", "o/alpha"]
     )
     assert values("/api/directive/completion/running") == []
     assert values("/api/directive/completion/running?session=sample") == ["bg1"]

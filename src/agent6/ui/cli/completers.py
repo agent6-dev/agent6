@@ -11,13 +11,14 @@ import pathlib
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import directive, json_shape, kinds, paths
+from agent6 import directive, json_shape, paths
 from agent6.app.review import actions as review_actions
 from agent6.config import (
     io,
     layer,
     layer_data,
     layer_presets,
+    provider_config,
     provider_templates,
     validation,
     write_validation,
@@ -159,13 +160,27 @@ def _complete_model_routes(prefix: str, **kw: object) -> list[str]:
     return [r for r in models_choices.route_choices(cfg) if r.startswith(prefix)]
 
 
+def _config_or_defaults(kw: dict[str, object]) -> config_model.Config:
+    """Return the typed line's config; the defaults, with the built-in roles, while none loads."""
+    try:
+        return layer.load_effective(pathlib.Path.cwd(), _explicit_config(kw)).config
+    except validation.ConfigError:
+        return config_model.Config()
+
+
 @_never_raises
 def _complete_parallel_models(prefix: str, **kw: object) -> list[str]:
     """Return the selectors for `run --parallel`, completing the entry after the last comma."""
     _, frag = directive.split_selector(prefix.rpartition(",")[2].lstrip())
     lead = prefix.removesuffix(frag)
-    roles = [lead + role for role in kinds.BUILTIN_ROLES if role.startswith(frag)]
-    return roles + [lead + r for r in _complete_model_routes(frag, **kw)]
+    selectors = models_choices.selector_choices(_config_or_defaults(kw))
+    return [lead + s for s in selectors if s.startswith(frag)]
+
+
+@_never_raises
+def _complete_model_roles(prefix: str, **kw: object) -> list[str]:
+    """Return the roles `agent6 model` can set, then `all`."""
+    return [r for r in (*_config_or_defaults(kw).models.roles, "all") if r.startswith(prefix)]
 
 
 def _config_enum_choices(
@@ -365,8 +380,8 @@ def _complete_model_verb_values(
 ) -> list[str]:
     """Return the provider names and routes for `model <role> PROVIDER/MODEL`.
 
-    Only once a valid role is typed: argcomplete bleeds every optional positional's
-    completer into the first slot.
+    Only once a role is typed, a new one included: argcomplete bleeds every optional
+    positional's completer into the first slot.
 
     Args:
         prefix: The text typed so far.
@@ -377,7 +392,7 @@ def _complete_model_verb_values(
         The config's provider names, then its routes, each starting with prefix.
     """
     role = getattr(parsed_args, "role", None)
-    if role not in ("default", "helper", "planner", "reviewer", "worker", "all"):
+    if role is None or (role != "all" and provider_config.role_name_refusal(role)):
         return []
     from agent6.ui.cli import model  # noqa: PLC0415
 

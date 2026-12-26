@@ -7,7 +7,7 @@ import pathlib
 import re
 
 from agent6 import directive
-from agent6.config import layer, layer_data, validation
+from agent6.config import layer, validation
 from agent6.models import choices
 from agent6.sessions import lineage, process, shells
 
@@ -20,11 +20,6 @@ def running_ids(session_dir: pathlib.Path) -> tuple[str, ...]:
         if process.read_live_worker_identity(child) is not None
     )
     return children + shells.unfinished_ids(session_dir / shells.SHELLS_DIR)
-
-
-def model_ids(effective: layer_data.EffectiveConfig) -> tuple[str, ...]:
-    """Return configured routes without contacting a provider."""
-    return tuple(choices.config_value_choices(effective, "parallel.models"))
 
 
 def complete_arguments(
@@ -49,7 +44,7 @@ def complete_arguments(
         return running_ids(session_dir)
     if kind == "models":
         try:
-            return model_ids(layer.load_effective(cwd, config_paths))
+            return tuple(choices.selector_choices(layer.load_effective(cwd, config_paths).config))
         except validation.ConfigError:
             return ()
     return ()

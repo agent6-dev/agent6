@@ -1257,6 +1257,29 @@ def test_the_switcher_opens_a_queued_child_at_its_parent(
     assert not errors
 
 
+def test_the_parallel_popup_completes_an_added_role(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int
+) -> None:
+    """The composer offered the served config's routes only, so no role completed."""
+    from playwright.sync_api import expect
+
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n'
+        '[models.default]\nmodel="o/smart"\n[models.small]\neffort="low"\n'
+    )
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    entry = page.locator(".dock textarea")
+    for typed, completed in (("sm", "small"), ("o/smart,low:sm", "o/smart,low:small")):
+        entry.fill(f"/parallel {typed}")
+        expect(page.locator(".ac-pop").get_by_role("option")).to_have_text(["small", "o/smart"])
+        entry.press("Tab")
+        expect(entry).to_have_value(f"/parallel {completed}")
+    assert not errors
+
+
 def test_the_parallel_model_popup_is_a_listbox_the_entry_points_into(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:

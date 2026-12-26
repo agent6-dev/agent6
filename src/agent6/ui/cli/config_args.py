@@ -249,7 +249,7 @@ def _add_model_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "model",
         help="Show or set the model and reasoning effort for planning, work, and review.",
     )
-    model_p.add_argument(
+    model_role = model_p.add_argument(
         "role",
         nargs="?",
         help=(
@@ -259,6 +259,7 @@ def _add_model_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
             " Default: show the current assignments."
         ),
     )
+    common.bind_completer(model_role, completers._complete_model_roles)
     model_route = model_p.add_argument(
         "route",
         nargs="?",

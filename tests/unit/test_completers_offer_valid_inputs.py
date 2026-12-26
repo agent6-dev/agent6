@@ -402,6 +402,47 @@ def test_model_provider_completion_reads_the_typed_config(
     )
 
 
+def test_a_role_the_operator_added_completes_in_the_shell(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The five role names were typed out, so `--parallel sm` and `model sm` offered nothing."""
+    import argparse
+
+    monkeypatch.chdir(tmp_path)
+    custom = tmp_path / "custom.toml"
+    custom.write_text(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
+        '[models.default]\nmodel = "p/smart"\n[models.small]\neffort = "low"\n'
+    )
+    typed = argparse.Namespace(role=None, config=[custom])
+    assert completers._complete_parallel_models("sm", parsed_args=typed) == ["small"]
+    assert completers._complete_parallel_models("p/smart,low:sm", parsed_args=typed) == [
+        "p/smart,low:small"
+    ]
+    roles = ["default", "helper", "planner", "reviewer", "small", "worker"]
+    assert completers._complete_parallel_models("", parsed_args=typed) == [*roles, "p/smart"]
+    assert completers._complete_model_roles("sm", parsed_args=typed) == ["small"]
+    assert completers._complete_model_roles("", parsed_args=typed) == [*roles, "all"]
+    # A new role takes a route too; a name no role can have takes none.
+    for role, offers in (("small", True), ("new", True), ("2", False), ("sm all", False)):
+        chosen = argparse.Namespace(role=role, config=[custom])
+        routes = completers._complete_model_verb_values("p/", chosen)
+        assert routes == (["p/smart"] if offers else []), role
+
+
+def test_the_built_in_roles_complete_while_the_config_does_not_load(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import argparse
+
+    monkeypatch.chdir(tmp_path)
+    broken = tmp_path / "broken.toml"
+    broken.write_text("[models.all]\n")
+    typed = argparse.Namespace(role=None, config=[broken])
+    assert completers._complete_parallel_models("wo", parsed_args=typed) == ["worker"]
+    assert completers._complete_model_roles("wo", parsed_args=typed) == ["worker"]
+
+
 def test_model_verb_completion_offers_the_typed_configs_routes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

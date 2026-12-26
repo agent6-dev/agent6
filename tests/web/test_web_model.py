@@ -754,13 +754,13 @@ def test_model_completions_use_the_unsaved_provider(
 def test_config_completions_parallel_models_pseudo_key(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The /parallel autocomplete lists every provider's routes, cache-only so it never blocks.
+    # /parallel lists the roles, then every provider's routes, cache-only so it never blocks.
     cfg_home = paths.global_config_dir()
     cfg_home.mkdir(parents=True, exist_ok=True)
     (cfg_home / "config.toml").write_text(
         '[providers.openrouter]\nbackend = "openai"\n'
         'base_url = "https://openrouter.ai/api/v1"\n'
-        '[models.worker]\nmodel = "openrouter/role-only-model"\n',
+        '[models.worker]\nmodel = "openrouter/role-only-model"\n[models.small]\n',
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
@@ -771,6 +771,7 @@ def test_config_completions_parallel_models_pseudo_key(
     )
     out = model.config_completions(tmp_path, "parallel.models")
     assert out == [
+        *("default", "helper", "planner", "reviewer", "small", "worker"),
         "openrouter/moonshotai/kimi-k2.6",
         "openrouter/role-only-model",
         "openrouter/z-ai/glm-4.6",
@@ -795,6 +796,7 @@ def test_parallel_models_completions_span_every_provider(
     (cache / "w.json").write_text(json.dumps({"models": ["model-a"]}), encoding="utf-8")
     (cache / "s.json").write_text(json.dumps({"models": ["only-model"]}), encoding="utf-8")
     assert model.config_completions(tmp_path, "parallel.models") == [
+        *("default", "helper", "planner", "reviewer", "worker"),
         "s/only-model",
         "w/base-model",
         "w/model-a",

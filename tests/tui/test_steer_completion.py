@@ -189,7 +189,11 @@ def test_metric_completion_fits_on_one_line() -> None:
 
 
 def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None:
-    """A comma or effort keeps completing, a count or the task does not."""
+    """A comma or effort keeps completing, a count or the task does not.
+
+    `small` sits inside `o/mistral-small` and `o` inside `worker`, so Tab on `sm` or `o` held
+    the line: no prefix is common to a match by prefix and one by substring.
+    """
     from tests.web import session_logs
 
     run = session_logs.write_run(tmp_path, "sample", [], live=True)
@@ -197,13 +201,20 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
     config.write_text(
         '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n'
         '[models.worker]\nmodel="o/alpha"\n[models.helper]\nmodel="o/beta"\n'
+        '[models.small]\nmodel="o/mistral-small"\n'
     )
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(run, config_paths=(config,))
         async with app.run_test() as pilot:
             bar = app.screen.query_one("#conv-input", composer.SteerInput)
-            bar.insert("/parallel ")
+            for typed, completed in (("sm", "small"), ("o/alpha,low:sm", "o/alpha,low:small")):
+                bar.load_text(f"/parallel {typed}")
+                bar.move_cursor(bar.document.end)
+                await pilot.press("tab")
+                assert bar.text == f"/parallel {completed}"
+            bar.load_text("")
+            bar.insert("/parallel o")
             await pilot.press("tab")
             assert bar.text == "/parallel o/"
             hint = str(

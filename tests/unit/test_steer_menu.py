@@ -932,14 +932,18 @@ def _tab_in_menu(monkeypatch: pytest.MonkeyPatch, text: str, *extra: str) -> lis
 def test_pause_tab_completes_models(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The invocation's model routes complete a comma item, not a count or task."""
+    """The invocation's roles, then its routes, complete a comma item, not a count or task."""
     config = tmp_path / "config.toml"
     config.write_text(
         '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n'
         '[models.worker]\nmodel="o/alpha"\n[models.helper]\nmodel="o/beta"\n'
+        '[models.small]\nmodel="o/smart"\n'
     )
     for text, result in (
-        ("/parallel ", "/parallel o/alpha"),
+        ("/parallel ", "/parallel default"),
+        ("/parallel sm", "/parallel small"),
+        ("/parallel o/alpha, low:sm", "/parallel o/alpha, low:small"),
+        ("/parallel o/a", "/parallel o/alpha"),
         ("/parallel o/alpha, low:o/b", "/parallel o/alpha, low:o/beta"),
         ("/parallel 2", "/parallel 2"),
         ("/parallel -- o/b", "/parallel -- o/b"),
@@ -948,7 +952,7 @@ def test_pause_tab_completes_models(
             out = _tab_in_menu(patch, text)
             assert steer_menu.pause_menu(tmp_path, config_paths=(config,)) == result
             if text == "/parallel ":
-                assert "o/beta" in "".join(out)
+                assert "small" in "".join(out)
 
 
 def test_pause_tab_offers_only_running_ids(
