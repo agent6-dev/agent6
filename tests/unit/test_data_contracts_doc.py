@@ -53,12 +53,12 @@ def test_every_contract_has_one_support_level() -> None:
     assert sorted(classified) == sorted(contract.title for contract in generator.CONTRACTS)
 
 
-def test_public_cards_link_to_formats_without_field_tables() -> None:
-    """The developer map links public fields instead of copying their reference tables."""
+def test_cards_that_link_to_formats_hold_no_field_table() -> None:
+    """A card whose fields Formats lists links to them instead of copying their table."""
     page = _load_generator().build_markdown()
-    public_cards = [card for card in page.split("\n## ") if "[Formats](formats.md#" in card]
-    assert len(public_cards) >= 9
-    assert all("| field | type | default |" not in card for card in public_cards)
+    linked_cards = [card for card in page.split("\n## ") if "[Formats](formats.md#" in card]
+    assert len(linked_cards) >= 9
+    assert all("| field | type | default |" not in card for card in linked_cards)
 
 
 def test_the_html_cards_link_their_fields_without_calling_them_public() -> None:
