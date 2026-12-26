@@ -523,7 +523,7 @@ class ProviderCall:
                     self._observe_recovery(recovery_pending, exc.status_code)
                     recovery_pending = False
                     exc.args = (self._safe_text(str(exc), headers),)
-                    self._refuse_settings(exc, exc.error_body or str(exc), exc.serving)
+                    self._refuse_settings(exc, exc.serving)
                     if self._adapt(exc, can_retry=attempt + 1 < max_attempts):
                         continue
                     if (
@@ -658,20 +658,18 @@ class ProviderCall:
             tier_refused=provider_types.refuses_service_tier(detail, resp.status_code),
             retry_after_s=provider_types.parse_retry_after(resp.headers),
         )
-        self._refuse_settings(exc, detail)
+        self._refuse_settings(exc)
         return exc
 
     def _refuse_settings(
         self,
         exc: provider_types.ProviderError,
-        detail: str,
         serving: kinds.Serving = kinds.UNREPORTED,
     ) -> None:
         """Name a refused setting and end the call with the endpoint's reason.
 
         Args:
             exc: The upstream error, with secrets removed.
-            detail: The error body before clipping the displayed excerpt.
             serving: The facts observed before the error.
 
         Raises:
@@ -684,11 +682,9 @@ class ProviderCall:
             exc.args = (f"{reason}: {exc}",)
             exc.fatal = True
             raise exc
-        if exc.status_code in (400, 422) and not exc.tier_refused:
-            fields = set(re.findall(r"\w+", detail.lower()))
+        if isinstance(exc, provider_types._ParameterError):
             for name, (key, value) in self.settings.items():
-                paths = kinds.SETTING_WIRE_PATHS[self.backend][name]
-                if any(path.partition(".")[0] in fields for path in paths):
+                if not exc.paths.isdisjoint(kinds.SETTING_WIRE_PATHS[self.backend][name]):
                     exc.args = (f"request sent {value!r} for {key}: {exc}",)
                     exc.fatal = True
                     raise exc
@@ -801,7 +797,7 @@ class ProviderCall:
                 and exc.usage is None
             ):
                 self.budget.record_unreported(self.route)
-            self._refuse_settings(exc, exc.error_body or str(exc), transcript.serving)
+            self._refuse_settings(exc, transcript.serving)
             raise
         parsed = dataclasses.replace(parsed, serving=transcript.serving)
         transcript.usage = parsed.usage if data.get("usage") else None

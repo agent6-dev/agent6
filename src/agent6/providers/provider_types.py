@@ -15,6 +15,7 @@ import datetime
 import json
 import math
 import pathlib
+import re
 import sys
 import threading
 from collections.abc import Callable, Generator, Mapping
@@ -121,6 +122,14 @@ def requested_tier(backend: str, body: Mapping[str, Any]) -> str | None:
     return body.get("service_tier") if backend in ("openai", "responses") else None
 
 
+def _error_detail(error: object) -> object:
+    """Return the error object or plain text before formatting the diagnostic."""
+    if isinstance(error, str):
+        with contextlib.suppress(ValueError):
+            error = json_input.loads(error)
+    return error.get("error", error) if json_shape.is_object(error) else error
+
+
 def refuses_service_tier(error: object, status: int | None) -> bool:
     """Recognize a refused parameter or a request error that names the tier field.
 
@@ -133,11 +142,7 @@ def refuses_service_tier(error: object, status: int | None) -> bool:
     Returns:
         Whether the endpoint identified the service tier as the refused setting.
     """
-    if isinstance(error, str):
-        with contextlib.suppress(ValueError):
-            error = json_input.loads(error)
-    if json_shape.is_object(error):
-        error = error.get("error", error)
+    error = _error_detail(error)
     if json_shape.is_object(error):
         if error.get("param") is not None:
             return error["param"] == "service_tier"
@@ -161,11 +166,7 @@ def refuses_request_length(error: object, status: int | None) -> bool:
     """
     if status not in (None, 400, 413, 422):
         return False
-    if isinstance(error, str):
-        with contextlib.suppress(ValueError):
-            error = json_input.loads(error)
-    if json_shape.is_object(error):
-        error = error.get("error", error)
+    error = _error_detail(error)
     if not json_shape.is_object(error):
         return False
     message = error.get("message")
@@ -178,6 +179,25 @@ def refuses_request_length(error: object, status: int | None) -> bool:
             and message.startswith("prompt is too long")
         )
     )
+
+
+def _refused_parameter(error: object) -> str | None:
+    """Return the wire parameter, falling back to an explicit refusal phrase."""
+    error = _error_detail(error)
+    if json_shape.is_object(error):
+        param = error.get("param")
+        if param is not None:
+            return param if isinstance(param, str) else None
+        error = error.get("message")
+    if not isinstance(error, str):
+        return None
+    message = error.strip().lower()
+    match = re.search(r"\b(?:unsupported|invalid) parameter:?\s+['\"`]?([\w.]+)", message)
+    if not match:
+        match = re.match(
+            r"['\"`]?([\w.]+)['\"`]?(?:$| is (?:unsupported|not supported)\b)", message
+        )
+    return match[1].rstrip(".") if match else None
 
 
 class ProviderError(Exception):
@@ -281,6 +301,12 @@ class RequestTooLongError(ProviderError):
         super().__init__(message, status_code=status_code, fatal=True, usage=usage)
 
 
+class _ParameterError(ProviderError):
+    """A request error that identifies a parameter."""
+
+    paths: frozenset[str] = frozenset()
+
+
 def response_error(
     error: object,
     message: str,
@@ -301,10 +327,23 @@ def response_error(
         error_body: The scrubbed body for request adaptations.
 
     Returns:
-        A length refusal or the ordinary provider error.
+        A length refusal, a parameter refusal or the ordinary provider error.
     """
     if refuses_request_length(error, status_code):
         return RequestTooLongError(message, status_code=status_code)
+    if status_code in (400, 422) and not tier_refused and (param := _refused_parameter(error)):
+        exc = _ParameterError(
+            message, status_code=status_code, retry_after_s=retry_after_s, error_body=error_body
+        )
+        # Keep only known paths, never arbitrary text from the unredacted body.
+        exc.paths = frozenset(
+            path
+            for settings in kinds.SETTING_WIRE_PATHS.values()
+            for paths in settings.values()
+            for path in paths
+            if param in (path, path.partition(".")[0])
+        )
+        return exc
     return ProviderError(
         message,
         status_code=status_code,

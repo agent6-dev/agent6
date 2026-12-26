@@ -221,6 +221,38 @@ def test_extra_body_refusal_does_not_blame_the_replaced_key(tmp_path: pathlib.Pa
     assert result.reason == "provider_error" and "request sent" not in result.summary
 
 
+@pytest.mark.parametrize("param", [None, "max_tokens"])
+def test_reasoning_model_keeps_the_output_cap_retry(
+    tmp_path: pathlib.Path, param: str | None
+) -> None:
+    """A reference to reasoning models was mistaken for a refusal of effort."""
+    reason = "max_tokens is not supported for reasoning models. Use max_completion_tokens instead."
+    failure = httpx2.Response(400, json={"error": {"message": reason, "param": param}})
+    _, (first, second) = _run(tmp_path, _config(effort="high"), [failure, _success()])
+    cap = first.pop("max_tokens")
+    assert second == {**first, "max_completion_tokens": cap}
+
+
+@pytest.mark.parametrize(
+    ("param", "reason"),
+    [
+        (None, "Item of type 'reasoning' has no following item"),
+        (None, "Tool schema missing property 'temperature'"),
+        ("reasoning.summary", "Unsupported parameter: reasoning.summary"),
+        ("tools[0].parameters", "'temperature' is not supported"),
+    ],
+)
+def test_incidental_sampling_words_keep_the_plain_error(
+    tmp_path: pathlib.Path, param: str | None, reason: str
+) -> None:
+    failure = httpx2.Response(422, json={"error": {"message": reason, "param": param}})
+    result, _ = _run(tmp_path, _config(temperature=0.2, effort="high"), [failure])
+    assert result.reason == "provider_error" and "request sent" not in result.summary
+    rows = [json.loads(line) for line in (tmp_path / "logs.jsonl").read_text().splitlines()]
+    (error,) = [row["error"] for row in rows if row["type"] == "provider.fatal"]
+    assert error.startswith("OpenAI API error 422:") and reason in error
+
+
 def test_output_cap_respelling_records_one_retry(tmp_path: pathlib.Path) -> None:
     failure = httpx2.Response(400, text="Use max_completion_tokens instead of max_tokens")
     _, (first, second) = _run(tmp_path, _config(), [failure, _success()])
