@@ -99,6 +99,36 @@ def test_an_end_over_a_long_task_cuts_its_title_at_a_word_and_marks_the_cut() ->
     assert task_text.clip_title("one two", 8) == "one two"
 
 
+def test_a_note_of_several_lines_stays_under_its_task() -> None:
+    """The later lines of a task's note printed at the left margin, the commit after the last.
+
+    They take the rationale's indent. The commit goes before a note that runs on, and after a
+    note of one line.
+    """
+    from agent6.ui.cli import task_tree
+
+    task: dict[str, Any] = {
+        "title": "fix the parser",
+        "parent_id": "0001",
+        "children": [],
+        "status": "passed",
+        "commit_sha": "3f2a91c" + "0" * 33,
+        "notes": "done in parser.py\nchecked with the new tests\n",
+        "rationale": "It drops commas.\nThe CLI reads them.",
+    }
+    root = {"title": "the run", "parent_id": None, "children": ["0002"], "status": "pending"}
+    nodes: dict[str, Any] = {"0001": root, "0002": task}
+    assert task_tree.task_tree_lines(nodes, show_rationale=True)[1:] == [
+        "  2    ✓ fix the parser  (3f2a91c)  (done in parser.py",
+        "           checked with the new tests)",
+        "           It drops commas.",
+        "           The CLI reads them.",
+    ]
+    task["notes"] = "done in parser.py"
+    one = "  2    ✓ fix the parser  (done in parser.py)  (3f2a91c)"
+    assert task_tree.task_tree_lines(nodes)[1:] == [one]
+
+
 def test_every_surface_reads_one_owner_note() -> None:
     """One owner note on the view marks queued and standing tasks, with the id leading every line.
 

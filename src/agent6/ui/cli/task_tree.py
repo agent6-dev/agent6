@@ -28,18 +28,22 @@ def task_tree_lines(
         show_rationale: Indent a distinct rationale below its task in `sessions graph`.
 
     Returns:
-        `<id> <indent><glyph> <title>` per node, plus the note and the commit's short sha.
+        `<id> <indent><glyph> <title>` per node, plus the note and the commit's short sha; the
+        note's later lines follow, indented as the rationale is.
     """
     out: list[str] = []
     for view in session_state.task_tree_views(nodes, cursor):
         node = nodes.get(view.id)
         sha = node.get("commit_sha") if json_shape.is_object(node) else None
         commit = f"  ({sha[:7]})" if isinstance(sha, str) and sha else ""
-        note = f"  ({view.note})" if view.note else ""
+        note, *below = f"  ({view.note.rstrip()})".splitlines() if view.note else [""]
+        # After the first line of a note that runs on, the sha would read as part of the note.
+        marks = f"{commit}{note}" if below else f"{note}{commit}"
         # The id leads the line: it is what `/retire` takes.
         prefix = f"{view.short_id:>3}  {'  ' * view.depth}{view.glyph} "
-        out.append(f"{prefix}{view.title}{note}{commit}")
+        out.append(f"{prefix}{view.title}{marks}")
         if show_rationale and view.rationale and view.rationale != view.title:
-            indent = " " * (len(prefix) + 2)
-            out.extend(indent + line for line in view.rationale.splitlines())
+            below.extend(view.rationale.splitlines())
+        indent = " " * (len(prefix) + 2)
+        out.extend(indent + line for line in below)
     return out
