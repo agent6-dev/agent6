@@ -129,9 +129,7 @@ def test_cli_replays_one_call_per_arm_and_reports_only_comparable_pairs(
     assert len(rows) == len(requests) == 12
     for sent, row in zip(requests, rows, strict=True):
         assert sent["instructions"] == (
-            env.SYSTEM
-            if row["arm"] == "recorded"
-            else review.panel_prompt("security", max_turns=7, commands=True)
+            env.SYSTEM if row["arm"] == "recorded" else review.panel_prompt("security", max_turns=7)
         )
         for field in ("input", "tools", "temperature"):
             assert sent[field] == env.responses_body()[field]

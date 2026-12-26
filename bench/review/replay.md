@@ -42,7 +42,7 @@ Keep other provider settings the same as in the recording.
   A bare `reviewer` actor does not identify the focus needed for the tree prompt and is refused.
   It does not reconstruct the opening from the current repository or the final verdict.
 - **Arms:** `recorded` sends the system text from the request.
-  `tree` calls `agent6.prompts.review.panel_prompt` with the recorded focus, reply limit and whether the reviewer had `run_command`.
+  `tree` calls `agent6.prompts.review.panel_prompt` with the recorded focus and reply limit.
   Both arms use the same recorded user messages, tool definitions, temperature and output cap where the wire supplies them.
   Responses (including ChatGPT) sends no output cap.
 - **Order:** Each repetition makes one independent call per arm.

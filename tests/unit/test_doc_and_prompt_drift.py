@@ -35,7 +35,7 @@ def test_decompose_describes_a_prompt_not_a_gate() -> None:
     assert "bench/coreagent" in description and "mistral-small-3.2" in description
     assert description.startswith("Ask the model to plan subtasks before editing: ")
     assert "`true` replaces `<dag-rules>` with `<decompose-first>`" in description
-    assert "first message" in description and "focus banner" in description
+    assert "first message" not in description and "focus banner" in description
     assert "require" not in str(field).lower()
 
 

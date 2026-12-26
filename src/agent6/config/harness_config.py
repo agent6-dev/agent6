@@ -84,8 +84,8 @@ class RoleModel(pydantic.BaseModel):
         default=False,
         description=(
             "Ask the model to plan subtasks before editing: `true` replaces `<dag-rules>` with "
-            "`<decompose-first>` in the run prompt, with planning hints in the first message and "
-            "the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`"
+            "`<decompose-first>` in the run prompt, with planning hints in the focus "
+            "banner; `bench/coreagent` measured a gain on `mistral-small-3.2`"
         ),
     )
     task_checkoff: bool = pydantic.Field(

@@ -386,9 +386,10 @@ def test_a_judge_is_a_reviewer_child_with_the_tools_a_reviewer_is_handed() -> No
     assert "ranking attempts at the SAME task" in contract.system
     assert "You have at most 7 replies" in contract.system
     assert '{"order": ["<attempt id>", "..."]' in contract.system
-    assert "`git diff <base> <tip>`" in contract.system
+    # The tool list says whether a judge has commands; its prompt names none.
+    assert "command" not in contract.system.replace("verify/test command", "")
     quiet = parallel_rank.judge_tasks(judges[:1], [_brief("a")], base="", max_turns=7, tools=())
-    assert quiet[0].contract is not None and "git diff" not in quiet[0].contract.system
+    assert quiet[0].contract is not None and quiet[0].contract.system == contract.system
     # A host with no model of its own hands down the whole reviewer surface.
     whole = parallel_rank.judge_tasks(judges[:1], [_brief("a")], base="", max_turns=7, tools=None)
     assert whole[0].contract is not None

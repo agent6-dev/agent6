@@ -53,7 +53,7 @@ The first message holds the task, the project's rules (AGENTS.md from the base t
 there are none), the verify command's result, the diff, and the findings already reported.
 The rules change no permission and no setting.
 Your checkout is a throwaway copy of the reviewed commit.
-{cmd}You have {max_turns} replies, tool calls included. A tool call in the last reply is not run.
+You have {max_turns} replies, tool calls included. A tool call in the last reply is not run.
 
 What happens to your reply:
 - A finding is kept when its location is in the diff: a path the diff touches, with lines that
@@ -96,22 +96,17 @@ def reply_notice(reply: int, max_turns: int, *, panel: bool = False) -> str:
     )
 
 
-def panel_prompt(focus: str, *, max_turns: int, commands: bool) -> str:
+def panel_prompt(focus: str, *, max_turns: int) -> str:
     """Render a reviewer's prompt.
 
     Args:
         focus: The reviewer's assigned focus.
         max_turns: The reviewer's reply cap.
-        commands: Whether the reviewer is handed `run_command`.
 
     Returns:
         The system prompt.
     """
-    return REVIEW_SYSTEM_PROMPT.format(
-        focus=focus,
-        cmd="You can run commands in it.\n" if commands else "",
-        max_turns=max_turns,
-    )
+    return REVIEW_SYSTEM_PROMPT.format(focus=focus, max_turns=max_turns)
 
 
 # A judge is a reviewer whose verdict is an order: the attempts at one task, best first.
@@ -132,14 +127,6 @@ You ALSO have tools to INVESTIGATE before ranking. Your checkout is a throwaway
 clone at the commit the attempts started from, and it holds every attempt: by its
 tip commit, and by its branch where one is named."""
 
-# Added when the judge's parent may run commands, so the judge may too.
-RANK_COMMANDS_PROMPT = """
-
-You may run commands to check an attempt: `git diff <base> <tip>` shows its whole
-change, `git checkout <tip>` puts it in your tree, and a test or the verify
-command runs against it. A command proves or clears a doubt; it does not change
-what the attempts are."""
-
 RANK_VERDICT_PROMPT = """
 
 You have at most {max_turns} replies, replies that call tools included, and each
@@ -152,20 +139,14 @@ Output STRICT JSON and nothing else (no prose, no markdown fence):
 The "order" array must contain every attempt's id, best first, exactly once each."""
 
 
-def rank_prompt(*, max_turns: int, commands: bool) -> str:
+def rank_prompt(*, max_turns: int) -> str:
     """Render a judge's prompt.
 
     Args:
         max_turns: The judge's reply cap.
-        commands: Whether the judge is handed `run_command`.
 
     Returns:
         The system prompt.
     """
-    template = (
-        RANK_SYSTEM_PROMPT
-        + RANK_INVESTIGATE_PROMPT
-        + (RANK_COMMANDS_PROMPT if commands else "")
-        + RANK_VERDICT_PROMPT
-    )
+    template = RANK_SYSTEM_PROMPT + RANK_INVESTIGATE_PROMPT + RANK_VERDICT_PROMPT
     return template.format(max_turns=max_turns)

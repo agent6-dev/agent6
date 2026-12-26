@@ -228,7 +228,6 @@ def judge_tasks(
     handed = tuple(
         name for name in (sorted(carried) if tools is None else tools) if name in carried
     )
-    commands = tools_schema.RunCommandInput.TOOL_NAME in handed
     first = opening(attempts, base=base)
     tasks: list[child_records.ChildTask] = []
     for judge in judges:
@@ -239,7 +238,7 @@ def judge_tasks(
                 settings=judge.settings,
                 role=judge.role,
                 contract=kinds.ConversationContract(
-                    system=review.rank_prompt(max_turns=max_turns, commands=commands),
+                    system=review.rank_prompt(max_turns=max_turns),
                     opening=first,
                     max_turns=max_turns,
                     allowed_tools=handed,

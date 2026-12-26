@@ -135,7 +135,7 @@ def open_task(
         f"LOOP: mode={harness.mode} system={len(system)} chars, task={len(user_task)} chars"
     )
 
-    dag_hint = dag_focus.initial_dag_hint(root_id, harness.mode, harness.parts.driver.decompose)
+    dag_hint = dag_focus.initial_dag_hint(root_id, harness.mode)
     instructions = prompt_blocks.initial_instructions(harness.mode)
     loaded, unshown = operator_bridge.stored_images(
         harness.session_dir, images, harness.steering.tell_operator

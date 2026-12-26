@@ -32,7 +32,7 @@ def test_only_finished_panel_children_supply_their_first_reviewer_request(
     (request,) = recordings.read_reviews(tmp_path)
     assert request.session_id == "run-rp1-l1"
     assert request.recorded == env.SYSTEM
-    assert request.tree == review.panel_prompt("security", max_turns=7, commands=True)
+    assert request.tree == review.panel_prompt("security", max_turns=7)
     assert request.messages == [
         {"role": "user", "content": env.OPENING},
         {"role": "user", "content": env.NOTICE},
@@ -53,9 +53,9 @@ def test_replay_reads_bracketed_and_tagged_reply_limits_together(tmp_path: pathl
     env.record_review(tmp_path, "run-rp1-l2", env.responses_body())
 
     bracketed, tagged = recordings.read_reviews(tmp_path)
-    assert bracketed.tree == review.panel_prompt("security", max_turns=12, commands=True)
+    assert bracketed.tree == review.panel_prompt("security", max_turns=12)
     assert bracketed.messages[-1]["content"] == notice
-    assert tagged.tree == review.panel_prompt("security", max_turns=7, commands=True)
+    assert tagged.tree == review.panel_prompt("security", max_turns=7)
 
 
 @pytest.mark.parametrize("wire", ["chat", "messages"])
@@ -87,7 +87,7 @@ def test_other_http_wires_keep_the_recorded_message_boundaries(
         }
     env.record_review(tmp_path, "run-rp1-l2", body, focus="callers: UI")
     (request,) = recordings.read_reviews(tmp_path)
-    assert request.tree == review.panel_prompt("callers: UI", max_turns=1, commands=False)
+    assert request.tree == review.panel_prompt("callers: UI", max_turns=1)
     assert request.recorded == env.SYSTEM and request.messages == messages
     assert request.tools == [
         provider_types.ToolDefinition("read_file", tool["description"], env.SCHEMA)
@@ -106,7 +106,7 @@ def test_a_limit_in_the_system_prompt_needs_no_synthetic_reply_notice(
     env.record_review(tmp_path, "run-rp1-l1", body)
     (request,) = recordings.read_reviews(tmp_path)
     assert request.messages == [{"role": "user", "content": env.OPENING}]
-    assert request.tree == review.panel_prompt("security", max_turns=4, commands=True)
+    assert request.tree == review.panel_prompt("security", max_turns=4)
 
 
 def test_a_reviewer_actor_without_a_focus_is_reported_not_missing(tmp_path: pathlib.Path) -> None:

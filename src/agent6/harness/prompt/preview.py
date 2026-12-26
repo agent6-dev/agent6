@@ -127,11 +127,7 @@ def model_exchange_for(
         dispatcher.children = _PreviewChildren()
     tools = tuple(toolset.tool_definitions(dispatcher, mode=mode))
     header = prompt_blocks.initial_instructions(mode)
-    hint = dag_focus.initial_dag_hint(
-        "<root task id>",
-        mode,
-        config.models.effective(kinds.session_kind(mode).role).decompose,
-    )
+    hint = dag_focus.initial_dag_hint("<root task id>", mode)
     return ModelExchange(
         mode=mode,
         system=system,

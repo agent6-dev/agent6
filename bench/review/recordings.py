@@ -121,9 +121,7 @@ def _opening(path: pathlib.Path, body: dict[str, Any], focus: str) -> Opening:
     if limit is None:
         raise RecordingError("missing recorded reply limit for the first turn")
     tools = [_tool(t) for t in body.get("tools", [])]
-    tree = review.panel_prompt(
-        focus, max_turns=int(limit[1]), commands=any(t.name == "run_command" for t in tools)
-    )
+    tree = review.panel_prompt(focus, max_turns=int(limit[1]))
     cap = body.get(
         responses_codec.MAX_OUTPUT_TOKENS_FIELD,
         body.get("max_completion_tokens", body.get("max_tokens")),

@@ -152,10 +152,9 @@ def run_panel(
     requests: list[child_records.ChildTask] = []
     carried = tools_schema.mode_tools("reviewer").names
     handed = tuple(name for name in tools if name in carried)
-    commands = tools_schema.RunCommandInput.TOOL_NAME in handed
     for i, reviewer in enumerate(reviewers):
         contract = kinds.ConversationContract(
-            system=review.panel_prompt(reviewer.focus, max_turns=max_turns, commands=commands),
+            system=review.panel_prompt(reviewer.focus, max_turns=max_turns),
             opening=review_verdict.build_user_message(
                 dataclasses.replace(ctx, focus=reviewer.focus)
             ),

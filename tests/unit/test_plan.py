@@ -250,10 +250,13 @@ def test_decompose_defaults_to_false_and_refuses_the_words_it_took(
     assert config_model.Config().models.effective("worker").decompose is False
 
 
-def test_the_decompose_key_alone_adds_all_three_hints(
+def test_the_decompose_key_alone_adds_both_hints_and_leaves_the_first_message(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Even the model with a measured gain gets no hints where the key is unset."""
+    """Even the model with a measured gain gets no hints where the key is unset.
+
+    The first message stays as it was sent, so a role picked later could not take a hint out.
+    """
     repo = tmp_path / "repo"
     _init_repo(repo)
     monkeypatch.chdir(repo)
@@ -276,12 +279,8 @@ def test_the_decompose_key_alone_adds_all_three_hints(
             assert entry.main(["--config", str(config), "run", "Inspect x.txt"]) == 0
             first = calls[start]["messages"]
             assert ("<decompose-first>" in first[0]["content"]) == bool(key)
-            assert ("Do not edit" in first[1]["content"]) == bool(key)
-            if not key:
-                assert (
-                    '\n\n<harness topic="task">Root task id: `0001`.</harness>'
-                    in first[1]["content"]
-                )
+            root = '\n\n<harness topic="task">Root task id: `0001`.</harness>'
+            assert root in first[1]["content"] and "Do not edit" not in first[1]["content"]
             focused = next(
                 m["content"]
                 for m in calls[start + 1]["messages"]
@@ -292,24 +291,21 @@ def test_the_decompose_key_alone_adds_all_three_hints(
     assert "decompose: auto-enabled" not in captured.out + captured.err
 
 
-@pytest.mark.parametrize(("mode", "decompose"), [("run", False), ("plan", False), ("plan", True)])
-def test_opening_dag_notice_only_names_the_root(mode: str, decompose: bool) -> None:
-    """Plan mode never inherits the run's decomposition directive."""
-    assert dag_focus.initial_dag_hint("0042", mode, decompose) == (
+@pytest.mark.parametrize("mode", ["run", "plan"])
+def test_opening_dag_notice_only_names_the_root(mode: str) -> None:
+    assert dag_focus.initial_dag_hint("0042", mode) == (
         '\n\n<harness topic="task">Root task id: `0042`.</harness>'
     )
 
 
 def test_dag_hint_renders_only_where_the_dag_tools_exist() -> None:
-    """Even explicit decomposition needs a root and the DAG tools."""
+    """The root's id is of use only with a root and the DAG tools."""
     hint = dag_focus.initial_dag_hint
     rid = "01" + "A" * 24
-    run_dec = hint(rid, "run", True)
-    assert "<decompose-first>" in run_dec and "Do not edit" in run_dec
     for mode in ("ask", "read_only", "reviewer"):
-        assert hint(rid, mode, True) == hint(rid, mode, False) == ""
+        assert hint(rid, mode) == ""
     for mode in ("run", "plan"):
-        assert hint(None, mode, True) == hint(None, mode, False) == ""
+        assert hint(None, mode) == ""
 
 
 def test_system_prompt_file_validator_rejects_missing(tmp_path: pathlib.Path) -> None:
