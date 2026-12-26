@@ -52,8 +52,13 @@ def _fmt_dur(seconds: float | None) -> str:
     return f"{s // 3600}h {(s % 3600) // 60}min"
 
 
-def _print_lineage(manifest: sessions_manifest.SessionManifest) -> None:
-    """Print the session `--from` seeded this one from, and a fork's lineage and worktree."""
+def _print_lineage(manifest: sessions_manifest.SessionManifest, *, resume: str | None) -> None:
+    """Print the session `--from` seeded this one from, and a fork's lineage and worktree.
+
+    Args:
+        manifest: The session's manifest.
+        resume: What the `resume:` row said; None without the row.
+    """
     if manifest.source_session_id:
         print(f"seeded from: {manifest.source_session_id}")
     lineage = format.format_lineage(
@@ -63,7 +68,10 @@ def _print_lineage(manifest: sessions_manifest.SessionManifest) -> None:
         print(f"forked from: {lineage}")
     if manifest.worktree is not None:
         missing = sessions_manifest.worktree_blocker(manifest.worktree)
-        print(missing or f"worktree:   {manifest.worktree}")
+        if not missing:
+            print(f"worktree:   {manifest.worktree}")
+        elif missing != resume:
+            print(missing)
 
 
 def _print_parallel_compare(
@@ -499,11 +507,12 @@ def _cmd_status(
     spans = f" (wall, {scan.executions} executions)" if scan.executions > 1 else ""
     print(f"elapsed:    {_fmt_dur(elapsed)}{spans}")
     print(f"usage:      {_usage_line(scan)}")
+    resume = listing.resume_blocker(target) if status in _RESUMABLE else None
     _print_end_facts(
         scan,
         target.name,
         gated=mode_display == "run",
-        resume=listing.resume_blocker(target) if status in _RESUMABLE else None,
+        resume=resume,
         attempts=tuple(
             item.body
             for item in transcript.fold_transcript(
@@ -531,7 +540,7 @@ def _cmd_status(
         ),
     ]:
         print(prefix + _indented(task))
-    _print_lineage(manifest)
+    _print_lineage(manifest, resume=resume)
     _print_parallel_compare(manifest, target)
     sessions_children.print_children(children)
     kind = kinds.SESSION_KINDS.get(loaded.mode) if loaded is not None else None

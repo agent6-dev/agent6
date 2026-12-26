@@ -596,6 +596,25 @@ def test_show_offers_fork_for_a_child_that_stopped_short(
     assert '`agent6 fork fan-l1 --steer "..."` starts independent work.' in out
 
 
+@pytest.mark.parametrize(
+    ("reason", "row"),
+    [("budget_exhausted", "resume:     "), ("steer_abort", "resume:     "), ("finish_session", "")],
+    ids=["failed", "stopped", "finished"],
+)
+def test_show_says_once_that_the_worktree_is_gone(
+    group: pathlib.Path, capsys: pytest.CaptureFixture[str], reason: str, row: str
+) -> None:
+    """A session that stopped short said it in the `resume:` row and again on a line of its own."""
+    gone = group / "gone"
+    _session(group, "solo-1", {"worktree": str(gone)})
+    _stopped_short(group, "solo-1", reason)
+
+    assert entry.main(["sessions", "show", "solo-1"]) == 0
+
+    said = [line for line in capsys.readouterr().out.splitlines() if str(gone) in line]
+    assert said == [f"{row}worktree {gone} not found; resume needs it"]
+
+
 def test_show_json_and_the_listing_name_the_stop_reason_alike(
     group: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
