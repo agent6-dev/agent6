@@ -83,9 +83,8 @@ def test_the_crate_compiles_for_every_target_the_release_builds(target: str) -> 
 def test_the_binary_the_suite_runs_is_not_older_than_the_sources() -> None:
     """The bundled binary every jail-invariant test loads is as fresh as the crate source.
 
-    Every test outside the smoke file goes through `run_in_jail`, which loads the bundled
-    binary; a stale bundle makes the suite exercise the previous boundary, so green must mean
-    green for the code in the tree.
+    A stale bundle makes the suite exercise the previous boundary, so green must mean green for
+    the code in the tree.
     """
     from agent6.sandbox import jail_launcher
 

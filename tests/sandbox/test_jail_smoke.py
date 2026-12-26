@@ -3,20 +3,17 @@
 """Smoke tests for the Rust jail binary.
 
 Each test carries the mark of the level it starts: one at `full` skips where the host has no
-unprivileged user namespaces, one at `partial` where it has no Landlock. Building the jail is
-also opt-in via the AGENT6_BUILD_JAIL env var so CI can choose when to pay the cost.
+unprivileged user namespaces, one at `partial` where it has no Landlock.
 """
 
 from __future__ import annotations
 
 import os
 import pathlib
-import shutil
 import stat
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
 
 import pytest
 
@@ -25,41 +22,14 @@ from agent6.sandbox import jail, jail_launcher
 from tests import jail_cases, jail_env
 
 
-def _jail_binary() -> pathlib.Path | None:
-    env = os.environ.get("AGENT6_JAIL_BIN")
-    if env and pathlib.Path(env).is_file():
-        return pathlib.Path(env)
-    p = jail_env.JAIL_CRATE / "target"
-    release = p / "release" / "agent6-jail"
-    if release.is_file():
-        return release
-    debug = p / "debug" / "agent6-jail"
-    if debug.is_file():
-        return debug
-    return None
-
-
 @pytest.fixture(scope="module")
-def jail_bin() -> Iterator[pathlib.Path]:
-    bin_path = _jail_binary()
-    if bin_path is None:
-        if not os.environ.get("AGENT6_BUILD_JAIL"):
-            pytest.skip("agent6-jail binary not built; set AGENT6_BUILD_JAIL=1 to build")
-        cargo = shutil.which("cargo")
-        if cargo is None:
-            pytest.skip("cargo not available")
-        manifest = str(jail_env.JAIL_CRATE / "Cargo.toml")
-        subprocess.run(
-            [cargo, "build", "--release", "--locked", "--manifest-path", manifest],
-            check=True,
-        )
-        bin_path = _jail_binary()
-        assert bin_path is not None
-    jail_env.require_fresh_jail(bin_path)
-    # `monkeypatch` is per test; the module's launcher goes back to the caller's when it ends.
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("AGENT6_JAIL_BIN", str(bin_path))
-        yield bin_path
+def jail_bin() -> pathlib.Path:
+    """Provide the launcher that a run on this host starts, as fresh as its sources."""
+    binary = jail_launcher.locate_jail_binary()
+    if binary is None:
+        pytest.skip("no agent6-jail: reinstall agent6 with cargo on PATH, or set AGENT6_JAIL_BIN")
+    jail_env.require_fresh_jail(binary)
+    return binary
 
 
 @pytest.mark.needs_namespaces
