@@ -56,6 +56,15 @@ def test_the_sdist_carries_every_file_the_wheel_force_includes() -> None:
     assert not missing, f"force-included in the wheel but absent from the sdist: {missing}"
 
 
+def test_every_page_agents_md_names_ships_beside_it() -> None:
+    """The bundled AGENTS.md told its reader to read DECISIONS.md, which the wheel left out."""
+    agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"`([\w/.-]+\.md)`", agents))
+    assert "DECISIONS.md" in named
+    missing = named - _bundled().keys()
+    assert not missing, f"AGENTS.md names pages the wheel lacks: {sorted(missing)}"
+
+
 def test_the_advertised_docs_are_bundled() -> None:
     """Every doc name the tool description offers as an example ships."""
     names = {pathlib.Path(dest).stem for dest in _bundled().values()}

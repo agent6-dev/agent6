@@ -7,10 +7,11 @@ from __future__ import annotations
 import pathlib
 
 # One uppercase name per doc the wheel bundles into agent6/_docs/ (pyproject's force-include list).
-# A dev checkout keeps README and AGENTS at the repo root and the rest lowercase under docs/.
+# A dev checkout keeps README, AGENTS and DECISIONS at its root and the rest lowercase under docs/.
 AGENT6_DOC_FILES = (
     "README.md",
     "AGENTS.md",
+    "DECISIONS.md",
     "USAGE.md",
     "SLASH-COMMANDS.md",
     "CLI.md",
