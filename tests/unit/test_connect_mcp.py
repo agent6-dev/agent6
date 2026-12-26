@@ -234,6 +234,26 @@ def test_the_first_question_is_the_start_of_a_run(
         assert "authorization" not in headers
 
 
+@pytest.mark.usefixtures("fakes")
+@pytest.mark.parametrize("asks_at", ["initialize", "notifications/initialized", "tools/list"])
+def test_a_401_after_a_discovery_that_found_nothing_begins_the_sign_in(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    asks_at: str,
+) -> None:
+    """A 2025-11-25 server that does not know `server/discover` can ask at each later request."""
+    start = ["server/discover", "initialize", "notifications/initialized", "tools/list"]
+    with mcp_peer.endpoint(mcp_peer.LEGACY) as peer:
+        peer.answers[asks_at] = lambda _: (401, b"")
+        assert peer.spec.http is not None
+        url = peer.spec.http.url
+        code, out, _err = _connect_to(tmp_path, capsys, monkeypatch, url)
+    # This server publishes no metadata, so the sign-in ends at its next step.
+    assert (code, out) == (1, f"MCP server s at {url} asks for a sign-in.\n")
+    assert peer.methods == start[: start.index(asks_at) + 1]
+
+
 def test_a_server_on_a_closed_port_is_unreachable(
     fakes: env.Fakes,
     tmp_path: pathlib.Path,
