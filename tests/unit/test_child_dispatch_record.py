@@ -98,13 +98,21 @@ def test_an_end_with_no_count_and_no_observation_is_unknown(tmp_path: pathlib.Pa
 
 
 def test_records_read_in_dispatch_order(tmp_path: pathlib.Path) -> None:
-    for identity in ("run-p10", "run-p2", "run-p1"):
-        child_dispatch.write_record(tmp_path, _record(identity), now=1.0)
-    assert [r.identity for r in child_dispatch.read_records(tmp_path)] == [
-        "run-p1",
-        "run-p2",
-        "run-p10",
+    """A panel's id is random, and the judges `rp1` read before the attempts `p1` they ranked."""
+    order = [
+        ("run-p2", 1),
+        ("run-rp2", 1),
+        ("run-p10", 1),
+        ("run-rp10", 1),
+        ("run-rf", 2),
+        ("run-ra", 3),
+        ("run-p11", 3),
+        ("run-r0", 10),
     ]
+    for identity, turn in sorted(order):
+        record = _record(identity).model_copy(update={"turn": turn})
+        child_dispatch.write_record(tmp_path, record, now=1.0)
+    assert [(r.identity, r.turn) for r in child_dispatch.read_records(tmp_path)] == order
 
 
 def test_a_newer_or_malformed_record_refuses(tmp_path: pathlib.Path) -> None:

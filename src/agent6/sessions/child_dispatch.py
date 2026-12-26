@@ -389,7 +389,7 @@ def write_record(session_dir: pathlib.Path, record: DispatchRecord, *, now: floa
     portable.atomic_write(path, stamped.model_dump_json(indent=2) + "\n")
 
 
-_GROUP_NUMBER = re.compile(r"-p(\d+)$")
+_GROUP_NUMBER = re.compile(r"-(r?)p(\d+)$")
 
 
 def read_records(session_dir: pathlib.Path) -> tuple[DispatchRecord, ...]:
@@ -410,7 +410,7 @@ def read_records(session_dir: pathlib.Path) -> tuple[DispatchRecord, ...]:
     records: list[DispatchRecord] = []
     for path in sorted(directory.glob("*.json")):
         records.append(read_record(path))
-    return tuple(sorted(records, key=lambda record: order_key(record.identity)))
+    return tuple(sorted(records, key=lambda record: order_key(record.identity, record.turn)))
 
 
 def read_record(path: pathlib.Path) -> DispatchRecord:
@@ -444,7 +444,19 @@ def read_record(path: pathlib.Path) -> DispatchRecord:
     return record
 
 
-def order_key(identity: str) -> tuple[int, str]:
-    """Return the sort key that puts dispatch ids in group order (`p2` before `p10`)."""
+def order_key(identity: str, turn: int | None) -> tuple[bool, int, int, bool, str]:
+    """Return the sort key that puts dispatches in dispatch order.
+
+    A panel's id is random and says nothing about its place, so the turn leads. In one turn a
+    task's attempts come before the judges that rank them, and `p2` before `p10`.
+
+    Args:
+        identity: The dispatch's id.
+        turn: The turn it was dispatched after; None for an unreadable record, which goes last.
+
+    Returns:
+        The key, unique to the id.
+    """
     match = _GROUP_NUMBER.search(identity)
-    return (int(match.group(1)) if match else 0, identity)
+    number, judges = (int(match[2]), bool(match[1])) if match else (0, False)
+    return turn is None, turn or 0, number, judges, identity

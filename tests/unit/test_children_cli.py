@@ -623,10 +623,7 @@ def test_a_reviewer_ranks_real_attempts_under_both_git_settings(
         assert f"Total: in={9 * len(seen)} out={3 * len(seen)}" in surface
     assert f"cost=${0.01 * len(seen):.2f}" in out.err + out.out
     # The second attempt wins; only agent6-owned git merges it.
-    task, judges = (
-        child_dispatch.read_records(session_dir)[-1],
-        child_dispatch.read_records(session_dir)[0],
-    )
+    task, judges = child_dispatch.read_records(session_dir)
     assert (judges.identity, judges.source, judges.state) == (f"{session}-rp1", "panel", "complete")
     assert task.ranking is not None
     assert (task.ranking.order, task.ranking.ranked_by, task.ranking.winner) == (

@@ -148,7 +148,7 @@ class DispatchView:
 def dispatches_of(
     session_dir: pathlib.Path, *, branch_tips: Mapping[str, str] | None = None
 ) -> tuple[DispatchView, ...]:
-    """Return a session's dispatch records in dispatch order; an unreadable one says so.
+    """Return a session's dispatch records in dispatch order, the unreadable ones last.
 
     With no live worker to start or hear a child, a record reads as the next resume writes it.
 
@@ -166,13 +166,18 @@ def dispatches_of(
     state_dir = layout.layout_of(session_dir).state_dir
     parent_live = process.worker_is_alive(session_dir)
     views: list[DispatchView] = []
-    parent_stopped: bool | None = None
-    for path in sorted(directory.glob("*.json"), key=lambda p: child_dispatch.order_key(p.stem)):
+    unreadable: list[DispatchView] = []
+    records: list[child_dispatch.DispatchRecord] = []
+    for path in directory.glob("*.json"):
         try:
-            record = child_dispatch.read_record(path)
+            records.append(child_dispatch.read_record(path))
         except child_dispatch.DispatchRecordError as exc:
-            views.append(DispatchView(path.stem, "", "unreadable", 0, "", str(exc), ()))
-            continue
+            unreadable.append(DispatchView(path.stem, "", "unreadable", 0, "", str(exc), ()))
+    records.sort(key=lambda r: child_dispatch.order_key(r.identity, r.turn))
+    unreadable.sort(key=lambda v: child_dispatch.order_key(v.identity, None))
+    parent_stopped: bool | None = None
+    for recorded in records:
+        record = recorded
         # Panel children are recorded in the reviewer bucket.
         bucket = layout.bucket_dir(
             state_dir, layout.EVIDENCE_BUCKET if record.source == "panel" else "runs"
@@ -204,7 +209,7 @@ def dispatches_of(
                 ),
             )
         )
-    return tuple(views)
+    return (*views, *unreadable)
 
 
 def _after_parent(

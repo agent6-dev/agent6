@@ -8,15 +8,16 @@ import dataclasses
 import json
 import os
 import pathlib
+import re
 import subprocess
 import time
 
 import pytest
 
-from agent6 import budget_usage, child_records, credit_usage, kinds, token_usage
+from agent6 import budget_usage, child_records, credit_usage, kinds, paths, token_usage
 from agent6.app.parallel import children as app_children
 from agent6.sessions import child_dispatch, completion, process
-from agent6.ui.cli import ps_cmd, sessions_children
+from agent6.ui.cli import entry, ps_cmd, sessions_children
 from agent6.ui.tui import dashboard_children
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import children as vm_children
@@ -220,6 +221,28 @@ def test_children_come_from_the_records_in_dispatch_then_child_order(
     assert [d.identity for d in dispatches] == ["run-abc-p1", "run-abc-p2"]
     assert dispatches[0].state == "complete" and dispatches[1].turn == 5
     assert len(dispatches[0].children) == 2
+
+
+def test_every_command_lists_the_children_in_dispatch_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Three panels printed as 2, 1, 3, since a panel's id is random."""
+    monkeypatch.chdir(tmp_path)
+    parent = _session(paths.state_dir(tmp_path), "run-abc")
+    order = ["run-abc-rf0", "run-abc-ra0", "run-abc-p1", "run-abc-rp1", "run-abc-rc0"]
+    for identity, turn in zip(order, (1, 2, 3, 3, 4), strict=True):
+        record = _record(identity, [(f"{identity}-l1", _merged(), 0.5)], turn=turn)
+        source = "model" if identity == "run-abc-p1" else "panel"
+        record = record.model_copy(update={"source": source})
+        child_dispatch.write_record(parent, record, now=1.0)
+    for unread in ("run-abc-p0", "run-abc-r00"):
+        child_dispatch.record_path(parent, unread).write_text("{")
+    seen = [d.identity for d in vm_children.dispatches_of(parent)]
+    assert seen == [*order, "run-abc-p0", "run-abc-r00"]
+    for args in (["list", "--children"], ["show", "run-abc"], ["receipt", "run-abc"]):
+        assert entry.main(["sessions", *args]) == 0
+        found = re.findall(r"(run-abc-r?\w+)-l1\b", capsys.readouterr().out)
+        assert list(dict.fromkeys(found)) == order, args
 
 
 _FINISHED = child_records.ChildEnd("finished", ref="agent6/root-p1-l1", commits=1)
