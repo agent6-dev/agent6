@@ -74,3 +74,72 @@ Terse Architecture Decision Record (TADR): living document with all standing dec
 - Platforms: sandboxing supports Linux on x86_64 and aarch64; on macOS for now it is none and container only; Windows users should use WSL
 - Floors: git and the kernel are supported back to the older of the latest Debian stable and the latest Ubuntu LTS
 - Dependency pins: only projects with trusted publishing get to have a range up to the next unreleased major
+- Abstractions: build one the moment it is needed
+- Arms: every arm's finding goes on master, shipped or not, with the mechanism measured; a null is a finding
+- Baselines: the baseline is the old best
+- Behaviour: it follows visible state
+- Bench findings: neutral observation, facts and tables
+- Benchmarks: unmodified official scorers, dev/eval split registered before tuning, split + n reported verbatim, small effects replicated first
+- Boundary docs: split by axis: files, commands, network, approvals
+- Commands: positional core args, --repo/--machine-file target flags, completion over every valid input
+- Config: set-valued config merges last-overlay-wins
+- Decision log: a contradiction with the code is resolved in the log or in the code
+- Decision log: each decision appears once, similar ones collapse
+- Decomposing: one module per commit
+- Docstring rationale: one line
+- Docstrings, headings and comments: each asserts
+- Documents: flat, a heading plus short paragraphs or bullets, with bold on lead-in labels and caveats that carry weight
+- Dogfooding: the installed binary, from throwaway git repos outside this one
+- Exceptions: an except clause re-raises what it cannot handle
+- Full gate: at the end of the batch and before push-ready, on a quiet machine, tree untouched
+- Functions: one reads in one screen
+- Hand-made guards: the Security review note: names what the platform lacks
+- Handover: the operator signs and pushes a green HEAD whose history has no leak and no false message, from another machine
+- Imports: the as form only for a clash or a name too generic to read alone
+- Intermediate commits: one need not pass the gate
+- Large risky restructures: propose a concrete shape
+- Ledgers: a line that needs a conversation, a person, a machine or an account to make sense belongs in the untracked ledgers
+- Lists: short bullets over prose when listing facts
+- Master: working on it is fine
+- Measurement: adopt what it shows is better and delete the old shape
+- Mitigations: one that is trivially bypassed, or that guards what its reader already holds, is worse than none
+- Module edges: when new edges read as complex, redesign on the design's merits
+- Moved content: the move deletes the old home and repoints every anchor in the same change
+- Moved symbols: they get public names and direct call sites
+- Operator decisions: "The operator decided X" counts only if said in chat
+- Ordered lists: a list whose order carries meaning keeps it
+- Pages: a page groups the sections a reader came for, and its name says what it holds
+- Paragraphs: one topic each
+- Plain words: they replace intensifiers and marketing adjectives
+- Pre-existing breakage: surfaced as a decision
+- Prose against source: where the two disagree, decide which side is wrong
+- Prose fixes: the fewest words changed
+- Push-ready: a change to src/agent6/jail/ or Cargo.* adds the CI mirror: both musl builds plus the wheel, its bundled jail binary exercised
+- Qualifiers: a qualifier comes before the list it governs
+- Rationale: only what the reader could not reconstruct
+- Recurring problems: correlate every occurrence before calling one transient; say so plainly while the cause stays unfound
+- Refusals: a refused setting names what is unsupported and how to change it
+- Reports: a failing test is reported with its output
+- Rules: enforce what the operator set, and reread the rule when unsure
+- Sandbox: the agent's own sandbox stays where the operator put it
+- Scratch experiments: each runs in its own directory, entered with cd
+- Second opinions: /review is the operator's steer for one, not a command a run can issue
+- Sections: a section answers one question, named for its subject
+- Self-review depth: a full read names what a second reviewer should check; a docstring or a message gets a glance
+- Self-review: public names and shapes first
+- Settings: auto takes the strongest option available
+- Sibling modules: named subject first, no leading underscore
+- Smoke: one live single-instance smoke precedes every fleet launch; any mechanism with two enforcement sites gets one too
+- Stateful methods: a large one keeps its cross-iteration bookkeeping in one mutable state dataclass, the exception to frozen
+- Sub-bullets: for a bullet needing several sentences
+- Surfaces: no label restating its heading, no badge or motion at rest, no box inside a box, no decoration, no hint repeating its control
+- Surfaces: no word about how the surface was made
+- Test docstrings: one names the regression the test pins
+- Text someone acts on: it names the resolved fact ("default: detected zsh")
+- UI changes: a change to a label, a dialog or a layout carries its before and after capture, read against the Writing style
+- Unattended-chain briefs: "ask no questions; decide by the conventions and record the decision in the commit body"
+- Unpushed commits: rewritten when asked, or at its origin for a leak, every occurrence found first
+- Web code paths: one, with no polyfills
+- Web code: current web primitives within the target docs/web.md states
+- Words: a name from the code appears when the reader has to go there
+- Wrong shapes: repeated conversion between shapes, or a paragraph of conditions to explain a change, means the shape is wrong
