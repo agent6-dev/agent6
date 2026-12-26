@@ -336,6 +336,15 @@ _REFUSED: dict[str, tuple[Callable[[pathlib.Path], object], str]] = {
     "ff_only on a branch that moved": (_moved_target, "fast-forward is impossible"),
     "merge on a branch with no commit": (_target_without_a_commit, "a merge commit is impossible"),
 }
+# The cases that the merge marks `REFUSING: `; it marks the others `ERROR: ` or `CONFLICT: `.
+_MARKED = {
+    "a detached start",
+    "a live worker",
+    "a missing target",
+    "a model that manages git",
+    "an undone session",
+    "no branch",
+}
 
 
 def _held(repo: pathlib.Path) -> tuple[str, dict[pathlib.Path, bytes]]:
@@ -349,7 +358,11 @@ def _held(repo: pathlib.Path) -> tuple[str, dict[pathlib.Path, bytes]]:
 def test_the_preview_gives_the_reason_that_the_merge_gives(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """A dialog offered these merges, and the reason came only after the click."""
+    """A dialog offered these merges, and the reason came only after the click.
+
+    The dialog's title says that the merge cannot happen, and the merge's `REFUSING: ` said it
+    again under it.
+    """
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.chdir(repo)
@@ -363,7 +376,8 @@ def test_the_preview_gives_the_reason_that_the_merge_gives(
     assert _held(repo) == before, "the preview moves no ref and writes no file"
     assert preview.refusal is not None and words in preview.refusal and preview.titles == ()
     end, said = merge_plan.merge_session_dir(repo, _dir(repo), method=None, config_paths=())
-    assert (end.code != 0, said) == (True, preview.refusal)
+    assert (end.code != 0, said.removeprefix("REFUSING: ")) == (True, preview.refusal)
+    assert said.startswith("REFUSING: ") == (case in _MARKED), said
     assert preview.resolve_with == end.resolve_with
     assert bool(preview.resolve_with) == (case == "a conflict in a worktree")
 

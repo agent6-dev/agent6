@@ -3928,7 +3928,7 @@ def test_the_merge_preview_route_answers_for_a_session_and_404s_without_one(
     manifest = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-m" / "manifest.json"
     manifest.write_text(json.dumps({"session_id": "run-m", "mode": "run"}), encoding="utf-8")
     status, body, _ = _get(port, "/api/session/run-m/merge")
-    refusal = "REFUSING: this session has no branch to merge (this session recorded no commits)."
+    refusal = "this session has no branch to merge (this session recorded no commits)."
     assert (status, json.loads(body)) == (
         200,
         {"same_paths": "", "titles": [], "refusal": refusal},

@@ -386,7 +386,8 @@ def merge_preview_payload(
             or "" when there is none.
         titles: The title of each commit the merge would write, in order, null where the
             model writes it at the merge; empty when the merge writes none.
-        refusal: Why the merge cannot happen, as the merge would say it, or null when it can.
+        refusal: Why the merge cannot happen, in the merge's words without the mark of a refusal,
+            or null when it can.
         resume_merge: The branch a resume merges into the run's work to resolve a conflict;
             present only on a conflict in a run with its own worktree.
 

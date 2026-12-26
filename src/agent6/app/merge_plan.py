@@ -482,8 +482,8 @@ class MergePreview:
     Attributes:
         titles: The title of each commit, in order, None where a model writes it at the merge;
             empty for a merge that writes no commit or cannot happen.
-        refusal: Why the merge cannot happen, as the merge would say it; None when it can, and
-            when there is nothing to merge.
+        refusal: Why the merge cannot happen, in the merge's words without the mark of a refusal;
+            None when it can, and when there is nothing to merge.
         resolve_with: As in `MergeEnd`.
     """
 
@@ -527,7 +527,9 @@ def merge_preview(
         adopt=False,
     )
     if isinstance(plan, int):
-        return MergePreview(refusal="\n".join(said) if plan else None)
+        # The dialog's title says already that the merge cannot happen.
+        why = "\n".join(line.removeprefix("REFUSING: ") for line in said)
+        return MergePreview(refusal=why if plan else None)
     if not tree_read.list_run_commits(cwd, plan.base, plan.run_branch):
         return MergePreview()
     titles = merge.merge_titles(

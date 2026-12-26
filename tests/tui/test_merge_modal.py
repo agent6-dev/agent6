@@ -208,3 +208,22 @@ def test_a_merge_that_cannot_happen_says_why_and_offers_no_merge(
         await (driver.click("#no") if close == "click" else driver.press(close))
 
     assert _in_dialog(tmp_path, step) == [None]
+
+
+def test_a_session_without_a_branch_says_once_that_it_cannot_be_merged(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reason under the title began with `REFUSING: `, which the title had said."""
+    monkeypatch.chdir(tmp_path)
+    titles_env._run(tmp_path)
+    titles_env._no_branch(tmp_path)
+
+    async def step(driver: pilot.Pilot[Any], dialog: modals.MergeModal) -> None:
+        said = str(dialog.query_one("#merge-scroll > Static", widgets.Static).content)
+        assert said == (
+            f"Session {titles_env.SID} cannot be merged\n\n"
+            "this session has no branch to merge (this session recorded no commits)."
+        )
+        await driver.press("escape")
+
+    assert _in_dialog(tmp_path, step) == [None]
