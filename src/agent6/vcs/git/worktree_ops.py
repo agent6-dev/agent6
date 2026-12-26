@@ -459,7 +459,8 @@ def copy_shared_objects(repo: pathlib.Path, objects: pathlib.Path) -> git_comman
         How many files and bytes were copied; none where the folder is missing.
 
     Raises:
-        OSError: A file could not be copied or moved; the reason is the failed step's.
+        OSError: A file could not be copied or moved, or a symbolic link is at or under the
+            folder; the reason names the failed step or each link.
         GitTimeoutError: The copy ran past `GIT_TIMEOUT_S`.
         GitError: The jail cannot open or run the copy.
         GitJailMissingError: A record covers the repository, and this process set up no jail.

@@ -317,8 +317,14 @@ class CopiedObjects:
     size: int
 
 
-# Runs the script `$2` with `$1`, then each regular file under `$1` that has another hard link.
-_FIND_SHARED = 'exec find "$1" -type f -links +1 -exec /bin/sh -c "$2" sh "$1" {} +'
+# Runs the script `$3` over each symbolic link at or under `$1`, and the script `$2` with `$1`,
+# then each regular file under `$1` that has another hard link.
+_FIND_SHARED = (
+    'exec find "$1" -type l -exec /bin/sh -c "$3" sh {} +'
+    ' -o -type f -links +1 -exec /bin/sh -c "$2" sh "$1" {} +'
+)
+# Fails naming each link: the copy follows none, so the files behind one go unchecked.
+_NAME_LINKS = 'printf "%s is a symbolic link, which the copy does not follow\\n" "$@" >&2; exit 1'
 # Copies each file into a folder `mktemp` makes in `$1`, so it removes no file it did not make,
 # renames the copy over the file, and prints how many files and bytes it copied. A failed step
 # removes the copy and the folder and ends the script. `git prune` removes a stale `tmp_*`
@@ -347,14 +353,15 @@ def copy_shared_objects(repo: pathlib.Path, objects: pathlib.Path) -> CopiedObje
         How many files and bytes were copied; none where the folder is missing.
 
     Raises:
-        OSError: A file could not be copied or moved; the reason is the failed step's.
+        OSError: A file could not be copied or moved, or a symbolic link is at or under the
+            folder; the reason names the failed step or each link.
         GitTimeoutError: The copy ran past `GIT_TIMEOUT_S`.
         GitError: The jail cannot open or run the copy.
         GitJailMissingError: A record covers the repository, and this process set up no jail.
     """
     if not objects.is_dir():
         return CopiedObjects(0, 0)
-    printed = file_command(repo, _FIND_SHARED, str(objects), _COPY_OVER)
+    printed = file_command(repo, _FIND_SHARED, str(objects), _COPY_OVER, _NAME_LINKS)
     # `find` passes the files in batches, and each batch prints its own two counts.
     counts = [int(count) for count in printed.split()]
     return CopiedObjects(sum(counts[::2]), sum(counts[1::2]))

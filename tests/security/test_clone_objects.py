@@ -427,6 +427,31 @@ def test_a_start_copy_keeps_a_file_at_its_temporary_name(
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+@pytest.mark.parametrize("linked", ["objects", "fan-out"])
+def test_a_start_refuses_a_symbolic_link_among_the_object_files(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, linked: str
+) -> None:
+    """A start copied no file behind a linked folder and let commands write it, still shared.
+
+    git reads the objects folder, or one of its folders, through a symbolic link to a folder
+    in the checkout. The copy did not follow it, printed nothing and let the start go on.
+    """
+    _other, checkout = _shared_clone(tmp_path)
+    objects = checkout.resolve() / ".git" / "objects"
+    loose = next(p for p in _hard_links(checkout) if len(p.parent.name) == 2)
+    link = objects if linked == "objects" else objects / loose.parent.name
+    link.rename(link.with_name(f"{link.name}-real"))
+    link.symlink_to(f"{link.name}-real")
+    assert loose.stat().st_nlink > 1, "no shared file behind the link: the test pins nothing"
+
+    with pytest.raises(
+        jail_launcher.JailUnavailableError,
+        match=f"{re.escape(str(link))} is a symbolic link, which the copy does not follow",
+    ):
+        _start(checkout, isolation, "off")
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_failed_copy_fails_the_start_and_keeps_the_record(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
