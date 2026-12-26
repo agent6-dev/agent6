@@ -57,7 +57,7 @@ agent6 check                # check configuration and sandbox support
 agent6 run "your task here"
 ```
 
-Commands ask for approval by default.
+Commands run without asking in a `full` sandbox, and ask elsewhere.
 After the task finishes, enter another instruction or type `/exit`.
 
 Inspect the latest session, then merge its recorded changes when ready:
@@ -114,7 +114,7 @@ The repository stays at its real path, and the jail sees your system toolchains 
 - `none`: no confinement.
 - `container`: commands run inside the dev container that mounts your workspace, found by its labels or named in `[container]`; the runtime is the boundary, and agent6 adds no confinement there.
 
-Commands ask for approval by default (`sandbox.run_commands = "ask"`).
+Commands run without asking where the sandbox gives them a private filesystem and network (`full`), and ask elsewhere (`sandbox.run_commands = "auto"`).
 agent6's own git never pushes, rewrites history or runs `reset --hard`, and no config key turns that on.
 MCP is off by default, and locally spawned servers use the command sandbox unless explicitly configured otherwise.
 `agent6 check sandbox` shows the effective file and command boundaries, network and approval settings, and live probe results.

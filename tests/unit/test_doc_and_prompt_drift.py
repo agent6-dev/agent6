@@ -302,7 +302,7 @@ def test_readme_quoted_security_defaults_match_config() -> None:
     readme = (REPO / "README.md").read_text()
     for quoted, actual in (
         ('network = "auto"', cfg.sandbox.network),
-        ('run_commands = "ask"', cfg.sandbox.run_commands),
+        ('run_commands = "auto"', cfg.sandbox.run_commands),
         ('protect_git = "auto"', cfg.sandbox.protect_git),
     ):
         assert quoted in readme, f"README no longer quotes {quoted!r}"
