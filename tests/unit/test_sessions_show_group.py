@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 
 import pytest
 
@@ -761,6 +762,9 @@ def test_show_on_a_child_of_an_ordinary_parent_names_it(
 @pytest.fixture
 def child_roster(ordinary_parent: pathlib.Path) -> pathlib.Path:
     """Record a live child, two retained refs, a launch failure and a reviewer's verdict."""
+    git = ["git", "-C", str(ordinary_parent)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
     state = paths.state_dir(ordinary_parent)
     root = sessions_layout.SessionLayout(state, "co").session_dir
     for i, outcome in enumerate(("running", "stopped", "retained", "failed", "panel"), start=2):
@@ -799,6 +803,7 @@ def child_roster(ordinary_parent: pathlib.Path) -> pathlib.Path:
                 ],
             )
         elif outcome in ("stopped", "retained"):
+            subprocess.run([*git, "branch", f"agent6/{sid}"], check=True)
             if outcome == "stopped":
                 _log(
                     ordinary_parent,
@@ -819,7 +824,7 @@ def child_roster(ordinary_parent: pathlib.Path) -> pathlib.Path:
                     "end": child_records.ChildEnd(
                         "stopped" if outcome == "stopped" else "finished",
                         stopped_by="parent" if outcome == "stopped" else "",
-                        ref=f"refs/heads/{outcome}-work",
+                        ref=f"agent6/{sid}",
                         commits=i,
                     ),
                     "merge": child_records.ChildMerge("retained"),
@@ -880,10 +885,10 @@ def test_cli_child_roster_text(
         "$0.25",
         "elapsed",
         "stopped by its parent · not merged; retained",
-        "refs/heads/stopped-work",
+        "agent6/co-p3-l1",
         "3 commits",
         "retained",
-        "refs/heads/retained-work",
+        "agent6/co-p4-l1",
         "4 commits",
         "co-p5-l1",
         "never started",
@@ -944,12 +949,12 @@ def test_cli_child_roster_json(
     assert live["elapsed_s"] > 0
     assert (stopped["status"], stopped["end"]["stopped_by"]) == ("stopped", "parent")
     assert held["status"] == "passed" and not held["end"].get("stopped_by")
-    for row, end_status, name, commits in [
-        (stopped, "stopped", "stopped", 3),
-        (held, "finished", "retained", 4),
+    for row, end_status, sid, commits in [
+        (stopped, "stopped", "co-p3-l1", 3),
+        (held, "finished", "co-p4-l1", 4),
     ]:
         assert (row["end"]["status"], row["merge"]["status"]) == (end_status, "retained")
-        assert (row["end"]["ref"], row["commits"]) == (f"refs/heads/{name}-work", commits)
+        assert (row["end"]["ref"], row["commits"]) == (f"agent6/{sid}", commits)
     assert (
         not absent["launched"]
         and absent["status"] == "never started"

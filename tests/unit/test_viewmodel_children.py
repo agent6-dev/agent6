@@ -8,6 +8,7 @@ import dataclasses
 import json
 import os
 import pathlib
+import subprocess
 import time
 
 import pytest
@@ -17,6 +18,7 @@ from agent6.app.parallel import children as app_children
 from agent6.sessions import child_dispatch, completion, process
 from agent6.ui.cli import ps_cmd, sessions_children
 from agent6.ui.tui import dashboard_children
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel import listing, receipt, transcript_text, wire
 
@@ -336,6 +338,121 @@ def test_parent_outcome_does_not_replace_the_childs_gate_or_stop_reason(
     assert (row["status"], row["merge"]["status"], row["status_label"]) == (word, merge, label)
     assert row["end"]["status"] == end.status and row["error"] == error
     assert label in receipt.render(receipt.read_receipt(parent, tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("stamped", "ref_there", "label"),
+    [
+        (None, True, "finished · unverified · retained"),
+        ("tip", True, "finished · unverified · merged into main"),
+        ("tip", False, "finished · unverified · merged into main"),
+        ("earlier", True, "finished · unverified · retained"),
+    ],
+    ids=["unmerged", "merged", "pruned", "committed-past-its-merge"],
+)
+def test_every_surface_reads_a_retained_childs_later_merge_and_its_ref(
+    tmp_path: pathlib.Path, stamped: str | None, ref_there: bool, label: str
+) -> None:
+    """The label and the ref came from the parent's record alone, which no later merge changes."""
+    repo = tmp_path / "repo"
+    git = ["git", "-C", str(repo)]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "work"], check=True)
+    tip = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    parent = _session(tmp_path, "root")
+    child = _session(tmp_path, "root-p1-l1", parent="root", number=1, group="root-p1")
+    ref = f"refs/agent6/{child.name}/head"
+    if ref_there:
+        subprocess.run([*git, "update-ref", ref, tip], check=True)
+    if stamped is not None:
+        path = child / "manifest.json"
+        merged = {"into": "main", "sha": "0" * 40, "tip": tip if stamped == "tip" else "c" * 40}
+        path.write_text(json.dumps({**json.loads(path.read_text()), "merged": merged}))
+    end = child_records.ChildEnd("finished", ref=ref, commits=1)
+    outcome = (end, child_records.ChildMerge("retained"))
+    child_dispatch.write_record(parent, _record("root-p1", [(child.name, outcome, 0.0)]), now=1)
+
+    (web,) = wire.manifest_header(parent, repo=repo)["children"]
+    assert web["status_label"] == label and web["end"]["ref"] == (ref if ref_there else "")
+    assert web["merge"]["status"] == "retained"
+    tips = ref_read.run_ref_tips(repo)
+    (row,) = sessions_children.read_children(parent, tips=tips)
+    listed = "\n".join(row.lines())
+    assert f"  {label}  " in listed and (f"ref: {ref}" in listed) is ref_there
+    cells = [cell.plain for cell in dashboard_children.child_cells(row.view)]
+    assert label in cells and (ref in cells[-1]) is ref_there
+    shown = receipt.render(receipt.read_receipt(parent, repo))
+    assert f"{child.name} (reviewer): {label}{f'; ref: {ref}' if ref_there else ''}, $0" in shown
+    # Without a snapshot of the refs, the records' word stands.
+    (unread,) = vm_children.children_of(parent)
+    assert unread.end == end
+
+
+@pytest.mark.parametrize(
+    ("end", "merge", "import_error", "label", "error"),
+    [
+        (
+            child_records.ChildEnd("stopped", stopped_by="parent", kept_clone="/clone"),
+            child_records.ChildMerge("retained"),
+            "",
+            "stopped by its parent · merged into main; kept clone: /clone",
+            "",
+        ),
+        (
+            child_records.ChildEnd("finished"),
+            child_records.ChildMerge("conflict", conflicts=("a.py",)),
+            "",
+            "finished · unverified · merged into main",
+            "",
+        ),
+        (
+            child_records.ChildEnd("finished"),
+            child_records.ChildMerge("merged", sha="b" * 40),
+            "",
+            "finished · unverified · merged into main",
+            "",
+        ),
+        # The stamp is an earlier execution's: this one's work is in the clone, or never began.
+        (
+            child_records.ChildEnd("finished"),
+            child_records.ChildMerge("failed", error="not imported"),
+            "fetch failed",
+            "finished · unverified · failed",
+            "fetch failed",
+        ),
+        (
+            child_records.ChildEnd("never_started", error="no clone"),
+            None,
+            "",
+            "never started",
+            "no clone",
+        ),
+    ],
+    ids=["stopped", "conflict", "parent-chain", "not-imported", "never-started"],
+)
+def test_a_merge_stamp_replaces_what_the_parent_did_with_the_work_it_covers(
+    tmp_path: pathlib.Path,
+    end: child_records.ChildEnd,
+    merge: child_records.ChildMerge | None,
+    import_error: str,
+    label: str,
+    error: str,
+) -> None:
+    """A conflict merged by hand kept reading `conflict`, with its files."""
+    parent = _session(tmp_path, "root")
+    child = _session(tmp_path, "root-p1-l1", parent="root", finished=end.status != "stopped")
+    if end.status == "stopped":
+        with (child / "logs.jsonl").open("a") as log:
+            log.write('{"type":"session.stop","reason":"steer_abort"}\n')
+    path = child / "manifest.json"
+    merged = {"into": "main", "sha": "0" * 40}
+    path.write_text(json.dumps({**json.loads(path.read_text()), "merged": merged}))
+    record = _record("root-p1", [(child.name, (end, merge), 0.0)])
+    stored = record.children[0].model_copy(update={"import_error": import_error})
+    child_dispatch.write_record(parent, record.with_child(stored), now=1)
+    (row,) = vm_children.children_of(parent, branch_tips={})
+    assert (row.status_label, row.error, row.merge) == (label, error, merge)
+    assert row.merged_into_parent == ("root" if merge and merge.status == "merged" else "")
 
 
 def test_a_stopped_child_names_its_clone_before_the_group_settles(tmp_path: pathlib.Path) -> None:

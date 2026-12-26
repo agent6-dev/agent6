@@ -16,6 +16,7 @@ from agent6.vcs import commit_graph
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import cache_usage as vm_cache_usage
 from agent6.viewmodel import children as vm_children
+from agent6.viewmodel import merges
 from agent6.viewmodel import review as review_view
 from agent6.viewmodel.session import log as session_log
 
@@ -220,12 +221,22 @@ def read_receipt(session_dir: pathlib.Path, root: pathlib.Path) -> ReceiptView:
         fold.jobs,
         fold.environments,
         fold.acquisitions,
-        vm_children.children_of(session_dir),
+        _read_children(session_dir, root),
         fold.cache_usage,
         fold.child_verification,
         fold.budget.model_tokens,
         fold.settings,
     )
+
+
+def _read_children(
+    session_dir: pathlib.Path, root: pathlib.Path
+) -> tuple[vm_children.ChildView, ...]:
+    """Return the session's children, asking git only about a ref that a child's end names."""
+    rows = vm_children.children_of(session_dir)
+    if any(child.end is not None and child.end.ref for child in rows):
+        rows = vm_children.children_of(session_dir, branch_tips=merges.read_branch_tips(root))
+    return rows
 
 
 def as_dict(view: ReceiptView) -> dict[str, Any]:
@@ -468,7 +479,7 @@ def children_section(views: tuple[vm_children.ChildView, ...]) -> list[str]:
         what = child.status_label
         retained = child.merge is not None and child.merge.status == "retained"
         if retained and child.end is not None and child.end.ref:
-            what += f" on {child.end.ref}"
+            what += f"; ref: {child.end.ref}"
         if child.error:
             what += f": {' '.join(child.error.split())}"
         spend = (

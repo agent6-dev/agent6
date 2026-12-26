@@ -50,6 +50,9 @@ def seed_family(repo: pathlib.Path, prompt: str) -> pathlib.Path:
     Returns:
         The live child's session directory in its clone.
     """
+    git = ["git", "-C", str(repo)]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+    subprocess.run([*git, "branch", "agent6/line-endings"], check=True)
     runs = layout.bucket_dir(paths.state_dir(repo), "runs")
     parent = runs / PARENT
     parent.mkdir(parents=True)

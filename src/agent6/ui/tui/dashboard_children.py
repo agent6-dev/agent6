@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pathlib
+import time
 from typing import TYPE_CHECKING, Literal, cast, override
 
 from rich import text
@@ -14,7 +15,7 @@ from agent6 import budget_usage
 from agent6.app import stop
 from agent6.sessions import ipc_steer, layout, manifest, process
 from agent6.ui.tui import modals, theme
-from agent6.viewmodel import children
+from agent6.viewmodel import children, merges
 from agent6.viewmodel.session import status as session_status
 
 if TYPE_CHECKING:
@@ -82,6 +83,8 @@ class ChildTable(widgets.DataTable[text.Text]):
         super().__init__(id="children", cursor_type="row", fixed_columns=1)
         self.session_dir = session_dir
         self._views: dict[str, children.ChildView] = {}
+        self._branch_tips: dict[str, str] | None = None
+        self._tips_due = 0.0
 
     @override
     def on_mount(self) -> None:
@@ -111,10 +114,24 @@ class ChildTable(widgets.DataTable[text.Text]):
         key = self.coordinate_to_cell_key(self.cursor_coordinate).row_key.value
         return self._views.get(key) if key is not None else None
 
+    def _read_children(self) -> tuple[children.ChildView, ...]:
+        """Return the children, with refs read when one ends and then every five seconds.
+
+        Reading refs starts git, and only an ended work child has one to check.
+        """
+        rows = children.children_of(self.session_dir, branch_tips=self._branch_tips)
+        ended = {c.session_id for c in rows if c.end is not None and c.source != "panel"}
+        known = {sid for sid, c in self._views.items() if c.end is not None}
+        if ended - known or (ended and time.monotonic() >= self._tips_due):
+            self._tips_due = time.monotonic() + 5.0
+            self._branch_tips = merges.read_branch_tips(pathlib.Path.cwd())
+            rows = children.children_of(self.session_dir, branch_tips=self._branch_tips)
+        return rows
+
     def load_rows(self) -> None:
         """Refresh changed cells in place and keep the selected id when rows move."""
         selected = self.selected_child
-        views = {c.session_id: c for c in children.children_of(self.session_dir)}
+        views = {c.session_id: c for c in self._read_children()}
         self.display = bool(views)
         if tuple(views) != tuple(self._views):
             self.clear()

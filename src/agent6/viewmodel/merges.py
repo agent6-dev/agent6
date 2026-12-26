@@ -8,6 +8,7 @@ import dataclasses
 import pathlib
 from collections.abc import Mapping
 
+from agent6 import errors
 from agent6.sessions import child_dispatch, layout, manifest
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import format
@@ -34,6 +35,44 @@ class MergeState:
         )
 
 
+def read_branch_tips(repo: pathlib.Path) -> dict[str, str] | None:
+    """Return the repository's run refs, or None where agent6's git cannot read them."""
+    try:
+        return ref_read.run_ref_tips(repo)
+    except errors.GitError:
+        return None
+
+
+def _session_tips(
+    record: manifest.SessionManifest, branch_tips: Mapping[str, str] | None
+) -> set[str]:
+    """Return the commits at a session's own run refs."""
+    refs = branch_tips or {}
+    names = (ref_read.chain_ref_for(record.session_id), record.run_branch or "")
+    return {refs[ref] for ref in names if refs.get(ref)}
+
+
+def merged_into_checkout(
+    record: manifest.SessionManifest, branch_tips: Mapping[str, str] | None
+) -> str | None:
+    """Return the branch a session's merge stamp names, unless the session committed past it.
+
+    Args:
+        record: The session's manifest.
+        branch_tips: The repository's run refs, or None without a snapshot. A stamp keeps its
+            claim when no ref of the session is known.
+
+    Returns:
+        The branch, or None without a stamp that covers the session's refs.
+    """
+    stamp = record.merged
+    if stamp is None or not ref_read.stamp_covers_tips(
+        stamp.tip, _session_tips(record, branch_tips)
+    ):
+        return None
+    return stamp.into
+
+
 def read_merge_state(
     session_dir: pathlib.Path,
     record: manifest.SessionManifest | None,
@@ -55,15 +94,8 @@ def read_merge_state(
     """
     if record is None or record.git_control == "model" or word == "undone":
         return MergeState()
-    refs = branch_tips or {}
-    tips = {
-        refs[ref]
-        for ref in (ref_read.chain_ref_for(record.session_id), record.run_branch or "")
-        if refs.get(ref)
-    }
-    stamp = record.merged
-    work = tips - {record.base_sha}
-    checkout = stamp.into if stamp and ref_read.stamp_covers_tips(stamp.tip, tips) else None
+    work = _session_tips(record, branch_tips) - {record.base_sha}
+    checkout = merged_into_checkout(record, branch_tips)
     unmerged = bool(work) and not checkout
     lineage = record.parallel
     if lineage and all(layout.is_safe_session_id(s) for s in (lineage.parent, lineage.group)):

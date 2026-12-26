@@ -15,7 +15,7 @@ from textual import widgets
 from agent6 import child_records, paths
 from agent6.sessions import child_dispatch, completion, ipc, ipc_steer, layout, process
 from agent6.ui import keymap
-from agent6.ui.tui import app, dashboard, menubar, modals
+from agent6.ui.tui import app, dashboard, dashboard_children, menubar, modals
 from tests.tui import waits
 
 
@@ -31,6 +31,9 @@ def family(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     repo.mkdir()
     monkeypatch.chdir(repo)
     subprocess.run(["git", "init", "-q"], check=True)
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+    for sid in ("atlas-p1-l2", "atlas-p1-l3"):
+        subprocess.run(["git", "branch", f"agent6/{sid}"], check=True)
     state = paths.state_dir(repo)
     start = int(time.time()) - 50
     root = layout.SessionLayout(state, "atlas")
@@ -219,6 +222,35 @@ def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> No
                     "tool change",
                 )
                 assert table.scroll_x >= x
+
+    asyncio.run(scenario())
+
+
+def test_a_childs_ref_leaves_its_row_once_the_repository_drops_it(family: pathlib.Path) -> None:
+    """The dashboard kept naming the ref a prune had deleted, and `retained` beside it."""
+    sid = "atlas-p1-l3"
+    path = family.parent / sid / "manifest.json"
+
+    async def scenario() -> None:
+        tui = app.Agent6TUI(family)
+        async with tui.run_test(size=(140, 40)) as pilot:
+            page = await _open_dashboard(pilot)
+            table = page.query_one("#children", dashboard_children.ChildTable)
+            row = " ".join(map(str, table.get_row(sid)))
+            assert "passed · retained" in row and f"agent6/{sid}" in row
+            path.write_text(
+                json.dumps(
+                    json.loads(path.read_text()) | {"merged": {"into": "main", "sha": "0" * 40}}
+                )
+            )
+            subprocess.run(["git", "branch", "-D", f"agent6/{sid}"], check=True)
+            await waits.wait_for(
+                pilot,
+                lambda: f"agent6/{sid}" not in " ".join(map(str, table.get_row(sid))),
+                "the deleted ref to leave the row",
+            )
+            assert "passed · merged into main" in " ".join(map(str, table.get_row(sid)))
+            assert "agent6/atlas-p1-l2" in " ".join(map(str, table.get_row("atlas-p1-l2")))
 
     asyncio.run(scenario())
 

@@ -527,7 +527,7 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 
 When a child handles a stop that names its cause, its `session.stop` records `stopped_by` (`parent`, `deadline`, `budget` or `parent_exit`).
 An import error does not change that end.
-`sessions list --children` shows the child's own headline and [what the parent did with its work](formats.md#childmerge).
+`sessions list --children` shows the child's own headline and [what the parent did with its work](formats.md#childmerge), or the branch a later merge put the work on.
 While the parent's stop request stays on disk, repeat requests keep its first count of live descendants.
 If the parent reads that list when recording a stop, it names them under `live at stop:`, even on a handled signal.
 A failed write can leave the count and the list out of step.

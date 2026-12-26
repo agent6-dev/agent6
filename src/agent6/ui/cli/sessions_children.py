@@ -96,13 +96,13 @@ def read_children(
 
     Args:
         parent_dir: The parent's session directory.
-        tips: The current branch tips for a lineage-only group.
+        tips: The repository's run refs, or None when they were not read.
         listed: The parent's listing row when nesting its subtree.
 
     Returns:
         Children in dispatch order. A session header includes only its own children.
     """
-    dispatches = children.dispatches_of(parent_dir)
+    dispatches = children.dispatches_of(parent_dir, branch_tips=tips)
     if listed is not None and not listed.children and not dispatches:
         return ()
     by_id = {row.summary.session_id: row for row in listed.children} if listed else {}
@@ -125,7 +125,7 @@ def read_children(
                 legacy = listing.summary_row(summary, winner=bool(placement and placement.winner))
                 legacy["status_label"] = " ".join(legacy["status_label"].split())
             if listed_child is not None:
-                nested = read_children(child_dir, listed=listed_child)
+                nested = read_children(child_dir, tips=tips, listed=listed_child)
         rows.append(ChildRow(view, legacy, placement, nested))
     return tuple(rows)
 

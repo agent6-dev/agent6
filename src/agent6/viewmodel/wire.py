@@ -192,14 +192,13 @@ def manifest_header(
     if repo is not None and not status:
         scan = session_log.scan_session_log(session_dir / layout.LOGS_NAME)
         status, _reason = session_status.status_for_session_dir(session_dir, scan.status_facts())
-    merge = merges.read_merge_state(
-        session_dir, m, status, ref_read.run_ref_tips(repo) if repo else None, repo
-    )
+    branch_tips = ref_read.run_ref_tips(repo) if repo else None
+    merge = merges.read_merge_state(session_dir, m, status, branch_tips, repo)
     if repo is not None:
         header["unmerged"] = merge.unmerged
     header["merged_into_parent"] = merge.merged_into_parent
     header["parent_merge_sha"] = merge.parent_merge_sha
-    dispatches = children.dispatches_of(session_dir)
+    dispatches = children.dispatches_of(session_dir, branch_tips=branch_tips)
     nested = children.children_of(session_dir, dispatches)
     if nested:
         header["children"] = [dataclasses.asdict(child) for child in nested]

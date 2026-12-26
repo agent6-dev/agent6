@@ -10,10 +10,10 @@ import subprocess
 
 import pytest
 
-from agent6 import paths
+from agent6 import child_records, paths
 from agent6.harness import loop_snapshot
+from agent6.sessions import child_dispatch, process
 from agent6.sessions import layout as sessions_layout
-from agent6.sessions import process
 from agent6.ui.cli import entry
 from agent6.vcs.git import merge_ops, ref_read, worktree_ops
 from agent6.vcs.git import read as git_read
@@ -1643,3 +1643,79 @@ def test_delete_squashed_follows_the_content_through_a_rewritten_base(
     out = capsys.readouterr().out
     assert not _branch_exists(tmp_path, "agent6/sign11"), out
     assert "deleted agent6/sign11 (squash-merged into main)" in out
+
+
+@pytest.mark.parametrize("how", ["squash", "fast-forward"])
+def test_a_pruned_child_reads_merged_in_its_parents_roster(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    how: str,
+) -> None:
+    """`prune` recorded the merge and deleted the ref; the roster kept `retained` and the ref."""
+    monkeypatch.chdir(tmp_path)
+    base = _repo_with_base(tmp_path)
+    sid = "atlas-p1-l1"
+    ref = ref_read.chain_ref_for(sid)
+    _make_branch(tmp_path, "work", "w.txt")
+    _git(tmp_path, "update-ref", ref, "agent6/work")
+    _git(tmp_path, "branch", "-D", "agent6/work")
+    for session_id in ("atlas", sid):
+        _manifest(tmp_path, session_id, base, merged=False)
+        layout = sessions_layout.SessionLayout(paths.state_dir(tmp_path), session_id)
+        data = json.loads(layout.manifest_path.read_text(encoding="utf-8"))
+        data |= {"git_control": "model", "run_branch": None}
+        if session_id == sid:
+            data["parallel"] = {"group": "atlas-p1", "number": 1, "parent": "atlas"}
+        layout.manifest_path.write_text(json.dumps(data) + "\n", encoding="utf-8")
+        layout.logs_path.write_text(
+            '{"type":"session.start","mode":"run","user_task":"t"}\n'
+            '{"type":"session.stop","reason":"finish_session","verification":"passed"}\n',
+            encoding="utf-8",
+        )
+    parent = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "atlas").session_dir
+    child = child_dispatch.ChildRecord(
+        session_id=sid,
+        number=1,
+        task="t",
+        end=child_records.ChildEnd("finished", ref=ref, commits=1),
+        merge=child_records.ChildMerge("retained"),
+    )
+    record = child_dispatch.DispatchRecord(
+        identity="atlas-p1",
+        source="model",
+        owner="exec-1",
+        turn=1,
+        base=base,
+        children=(child,),
+        state="complete",
+    )
+    child_dispatch.write_record(parent, record, now=1.0)
+    written = child_dispatch.record_path(parent, "atlas-p1").read_bytes()
+
+    def shown() -> list[str]:
+        capsys.readouterr()
+        pages: list[str] = []
+        rosters = (
+            ["sessions", "list", "--children"],
+            ["sessions", "show", "atlas"],
+            ["attach", "atlas"],
+        )
+        for argv in rosters:
+            assert entry.main(argv) == 0
+            pages.append(capsys.readouterr().out)
+        return pages
+
+    for page in shown():
+        assert "passed · retained" in page and f"ref: {ref}" in page
+    if how == "squash":
+        _git(tmp_path, "merge", "--squash", ref)
+        _git(tmp_path, "commit", "-q", "-m", "the child's work")
+    else:
+        _git(tmp_path, "merge", "--ff-only", ref)
+    assert entry.main(["sessions", "prune", "--delete-squashed"]) == 0
+    assert not _chain_ref_exists(tmp_path, sid)
+    for page in shown():
+        assert "passed · merged into main" in page
+        assert "retained" not in page and "ref:" not in page
+    assert child_dispatch.record_path(parent, "atlas-p1").read_bytes() == written

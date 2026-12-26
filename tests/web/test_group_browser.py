@@ -189,6 +189,44 @@ def test_a_conflict_counts_the_parent_outcome_not_the_child_gate(
     assert not errors
 
 
+def test_a_retained_child_merged_since_counts_as_merged(
+    ordinary_parent: pathlib.Path,
+    parent_port: int,
+    open_page: Callable[[int], tuple[Page, list[str]]],
+) -> None:
+    """The fold line counted `1 retained` above a row that said a branch held the work."""
+    from playwright.sync_api import expect
+
+    parent = layout.SessionLayout(state_dir=paths.state_dir(ordinary_parent), session_id="co")
+    (record,) = child_dispatch.read_records(parent.session_dir)
+    first, second = record.children
+    second = second.model_copy(
+        update={
+            "end": child_records.ChildEnd("finished", ref="agent6/work", commits=1),
+            "merge": child_records.ChildMerge("retained"),
+        }
+    )
+    child_dispatch.write_record(
+        parent.session_dir, record.model_copy(update={"children": (first, second)}), now=2.0
+    )
+    page, errors = open_page(parent_port)
+    page.goto(f"http://127.0.0.1:{parent_port}/#/session/co")
+    card = page.locator(".card-children")
+    fold = card.locator(":scope > summary")
+    expect(fold).to_have_text("children: 1 merged, 1 retained")
+    child = dataclasses.replace(parent, session_id=second.session_id)
+    manifest = json.loads(child.manifest_path.read_text(encoding="utf-8"))
+    manifest["merged"] = {"into": "main", "sha": "0" * 40}
+    child.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    page.reload()
+    expect(fold).to_have_text("children: 2 merged")
+    fold.click()
+    row = card.locator(".child-row").last.locator("summary")
+    expect(row).to_contain_text("passed · merged into main")
+    expect(row).not_to_contain_text("agent6/work")
+    assert not errors
+
+
 def test_merge_returns_only_when_the_child_advances(
     ordinary_parent: pathlib.Path,
     parent_port: int,

@@ -83,9 +83,9 @@ It adds a line for where commands run only when that is not the local host, and 
 The children table refreshes every second and keeps the same child selected when rows move.
 Each row labels the attempt within its task or the reviewer within its panel.
 It shows the id, task, model route, status, current tool, turn, tokens, spend and elapsed seconds.
-The result column shows a work child's measured commits beyond start and the ref for stopped or retained work.
+The result column shows a work child's measured commits beyond start and, while it exists, the ref for stopped or retained work.
 It also shows why a launch failed or how a reviewer ranked the attempts.
-For a child merged into its parent's chain, the status names the parent and the commit on that chain.
+For a child merged into its parent's chain, the status names the parent and the commit on that chain, or the branch a later merge put the work on.
 
 - `Tab` to the table and use `↑` or `↓` to select a child.
 - Use `←` or `→` to read columns beyond the edge of the screen.

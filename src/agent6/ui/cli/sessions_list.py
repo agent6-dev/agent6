@@ -14,7 +14,7 @@ from agent6 import paths as agent6_paths
 from agent6.app import reporter as app_reporter
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, sessions_children
-from agent6.viewmodel import format
+from agent6.viewmodel import format, merges
 from agent6.viewmodel import listing as viewmodel_listing
 from agent6.viewmodel.session import status as session_status
 
@@ -47,12 +47,13 @@ def cmd_list(*, as_json: bool = False, children: bool = False) -> int:
             "[]" if as_json else common.nothing_yet()
         )  # the empty listing is output, not an error
         return 0
+    tips = merges.read_branch_tips(cwd)
     rosters: dict[str, tuple[sessions_children.ChildRow, ...]] = {}
     for row in listing:
         sid = row.summary.session_id
         kind = kinds.SESSION_KINDS.get(row.summary.mode)
         parent = sessions_layout.bucket_dir(state, kind.bucket if kind else "runs") / sid
-        rosters[sid] = sessions_children.read_children(parent, listed=row)
+        rosters[sid] = sessions_children.read_children(parent, tips=tips, listed=row)
     if as_json:
         payload = [
             {

@@ -8,14 +8,16 @@ a dispatch record find their children by the parent named in each child's manife
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 import time
+from collections.abc import Mapping
 
 from agent6 import child_records, json_shape, llm_json
 from agent6.sessions import child_dispatch, completion, layout, lineage, process
 from agent6.sessions import manifest as sessions_manifest
-from agent6.viewmodel import format, listing
+from agent6.viewmodel import format, listing, merges
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 
@@ -34,9 +36,10 @@ class ChildView:
         route: The `provider/model` its manifest records, or "" when unavailable.
         status: The child's own session or launch status; `never started` when its end says
             so. `unreported` means the child's status is unknown, even when its merge failed.
-        status_label: One line with the child's status and reason, then what stopped it and
-            what its parent did with its work.
-        end: How its latest execution ended, as its parent recorded it; None until then.
+        status_label: One line with the child's status and reason, then what stopped it and what
+            its parent did with its work, or the branch a later merge put the work on.
+        end: How its latest execution ended, as its parent recorded it; None until then. `ref`
+            is "" once the repository has no such ref.
         merge: What its parent did with its work; None until the merge step handled it.
         merged_into_parent: The parent session whose chain received the merge, "" without a merge.
         error: A launch, verdict, end or merge diagnostic, or an empty string.
@@ -140,11 +143,15 @@ class DispatchView:
     children: tuple[ChildView, ...]
 
 
-def dispatches_of(session_dir: pathlib.Path) -> tuple[DispatchView, ...]:
+def dispatches_of(
+    session_dir: pathlib.Path, *, branch_tips: Mapping[str, str] | None = None
+) -> tuple[DispatchView, ...]:
     """Return a session's dispatch records in dispatch order; an unreadable one says so.
 
     Args:
         session_dir: The session's dir.
+        branch_tips: The repository's run refs, which show whether a child's ref is still there
+            and its merge stamp still covers it; None takes the records' word for both.
 
     Returns:
         The views; none for a session without records.
@@ -183,6 +190,7 @@ def dispatches_of(session_dir: pathlib.Path) -> tuple[DispatchView, ...]:
                             layout.EVIDENCE_BUCKET if record.source == "panel" else "runs",
                         ),
                         interrupted=record.state == "settling" and bool(parent_stopped),
+                        branch_tips=branch_tips,
                     )
                     for child in record.children
                 ),
@@ -192,23 +200,33 @@ def dispatches_of(session_dir: pathlib.Path) -> tuple[DispatchView, ...]:
 
 
 def children_of(
-    session_dir: pathlib.Path, dispatches: tuple[DispatchView, ...] | None = None
+    session_dir: pathlib.Path,
+    dispatches: tuple[DispatchView, ...] | None = None,
+    *,
+    branch_tips: Mapping[str, str] | None = None,
 ) -> tuple[ChildView, ...]:
     """Return a session's children: from its records, else from its children's lineage.
 
     Args:
         session_dir: The session's dir.
         dispatches: Its dispatches when already read.
+        branch_tips: The repository's run refs for `dispatches_of`, when this reads them.
 
     Returns:
         The children in dispatch then child order; none for a session with neither.
     """
-    records = dispatches_of(session_dir) if dispatches is None else dispatches
+    records = dispatches
+    if records is None:
+        records = dispatches_of(session_dir, branch_tips=branch_tips)
     recorded = tuple(child for view in records for child in view.children)
     if recorded:
         return recorded
     children = (
-        _session_child(ChildView(directory.name, 0, session_dir.name, "", "", None), directory)
+        _session_child(
+            ChildView(directory.name, 0, session_dir.name, "", "", None),
+            directory,
+            _read_manifest(directory),
+        )
         for directory in lineage.children_of(session_dir)
     )
     return tuple(sorted(children, key=lambda child: (child.group, child.number, child.session_id)))
@@ -220,8 +238,18 @@ def reported_start(child: child_dispatch.ChildRecord, scan: session_log.LogScan)
     return scan.saw_start and scan.executions > previous
 
 
+def _read_manifest(child_dir: pathlib.Path) -> sessions_manifest.SessionManifest | None:
+    """Return the child's manifest, or None without a readable one."""
+    with contextlib.suppress(sessions_manifest.ManifestError):
+        return sessions_manifest.read_manifest(child_dir)
+    return None
+
+
 def _session_child(
-    row: ChildView, child_dir: pathlib.Path, child: child_dispatch.ChildRecord | None = None
+    row: ChildView,
+    child_dir: pathlib.Path,
+    manifest: sessions_manifest.SessionManifest | None,
+    child: child_dispatch.ChildRecord | None = None,
 ) -> ChildView:
     commits = None if row.source == "panel" else child_dispatch.read_commit_count(child_dir, child)
     if listing.is_session_husk(child_dir):
@@ -243,10 +271,6 @@ def _session_child(
         usage.cache_read_tokens,
         usage.cache_write_tokens,
     )
-    try:
-        manifest = sessions_manifest.read_manifest(child_dir)
-    except sessions_manifest.ManifestError:
-        manifest = None
     if not row.source and manifest is not None and manifest.parallel is not None:
         row = dataclasses.replace(
             row,
@@ -301,6 +325,7 @@ def _recorded_child(
     bucket: pathlib.Path,
     *,
     interrupted: bool,
+    branch_tips: Mapping[str, str] | None,
 ) -> ChildView:
     row = ChildView(
         child.session_id,
@@ -321,7 +346,8 @@ def _recorded_child(
             route=child.settings.route.spec if child.settings else "",
         )
     child_dir = bucket / child.session_id
-    row = _session_child(row, child_dir, child)
+    manifest = _read_manifest(child_dir)
+    row = _session_child(row, child_dir, manifest, child)
     usage = child.usage
     if usage is not None:
         row = dataclasses.replace(
@@ -333,23 +359,44 @@ def _recorded_child(
     elif child.end is not None:
         # Its usage is unknown: the live scan's figure is not what it spent.
         row = dataclasses.replace(row, spend_usd=0.0, usd_partial=True)
-    end, merge = child.end, child.merge
-    if end is None:
-        if record.state == "complete" and not row.launched:
-            # Submitted to a launch that failed: the group's message says what happened.
-            return dataclasses.replace(row.with_status("unreported"), error=record.message)
-        if child.submitted and not row.launched:
-            row = row.with_status("starting")
-        elif record.state == "running" and not row.launched and record.source != "panel":
-            row = row.with_status("unreported" if child.reported else "starting")
+    if child.end is not None:
+        checkout = None
+        # An earlier execution's stamp does not cover work that never started or did not import.
+        if manifest and child.end.status != "never_started" and not child.import_error:
+            checkout = merges.merged_into_checkout(manifest, branch_tips)
+        row = _ended_child(row, record, child, child.end, parent, checkout, interrupted=interrupted)
+        if row.end and branch_tips is not None and row.end.ref not in branch_tips:
+            row = dataclasses.replace(row, end=dataclasses.replace(row.end, ref=""))
         return row
+    if record.state == "complete" and not row.launched:
+        # Submitted to a launch that failed: the group's message says what happened.
+        return dataclasses.replace(row.with_status("unreported"), error=record.message)
+    if child.submitted and not row.launched:
+        row = row.with_status("starting")
+    elif record.state == "running" and not row.launched and record.source != "panel":
+        row = row.with_status("unreported" if child.reported else "starting")
+    return row
+
+
+def _ended_child(
+    row: ChildView,
+    record: child_dispatch.DispatchRecord,
+    child: child_dispatch.ChildRecord,
+    end: child_records.ChildEnd,
+    parent: str,
+    checkout: str | None,
+    *,
+    interrupted: bool,
+) -> ChildView:
+    merge = child.merge
     if end.status == "never_started":
         row = row.with_status("never started")
     elif not row.launched:
         # The parent holds its end; the child's own record is gone.
         row = row.with_status("unreported")
-    label, error = _outcome(row, end, merge, parent, record.place(child.session_id))
-    if interrupted and merge is None and end.status == "finished" and end.ref and end.commits != 0:
+    label, error = _outcome(row, end, merge, parent, record.place(child.session_id), checkout)
+    unmerged = merge is None and not checkout and end.status == "finished"
+    if interrupted and unmerged and end.ref and end.commits != 0:
         label += " · not merged: parent stopped"
     return dataclasses.replace(
         row,
@@ -368,6 +415,7 @@ def _outcome(
     merge: child_records.ChildMerge | None,
     parent: str,
     rank: str,
+    checkout: str | None,
 ) -> tuple[str, str]:
     """Return a row's label and error from the child's status, its end and its merge.
 
@@ -377,6 +425,7 @@ def _outcome(
         merge: What its parent did with its work; None before the merge step.
         parent: The parent's session id.
         rank: Its place in its task's ranking; "" when it was not ranked.
+        checkout: The branch its own merge stamp names, shown in place of its parent's merge.
 
     Returns:
         The label: the child's status, what stopped it, then the merge of a child that left a
@@ -389,6 +438,9 @@ def _outcome(
         # The cause's phrase says the bare `stopped` itself.
         label = stop if label == "stopped" else f"{label} · {stop}"
     error = row.error if end.has_result else end.error or row.error
+    if checkout:
+        kept = child_records.kept_clone_words(end.kept_clone)
+        return f"{label} · {format.checkout_merge_label(checkout)}{kept}", error
     if end.status == "stopped" and (merge is None or merge.status in ("no_changes", "retained")):
         work = child_records.stopped_work("retained" if end.ref else "", end.kept_clone)
         return f"{label} · {work}", error

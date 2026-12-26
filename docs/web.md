@@ -158,12 +158,12 @@ Start a machine on the State machines page and watch the current state stream, a
   Each [finding](usage.md#review-and-findings) links to its reviewed diff and file version.
   A [rule source](usage.md#agentsmd) link opens the recorded base-tree file, not the checkout.
 - **Children** folds to one line in Details, such as `children: 1 merged, 1 retained, 1 running`.
-  A finished child counts by what its parent did with its work, any other child by its status.
+  A finished child counts by what became of its work, any other child by its status.
   On a phone, choose **Children** from **Widgets**.
   Open the card to see each task, its status, and its recorded model, tool, turn, tokens, spend and elapsed time.
-  The row shows the child's status, then what stopped it and what the parent did with its work, such as `answered · no changes`.
-  A merged child names the parent and the commit on its chain.
-  A stopped child shows the commits its ref holds; a model-owned child names its retained ref.
+  The row shows the child's status, then what stopped it and what became of its work, such as `answered · no changes`.
+  A merged child names the parent and the commit on its chain, or the branch a later merge put the work on.
+  A stopped child shows the commits its ref holds; a model-owned child names its retained ref while the ref exists.
   A work child shows the measured number of commits beyond its start, including while it runs.
   A child that never started shows the reason.
   A reviewer shows its verdict when available.

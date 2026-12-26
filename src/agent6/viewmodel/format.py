@@ -474,6 +474,11 @@ def parent_merge_label(parent: str, sha: str | None = None) -> str:
     return f"merged into {parent}'s chain" + (f" at {sha[:12]}" if sha else "")
 
 
+def checkout_merge_label(branch: str) -> str:
+    """Return the words for a child whose work this branch holds."""
+    return f"merged into {branch}"
+
+
 def listing_status_label(
     mode: str,
     status: str,
@@ -505,7 +510,7 @@ def listing_status_label(
             return f"{label} · unmerged"
         if merged_into_parent:
             if merged_into_checkout:
-                return f"{label} · merged into {merged_into_checkout}"
+                return f"{label} · {checkout_merge_label(merged_into_checkout)}"
             return f"{label} · {parent_merge_label(merged_into_parent)}"
     return label
 

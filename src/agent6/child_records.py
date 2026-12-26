@@ -40,6 +40,11 @@ STOP_WORDS: dict[str, str] = {
 }
 
 
+def kept_clone_words(kept_clone: str) -> str:
+    """Return what names a stopped child's clone after its work, or "" when none was kept."""
+    return f"; kept clone: {terminal.printable_name(kept_clone)}" if kept_clone else ""
+
+
 def stopped_work(held: str, kept_clone: str) -> str:
     """Return what holds a stopped child's work.
 
@@ -50,8 +55,7 @@ def stopped_work(held: str, kept_clone: str) -> str:
     Returns:
         The import and the clone that holds any uncommitted edits.
     """
-    clone = f"; kept clone: {terminal.printable_name(kept_clone)}" if kept_clone else ""
-    return f"not merged; {held or 'no commit imported'}{clone}"
+    return f"not merged; {held or 'no commit imported'}{kept_clone_words(kept_clone)}"
 
 
 # A failed child's error can be a generated worker label or arbitrary prose.
