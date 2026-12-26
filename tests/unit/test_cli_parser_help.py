@@ -459,6 +459,16 @@ def test_sessions_help_matches_each_commands_target_scope() -> None:
     assert history_search.description == "ripgrep-backed search over this repository's sessions."
 
 
+def test_sessions_help_calls_a_chain_ref_by_its_name() -> None:
+    """The help said "internal commit reference" where the docs and the output say "chain ref"."""
+    sessions = _find(cli_parser.build_parser(), "sessions")
+    pages = {name: " ".join(sub.format_help().split()) for name, sub in _subparsers(sessions)}
+    assert not [name for name, page in pages.items() if "commit reference" in page]
+    assert "saved history, chain ref, and worktree" in pages["remove"]
+    assert "agent6/* branches and chain refs whose work their target holds" in pages["prune"]
+    assert "Also force-delete branches and chain refs whose session records" in pages["prune"]
+
+
 def test_machine_help_covers_running() -> None:
     machine = _find(cli_parser.build_parser(), "machine")
     assert (machine.description or "").startswith("Author and run agent6 state machines")

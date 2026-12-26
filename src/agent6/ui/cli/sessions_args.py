@@ -213,7 +213,7 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         sessions_sub,
         "remove",
         help=(
-            "Delete a session's saved history, internal commit reference, and worktree."
+            "Delete a session's saved history, chain ref, and worktree."
             " Its git branch, if present, remains. On a controlling terminal it shows the"
             " session and asks [y/N] first; --yes skips the question. With no controlling"
             " terminal, pass a session id or --yes to delete a session without asking."
@@ -290,7 +290,7 @@ def _add_prune_parser(sessions_sub: argparse._SubParsersAction[argparse.Argument
         sessions_sub,
         "prune",
         help=(
-            "Clean up merged sessions' git data: agent6/* branches and internal commit references"
+            "Clean up merged sessions' git data: agent6/* branches and chain refs"
             " whose work their target holds, child clones whose commits are present, and the"
             " worktrees of sessions that are merged or hold no work. A session whose base branch"
             " already holds its content is recorded as merged first. Unstarted forks stay; kept"
@@ -317,7 +317,7 @@ def _add_prune_parser(sessions_sub: argparse._SubParsersAction[argparse.Argument
         "--delete-squashed",
         action="store_true",
         help=(
-            "Also force-delete branches and internal commit references whose session records"
+            "Also force-delete branches and chain refs whose session records"
             " prove a squash merge remains on the recorded target. git's safe deletion rejects"
             " these. Each deletion prints a recovery command."
         ),
