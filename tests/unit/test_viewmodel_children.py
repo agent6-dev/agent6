@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from agent6 import budget_usage, child_records, credit_usage, token_usage
+from agent6 import budget_usage, child_records, credit_usage, kinds, token_usage
 from agent6.app.parallel import children as app_children
 from agent6.sessions import child_dispatch, completion, process
 from agent6.ui.cli import ps_cmd, sessions_children
@@ -900,6 +900,61 @@ def test_queued_sibling_has_no_process_or_spend(tmp_path: pathlib.Path) -> None:
         [child_records.ChildTask("audit", None)],
     )
     assert f"[{two}] queued:" in spec.sibling_notice
+
+
+@pytest.mark.parametrize(
+    ("selector", "settings", "worker", "manifest", "shown"),
+    [
+        (
+            "reviewer",
+            kinds.ModelSettings(kinds.ModelRoute("p", "r")),
+            False,
+            None,
+            "p/r (reviewer)",
+        ),
+        ("reviewer", kinds.ModelSettings(kinds.ModelRoute("p", "r")), True, None, "p/r (reviewer)"),
+        (None, None, True, {"provider": "p", "model": "m"}, "p/m"),
+        (
+            "reviewer",
+            kinds.ModelSettings(kinds.ModelRoute("p", "r")),
+            True,
+            {"provider": "p", "model": "r2", "effort": "high", "effort_source": "launch"},
+            "p/r2 (reviewer) effort high from launch",
+        ),
+    ],
+    ids=["submitted", "before-its-manifest", "by-count-in-setup", "by-selector-in-setup"],
+)
+def test_a_starting_child_shows_the_route_known_so_far(
+    tmp_path: pathlib.Path,
+    selector: str | None,
+    settings: kinds.ModelSettings | None,
+    worker: bool,
+    manifest: dict[str, str] | None,
+    shown: str,
+) -> None:
+    """A child read `?` for its model while its setup command ran, its manifest already written."""
+    parent = _session(tmp_path, "root", finished=False)
+    process.write_worker_pid(parent, os.getpid())
+    sid = "root-p1-l1"
+    record = _record("root-p1", [(sid, None, None)]).advanced("running")
+    child = record.children[0].model_copy(
+        update={"queue_order": 1, "submitted": True, "model": selector, "settings": settings}
+    )
+    child_dispatch.write_record(parent, record.with_child(child), now=1)
+    if worker:
+        directory = parent.parent / sid
+        directory.mkdir()
+        process.write_worker_pid(directory, os.getpid())
+        if manifest is not None:
+            models = {"models": {"driver": manifest}, "session_id": sid, "mode": "run"}
+            (directory / "manifest.json").write_text(json.dumps(models))
+    (row,) = vm_children.children_of(parent)
+    assert (row.status, row.launched, row.model_text) == ("starting", worker, shown)
+    (listed,) = sessions_children.read_children(parent)
+    assert listed.lines()[0].endswith(f"  starting  {shown}")
+    assert dashboard_children.child_cells(row)[-2].plain == shown
+    (web,) = wire.manifest_header(parent)["children"]
+    assert (web["route"], web["effort"]) == (row.route, row.effort)
 
 
 def test_only_a_live_parent_shadows_its_queued_children(tmp_path: pathlib.Path) -> None:

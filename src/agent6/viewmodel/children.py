@@ -33,7 +33,8 @@ class ChildView:
         source: Who dispatched it: operator, model or panel; "" when no record says.
         task: Its task text; "" when unknown.
         model: Its selector, None for the worker's own settings.
-        route: The `provider/model` its manifest records, or "" when unavailable.
+        route: The `provider/model` its manifest records, or its dispatch until a manifest does;
+            "" when neither names one.
         status: The child's own session or launch status; `never started` when its end says
             so. `unreported` means the child's status is unknown, even when its merge failed.
         status_label: One line with the child's status and reason, then what stopped it and what
@@ -252,14 +253,19 @@ def _session_child(
     child: child_dispatch.ChildRecord | None = None,
 ) -> ChildView:
     commits = None if row.source == "panel" else child_dispatch.read_commit_count(child_dir, child)
+    driver = manifest.models.driver if manifest is not None else None
+    row = dataclasses.replace(
+        row,
+        commits=commits,
+        route=format.format_model_route(driver) or row.route,
+        effort=format.format_model_effort(driver),
+    )
     if listing.is_session_husk(child_dir):
-        return dataclasses.replace(row, commits=commits)
+        return row
     scan = session_log.scan_session_log(child_dir / layout.LOGS_NAME)
     if child is not None and not reported_start(child, scan):
         return dataclasses.replace(
-            row.with_status("starting"),
-            launched=process.worker_is_alive(child_dir),
-            commits=commits,
+            row.with_status("starting"), launched=process.worker_is_alive(child_dir)
         )
     status, reason = session_status.status_for_session_dir(child_dir, scan.status_facts())
     live = status in session_status.LIVE_STATUS_WORDS
@@ -279,13 +285,9 @@ def _session_child(
             source="panel" if child_dir.parent.name == layout.EVIDENCE_BUCKET else "",
             task=scan.task_label.task or manifest.user_task,
         )
-    driver = manifest.models.driver if manifest is not None else None
     row = dataclasses.replace(
         row.with_status(status, reason),
         launched=True,
-        commits=commits,
-        route=format.format_model_route(driver),
-        effort=format.format_model_effort(driver),
         current_tool=scan.current_tool if live else "",
         turn=scan.turn,
         elapsed_s=max(0, int(end - scan.start_ep))
@@ -334,17 +336,14 @@ def _recorded_child(
         record.source,
         child.task,
         child.model,
+        route=child.settings.route.spec if child.settings else "",
         holds_task=record.node_id if child.session_id in record.holders else None,
     )
     if not layout.is_safe_session_id(child.session_id):
         return dataclasses.replace(row.with_status("failed"), error="invalid child session id")
     if child.queued:
         # A continuation can already have a journal, but it belongs to the previous execution.
-        return dataclasses.replace(
-            row.with_status("queued"),
-            spend_usd=None,
-            route=child.settings.route.spec if child.settings else "",
-        )
+        return dataclasses.replace(row.with_status("queued"), spend_usd=None)
     child_dir = bucket / child.session_id
     manifest = _read_manifest(child_dir)
     row = _session_child(row, child_dir, manifest, child)
