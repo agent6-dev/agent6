@@ -813,10 +813,13 @@ Under `partial` and `none`, every other process of your user can read, change an
 
 - A budget cap bounds the next call, not the bill: provider metering can report an overshoot after a call, and the budget a run's children share promises no exact upstream monetary cutoff.
 - seccomp is required; kernels that block it from unprivileged callers make the jail fail closed.
-- In a container that masks `/proc` paths, as Docker and Podman do by default, the jail cannot mount its own `/proc`, so `full` `sandbox.isolation` is unavailable (measured 2026-12-07 with rootless Podman 5.7.0).
+- In a Docker or Podman container with default flags, `full` `sandbox.isolation` is unavailable (measured 2026-12-25 with Docker 29.1.3 and Podman 5.7.0).
   `auto` resolves to `partial`, and an explicit `full` refuses; both name the cause.
-  Docker's `--security-opt systempaths=unconfined` or Podman's `--security-opt 'unmask=/proc/*'` lets the jail mount its own `/proc`.
-  Each `--security-opt` flag on this page turns off a protection of the container itself (its `/proc` masks) for every process in it.
+  These `--security-opt` flags allow `full`:
+    - Docker: `seccomp=unconfined`, `apparmor=unconfined` and `systempaths=unconfined`, all three
+    - rootful Podman: `apparmor=unconfined` and `'unmask=/proc/*'`, both
+    - rootless Podman: `'unmask=/proc/*'`
+    - Each flag turns off a protection of the container itself (its seccomp filter, AppArmor profile, or masked system paths) for every process in it.
 - In a devcontainer the XDG state base is ephemeral (lost on rebuild): mount a volume at the state dir or point `XDG_STATE_HOME` at one
 - Claude Code (`backend = "claude_code"`) adds the account email to the first user message of every conversation and has no switch for it.
   The model can echo it, and agent6 scrubs it only from returned text, never from tool inputs (an edit carrying it lands as written)
