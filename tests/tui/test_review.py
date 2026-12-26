@@ -296,6 +296,32 @@ def test_selected_finding_shows_its_own_panels_rules(
     asyncio.run(scenario())
 
 
+def test_a_findings_title_is_readable_at_80_columns(tmp_path: pathlib.Path) -> None:
+    """The 32-character id came first, and a long path second: the title was off the screen."""
+    saved = review_helpers.reviewed_session(tmp_path)
+    title = "The parser drops the last flag when a line ends in a tab"
+    finding_id = "e51a67e2ea81f66f92b4a3ee6ffc328f"
+    log = saved.logs_path.read_text(encoding="utf-8")
+    for short, real in (
+        ("Defect f1", title),
+        ('"f1"', f'"{finding_id}"'),
+        ("parser.py", "src/agent6/config/layer_presets.py"),
+    ):
+        log = log.replace(short, real)
+    saved.logs_path.write_text(log, encoding="utf-8")
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await _open_findings(pilot)
+            table = app.screen.query_one("#findings", widgets.DataTable)
+            await waits.wait_for(pilot, lambda: "open" in table.render_line(1).text, "the rows")
+            assert title in table.render_line(1).text
+            assert str(table.get_row_at(0)[-1]) == finding_id
+
+    asyncio.run(scenario())
+
+
 _NO_REASON = "The reason must have 1 to 2,000 characters."
 
 

@@ -221,11 +221,11 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                     *(
                         text.Text(s)
                         for s in (
-                            f.finding_id,
                             f.status,
                             report.severity,
-                            str(report.location),
                             f.title,
+                            str(report.location),
+                            f.finding_id,
                         )
                     )
                 )

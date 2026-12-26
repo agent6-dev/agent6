@@ -189,7 +189,7 @@ REVIEW_TEXT = {
     "no_hunk": "No cited hunk is available in this preview.",
     "truncated": "\n… (truncated)",
 }
-REVIEW_COLUMNS = ("ID", "Status", "Severity", "Location", "Title")
+REVIEW_COLUMNS = ("Status", "Severity", "Title", "Location", "ID")
 REVIEW_HINTS = ("↑↓ selects a finding; Tab focuses its detail or read-only diff.",)
 REVIEW_DISPOSITIONS = (
     ("Fixed", "fixed"),
