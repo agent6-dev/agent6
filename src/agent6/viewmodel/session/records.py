@@ -486,7 +486,7 @@ class QuestionPrompt:
     Attributes:
         id: The prompt's id.
         questions: The questions asked.
-        answered: An answer was folded.
+        answered: An answer was folded. A snapshot counts one that waits on disk for the run too.
         answers: One answer per question, aligned to `questions`.
         from_harness: agent6 itself asked (a start gate such as the dirty-tree
             question): it was asked before the session started or after it finished,

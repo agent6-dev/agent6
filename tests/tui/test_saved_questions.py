@@ -10,7 +10,7 @@ import pytest
 from textual import widgets
 
 from agent6 import paths
-from agent6.sessions import ipc_questions, process
+from agent6.sessions import ipc, ipc_questions, process
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import modals
 from tests.tui import waits
@@ -121,6 +121,119 @@ def test_question_header_and_saved_notice_name_when_the_answer_is_read(
             assert ipc_questions.read_question_answers(saved, "question-1", timeout_s=1.0) == (
                 "pg",
             )
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("alive", "said"),
+    [
+        (False, "? question-1 answer saved; the resume delivers it"),
+        (True, "? question-1 answered; the session reads it at its next turn"),
+    ],
+    ids=["ended", "live"],
+)
+def test_an_answered_question_says_when_it_is_read_and_is_not_announced(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, alive: bool, said: str
+) -> None:
+    """Opening the run announced the question again, and nothing there named the saved answer."""
+    monkeypatch.chdir(tmp_path)
+    saved = _question(tmp_path, alive=alive)
+    assert ipc_questions.write_question_answers(saved, "question-1", ["pg"])
+
+    async def scenario() -> None:
+        app = _App(saved)
+        async with app.run_test(size=(140, 40)) as pilot:
+            row = app._conv.query_one("#conv-approval", widgets.Static)
+            await waits.wait_for(
+                pilot, lambda: row.display and str(row.render()) == said, "the saved answer's line"
+            )
+            for _ in range(3):
+                app._tick()
+                await pilot.pause()
+            assert not any("question-1" in notice for notice in app.notices), app.notices
+            app.action_answer_question()
+            assert app.notices[-1] == "no pending question"
+            late = {"type": "question.answer", "id": "question-1", "answers": ["pg"]}
+            with (saved / "logs.jsonl").open("a", encoding="utf-8") as log:
+                log.write(json.dumps({**late, "source": "late"}) + "\n")
+            await waits.wait_for(pilot, lambda: not row.display, "the line to go")
+
+    asyncio.run(scenario())
+
+
+def test_each_saved_answer_has_its_line(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A question with no answer yet is announced beside them, and has none."""
+    monkeypatch.chdir(tmp_path)
+    saved = _question(tmp_path, alive=False)
+    ask = {"type": "question.prompt", "questions": [{"question": "Which port?"}], "wait": False}
+    with (saved / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write("".join(json.dumps({**ask, "id": f"question-{n}"}) + "\n" for n in (2, 3)))
+    for question_id in ("question-1", "question-3"):
+        assert ipc_questions.write_question_answers(saved, question_id, ["pg"])
+
+    async def scenario() -> None:
+        app = _App(saved)
+        async with app.run_test(size=(140, 40)) as pilot:
+            row = app._conv.query_one("#conv-approval", widgets.Static)
+            said = [
+                "? question-1 answer saved; the resume delivers it",
+                "? question-3 answer saved; the resume delivers it",
+            ]
+            await waits.wait_for(
+                pilot,
+                lambda: row.display and str(row.render()).splitlines() == said,
+                "both saved answers' lines",
+            )
+            assert [n for n in app.notices if n.startswith("question-")] == [
+                "question-2 queued: Which port?\nRun menu: Answer a question"
+            ]
+
+    asyncio.run(scenario())
+
+
+def test_a_dead_start_gates_saved_answer_promises_no_delivery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No resume delivers an answer to a question agent6 asked before the run began."""
+    monkeypatch.chdir(tmp_path)
+    saved = _question(tmp_path, alive=False)
+    rows = (saved / "logs.jsonl").read_text().splitlines(keepends=True)
+    (saved / "logs.jsonl").write_text(rows[1])  # the prompt without the start
+    assert ipc_questions.write_question_answers(saved, "question-1", ["pg"])
+
+    async def scenario() -> None:
+        app = _App(saved)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: bool(app.state.questions), "question fold")
+            app._conv._poll()
+            await pilot.pause()
+            assert not app._conv.query_one("#conv-approval", widgets.Static).display
+
+    asyncio.run(scenario())
+
+
+def test_an_open_dialog_closes_when_an_ended_runs_question_is_answered_elsewhere(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dialog stayed open until its Send was refused: only a resume journals the answer."""
+    monkeypatch.chdir(tmp_path)
+    saved = _question(tmp_path, alive=False)
+
+    async def scenario() -> None:
+        app = _App(saved)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: bool(app.state.questions), "question fold")
+            app.action_answer_question()
+            modal = await waits.mounted(pilot, modals.QuestionModal)
+            assert not modal.has_class("-answered")
+            assert ipc_questions.write_question_answers(saved, "question-1", ["pg"])
+            await waits.wait_for(pilot, lambda: modal.has_class("-answered"), "the closed form")
+            await pilot.press("escape")
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the dialog to close")
+            assert ipc.ANSWERED_ELSEWHERE in app.notices
 
     asyncio.run(scenario())
 

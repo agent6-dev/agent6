@@ -557,6 +557,7 @@ def machine_reasoning_snapshot(
     if log is None or state is None:
         return {}
     snap = session_view.session_state_as_dict(state)
+    session_view.mark_saved_answers(snap["questions"], log.parent)
     snap["state_dir"] = log.parent.name
     return snap
 

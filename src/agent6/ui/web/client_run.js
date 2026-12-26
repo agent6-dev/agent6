@@ -260,6 +260,10 @@ async function renderRun(id, opts, gen) {
     if (s.finished && !sawEnd) setTimeout(() => cc.conv.refresh(), 900); // one final fold after last writes flush
     sawEnd = !!s.finished;
   });
+  // No frame follows a Send once a dead run's stream has closed: the page reads the session again.
+  cc.conv.prompts.addEventListener('prompt-sent', () => {
+    if (!live) getJSON(base).then(s => { if (app.isConnected) paintRun(cards, s); }, e => toast(e.message, true));
+  });
   live = { close() {
     stream.close();
     promptObserver.disconnect();
@@ -331,8 +335,8 @@ let promptLines = 0;
 // One question set's box, on the run and machine pages and the Questions page: one or more
 // related questions answered together. An option fills its question's field, the answers are
 // a draft until Send, in the run's or the agent state's dir (`extra` names the state), and one
-// Send posts them all; a sent box says so with a bubbling `prompt-sent` event. `sent` promises
-// whether the last Send landed.
+// Send posts them all; a bubbling `prompt-sent` event says that the server replied to it. `sent`
+// promises whether the last Send landed.
 function questionBox(q, base, extra, note) {
   const box = el('div', 'prompt-box');
   // agent6's own start question (the fold says so): name the asker, since the
@@ -375,7 +379,8 @@ function questionBox(q, base, extra, note) {
     setPromptBusy(box, true); // from the draft's save on, so a second click sends nothing
     box.sent = draft.settle().then(() => postPrompt(box, base + '/answer', { id: q.id, answers, ...extra }))
       .then(() => true, e => { toast(e.message, true); return false; });
-    if (await box.sent) box.dispatchEvent(new Event('prompt-sent', { bubbles: true }));
+    await box.sent;
+    box.dispatchEvent(new Event('prompt-sent', { bubbles: true }));
   };
   return box;
 }
@@ -483,8 +488,12 @@ function paintPrompts(cards, s) {
     };
   }
   const queued = new Set(); // the questions that pause nothing
+  // An answer seen once stands: the run deletes its file a moment before its journal row lands.
+  const seen = (cards._answered ||= new Set());
   for (const q of (s.questions || [])) {
-    if (q.answered) continue;
+    const set = pfx + q.id + '@' + q.asked_at;
+    if (q.answered) seen.add(set);
+    if (seen.has(set)) continue;
     if (q.blocking === false) queued.add(pfx + 'q:' + q.id);
     // A queued question, or one an earlier execution asked, pauses nothing: the run reads
     // the answer at its next turn, or at its resume once it has ended.

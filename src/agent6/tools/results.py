@@ -618,7 +618,7 @@ class AnswersResult(ToolResult):
     def summary(self) -> str:
         """Return the one-line summary."""
         if self.answers is None:
-            return "queued, no answer yet"
+            return "queued"
         if self.status == "unanswered":
             return "unanswered"
         answered = sum(1 for a in self.answers if a.strip())

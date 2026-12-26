@@ -60,6 +60,7 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
 
 - A question the run waits on stays over the message box until it has an answer.
   In the message box, Tab opens the question unless Tab completes text or an approval is open.
+  An answer the run reads later shows there until then.
   **Run > Answer a question…** also opens queued questions.
   While watching a machine, use **Machine > Answer a question…**.
   If someone answers elsewhere, Esc closes the notice.

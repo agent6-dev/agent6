@@ -20,6 +20,7 @@ from agent6 import terminal
 from agent6.sessions import ipc, ipc_questions
 from agent6.ui.tui import modals
 from agent6.viewmodel.session import records as state_types
+from agent6.viewmodel.session import state as session_state
 
 # What an answer given after its run stopped reading tells the operator: a resume re-asks.
 SESSION_ANSWER_LOST = (
@@ -67,8 +68,9 @@ class PromptDispatcher:
     def dispatch(self, session_dir: pathlib.Path, state: state_types.SessionState) -> None:
         """Announce waiting and queued questions without taking focus.
 
-        A question answered elsewhere withdraws its form. A question a dead run left
-        waiting is a queued one: its answer waits for the resume.
+        A question answered elsewhere withdraws its form, whether or not the run has read the
+        answer. A question a dead run left waiting is a queued one: its answer waits for the
+        resume.
 
         Args:
             session_dir: The session the answers are written to.
@@ -76,8 +78,8 @@ class PromptDispatcher:
         """
         for qp in state.questions:
             key = f"{session_dir}|{qp.id}"
-            if qp.answered:
-                # The journal holds an answer this modal did not write: it takes none now.
+            if self.answered(session_dir, qp):
+                # Its own Send takes a form out of `_open`: another surface answered this one.
                 closed = self._open.pop(key, None)
                 if closed is not None:
                     closed.mark_answered_elsewhere()
@@ -152,6 +154,31 @@ class PromptDispatcher:
         ):
             self._answered.add(asked)
         return asked in self._answered
+
+    def saved_answers(
+        self, session_dir: pathlib.Path, state: state_types.SessionState
+    ) -> list[str]:
+        """Return a line per answer that waits on disk for the run, saying when the run reads it.
+
+        Args:
+            session_dir: The session the answers are written to.
+            state: That session's fold.
+
+        Returns:
+            The lines; none for an answer that a paused run reads at once.
+        """
+        live = self._answerable()
+        return [
+            self._delivery(qp.id)
+            for qp in session_state.open_questions(state, live)
+            if not (qp.blocking and live) and self.answered(session_dir, qp)
+        ]
+
+    def _delivery(self, question_id: str) -> str:
+        """Return when the run reads a question's answer, which waits on disk until then."""
+        if self._answerable():
+            return f"{question_id} answered; the session reads it at its next turn"
+        return f"{question_id} answer saved; the resume delivers it"
 
     def mark_gone(self, session_dir: pathlib.Path, still_open: Collection[str]) -> None:
         """Withdraw the forms for sets another surface answered.
@@ -235,10 +262,6 @@ class PromptDispatcher:
                 self._app.notify(ipc.ANSWERED_ELSEWHERE, severity="warning", timeout=6.0)
                 return
             if queued:
-                self._app.notify(
-                    f"{prompt_id} answered; the session reads it at its next turn"
-                    if self._answerable()
-                    else f"{prompt_id} answer saved; the resume delivers it"
-                )
+                self._app.notify(self._delivery(prompt_id))
 
         return cb

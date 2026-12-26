@@ -3483,7 +3483,7 @@ Source: `viewmodel.session.records.QuestionPrompt`.
 
 - `id` (`str`): The prompt's id.
 - `questions` (`tuple[Question, ...]`): The questions asked.
-- `answered` (`bool`): An answer was folded.
+- `answered` (`bool`): An answer was folded. A snapshot counts one that waits on disk for the run too.
 - `answers` (`tuple[str, ...]`): One answer per question, aligned to `questions`.
 - `from_harness` (`bool`): agent6 itself asked (a start gate such as the dirty-tree question): it was asked before the session started or after it finished, when no model runs.
 - `asked_at` (`float | None`): When it was asked, for the waiting status's age.

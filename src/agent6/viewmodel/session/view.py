@@ -14,7 +14,7 @@ import dataclasses
 import functools
 import pathlib
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from agent6.models import registry
@@ -175,6 +175,24 @@ def budget_dict(budget: state_types.BudgetView) -> dict[str, Any]:
     return d
 
 
+def mark_saved_answers(rows: Iterable[dict[str, Any]], answer_dir: pathlib.Path) -> None:
+    """Mark each question row whose answer waits on disk for the run as answered.
+
+    The journal has the answer once the run takes it: an ended run's, at its resume.
+
+    Args:
+        rows: The questions in wire form, changed in place.
+        answer_dir: Where their answers go: the run's dir, or a machine's agent state's.
+    """
+    for row in rows:
+        if row["answered"]:
+            continue
+        answers = ipc_questions.peek_question_answers(answer_dir, row["id"])
+        if answers is not None:
+            # A parent's word that nobody answers holds no answers, and no front-end wrote it.
+            row.update(answered=True, answers=answers, source="frontend" if answers else "")
+
+
 def session_state_as_dict(
     state: state_types.SessionState,
     session_dir: pathlib.Path | None = None,
@@ -249,6 +267,7 @@ def session_state_as_dict(
     fallback_task = ""
     fallback_continued = ""
     if session_dir is not None:
+        mark_saved_answers(d["questions"], session_dir)
         word, reason = session_status.status_for_session_dir(session_dir, status_facts(state))
         d["live"] = word in session_status.LIVE_STATUS_WORDS
         # A forked execution's log opens at session.resume and folds its identity empty.

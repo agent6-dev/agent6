@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A waiting prompt is answered with one click or key, whatever messages the page shows."""
+"""A prompt is answered once, with one click or key, whatever else the page shows."""
 
 from __future__ import annotations
 
@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent6.sessions import ipc_approvals
+from agent6.sessions import ipc, ipc_approvals, ipc_questions
 from tests.web import (
     captures,
     session_logs,
     test_children_browser,
     test_files_preview_browser,
+    test_machine_browser,
     test_web_browser,
 )
 
@@ -85,11 +86,11 @@ def _allowed(number: int) -> dict[str, Any]:
     }
 
 
-def _question(text: str, *options: str, wait: bool = True) -> dict[str, Any]:
+def _question(text: str, *options: str, number: int = 1, wait: bool = True) -> dict[str, Any]:
     """Return a `question.prompt` row for one question."""
     return {
         "type": "question.prompt",
-        "id": "question-1",
+        "id": f"question-{number}",
         "questions": [{"question": text, "options": list(options)}],
         "wait": wait,
     }
@@ -234,4 +235,145 @@ def test_a_prompt_out_of_sight_still_raises_its_message(
     append(session, _approval(1))
     expect(page.locator(".toast")).to_have_text("asks-AAA111 needs you")
     expect(page.locator(".prompt-box")).not_to_be_in_viewport()
+    assert not errors
+
+
+ENDED = {"type": "session.stop", "reason": "finish_session", "verification": "not_applicable"}
+# The page's stream handle, which a dead run's page drops.
+STREAM_CLOSED = "live === null"
+ENDS = pytest.mark.parametrize(
+    ("end", "word"), [([ENDED], "finished"), ([], "dead")], ids=["ended", "dead"]
+)
+
+
+@ENDS
+def test_an_answered_question_of_an_ended_run_stays_answered(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, end: list[dict[str, Any]], word: str
+) -> None:
+    """A reload brought the box back, empty and enabled: only a resume journals the answer.
+
+    A dead run's stream is closed, so its box stayed there disabled after Send.
+    """
+    from playwright.sync_api import expect
+
+    rows = [_question("Which port?", wait=False), *end]
+    session = session_logs.write_run(tmp_path, "ended-AAA111", rows)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/ended-AAA111")
+    box, status = page.locator(".prompt-box"), page.locator("#crumb > .pill")
+    saved = f"{word} · 1 answer saved for the resume"
+    expect(status).to_have_text(f"{word} · 1 question pending")
+    if word == "dead":
+        page.wait_for_function(STREAM_CLOSED)
+    box.get_by_role("textbox", name="Which port?").fill("8080")
+    box.get_by_role("button", name="Send", exact=True).click()
+    expect(status).to_have_text(saved)
+    expect(box).to_have_count(0)
+    captures.save(page, f"answered-{word}")
+    page.reload()
+    expect(status).to_have_text(saved)
+    expect(page.locator(".card-conv .ci").last).to_be_visible()
+    expect(box).to_have_count(0)
+    assert ipc_questions.peek_question_answers(session, "question-1") == ("8080",)
+    assert not errors
+
+
+def test_a_dead_runs_refused_answer_closes_its_box(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """Its page hears of no answer given elsewhere: the box stayed open for another refused Send."""
+    from playwright.sync_api import expect
+
+    session = session_logs.write_run(tmp_path, "dead-AAA111", [_question("Which port?")])
+    page, _errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/dead-AAA111")
+    box = page.locator(".prompt-box")
+    field = box.get_by_role("textbox", name="Which port?")
+    field.fill("8080")
+    expect(box.get_by_role("status")).to_have_text("Draft saved")
+    page.wait_for_function(STREAM_CLOSED)
+    assert ipc_questions.write_question_answers(session, "question-1", ["9090"])
+    box.get_by_role("button", name="Send", exact=True).click()
+    expect(box.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE)
+    expect(field).to_have_value("8080")
+    expect(box.get_by_role("button", name="Send", exact=True)).to_be_disabled()
+    assert ipc_questions.peek_question_answers(session, "question-1") == ("9090",)
+
+
+def test_an_ended_runs_question_answered_elsewhere_closes_its_box(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The box stayed open and its Send was refused."""
+    from playwright.sync_api import expect
+
+    rows = [_question("Which port?"), _question("Which host?", number=2, wait=False), ENDED]
+    session = session_logs.write_run(tmp_path, "ended-AAA111", rows)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/ended-AAA111")
+    boxes = page.locator(".prompt-box")
+    field = page.get_by_role("textbox", name="Which port?")
+    field.click()
+    page.keyboard.type("8080")
+    expect(boxes.filter(has=field).get_by_role("status")).to_have_text("Draft saved")
+    assert ipc_questions.write_question_answers(session, "question-1", [""])  # skipped there
+    assert ipc_questions.write_question_answers(session, "question-2", ["localhost"])
+    expect(boxes).to_have_count(1)
+    expect(boxes.get_by_role("status")).to_have_text(ipc.ANSWERED_ELSEWHERE)
+    expect(field).to_have_value("8080")
+    expect(field).to_be_focused()
+    expect(boxes.get_by_role("button", name="Send", exact=True)).to_be_disabled()
+    assert not errors
+
+
+def test_an_answer_the_run_is_reading_brings_no_box_back(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The run deletes the answer's file before its journal row lands: the box came back between.
+
+    A start that died asking asks again under the same id, and that is another question.
+    """
+    from playwright.sync_api import expect
+
+    asked = {**_question("Which port?"), "ts": 1797930000.0}
+    session = session_logs.write_run(tmp_path, "reads-AAA111", [asked], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/reads-AAA111")
+    box = page.locator(".prompt-box")
+    expect(box).to_have_count(1)
+    assert ipc_questions.write_question_answers(session, "question-1", ["8080"])
+    expect(box).to_have_count(0)
+    page.evaluate(
+        """() => { window.boxes = 0;
+          new MutationObserver(rs => rs.forEach(r => { boxes += r.addedNodes.length; }))
+            .observe(document.querySelector('.prompts'), { childList: true }); }"""
+    )
+    assert ipc_questions.read_question_answers(session, "question-1", timeout_s=1.0) == ("8080",)
+    append(session, *_talk(1))
+    expect(page.locator(".card-tools .call")).to_have_count(1)
+    assert page.evaluate("boxes") == 0
+    append(session, {**asked, "ts": asked["ts"] + 60})
+    expect(box).to_have_count(1)
+    assert not errors
+
+
+def test_a_machines_answered_question_does_not_come_back(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The machine page rebuilt the box too, until the agent state's next turn took the answer."""
+    from playwright.sync_api import expect
+
+    rows = [*test_machine_browser._talk(1), _question("Which port?", wait=False)]
+    loop = test_machine_browser.LOOP
+    machine = test_machine_browser._machine(tmp_path, "asking", loop, [], rows, alive=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/machine/asking")
+    box = page.locator(".prompt-box")
+    box.get_by_role("textbox", name="Which port?").fill("8080")
+    box.get_by_role("button", name="Send", exact=True).click()
+    expect(box).to_have_count(0)
+    page.reload()
+    expect(page.locator(".conv .ci").first).to_be_visible()
+    expect(box).to_have_count(0)
+    state = machine / "states" / "0000-work"
+    assert ipc_questions.peek_question_answers(state, "question-1") == ("8080",)
     assert not errors

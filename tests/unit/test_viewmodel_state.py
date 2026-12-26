@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import process
+from agent6.sessions import ipc_questions, process
 from agent6.tools import result_format
 from agent6.viewmodel import log_line, transcript
 from agent6.viewmodel.session import records as state_types
@@ -820,6 +820,32 @@ def test_run_state_as_dict_flags_operator_blocked() -> None:
         )
     )
     assert blocked["operator_blocked"] is True
+
+
+def test_the_snapshot_reads_an_answer_on_disk_as_an_answer(tmp_path: pathlib.Path) -> None:
+    """Until the run journaled it, the snapshot offered an answered question to be answered again.
+
+    The status still counts the answers that wait. A parent's word that nobody answers is none.
+    """
+    ask = {"type": "question.prompt", "questions": [{"question": "Which port?"}], "wait": False}
+    folded = viewmodel_state.fold_session(
+        [
+            {"type": "session.start", "user_task": "t"},
+            *({**ask, "id": f"question-{n}"} for n in (1, 2, 3)),
+            {"type": "session.stop", "reason": "finish_session"},
+        ]
+    )
+    assert ipc_questions.write_question_answers(tmp_path, "question-1", ["8080"])
+    assert ipc_questions.write_question_unanswered(tmp_path, "question-2", "nobody answered")
+    payload = state_view.session_state_as_dict(folded, tmp_path)
+    assert [(q["answered"], q["answers"], q["source"]) for q in payload["questions"]] == [
+        (True, ("8080",), "frontend"),
+        (True, (), ""),
+        (False, (), ""),
+    ]
+    assert payload["status_label"] == (
+        "finished · 1 question pending · 2 answers saved for the resume"
+    )
 
 
 def test_run_status_label_distinguishes_stop_finish_error() -> None:

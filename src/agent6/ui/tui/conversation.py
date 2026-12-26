@@ -486,7 +486,8 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         """Render the prompt the run waits on as a tail item above the composer.
 
         An open approval has its answer row docked below it, and collapses to one dim line after
-        the answer until the next model turn. With none open, a waiting question takes the place.
+        the answer until the next model turn. With none open, a waiting question takes the place,
+        then the answers the run has yet to read.
         """
         item = self.query_one("#conv-approval", widgets.Static)
         current = self._open_approval()
@@ -505,11 +506,17 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._approval_done = None
             item.update(composer.question_text(asked, self.size.width - item.gutter.width))
             item.display = True
-        elif self._approval_done:
-            item.update(rich_text.Text(f"? {self._approval_done}", style="dim"))
+        elif done := [self._approval_done] if self._approval_done else self._saved_answers():
+            item.update(rich_text.Text("\n".join(f"? {line}" for line in done), style="dim"))
             item.display = True
         else:
             item.display = False
+
+    def _saved_answers(self) -> list[str]:
+        """Return a line per answer the run has yet to read."""
+        if self._prompts is None:
+            return []
+        return self._prompts.saved_answers(self._logs_path.parent, self._host.state)
 
     def _render_live(self) -> None:
         """Repaint the live pane: the wait, the calls in flight, or the streaming turn."""

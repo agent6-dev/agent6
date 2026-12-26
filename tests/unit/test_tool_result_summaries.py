@@ -274,7 +274,7 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
     (
         "ask_user_queued",
         results_mod.AnswersResult(id="question-2", status="pending", answers=None),
-        "queued, no answer yet",
+        "queued",  # the journal keeps the line, so it stays true once an answer lands
     ),
     (
         "ask_user_unanswered",
