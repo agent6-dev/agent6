@@ -294,6 +294,7 @@ def test_each_unshown_folder_has_one_key_that_adds_it_or_the_reason_why_none_doe
     tool = tool_paths.FolderAdvice(key="sandbox.tool_paths")
     for folder, advice in {
         "/snap/bin": snap,
+        "/var/lib/snapd/snap/bin": snap,
         "/dev/shm/x/bin": read,
         tmp_path / "shm" / "x": read,
         "/etc/x/bin": read,
@@ -316,23 +317,27 @@ def test_a_start_says_nothing_of_the_folder_of_snap_programs(
 ) -> None:
     """Each start said to grant `/snap/bin`, and no snap program starts with it granted.
 
-    agent6 searches the folder where the user's PATH does not name it, too.
+    agent6 searches the folder where the user's PATH does not name it, too. It said so of the
+    folder that snapd has on Fedora and Arch as well, which only the user's PATH names.
     """
     root, home, _ = _private_dirs_under(tmp_path, monkeypatch)
     monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     snap, other = tmp_path / "snap" / "bin", tmp_path / "venv" / "bin"
-    for folder in (snap, other):
+    snapd = tmp_path / "snapd" / "snap" / "bin"
+    for folder in (snap, snapd, other):
         folder.mkdir(parents=True)
-    monkeypatch.setattr(tool_paths, "SNAP_BIN", snap)
+    monkeypatch.setattr(tool_paths, "SNAP_BINS", (snap, snapd))
     monkeypatch.setattr(tool_paths, "_tool_bin_dirs", _BIN_DIRS)
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", ":".join([*([str(snap)] * on_path), str(other), "/usr/bin:/bin"]))
+    path = [*([str(snap)] * on_path), *([str(snapd)] * on_path), str(other), "/usr/bin:/bin"]
+    monkeypatch.setenv("PATH", ":".join(path))
     said: list[str] = []
     output = reporter.Reporter(out=print, err=said.append)
     cfg = _cfg(isolation=isolation)
     confine.warn_sandbox_gaps(isolation, _env(6), cfg, root=root, reporter=output)
-    assert str(snap) in tool_paths.jail_search_path().split(":")
-    assert not [line for line in said if str(snap) in line]
+    searched = tool_paths.jail_search_path().split(":")
+    assert str(snap) in searched and (str(snapd) in searched) is on_path
+    assert not [line for line in said if str(snap) in line or str(snapd) in line]
     assert [line for line in said if str(other) in line] == [
         f"[agent6] WARNING: Commands cannot run programs from {other} on PATH; "
         "add the folder of their installation to sandbox.tool_paths."

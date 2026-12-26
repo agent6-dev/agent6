@@ -33,7 +33,8 @@ _PROGRAM_ROOTS = (
 SYSTEM_BINDS = (*_PROGRAM_ROOTS, pathlib.Path("/etc/alternatives"), pathlib.Path("/etc/fonts"))
 # The folders a `full` jail builds itself: it shows a part of the host's alone.
 _BUILT_ROOTS = (pathlib.Path("/etc"), pathlib.Path("/dev"))
-SNAP_BIN = pathlib.Path("/snap/bin")
+# The folders of snap programs: snapd has the second on Fedora and Arch, where /snap is optional.
+SNAP_BINS = (pathlib.Path("/snap/bin"), pathlib.Path("/var/lib/snapd/snap/bin"))
 
 
 def in_system_bind(p: pathlib.Path) -> bool:
@@ -94,7 +95,7 @@ def _tool_bin_dirs() -> tuple[pathlib.Path, ...]:
         home / ".local/bin",
         home / ".cargo/bin",
         pathlib.Path("/opt/homebrew/bin"),
-        SNAP_BIN,
+        SNAP_BINS[0],
     )
 
 
@@ -125,7 +126,7 @@ def folder_advice(folder: pathlib.Path) -> FolderAdvice:
     Returns:
         The key, or the reason why none makes the folder's programs start.
     """
-    if folder == SNAP_BIN:
+    if folder in SNAP_BINS:
         # The launcher sets no_new_privs, which keeps a snap program from the rights it needs.
         return FolderAdvice(reason="snap programs do not start in a jail")
     # The launcher gets no tool folder there: `bound` leaves it out.

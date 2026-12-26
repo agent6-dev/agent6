@@ -652,7 +652,7 @@ def test_the_folder_of_snap_programs_has_the_reason_and_no_mark(
     monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     snap = tmp_path / "snap" / "bin"
     snap.mkdir(parents=True)
-    monkeypatch.setattr(tool_paths, "SNAP_BIN", snap)
+    monkeypatch.setattr(tool_paths, "SNAP_BINS", (snap,))
     monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (snap,))
     monkeypatch.setenv("PATH", f"{snap}:/usr/bin:/bin" if on_path else "/usr/bin:/bin")
     reads = (str(snap),) if granted else ()

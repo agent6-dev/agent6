@@ -210,7 +210,7 @@ def test_a_link_to_a_snap_program_has_the_reason_in_place_of_a_key(
 ) -> None:
     """The check said to add `/snap/bin`, and no snap program starts with it added."""
     target = _tool(disk / "snap" / "bin")
-    monkeypatch.setattr(tool_paths, "SNAP_BIN", target.parent)
+    monkeypatch.setattr(tool_paths, "SNAP_BINS", (target.parent,))
     link = bins / "gate-tool"
     link.symlink_to(target)
     assert _ask(level) == _Told(
