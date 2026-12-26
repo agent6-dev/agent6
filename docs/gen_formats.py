@@ -592,7 +592,7 @@ def _record_kind(annotation: Any) -> str:
     annotation = _unconstrained(annotation)
     if typing.get_origin(annotation) is typing.Literal:
         return _type_text(annotation)
-    members = typing.get_args(annotation)
+    members = [member for member in typing.get_args(annotation) if member is not types.NoneType]
     if members and all(typing.get_origin(member) is typing.Literal for member in members):
         # A union of literals reads as the one literal it equals.
         values = [value for member in members for value in typing.get_args(member)]

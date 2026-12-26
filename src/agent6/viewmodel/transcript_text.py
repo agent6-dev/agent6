@@ -602,6 +602,28 @@ def driver_set_body(event: dict[str, Any]) -> str:
     return f"now {words(event)} (was {words(was if isinstance(was, dict) else {})})"
 
 
+def asked_again_body(event: dict[str, Any]) -> str:
+    """Return the line for a reply with no complete tool call that the model was asked again after.
+
+    Args:
+        event: The `nudge.went_quiet` event; an older row does not say what cut the reply off.
+
+    Returns:
+        How the reply ended and what it left out, the count of the streak's notices, and the key
+        that sets the output cap where the cap ended the reply.
+    """
+    again = f"asked again ({event.get('nudges_used', '?')} of {event.get('nudges_max', '?')})"
+    if not (cut := event.get("cut")):
+        return f"the model's reply was empty; {again}"
+    tokens = int(event.get("output_tokens", 0) or 0)
+    lacks = "no text and no tool call" if event.get("starved") else "no complete tool call"
+    line = (
+        f"the model's reply {kinds.REPLY_CUT_WORDS[cut]} after {tokens:,} output tokens,"
+        f" with {lacks}; {again}"
+    )
+    return f"{line}. {setting} sets the cap." if (setting := event.get("setting")) else line
+
+
 # Events that render as a marker between turns; a builder returning None renders nothing.
 MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "agents_md.loaded": agents_md_loaded_body,
@@ -610,6 +632,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "mcp.server_unavailable": mcp_unavailable_body,
     "mcp.tools_skipped": mcp_tools_skipped_body,
     "model.web_search": web_search_body,
+    "nudge.went_quiet": asked_again_body,
     "jail.degraded": jail_degraded_body,
     "pack.quarantined": lambda event: f"WARNING: {event.get('warning', '')}",
     "steer.parent": lambda e: f"parent: {e.get('text', '')}",

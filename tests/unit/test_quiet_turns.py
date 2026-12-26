@@ -94,13 +94,23 @@ def test_a_prose_question_can_end_the_run_without_an_answer() -> None:
 def test_an_empty_turn_is_nudged_up_to_the_cap_with_the_starved_wording() -> None:
     state = _state()
     ctx = turn_context(turn=3, went_quiet_max_nudges=2)
-    first = quiet_turns.went_quiet(state, ctx, _empty())
+    first = quiet_turns.went_quiet(state, ctx, _empty(), setting="providers.mine.max_tokens")
     assert first is not None and first.text == nudges.WENT_QUIET_NUDGE
     assert first.event == journal_context.NudgeWentQuiet(
         turn=3, nudges_used=1, nudges_max=2, output_tokens=0
     )
-    second = quiet_turns.went_quiet(state, ctx, _empty(900, starved=True))
+    setting = "providers.mine.extra_body.max_tokens"
+    second = quiet_turns.went_quiet(state, ctx, _empty(900, starved=True), setting=setting)
     assert second is not None and "900 tokens" in second.text
+    assert second.event == journal_context.NudgeWentQuiet(
+        turn=3,
+        nudges_used=2,
+        nudges_max=2,
+        output_tokens=900,
+        starved=True,
+        cut="output_cap",
+        setting=setting,
+    )
     assert quiet_turns.went_quiet(state, ctx, _empty()) is None
 
 

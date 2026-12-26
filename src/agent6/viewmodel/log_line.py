@@ -346,6 +346,8 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             named = [t for t in event.get("tools") or () if json_shape.is_object(t)]
             tools = ", ".join(repr(str(t.get("tool", ""))) for t in named)
             salient = _cut(f"{event.get('server')}: {event.get('count')} not offered: {tools}", 160)
+        case "nudge.went_quiet":
+            salient = transcript_text.asked_again_body(event)
         case "model.web_search":
             salient = transcript_text.web_search_body(event)
         case "skills.warning" | "pack.quarantined":

@@ -126,6 +126,7 @@ def went_quiet(
     resp: provider_types.ProviderResponse,
     *,
     cut: kinds.ReplyCut | None = None,
+    setting: str = "",
 ) -> advice.Nudge | None:
     """Nudge an empty turn or a cut reply, up to the cap per streak.
 
@@ -136,6 +137,7 @@ def went_quiet(
         ctx: The turn's context, which carries the cap.
         resp: The response, which holds no complete tool call.
         cut: What cut the response off; None for an empty turn, a starved one included.
+        setting: The config key that sets the route's output cap; "" without one.
 
     Returns:
         The nudge, or None once the cap is spent and the run ends.
@@ -145,17 +147,18 @@ def went_quiet(
     used = quiet.went_quiet_nudges_used + quiet.cut_nudges_used
     if used >= cap:
         return None
+    starved = cut is None and provider_call.reasoning_starvation(resp) is not None
     if cut is not None:
         quiet.cut_nudges_used += 1
         text = nudges.reply_cut_nudge(cut)
     else:
         quiet.went_quiet_nudges_used += 1
-        starved = provider_call.reasoning_starvation(resp) is not None
         text = (
             nudges.reasoning_starved_nudge(resp.output_tokens)
             if starved
             else nudges.WENT_QUIET_NUDGE
         )
+    ended_by = "output_cap" if starved else cut
     return advice.Nudge(
         text,
         event=journal_context.NudgeWentQuiet(
@@ -163,6 +166,9 @@ def went_quiet(
             nudges_used=used + 1,
             nudges_max=cap,
             output_tokens=resp.output_tokens,
+            starved=starved,
+            cut=ended_by,
+            setting=setting if ended_by == "output_cap" else "",
         ),
     )
 
@@ -298,10 +304,10 @@ def handle_went_quiet(
         The end, or None to go on after a nudge.
     """
     turn = ctx.turn
+    setting = wf.parts.call.output_cap_setting
     reasoning_chars = provider_call.reasoning_starvation(resp)
     cut = provider_types.cut_by(resp.stop_reason) if reasoning_chars is None else None
     if reasoning_chars is not None:
-        setting = wf.parts.call.output_cap_setting
         wf.log(
             f"LOOP: reasoning_starvation at turn {turn}: the reply ended on the output cap after"
             f" {resp.output_tokens} output tokens, with no text and no tool call."
@@ -338,7 +344,7 @@ def handle_went_quiet(
         )
     # Every path below calls again or snapshots, and a provider rejects the empty turn.
     conversation.pop_quiet_assistant()
-    if (nudge := went_quiet(state, ctx, resp, cut=cut)) is not None:
+    if (nudge := went_quiet(state, ctx, resp, cut=cut, setting=setting)) is not None:
         loop_advice.tell(wf, conversation, nudge)
         return None
     cont = loop_steer.quiet_continuation(wf, conversation, state, turn=turn, reason=end.reason)

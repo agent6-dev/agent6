@@ -299,13 +299,27 @@ class NudgeVerifySettled(journal.Event):
 
 
 class NudgeWentQuiet(journal.Event):
-    """A response without tool calls prompted the model to continue."""
+    """A response with no complete tool call prompted the model to continue."""
 
     TYPE: ClassVar[str] = "nudge.went_quiet"
     turn: int = pydantic.Field(description="The session's turn number.")
     nudges_used: int = pydantic.Field(description="Number of notices issued for this condition.")
     nudges_max: int = pydantic.Field(description="Maximum notices allowed for this condition.")
     output_tokens: int = pydantic.Field(description="Output token count.")
+    starved: bool = pydantic.Field(
+        default=False,
+        description=("Whether the response ended on the output cap with no text and no tool call."),
+    )
+    cut: kinds.ReplyCut | None = pydantic.Field(
+        default=None, description="What cut the response off; null when nothing did."
+    )
+    setting: str = pydantic.Field(
+        default="",
+        description=(
+            "The config key that sets the output cap; empty when the output cap did not cut the"
+            " response or the route has none."
+        ),
+    )
 
 
 class PinAdded(journal.Event):

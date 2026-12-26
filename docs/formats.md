@@ -1056,11 +1056,14 @@ Shared fields: `turn`.
 - `idle` (`int`): Consecutive settled turns.
 
 ### nudge.went_quiet
-A response without tool calls prompted the model to continue.
+A response with no complete tool call prompted the model to continue.
 
 Shared fields: `turn`, `nudges_used`, `output_tokens`.
 
 - `nudges_max` (`int`): Maximum notices allowed for this condition.
+- `starved` (`bool, optional`): Whether the response ended on the output cap with no text and no tool call.
+- `cut` (`Literal['context_window', 'output_cap'], optional`): What cut the response off; null when nothing did.
+- `setting` (`str, optional`): The config key that sets the output cap; empty when the output cap did not cut the response or the route has none.
 
 ### operator.presence
 The operator's observed attachment state changed.
