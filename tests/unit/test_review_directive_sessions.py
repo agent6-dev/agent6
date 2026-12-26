@@ -531,6 +531,29 @@ def test_resuming_a_fork_of_a_review_keeps_the_base_rules(
     assert decisions and not any(decisions)
 
 
+@pytest.mark.parametrize("verb", ["resume", "fork"])
+def test_a_review_goes_on_with_a_warning_when_its_base_tree_is_gone(
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verb: str,
+) -> None:
+    """The resumed review took no rules from a base tree git had pruned, and did not say so."""
+    install(monkeypatch, ScriptedReview())
+    assert cli("run", "/review main...HEAD") == 0
+    path = session(repo, "run") / "manifest.json"
+    gone = {**json.loads(path.read_text(encoding="utf-8")), "review_base_tree": "f" * 40}
+    path.write_text(json.dumps(gone), encoding="utf-8")
+    provider = ScriptedReview()
+    install(monkeypatch, provider)
+    capsys.readouterr()
+    assert entry.cli_main([verb, "review-session", "--steer", "check"]) == 0
+    warned = [line for line in capsys.readouterr().err.splitlines() if "review rules" in line]
+    assert len(warned) == 1
+    assert warned[0].startswith("[agent6] WARNING: review rules incomplete: AGENTS.md: ")
+    assert provider.calls
+
+
 @pytest.fixture(autouse=True)
 def panel_children(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(review_gate, "run_panel", review_env.run_panel)

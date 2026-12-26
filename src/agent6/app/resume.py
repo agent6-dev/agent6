@@ -124,12 +124,21 @@ def resume_inputs(
         steer: The `--steer` text.
         interactive: Whether the ask REPL drives the session.
         sandbox_overrides: The sandbox flags.
-        reporter: Receives the gate's and the fork's notes.
+        reporter: Receives the gate's and the fork's notes, and why a review's rules are missing.
 
     Returns:
         The inputs.
     """
     layout, manifest, cfg = target.layout, target.manifest, start.cfg
+    base_rules = None
+    if manifest.review_base_tree:
+        rules = repo_context.review_rules(
+            target.cwd, manifest.review_base_tree, cfg.sandbox.hide_paths
+        )
+        base_rules = rules.text
+        if not rules.complete:
+            # A review's start refuses here; its fork has to outlive a pruned base.
+            reporter.warn(rules.reason or "review rules incomplete")
     return execution.ExecutionInputs(
         session_id=layout.session_id,
         mode=target.mode,
@@ -167,13 +176,7 @@ def resume_inputs(
         worktree_git_dir=manifest.worktree_git_dir,
         mirror_into=fork_worktrees.mirror_origin(target.repo, target.cwd),
         worker_lock_fd=held.worker_lock_fd,
-        base_rules=(
-            repo_context.review_rules(
-                target.cwd, manifest.review_base_tree, cfg.sandbox.hide_paths
-            ).text
-            if manifest.review_base_tree
-            else None
-        ),
+        base_rules=base_rules,
     )
 
 
