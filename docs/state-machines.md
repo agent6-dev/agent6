@@ -648,7 +648,7 @@ extra_read_paths = ["/srv/inbox"]
 
 A workflow routes on its recorded step outcome.
 For child tasks within a run, see [child dispatch](usage.md#worktrees-and-parallel-attempts) and [stopping a parent](usage.md#follow-and-steer-a-run).
-For a machine, use [`machine stop`](cli.md#machine-commands) to finish the current state before parking.
+For a machine, use [`machine stop`](cli.md#machine-commands) to park it.
 [Command results and cleanup](formats.md#executionjobs) are separate from a workflow's terminal status.
 
 ### The engine as a pure reducer
