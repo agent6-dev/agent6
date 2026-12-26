@@ -44,11 +44,8 @@ def test_history_graph_without_an_id_finds_a_plan(
     state = paths.state_dir(tmp_path)
     _seed(state, "plans", "brave-oak-AAAAAA", mode="plan", marker="graph")
 
-    entry.main(["sessions", "graph"])
-    err = capsys.readouterr().err
-    # It resolved the plan: an empty graph is a separate, honest complaint.
-    assert "brave-oak-AAAAAA" in err
-    assert "no sessions with a graph" not in err
+    assert entry.main(["sessions", "graph"]) == 0
+    assert capsys.readouterr().out == "no task graph in session brave-oak-AAAAAA.\n"
 
 
 def test_history_transcript_without_an_id_finds_a_plan(

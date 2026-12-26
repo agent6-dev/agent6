@@ -200,9 +200,10 @@ def test_history_graph_missing_run_errors(
     assert "no runs directory" in err or "no session matches" in err
 
 
-def test_history_graph_empty_graph_errors(
+def test_a_session_without_a_graph_is_no_error_but_an_unreadable_graph_is(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """A session that never made a graph read as a failed command: `ERROR` and exit 2."""
     monkeypatch.chdir(tmp_path)
     layout = sessions_layout.SessionLayout(
         state_dir=paths.state_dir(tmp_path), session_id="empty-run-CCCC33"
@@ -210,6 +211,10 @@ def test_history_graph_empty_graph_errors(
     layout.ensure()
     (layout.session_dir / "logs.jsonl").write_text("{}\n", encoding="utf-8")
     rc = entry.main(["sessions", "graph", "empty-run-CCCC33"])
-    err = capsys.readouterr().err
-    assert rc == 2
-    assert "no persisted graph nodes" in err
+    assert (rc, *capsys.readouterr()) == (0, "no task graph in session empty-run-CCCC33.\n", "")
+    (layout.graph_dir / "broken.md").parent.mkdir(parents=True, exist_ok=True)
+    (layout.graph_dir / "broken.md").write_text("no frontmatter", encoding="utf-8")
+    assert entry.main(["sessions", "graph", "empty-run-CCCC33"]) == 2
+    shown = capsys.readouterr()
+    assert shown.out == "" and "skipping malformed node file" in shown.err
+    assert "ERROR: no task of the graph in session empty-run-CCCC33 could be read" in shown.err

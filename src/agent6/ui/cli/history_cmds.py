@@ -58,7 +58,7 @@ def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
         # No id: every session in every bucket, so a search right after an `ask` finds it.
         targets = common.all_session_dirs(cwd)
         if not targets:
-            print("[agent6] no sessions to search yet.")
+            print(common.nothing_yet())
             return 1
     argv: list[str] = [rg, "--json"]
     if fixed:
@@ -558,7 +558,7 @@ def _cmd_history_graph(session_id: str) -> int:
         session_id: The session, or "" for the newest with a graph.
 
     Returns:
-        The exit code; 2 when the session cannot be resolved or has no graph.
+        The exit code; 2 when the session cannot be resolved or no node file can be read.
     """
     cwd = pathlib.Path.cwd()
     if session_id:
@@ -571,8 +571,8 @@ def _cmd_history_graph(session_id: str) -> int:
     else:
         found = common.newest_layout_holding(cwd, "graph")
         if found is None:
-            common.error(f"no sessions with a graph under {paths.state_dir(cwd)}")
-            return 2
+            print(common.nothing_yet("sessions with a task graph"))
+            return 0
         layout = found
         print(
             f"[agent6] showing graph for most recent session: {layout.session_id}",
@@ -582,8 +582,12 @@ def _cmd_history_graph(session_id: str) -> int:
     target_id = layout.session_id
     nodes, unread = storage.load_with_holds(layout)
     if not nodes:
-        common.error(f"session {target_id} has no persisted graph nodes")
-        return 2
+        # The load names each file it skipped: a graph that cannot be read is not an empty one.
+        if any(layout.graph_dir.rglob("*.md")):
+            common.error(f"no task of the graph in session {target_id} could be read")
+            return 2
+        print(f"no task graph in session {target_id}.")
+        return 0
 
     print(f"Session id: {target_id}")
     print()

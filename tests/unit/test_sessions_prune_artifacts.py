@@ -89,11 +89,14 @@ def test_prune_artifacts_keeps_recovery_and_records_counts_and_sequence(
     assert layout.session_id in out and all(f"{name}/" in out for name in names)
     assert "outputs/ (2 files)" in out
     stamp = receipt["pruned_at"]
-    assert entry.main(["sessions", "transcript", layout.session_id]) == 2
-    notice = capsys.readouterr().err
-    assert stamp in notice and all(f"{name}/" in notice for name in names)
-    assert entry.main(["sessions", "transcript"]) == 2
-    assert stamp in capsys.readouterr().err
+    for args in (["transcript", layout.session_id], ["transcript"]):
+        assert entry.main(["sessions", *args]) == 0
+        shown = capsys.readouterr()
+        assert stamp in shown.err and all(f"{name}/" in shown.err for name in names)
+        assert shown.out == f"no transcripts in session {layout.session_id}.\n"
+    assert entry.main(["sessions", "transcript", "--json"]) == 2
+    shown = capsys.readouterr()
+    assert stamp in shown.err and shown.out == ""
     assert entry.main(["fork", layout.session_id, "--at-turn", "1", "--no-run"]) == 2
     assert stamp in capsys.readouterr().err
     assert loop_snapshot.load_session_snapshot(layout.session_dir / "loop_state.json").messages

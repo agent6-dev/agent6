@@ -641,12 +641,13 @@ def test_a_scoped_search_names_the_session_it_searched(
 
 
 @pytest.mark.parametrize("verb", ["graph", "transcript"])
-def test_cross_bucket_inspection_errors_call_an_ask_a_session(
+def test_an_empty_ask_is_a_session_with_nothing_to_show(
     verb: str,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """A session without a graph or a transcript exited 2 with an `ERROR`."""
     from agent6 import paths
     from agent6.sessions import layout
     from agent6.ui.cli import entry
@@ -658,10 +659,61 @@ def test_cross_bucket_inspection_errors_call_an_ask_a_session(
         json.dumps({"type": "session.start", "mode": "ask"}) + "\n", encoding="utf-8"
     )
 
-    assert entry.main(["sessions", verb, "ask-one-AAAAAA"]) == 2
-    err = capsys.readouterr().err
-    assert "session ask-one-AAAAAA has no" in err
-    assert "run ask-one-AAAAAA" not in err
+    assert entry.main(["sessions", verb, "ask-one-AAAAAA"]) == 0
+    what = {"graph": "task graph", "transcript": "transcripts"}[verb]
+    assert capsys.readouterr() == (f"no {what} in session ask-one-AAAAAA.\n", "")
+    assert entry.main(["sessions", verb, "no-such-session"]) == 2
+    assert "ERROR" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("args", "what", "code"),
+    [
+        (["sessions", "graph"], "sessions with a task graph", 0),
+        (["sessions", "transcript"], "sessions with transcripts", 0),
+        (["history", "search", "NEEDLE"], "sessions", 1),
+    ],
+)
+def test_a_fresh_repository_has_nothing_to_show_and_names_the_way_out(
+    args: list[str],
+    what: str,
+    code: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each verb had its own words here, and two of them called a fresh repository an error."""
+    from agent6.ui.cli import entry
+
+    if args[0] == "history" and shutil.which("rg") is None:
+        pytest.skip("ripgrep is not installed")
+    monkeypatch.chdir(tmp_path)
+    assert entry.main(args) == code
+    assert capsys.readouterr() == (f'no {what} yet. Start one with `agent6 run "<task>"`.\n', "")
+
+
+def test_an_unreadable_transcript_a_bad_window_and_json_stay_errors(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only a session that holds no transcript has nothing to show."""
+    from agent6.ui.cli import entry
+
+    monkeypatch.chdir(tmp_path)
+    transcript = ["sessions", "transcript"]
+    assert entry.main([*transcript, "--seq", "7-3"]) == 2
+    assert "--seq expects N or N-M" in capsys.readouterr().err
+    assert entry.main([*transcript, "--json"]) == 2
+    assert "ERROR: no sessions with transcripts under" in capsys.readouterr().err
+    layout = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "broken-one")
+    layout.ensure()
+    layout.logs_path.write_text('{"type": "session.start"}\n', encoding="utf-8")
+    assert entry.main([*transcript, "broken-one", "--json"]) == 2
+    assert capsys.readouterr().err == "ERROR: session broken-one has no transcripts\n"
+    layout.transcripts_dir.mkdir(exist_ok=True)
+    (layout.transcripts_dir / "0001.json").write_text("{", encoding="utf-8")
+    assert entry.main([*transcript, "broken-one"]) == 2
+    shown = capsys.readouterr()
+    assert shown == ("", "ERROR: no transcript in session broken-one could be read\n")
 
 
 def test_an_unscoped_no_match_names_the_sessions_root_it_read(

@@ -39,15 +39,18 @@ def parse_seq_window(spec: str) -> tuple[int, int] | None:
     return n, n
 
 
-def transcript_layout(cwd: pathlib.Path, session_id: str) -> sessions_layout.SessionLayout | int:
+def transcript_layout(
+    cwd: pathlib.Path, session_id: str, *, as_json: bool
+) -> sessions_layout.SessionLayout | int:
     """Resolve the session whose transcripts to render.
 
     Args:
         cwd: The repo.
         session_id: The id, or "" for the newest session with transcripts or a prune receipt.
+        as_json: The caller prints JSON, so finding no session is an error.
 
     Returns:
-        The layout, or the exit code of a printed error.
+        The layout, or the exit code after a printed error or the line that there is none.
     """
     if session_id:
         try:
@@ -57,8 +60,11 @@ def transcript_layout(cwd: pathlib.Path, session_id: str) -> sessions_layout.Ses
             return 2
     found = common.newest_layout_holding(cwd, "transcripts", "pruned.json")
     if found is None:
-        common.error(f"no sessions with transcripts under {paths.state_dir(cwd)}")
-        return 2
+        if as_json:
+            common.error(f"no sessions with transcripts under {paths.state_dir(cwd)}")
+            return 2
+        print(common.nothing_yet("sessions with transcripts"))
+        return 0
     print(f"[agent6] transcript for most recent session: {found.session_id}", file=sys.stderr)
     return found
 
@@ -97,6 +103,29 @@ def _restarts(logs: pathlib.Path, mode: str) -> dict[str, list[str]]:
     return restarts
 
 
+def _say_none(layout: sessions_layout.SessionLayout, *, as_json: bool, pruned: bool) -> int:
+    """Say that no transcript of the session loaded.
+
+    Args:
+        layout: The session.
+        as_json: The caller prints JSON, so having none is an error.
+        pruned: A printed notice already says that they were pruned.
+
+    Returns:
+        The exit code: 0 when the session holds none and the caller prints text, else 2.
+    """
+    if as_json:
+        if not pruned:
+            common.error(f"session {layout.session_id} has no transcripts")
+        return 2
+    # The load skips a file it cannot read, and that is not an absent transcript.
+    if any(layout.transcripts_dir.glob("*.json")):
+        common.error(f"no transcript in session {layout.session_id} could be read")
+        return 2
+    print(f"no transcripts in session {layout.session_id}.")
+    return 0
+
+
 def cmd_transcript(
     session_id: str, *, as_json: bool, no_thinking: bool, tools: str, seq: str
 ) -> int:
@@ -114,14 +143,14 @@ def cmd_transcript(
         seq: The `--seq` call window.
 
     Returns:
-        The exit code; 2 for a bad window or an unresolvable session.
+        The exit code; 2 for a bad window, a session that cannot be resolved, transcripts that
+        cannot be read, or no transcripts with `as_json`.
     """
-    layout = transcript_layout(pathlib.Path.cwd(), session_id)
-    if isinstance(layout, int):
-        return layout
-
     try:
         window = parse_seq_window(seq)
+        layout = transcript_layout(pathlib.Path.cwd(), session_id, as_json=as_json)
+        if isinstance(layout, int):
+            return layout
         pruned = retention.read_pruned(layout.session_dir)
         if pruned is not None:
             common.note(pruned.notice(layout.session_id))
@@ -134,9 +163,7 @@ def cmd_transcript(
         )
         return 2
     if not transcripts:
-        if pruned is None:
-            common.error(f"session {layout.session_id} has no transcripts")
-        return 2
+        return _say_none(layout, as_json=as_json, pruned=pruned is not None)
 
     if as_json:
         if window is not None:
