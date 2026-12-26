@@ -27,6 +27,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.tools import child_tools, results, tool_errors
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel.session import log as session_log
+from agent6.viewmodel.session import status as session_status
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -143,17 +144,18 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
             ):
                 state = parallel_merge.merge_words(child.returned, record.place(sid))
             title = next((ln.strip() for ln in child.task.splitlines() if ln.strip()), "")
+            # The child's own execution has not ended: it can still take a steer.
+            live = state in ("starting", "running", "in review", "stopping") or state.startswith(
+                child_questions.WAITING_ON
+            )
             # A wait has something to wait for: the child itself, or the judges ranking it.
-            running = state in (
-                "starting",
-                "running",
-                "in review",
-                "stopping",
-                "being ranked",
-            ) or state.startswith(child_questions.WAITING_ON)
+            running = live or state == "being ranked"
             mergeable = child_merge.available(child, model_git=not dispatcher.chain.ref)
             if child_merge.pending(child):
                 state = "merge requested"
+            elif live and (note := _steer_note(dispatcher, sid)):
+                # Every reader above compared the state without the note.
+                state = f"{state} · {note}"
             commits = (
                 child_dispatch.read_commit_count(dispatcher.session_dir.with_name(sid), child)
                 if not child.queued and sessions_layout.is_safe_session_id(sid)
@@ -172,6 +174,21 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
                 )
             )
     return tuple(lines)
+
+
+def _steer_note(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> str:
+    """Return the roster's note for a steer a running child has not taken yet, or "".
+
+    The instruction's first nonblank line without its parent's heading, cut as a task is.
+    """
+    directory = child_questions.child_dir(dispatcher, child)
+    steer = session_status.queued_steer(directory) if directory is not None else None
+    if steer is None:
+        return ""
+    text, behind = steer
+    said = text.removeprefix(operator_bridge.PARENT_STEERING)
+    line = next((ln.strip() for ln in said.splitlines() if ln.strip()), "")
+    return session_status.queued_steer_note(task_text.clip_title(line, 80), behind)
 
 
 def wait_for(

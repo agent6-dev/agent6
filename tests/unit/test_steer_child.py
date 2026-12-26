@@ -254,10 +254,10 @@ def test_finish_review_holds_the_child_on_both_parent_rosters(tmp_path: pathlib.
     assert "in review" in said and "queued" in said and "another turn" in said
     with log.open("a") as out:
         out.write(json.dumps({"type": "review.skipped", **panel, "reason": "budget"}) + "\n")
-    assert (
-        vm_children.children_of(parent)[0].status
-        == child_work.roster(dispatcher)[0].state
-        == "running"
+    assert vm_children.children_of(parent)[0].status == "running"
+    # The steer sent during the review waits in the child's slot: the parent's roster says so.
+    assert child_work.roster(dispatcher)[0].state == (
+        "running · steer queued, not yet delivered: check the test"
     )
 
 

@@ -432,17 +432,37 @@ def status_for_session_dir(
         reason = " · ".join(_pending_notes(facts.pending_questions, session_dir, ""))
     if word in LIVE_STATUS_WORDS and (note := _stop_note(session_dir)):
         reason = f"{reason} · {note}" if reason else note
-    if ipc_steer.steer_request_pending(session_dir):
-        try:
-            steer = (session_dir / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
-        except (OSError, ValueError):
-            steer = ""
-        if steer and steer.lower() not in ipc_steer.STEER_VERBS:
-            note = f"steer queued, not yet delivered: {steer}"
-            if behind := len(ipc_steer.queued_steers(session_dir)):
-                note += f" (+{behind} more queued)"
-            reason = f"{reason} · {note}" if reason else note
+    if (steer := queued_steer(session_dir)) is not None:
+        note = queued_steer_note(*steer)
+        reason = f"{reason} · {note}" if reason else note
     return word, reason
+
+
+def queued_steer(session_dir: pathlib.Path) -> tuple[str, int] | None:
+    """Return the instruction a session has not taken yet, and how many wait behind it.
+
+    Args:
+        session_dir: The session's dir.
+
+    Returns:
+        The pending steer's text, stripped, and the count queued behind it; None when no
+        steer is pending, or the one in the slot is blank or a steer verb.
+    """
+    if not ipc_steer.steer_request_pending(session_dir):
+        return None
+    try:
+        steer = (session_dir / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return None
+    if not steer or steer.lower() in ipc_steer.STEER_VERBS:
+        return None
+    return steer, len(ipc_steer.queued_steers(session_dir))
+
+
+def queued_steer_note(text: str, behind: int) -> str:
+    """Return the words every surface shows for a steer its session has not taken yet."""
+    note = f"steer queued, not yet delivered: {text}"
+    return f"{note} (+{behind} more queued)" if behind else note
 
 
 def _stop_note(session_dir: pathlib.Path) -> str:
