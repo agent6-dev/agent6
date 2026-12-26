@@ -1898,7 +1898,7 @@ def test_a_machine_moved_away_in_the_middle_of_a_read_never_reads_stopped(
     monkeypatch.setattr(machine_journal.MachineJournal, "read", read_as_it_moves)
     sent: list[dict[str, Any]] = []
     chan = sse.SseChannel(send=lambda frame: sent.append(frame) or True, ping=lambda: True)
-    sse.stream_machine(chan, inst, claim=lambda: None)
+    sse.stream_machine(chan, inst, repo=tmp_path, claim=lambda: None)
     first, last = sent
     assert first["machine"]["status"] == "running"
     assert last["type"] == "error" and "machine file not found" in last["error"]
@@ -3423,7 +3423,7 @@ def test_the_machine_stream_error_frame_is_typed_like_the_run_streams(
 
     sent: list[Any] = []
     chan = sse.SseChannel(send=lambda frame: sent.append(frame) or True, ping=lambda: True)
-    sse.stream_machine(chan, tmp_path / "no-such-machine", claim=lambda: None)
+    sse.stream_machine(chan, tmp_path / "no-such-machine", repo=tmp_path, claim=lambda: None)
     assert len(sent) == 1
     assert sent[0]["type"] == "error" and sent[0]["error"]
 

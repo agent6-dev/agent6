@@ -42,17 +42,18 @@ def _run_intent(repo_root: pathlib.Path, target: str) -> tuple[bool, str | None]
     return (True, None)
 
 
-def _machine_json_snapshot(machine_dir: pathlib.Path) -> int:
+def _machine_json_snapshot(machine_dir: pathlib.Path, repo: pathlib.Path) -> int:
     """Print a machine's snapshot as one JSON object.
 
     Args:
         machine_dir: The machine instance's directory.
+        repo: The repository the machine ran in.
 
     Returns:
         The exit code; 1 when the machine or its journal cannot be read.
     """
     try:
-        snap = wire.machine_snapshot(machine_dir)
+        snap = wire.machine_snapshot(machine_dir, repo=repo)
     except (
         machine_journal.JournalError
     ) as exc:  # a MachineError too: the corrupt-journal wording first
@@ -66,11 +67,12 @@ def _machine_json_snapshot(machine_dir: pathlib.Path) -> int:
     return 0
 
 
-def _machine_watch_tui(machine_dir: pathlib.Path) -> int:
+def _machine_watch_tui(machine_dir: pathlib.Path, repo: pathlib.Path) -> int:
     """Open the full-screen machine watch.
 
     Args:
         machine_dir: The machine instance's directory.
+        repo: The repository the machine ran in.
 
     Returns:
         The exit code; 2 for an instance recorded with the old output keys or without a
@@ -91,7 +93,7 @@ def _machine_watch_tui(machine_dir: pathlib.Path) -> int:
             " without one."
         )
         return 2
-    return machines.run_machine_watch_tui(machine_dir, spec)
+    return machines.run_machine_watch_tui(machine_dir, spec, repo)
 
 
 def _cmd_watch_target(  # noqa: PLR0911
@@ -153,8 +155,10 @@ def _cmd_watch_target(  # noqa: PLR0911
             common.error("--raw applies to sessions, not machines.")
             return 2
         if json_out:
-            return _machine_json_snapshot(machine_dir)
-        return _machine_watch_tui(machine_dir) if tui else machine_cmds._cmd_machine_watch(target)
+            return _machine_json_snapshot(machine_dir, cwd)
+        if tui:
+            return _machine_watch_tui(machine_dir, cwd)
+        return machine_cmds._cmd_machine_watch(target)
 
     common.error(
         id.live_elsewhere(target)

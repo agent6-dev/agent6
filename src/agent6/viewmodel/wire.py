@@ -288,7 +288,10 @@ def session_snapshot(
 
 
 def machine_snapshot(
-    machine_dir: pathlib.Path, *, execution: machine_logs.AgentExecution | None = None
+    machine_dir: pathlib.Path,
+    *,
+    repo: pathlib.Path,
+    execution: machine_logs.AgentExecution | None = None,
 ) -> dict[str, Any]:
     """Fold a machine instance's state into the wire dict.
 
@@ -303,9 +306,12 @@ def machine_snapshot(
         spend.input_tokens: Recorded input tokens.
         spend.output_tokens: Recorded output tokens.
         spend.in_flight_state: The agent-state execution still in flight, or null.
+        work_line: The branch that holds the machine's unmerged work and the command that merges
+            it; absent when there is none.
 
     Args:
         machine_dir: The instance's dir.
+        repo: The repository the machine ran in.
         execution: The newest agent execution to fold in, when the caller has it.
 
     Returns:
@@ -319,9 +325,8 @@ def machine_snapshot(
     events = machine_journal.MachineJournal(machine_dir).read()
     ms = machine_state.fold_machine(spec, events)
     d = machine_state.machine_state_as_dict(ms, machine_dir, execution=execution)
-    spend, in_flight = machine_logs.machine_spend(
-        events, machine_dir, alive=process.worker_is_alive(machine_dir)
-    )
+    alive = process.worker_is_alive(machine_dir)
+    spend, in_flight = machine_logs.machine_spend(events, machine_dir, alive=alive)
     d["spend"] = {
         "cost_usd": spend.usd,
         "usd_partial": spend.partial,
@@ -330,4 +335,6 @@ def machine_snapshot(
         "output_tokens": spend.output_tokens,
         "in_flight_state": in_flight,
     }
+    if line := machine_state.work_line(repo, spec, ms, alive=alive):
+        d["work_line"] = line
     return d

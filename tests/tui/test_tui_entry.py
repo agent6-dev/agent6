@@ -83,7 +83,7 @@ _WAYS = ("tui", "tui r1", "attach --tui r1", "module")
 _MACHINE = "attach --tui tiny"
 
 
-@pytest.mark.parametrize("how", _WAYS)
+@pytest.mark.parametrize("how", [*_WAYS, _MACHINE])
 def test_a_config_that_does_not_load_refuses_before_a_view_opens(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

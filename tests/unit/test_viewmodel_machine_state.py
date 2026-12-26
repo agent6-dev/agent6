@@ -11,9 +11,11 @@ from typing import Any
 
 import pytest
 
+from agent6 import errors
 from agent6.machine import journal as machine_journal
 from agent6.machine import semantics
 from agent6.sessions import process
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import tail
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
@@ -786,3 +788,75 @@ def test_the_wire_form_names_a_stopped_and_a_dead_machine_as_resumable(
     assert dead["refusals"] == stopped["refusals"]
     (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
     assert "worker_lost" not in machine_state.machine_state_as_dict(live, d)
+
+
+COMMITS = TINY.replace(
+    "[states.route]",
+    """[schemas.r]
+ok = "bool"
+
+[vars.agent]
+out = { type = "r" }
+
+[states.work]
+kind = "agent"
+mode = "run"
+prompt = "work"
+output = "out"
+timeout_s = 60
+on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
+
+[states.route]""",
+).replace('{ if = "n == 0", goto = "done" }', '{ if = "n == 0", goto = "work" }')
+
+
+def _commits(tmp_path: pathlib.Path):
+    """Return the spec and the fold of a machine with a run state that has not ended."""
+    f = tmp_path / "commits.asm.toml"
+    f.write_text(COMMITS, encoding="utf-8")
+    spec = semantics.load_machine(f)
+    return spec, machine_state.fold_machine(spec, [])
+
+
+def test_the_work_line_waits_for_the_worker_to_leave_an_unended_machine(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A live worker still moves the branch, so the line shows once it left or the machine ended."""
+    spec, ms = _commits(tmp_path)
+
+    def exists(*_: object) -> bool:
+        return True
+
+    def merged(*_: object) -> bool:
+        return False
+
+    monkeypatch.setattr(ref_read, "branch_exists", exists)
+    monkeypatch.setattr(ref_read, "is_ancestor", merged)
+    branch = "agent6/machine-tiny"
+    line = f"changes are on {branch}; merge with: `git merge {branch}`"
+    assert machine_state.work_line(tmp_path, spec, ms, alive=True) == ""
+    assert machine_state.work_line(tmp_path, spec, ms, alive=False) == line
+    end = machine_journal.MachineEnd(ts="t", status="ok", reason="r", state="done", transitions=1)
+    ended = machine_state.fold_machine(spec, [end])
+    assert machine_state.work_line(tmp_path, spec, ended, alive=True) == line
+
+
+@pytest.mark.parametrize("case", ["no run state", "git cannot read"])
+def test_no_work_line_without_a_run_state_or_a_readable_repository(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A machine that commits nothing starts no git; an error of git leaves the line out."""
+    asked: list[object] = []
+
+    def refuse(*args: object) -> bool:
+        asked.append(args)
+        raise errors.GitError("no repository here")
+
+    monkeypatch.setattr(ref_read, "branch_exists", refuse)
+    if case == "no run state":
+        spec = _spec(tmp_path)
+        ms = machine_state.fold_machine(spec, [])
+    else:
+        spec, ms = _commits(tmp_path)
+    assert machine_state.work_line(tmp_path, spec, ms, alive=False) == ""
+    assert bool(asked) == (case == "git cannot read")

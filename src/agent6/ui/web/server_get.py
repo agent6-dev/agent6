@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 # These views start git in this process. The empty string names the run's own view.
 SESSION_GIT_VIEWS = frozenset({"", "diff", "events", "merge", "receipt"})
 DRAFT_GIT_VIEWS = frozenset({"diff", "events"})
+MACHINE_GIT_VIEWS = frozenset({"", "events"})
 
 
 def send_metrics(handler: server._Handler) -> None:
@@ -444,16 +445,16 @@ def route_machine(handler: server._Handler, name: str, sub: str) -> None:
         handler.send_json({"error": f"no machine {name!r}"}, status=404)
         return
     try:
-        if sub == "":
-            handler.send_json(wire.machine_snapshot(machine_dir))
+        if sub in MACHINE_GIT_VIEWS:
+            server_files.under_git_policy(
+                handler, functools.partial(machine_git_view, handler, machine_dir, sub)
+            )
         elif sub == "session":
             handler.send_json(
                 model.machine_session_snapshot(machine_dir, config_paths=handler.config_paths)
             )
         elif sub == "conversation":
             handler.send_json(model.machine_conversation_payload(machine_dir))
-        elif sub == "events":
-            handler.sse_machine(machine_dir)
         elif sub == "draft":
             q = parse.parse_qs(parse.urlsplit(handler.path).query)
             shown = (q.get("state_dir") or [""])[0]
@@ -463,3 +464,11 @@ def route_machine(handler: server._Handler, name: str, sub: str) -> None:
             handler.send_json({"error": f"not found: machine/{name}/{sub}"}, status=404)
     except schema.MachineError as exc:
         handler.send_json({"error": f"machine {name!r}: {'; '.join(exc.problems)}"}, status=422)
+
+
+def machine_git_view(handler: server._Handler, machine_dir: pathlib.Path, sub: str) -> None:
+    """Send a machine's snapshot, or stream it; each runs git."""
+    if sub == "":
+        handler.send_json(wire.machine_snapshot(machine_dir, repo=handler.cwd))
+    else:
+        handler.sse_machine(machine_dir)

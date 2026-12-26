@@ -209,7 +209,7 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   }
 
   const transitions = m.transitions || [];
-  if (cardChanged(cards, 'path', [transitions, m.ended, m.worker_lost, m.wait_line])) {
+  if (cardChanged(cards, 'path', [transitions, m.ended, m.worker_lost, m.wait_line, m.work_line])) {
     // Emptying the pane resets its offset: read the reader's place first.
     const follows = pathFollows(pathBody, ctx), kept = pathBody.scrollTop;
     pathBody.innerHTML = '';
@@ -229,6 +229,7 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
     if (m.ended) path.appendChild(el('div', 'muted', `ended: ${m.ended.status} (${m.ended.reason}) at ${m.ended.state}`));
     if (m.worker_lost) path.appendChild(el('div', 'muted', `${m.status}: ${esc(m.worker_lost.reason)} at ${esc(m.worker_lost.state)}; resumable`));
     if (m.wait_line) path.appendChild(el('div', 'muted')).append(withCode(m.wait_line));
+    if (m.work_line) path.appendChild(el('div', 'muted')).append(withCode(m.work_line));
     pathBody.appendChild(path);
     if (follows) pathToEnd(pathBody, ctx); else pathBody.scrollTop = kept;
   }

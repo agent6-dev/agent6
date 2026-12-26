@@ -255,6 +255,7 @@ def stream_machine(
     chan: SseChannel,
     machine_dir: pathlib.Path,
     *,
+    repo: pathlib.Path,
     claim: Callable[[], None],
     config_paths: tuple[pathlib.Path, ...] = (),
 ) -> None:
@@ -272,6 +273,7 @@ def stream_machine(
     Args:
         chan: The client's socket writes.
         machine_dir: The machine instance's directory.
+        repo: The repository the machine ran in.
         claim: Registers the server as the instance's front-end. A restart moves the claim away;
             without one, the next run denies an approval, or waits under the away mode `wait`.
         config_paths: The server's `--config` files.
@@ -292,7 +294,9 @@ def stream_machine(
                     machine_dir, fold=fold, config_paths=config_paths
                 )
                 payload = {
-                    "machine": wire.machine_snapshot(machine_dir, execution=fold.execution()),
+                    "machine": wire.machine_snapshot(
+                        machine_dir, repo=repo, execution=fold.execution()
+                    ),
                     "session": session,
                 }
                 blob = json.dumps(payload, sort_keys=True)

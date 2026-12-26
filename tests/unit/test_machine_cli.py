@@ -2356,6 +2356,34 @@ run_commands = "ask"
     return repo, run
 
 
+def test_status_names_the_branch_that_holds_unmerged_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only the run's ending named the branch; `machine status` and `attach --json` did not."""
+    repo, _ = _ended_run_machine(tmp_path, monkeypatch, capsys)
+    branch = "agent6/machine-run-warn"
+    _git_init(repo)
+    work = subprocess.run(
+        ["git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "work"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    subprocess.run(["git", "update-ref", f"refs/heads/{branch}", work], cwd=repo, check=True)
+
+    def shown() -> tuple[bool, str | None]:
+        assert entry.main(["machine", "status", "run-warn"]) == 0
+        status = capsys.readouterr().out.splitlines()
+        assert entry.main(["attach", "run-warn", "--json"]) == 0
+        return f"  {line}" in status, json.loads(capsys.readouterr().out).get("work_line")
+
+    line = f"changes are on {branch}; merge with: `git merge {branch}`"
+    assert shown() == (True, line)
+    subprocess.run(["git", "merge", "-q", branch], cwd=repo, check=True)
+    assert shown() == (False, None)
+
+
 @pytest.mark.parametrize("refusal", ["a pack", "no provider key"])
 def test_a_refused_restart_leaves_the_ended_instance_in_place(
     tmp_path: pathlib.Path,

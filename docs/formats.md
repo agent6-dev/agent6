@@ -389,6 +389,7 @@ A machine's `attach --json` and `/api/machine/<name>` read `MachineState` with t
 - `spend.input_tokens` (`JSON`): Recorded input tokens.
 - `spend.output_tokens` (`JSON`): Recorded output tokens.
 - `spend.in_flight_state` (`JSON`): The agent-state execution still in flight, or null.
+- `work_line` (`JSON`): The branch that holds the machine's unmerged work and the command that merges it; absent when there is none.
 
 ## Journal
 

@@ -403,9 +403,9 @@ def test_machine_snapshot_carries_the_dir_status_word(tmp_path: pathlib.Path) ->
     md.mkdir(parents=True)
     (md / "machine.asm.toml").write_text(TINY_MACHINE, encoding="utf-8")
     (md / "journal.jsonl").write_text("", encoding="utf-8")
-    assert wire.machine_snapshot(md)["status"] == "stopped"  # no wait, no worker
+    assert wire.machine_snapshot(md, repo=tmp_path)["status"] == "stopped"  # no wait, no worker
     (md / "wait.json").write_text('{"state":"route","wake_epoch":9999999999.0}\n', encoding="utf-8")
-    assert wire.machine_snapshot(md)["status"] == "waiting"  # parked
+    assert wire.machine_snapshot(md, repo=tmp_path)["status"] == "waiting"  # parked
 
 
 def test_the_hub_lists_an_installed_machine_by_name_and_origin(tmp_path: pathlib.Path) -> None:
@@ -1162,7 +1162,7 @@ reason = "routed"
             fact=journal.BranchFact(clause_index=0),
         )
     )
-    snap = wire.machine_snapshot(tmp_path)
+    snap = wire.machine_snapshot(tmp_path, repo=tmp_path)
     assert snap["spend"]["cost_usd"] == 0.0
     assert "usd" not in snap["spend"]
 

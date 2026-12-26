@@ -145,10 +145,13 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     """
     )
 
-    def __init__(self, instance_dir: pathlib.Path, spec: schema.MachineSpec) -> None:
+    def __init__(
+        self, instance_dir: pathlib.Path, spec: schema.MachineSpec, repo: pathlib.Path
+    ) -> None:
         super().__init__()
         self._root = instance_dir
         self._spec = spec
+        self._repo = repo
         self._journal = machine_journal.MachineJournal(instance_dir)
         self._cursor = machine_watch.MachineWatchCursor()
         # The streamed text the log has yet to show, and the kind of delta it came as.
@@ -451,6 +454,8 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 alive=probes.alive,
                 include_poke=False,
             )
+        if line := machine_state.work_line(self._repo, self._spec, ms, alive=probes.alive):
+            head += "\n" + line
         self.query_one("#mw-head", textual_widgets.Static).update(rich_text.Text(head))
         table = self.query_one("#mw-states", textual_widgets.DataTable)
         for s in ms.states:
@@ -1001,7 +1006,7 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             self.app.notify(f"cannot load {path.name}: {exc}", severity="error", timeout=8.0)
             return
         instance = layout.machines_root(self.agent6_dir) / spec.machine
-        self.app.push_screen(MachineWatchScreen(instance, spec))
+        self.app.push_screen(MachineWatchScreen(instance, spec, self.repo_cwd))
 
     def action_create(self) -> None:
         """Ask for a task and author a machine from it."""
@@ -1067,18 +1072,23 @@ class _MachineWatchApp(theme.PlainNotify, theme.MuxPointerShapes, textual_app.Ap
     """
     )
 
-    def __init__(self, instance_dir: pathlib.Path, spec: schema.MachineSpec) -> None:
+    def __init__(
+        self, instance_dir: pathlib.Path, spec: schema.MachineSpec, repo: pathlib.Path
+    ) -> None:
         super().__init__()
         self._instance = instance_dir
         self._spec = spec
+        self._repo = repo
 
     def on_mount(self) -> None:
         """Apply the saved theme and push the watch screen."""
         theme.setup_theme(self)
-        self.push_screen(MachineWatchScreen(self._instance, self._spec))
+        self.push_screen(MachineWatchScreen(self._instance, self._spec, self._repo))
 
 
-def run_machine_watch_tui(instance_dir: pathlib.Path, spec: schema.MachineSpec) -> int:
+def run_machine_watch_tui(
+    instance_dir: pathlib.Path, spec: schema.MachineSpec, repo: pathlib.Path
+) -> int:
     """Return 0 once the operator leaves the watch view over an instance; a crash raises."""
-    tui_app.run_app(_MachineWatchApp(instance_dir, spec))
+    tui_app.run_view(_MachineWatchApp(instance_dir, spec, repo))
     return 0

@@ -77,7 +77,7 @@ async def _tui(repo: pathlib.Path, instance: pathlib.Path) -> tuple[str, str]:
         page = await waits.mounted(pilot, machines.MachinesScreen)
         row = page.query_one("#machines", widgets.DataTable).get_row_at(0)
         spec = semantics.load_machine(repo / "gate.asm.toml")
-        host.push_screen(machines.MachineWatchScreen(instance, spec))
+        host.push_screen(machines.MachineWatchScreen(instance, spec, repo))
         watch = await waits.mounted(pilot, machines.MachineWatchScreen)
         head = str(watch.query_one("#mw-head", widgets.Static).render())
     return str(row[1]), re.split(r" {3}", head)[1]

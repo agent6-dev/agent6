@@ -265,6 +265,15 @@ def _cmd_machine_status(machine_id: str) -> int:
     alive = probes.alive
     spend, inflight_state = machine_logs.machine_spend(events, root, alive=alive)
     word = probes.status_word(ms)
+    # Read before the first print: git's first call loads the config, which can refuse.
+    notes = (
+        # The armed record is the wait a poke wakes; a timed one wakes on its own under a worker.
+        machine_state.wait_line(machine_id, pending.state, pending.wake_at, alive=alive)
+        if pending is not None
+        else "",
+        f"pending wait: unreadable ({pending_note})" if pending_note else "",
+        machine_state.work_line(cwd, spec, ms, alive=alive),
+    )
 
     print(f"machine: {spec.machine} (v{spec.version})")
     if alive and word == "running":
@@ -286,12 +295,8 @@ def _cmd_machine_status(machine_id: str) -> int:
         f"  spend: {budget_usage.format_usd(spend.usd, partial=spend.partial)}"
         f" (in={spend.input_tokens} tok, out={spend.output_tokens} tok{cached})"
     )
-    if pending is not None:
-        # The armed record is the wait a poke wakes; a timed one wakes on its own under a worker.
-        line = machine_state.wait_line(machine_id, pending.state, pending.wake_at, alive=alive)
-        print(f"  {line}")
-    if pending_note:
-        print(f"  pending wait: unreadable ({pending_note})")
+    for note in filter(None, notes):
+        print(f"  {note}")
     poked, poke_payload = journal.read_pending_poke()
     if poked:
         shown = "bare" if poke_payload is None else json.dumps(poke_payload, ensure_ascii=False)

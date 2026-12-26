@@ -28,6 +28,7 @@ from agent6.ui.tui import prompts as tui_prompts
 from agent6.viewmodel.machine import logs as machine_logs
 from agent6.viewmodel.machine import state as machine_state
 from tests.tui import waits
+from tests.unit.test_git_history import _git
 
 # A no-I/O machine that reaches a terminal at once, so `machine run` finishes with no model or jail.
 TINY = """
@@ -211,7 +212,7 @@ def test_watch_screen_carries_the_menu_bar_and_its_items_resolve(
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -251,7 +252,7 @@ def test_watch_screen_shows_states_transitions_and_end(
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -298,7 +299,7 @@ def test_watch_screen_does_not_reannounce_a_stale_end(
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -336,7 +337,7 @@ def test_watch_screen_disables_steer_and_message_when_ended(
 
     class _WatchHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WatchHost()
@@ -385,7 +386,7 @@ def test_watch_screen_suppresses_phantom_thinking_on_an_ended_machine(
 
     class _WatchHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WatchHost()
@@ -714,7 +715,7 @@ def test_watch_screen_survives_corrupt_journal(tmp_path: pathlib.Path) -> None:
 
     class _WatchHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WatchHost()
@@ -756,7 +757,7 @@ def test_watch_screen_tolerates_torn_utf8_state_log(tmp_path: pathlib.Path) -> N
 
     class _WatchHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WatchHost()
@@ -835,7 +836,7 @@ def test_watch_screen_refuses_a_steer_no_state_would_read(
 
     class _WatchHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WatchHost()
@@ -872,7 +873,7 @@ def test_watch_header_reads_a_corrupt_wait_as_waiting(tmp_path: pathlib.Path) ->
 
     class _WaitHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WaitHost()
@@ -913,7 +914,7 @@ def test_watch_header_names_the_reason_and_when_a_parked_machine_wakes(
 
     class _WaitHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WaitHost()
@@ -928,6 +929,35 @@ def test_watch_header_names_the_reason_and_when_a_parked_machine_wakes(
             assert "waiting · no worker   current: route" in first
             assert second.startswith("parked in 'route' with no worker running (due at 2100-01-01")
             assert head.size.height == 2
+
+    asyncio.run(scenario())
+
+
+def test_watch_header_names_the_branch_that_holds_an_ended_machines_work(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Only the run's ending in the terminal named the branch and its merge command."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "seed")
+    work = _git(tmp_path, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "work").strip()
+    _git(tmp_path, "update-ref", "refs/heads/agent6/machine-pair", work)
+    commits = PAIR.replace('kind = "agent"', 'kind = "agent"\nmode = "run"')
+    spec = semantics.load_machine(_write(tmp_path / "pair.asm.toml", commits))
+    instance = tmp_path / "machines" / "pair"
+    journal = machine_journal.MachineJournal(instance)
+    journal.ensure_dirs()
+    journal.begin(machine="pair", version=1)
+    end = machine_journal.MachineEnd(ts="t", status="ok", reason="r", state="done", transitions=2)
+    journal.append(end)
+
+    async def scenario() -> None:
+        app = machmod._MachineWatchApp(instance, spec, tmp_path)
+        async with app.run_test(size=(160, 40)) as pilot:
+            screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
+            first, last = str(screen.query_one("#mw-head", widgets.Static).render()).splitlines()
+            assert "ended: ok (r)" in first
+            branch = "agent6/machine-pair"
+            assert last == f"changes are on {branch}; merge with: `git merge {branch}`"
 
     asyncio.run(scenario())
 
@@ -956,7 +986,7 @@ def test_watch_footer_steer_key_follows_liveness(tmp_path: pathlib.Path) -> None
 
     class _LiveHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _LiveHost()
@@ -1014,7 +1044,7 @@ def test_watch_screen_offers_no_approval_on_a_dead_machine(tmp_path: pathlib.Pat
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -1073,7 +1103,7 @@ def test_watch_approval_follows_the_state_even_when_prompt_ids_repeat(
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -1126,7 +1156,7 @@ def test_an_answer_key_answers_a_watch_approval_from_either_pane(
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -1159,7 +1189,7 @@ def test_a_second_press_reaches_no_answered_watch_approval(tmp_path: pathlib.Pat
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -1184,7 +1214,7 @@ def test_enter_grants_a_watch_approval_only_on_a_selected_answer(tmp_path: pathl
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -1226,7 +1256,7 @@ def test_a_letter_typed_in_a_box_over_the_watch_screen_is_text(
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -1270,7 +1300,7 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     def field(app: _Host) -> widgets.Input:
         return app.screen.query_one("#ans-0", widgets.Input)
@@ -1498,7 +1528,7 @@ def test_watch_screen_stop_on_a_parked_machine_says_why(
 
     class _WatchHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WatchHost()
@@ -1530,7 +1560,7 @@ def test_watch_screen_asks_before_it_stops_a_machine(tmp_path: pathlib.Path) -> 
 
     class _WatchHost(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _WatchHost()
@@ -1652,7 +1682,9 @@ reason = "done"
 
         def on_mount(self) -> None:
             self.push_screen(
-                machmod.MachineWatchScreen(root, semantics.load_machine(root / "machine.asm.toml"))
+                machmod.MachineWatchScreen(
+                    root, semantics.load_machine(root / "machine.asm.toml"), tmp_path
+                )
             )
 
     out: list[str] = []
@@ -1744,7 +1776,7 @@ async def _watching(
     pair: _Pair, size: tuple[int, int]
 ) -> AsyncGenerator[tuple[machmod.MachineWatchScreen, Callable[[], list[str]]]]:
     """Open the watch with its timer stopped, so a test polls it; yield it and its log's rows."""
-    app = machmod._MachineWatchApp(pair.root, pair.spec)
+    app = machmod._MachineWatchApp(pair.root, pair.spec, pair.root)
     async with app.run_test(size=size) as pilot:
         screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
         assert screen._poll_timer is not None
@@ -1846,7 +1878,7 @@ def test_watch_footer_keeps_every_machine_verb_visible_and_gates_it(tmp_path: pa
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -1892,7 +1924,7 @@ def test_watch_footer_refreshes_when_only_poke_availability_changes(tmp_path: pa
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -1933,7 +1965,7 @@ def test_a_steer_to_a_machine_says_what_became_of_it(
     state = pair.root / "states" / "0000-work"
 
     async def scenario() -> None:
-        app = machmod._MachineWatchApp(pair.root, pair.spec)
+        app = machmod._MachineWatchApp(pair.root, pair.spec, pair.root)
         async with app.run_test(size=(120, 40)) as pilot:
             await waits.mounted(pilot, machmod.MachineWatchScreen)
             await pilot.press("s")
@@ -1976,7 +2008,7 @@ def test_a_steer_refused_while_its_modal_is_open_writes_nothing(tmp_path: pathli
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -2016,7 +2048,7 @@ def test_a_poke_refused_while_its_modal_is_open_writes_nothing(tmp_path: pathlib
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -2047,7 +2079,7 @@ def test_an_answer_submitted_after_the_worker_died_writes_nothing(tmp_path: path
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -2100,7 +2132,7 @@ def test_the_watch_poll_folds_the_machine_and_its_execution_once(tmp_path: pathl
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()
@@ -2132,7 +2164,7 @@ def test_the_machine_watch_title_is_agent6(tmp_path: pathlib.Path) -> None:
     machine_journal.MachineJournal(instance).begin(machine="tiny", version=1)
 
     async def scenario() -> None:
-        app = machmod._MachineWatchApp(instance, spec)
+        app = machmod._MachineWatchApp(instance, spec, tmp_path)
         async with app.run_test() as pilot:
             screen = await waits.mounted(pilot, machmod.MachineWatchScreen)
             assert str(screen.query_one(".app-title", widgets.Static).render()) == "agent6"
@@ -2163,7 +2195,7 @@ def test_a_click_on_a_stale_lit_verb_explains_itself_once(tmp_path: pathlib.Path
 
     class _Host(textual_app.App[None]):
         def on_mount(self) -> None:
-            self.push_screen(machmod.MachineWatchScreen(instance, spec))
+            self.push_screen(machmod.MachineWatchScreen(instance, spec, tmp_path))
 
     async def scenario() -> None:
         app = _Host()

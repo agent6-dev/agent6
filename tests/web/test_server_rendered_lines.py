@@ -161,7 +161,7 @@ def test_machine_transitions_and_spend_arrive_rendered(
     assert entry.main(["machine", "run", str(f)]) == 0
     capsys.readouterr()
     md = layout.machines_root(paths.state_dir(tmp_path)) / "router"
-    snap = wire.machine_snapshot(md)
+    snap = wire.machine_snapshot(md, repo=tmp_path)
     (first, *_rest) = snap["transitions"]
     assert (
         first["line"] == f"[{first['seq']}] {first['state']} --{first['label']}--> {first['goto']}"

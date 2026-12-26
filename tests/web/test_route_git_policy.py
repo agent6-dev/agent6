@@ -36,7 +36,7 @@ from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from tests import review_helpers
-from tests.unit import test_cli_sessions_list
+from tests.unit import test_cli_sessions_list, test_machine_cli
 from tests.unit import test_cli_sessions_merge as merge_tests
 from tests.web import signin, test_web_server
 
@@ -178,7 +178,11 @@ def _repository(tmp_path: pathlib.Path, config: pathlib.Path) -> tuple[pathlib.P
     (draft / "logs.jsonl").write_text(
         "".join(json.dumps(e) + "\n" for e in events), encoding="utf-8"
     )
-    test_web_server._make_machine_with_state(root, MACHINE, STATE)
+    instance, _ = test_web_server._make_machine_with_state(root, MACHINE, STATE)
+    # Only a machine with a run state commits, so only its page starts git.
+    (instance / "machine.asm.toml").write_text(
+        test_machine_cli.PARKED_RUN_MACHINE, encoding="utf-8"
+    )
     return root, sha, draft_sha
 
 
@@ -413,6 +417,8 @@ def test_route_sets_name_dispatched_routes(
         assert f"/api/draft/{DRAFT}/{sub}" in gets
     for sub in server_get.SESSION_GIT_VIEWS:
         assert f"/api/session/{RUN}" + (f"/{sub}" if sub else "") in gets
+    for sub in server_get.MACHINE_GIT_VIEWS:
+        assert f"/api/machine/{MACHINE}" + (f"/{sub}" if sub else "") in gets
     for verb in (*server_bodies.IMAGE_VERBS, *server_post.SESSION_GIT_VERBS):
         assert f"/api/session/{RUN}/{verb}" in posts
     assert _unswept(list(routes)) == set()
@@ -424,7 +430,8 @@ def test_every_route_runs_its_git_under_the_config_its_request_loads(
 ) -> None:
     """A merged run's receipt ran its git under the config the server started with."""
     _, wanted = sweep
-    assert f"GET /api/session/{RUN}/receipt" in {route for route, _ in git_starts}
+    started = {route for route, _ in git_starts}
+    assert started >= {f"GET /api/session/{RUN}/receipt", f"GET /api/machine/{MACHINE}"}
     wrong = {
         route
         for route, policy in git_starts

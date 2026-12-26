@@ -14,8 +14,10 @@ import pathlib
 from collections.abc import Sequence
 from typing import Any, Literal
 
+from agent6 import errors
 from agent6.machine import contracts, journal, schema, semantics
 from agent6.sessions import layout, process
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import format
 from agent6.viewmodel.machine import logs as machine_logs
 
@@ -567,6 +569,51 @@ def wait_line(
         return f"waiting in {state!r}: wakes at {wake_at}{hint}"
     hint = f": {poke}" if include_poke else ""
     return f"waiting in {state!r} for a poke{hint}"
+
+
+def unmerged_branch(repo: pathlib.Path, spec: schema.MachineSpec) -> str:
+    """Return the branch that holds the machine's unmerged work.
+
+    Args:
+        repo: The repository the machine ran in.
+        spec: The machine's spec; only a `mode = "run"` state commits.
+
+    Returns:
+        The branch, or "" when no state commits, when it does not exist and when HEAD contains it.
+
+    Raises:
+        GitError: git could not read the repository.
+    """
+    if not any(isinstance(s, schema.AgentState) and s.mode == "run" for s in spec.states.values()):
+        return ""
+    branch = ref_read.machine_branch_for(spec.machine)
+    if not ref_read.branch_exists(repo, branch) or ref_read.is_ancestor(repo, branch, "HEAD"):
+        return ""
+    return branch
+
+
+def work_line(
+    repo: pathlib.Path, spec: schema.MachineSpec, ms: MachineState, *, alive: bool
+) -> str:
+    """Return the sentence naming the machine's unmerged work and the command that merges it.
+
+    Args:
+        repo: The repository the machine ran in.
+        spec: The machine's spec.
+        ms: The folded state.
+        alive: The worker pid is live; until the machine ends, its branch still moves.
+
+    Returns:
+        The sentence, or "" when there is no such work, while a worker drives the machine and
+        where git cannot read the repository.
+    """
+    if ms.ended is None and alive:
+        return ""
+    try:
+        branch = unmerged_branch(repo, spec)
+    except errors.GitError:
+        return ""
+    return f"changes are on {branch}; merge with: `git merge {branch}`" if branch else ""
 
 
 def verb_answer(machine_dir: pathlib.Path, name: str, verb: MachineVerb) -> tuple[bool, str]:

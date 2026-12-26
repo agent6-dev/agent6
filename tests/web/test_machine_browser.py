@@ -15,7 +15,8 @@ import pytest
 
 from agent6 import paths, portable
 from agent6.sessions import process
-from tests.web import session_logs, test_web_browser
+from tests.unit.test_git_history import _git
+from tests.web import captures, session_logs, test_web_browser
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -163,7 +164,7 @@ def _talk(lines: int) -> list[dict[str, Any]]:
     return [{"type": "session.start", "mode": "run", "user_task": "Do the work."}, *said]
 
 
-def _ended(root: pathlib.Path, lines: int = 3) -> None:
+def _ended(root: pathlib.Path, lines: int = 3, *, spec: str = LOOP) -> None:
     """Write `ended`: its agent state talked, then the machine ended in `done`."""
     end = {
         "type": "machine.end",
@@ -174,7 +175,7 @@ def _ended(root: pathlib.Path, lines: int = 3) -> None:
         "transitions": 1,
     }
     rows = [_step(0, "work", "budget_exhausted", "done", AGENT), end]
-    _machine(root, "ended", LOOP, rows, _talk(lines))
+    _machine(root, "ended", spec, rows, _talk(lines))
 
 
 def _parked(root: pathlib.Path) -> None:
@@ -709,6 +710,28 @@ def test_the_status_names_its_reason_and_a_parked_machine_says_when_it_wakes(
     path = page.locator(".machine-grid > .card").nth(1)
     expect(path).to_contain_text("parked in 'rest' with no worker running (due at ")
     expect(path.locator("code")).to_have_text("agent6 machine run parked")
+    assert not errors
+
+
+def test_the_path_names_the_branch_that_holds_unmerged_work(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """Only the run's ending in the terminal named the branch and its merge command."""
+    from playwright.sync_api import expect
+
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "seed")
+    work = _git(tmp_path, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "work").strip()
+    _git(tmp_path, "update-ref", "refs/heads/agent6/machine-loop", work)
+    _ended(tmp_path, spec=LOOP.replace('kind = "agent"', 'kind = "agent"\nmode = "run"'))
+    page, errors = _open(open_page, port, "ended")
+    path = page.locator(".machine-grid > .card").nth(1)
+    line = path.locator(".muted").last
+    expect(line).to_have_text(
+        "changes are on agent6/machine-loop; merge with: git merge agent6/machine-loop"
+    )
+    expect(line.locator("code")).to_have_text("git merge agent6/machine-loop")
+    captures.save(page, "machine-work-line")
     assert not errors
 
 

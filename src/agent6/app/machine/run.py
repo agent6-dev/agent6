@@ -956,12 +956,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             f" {spend_line}"
         )
     # A machine with run states commits to its own branch: the ending names it, as a run's does.
-    branch = ref_read.machine_branch_for(spec.machine)
-    if (
-        has_run_agent
-        and ref_read.branch_exists(cwd, branch)
-        and not ref_read.is_ancestor(cwd, branch, "HEAD")
-    ):
+    if branch := machine_state.unmerged_branch(cwd, spec):
         reporter.out(f"\nchanges are on {branch}")
         reporter.out(f"  merge with:  git merge {branch}")
         reporter.out(f"  inspect:     git diff HEAD...{branch}")
