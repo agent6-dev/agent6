@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import child_records, paths
+from agent6 import child_records, kinds, paths
 from agent6.app.parallel import child_runtime
 from agent6.app.parallel import children as app_children
 from agent6.app.parallel import launch as child_launch
@@ -113,6 +113,7 @@ def test_a_launch_round_trips_its_limits(tmp_path: pathlib.Path) -> None:
         task="t",
         standing_dir=None,
         config=tmp_path / "launch" / "child-1-config.toml",
+        settings=kinds.ModelSettings(kinds.ModelRoute("p", "base")),
         parent="co",
         group="fan",
         number=1,
@@ -459,7 +460,10 @@ def test_a_child_whose_clone_failed_reads_never_started_in_its_parents_journal(
     repo = tmp_path / "repo"
     background._init_repo(repo)
     cfg = config_model.Config.model_validate(
-        {"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}}
+        {
+            "models": {"default": {"model": "p/m"}},
+            "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+        }
     )
 
     def no_clone(
@@ -499,7 +503,10 @@ def test_a_child_can_be_stopped_before_its_start_report(
     repo = tmp_path / "repo"
     background._init_repo(repo)
     cfg = config_model.Config.model_validate(
-        {"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}}
+        {
+            "models": {"default": {"model": "p/m"}},
+            "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+        }
     )
     private = child_launch.launch_dir(paths.state_dir(repo), "co-p1")
     child_launch.private_dir(private)
@@ -593,7 +600,10 @@ time.sleep(60)
     )
     group = app_children.build_child_spawner(
         config_model.Config.model_validate(
-            {"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}}
+            {
+                "models": {"default": {"model": "p/m"}},
+                "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+            }
         ),
         repo,
         state,
@@ -723,6 +733,7 @@ def test_a_real_child_ends_by_its_deadline(
                 task="keep running",
                 standing_dir=None,
                 config=config,
+                settings=cfg.role_settings("worker"),
                 parent="deadline",
                 group="deadline",
                 number=1,

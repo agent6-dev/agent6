@@ -86,7 +86,7 @@ def _models_brief(
             leaf or f"models.{role}.effort", key, sources.get(key, "configured")
         )
 
-    reviewer = cfg.models.resolve("reviewer")
+    reviewer = cfg.models.baseline.resolve("reviewer")
     reviewers: dict[str, manifest.ModelBrief] = {}
     if cfg.review.when != "never":
         roster = cfg.review.reviewers or (harness_config.ReviewerConfig(focus="security"),)

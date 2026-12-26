@@ -14,7 +14,7 @@ from typing import Any, override
 
 import pytest
 
-from agent6 import paths
+from agent6 import kinds, paths
 from agent6.app.parallel import launch as child_launch
 from agent6.sessions import manifest
 
@@ -140,6 +140,7 @@ def mark_child(
     monkeypatch: pytest.MonkeyPatch,
     where: pathlib.Path,
     *,
+    settings: kinds.ModelSettings | None = None,
     config: pathlib.Path | None = None,
     parent: str = "co",
     group: str = "fan",
@@ -154,6 +155,7 @@ def mark_child(
     Args:
         monkeypatch: The test's monkeypatch.
         where: A directory for the launch file.
+        settings: The selected driver.
         config: The snapshot the launch names; a placeholder path when the test loads none.
         parent: The parent session id.
         group: The group id.
@@ -176,6 +178,7 @@ def mark_child(
             task="task",
             standing_dir=None,
             config=config if config is not None else where / f"child-{number}-config.toml",
+            settings=settings or kinds.ModelSettings(kinds.ModelRoute("p", "base")),
             parent=parent,
             group=group,
             number=number,

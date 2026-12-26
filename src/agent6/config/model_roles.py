@@ -17,6 +17,8 @@ class ModelsConfig(pydantic.BaseModel):
 
     model_config = validation.MODEL_CONFIG
 
+    _baseline: ModelsConfig | None = pydantic.PrivateAttr(default=None)
+
     default: harness_config.RoleModel | None = pydantic.Field(
         default=None,
         description=(
@@ -119,6 +121,31 @@ class ModelsConfig(pydantic.BaseModel):
                     if field in entry.model_fields_set
                 }
         return data
+
+    @property
+    def baseline(self) -> ModelsConfig:
+        """The roles that rosters and snapshots inherit, before a launch selects its driver."""
+        return self._baseline or self
+
+    def with_driver(self, role: kinds.RoleName, settings: kinds.ModelSettings) -> ModelsConfig:
+        """Apply the launch settings to one role without changing the roster's defaults.
+
+        Args:
+            role: The driving role.
+            settings: The complete settings for this execution.
+
+        Returns:
+            The roles with the selected driver.
+        """
+        entry = harness_config.RoleModel(
+            provider=settings.route.provider,
+            model=settings.route.model,
+            effort=settings.effort or "auto",
+            temperature=settings.temperature,
+        )
+        models = self.baseline.model_copy(update={role: entry})
+        models._baseline = self.baseline
+        return models
 
     def configured(self) -> dict[str, harness_config.RoleModel]:
         """Return explicitly named routes with their effective sampling settings."""

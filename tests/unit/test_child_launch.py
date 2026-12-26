@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import child_records, paths
+from agent6 import child_records, kinds, paths
 from agent6.app import worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.config import model as config_model
@@ -33,6 +33,7 @@ def _launch(tmp_path: pathlib.Path, **over: Any) -> child_launch.ChildLaunch:
         "away": "deny",
         "standing_dir": tmp_path / "state" / "sessions" / "runs" / "co",
         "config": tmp_path / "launch" / "child-1-config.toml",
+        "settings": kinds.ModelSettings(kinds.ModelRoute("p", "base")),
         "parent": "co",
         "group": "fan",
         "number": 1,

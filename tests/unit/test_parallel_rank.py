@@ -305,7 +305,8 @@ def test_a_judge_is_a_reviewer_child_with_the_tools_a_reviewer_is_handed() -> No
     assert [(t.model, t.settings) for t in tasks] == [(j.selector, j.settings) for j in judges]
     contract = tasks[0].contract
     assert contract is not None and contract.review_binding is None
-    assert (contract.max_turns, contract.temperature) == (7, 0.2)
+    assert contract.max_turns == 7
+    assert tasks[0].settings is not None and tasks[0].settings.temperature == 0.2
     assert contract.allowed_tools == ("read_file", "run_command")
     assert contract.opening == parallel_rank.opening([_brief("a"), _brief("b")], base="")
     assert "ranking attempts at the SAME task" in contract.system

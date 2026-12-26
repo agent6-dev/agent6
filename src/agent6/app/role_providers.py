@@ -829,7 +829,7 @@ def resolve_reviewers(cfg: config_model.Config) -> list[review_gate.Reviewer]:
         ProviderError: A reviewer has no route or names a missing provider.
     """
     cfg.require_runnable("reviewer")
-    reviewer = cfg.models.resolve("reviewer")
+    reviewer = cfg.models.baseline.resolve("reviewer")
     reviewers: list[review_gate.Reviewer] = []
     for entry in cfg.review.reviewers or (harness_config.ReviewerConfig(focus="security"),):
         rm = entry.resolve(reviewer)

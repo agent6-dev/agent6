@@ -188,6 +188,13 @@ def config(url: str = "http://127.0.0.1:1/v1", *, tool: bool = False) -> config_
     )
 
 
+def clone_config(base_dir: pathlib.Path) -> config_model.Config:
+    """Give children a route and a worktree base without changing the sandbox policy."""
+    return config_model.Config.model_validate(
+        {"git": {"worktree": {"base_dir": str(base_dir)}}, "models": {"default": {"model": "p/m"}}}
+    )
+
+
 def launch_worker(
     repo: pathlib.Path,
     clone: pathlib.Path,
@@ -208,6 +215,7 @@ def launch_worker(
         task="worker",
         standing_dir=None,
         config=config,
+        settings=cfg.role_settings("worker"),
         parent="parent",
         group="parent-p1",
         number=1,

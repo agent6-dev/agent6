@@ -498,7 +498,7 @@ class Config(pydantic.BaseModel):
             budget["max_tokens_fallback"] = max_tokens_fallback
         if max_plan_points is not None:
             budget["max_plan_points"] = max_plan_points
-        return Config.model_validate(data)
+        return self._validated_copy(data)
 
     def model_route(self, spec: str) -> kinds.ModelRoute:
         """Resolve a provider/model selector at its first slash.
@@ -613,13 +613,21 @@ class Config(pydantic.BaseModel):
         """
         if settings is None:
             return self
-        entry = harness_config.RoleModel(
-            provider=settings.route.provider,
-            model=settings.route.model,
-            effort=settings.effort,
-            temperature=settings.temperature,
-        )
-        return self.model_copy(update={"models": self.models.model_copy(update={role: entry})})
+        return self.model_copy(update={"models": self.models.with_driver(role, settings)})
+
+    def _validated_copy(self, data: dict[str, Any]) -> Config:
+        """Validate non-model changes against the roster's defaults.
+
+        Args:
+            data: A config dump with changes outside `models`.
+
+        Returns:
+            The validated copy with the same driver.
+        """
+        if self.models is self.models.baseline:
+            return Config.model_validate(data)
+        data["models"] = self.models.baseline
+        return Config.model_validate(data).model_copy(update={"models": self.models})
 
     def with_model_route(self, role: kinds.RoleName, route: kinds.ModelRoute) -> Config:
         """Return a copy whose role runs a route, keeping the role's effort and temperature.
@@ -694,7 +702,7 @@ class Config(pydantic.BaseModel):
                 server["approve"] = "allow"
         if no_commands:
             sandbox["run_commands"] = "deny"
-        return Config.model_validate(data)
+        return self._validated_copy(data)
 
     def with_verify_command(self, argv: tuple[str, ...]) -> Config:
         """Return a copy whose `harness.verify.command` is the argv, `()` for a gateless run.
@@ -709,7 +717,7 @@ class Config(pydantic.BaseModel):
         """
         data = self.model_dump(mode="python")
         data["harness"]["verify"]["command"] = list(argv)
-        return Config.model_validate(data)
+        return self._validated_copy(data)
 
     def with_setup_command(self, argv: tuple[str, ...] | Literal["auto"]) -> Config:
         """Return a copy whose `git.worktree.setup_command` is the argv AGENTS.md states.
@@ -722,7 +730,7 @@ class Config(pydantic.BaseModel):
         """
         data = self.model_dump(mode="python")
         data["git"]["worktree"]["setup_command"] = argv if argv == "auto" else list(argv)
-        return Config.model_validate(data)
+        return self._validated_copy(data)
 
     def cleartext_credential_endpoints(self) -> tuple[str, ...]:
         """Return the endpoints that send a credential over plain http off loopback.
@@ -762,7 +770,7 @@ class Config(pydantic.BaseModel):
             return self
         data = self.model_dump(mode="python")
         data.setdefault("sandbox", {})["run_commands"] = "ask"
-        return Config.model_validate(data)
+        return self._validated_copy(data)
 
     def with_hidden_in_checkout(self, origin: pathlib.Path, checkout: pathlib.Path) -> Config:
         """Hide each `sandbox.hide_paths` entry under origin at its path under checkout too.
@@ -789,7 +797,7 @@ class Config(pydantic.BaseModel):
         data.setdefault("sandbox", {})["hide_paths"] = list(
             dict.fromkeys((*self.sandbox.hide_paths, *added))
         )
-        return Config.model_validate(data)
+        return self._validated_copy(data)
 
     def with_decompose(self, value: Literal["on", "off"]) -> Config:
         """Return a copy with `harness.prompt.decompose` set for this run.
@@ -802,7 +810,7 @@ class Config(pydantic.BaseModel):
         """
         data = self.model_dump(mode="python")
         data["harness"]["prompt"]["decompose"] = value
-        return Config.model_validate(data)
+        return self._validated_copy(data)
 
     def require_runnable(self, role: kinds.RoleName = "worker") -> None:
         """Refuse unless the role can run: a provider exists and the role resolves onto one.

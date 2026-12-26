@@ -550,18 +550,13 @@ class Harness:
 
     @functools.cached_property
     def caller(self) -> provider_call.ProviderCaller:
-        """Return the worker's provider caller under the retry knobs and the contract's bounds."""
-        contract = self.contract
+        """Return the provider caller with the driving role's call settings."""
         return provider_call.ProviderCaller(
             provider=self.provider,
             retry_count=self.call.retry_count,
             retry_delay_s=self.call.retry_delay_s,
             retry_max_delay_s=self.call.retry_max_delay_s,
-            temperature=(
-                contract.temperature
-                if contract is not None and contract.temperature is not None
-                else self.call.temperature
-            ),
+            temperature=self.call.temperature,
             should_abort=self.bridge.stop_now,
             should_interrupt=self.bridge.should_interrupt,
             log=self.log,

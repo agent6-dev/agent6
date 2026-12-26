@@ -327,7 +327,7 @@ def load_session_config(
     envelope = child_launch.read()
     if envelope is not None:
         path = child_snapshot.marked_path(config_paths, envelope.config)
-        # Resume replays the recorded route and caps over the same private snapshot.
+        # A continuation reuses the snapshot its Git preflight checked.
         effective = _child_config or child_snapshot.load(cwd, path, preset=preset)
     else:
         effective = layer.load_effective(cwd, config_paths, preset=preset)
@@ -342,11 +342,16 @@ def load_session_config(
             if value is not None
         )
     role = kinds.session_kind(mode).role
-    if model:
+    if envelope is not None:
+        cfg = cfg.with_model_settings(role, envelope.settings)
+        sources.update(
+            (f"models.{role}.{leaf}", "launch") for leaf in ("model", "effort", "temperature")
+        )
+    elif model:
         route = cfg.model_route(model) if isinstance(model, str) else model
         cfg = cfg.with_model_route(role, route)
         sources[f"models.{role}.model"] = "flag" if isinstance(model, str) else "execution"
-    if effort:
+    if effort and envelope is None:
         cfg = cfg.with_model_effort(role, effort)
         sources[f"models.{role}.effort"] = "flag"
     clamped = session_config(cfg, mode)

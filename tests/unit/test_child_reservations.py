@@ -49,7 +49,7 @@ def test_failed_siblings_release_the_group(
     """A sibling's start is not a cleanup failure for the last launch."""
     repo = tmp_path / "repo"
     background._init_repo(repo)
-    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    cfg = child_env.clone_config(tmp_path / "clones")
     root = worktrees.child_worktree_root(cfg, repo, "co-p1")
     both = threading.Barrier(2, timeout=10)
     first_done = threading.Event()
@@ -129,7 +129,7 @@ def test_a_watch_that_cannot_start_leaves_its_started_siblings_in_the_dispatch(
     """
     repo = tmp_path / "repo"
     background._init_repo(repo)
-    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    cfg = child_env.clone_config(tmp_path / "clones")
     root = worktrees.child_worktree_root(cfg, repo, "co-p1")
 
     def refuse(
@@ -178,7 +178,7 @@ def test_an_imported_child_leaves_the_groups_to_a_sibling_still_launching(
     """
     repo = tmp_path / "repo"
     background._init_repo(repo)
-    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    cfg = child_env.clone_config(tmp_path / "clones")
     state = paths.state_dir(repo)
     root = worktrees.child_worktree_root(cfg, repo, "co-p1")
     private = launch.launch_dir(state, "co-p1")
@@ -223,7 +223,7 @@ def test_another_dispatch_can_use_the_repo_directory(
     """A second parent can already have opened the new repo directory."""
     repo = tmp_path / "repo"
     background._init_repo(repo)
-    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    cfg = child_env.clone_config(tmp_path / "clones")
     root = worktrees.child_worktree_root(cfg, repo, "co-p1")
     opened: list[int] = []
 
@@ -260,7 +260,7 @@ def test_swapped_reservation(
     """A sibling cannot substitute another independent clone for a reserved tree."""
     repo = tmp_path / "repo"
     background._init_repo(repo)
-    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    cfg = child_env.clone_config(tmp_path / "clones")
     root = worktrees.child_worktree_root(cfg, repo, "co-p1") / "child-1"
     other = tmp_path / "other"
     worktree_ops.clone_repo(repo, other)
@@ -429,7 +429,7 @@ def test_another_worker_wins_the_journal(
     """The spawner does not hold the session writer lock while the bootstrap starts."""
     repo = tmp_path / "repo"
     background._init_repo(repo)
-    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    cfg = child_env.clone_config(tmp_path / "clones")
     state = paths.state_dir(repo)
     directory = wait.child_dir(state, "co-p1-l1", mode="run")
     fd: int | None = None

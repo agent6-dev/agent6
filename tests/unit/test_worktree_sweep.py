@@ -481,7 +481,7 @@ def test_dispatch_and_prune_use_the_same_sibling_base(
     monkeypatch.chdir(repo)
     config = tmp_path / "config.toml"
     config.write_text('[git.worktree]\nbase_dir = "../wt"\n')
-    cfg = config_model.Config.model_validate({"git": {"worktree": {"base_dir": "../wt"}}})
+    cfg = child_env.clone_config(pathlib.Path("../wt"))
     directory = wait.child_dir(paths.state_dir(repo), "co-p1-l1", mode="run")
     monkeypatch.setattr(
         launch,

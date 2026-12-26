@@ -10,7 +10,6 @@ import pytest
 from agent6 import child_records, kinds, paths
 from agent6.app import reporter, worktrees
 from agent6.app.parallel import child_results, child_runtime, launch, results
-from agent6.config import model as config_model
 from agent6.context import memory
 from agent6.vcs.git import ref_read
 from tests import child_env
@@ -32,9 +31,7 @@ def test_finish_import_after_git_moves(
     """A nested clone without `.git` made the origin merge its own memory and double its reads."""
     repo = tmp_path / "repo"
     child_env.init_repo(repo)
-    cfg = config_model.Config.model_validate(
-        {"git": {"worktree": {"base_dir": str(repo / "inside")}}}
-    )
+    cfg = child_env.clone_config(repo / "inside")
     clone = worktrees.place(cfg, repo, "parent-p1") / "child-1"
     with monkeypatch.context() as env:
         path, worker = child_env.launch_worker(repo, clone, cfg, env)
@@ -88,9 +85,7 @@ def test_a_worker_carries_review_memory_into_its_own_store(
     repo = tmp_path / "repo"
     child_env.init_repo(repo)
     worker = tmp_path / "worker"
-    cfg = config_model.Config.model_validate(
-        {"git": {"worktree": {"base_dir": str(worker / "inside")}}}
-    )
+    cfg = child_env.clone_config(worker / "inside")
     _, parent = child_env.launch_worker(repo, worker, cfg, monkeypatch)
     record_state, own = paths.state_dir(repo), paths.state_dir(worker)
     group = parent.session_id + "-p1"
@@ -154,7 +149,7 @@ def test_recovery_needs_one_matching_launch(
     """Recovery carried memory without proof and read the launch again for deletion."""
     repo = tmp_path / "repo"
     child_env.init_repo(repo)
-    cfg = config_model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path)}}})
+    cfg = child_env.clone_config(tmp_path)
     clone = worktrees.place(cfg, repo, "parent-p1") / "child-1"
     with monkeypatch.context() as env:
         path, worker = child_env.launch_worker(repo, clone, cfg, env)

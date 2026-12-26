@@ -372,11 +372,12 @@ def test_a_real_reviewer_never_edits_and_runs_only_the_commands_it_may(
             }
         )
         into = child_launch.launch_dir(paths.state_dir(short_repo), "leaf")
+        settings = kinds.ModelSettings(kinds.ModelRoute("p", "local-reasoning"), effort="high")
         spec = child_records.ChildSpec(
             1,
             "leaf-l1",
             clone,
-            kinds.ModelSettings(kinds.ModelRoute("p", "local-reasoning"), effort="high"),
+            settings,
             mode="reviewer",
         )
         config = worktrees.write_child_config(
@@ -408,6 +409,7 @@ def test_a_real_reviewer_never_edits_and_runs_only_the_commands_it_may(
                 task="review",
                 standing_dir=None,
                 config=config,
+                settings=settings,
                 parent="leaf",
                 group="leaf",
                 number=1,

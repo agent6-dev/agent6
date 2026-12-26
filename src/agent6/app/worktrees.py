@@ -11,7 +11,7 @@ import re
 import shlex
 from collections.abc import Callable
 
-from agent6 import child_records, errors, kinds, paths
+from agent6 import child_records, errors, paths
 from agent6.app.parallel import directories
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import trees as child_trees
@@ -455,28 +455,8 @@ def write_child_config(
     Raises:
         LaunchError: The dir cannot be private.
     """
-    child_cfg = cfg.with_model_settings(kinds.session_kind(spec.mode).role, spec.settings)
-    if spec.mode == "reviewer" and cfg.review.reviewers and spec.settings is not None:
-        # A reviewer's selection must not change the routes counted toward its parent's quorum.
-        reviewer = cfg.models.resolve("reviewer")
-        reviewers = tuple(
-            entry.model_copy(update={"model": f"{settings.provider}/{settings.model}"})
-            if (settings := entry.resolve(reviewer)) is not None
-            else entry
-            for entry in cfg.review.reviewers
-        )
-        child_cfg = child_cfg.model_copy(
-            update={"review": cfg.review.model_copy(update={"reviewers": reviewers})}
-        )
     # The import fetches the child's branch, so branch_per_run stays on.
-    child_cfg = child_cfg.model_copy(
-        update={"git": child_cfg.git.model_copy(update={"branch_per_run": True})}
-    )
-    # A child has no `parallel` tool, so it ranks nothing and needs no judges.
-    parallel = child_cfg.harness.parallel.model_copy(update={"judges": ()})
-    child_cfg = child_cfg.model_copy(
-        update={"harness": child_cfg.harness.model_copy(update={"parallel": parallel})}
-    )
+    child_cfg = cfg.model_copy(update={"git": cfg.git.model_copy(update={"branch_per_run": True})})
     config_path = into / f"child-{spec.number}-config.toml"
     publish(config_path, child_snapshot.build(child_cfg, explicit_leaves=explicit_leaves))
     return config_path

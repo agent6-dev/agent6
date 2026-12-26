@@ -599,6 +599,7 @@ def test_continuation_start_failure(
             task="work",
             standing_dir=None,
             config=config,
+            settings=cfg.role_settings("worker"),
             parent="co",
             group="co-p1",
             number=1,

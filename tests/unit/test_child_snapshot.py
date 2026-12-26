@@ -10,11 +10,12 @@ from unittest import mock
 import pytest
 
 from agent6 import child_records, kinds, paths
-from agent6.app import worktrees
+from agent6.app import role_providers, worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import setup as session_setup
 from agent6.config import child_snapshot, harness_config, layer, validation
 from agent6.config import model as config_model
+from agent6.harness.parallel import rank
 from agent6.ui.cli import child_agent
 from agent6.vcs.git import policy as git_policy
 from tests import child_env, launch_env
@@ -83,7 +84,7 @@ def test_snapshot_writes_resolved_roles(child: child_records.ChildSpec) -> None:
     models = tomllib.loads(path.read_text())["models"]
     assert models == {
         "default": {"model": "p/base"},
-        "worker": {"model": "p/child"},
+        "worker": {"model": "p/base"},
         "planner": {"model": "p/plan", "effort": "off", "temperature": 0.0},
         "reviewer": {"model": "p/base", "effort": "low", "temperature": 0.2},
         "helper": {"model": "p/base", "effort": "high", "temperature": 0.7},
@@ -108,21 +109,18 @@ def test_a_selected_reviewer_keeps_the_parents_distinct_quorum_routes(
     written = worktrees.write_child_config(
         cfg, spec, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
     )
-    launch_env.mark_child(monkeypatch, written.parent, config=written)
+    assert spec.settings is not None
+    launch_env.mark_child(monkeypatch, written.parent, config=written, settings=spec.settings)
     loaded = session_setup.load_session_config(child.worktree, (written,), mode="reviewer")
     driver = loaded.config.models.resolve("reviewer")
     assert driver is not None and driver.model == "b"
-    reviewers = [entry.resolve(driver) for entry in loaded.config.review.reviewers]
-    assert [reviewer.model for reviewer in reviewers if reviewer] == ["a", "b"]
+    assert role_providers.resolve_reviewers(loaded.config) == role_providers.resolve_reviewers(cfg)
 
 
-def test_a_child_snapshot_carries_no_judges(
+def test_a_child_snapshot_keeps_judges_on_the_parents_settings(
     child: child_records.ChildSpec, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A child selected with its own temperature failed its parent's judge temperature check.
-
-    A child runs without `parallel`, so it ranks nothing.
-    """
+    """A child selected with its own temperature failed its parent's judge temperature check."""
     cfg = config_model.Config.model_validate(
         {
             "providers": {
@@ -140,9 +138,21 @@ def test_a_child_snapshot_carries_no_judges(
         explicit_leaves=frozenset({"harness.parallel.judges"}),
         into=child.worktree.parent / "launch",
     )
-    launch_env.mark_child(monkeypatch, written.parent, config=written)
+    assert spec.settings is not None
+    launch_env.mark_child(monkeypatch, written.parent, config=written, settings=spec.settings)
     loaded = session_setup.load_session_config(child.worktree, (written,), mode="run")
-    assert loaded.config.harness.parallel.judges == ()
+    assert loaded.config.harness.parallel.judges == ("plan/judge",)
+    assert rank.configured_judges(loaded.config, log=pytest.fail) == rank.configured_judges(
+        cfg, log=pytest.fail
+    )
+    assert loaded.config.with_verify_command(()).role_settings("worker") == spec.settings
+    # This worker can launch a panel of its own.
+    panel = worktrees.write_child_config(
+        loaded.config, spec, explicit_leaves=loaded.explicit_leaves, into=written.parent / "panel"
+    )
+    assert child_snapshot.load(child.worktree, panel).config.role_settings(
+        "worker"
+    ) == cfg.role_settings("worker")
 
 
 def test_snapshot_reloads_resolved_sampling(
@@ -152,7 +162,8 @@ def test_snapshot_reloads_resolved_sampling(
     path = worktrees.write_child_config(
         cfg, child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
     )
-    launch_env.mark_child(monkeypatch, path.parent, config=path)
+    assert child.settings is not None
+    launch_env.mark_child(monkeypatch, path.parent, config=path, settings=child.settings)
     effective = session_setup.load_session_config(child.worktree, (path,), mode="run")
     worker = effective.config.models.resolve("worker")
     assert worker is not None
@@ -291,7 +302,7 @@ def test_child_git_preflight_uses_the_same_snapshot_as_the_worker(
 
 
 @pytest.mark.parametrize("temperature", [None, 0.0, 0.6])
-def test_snapshot_preserves_the_selected_temperature(
+def test_snapshot_preserves_the_parents_worker_temperature(
     child: child_records.ChildSpec, temperature: float | None
 ) -> None:
     cfg = resolved_config()
@@ -302,12 +313,11 @@ def test_snapshot_preserves_the_selected_temperature(
             )
         }
     )
-    # A route selector keeps the worker's sampling: the selected temperature rides along.
     routed = child_records.ChildSpec(
         number=1,
         session_id="fan-l1",
         worktree=child.worktree,
-        settings=cfg.child_settings("p/child"),
+        settings=cfg.child_settings("reviewer"),
     )
     written = worktrees.write_child_config(
         cfg, routed, explicit_leaves=frozenset(), into=routed.worktree.parent / "launch"

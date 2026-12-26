@@ -234,6 +234,7 @@ class _FakeSpawner:
                 task=task,
                 standing_dir=None,
                 config=private / f"child-{spec.number}-config.toml",
+                settings=spec.settings or kinds.ModelSettings(kinds.ModelRoute("p", "base")),
                 parent="parent",
                 group=group,
                 number=spec.number,
@@ -605,7 +606,7 @@ def test_bridge_spawner_keeps_the_task_out_of_the_argv(
         assert launch.worktree == cwd and launch.session_id == "fan-l1"
         return cwd, 1, ""
 
-    cfg = config_model.Config()
+    cfg = _provider_cfg()
     spec = child_records.ChildSpec(
         number=1,
         session_id="fan-l1",
@@ -643,7 +644,9 @@ def test_a_child_is_seeded_with_the_repos_memory(
 
     The children ran blind to the facts and rulings every other run on that repo gets.
     """
-    cfg = config_model.Config.model_validate({"harness": {"memory": value}})
+    cfg = config_model.Config.model_validate(
+        {"models": {"default": {"model": "p/m"}}, "harness": {"memory": value}}
+    )
     origin_state = paths.state_dir(origin)
     memory.add(origin_state, "house-style", "Docstrings end in a period.")
     memory.record_decision(
@@ -701,7 +704,7 @@ def test_bridge_spawner_launch_carries_auto_approve_when_set(
         captured.append(_launch_of(env))
         return cwd, 1, ""
 
-    cfg = config_model.Config()
+    cfg = _provider_cfg()
     spec = child_records.ChildSpec(
         number=1,
         session_id="fan-l1",
@@ -721,6 +724,7 @@ def test_bridge_spawner_launch_carries_auto_approve_when_set(
     )  # fmt: skip
 
     assert captured[-1].auto_approve is True
+    assert captured[-1].settings == cfg.role_settings("worker")
 
 
 def test_bridge_spawner_launch_omits_auto_approve_by_default(
@@ -736,7 +740,7 @@ def test_bridge_spawner_launch_omits_auto_approve_by_default(
         captured.append(_launch_of(env))
         return cwd, 1, ""
 
-    cfg = config_model.Config()
+    cfg = _provider_cfg()
     spec = child_records.ChildSpec(
         number=1,
         session_id="fan-l1",
@@ -1987,34 +1991,6 @@ def test_child_config_forces_a_run_branch(tmp_path: pathlib.Path) -> None:
     assert written["git"]["branch_per_run"] is True
 
 
-def test_child_config_carries_the_child_route(tmp_path: pathlib.Path) -> None:
-    """A child's route names its provider, so a child on another provider loads it."""
-    import tomllib
-
-    cfg = config_model.Config.model_validate(
-        {
-            "providers": {
-                "o": {"backend": "openai", "base_url": "https://x/v1"},
-                "p": {"backend": "openai", "base_url": "https://p/v1"},
-            },
-            "models": {"default": {"model": "o/base"}},
-        }
-    )
-    spec = child_records.ChildSpec(
-        number=1,
-        session_id="fan-l1",
-        worktree=tmp_path / "clone",
-        settings=kinds.ModelSettings(kinds.ModelRoute("p", "other")),
-    )
-    written = tomllib.loads(
-        worktrees.write_child_config(
-            cfg, spec, explicit_leaves=frozenset(), into=spec.worktree.parent / "launch"
-        ).read_text(encoding="utf-8")
-    )
-    assert "provider" not in written["models"]["worker"]
-    assert written["models"]["worker"]["model"] == "p/other"
-
-
 def test_an_unattended_group_does_not_park_its_children_on_a_question(
     origin: pathlib.Path, tmp_path: pathlib.Path, runtime: child_runtime.ChildRuntime
 ) -> None:
@@ -2041,14 +2017,14 @@ def test_an_unattended_group_does_not_park_its_children_on_a_question(
             settings=None,
         )
         result = child_runtime.bridge_spawner(
-            spec, "do it", cfg=config_model.Config(), origin=origin,
+            spec, "do it", cfg=_provider_cfg(), origin=origin,
             record_state=paths.state_dir(origin),
             max_usd=None, child_away=away,
             explicit_leaves=frozenset(),
             group_id="fan", parent="co",
             runtime=dataclasses.replace(runtime, spawn=fake_spawn),
             workspace=child_env.workspace(
-                config_model.Config(), origin, spec, "fan", record_state=paths.state_dir(origin)
+                _provider_cfg(), origin, spec, "fan", record_state=paths.state_dir(origin)
             ),
         )  # fmt: skip
         assert isinstance(result, child_records.Launched), result
@@ -2124,13 +2100,13 @@ def test_child_is_self_describing_from_birth(
         settings=None,
     )
     child_runtime.bridge_spawner(
-        spec, "do it", explicit_leaves=frozenset(), cfg=config_model.Config(), origin=origin,
+        spec, "do it", explicit_leaves=frozenset(), cfg=_provider_cfg(), origin=origin,
         record_state=paths.state_dir(origin),
         max_usd=None,
         group_id="fan", parent="co", runtime=dataclasses.replace(runtime, spawn=fake_spawn),
         gate_source="inferred",
         workspace=child_env.workspace(
-            config_model.Config(), origin, spec, "fan", record_state=paths.state_dir(origin)
+            _provider_cfg(), origin, spec, "fan", record_state=paths.state_dir(origin)
         ),
     )  # fmt: skip
     envelope = _launch_of(captured[-1])
@@ -2318,7 +2294,7 @@ def test_prune_names_a_failed_start_clones_missing_record_and_removal(
 ) -> None:
     """Only the launcher knows a missing record means the worker never started."""
     monkeypatch.chdir(origin)
-    cfg = config_model.Config()
+    cfg = _provider_cfg()
     children = [
         child_records.ChildSpec(
             number=1,

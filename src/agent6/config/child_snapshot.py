@@ -14,7 +14,7 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> str:
     """Materialize resolved roles, keeping only the route in `models.default`.
 
     Args:
-        cfg: The child config, including its driving role's selected settings.
+        cfg: The parent's effective config.
         explicit_leaves: The parent's explicit settings, including resets to defaults.
 
     Returns:
@@ -22,7 +22,7 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> str:
     """
     roles: dict[str, harness_config.RoleModel] = {}
     for role in kinds.MODEL_ROLES:
-        resolved = cfg.models.resolve(role)
+        resolved = cfg.models.baseline.resolve(role)
         if resolved is None:
             continue
         if role == "default":
@@ -31,7 +31,7 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> str:
         roles[role] = resolved.model_copy(
             update={"effort": resolved.effort, "temperature": resolved.temperature}
         )
-    snapshot = cfg.model_copy(update={"models": cfg.models.model_copy(update=roles)})
+    snapshot = cfg.model_copy(update={"models": cfg.models.baseline.model_copy(update=roles)})
     return layer.materialize(snapshot, explicit_leaves=explicit_leaves)
 
 

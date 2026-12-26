@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from agent6 import child_records, errors, paths
+from agent6 import child_records, errors, kinds, paths
 from agent6.app import worktrees
 from agent6.app.parallel import launch, trees
 from agent6.app.session import setup as session_setup
@@ -37,6 +37,7 @@ def _launch(
             task="work",
             standing_dir=None,
             config=private / f"child-{spec.number}-config.toml",
+            settings=kinds.ModelSettings(kinds.ModelRoute("p", "base")),
             parent=parent,
             group=group,
             number=spec.number,

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import child_records, errors, paths
+from agent6 import child_records, errors, kinds, paths
 from agent6.app import worktrees
 from agent6.app.parallel import child_runtime
 from agent6.app.parallel import launch as child_launch
@@ -66,7 +66,7 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
             if turn == 3:
                 assert worktrees.sweep_group_clones(repo, cfg) == (0, 1)
             return [
-                [("parallel", {"task": "CHILD: start the work"})],
+                [("parallel", {"task": "CHILD: start the work", "spec": "high:reviewer"})],
                 [("stop_background", {"id": sid})],
                 [("read_background", {"id": sid, "wait_s": 120})],
                 [("steer_child", {"id": sid, "text": "CONTINUE-OWNED: finish"})],
@@ -121,7 +121,10 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
             {
                 "providers": {"p": {"backend": "openai", "base_url": url, "idle_compact_s": 0.001}},
                 "compaction": {"cold_start": "truncate", "keep_recent_turns": 0},
-                "models": {"default": {"model": "p/m"}},
+                "models": {
+                    "default": {"model": "p/m"},
+                    "reviewer": {"model": "p/critic", "effort": "low", "temperature": 0.2},
+                },
                 "git": {"control": control, "worktree": {"base_dir": str(tmp_path / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
                 "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
@@ -144,7 +147,17 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
     assert child.merge is not None
     assert child.merge.status == ("merged" if control == "agent6" else "retained")
     continued = [b for b in seen if "CONTINUE-OWNED" in json.dumps(b["messages"])]
-    assert continued
+    assert continued and len(continued) < len(seen)
+    for body in seen:
+        assert body["model"] == "critic"
+        assert body["reasoning"] == {"effort": "high"}
+        assert body["temperature"] == 0.2
+    driver = sessions_manifest.read_manifest(runs / child.session_id).models.driver
+    assert driver is not None and (driver.provider, driver.model, driver.effort) == (
+        "p",
+        "critic",
+        "high",
+    )
     assert "its kept clone" in json.dumps(parents[4]["messages"])
     stopped = json.dumps(parents[3]["messages"])
     assert "conversation at last call: 1 tokens; last ran" in stopped
@@ -216,6 +229,7 @@ def test_a_private_launch_cannot_continue_another_child(
         task="work",
         standing_dir=None,
         config=tmp_path / "config.toml",
+        settings=kinds.ModelSettings(kinds.ModelRoute("p", "base")),
         parent="root",
         group="root-p1",
         number=1,
@@ -284,7 +298,8 @@ def retained_child(tmp_path: pathlib.Path) -> child_records.ChildSpec:
     repo = tmp_path / "repo"
     background._init_repo(repo)
     state = paths.state_dir(repo)
-    spec = child_records.ChildSpec(1, "root-p1-l1", tmp_path / "clone", None)
+    settings = kinds.ModelSettings(kinds.ModelRoute("p", "base"))
+    spec = child_records.ChildSpec(1, "root-p1-l1", tmp_path / "clone", settings)
     child_repo.clone_worktree(repo, spec.worktree)
     private = child_launch.launch_dir(state, "root-p1")
     launch = child_launch.ChildLaunch(
@@ -295,6 +310,7 @@ def retained_child(tmp_path: pathlib.Path) -> child_records.ChildSpec:
         task="work",
         standing_dir=None,
         config=tmp_path / "config.toml",
+        settings=settings,
         parent="root",
         group="root-p1",
         number=1,

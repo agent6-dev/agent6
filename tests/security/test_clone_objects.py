@@ -263,7 +263,9 @@ def test_a_child_s_clone_follows_its_config(
     def spawn(argv: list[str], cwd: pathlib.Path, **_kw: object) -> tuple[pathlib.Path, int, str]:
         return cwd, 1, ""
 
-    cfg = config_model.Config.model_validate({"sandbox": {"isolation": isolation}})
+    cfg = config_model.Config.model_validate(
+        {"models": {"default": {"model": "p/m"}}, "sandbox": {"isolation": isolation}}
+    )
     child_runtime.bridge_spawner(
         spec,
         "task",

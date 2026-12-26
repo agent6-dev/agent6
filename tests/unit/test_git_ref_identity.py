@@ -35,6 +35,7 @@ def cfg(request: pytest.FixtureRequest, tmp_path: pathlib.Path) -> model.Config:
                 "worktree": {"base_dir": str(tmp_path / "clones")},
             },
             "sandbox": {"isolation": "none" if request.param == "gitoxide" else "auto"},
+            "models": {"default": {"model": "p/m"}},
         }
     )
 

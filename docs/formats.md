@@ -2564,6 +2564,7 @@ Source: `app.parallel.launch.ChildLaunch`.
 - `away` (`Literal['wait', 'deny', 'approve']`): The child's away mode: `wait` parks a question for `agent6 attach`, `deny` answers it empty.
 - `standing_dir` (`pathlib.Path | None`): The dir that holds the standing answers of the run that answers this child's prompts; None for a child nobody answers.
 - `config` (`pathlib.Path`): The child's config snapshot, beside this file; the child's sole `--config`.
+- `settings` (`ModelSettings`): The driving role's route, effort and temperature.
 - `parent` (`str`): The session every listing nests the child under.
 - `group` (`str`): The group the child belongs to.
 - `number` (`int`): The child's number, from 1.
@@ -3120,6 +3121,16 @@ Source: `budget_usage.BudgetAllowance`.
 - `tokens` (`int`): The fallback-token cap, the same way.
 - `plan_points` (`float`): The plan percentage-point cap, the same way.
 
+### ModelSettings
+
+**Support: durable but private.** A route with the sampling settings that travel with it.
+
+Source: `kinds.ModelSettings`.
+
+- `route` (`ModelRoute`): The provider and model.
+- `effort` (`Literal['off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): The reasoning effort, None for the backend's default.
+- `temperature` (`float | None`): The sampling temperature, None for the provider's default.
+
 ### ChildLimits
 
 **Support: durable but private.** The ceiling a child runs under.
@@ -3138,7 +3149,6 @@ Source: `kinds.ConversationContract`.
 - `system` (`str`): The system prompt, in place of the worker's assembled one.
 - `opening` (`str`): The first user message, in place of the task block.
 - `max_turns` (`int`): The turns allowed, each told which it is; a last turn that still asks for tools ends the conversation `max_turns` with its text kept and those tools not run.
-- `temperature` (`float | None`): The sampling temperature; None keeps the worker's.
 - `review_binding` (`ReviewBinding | None`): Parent-owned review provenance, or None for other conversations.
 - `allowed_tools` (`tuple[str, ...]`): The tools the parent hands down: the ones its own model is offered now, within the `reviewer` mode's surface.
 - `actor` (`str`): Who makes the calls. An empty label takes the driving role.
@@ -3712,6 +3722,15 @@ Source: `config.write_entries.ReviewerSnapshot`.
 - `roster` (`tuple[ReviewerConfig, ...]`): The ordered entries in the roster to edit.
 - `source` (`str`): The config source shown when confirming.
 
+### ModelRoute
+
+**Support: durable but private.** A provider and a model on it, the pair every model choice resolves to.
+
+Source: `kinds.ModelRoute`.
+
+- `provider` (`str`): The provider entry.
+- `model` (`str`): The model id.
+
 ### ReviewTarget
 
 Identify the immutable trees and path coverage of a review.
@@ -3727,16 +3746,6 @@ Source: `review_records.ReviewTarget`.
 - `source` (`Literal['revisions', 'worktree']`): Whether the comparison came from revisions or the working tree.
 - `hidden_paths` (`tuple[str, ...]`): Paths withheld from the review.
 - `snapshot_ref` (`str`): The session-owned hidden ref retaining the comparison; empty on old records.
-
-### ModelSettings
-
-**Support: durable but private.** A route with the sampling settings that travel with it.
-
-Source: `kinds.ModelSettings`.
-
-- `route` (`ModelRoute`): The provider and model.
-- `effort` (`Literal['off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): The reasoning effort, None for the backend's default.
-- `temperature` (`float | None`): The sampling temperature, None for the provider's default.
 
 ### ContinuationRecord
 
@@ -3995,15 +4004,6 @@ Source: `config.harness_config.ReviewerConfig`.
 - `model` (`str | None`): A provider/model route; inherits the reviewer role when unset.
 - `temperature` (`float | None`): sampling temperature; the reviewer role's value when unset, `model` pinned or not; `temperature = 0.0` an explicit override
 - `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override
-
-### ModelRoute
-
-**Support: durable but private.** A provider and a model on it, the pair every model choice resolves to.
-
-Source: `kinds.ModelRoute`.
-
-- `provider` (`str`): The provider entry.
-- `model` (`str`): The model id.
 
 ### ReviewerAssignment
 

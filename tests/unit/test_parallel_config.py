@@ -163,7 +163,7 @@ def test_child_config_keeps_worker_route_and_budget_override(repo: pathlib.Path)
     written = tomllib.loads(config_path.read_text(encoding="utf-8"))
     child = layer.load_effective(spec.worktree, explicit_paths=(config_path,))
 
-    assert written["models"]["worker"]["model"] == "p/child-model"
+    assert written["models"]["worker"]["model"] == "p/origin-model"
     assert written["budget"]["max_usd"] == 3.5
-    assert child.config.model_route("p/child-model") == kinds.ModelRoute("p", "child-model")
+    assert child.config.role_settings("worker") == cfg.role_settings("worker")
     assert child.config.budget.max_usd == 3.5

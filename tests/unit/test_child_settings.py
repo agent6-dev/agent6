@@ -9,10 +9,13 @@ import pathlib
 import pytest
 
 from agent6 import child_records, directive, kinds
-from agent6.app import worktrees
+from agent6.app import role_providers, worktrees
+from agent6.app.session import setup as session_setup
 from agent6.config import child_snapshot, layer, validation
 from agent6.config import model as config_model
+from agent6.harness.parallel import rank
 from agent6.ui.cli import completers
+from tests import launch_env
 
 
 def _cfg() -> config_model.Config:
@@ -89,28 +92,12 @@ def test_a_role_without_a_route_refuses() -> None:
         _cfg().child_settings("p/")
 
 
-def test_the_child_config_reads_back_the_selected_settings(tmp_path: pathlib.Path) -> None:
-    """The written child config materializes every selected field; none re-inherits the worker."""
-    cfg = _cfg()
-    chosen = cfg.child_settings("reviewer")
-    spec = child_records.ChildSpec(
-        number=1, session_id="fan-l1", worktree=tmp_path / "children" / "child-1", settings=chosen
-    )
-    written = worktrees.write_child_config(
-        cfg, spec, explicit_leaves=frozenset(), into=spec.worktree.parent / "launch"
-    )
-    child = layer.load_effective(spec.worktree, explicit_paths=(written,))
-    assert child.config.role_settings("worker") == chosen
-    assert child.config.models.worker is not None
-    assert (
-        child.config.models.worker.temperature == 0.0
-        and child.config.models.worker.effort == "xhigh"
-    )
-
-
 @pytest.mark.parametrize(("prefix", "level"), [("auto", None), ("high", "high")])
 def test_a_saved_child_does_not_reinherit_effort(
-    tmp_path: pathlib.Path, prefix: str, level: kinds.EffortLevel | None
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    prefix: str,
+    level: kinds.EffortLevel | None,
 ) -> None:
     cfg = _cfg()
     spec = child_records.ChildSpec(
@@ -119,7 +106,12 @@ def test_a_saved_child_does_not_reinherit_effort(
     written = worktrees.write_child_config(
         cfg, spec, explicit_leaves=frozenset(), into=tmp_path / "launch"
     )
-    saved = child_snapshot.load(spec.worktree, written).config
+    assert child_snapshot.load(spec.worktree, written).config.role_settings(
+        "worker"
+    ) == cfg.role_settings("worker")
+    assert spec.settings is not None
+    launch_env.mark_child(monkeypatch, written.parent, config=written, settings=spec.settings)
+    saved = session_setup.load_session_config(spec.worktree, (written,), mode="run").config
     assert saved.role_settings("worker") == kinds.ModelSettings(
         kinds.ModelRoute("p", "review-model"), level, 0.0
     )
@@ -130,3 +122,72 @@ def test_the_parallel_completer_offers_role_names_before_routes() -> None:
     assert offered[:1] == ["reviewer"]
     assert completers._complete_parallel_models("o/x,wor")[:1] == ["o/x,worker"]
     assert completers._complete_parallel_models("low:o/x,auto:rev")[:1] == ["low:o/x,auto:reviewer"]
+
+
+_OPENAI = 'providers.p.backend = "openai"\nmodels.default.model = "p/m"\n'
+_ANTHROPIC = 'providers.p.backend = "anthropic"\nmodels.default.model = "p/m"\n'
+_CHATGPT = 'providers.g.backend = "chatgpt"\n'
+
+
+@pytest.mark.parametrize(
+    "toml",
+    [
+        _OPENAI + _CHATGPT + 'review = {when = "finish", reviewers = [{focus = "a", '
+        'temperature = 0.2}, {focus = "b", model = "g/m"}]}',
+        _OPENAI + 'review = {when = "finish", reviewers = [{focus = "a", '
+        'temperature = 0.2, effort = "high"}, {focus = "b"}]}',
+        _ANTHROPIC + 'review = {when = "finish", reviewers = [{focus = "a", '
+        'temperature = 0.2}, {focus = "b", effort = "high"}]}',
+        _OPENAI + _CHATGPT + "models.worker.temperature = 0.2\n"
+        'harness.parallel.judges = ["worker"]\nreview.reviewers = [{focus = "b", model = "g/m"}]',
+        _ANTHROPIC + 'providers.q.backend = "openai"\n'
+        'models.reviewer = {temperature = 0.2, effort = "off"}\n'
+        'review = {when = "finish", reviewers = [{focus = "a"}, '
+        '{focus = "b", model = "q/m", effort = "high"}]}',
+    ],
+    ids=["pinned", "inherited", "thinking", "judge", "pinned-effort"],
+)
+def test_each_child_drives_without_changing_the_roster(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, toml: str
+) -> None:
+    """One child's effort or temperature reached its siblings during snapshot validation."""
+    path = tmp_path / "parent.toml"
+    path.write_text(toml)
+    parent = layer.load_effective(tmp_path, (path,))
+    cfg = parent.config
+    roster = role_providers.resolve_reviewers(cfg)
+    choices = [r.settings for r in roster]
+    if cfg.harness.parallel.judges == ("worker",):
+        choices = [j.settings for j in rank.configured_judges(cfg, log=pytest.fail)]
+        assert choices == [kinds.ModelSettings(kinds.ModelRoute("p", "m"), temperature=0.2)]
+    for i, settings in enumerate(choices, 1):
+        spec = child_records.ChildSpec(
+            i, f"fan-l{i}", tmp_path / f"child-{i}", settings=settings, mode="reviewer"
+        )
+        written = worktrees.write_child_config(
+            cfg, spec, explicit_leaves=parent.explicit_leaves, into=tmp_path / "launch"
+        )
+        launch_env.mark_child(
+            monkeypatch, written.parent, config=written, number=i, settings=settings
+        )
+        child = session_setup.load_session_config(spec.worktree, (written,), mode="reviewer").config
+        assert child.role_settings("reviewer") == settings
+        assert role_providers.role_temperature(child, "reviewer") == settings.temperature
+        assert role_providers.resolve_reviewers(child) == roster
+        assert child.with_verify_command(()).role_settings("reviewer") == settings
+        assert child.review.reviewers == cfg.review.reviewers
+
+
+def test_pinned_reviewer_refusal_names_the_default_that_supplied_temperature(
+    tmp_path: pathlib.Path,
+) -> None:
+    path = tmp_path / "parent.toml"
+    path.write_text(
+        _OPENAI + _CHATGPT + "models.default.temperature = 0.2\n"
+        'review.reviewers = [{focus = "b", model = "g/m"}]'
+    )
+    with pytest.raises(
+        validation.ConfigError,
+        match=r"models\.default\.temperature = 0.2 reaches review\.reviewers\.0",
+    ):
+        layer.load_effective(tmp_path, (path,))

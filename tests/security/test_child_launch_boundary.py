@@ -91,6 +91,7 @@ def _launch_files(
         away="deny",
         standing_dir=None,
         config=config,
+        settings=cfg.role_settings("worker"),
         parent="hostile",
         group="hostile",
         number=1,

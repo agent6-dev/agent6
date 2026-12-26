@@ -117,6 +117,7 @@ def run_panel(
             def one(request: child_records.ChildTask) -> child_records.ChildResult:
                 index = request.number
                 assert request.contract is not None and request.contract.review_binding is not None
+                assert request.settings is not None
                 provider, capabilities = _providers[
                     id(reviewers[request.contract.review_binding.reviewer_index])
                 ]
@@ -137,7 +138,9 @@ def run_panel(
                     events=event_log.EventSink(child / "logs.jsonl"),
                     resume_state_path=child / "loop_state.json",
                     bridge=operator_bridge.OperatorBridge(),
-                    call=provider_call.CallSettings(retry_count=0),
+                    call=provider_call.CallSettings(
+                        retry_count=0, temperature=request.settings.temperature
+                    ),
                     mode="reviewer",
                     contract=request.contract,
                     media_input=capabilities

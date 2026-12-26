@@ -355,7 +355,6 @@ class ConversationContract:
         max_turns: The turns allowed, each told which it is; a last turn that still asks
             for tools ends the conversation `max_turns` with its text kept and those tools
             not run.
-        temperature: The sampling temperature; None keeps the worker's.
         actor: Who makes the calls. An empty label takes the driving role.
         review_binding: Parent-owned review provenance, or None for other conversations.
         allowed_tools: The tools the parent hands down: the ones its own model is offered
@@ -365,7 +364,6 @@ class ConversationContract:
     system: str
     opening: str
     max_turns: int
-    temperature: float | None = None
     review_binding: review_records.ReviewBinding | None = None
     allowed_tools: tuple[str, ...] = ()
     actor: str = ""
