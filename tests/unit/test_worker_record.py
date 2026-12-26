@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 from unittest import mock
@@ -74,7 +75,7 @@ def test_resume_refuses_a_second_worker(
 
 @pytest.mark.parametrize("terminal", [False, True])
 @pytest.mark.parametrize("has_execution", [False, True])
-def test_attach_offers_stop_only_for_a_recorded_execution(
+def test_attach_says_what_it_reads_and_offers_stop_only_for_a_recorded_execution(
     session: layout.SessionLayout,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -82,6 +83,10 @@ def test_attach_offers_stop_only_for_a_recorded_execution(
     terminal: bool,
     has_execution: bool,
 ) -> None:
+    """A line typed at an attached terminal was shown and read by nobody, and nothing said so.
+
+    The command the banner names in its place steers the session.
+    """
     if has_execution:
         process.write_worker_pid(session.session_dir, os.getpid())
     monkeypatch.chdir(tmp_path)
@@ -93,7 +98,12 @@ def test_attach_offers_stop_only_for_a_recorded_execution(
     name = session.session_id
     says = f"attached to {name}. Ctrl-C detaches" if terminal else f"following {name}. Ctrl-C exits"
     stop = f"; agent6 stop {name} stops it" if has_execution else ""
-    assert f"[agent6] {says}{stop}.\n" in banner
+    steer = f'agent6 steer {name} "TEXT"'
+    unread = f" Nothing else typed here is read: {steer} steers it." if terminal else ""
+    assert f"[agent6] {says}{stop}.{unread}\n" in banner
+    if terminal:
+        assert entry.main(shlex.split(steer)[1:]) == 0
+        assert ipc_steer.take_steer_answer(session.session_dir) == "TEXT"
 
 
 def test_stop_refuses_a_worker_without_an_execution(

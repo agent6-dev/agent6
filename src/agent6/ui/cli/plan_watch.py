@@ -598,7 +598,11 @@ def _install_front_end(target: pathlib.Path, view: console_render.ConsoleView) -
         return _CliFrontEnd(target, view, terminal=False)
     front_end = _CliFrontEnd(target, view)
     process.register_frontend(target, os.getpid())
-    print(f"[agent6] attached to {target.name}. Ctrl-C detaches{stop_hint}.", file=sys.stderr)
+    print(
+        f"[agent6] attached to {target.name}. Ctrl-C detaches{stop_hint}. Nothing else typed here"
+        f' is read: agent6 steer {target.name} "TEXT" steers it.',
+        file=sys.stderr,
+    )
     return front_end
 
 
