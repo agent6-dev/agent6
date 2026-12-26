@@ -541,6 +541,28 @@ def test_words_that_a_row_takes_along_mid_call_show_once(
     assert not errors
 
 
+def test_a_retried_call_says_its_reply_from_the_start(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The live block glued the next attempt's words to those of the attempt that was cut."""
+    from playwright.sync_api import expect
+
+    session = session_logs.write_run(tmp_path, "cut-AAA111", [CALL, _says("I will run")], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/cut-AAA111")
+    live, items = page.locator(".card-conv .conv-live"), page.locator(".card-conv .ci")
+    expect(live).to_have_text("I will run")
+    append(session, {"type": "provider.retry", "attempt": 1, "error": "after 9 s: stream cut"})
+    expect(items.last).to_contain_text("(attempt 1 failed after 9 s): stream cut")
+    expect(items.filter(has_text="I will run")).to_be_visible()
+    expect(live).to_contain_text("worker working…")
+    append(session, _says("I will run the checks."))
+    expect(live).to_have_text("I will run the checks.")
+    append(session, {"type": "model.result", "actor": "worker", "text": "I will run the checks."})
+    expect(items.last).to_have_text("I will run the checks.")
+    assert not errors
+
+
 def test_a_read_ahead_of_the_frames_shows_the_words_once(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:

@@ -218,6 +218,13 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 ),
             )
 
+        case events.RawEvent(type="provider.retry") if state.last_model_call is not None:
+            # The transcript has the failed attempt's words now; the next one starts its reply over.
+            call = dataclasses.replace(
+                state.last_model_call, streamed_text="", streamed_thinking=""
+            )
+            return dataclasses.replace(state, last_model_call=call)
+
         case journal_tools.ToolCall(name=name, args_preview=raw_args, call_id=cid):
             tc = state_types.ToolCallView(
                 name=name,

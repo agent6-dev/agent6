@@ -761,6 +761,24 @@ def test_fold_run_reduces_events_to_a_snapshot() -> None:
     assert state.last_model_call is not None and state.last_model_call.streamed_text == "hi"
 
 
+def test_a_retried_call_streams_its_reply_from_the_start() -> None:
+    """The dashboard and the web glued the next attempt's words to those of the one that was cut."""
+    rows: list[dict[str, Any]] = [
+        {"type": "model.call", "actor": "worker", "model": "m"},
+        {"type": "model.thinking_delta", "text": "Hm"},
+        {"type": "model.text_delta", "text": "Two chil"},
+        {"type": "provider.retry", "attempt": 1, "error": "after 9 s: stream cut"},
+    ]
+    call = viewmodel_state.fold_session(rows).last_model_call
+    assert call is not None and call.in_flight
+    assert (call.streamed_thinking, call.streamed_text) == ("", "")
+    rows.append({"type": "model.text_delta", "text": "Two children."})
+    call = viewmodel_state.fold_session(rows).last_model_call
+    assert call is not None and call.streamed_text == "Two children."
+    # An old or torn journal can retry a call it does not hold.
+    assert viewmodel_state.fold_session(rows[3:4]).last_model_call is None
+
+
 def test_a_call_that_returned_streams_nothing() -> None:
     """Its words stayed on the live call after the transcript took them, so a page showed both."""
     state = viewmodel_state.fold_session(
