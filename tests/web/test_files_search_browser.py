@@ -133,14 +133,22 @@ def test_a_pattern_opens_its_matching_source_line(
     assert not errors
 
 
+@pytest.mark.parametrize(("width", "emptied"), [(1280, False), (1440, True)])
 def test_the_files_bar_keeps_room_for_each_fields_text_beside_regex(
-    rooms: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
+    rooms: tuple[pathlib.Path, int],
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    width: int,
+    emptied: bool,
 ) -> None:
-    """The controls took their room from the fields and cut a placeholder, a field's only label."""
+    """The controls took their room from the fields and cut a placeholder, a field's only label.
+
+    The revision box shows its placeholder once emptied: a wider window has room for that too.
+    """
     from playwright import sync_api
 
     _repo, port = rooms
     page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"http://127.0.0.1:{port}/#/files/WORKTREE")
     bar = page.locator(".files-bar")
     sync_api.expect(bar.get_by_role("button", name="regex", exact=True)).to_have_count(2)
@@ -148,10 +156,11 @@ def test_the_files_bar_keeps_room_for_each_fields_text_beside_regex(
     sync_api.expect(fields).to_have_count(3)
     # As the value, a placeholder counts in scrollWidth, and so does the clear button's room.
     cut = fields.evaluate_all(
-        """fields => {
-          for (const f of fields) f.value ||= f.placeholder;
+        """(fields, emptied) => {
+          for (const f of fields) if (emptied || !f.value) f.value = f.placeholder;
           return fields.filter(f => f.scrollWidth > f.clientWidth).map(f => f.value);
-        }"""
+        }""",
+        emptied,
     )
     assert cut == []
     assert not errors

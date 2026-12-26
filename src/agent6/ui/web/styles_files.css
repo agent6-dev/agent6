@@ -6,13 +6,14 @@
 .files-bar { position: relative; margin-bottom: var(--page-top); gap: 0.5rem; } /* .page-pad.row gives --page-top above */
 /* The revision list opens under its field, as wide as the field or up to 480px, and never past
    the bar's end. */
-.files-bar .gpick { flex: 1 1 13.25rem; }
+.files-bar .gpick { flex: 2 1 13.25rem; } /* its text is the bar's longest, so it takes twice the spare room */
 .files-bar .gpick > .field { anchor-name: --files-revision; }
 .files-bar .gpick-host {
   position: absolute; z-index: 40; position-anchor: --files-revision;
   top: anchor(bottom); left: anchor(left); right: 0; max-width: max(30rem, anchor-size(width));
 }
-/* Beside the buttons a field keeps room for its placeholder, its only visible label. */
+/* Beside the buttons these two keep room for their placeholders, their only visible labels. On a
+   phone of 360px or less the search's can end in an ellipsis. */
 .files-bar input.filter { flex: 1 1 7.75rem; width: auto; min-width: 0; }
 .files-search { flex: 1 1 21rem; min-width: 0; gap: 0.375rem; }
 .files-search input { flex: 1; min-width: 0; text-overflow: ellipsis; }
