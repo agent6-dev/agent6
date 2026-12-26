@@ -814,6 +814,47 @@ def test_a_prompt_cancelled_while_queued_never_starts(
         wire.close()
 
 
+def test_a_session_whose_queued_first_prompt_was_cancelled_takes_a_title(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cancelled prompt recorded no run; the open conversation keeps the title pending."""
+    monkeypatch.setattr(stop, "stop_session", _ignore)
+    monkeypatch.chdir(tmp_path)
+    first_started, release = threading.Event(), threading.Event()
+
+    def _blocking_run(*_a: object, **_kw: object) -> int:
+        first_started.set()
+        release.wait(timeout=5.0)
+        return 0
+
+    monkeypatch.setattr(run, "run_task", _blocking_run)
+    monkeypatch.setattr(session_setup, "load_session_config", _loaded)
+    wire = _Wire()
+    try:
+        first = wire.new_session(_repo(tmp_path))
+        wire.send(id=9, method="session/new", params={"cwd": str(tmp_path)})
+        second = str(wire.recv()["result"]["sessionId"])
+        wire.prompt(first, "the long one", req_id=3)
+        assert first_started.wait(timeout=5.0)
+        wire.prompt(second, "the queued one", req_id=4)
+        wire.send(method="session/cancel", params={"sessionId": second})
+        release.set()
+        answered: set[int] = set()
+        while answered != {3, 4}:
+            reply = wire.until("")
+            if "result" in reply:
+                answered.add(reply["id"])
+        title = {"sessionId": second, "title": "Renamed"}
+        wire.send(id=5, method="session/set_title", params=title)
+        assert wire.until("") == {"jsonrpc": "2.0", "id": 5, "result": {"title": "Renamed"}}
+        sessions = wire.server.sessions
+        assert isinstance(sessions, session_mod.Sessions)
+        assert sessions.get({"sessionId": second}).pending_title == "Renamed"
+    finally:
+        release.set()
+        wire.close()
+
+
 def test_a_session_outside_a_git_repo_is_refused(tmp_path: pathlib.Path) -> None:
     """`cwd` arrives over the wire and becomes what the jail mounts WRITABLE.
 

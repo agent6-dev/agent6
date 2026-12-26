@@ -361,9 +361,8 @@ class Sessions:
         if session is not None and not session.closed:
             with session.title_lock:
                 saved = session.layout(self.state_dir_for(session.cwd))
-                if not session.session_id or (
-                    session.is_running() and not saved.manifest_path.exists()
-                ):
+                # A queued prompt cancelled or refused before recording leaves the run unrecorded.
+                if not session.session_id or not saved.manifest_path.exists():
                     session.pending_title = title
                     return {"title": title}
                 if saved.manifest_path.is_file():
