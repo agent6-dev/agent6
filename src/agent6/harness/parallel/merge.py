@@ -399,7 +399,7 @@ def summary_text(
         awaiting a mark.
     """
     ranking = record.ranking
-    lines = [f"[parallel] group {record.identity} complete ({len(children)} child(ren)):"]
+    lines = [f"[parallel] group {record.identity} complete ({format.child_count(len(children))}):"]
     lines.extend(
         f"  - {_summary_line(c, record.place(c.session_id), reads, steers)}" for c in children
     )
@@ -461,7 +461,7 @@ def rank_summary(record: child_dispatch.DispatchRecord) -> str:
     """
     children = record.children
     ranked = sum(1 for c in children if c.end is not None and c.end.status == "finished")
-    lines = [f"{ranked} of {len(children)} child(ren) ranked:"]
+    lines = [f"{ranked} of {format.child_count(len(children))} ranked:"]
     order = record.ranking.order if record.ranking is not None else ()
     places = {sid: place for place, sid in enumerate(order)}
     for child in sorted(children, key=lambda c: places.get(c.session_id, len(places))):

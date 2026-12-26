@@ -989,7 +989,7 @@ def test_the_rank_summary_states_a_failed_childs_reason_once() -> None:
     )
     text = parallel_merge.rank_summary(record)
     assert text.splitlines() == [
-        "0 of 1 child(ren) ranked:",
+        "0 of 1 child ranked:",
         f"  {ONE}: no result (failed · crashed); no branch (the run made no commit)",
     ]
 

@@ -284,7 +284,7 @@ def test_a_parents_model_reads_what_its_real_child_left_uncommitted(
             assert edited.wait(60)
             stopped.set()
             return "stop_background", {"id": sid}
-        if "complete (1 child(ren))" not in json.dumps(body["messages"]):
+        if "complete (1 child)" not in json.dumps(body["messages"]):
             return "read_background", {"id": sid, "wait_s": 60}
         if not listed.is_set():
             listed.set()
@@ -342,7 +342,7 @@ def test_a_parents_model_reads_what_its_real_child_left_uncommitted(
         f" kept clone: {end.kept_clone}; {clause}; input of its last request: ",
     }[ending]
     assert how in read
-    group = next(m for m in parent[-1]["messages"] if "complete (1 child(ren))" in cli._text(m))
+    group = next(m for m in parent[-1]["messages"] if "complete (1 child)" in cli._text(m))
     assert f"  - {sid}" in cli._text(group) and clause in cli._text(group).split(f"  - {sid}")[1]
     answer = next(m for m in reversed(parent[-1]["messages"]) if m["role"] == "tool")
     (roster,) = json.loads(cli._text(answer))["children"]

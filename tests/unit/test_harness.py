@@ -2868,6 +2868,31 @@ def test_session_stop_journals_its_summary_and_execution_id() -> None:
         assert recorded.get("summary") == result.summary == end.summary
 
 
+@pytest.mark.parametrize(
+    "stopped, ended, stopped_count, ended_count",
+    [
+        (("a",), ("b", "c", "d"), "1 child", "3 children"),
+        (("a", "b", "c"), ("d",), "3 children", "1 child"),
+    ],
+)
+def test_session_end_counts_stopped_and_already_ended_children_separately(
+    stopped: tuple[str, ...], ended: tuple[str, ...], stopped_count: str, ended_count: str
+) -> None:
+    """Each log line and the summary use the noun for their own count."""
+    logs: list[str] = []
+    wf = _wf(mode="run", logger=logs.append)
+    end = loop_snapshot.End("steer_abort", "operator stopped the run", checkpoint=False)
+    with mock.patch.object(type(wf.parallel), "close", return_value=(stopped, ended)):
+        result = loop_finish.finish(wf, _state(), end, turn=4)
+    notice = f"stopped with the run: {', '.join(stopped)}"
+    assert [*logs, result.summary] == [
+        f"[agent6] LOOP: {stopped_count} {notice}",
+        f"[agent6] LOOP: {ended_count} ended with pending tasks: {', '.join(ended)}",
+        f"operator stopped the run; {notice}; {ended_count} ended, their dispatches complete"
+        " when the run resumes",
+    ]
+
+
 def test_session_end_carries_the_gates_word_for_the_final_tree() -> None:
     """`session.stop` carried `verification` alone, which an operator stop always writes false.
 
@@ -7746,7 +7771,7 @@ def test_dispatch_returns_what_started_and_settle_tells_the_rest(tmp_path: pathl
         '<harness topic=\\"parallel\\">child run-p1-l1 ended without a result (child failed)'
         in said
     )
-    assert '<harness topic=\\"parallel\\">group run-p1 complete (1 child(ren))' in said
+    assert '<harness topic=\\"parallel\\">group run-p1 complete (1 child)' in said
     assert "FAILED -- no result (child failed); nothing merged." in said
     (child,) = wf.parallel.record("run-p1").children
     assert child.end is not None and child.merge is not None

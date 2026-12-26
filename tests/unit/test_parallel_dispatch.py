@@ -116,6 +116,22 @@ def _merge(
     )
 
 
+@pytest.mark.parametrize("count, total", [(1, "1 child"), (3, "3 children")])
+def test_group_and_rank_headers_count_all_children(count: int, total: str) -> None:
+    """One ranked child does not make a group of three singular."""
+    ids = ("a", "b", "c")[:count]
+    record = _dispatch(*ids, ranked=("a",))
+    for child in record.children:
+        end = child_records.ChildEnd("finished" if child.session_id == "a" else "stopped")
+        record = record.with_child(child.model_copy(update={"end": end}))
+    group = parallel_merge.summary_text(record, [child.returned for child in record.children])
+    rank = parallel_merge.rank_summary(record)
+    assert (group.splitlines()[0], rank.splitlines()[0]) == (
+        f"[parallel] group p1 complete ({total}):",
+        f"1 of {total} ranked:",
+    )
+
+
 def test_summary_text_names_every_outcome() -> None:
     text = parallel_merge.summary_text(
         _dispatch(),
@@ -127,7 +143,7 @@ def test_summary_text_names_every_outcome() -> None:
         ],
     )
     assert text == (
-        "[parallel] group p1 complete (4 child(ren)):\n"
+        "[parallel] group p1 complete (4 children):\n"
         "  - a (agent6/a): merged into parent chain at abc123def456\n"
         "  - b (agent6/b): CONFLICT -- merge conflict; nothing merged. The branch holds its"
         " work (`git merge agent6/b` for the operator); continue without it.\n"
@@ -250,7 +266,7 @@ def test_the_end_notice_gives_the_childs_report_and_the_merge_notice_gives_its_o
         task_id="0002",
     )
     assert text.splitlines() == [
-        "[parallel] group p1 complete (3 child(ren)):",
+        "[parallel] group p1 complete (3 children):",
         "  - a: finished with no changes to merge.",
         "  - b (agent6/b): merged into parent chain at abc123def456",
         "  - c (agent6/c): FAILED -- boom; nothing merged.",
@@ -381,7 +397,7 @@ def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
     )
     text = parallel_merge.summary_text(_dispatch(), [idle, busy])
     assert text.splitlines() == [
-        "[parallel] group p1 complete (2 child(ren)):",
+        "[parallel] group p1 complete (2 children):",
         "  - a: stopped at the run's budget, not merged; no commit imported;"
         " input of its last request: unknown; last ran: unknown.",
         "  - b: stopped by its parent, not merged; agent6/b holds 3 commits;"

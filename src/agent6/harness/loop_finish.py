@@ -26,6 +26,7 @@ from agent6.harness.verify import child as child_verify
 from agent6.prompts import notices
 from agent6.sessions import completion, ipc, journal
 from agent6.tools import tool_errors
+from agent6.viewmodel import format
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -199,13 +200,14 @@ def finish(
     counted = stop.live_children if stop.live_children is not None else stopped
     if counted:
         notice = stop.live_notice or f"stopped with the run: {', '.join(counted)}"
-        harness.log(f"LOOP: {len(counted)} child(ren) {notice}")
+        harness.log(f"LOOP: {format.child_count(len(counted))} {notice}")
         end = dataclasses.replace(end, summary=f"{end.summary}; {notice}")
     if ended:
-        harness.log(f"LOOP: {len(ended)} child(ren) ended with pending tasks: {', '.join(ended)}")
+        ended_count = format.child_count(len(ended))
+        harness.log(f"LOOP: {ended_count} ended with pending tasks: {', '.join(ended)}")
         end = dataclasses.replace(
             end,
-            summary=f"{end.summary}; {len(ended)} child(ren) ended, their dispatches complete"
+            summary=f"{end.summary}; {ended_count} ended, their dispatches complete"
             " when the run resumes",
         )
     open_tasks = loop_opening.open_subtasks(harness, awaiting_mark_only=not end.list_open_tasks)

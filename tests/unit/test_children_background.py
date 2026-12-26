@@ -291,7 +291,7 @@ def test_a_finished_task_merges_at_the_next_boundary_while_an_earlier_one_still_
         f'<harness topic=\\"parallel\\">child {two} finished. agent6/{two}'
         " holds 1 commit.\\nsummary: wrote b" in provider.seen[3]
     )
-    assert '<harness topic=\\"parallel\\">group run-p2 complete (1 child(ren))' in provider.seen[3]
+    assert '<harness topic=\\"parallel\\">group run-p2 complete (1 child)' in provider.seen[3]
     assert '<harness topic=\\"parallel\\">group run-p1' not in provider.seen[3]
     # Turn 5 read the first task's end and its merge.
     last = provider.seen[4]
@@ -299,7 +299,7 @@ def test_a_finished_task_merges_at_the_next_boundary_while_an_earlier_one_still_
         f'<harness topic=\\"parallel\\">child {one} finished. agent6/{one}'
         " holds 1 commit.\\nsummary: wrote a" in last
     )
-    assert '<harness topic=\\"parallel\\">group run-p1 complete (1 child(ren))' in last
+    assert '<harness topic=\\"parallel\\">group run-p1 complete (1 child)' in last
     assert (repo / "a.txt").exists() and (repo / "b.txt").exists()
     records = child_dispatch.read_records(tmp_path / "run")
     assert [(r.identity, r.state, r.delivered, r.source) for r in records] == [
@@ -406,7 +406,7 @@ def test_an_end_stops_the_children_still_running_and_a_resume_merges_nothing_of_
         in resumed.seen[0]
     )
     assert (
-        '<harness topic=\\"parallel\\">group run-p1 complete (1 child(ren)):\\n'
+        '<harness topic=\\"parallel\\">group run-p1 complete (1 child):\\n'
         f"  - {child}: stopped by its parent, not merged; agent6/{child} holds"
         " 1 commit; input of its last request: unknown; last ran: unknown."
         "\\nEvery child stopped: nothing merged." in resumed.seen[0]
@@ -1049,7 +1049,7 @@ def test_a_stopped_attempt_is_no_candidate_and_the_others_are_ranked(
     assert record.ranking.order == ("root-p1-l2", "root-p1-l3")
     sha = _git(repo, "rev-parse", "refs/agent6/root")
     notice = (
-        '<harness topic="parallel">group root-p1 complete (3 child(ren)):\n'
+        '<harness topic="parallel">group root-p1 complete (3 children):\n'
         "  - root-p1-l1: stopped by its parent, not merged; agent6/root-p1-l1"
         " holds 1 commit; input of its last request: unknown; last ran: unknown.\n"
         f"  - root-p1-l2 (agent6/root-p1-l2): merged into parent chain at {sha[:12]}\n"
@@ -1082,7 +1082,7 @@ def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(
     (record,) = child_dispatch.read_records(repo.parent / "root")
     assert record.ranking is not None and record.ranking.order == ()
     assert record.message == (
-        "[parallel] group root-p1 complete (2 child(ren)):\n"
+        "[parallel] group root-p1 complete (2 children):\n"
         "  - root-p1-l1: stopped by its parent, not merged; agent6/root-p1-l1"
         " holds 1 commit; input of its last request: unknown; last ran: unknown.\n"
         "  - root-p1-l2: stopped by its parent, not merged; no commit imported;"
@@ -1384,7 +1384,7 @@ def test_finish_session_is_refused_until_every_task_has_merged(tmp_path: pathlib
 
     assert (result.reason, result.turns) == ("finish_session", 4)
     refusal = (
-        '<harness topic=\\"finish\\">finish_session refused: 1 child(ren) have pending work:\\n'
+        '<harness topic=\\"finish\\">finish_session refused: 1 child has pending work:\\n'
         f"- {child}: starting\\n"
         "read_background with a child's id reads it, read_background with wait_s and no id"
         " waits for the next to end, and stop_background stops one, whose work then does not"
@@ -1448,7 +1448,7 @@ def test_a_prose_only_turn_does_not_end_a_run_whose_children_run(tmp_path: pathl
 
     assert (result.reason, result.turns) == ("finish_session", 6)
     assert (
-        '<harness topic=\\"finish\\">the run cannot end yet: 1 child(ren) have pending work:'
+        '<harness topic=\\"finish\\">the run cannot end yet: 1 child has pending work:'
         in provider.seen[4]
     )
     assert f"- {child}: starting" in provider.seen[4]
@@ -2115,14 +2115,14 @@ def test_an_end_is_held_while_attempts_are_ranked_and_a_wait_waits_for_their_jud
     # The finish in the turn after came back: both attempts were being ranked.
     refusal = provider.seen[3]
     assert (
-        '<harness topic=\\"finish\\">finish_session refused: 2 child(ren) have pending work:'
+        '<harness topic=\\"finish\\">finish_session refused: 2 children have pending work:'
         in refusal
     )
     assert f"- {one}: being ranked" in refusal and f"- {two}: being ranked" in refusal
     assert "and attempts once their judges have ranked them." in refusal
     # The wait for the next to end waited for the judge; its end ranked and merged the task.
     last = provider.seen[4]
-    assert '<harness topic=\\"parallel\\">group run-p1 complete (2 child(ren))' in last
+    assert '<harness topic=\\"parallel\\">group run-p1 complete (2 children)' in last
     assert (
         "Ranked by verify result, then cost: no judge gave a usable order (default: it left"
         " no verdict)." in last

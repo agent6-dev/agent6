@@ -16,7 +16,7 @@ import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
-from agent6 import json_shape, kinds
+from agent6 import grammar, json_shape, kinds
 from agent6.graph import models
 from agent6.harness import advice, loop_snapshot, metric_rules
 from agent6.harness.verify import gate as verify_gate
@@ -343,11 +343,12 @@ def children_finish(
         return None
     ending = turn.ending or "finish_session"
     refused = "finish_session refused" if ending == "finish_session" else "the run cannot end yet"
+    pending = f"{grammar.plural(len(children), 'child has', 'children have')} pending work"
     listing = "\n".join(f"- {child}: {standing}" for child, standing in children)
     return advice.Refusal(
         notices.render(
             notices.Topic.FINISH,
-            f"{refused}: {len(children)} child(ren) have pending work:\n{listing}\n"
+            f"{refused}: {pending}:\n{listing}\n"
             "read_background with a child's id reads it, read_background with wait_s and no id"
             " waits for the next to end, and stop_background stops one, whose work then does not"
             " merge. Tasks complete at a turn boundary after their children end, and attempts"
@@ -356,10 +357,7 @@ def children_finish(
         event=journal_gates.FinishRefusedChildren(
             turn=turn.number, children=[child for child, _standing in children], trigger=ending
         ),
-        log=(
-            f"  {ending} returned: {len(children)} child(ren) have pending work"
-            f" at turn {turn.number}"
-        ),
+        log=f"  {ending} returned: {pending} at turn {turn.number}",
     )
 
 

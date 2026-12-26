@@ -24,10 +24,10 @@ def test_multiline_marker_renders_a_headline_plus_indented_detail() -> None:
     # headline; the renderer keeps the first line as the ── … ── divider and
     # indents the rest (one place, so cli/tui/web all show it the same).
     item = transcript_items.TranscriptItem(
-        "marker", body="merged group p1: 2 child(ren)\nmerged  l1\nconflict  l2"
+        "marker", body="merged group p1: 2 children\nmerged  l1\nconflict  l2"
     )
     lines = transcript_style.item_lines(item, detail="collapsed")
-    assert lines[0] == [("── merged group p1: 2 child(ren) ──", "marker")]
+    assert lines[0] == [("── merged group p1: 2 children ──", "marker")]
     assert lines[1] == [("   merged  l1", "marker")]
     assert lines[2] == [("   conflict  l2", "marker")]
 

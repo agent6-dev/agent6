@@ -315,7 +315,7 @@ def test_a_parent_reads_each_result_and_marks_both_tasks(
     # The parent's third call read the second task's end and its merge: the first task ran on.
     assert notices(parent[2]) == [
         finished(two),
-        f'<harness topic="parallel">group {session}-p2 complete (1 child(ren)):',
+        f'<harness topic="parallel">group {session}-p2 complete (1 child):',
     ]
     assert "summary: wrote b.txt" in json.dumps(parent[2])
     order = [(who, turn) for who, turn, _body in seen]
@@ -323,9 +323,9 @@ def test_a_parent_reads_each_result_and_marks_both_tasks(
     # Its fourth call read the first task's end and its merge.
     assert notices(parent[3]) == [
         finished(two),
-        f'<harness topic="parallel">group {session}-p2 complete (1 child(ren)):',
+        f'<harness topic="parallel">group {session}-p2 complete (1 child):',
         finished(one),
-        f'<harness topic="parallel">group {session}-p1 complete (1 child(ren)):',
+        f'<harness topic="parallel">group {session}-p1 complete (1 child):',
     ]
     assert "summary: wrote a.txt" in json.dumps(parent[3])
     # One task still ran when the read returned the other child's fields and transcript.

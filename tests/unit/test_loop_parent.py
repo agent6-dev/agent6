@@ -531,8 +531,8 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
     ]
     merges = _merges(provider)
     assert [t.splitlines()[0] for t in merges] == [
-        '<harness topic="parallel">group run-abc-p1 complete (1 child(ren)):',
-        '<harness topic="parallel">group run-abc-p2 complete (1 child(ren)):',
+        '<harness topic="parallel">group run-abc-p1 complete (1 child):',
+        '<harness topic="parallel">group run-abc-p2 complete (1 child):',
     ]
     assert all("merged into parent chain at" in t for t in merges)
 
@@ -1211,7 +1211,7 @@ def test_a_run_that_opens_with_a_ranked_dispatch_merges_the_winner_and_calls_no_
     (stop,) = events.of("session.stop")
     assert stop["reason"] == "children_ranked"
     assert stop["summary"].splitlines() == [
-        "3 of 3 child(ren) ranked:",
+        "3 of 3 children ranked:",
         "  session-p1-l2: first; merged into parent chain at "
         + _git(repo, "rev-parse", "refs/agent6/parent")[:12],
         "  session-p1-l1: rank 2 of 3; retained on agent6/session-p1-l1 (1 commit)",

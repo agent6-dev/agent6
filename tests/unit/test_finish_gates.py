@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from unittest import mock
 
+import pytest
+
 from agent6 import directive
 from agent6.harness import finish_gates, loop_conversation, loop_state, metric_rules
 from agent6.sessions import journal_gates
@@ -54,25 +56,24 @@ def test_the_gates_run_in_precedence_order() -> None:
     ]
 
 
-def test_an_end_is_held_while_a_childs_work_has_not_merged() -> None:
+@pytest.mark.parametrize("count, pending", [(1, "1 child has"), (3, "3 children have")])
+def test_an_end_is_held_while_a_childs_work_has_not_merged(count: int, pending: str) -> None:
     """The children's gate names each child and where it stands; with none it lets the end go."""
     turn, state = _finishing(), _state()
     assert finish_gates.children_finish(turn, state, turn_context()) is None
+    children = (("run-p1-l1", "running"), ("run-p2-l1", "stopping"), ("run-p3-l1", "queued"))
     refusal = finish_gates.children_finish(
-        turn,
-        state,
-        turn_context(
-            unmerged_children=lambda: (("run-p1-l1", "running"), ("run-p2-l1", "stopping"))
-        ),
+        turn, state, turn_context(unmerged_children=lambda: children[:count])
     )
     assert refusal is not None
-    assert refusal.text.splitlines()[:3] == [
-        '<harness topic="finish">finish_session refused: 2 child(ren) have pending work:',
-        "- run-p1-l1: running",
-        "- run-p2-l1: stopping",
-    ]
+    assert (refusal.text.splitlines()[0], refusal.log) == (
+        f'<harness topic="finish">finish_session refused: {pending} pending work:',
+        f"  finish_session returned: {pending} pending work at turn 4",
+    )
+    listing = ["- run-p1-l1: running", "- run-p2-l1: stopping", "- run-p3-l1: queued"]
+    assert refusal.text.splitlines()[1 : count + 1] == listing[:count]
     assert isinstance(refusal.event, journal_gates.FinishRefusedChildren)
-    assert refusal.event.children == ("run-p1-l1", "run-p2-l1")
+    assert refusal.event.children == ("run-p1-l1", "run-p2-l1", "run-p3-l1")[:count]
 
 
 def test_the_panels_rejection_revokes_the_finish_without_a_text() -> None:
