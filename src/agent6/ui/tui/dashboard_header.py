@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import pathlib
+import textwrap
 import time
 from typing import TYPE_CHECKING, cast
 
@@ -28,6 +29,9 @@ from agent6.viewmodel.session import status as session_status
 
 if TYPE_CHECKING:
     from agent6.ui.tui import app
+
+# What a status leaves beside it: `usage: 12.4pt + ~$10.20`.
+_USAGE_COLS = 24
 
 
 def _elsewhere(ds: state_types.SessionState) -> tuple[str, ...]:
@@ -104,9 +108,7 @@ class RunHeader(widgets.Static):
             plan_observed_points=b.session.plan_observed_points,
             plan_used_percent=b.account.used_percent if b.account else 0.0,
         )
-        word, _reason = tui.dir_status
-        status = f"[b {theme.status_style(word)}]{markup.escape(tui.status_label)}[/]"
-        segments = [status, f"usage: [b]{cell}[/]"]
+        segments = [f"usage: [b]{cell}[/]"]
         # This execution's metered spend against its cap; the session figure stays cumulative.
         run = b.tracker
         if run.usd_cap is not None and run.usd_cap > 0:
@@ -143,11 +145,35 @@ class RunHeader(widgets.Static):
             f"{markup.escape(self._pins_top(s))}{markup.escape(self._serving_top())}"
             f"{markup.escape(self._compare_top())}"
         )
-        lines = header.split("\n")
+        usage, *details = header.split("\n")
+        lines = [*self._status_lines(usage), *details]
         if width := self.content_size.width:
             for line in lines:
                 line.truncate(width, overflow="ellipsis")
         self.update(text.Text("\n").join(lines))
+
+    def _status_lines(self, usage: text.Text) -> list[text.Text]:
+        """Return the status with the usage beside it, or below a status too long for that.
+
+        A queued steer makes a status long. The lists cut it, so here it reads whole, in up to
+        three lines; a short terminal has one.
+
+        Args:
+            usage: The usage, the budget and the plan on one line.
+
+        Returns:
+            The lines.
+        """
+        style = f"bold {theme.status_style(self._tui.dir_status[0])}"
+        label = " ".join(self._tui.status_label.split())
+        width = self.content_size.width
+        if not width or len(label) + 2 + min(usage.cell_len, _USAGE_COLS) <= width:
+            return [text.Text("  ").join((text.Text(label, style=style), usage))]
+        rows = 1 if self.screen.has_class("-compact") else 3
+        wrapped = textwrap.wrap(
+            label, width, max_lines=rows, placeholder="…", break_on_hyphens=False
+        )
+        return [*(text.Text(line, style=style) for line in wrapped), usage]
 
     def _compare_top(self) -> str:
         """Return a child's compare line, cached once stamped; "" for a non-child run."""

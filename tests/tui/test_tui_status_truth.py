@@ -30,7 +30,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer_presets
 from agent6.config import model as config_model
 from agent6.models import choices
-from agent6.sessions import process
+from agent6.sessions import ipc_steer, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, dashboard_header
@@ -1623,6 +1623,40 @@ def test_dashboard_header_says_what_the_run_serves(tmp_path: pathlib.Path) -> No
     # This process stands in for the network holder, so the test socket shows among the listeners.
     serving = next(line for line in top.splitlines() if line.startswith("serving: "))
     assert str(port) in serving and "· agent6 forward serving " in serving
+
+
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+def test_a_long_status_stands_above_the_usage_in_the_run_pane(
+    tmp_path: pathlib.Path, size: tuple[int, int]
+) -> None:
+    """A queued steer cut itself at the first line and took the usage off the pane.
+
+    The lists cut a status, so here it reads whole. A short terminal has one line for it.
+    """
+    d = tmp_path / "steered-run"
+    _mk_crashed(d)
+    process.write_worker_pid(d, os.getpid())
+    steer = "Then check the tax for shipping,\nmind the rounding of each line " + "and report " * 9
+    assert ipc_steer.submit_steer(d, steer)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=size) as pilot:
+            await _open_dash(app, pilot)
+            pane = app._dash.query_one("#top", widgets.Static)
+            lines = [line.rstrip() for line in str(pane.render()).splitlines()]
+            assert lines[0].startswith("running · steer queued, not yet delivered: Then check")
+            usage = next(i for i, line in enumerate(lines) if line.startswith("usage: "))
+            assert "task: t" in lines[usage + 1]
+            # What the pane has room for, its border left out.
+            assert usage + 2 <= pane.content_size.height
+            whole = " ".join(" ".join(lines[:usage]).split())
+            if size[1] < 28:
+                assert usage == 1 and whole.endswith("…")
+            else:
+                assert whole.endswith(" ".join(steer.split()))
+
+    asyncio.run(scenario())
 
 
 def test_a_clipped_table_cell_says_it_was_clipped() -> None:
