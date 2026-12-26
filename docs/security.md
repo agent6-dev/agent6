@@ -429,8 +429,10 @@ If the supervisor dies, EOF on the private channel tells a surviving worker to s
 Each worker starts a private session so a sibling job cannot join the command's process group.
 On command exit, timeout, stop or channel loss, the worker sends SIGKILL to that group before reaping its leader.
 `waitid` with `WNOWAIT` keeps the leader's pid reserved through the signal.
-The worker waits up to five seconds to reap the leader and up to two seconds for capture pipes to close.
-If the worker cannot signal an existing group or reap the leader, cleanup is unconfirmed even with a known command exit.
+After the reap the worker sends the group only signal 0, because an emptied group's id can pass to another process.
+Cleanup is confirmed when that signal fails with `ESRCH`: no process, running or unreaped, is left in the group.
+The worker waits up to five seconds for the reap and the empty group, and up to two seconds for capture pipes to close.
+If the leader is not reaped or the group not empty within those five seconds, cleanup is unconfirmed even with a known command exit.
 The worker does not search the host for descendants.
 A process that leaves the group survives the group kill, and killing the worker can leave the whole group running.
 

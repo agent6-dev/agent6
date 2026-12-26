@@ -184,36 +184,77 @@ fn unconfirmed(status: Option<ExitStatus>, cause: impl std::fmt::Display) -> Com
     }
 }
 
+fn signal_group(pgid: i32, signal: i32) -> io::Result<()> {
+    if unsafe { libc::killpg(pgid, signal) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn shown(answer: &io::Result<()>) -> String {
+    match answer {
+        Ok(()) => "ok".to_owned(),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// Tell whether signal 0, sent after the leader's reap, found no process in the group.
+///
+/// Both kernels answer ESRCH only when no process, running or unreaped, is left in the group.
+/// macOS skips unreaped members, then answers EPERM as for a member it may not signal.
+fn group_is_empty(answer: &io::Result<()>) -> bool {
+    matches!(answer, Err(e) if e.raw_os_error() == Some(libc::ESRCH))
+}
+
+fn pause(deadline: Instant) {
+    let wake = crate::poll::next_check().min(deadline);
+    std::thread::sleep(wake.saturating_duration_since(Instant::now()));
+}
+
 fn stop_group(pid: i32, observed: Option<ExitStatus>) -> Completion {
     let observed = match wait::observe(pid) {
         Ok(status) => observed.or(status),
         // In particular, ECHILD means there is no longer a held identity to signal.
-        Err(e) => return unconfirmed(observed, e),
+        Err(e) => return unconfirmed(observed, format!("wait for the leader: {e}")),
     };
-    let signal = unsafe { libc::killpg(pid, libc::SIGKILL) };
-    let failed = (signal < 0).then(io::Error::last_os_error);
+    // Its answer confirms nothing: macOS answers EPERM when every member is unreaped.
+    let kill = signal_group(pid, libc::SIGKILL);
     let deadline = Instant::now() + crate::STOP_TIMEOUT;
-    loop {
+    let status = loop {
         match wait::reap(pid) {
-            Ok(Some(status)) => {
-                // A group with no live members can already be gone on normal exit.
-                if let Some(error) = failed.filter(|e| e.raw_os_error() != Some(libc::ESRCH)) {
-                    return unconfirmed(Some(status), error);
-                }
-                return Completion {
-                    status: Some(status),
-                    survivors: Vec::new(),
-                    error: None,
-                };
-            }
+            Ok(Some(status)) => break status,
             Ok(None) => {}
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(e) => return unconfirmed(observed, e),
+            Err(e) => {
+                let kill = shown(&kill);
+                return unconfirmed(observed, format!("reap the leader: {e}; SIGKILL: {kill}"));
+            }
         }
         if Instant::now() >= deadline {
-            return unconfirmed(observed, "group leader not reaped within 5 seconds");
+            let kill = shown(&kill);
+            let cause = format!("group leader not reaped within 5 seconds; SIGKILL: {kill}");
+            return unconfirmed(observed, cause);
         }
-        let wake = crate::poll::next_check().min(deadline);
-        std::thread::sleep(wake.saturating_duration_since(Instant::now()));
+        pause(deadline);
+    };
+    loop {
+        // Only signal 0 after the reap: the id of an emptied group can pass to another process.
+        let probe = signal_group(pid, 0);
+        if group_is_empty(&probe) {
+            return Completion {
+                status: Some(status),
+                survivors: Vec::new(),
+                error: None,
+            };
+        }
+        if Instant::now() >= deadline {
+            let (kill, probe) = (shown(&kill), shown(&probe));
+            let cause = format!(
+                "group kept a process 5 seconds after SIGKILL; SIGKILL: {kill}; \
+                 signal 0 after the reap: {probe}"
+            );
+            return unconfirmed(Some(status), cause);
+        }
+        pause(deadline);
     }
 }

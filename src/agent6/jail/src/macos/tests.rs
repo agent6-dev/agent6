@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -337,4 +337,70 @@ fn non_reaping_wait_holds_the_leader_until_group_kill() {
     let mut pipe = child.stdout.take().unwrap();
     assert!(crate::poll::until(&[pipe.as_raw_fd()], Some(deadline)).unwrap()[0]);
     assert_eq!(pipe.read(&mut [0]).unwrap(), 0);
+}
+
+/// EPERM never confirms: macOS gives it for unreaped members and for a member it may not signal.
+#[test]
+fn only_esrch_shows_an_empty_group() {
+    let errno = |code| Err(std::io::Error::from_raw_os_error(code));
+    assert!(super::group_is_empty(&errno(libc::ESRCH)));
+    for answer in [Ok(()), errno(libc::EPERM), errno(libc::EINVAL)] {
+        assert!(!super::group_is_empty(&answer), "{answer:?}");
+    }
+}
+
+/// Wait until `pid`, a child of this test, has exited, without reaping it.
+fn exited(pid: i32) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while wait::observe(pid).unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// macOS answers EPERM to SIGKILL for a group holding only its unreaped leader; cleanup confirms.
+#[test]
+fn a_leader_that_exits_alone_confirms_cleanup() {
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "exit 23"])
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = child.id() as i32;
+    exited(pid);
+    let end = super::stop_group(pid, None);
+    assert_eq!(end.status.unwrap().code(), Some(23));
+    assert_eq!(end.error, None);
+    assert_eq!(child.wait().unwrap_err().raw_os_error(), Some(libc::ECHILD));
+}
+
+/// SIGKILL succeeding and the leader reaped do not show an empty group.
+#[test]
+fn an_unreaped_member_keeps_cleanup_unconfirmed() {
+    let mut leader = Command::new("/bin/sh")
+        .args(["-c", "exec sleep 20"])
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = leader.id() as i32;
+    // This test is the member's parent and reaps it only after the stop.
+    let mut member = Command::new("/bin/sh")
+        .args(["-c", ":"])
+        .process_group(pid)
+        .spawn()
+        .unwrap();
+    exited(member.id() as i32);
+    let end = super::stop_group(pid, None);
+    assert_eq!(end.status.unwrap().signal(), Some(libc::SIGKILL));
+    let error = end.error.expect("a member is left in the group");
+    assert!(error.contains("group kept a process"), "{error}");
+    assert!(error.contains("SIGKILL: ok"), "{error}");
+    assert_eq!(
+        leader.wait().unwrap_err().raw_os_error(),
+        Some(libc::ECHILD)
+    );
+    assert!(member.wait().unwrap().success());
+    assert_eq!(unsafe { libc::killpg(pid, 0) }, -1);
+    let gone = std::io::Error::last_os_error();
+    assert_eq!(gone.raw_os_error(), Some(libc::ESRCH));
 }
