@@ -21,7 +21,7 @@ from unittest import mock
 from agent6.graph import curator as graph_curator
 from agent6.harness import loop, operator_bridge, run_chain
 from agent6.providers import provider_types
-from agent6.sessions import event_log, ipc
+from agent6.sessions import event_log, ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import results
 from tests.unit import turn_context
@@ -80,11 +80,11 @@ def test_a_running_turn_takes_the_task_the_retirement_and_the_goal(tmp_path: pat
         if provider.call.call_count == 1:
             assert curator.get("0001").status == "in_progress"
             assert curator.cursor() == "0001"
-            ipc.queue_request(session_dir, "task", "Add a --json flag to the stats report")
-            ipc.queue_request(session_dir, "standing", "keep the suite green")
+            ipc_requests.queue_request(session_dir, "task", "Add a --json flag to the stats report")
+            ipc_requests.queue_request(session_dir, "standing", "keep the suite green")
         elif provider.call.call_count == 2:
             # The task queued above is 0002, the run's second node.
-            ipc.queue_request(session_dir, "retire", "0002")
+            ipc_requests.queue_request(session_dir, "retire", "0002")
         return _tool_call("read_file", {"path": "README.md"}, f"t{provider.call.call_count}")
 
     provider.call.side_effect = _turn
@@ -107,7 +107,7 @@ def test_a_running_turn_takes_the_task_the_retirement_and_the_goal(tmp_path: pat
         events=events,
         curator=curator,
         bridge=operator_bridge.OperatorBridge(
-            take_requests=lambda: ipc.drain_requests(session_dir)
+            take_requests=lambda: ipc_requests.drain_requests(session_dir)
         ),
         max_turns=3,
     )

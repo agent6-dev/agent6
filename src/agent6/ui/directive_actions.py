@@ -20,7 +20,7 @@ from agent6 import directive as agent6_directive
 from agent6 import task_text
 from agent6.app import stop
 from agent6.graph import order, storage
-from agent6.sessions import id, ipc, layout, process
+from agent6.sessions import id, ipc, ipc_requests, layout, process
 from agent6.ui import btw, directive_completion, operator_images
 from agent6.viewmodel import format
 from agent6.viewmodel.session import log as session_log
@@ -71,7 +71,7 @@ def _task(
     Returns:
         True, and what to say.
     """
-    ipc.queue_request(session_dir, "task", text)
+    ipc_requests.queue_request(session_dir, "task", text)
     return True, "task queued; it runs once the open tasks drain"
 
 
@@ -89,7 +89,7 @@ def _metric(
             text = agent6_directive.parse_metric_spec(text).text()
         except agent6_directive.DirectiveError as exc:
             return False, str(exc)
-    ipc.queue_request(session_dir, "metric", text)
+    ipc_requests.queue_request(session_dir, "metric", text)
     return True, f"metric at the next step: {text}"
 
 
@@ -105,7 +105,7 @@ def _standing(
     Returns:
         True, and what to say.
     """
-    ipc.queue_request(session_dir, "standing", goal)
+    ipc_requests.queue_request(session_dir, "standing", goal)
     return True, "standing goal set; it replaces any the run had, at the next step"
 
 
@@ -133,7 +133,7 @@ def _retire(
         )
         return False, f"no task {named!r} here. This run has: {shown}"
     task_id = matches[0]
-    ipc.queue_request(session_dir, "retire", task_id)
+    ipc_requests.queue_request(session_dir, "retire", task_id)
     return True, f"retiring {task_text.clip_title(nodes[task_id].title, 60)!r} at the next step"
 
 

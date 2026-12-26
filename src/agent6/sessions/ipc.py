@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Sequence
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal
 
 import pydantic
 
@@ -32,9 +32,6 @@ from agent6.sessions import manifest, process
 
 APPROVAL_DIR_NAME = "approvals"
 QUESTION_DIR_NAME = "questions"
-# Operator requests, one file each, sorted oldest first; unlike the answer and steer bridges
-# a request survives an execution boundary.
-QUEUE_DIR_NAME = "queue"
 STEER_ANSWER_FILE = "steer.answer"
 
 # A page reload re-registers within seconds; without the grace one poll in that gap denies.
@@ -71,97 +68,7 @@ def approvals_path(session_dir: pathlib.Path) -> pathlib.Path:
     return session_dir / APPROVAL_DIR_NAME
 
 
-def queue_dir(session_dir: pathlib.Path) -> pathlib.Path:
-    """Return the request queue dir, created.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        The queue dir.
-    """
-    p = session_dir / QUEUE_DIR_NAME
-    paths.mkdir_for_real_user(p)
-    return p
-
-
-def queue_path(session_dir: pathlib.Path) -> pathlib.Path:
-    """Return where the request queue dir is, never creating it.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        The queue dir.
-    """
-    return session_dir / QUEUE_DIR_NAME
-
-
-RequestKind = Literal["task", "standing", "retire", "metric"]
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class OperatorRequest:
-    """One thing the operator asked of a live run from a composer or `agent6 steer`.
-
-    Attributes:
-        kind: A change to the task graph or the session metric.
-        text: The operator's argument to the directive.
-    """
-
-    kind: RequestKind
-    text: str
-
-
-def queue_request(session_dir: pathlib.Path, kind: RequestKind, text: str) -> None:
-    """Queue one request for the run to apply at its next turn boundary.
-
-    The file name carries the clock, so the drain takes requests in the order asked; two
-    standing goals in a row both land, the later replacing the earlier when adopted.
-
-    Args:
-        session_dir: The session directory.
-        kind: The request kind.
-        text: The operator's argument to the directive.
-    """
-    target = queue_dir(session_dir) / f"{time.time_ns():020d}-{os.getpid()}.{kind}"
-    portable.atomic_write(target, unicode_text.valid_unicode(text))
-
-
-def drain_requests(session_dir: pathlib.Path) -> list[OperatorRequest]:
-    """Take every queued request, oldest first, removing each as it is read.
-
-    A file that vanishes under the read was drained by someone else; an unreadable or blank
-    one is dropped rather than re-read forever.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        The requests.
-    """
-    directory = queue_path(session_dir)
-    if not directory.is_dir():
-        return []
-    out: list[OperatorRequest] = []
-    for path in sorted(p for p in directory.iterdir() if p.suffix[1:] in _REQUEST_KINDS):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
-            text = ""
-        with contextlib.suppress(OSError):
-            path.unlink()
-        if text.strip():
-            out.append(OperatorRequest(cast("RequestKind", path.suffix[1:]), text))
-    return out
-
-
-_REQUEST_KINDS: frozenset[str] = frozenset({"task", "standing", "retire", "metric"})
-
-
-def _contained(
-    directory: pathlib.Path, filename: str, *, untrusted: str, what: str
-) -> pathlib.Path:
+def contained(directory: pathlib.Path, filename: str, *, untrusted: str, what: str) -> pathlib.Path:
     """Return `<directory>/<filename>`, refusing a name that is not one plain file inside it.
 
     A prompt id comes from a web request and an approval scope from a tool name the model
@@ -201,7 +108,7 @@ def _answer_path(directory: pathlib.Path, answer_id: str) -> pathlib.Path:
     Raises:
         ValueError: The id is not a plain file name.
     """
-    return _contained(directory, f"{answer_id}.answer", untrusted=answer_id, what="answer id")
+    return contained(directory, f"{answer_id}.answer", untrusted=answer_id, what="answer id")
 
 
 # File timestamps trail `time.time()` by up to one kernel tick (4 ms at HZ=250).
@@ -382,13 +289,13 @@ def write_answer(session_dir: pathlib.Path, prompt_id: str, answer: str) -> bool
     Raises:
         ValueError: The prompt id is not a plain file name.
     """
-    return _publish_answer(_answer_path(approvals_dir(session_dir), prompt_id), answer)
+    return publish_answer(_answer_path(approvals_dir(session_dir), prompt_id), answer)
 
 
 ANSWERED_ELSEWHERE = "already answered from another surface"
 
 
-def _publish_answer(target: pathlib.Path, content: str) -> bool:
+def publish_answer(target: pathlib.Path, content: str) -> bool:
     """Publish an answer unless one is there already.
 
     Written whole to a staging file, fsync'd, hard linked into place, the directory fsync'd:
@@ -538,7 +445,7 @@ def _marker_path(session_dir: pathlib.Path, stem: str, scope: str) -> pathlib.Pa
     Raises:
         ValueError: The scope is not a plain file suffix.
     """
-    return _contained(
+    return contained(
         approvals_path(standing_dir(session_dir)),
         f"{stem}.{scope}",
         untrusted=scope,
@@ -870,7 +777,7 @@ def write_question_answers(
     """
     directory = questions_dir(session_dir)
     answers_json = json.dumps(unicode_text.valid_unicode(list(answers)))
-    published = _publish_answer(_answer_path(directory, question_id), answers_json)
+    published = publish_answer(_answer_path(directory, question_id), answers_json)
     _draft_path(directory, question_id).unlink(missing_ok=True)
     return published
 
@@ -893,7 +800,7 @@ def write_question_unanswered(session_dir: pathlib.Path, question_id: str, note:
         ValueError: The question id is not a plain file name.
     """
     directory = questions_dir(session_dir)
-    published = _publish_answer(
+    published = publish_answer(
         _answer_path(directory, question_id), json.dumps({_UNANSWERED: note})
     )
     _draft_path(directory, question_id).unlink(missing_ok=True)
@@ -992,7 +899,7 @@ def _draft_path(directory: pathlib.Path, question_id: str) -> pathlib.Path:
     Raises:
         ValueError: The id is not a plain file name.
     """
-    return _contained(
+    return contained(
         directory, f"{question_id}{_DRAFT_SUFFIX}", untrusted=question_id, what="answer id"
     )
 
@@ -1404,7 +1311,7 @@ def submit_steer(
         elif (
             steer_request_pending(session_dir)
             or (not now and any((session_dir / STEERS_DIR_NAME).glob("*.steer")))
-            or not _publish_answer(answer, text)
+            or not publish_answer(answer, text)
         ):
             return queue_steer(session_dir, QueuedSteer(text=text, now=now, findings=findings))
     except OSError:
@@ -1561,74 +1468,6 @@ def promote_queued_steer(session_dir: pathlib.Path) -> bool:
         clear_steer_answer(session_dir)
         return False
     return False
-
-
-REVIEW_ACTIONS_DIR = "review-actions"
-
-
-def _review_path(session_dir: pathlib.Path, request_id: str, suffix: str) -> pathlib.Path:
-    return _contained(
-        session_dir / REVIEW_ACTIONS_DIR,
-        f"{request_id}.{suffix}",
-        untrusted=request_id,
-        what="review request id",
-    )
-
-
-def queue_review_action(session_dir: pathlib.Path, request_id: str, payload: str) -> None:
-    """Publish a whole action envelope for the session worker, keeping the first request.
-
-    Args:
-        session_dir: The session directory.
-        request_id: The action's retry identity.
-        payload: The JSON action envelope.
-
-    Raises:
-        ValueError: The request ID escapes the bridge or names a different pending action.
-    """
-    target = _review_path(session_dir, request_id, "request")
-    paths.mkdir_for_real_user(target.parent)
-    if not _publish_answer(target, payload) and target.read_text(encoding="utf-8") != payload:
-        raise ValueError("request_id already has a different action envelope")
-
-
-def review_requests(session_dir: pathlib.Path) -> list[tuple[str, str]]:
-    """Read pending action envelopes without deleting evidence before the worker replies.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        Request IDs and their whole JSON envelopes.
-    """
-    directory = session_dir / REVIEW_ACTIONS_DIR
-    result: list[tuple[str, str]] = []
-    for path in sorted(directory.glob("*.request")):
-        target = _review_path(session_dir, path.stem, "request")
-        result.append((path.stem, target.read_text(encoding="utf-8")))
-    return result
-
-
-def reply_review_action(session_dir: pathlib.Path, request_id: str, payload: str) -> None:
-    """Publish the worker's reply before removing its request."""
-    _publish_answer(_review_path(session_dir, request_id, "reply"), payload)
-    _review_path(session_dir, request_id, "request").unlink(missing_ok=True)
-
-
-def read_review_reply(session_dir: pathlib.Path, request_id: str) -> str | None:
-    """Read an action reply without consuming it, so retries retain the same result.
-
-    Args:
-        session_dir: The session directory.
-        request_id: The action's retry identity.
-
-    Returns:
-        The JSON reply, or None while no reply is recorded.
-    """
-    try:
-        return _review_path(session_dir, request_id, "reply").read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
 
 
 def clear_steer_request(session_dir: pathlib.Path) -> None:

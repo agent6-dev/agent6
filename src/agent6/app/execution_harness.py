@@ -26,7 +26,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import gate as review_gate
-from agent6.sessions import event_log, ipc, journal, journal_context, journal_types
+from agent6.sessions import event_log, ipc, ipc_requests, journal, journal_context, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs import commit_message
 from agent6.vcs.git import ref_read
@@ -221,7 +221,7 @@ def build_harness(
             take_clear=lambda: ipc.take_clear_request(layout.session_dir, refuse=refuse_context),
             stop=tools.dispatcher.stop,
             should_interrupt=steer_state.interrupt,
-            take_requests=lambda: ipc.drain_requests(layout.session_dir),
+            take_requests=lambda: ipc_requests.drain_requests(layout.session_dir),
             after_auto_commit=after_auto_commit,
             undo_forker=undo_forker,
             review_preparer=functools.partial(

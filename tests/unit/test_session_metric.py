@@ -7,7 +7,7 @@ import pathlib
 import pytest
 
 from agent6 import directive
-from agent6.sessions import ipc
+from agent6.sessions import ipc, ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import result_format
 from agent6.ui import directive_actions
@@ -53,7 +53,7 @@ def test_invalid_metric_is_not_queued_or_steered(tmp_path: pathlib.Path, spec: s
     session.mkdir(parents=True)
     did, said = directive_actions.submit_composer_line(session, f"/metric {spec}")
     assert not did, said
-    assert not ipc.drain_requests(session)
+    assert not ipc_requests.drain_requests(session)
     assert not ipc.steer_request_pending(session)
 
 
@@ -64,7 +64,7 @@ def test_only_a_leading_composer_directive_sets_the_metric(tmp_path: pathlib.Pat
     assert directive.steer_problem("/metric maximize -- score")
     did, said = directive_actions.submit_composer_line(session, "/metric")
     assert did and "off" in said
-    assert not ipc.drain_requests(session)
+    assert not ipc_requests.drain_requests(session)
     assert not ipc.steer_request_pending(session)
 
 

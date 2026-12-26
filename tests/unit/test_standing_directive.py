@@ -19,7 +19,7 @@ from agent6 import directive, paths
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import loop
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc_requests, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import directive_actions
 from agent6.ui.cli import entry
@@ -46,7 +46,7 @@ def test_a_bare_directive_sets_nothing(tmp_path: pathlib.Path) -> None:
 
     assert not did
     assert "/standing needs the goal" in said
-    assert next((r.text for r in ipc.drain_requests(tmp_path)), None) is None
+    assert next((r.text for r in ipc_requests.drain_requests(tmp_path)), None) is None
 
 
 def test_the_directive_writes_the_goal(tmp_path: pathlib.Path) -> None:
@@ -56,7 +56,10 @@ def test_the_directive_writes_the_goal(tmp_path: pathlib.Path) -> None:
     )
 
     assert did and "standing goal set" in said
-    assert next((r.text for r in ipc.drain_requests(tmp_path)), None) == "keep the suite green"
+    assert (
+        next((r.text for r in ipc_requests.drain_requests(tmp_path)), None)
+        == "keep the suite green"
+    )
 
 
 def test_agent6_steer_takes_it_too(
@@ -72,7 +75,7 @@ def test_agent6_steer_takes_it_too(
     assert entry.main(["steer", "tiny-run", "/standing keep hunting defects"]) == 0
 
     assert "standing goal set" in capsys.readouterr().out
-    assert next((r.text for r in ipc.drain_requests(d)), None) == "keep hunting defects"
+    assert next((r.text for r in ipc_requests.drain_requests(d)), None) == "keep hunting defects"
 
 
 def _run(tmp_path: pathlib.Path) -> tuple[graph_curator.GraphCurator, str, loop.Harness]:
@@ -90,7 +93,7 @@ def _run(tmp_path: pathlib.Path) -> tuple[graph_curator.GraphCurator, str, loop.
 
 def test_the_loop_adopts_the_goal(tmp_path: pathlib.Path) -> None:
     curator, root, wf = _run(tmp_path)
-    ipc.queue_request(curator.layout.session_dir, "standing", "keep the suite green")
+    ipc_requests.queue_request(curator.layout.session_dir, "standing", "keep the suite green")
 
     _take_requests(wf, root)
 
@@ -103,7 +106,7 @@ def test_a_new_goal_retires_the_old_one(tmp_path: pathlib.Path) -> None:
     """A retired goal is not made ordinary; an ordinary task of that shape is worked once."""
     curator, root, wf = _run(tmp_path)
     for goal in ("first goal", "second goal"):
-        ipc.queue_request(curator.layout.session_dir, "standing", goal)
+        ipc_requests.queue_request(curator.layout.session_dir, "standing", goal)
         _take_requests(wf, root)
 
     by_title = {n.title: n for n in curator.nodes().values()}
@@ -129,7 +132,7 @@ def test_a_long_goal_in_the_re_entry_marks_its_cut(tmp_path: pathlib.Path) -> No
 
     curator, root, wf = _run(tmp_path)
     goal = "keep the suite green " * 8
-    ipc.queue_request(curator.layout.session_dir, "standing", goal)
+    ipc_requests.queue_request(curator.layout.session_dir, "standing", goal)
     _take_requests(wf, root)
     events: list[object] = []
     reader = standing.Standing(

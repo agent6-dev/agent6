@@ -577,7 +577,7 @@ On Linux a spawn starts one command on the caller's own descriptors.
 - Panel preparation retains the [review target](formats.md#reviewtarget) under `refs/agent6/<session>/review/<base-tree>-<head-tree>`.
   The ref keeps both trees until the session is removed, even after chain pruning.
 - Retention never moves the operator's index, HEAD, visible branches or run chain.
-- `app/review/actions.py` owns Fix, Resolve and Reopen for every front-end, and live requests cross `sessions.ipc`.
+- `app/review/actions.py` owns Fix, Resolve and Reopen for every front-end.
 - `app.merge.execute_merge` enforces the merge guard for the CLI, the web, the TUI and auto-merge: an open grounded block refuses the merge unless `review.block_on = "none"`.
 - [Review and findings](usage.md#review-and-findings), [`[review]`](config.md#review) and the [finding actions API](web.md#finding-actions-api) state the behaviour.
 
@@ -692,7 +692,9 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 - Four front-ends share one headless core: the CLI, the Textual TUI, the browser UI (`agent6 web`) and the ACP agent an editor drives.
 - All four fold the same `logs.jsonl` through `viewmodel` and render their own way.
 - The read side's wire form is what `agent6 attach --json` and the web endpoints emit.
-- The write side is `ui/spawn.py` for detached spawns and `sessions/ipc.py` for the file contract the harness polls: approvals, questions, finding actions, the task queue, steers, stop and compact requests.
+- `ui/spawn.py` starts detached runs.
+- `sessions/ipc.py` handles the files the harness polls for approvals, questions, steers, stop and compact requests.
+- `sessions/ipc_requests.py` handles the task queue and live finding actions.
 - The journal is durable: an append failure on anything but the streaming deltas stops the run (`EventWriteError`), and in-process listeners see an event only after its write landed.
 - Journal append order, not timestamps, orders events.
 - `sessions/journal_types.py` maps each event type to a record derived from `Event` in `sessions/journal.py`.

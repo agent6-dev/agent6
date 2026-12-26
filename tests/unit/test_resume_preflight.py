@@ -25,7 +25,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data
 from agent6.harness import loop_snapshot
 from agent6.sandbox import detect
-from agent6.sessions import event_log, ipc, journal, process
+from agent6.sessions import event_log, ipc, ipc_requests, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import resume as cli_resume
@@ -646,7 +646,9 @@ def test_a_task_steer_on_resume_queues_a_task_for_a_finished_run(
     monkeypatch.setattr(execution, "run_execution", _finished_execution)
     steer = "/task add a --json flag"
     assert cli_resume._cmd_resume((), "run-TASK11", force=False, steer=steer) == 0
-    assert ipc.drain_requests(session_dir) == [ipc.OperatorRequest("task", "add a --json flag")]
+    assert ipc_requests.drain_requests(session_dir) == [
+        ipc_requests.OperatorRequest("task", "add a --json flag")
+    ]
     assert not ipc.steer_request_pending(session_dir)
     assert ipc.queued_steers(session_dir) == ()
 
@@ -673,7 +675,7 @@ def test_a_task_steer_on_resume_is_refused_where_no_task_graph_takes_it(
     steer = "/task add a --json flag"
     assert cli_resume._cmd_resume((), "s-TASK22", force=False, steer=steer) == 2
     assert "/task is a composer command, not an instruction" in capsys.readouterr().err
-    assert ipc.drain_requests(session_dir) == []
+    assert ipc_requests.drain_requests(session_dir) == []
 
 
 def test_a_frontend_teardown_failure_still_clears_the_worker_pid_on_resume(

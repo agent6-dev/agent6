@@ -13,7 +13,7 @@ from textual import widgets
 
 from agent6.app import merge_plan
 from agent6.app.review import actions as review_actions
-from agent6.sessions import event_log, ipc, journal_gates, lock, process
+from agent6.sessions import event_log, ipc_requests, journal_gates, lock, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import dashboard, home, modals, review
@@ -336,15 +336,15 @@ def test_a_live_fix_asks_before_it_steers(tmp_path: pathlib.Path, key: str, said
             text = str(confirm.query_one("#confirm-box > Static", widgets.Static).render())
             assert text.startswith("Steer to fix\n\nSteer this run to reproduce ") and said in text
             assert confirm.focused is confirm.query_one("#no")
-            assert not list(ipc.review_requests(saved.session_dir))
+            assert not list(ipc_requests.review_requests(saved.session_dir))
             await pilot.press("enter")
             await waits.mounted(pilot, review.FindingsScreen)
-            assert not list(ipc.review_requests(saved.session_dir))
+            assert not list(ipc_requests.review_requests(saved.session_dir))
             await pilot.press(key)
             await waits.mounted(pilot, modals.ConfirmModal)
             await pilot.press("left", "enter")
             await app.workers.wait_for_complete()
-            assert len(list(ipc.review_requests(saved.session_dir))) == 1
+            assert len(list(ipc_requests.review_requests(saved.session_dir))) == 1
 
     try:
         asyncio.run(scenario())
@@ -365,7 +365,7 @@ def test_live_fix_uses_the_single_writer_bridge(tmp_path: pathlib.Path) -> None:
             await waits.mounted(pilot, modals.ConfirmModal)
             await pilot.press("left", "enter")
             await app.workers.wait_for_complete()
-            pending = list(ipc.review_requests(saved.session_dir))
+            pending = list(ipc_requests.review_requests(saved.session_dir))
             assert len(pending) == 1
             request = review_actions.ActionRequest.model_validate_json(pending[0][1])
             assert request.source == "tui" and request.finding_ids == ("f1",)

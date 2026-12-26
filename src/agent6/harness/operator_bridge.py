@@ -23,6 +23,7 @@ from agent6.sessions import (
     attachments,
     child_dispatch,
     ipc,
+    ipc_requests,
     journal,
     journal_context,
     journal_operator,
@@ -156,7 +157,9 @@ class OperatorBridge:
     take_clear: Callable[[], bool] = dataclasses.field(default=lambda: False)
     stop: Callable[[], ipc.StopRequest | None] = dataclasses.field(default=lambda: None)
     should_interrupt: Callable[[], bool] = dataclasses.field(default=lambda: False)
-    take_requests: Callable[[], list[ipc.OperatorRequest]] = dataclasses.field(default=list)
+    take_requests: Callable[[], list[ipc_requests.OperatorRequest]] = dataclasses.field(
+        default=list
+    )
     after_auto_commit: Callable[[int, str], kinds.AutoCommitDirective] = dataclasses.field(
         default=lambda _i, _sha: "continue"
     )

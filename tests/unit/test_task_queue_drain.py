@@ -27,7 +27,7 @@ from agent6.harness import (
     run_chain,
 )
 from agent6.harness.tasks import focus as dag_focus
-from agent6.sessions import event_log, ipc
+from agent6.sessions import event_log, ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import directive_actions
 from agent6.ui.cli import entry
@@ -50,7 +50,7 @@ def _workflow(curator: graph_curator.GraphCurator, sink: event_log.EventSink) ->
         curator=curator,
         events=sink,
         bridge=operator_bridge.OperatorBridge(
-            take_requests=lambda: ipc.drain_requests(sink.path.parent)
+            take_requests=lambda: ipc_requests.drain_requests(sink.path.parent)
         ),
     )
 
@@ -86,8 +86,8 @@ def _events(sink: event_log.EventSink) -> list[dict[str, Any]]:
 
 def test_a_queued_task_lands_under_the_root_whole(tmp_path: pathlib.Path) -> None:
     curator, sink, root = _run_dir(tmp_path)
-    ipc.queue_request(sink.path.parent, "task", SPEC)
-    ipc.queue_request(sink.path.parent, "task", "second thing")
+    ipc_requests.queue_request(sink.path.parent, "task", SPEC)
+    ipc_requests.queue_request(sink.path.parent, "task", "second thing")
     wf = _workflow(curator, sink)
 
     _take_requests(wf, root)
@@ -126,7 +126,7 @@ def test_the_graph_and_attach_show_the_queued_request_but_no_root_rationale(
 
 def test_the_drain_takes_each_task_once(tmp_path: pathlib.Path) -> None:
     curator, sink, root = _run_dir(tmp_path)
-    ipc.queue_request(sink.path.parent, "task", "only once")
+    ipc_requests.queue_request(sink.path.parent, "task", "only once")
     wf = _workflow(curator, sink)
     state = _state(root)
 
@@ -139,7 +139,7 @@ def test_the_drain_takes_each_task_once(tmp_path: pathlib.Path) -> None:
 def test_a_queued_task_is_journalled_for_the_surfaces(tmp_path: pathlib.Path) -> None:
     """A queued task arrives as a transcript line and a graph snapshot before the model reads it."""
     curator, sink, root = _run_dir(tmp_path)
-    ipc.queue_request(sink.path.parent, "task", "note it")
+    ipc_requests.queue_request(sink.path.parent, "task", "note it")
     wf = _workflow(curator, sink)
 
     _take_requests(wf, root)
@@ -168,7 +168,7 @@ def test_the_banner_gives_an_operator_task_its_full_text(
 ) -> None:
     """The operator's words stay outside both notices, with a one-line request shown once."""
     curator, sink, root = _run_dir(tmp_path)
-    ipc.queue_request(sink.path.parent, "task", request_text)
+    ipc_requests.queue_request(sink.path.parent, "task", request_text)
     wf = _workflow(curator, sink)
     _take_requests(wf, root)
     curator.update_status(models.UpdateStatusIntent(id=root, new_status="passed"))
@@ -203,9 +203,11 @@ def test_a_parked_run_takes_a_queued_task_and_continues(tmp_path: pathlib.Path) 
     wf = _workflow(curator, sink)
     taken: list[int] = []
 
-    def _take() -> list[ipc.OperatorRequest]:
+    def _take() -> list[ipc_requests.OperatorRequest]:
         taken.append(1)
-        return [ipc.OperatorRequest("task", "add a --json flag")] if len(taken) == 1 else []
+        return (
+            [ipc_requests.OperatorRequest("task", "add a --json flag")] if len(taken) == 1 else []
+        )
 
     wf.bridge = operator_bridge.OperatorBridge(take_requests=_take)
 

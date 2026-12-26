@@ -821,7 +821,7 @@ Web saves serialize; an external writer to the inode does not share the lock.
 
 **Findings** use the same authenticated session lookup and body limits ([finding actions](web.md#finding-actions-api)).
 Only the live worker appends actions to its journal.
-`sessions.ipc` publishes whole requests and replies under the private session's `review-actions/`; request IDs cannot escape it.
+`sessions.ipc_requests` publishes whole requests and replies under the private session's `review-actions/`; request IDs cannot escape it.
 Without a live worker the writer takes `worker.lock` and rechecks liveness and review version before appending.
 
 **Merge** into a checkout branch fails in `app.merge.execute_merge()` on unreadable review evidence.

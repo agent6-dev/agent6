@@ -17,7 +17,7 @@ from collections.abc import Callable
 import pytest
 
 from agent6 import directive, paths
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_requests, process
 from agent6.ui.cli import entry
 from agent6.ui.web import actions
 
@@ -56,7 +56,7 @@ def test_the_web_composer_queues_instead_of_steering(
     ok, msg = actions.steer(tmp_path, "live-one-AAAAAA", "/task add a --json flag")
 
     assert ok and msg.startswith("task queued")
-    assert [r.text for r in ipc.drain_requests(d)] == ["add a --json flag"]
+    assert [r.text for r in ipc_requests.drain_requests(d)] == ["add a --json flag"]
     assert not ipc.steer_request_pending(d)
 
 
@@ -70,7 +70,7 @@ def test_the_web_composer_refuses_a_bare_directive(
 
     assert not ok
     assert "/task needs the work" in msg
-    assert [r.text for r in ipc.drain_requests(d)] == []
+    assert [r.text for r in ipc_requests.drain_requests(d)] == []
 
 
 def _paused(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -101,7 +101,7 @@ def test_the_pause_menu_queues_and_re_prompts(
     assert steer_menu.pause_menu(d, input_fn=_feed(["/task ship the changelog", "/continue"])) == ""
 
     assert "task queued" in capsys.readouterr().out
-    assert [r.text for r in ipc.drain_requests(d)] == ["ship the changelog"]
+    assert [r.text for r in ipc_requests.drain_requests(d)] == ["ship the changelog"]
 
 
 def test_the_pause_menu_refuses_a_bare_directive(
@@ -114,7 +114,7 @@ def test_the_pause_menu_refuses_a_bare_directive(
     assert steer_menu.pause_menu(d, input_fn=_feed(["/task", "/continue"])) == ""
 
     assert "/task needs the work" in capsys.readouterr().out
-    assert [r.text for r in ipc.drain_requests(d)] == []
+    assert [r.text for r in ipc_requests.drain_requests(d)] == []
 
 
 def test_a_partial_command_never_fires(
@@ -148,7 +148,7 @@ def test_agent6_steer_acts_on_the_directive_instead_of_sending_it(
     assert entry.main(["steer", "tiny-run", "/task add a --json flag"]) == 0
 
     assert "task queued" in capsys.readouterr().out
-    assert [r.text for r in ipc.drain_requests(d)] == ["add a --json flag"]
+    assert [r.text for r in ipc_requests.drain_requests(d)] == ["add a --json flag"]
     assert not ipc.steer_request_pending(d)
 
 

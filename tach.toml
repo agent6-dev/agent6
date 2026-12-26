@@ -102,6 +102,7 @@ depends_on = [
   "agent6.sessions.event_log",
   "agent6.sessions.id",
   "agent6.sessions.ipc",
+  "agent6.sessions.ipc_requests",
   "agent6.sessions.journal",
   "agent6.sessions.journal_context",
   "agent6.sessions.journal_gates",
@@ -318,6 +319,7 @@ depends_on = [
   "agent6.sessions.completion",
   "agent6.sessions.event_log",
   "agent6.sessions.ipc",
+  "agent6.sessions.ipc_requests",
   "agent6.sessions.journal",
   "agent6.sessions.journal_context",
   "agent6.sessions.journal_gates",
@@ -475,6 +477,7 @@ depends_on = [
   "agent6.graph.storage",  # `/retire` names a task from the run's own graph
   "agent6.sessions.id",
   "agent6.sessions.ipc",
+  "agent6.sessions.ipc_requests",
   "agent6.sessions.layout",
   "agent6.sessions.process",
   "agent6.task_text",
@@ -1424,6 +1427,10 @@ path = "agent6.sessions.ipc"
 # atomic_write: the answer files need a unique-temp durable write (two live
 # front-ends answering one prompt raced on a shared .tmp).
 depends_on = ["agent6.child_records", "agent6.operator_input", "agent6.paths", "agent6.portable", "agent6.sessions.manifest", "agent6.sessions.process", "agent6.unicode_text"]
+
+[[modules]]
+path = "agent6.sessions.ipc_requests"
+depends_on = ["agent6.paths", "agent6.portable", "agent6.sessions.ipc", "agent6.unicode_text"]
 
 [[modules]]
 # The images an operator sent with a message, stored by digest under the session directory.

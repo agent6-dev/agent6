@@ -17,7 +17,7 @@ from bench.handoff import job, journals, table
 from bench.tools import run as tool_runs
 
 from agent6 import paths
-from agent6.sessions import ipc, layout
+from agent6.sessions import ipc_requests, layout
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SESSION = "handoff"
@@ -106,7 +106,7 @@ def sample(
                 encoding="utf-8",
             )
             for title in job.TITLES:
-                ipc.queue_request(parent.session_dir, "task", title)
+                ipc_requests.queue_request(parent.session_dir, "task", title)
             cli = pathlib.Path(sys.executable).with_name("agent6")
             with (trial / "agent.log").open("xb") as log:
                 proc = subprocess.run(

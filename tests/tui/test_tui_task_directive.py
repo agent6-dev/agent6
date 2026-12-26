@@ -12,7 +12,7 @@ import json
 import os
 import pathlib
 
-from agent6.sessions import ipc, process
+from agent6.sessions import ipc, ipc_requests, process
 from agent6.ui.tui import app as tui_app
 
 
@@ -36,7 +36,7 @@ def test_the_composer_queues_a_task_without_steering(tmp_path: pathlib.Path) -> 
             await pilot.pause()
             app.submit_instruction("/task add a --json flag to the stats report")
             await pilot.pause()
-            assert [r.text for r in ipc.drain_requests(run)] == [
+            assert [r.text for r in ipc_requests.drain_requests(run)] == [
                 "add a --json flag to the stats report"
             ]
             assert not ipc.steer_request_pending(run)
@@ -54,7 +54,7 @@ def test_a_bare_directive_queues_nothing(tmp_path: pathlib.Path) -> None:
             await pilot.pause()
             app.submit_instruction("/task")
             await pilot.pause()
-            assert [r.text for r in ipc.drain_requests(run)] == []
+            assert [r.text for r in ipc_requests.drain_requests(run)] == []
 
     asyncio.run(scenario())
 
@@ -80,6 +80,6 @@ def test_refused_task_stays_in_the_composer(tmp_path: pathlib.Path) -> None:
             await pilot.press("enter")
             await app.workers.wait_for_complete()
             assert bar.text == "/task"
-            assert not ipc.drain_requests(run)
+            assert not ipc_requests.drain_requests(run)
 
     asyncio.run(scenario())

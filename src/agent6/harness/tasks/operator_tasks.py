@@ -19,7 +19,7 @@ from agent6.graph import curator as graph_curator
 from agent6.graph import models, order
 from agent6.harness import advice
 from agent6.prompts import notices
-from agent6.sessions import ipc, journal_operator
+from agent6.sessions import ipc_requests, journal_operator
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -53,7 +53,9 @@ class OperatorTasks:
     emit: Callable[..., None]
     emit_graph_snapshot: Callable[[], None]
 
-    def apply_request(self, root_task_id: str | None, request: ipc.OperatorRequest) -> bool:
+    def apply_request(
+        self, root_task_id: str | None, request: ipc_requests.OperatorRequest
+    ) -> bool:
         """Return whether the request changed the graph, journaling a refusal."""
         if self.curator is None or root_task_id is None:
             return False

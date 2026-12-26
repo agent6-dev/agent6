@@ -15,7 +15,7 @@ from agent6.config import model as config_model
 from agent6.graph import curator
 from agent6.harness import loop, loop_snapshot, operator_bridge, provider_call, run_chain
 from agent6.providers import provider_types
-from agent6.sessions import event_log, ipc, layout
+from agent6.sessions import event_log, ipc, ipc_requests, layout
 from agent6.tools import dispatch, results
 from tests.unit import test_operator_bridges_in_a_turn as bridges
 
@@ -89,7 +89,7 @@ class _Run:
             curator=self.graph,
             call=provider_call.CallSettings(retry_count=0),
             bridge=operator_bridge.OperatorBridge(
-                take_requests=lambda: ipc.drain_requests(self.session.session_dir)
+                take_requests=lambda: ipc_requests.drain_requests(self.session.session_dir)
             ),
         )
 
@@ -97,7 +97,7 @@ class _Run:
         """Queue before the first call (0) or during a turn's dispatch (1 onward)."""
         self.worker.max_turns = len(replies)
         if queue_at == 0:
-            ipc.queue_request(self.session.session_dir, "task", _QUEUED)
+            ipc_requests.queue_request(self.session.session_dir, "task", _QUEUED)
 
         def respond(
             *, messages: list[dict[str, Any]], **_kw: Any
@@ -118,7 +118,7 @@ class _Run:
 
         def during_dispatch(*args: Any, **kwargs: Any) -> results.ToolResult:
             if len(self.calls) == queue_at:
-                ipc.queue_request(self.session.session_dir, "task", _QUEUED)
+                ipc_requests.queue_request(self.session.session_dir, "task", _QUEUED)
             return execute(*args, **kwargs)
 
         with mock.patch.object(self.worker.dispatcher, "dispatch", during_dispatch):
@@ -188,10 +188,10 @@ def test_a_task_waking_a_park_does_not_wait_for_another_finish(tmp_path: pathlib
     run = _Run(tmp_path)
     run.worker.interactive = True
 
-    def take_requests() -> list[ipc.OperatorRequest]:
+    def take_requests() -> list[ipc_requests.OperatorRequest]:
         if run.events("loop.parked") and not run.events("loop.parked.resumed"):
-            ipc.queue_request(run.session.session_dir, "task", _QUEUED)
-        return ipc.drain_requests(run.session.session_dir)
+            ipc_requests.queue_request(run.session.session_dir, "task", _QUEUED)
+        return ipc_requests.drain_requests(run.session.session_dir)
 
     run.worker.bridge = operator_bridge.OperatorBridge(take_requests=take_requests)
     run.play(_read(1), _read(2), _read(3), _prose(), _read(5))
@@ -258,7 +258,7 @@ def test_handover_on_the_last_turn_reaches_the_resumed_call(tmp_path: pathlib.Pa
 
 def test_handover_keeps_the_full_finish_patience_for_the_queue(tmp_path: pathlib.Path) -> None:
     run = _Run(tmp_path)
-    ipc.queue_request(run.session.session_dir, "task", "Write tests")
+    ipc_requests.queue_request(run.session.session_dir, "task", "Write tests")
     reason = run.play(*(_finish(n) for n in range(5)), queue_at=0)
     assert [row["turn"] for row in run.events("finish.refused.tasks")] == [2, 3, 4]
     assert reason == "finish_session"

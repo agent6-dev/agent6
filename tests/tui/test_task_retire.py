@@ -10,7 +10,7 @@ import pathlib
 from textual import widgets
 
 from agent6.graph import storage
-from agent6.sessions import event_log, ipc, journal
+from agent6.sessions import event_log, ipc, ipc_requests, journal
 from agent6.ui.tui import app, dashboard, modals
 from tests import task_runs
 from tests.tui import waits
@@ -39,12 +39,12 @@ def test_confirm_retirement_of_the_selected_task(tmp_path: pathlib.Path) -> None
             assert question == "Retire task 2: Link pages?"
             assert tui.focused is tui.screen.query_one("#no")
             await pilot.press("escape")
-            assert not ipc.drain_requests(run.session_dir)
+            assert not ipc_requests.drain_requests(run.session_dir)
             await waits.mounted(pilot, dashboard.DashboardScreen)
             await pilot.press("r")
             await waits.mounted(pilot, modals.ConfirmModal)
             await pilot.press("left", "enter")
-            assert [(r.kind, r.text) for r in ipc.drain_requests(run.session_dir)] == [
+            assert [(r.kind, r.text) for r in ipc_requests.drain_requests(run.session_dir)] == [
                 ("retire", "0002")
             ]
             assert not ipc.steer_request_pending(run.session_dir)
@@ -75,7 +75,7 @@ def test_a_run_ending_during_confirmation_retires_nothing(tmp_path: pathlib.Path
             )
             await waits.wait_for(pilot, lambda: tui.state.finished, "the journaled end")
             await pilot.press("left", "enter")
-            assert not ipc.drain_requests(run.session_dir)
+            assert not ipc_requests.drain_requests(run.session_dir)
             assert not tui.screen.check_action("retire_task", ())
 
     asyncio.run(scenario())

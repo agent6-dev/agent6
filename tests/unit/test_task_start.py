@@ -18,7 +18,7 @@ from agent6.config import model as config_model
 from agent6.graph import curator
 from agent6.harness.compaction import driver
 from agent6.providers import provider_types
-from agent6.sessions import ipc, layout
+from agent6.sessions import ipc_requests, layout
 from tests.unit import test_children_background as background
 from tests.unit import test_claude_code_provider as claude
 from tests.unit import test_cold_start_rule as cold
@@ -78,7 +78,7 @@ def _starts(run: opening._Run) -> list[str]:
 def test_frontier(tmp_path: pathlib.Path, trigger: str, expected: list[str]) -> None:
     """Only the first leaf starts its ancestors. Claims start once, returns never do."""
     run = _run(tmp_path, trigger)
-    ipc.queue_request(run.session.session_dir, "task", "Write the parser")
+    ipc_requests.queue_request(run.session.session_dir, "task", "Write the parser")
     claim = bridges._tool_call("update_task", {"id": "0010", "status": "in_progress"}, "claim")
     run.play(
         opening._read(1),
@@ -181,7 +181,7 @@ def test_operator_first(tmp_path: pathlib.Path) -> None:
     run = _run(tmp_path)
     # Clear, focused compact, both, plain compact, then automatic.
     for n in range(4):
-        ipc.queue_request(run.session.session_dir, "task", f"Work {n}")
+        ipc_requests.queue_request(run.session.session_dir, "task", f"Work {n}")
     pending = {6: "parser", 8: "writer", 10: ""}
     clears = {4, 8}
 
@@ -227,12 +227,12 @@ def test_size_and_cold_resume(tmp_path: pathlib.Path) -> None:
     run = _run(tmp_path)
     run.worker.resume_state_path = run.session.session_dir / "resume.json"
 
-    def take_requests() -> list[ipc.OperatorRequest]:
+    def take_requests() -> list[ipc_requests.OperatorRequest]:
         if len(run.calls) == 4:
             run.worker.compaction = dataclasses.replace(
                 run.worker.compaction, drop_at_chars=1, summarize_at_chars=2
             )
-        return ipc.drain_requests(run.session.session_dir)
+        return ipc_requests.drain_requests(run.session.session_dir)
 
     run.worker.bridge = dataclasses.replace(run.worker.bridge, take_requests=take_requests)
     run.play(
@@ -328,16 +328,16 @@ def test_endpoint(tmp_path: pathlib.Path) -> None:
         run.worker.compaction, endpoint=provider_types.EndpointCompaction(True, True)
     )
 
-    def take_requests() -> list[ipc.OperatorRequest]:
+    def take_requests() -> list[ipc_requests.OperatorRequest]:
         if run.provider.call.call_count == 4:
             run.worker.compaction = dataclasses.replace(
                 run.worker.compaction, drop_at_chars=1, summarize_at_chars=2
             )
-        return ipc.drain_requests(run.session.session_dir)
+        return ipc_requests.drain_requests(run.session.session_dir)
 
     run.worker.bridge = dataclasses.replace(run.worker.bridge, take_requests=take_requests)
     run.worker.max_turns = 5
-    ipc.queue_request(run.session.session_dir, "task", "Write a test")
+    ipc_requests.queue_request(run.session.session_dir, "task", "Write a test")
     run.provider.call.side_effect = [
         opening._read(1),
         opening._read(2),
@@ -456,7 +456,7 @@ def test_claude(tmp_path: pathlib.Path) -> None:
         summarizer="worker",
         endpoint=provider_types.EndpointCompaction(keeps_session=True),
     )
-    ipc.queue_request(run.session.session_dir, "task", "Write a test")
+    ipc_requests.queue_request(run.session.session_dir, "task", "Write a test")
     run.worker.max_turns = 4
     try:
         run.worker.run(opening._OPENING)

@@ -12,7 +12,16 @@ from typing import Literal, Self
 import pydantic
 
 from agent6 import review_records
-from agent6.sessions import event_log, ipc, journal, journal_gates, layout, lock, process
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_requests,
+    journal,
+    journal_gates,
+    layout,
+    lock,
+    process,
+)
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import results, tool_errors
 from agent6.viewmodel import review
@@ -212,7 +221,7 @@ def _recorded(view: review.ReviewView, request: ActionRequest) -> tuple[ActionRe
 
 
 def _replied(session_dir: pathlib.Path, request_id: str) -> tuple[ActionResult, ...] | None:
-    payload = ipc.read_review_reply(session_dir, request_id)
+    payload = ipc_requests.read_review_reply(session_dir, request_id)
     if payload is None:
         return None
     reply = _Reply.model_validate_json(payload)
@@ -462,7 +471,7 @@ def drain(events: event_log.EventSink, *, execution_id: str, resume_steer: str =
     session_dir = events.path.parent
     if resume_steer:
         _acknowledge_resume(events, execution_id=execution_id, resume_steer=resume_steer)
-    for request_id, payload in ipc.review_requests(session_dir):
+    for request_id, payload in ipc_requests.review_requests(session_dir):
         try:
             request = ActionRequest.model_validate_json(payload)
             if request.action.request_id != request_id:
@@ -472,7 +481,7 @@ def drain(events: event_log.EventSink, *, execution_id: str, resume_steer: str =
             reply = _Reply(error=str(exc), status=exc.status)
         except pydantic.ValidationError as exc:
             reply = _Reply(error=str(exc), status=422)
-        ipc.reply_review_action(session_dir, request_id, reply.model_dump_json())
+        ipc_requests.reply_review_action(session_dir, request_id, reply.model_dump_json())
 
 
 def _acknowledge_resume(
@@ -625,7 +634,7 @@ def act_many(
     if process.worker_is_alive(session_dir):
         if source == "acp" and action.action == "fix":
             raise ReviewActionError("ACP Fix requires an idle session")
-        ipc.queue_review_action(session_dir, action.request_id, request.model_dump_json())
+        ipc_requests.queue_review_action(session_dir, action.request_id, request.model_dump_json())
         return _wait(session_dir, request, wait_s)
     with _offline_writer(session_dir) as events:
         view = read_review(session_dir)

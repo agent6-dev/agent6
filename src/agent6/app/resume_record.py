@@ -22,7 +22,7 @@ from agent6.app.parallel import resume as child_resume
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.harness import loop_snapshot
-from agent6.sessions import child_dispatch, id, ipc
+from agent6.sessions import child_dispatch, id, ipc, ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read, worktree_ops
@@ -389,7 +389,7 @@ def queue_resume_steer(
     launch = ipc.take_launch_input(layout.session_dir, steer, follow_up=True)
     if allow_task and (task := directive.parse_task(steer)):
         try:
-            ipc.queue_request(layout.session_dir, "task", task)
+            ipc_requests.queue_request(layout.session_dir, "task", task)
         except OSError as exc:
             reporter.error(f"could not queue the task: {exc}")
             raise preflight.SessionRefusedError(2) from exc

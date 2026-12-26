@@ -25,7 +25,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, operator_bridge, provider_call, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import anthropic, openai, provider_types
-from agent6.sessions import ipc
+from agent6.sessions import ipc, ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import dispatch, results
 from agent6.ui import spawn
@@ -233,8 +233,8 @@ def test_a_launch_record_and_its_words_agree(tmp_path: pathlib.Path) -> None:
 
 def test_directives_hold_valid_text(tmp_path: pathlib.Path) -> None:
     """A goal or a compact focus with a lone surrogate failed its write."""
-    ipc.queue_request(tmp_path, "standing", "goal \ud800")
-    assert [r.text for r in ipc.drain_requests(tmp_path)] == ["goal \ufffd"]
+    ipc_requests.queue_request(tmp_path, "standing", "goal \ud800")
+    assert [r.text for r in ipc_requests.drain_requests(tmp_path)] == ["goal \ufffd"]
     (tmp_path / "manifest.json").write_text("{}")
     assert ipc.request_compact(tmp_path, "focus \ud800")
     assert ipc.read_compact_request(tmp_path) == "focus \ufffd"

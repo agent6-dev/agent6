@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import directive
-from agent6.sessions import event_log, ipc, journal, journal_operator, journal_tools
+from agent6.sessions import event_log, ipc, ipc_requests, journal, journal_operator, journal_tools
 from tests import task_runs
 from tests.web import session_logs, test_files_preview_browser, test_web_browser
 
@@ -248,13 +248,15 @@ def test_retire_queues_only_the_chosen_live_task(
     sync_api.expect(dialog).to_contain_text("obsolete")
     sync_api.expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
     page.keyboard.press("Escape")
-    assert not ipc.drain_requests(run.session_dir)
+    assert not ipc_requests.drain_requests(run.session_dir)
     retire.click()
     dialog.get_by_role("button", name="Retire task").click()
     sync_api.expect(page.get_by_role("status").filter(has_text="retiring")).to_contain_text(
         "Link pages"
     )
-    assert [(r.kind, r.text) for r in ipc.drain_requests(run.session_dir)] == [("retire", "0002")]
+    assert [(r.kind, r.text) for r in ipc_requests.drain_requests(run.session_dir)] == [
+        ("retire", "0002")
+    ]
     assert not ipc.steer_request_pending(run.session_dir)
     assert ipc.read_stop_request(run.session_dir) is None
     retire.click()
@@ -263,7 +265,7 @@ def test_retire_queues_only_the_chosen_live_task(
     )
     sync_api.expect(tree.locator('input[type="radio"]')).to_have_count(0)
     dialog.get_by_role("button", name="Retire task").click()
-    assert not ipc.drain_requests(run.session_dir)
+    assert not ipc_requests.drain_requests(run.session_dir)
     sync_api.expect(retire).to_be_hidden()
     assert not errors
 

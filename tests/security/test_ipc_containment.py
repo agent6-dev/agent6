@@ -16,7 +16,7 @@ import pathlib
 
 import pytest
 
-from agent6.sessions import ipc
+from agent6.sessions import ipc, ipc_requests
 
 # What the write must survive. The invariant is the same for each: refuse, or
 # land as one plain file directly in the approvals dir. Some of these are legal
@@ -92,17 +92,17 @@ def test_the_names_a_run_really_uses_still_work(tmp_path: pathlib.Path) -> None:
 @pytest.mark.parametrize("bad", ["../escape", "a/b", "/tmp/escape", "", "nul\x00"])
 def test_review_request_ids_stay_inside_the_bridge(tmp_path: pathlib.Path, bad: str) -> None:
     with pytest.raises(ValueError, match="unsafe review request id"):
-        ipc.queue_review_action(tmp_path, bad, "{}")
-    assert not (tmp_path / ipc.REVIEW_ACTIONS_DIR).exists()
+        ipc_requests.queue_review_action(tmp_path, bad, "{}")
+    assert not (tmp_path / ipc_requests.REVIEW_ACTIONS_DIR).exists()
 
 
 def test_review_bridge_keeps_a_whole_request_and_reply(tmp_path: pathlib.Path) -> None:
-    ipc.queue_review_action(tmp_path, "request", '{"action":"resolve"}')
-    ipc.queue_review_action(tmp_path, "request", '{"action":"resolve"}')
+    ipc_requests.queue_review_action(tmp_path, "request", '{"action":"resolve"}')
+    ipc_requests.queue_review_action(tmp_path, "request", '{"action":"resolve"}')
     with pytest.raises(ValueError, match="different action"):
-        ipc.queue_review_action(tmp_path, "request", '{"action":"reopen"}')
-    assert ipc.review_requests(tmp_path) == [("request", '{"action":"resolve"}')]
-    ipc.reply_review_action(tmp_path, "request", '{"result":"resolved"}')
-    assert ipc.review_requests(tmp_path) == []
-    assert ipc.read_review_reply(tmp_path, "request") == '{"result":"resolved"}'
-    assert ipc.read_review_reply(tmp_path, "request") == '{"result":"resolved"}'
+        ipc_requests.queue_review_action(tmp_path, "request", '{"action":"reopen"}')
+    assert ipc_requests.review_requests(tmp_path) == [("request", '{"action":"resolve"}')]
+    ipc_requests.reply_review_action(tmp_path, "request", '{"result":"resolved"}')
+    assert ipc_requests.review_requests(tmp_path) == []
+    assert ipc_requests.read_review_reply(tmp_path, "request") == '{"result":"resolved"}'
+    assert ipc_requests.read_review_reply(tmp_path, "request") == '{"result":"resolved"}'

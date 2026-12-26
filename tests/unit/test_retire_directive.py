@@ -16,7 +16,7 @@ from agent6 import directive
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import loop
-from agent6.sessions import ipc
+from agent6.sessions import ipc_requests
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import directive_actions
 from agent6.viewmodel import format
@@ -71,7 +71,7 @@ def test_a_full_id_retires_at_the_next_turn(tmp_path: pathlib.Path) -> None:
     did, said = directive_actions.act_on_directive(session_dir, f"/retire {kids[0]}") or (False, "")
 
     assert did and "the model's own" in said
-    assert [r.text for r in ipc.drain_requests(session_dir)] == [kids[0]]
+    assert [r.text for r in ipc_requests.drain_requests(session_dir)] == [kids[0]]
     del curator, root, wf
 
 
@@ -88,7 +88,7 @@ def test_the_id_is_the_runs_own_count(tmp_path: pathlib.Path) -> None:
     did, said = directive_actions.act_on_directive(session_dir, "/retire 2") or (False, "")
 
     assert did and "the model's own" in said
-    assert [r.text for r in ipc.drain_requests(session_dir)] == [kids[0]]
+    assert [r.text for r in ipc_requests.drain_requests(session_dir)] == [kids[0]]
 
 
 def test_the_padded_id_works_too(tmp_path: pathlib.Path) -> None:
@@ -100,7 +100,7 @@ def test_the_padded_id_works_too(tmp_path: pathlib.Path) -> None:
         "",
     )
 
-    assert did and [r.text for r in ipc.drain_requests(session_dir)] == [kids[1]]
+    assert did and [r.text for r in ipc_requests.drain_requests(session_dir)] == [kids[1]]
 
 
 def test_an_unknown_id_is_refused_with_the_ones_that_exist(tmp_path: pathlib.Path) -> None:
@@ -111,7 +111,7 @@ def test_an_unknown_id_is_refused_with_the_ones_that_exist(tmp_path: pathlib.Pat
     assert not did
     assert "no task '9' here" in said
     assert "1 the run" in said and "2 the model's own" in said
-    assert [r.text for r in ipc.drain_requests(session_dir)] == []
+    assert [r.text for r in ipc_requests.drain_requests(session_dir)] == []
 
 
 def test_a_bare_directive_retires_nothing(tmp_path: pathlib.Path) -> None:
@@ -134,12 +134,12 @@ def test_the_loop_retires_what_the_operator_named(tmp_path: pathlib.Path) -> Non
     _take_requests(wf, root)
 
     assert [curator.nodes()[k].status for k in kids] == ["obsolete", "obsolete"]
-    assert [r.text for r in ipc.drain_requests(session_dir)] == []
+    assert [r.text for r in ipc_requests.drain_requests(session_dir)] == []
 
 
 def test_an_id_that_vanished_is_logged_and_skipped(tmp_path: pathlib.Path) -> None:
     curator, session_dir, root, kids, wf = _graph(tmp_path)
-    ipc.queue_request(session_dir, "retire", "01MISSINGMISSINGMISSINGMIS")
+    ipc_requests.queue_request(session_dir, "retire", "01MISSINGMISSINGMISSINGMIS")
 
     _take_requests(wf, root)
 
@@ -157,7 +157,7 @@ def test_an_id_that_vanished_is_logged_and_skipped(tmp_path: pathlib.Path) -> No
 def test_a_long_refused_request_marks_its_cut(tmp_path: pathlib.Path) -> None:
     """The refusal record cuts the request's text at 200 characters and marks the cut."""
     _curator, session_dir, root, _kids, wf = _graph(tmp_path)
-    ipc.queue_request(session_dir, "retire", "X" * 300)
+    ipc_requests.queue_request(session_dir, "retire", "X" * 300)
 
     _take_requests(wf, root)
 

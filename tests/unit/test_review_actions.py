@@ -9,7 +9,7 @@ import pytest
 
 from agent6 import review_records
 from agent6.app.review import actions as review_actions
-from agent6.sessions import event_log, ipc, journal_gates, lock, process
+from agent6.sessions import event_log, ipc, ipc_requests, journal_gates, lock, process
 from agent6.ui.cli import entry as cli_entry
 from agent6.viewmodel.session import log as session_log
 from tests import review_helpers
@@ -438,7 +438,7 @@ def test_rejected_resolve_is_not_requeued_at_a_later_version(tmp_path: pathlib.P
         view = review_actions.read_review(saved.session_dir)
         assert view.version == 2 and view.read_failure is None
         assert [f.status for f in view.findings] == ["resolved", "open"]
-        reply = ipc.read_review_reply(saved.session_dir, "f2")
+        reply = ipc_requests.read_review_reply(saved.session_dir, "f2")
         assert reply is not None
         assert json.loads(reply)["status"] == 409
         before = saved.logs_path.read_bytes()
@@ -451,8 +451,8 @@ def test_rejected_resolve_is_not_requeued_at_a_later_version(tmp_path: pathlib.P
         assert caught.value.status == 409
         review_actions.drain(event_log.EventSink(saved.logs_path), execution_id="worker")
         assert saved.logs_path.read_bytes() == before
-        assert ipc.review_requests(saved.session_dir) == []
-        assert ipc.read_review_reply(saved.session_dir, "f2") == reply
+        assert ipc_requests.review_requests(saved.session_dir) == []
+        assert ipc_requests.read_review_reply(saved.session_dir, "f2") == reply
         result = review_actions.act(
             saved.session_dir, "f2", _resolve("fresh", version=2), source="web", wait_s=0
         )
@@ -479,7 +479,7 @@ def test_a_fix_queues_behind_an_ordinary_steer_and_follows_it_into_the_slot(
         assert ipc.submit_steer(saved.session_dir, "ordinary steer")
         events = event_log.EventSink(saved.logs_path)
         review_actions.drain(events, execution_id="worker")
-        reply = ipc.read_review_reply(saved.session_dir, "fix")
+        reply = ipc_requests.read_review_reply(saved.session_dir, "fix")
         assert reply is not None and json.loads(reply)["results"][0]["status"] == "submitted"
         assert ipc.take_steer_answer(saved.session_dir) == "ordinary steer"
         ipc.clear_steer_request(saved.session_dir)
