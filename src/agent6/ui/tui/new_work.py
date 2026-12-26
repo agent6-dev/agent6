@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, ClassVar, cast, override
 
 import textual
+from rich import cells
 from rich import text as rich_text
 from textual import app as textual_app
 from textual import containers, screen, widgets
@@ -64,6 +65,29 @@ def plan_choices(summaries: Iterable[listing.SessionSummary]) -> list[tuple[str,
         (f"{s.session_id} · {s.task_label.line().splitlines()[0][:40]}", s.session_id)
         for s in plans
     ]
+
+
+class _CapInput(widgets.Input):
+    """The spend cap's field; a label too wide for it loses its layer, `10 (default)` to `10`."""
+
+    def __init__(self, label: str, *, id: str, classes: str) -> None:
+        """Create the field with the cap's label as its placeholder."""
+        super().__init__(placeholder=label, type="number", id=id, classes=classes)
+        self._label = label
+
+    def show_label(self, label: str) -> None:
+        """Replace the label."""
+        self._label = label
+        self._fit()
+
+    def on_resize(self) -> None:
+        """Fit the label to the new width."""
+        self._fit()
+
+    def _fit(self) -> None:
+        room = self.scrollable_content_region.width  # 0 before the first layout
+        whole = not room or cells.cell_len(self._label) <= room
+        self.placeholder = self._label if whole else self._label.partition(" (")[0]
 
 
 class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
@@ -211,9 +235,8 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 id="draft-seed",
             )
             yield widgets.Static("max USD", classes="picker-label")
-            yield widgets.Input(
-                placeholder=choices.cap_label(self.repo_cwd, self.config_paths, ""),
-                type="number",
+            yield _CapInput(
+                choices.cap_label(self.repo_cwd, self.config_paths, ""),
                 id="draft-max-usd",
                 classes="picker-input",
             )
@@ -301,8 +324,8 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         )
         self._refill("model", self._model_options(mode, picks), model)
         self._follow_model()
-        self.query_one("#draft-max-usd", widgets.Input).placeholder = choices.cap_label(
-            self.repo_cwd, self.config_paths, picks.preset
+        self.query_one("#draft-max-usd", _CapInput).show_label(
+            choices.cap_label(self.repo_cwd, self.config_paths, picks.preset)
         )
         self._on_task_changed()
 

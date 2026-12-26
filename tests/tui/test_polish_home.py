@@ -89,6 +89,47 @@ def test_new_work_cap_is_only_a_placeholder(
     asyncio.run(scenario())
 
 
+def test_the_cap_drops_its_layer_whole_when_it_does_not_fit(tmp_path: pathlib.Path) -> None:
+    """A field one cell too narrow for `10 (default)` cut the closing parenthesis."""
+    flag = tmp_path / "effort.toml"
+    flag.write_text(
+        '[providers.local]\nbackend = "openai"\nbase_url = "http://localhost"\n'
+        '[models.default]\nmodel = "local/tool"\neffort = "xhigh"\n'
+    )
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(tmp_path / "state", tmp_path, (flag,))
+        async with app.run_test(size=(80, 24)) as pilot:
+            await waits.mounted(pilot, home.HomeScreen)
+            app.push_screen(
+                new_work.NewWorkScreen(
+                    tmp_path,
+                    (flag,),
+                    plans=[("wise-buzzing-plan · Write a test", "plan")],
+                    seed_from="plan",
+                )
+            )
+            draft = await waits.mounted(pilot, new_work.NewWorkScreen)
+            cap = draft.query_one("#draft-max-usd", widgets.Input)
+
+            def shown() -> str:
+                rows = [row.text for row in draft._compositor.render_strips()]
+                return next((r.partition("max USD")[2].strip() for r in rows if "max USD" in r), "")
+
+            def narrow() -> bool:
+                return cap.scrollable_content_region.width == 11
+
+            await waits.wait_for(pilot, narrow, "a cap field of 11 cells")
+            await waits.wait_for(pilot, lambda: shown() == "10", "the amount alone")
+            await pilot.resize_terminal(120, 24)
+            await waits.wait_for(pilot, lambda: shown() == "10 (default)", "the whole label")
+            await pilot.resize_terminal(80, 24)
+            await waits.wait_for(pilot, narrow, "a cap field of 11 cells again")
+            await waits.wait_for(pilot, lambda: shown() == "10", "the amount alone again")
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("mode", ["plan", "ask", "run"])
 def test_delete_names_the_session_and_cancel_keeps_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
