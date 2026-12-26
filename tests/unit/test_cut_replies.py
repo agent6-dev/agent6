@@ -16,7 +16,13 @@ from unittest import mock
 import pytest
 
 from agent6 import directive, kinds, paths
-from agent6.harness import loop_drive, loop_snapshot, operator_bridge, quiet_turns
+from agent6.harness import (
+    loop_conversation,
+    loop_drive,
+    loop_snapshot,
+    operator_bridge,
+    quiet_turns,
+)
 from agent6.harness.compaction import driver, elision
 from agent6.providers import provider_types
 from agent6.sessions import completion, event_log
@@ -272,6 +278,36 @@ def test_an_interactive_run_parks_on_a_cut_reply_with_no_nudge_left(
     cut = _cut("Half of")
     _run(tmp_path, cut, _DONE, nudges=0, events=events, interactive=True, bridge=bridge)
     assert parked[0] == "reply_cut"
+
+
+def test_a_standing_goal_goes_on_after_a_cut_reply_with_no_nudge_left() -> None:
+    """Its two notices name the end that they replace."""
+    curator = mock.MagicMock()
+    curator.nodes.return_value = harness_env._standing_nodes()
+    curator.cursor.return_value = None
+    wf = harness_env._wf(mode="run", curator=curator, budget=None)
+    conversation = loop_conversation.Conversation()
+    state = harness_env._state()
+    for turn in (1, 2):
+        reply = _cut("Half of")
+        assistant = conversation.assistant(reply.raw["content"])
+        ctx = dataclasses.replace(harness_env._ctx(wf, state, turn), went_quiet_max_nudges=0)
+        ended = quiet_turns.handle_no_tool_use(wf, reply, assistant, conversation, state, ctx)
+        assert ended is None
+    goal = (
+        '<harness topic="standing">The standing task (b: keep hunting bugs) continues instead of'
+        " ending the run (reply_cut)."
+    )
+    limits = "The budget, turn cap and operator stop still apply.</harness>"
+    assert [_texts(message) for message in conversation.to_wire()] == [
+        ["Half of"],
+        [f"{goal} Ready ordinary tasks take priority. {limits}"],
+        ["Half of"],
+        [
+            f"{goal} Consecutive rounds without a completed tool call: 1. Finish calls and tool"
+            f" errors do not count. {limits}"
+        ],
+    ]
 
 
 # --- the answer --------------------------------------------------------------------------------
