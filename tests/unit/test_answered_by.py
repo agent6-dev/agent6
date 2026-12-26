@@ -8,6 +8,7 @@ import json
 import pathlib
 from collections.abc import Callable
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -16,6 +17,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_conversation as history
 from agent6.harness import loop_steer, tool_effects
 from agent6.harness.compaction import rules
+from agent6.providers import claude_code_session
 from agent6.sessions import event_log, ipc_questions, journal_operator, layout
 from agent6.tools import dispatch, operator_prompts, results, schema, sessions
 from agent6.ui.cli import interact
@@ -253,7 +255,8 @@ def test_one_turn_with_answers_from_both_puts_each_under_its_own_heading(
         history.Notice(
             "PARENT ANSWERS (to questions asked earlier):\n"
             "question-1\n  Q: Which DB?\n  A: pg\n"
-            "question-3\n  Q: Which cache?\n  A: redis"
+            "question-3\n  Q: Which cache?\n  A: redis",
+            "parent",
         ),
     ]
     assert state.delivered_questions == ["question-1", "question-2", "question-3"]
@@ -275,6 +278,29 @@ def test_a_parents_answer_alone_sends_no_operator_heading(tmp_path: pathlib.Path
     assert [notice.text for notice in _notices(conversation)] == [
         "PARENT ANSWERS (to questions asked earlier):\nquestion-1\n  Q: Which DB?\n  A: pg"
     ]
+
+
+def test_a_parents_answers_reach_claude_code_as_the_parents_word(tmp_path: pathlib.Path) -> None:
+    """Claude Code told a child that its parent's answers were not from its user."""
+    session_dir = tmp_path / "s"
+    prompts, sink = _gate(session_dir)
+    wf = test_harness._wf(prompts=prompts, events=sink, state_dir=tmp_path / "state")
+    told = test_harness._state(operator_presence_notified=prompts.presence())
+    conversation = history.Conversation.from_wire([])
+    prompts.ask((schema.UserQuestion(question="Which DB?"),), wait=False)
+    assert ipc_questions.write_parent_answers(session_dir, "question-1", ["pg"])
+    assert loop_steer.operator_state(wf, conversation, told)
+    text = "PARENT ANSWERS (to questions asked earlier):\nquestion-1\n  Q: Which DB?\n  A: pg"
+    assert conversation.messages == (history.UserMessage((history.Notice(text, "parent"),)),)
+
+    ended = mock.MagicMock(consumed=(), pending=())
+    sent = claude_code_session.continuation(ended, conversation.to_wire(origins=True))
+    assert sent is not None and "isSynthetic" not in sent.said.user_line()
+    # A resume keeps who gave them, and every other provider reads the same plain text as before.
+    again = history.Conversation.from_wire(conversation.to_wire(snapshot=True))
+    assert again.messages == conversation.messages
+    plain = {"role": "user", "content": [{"type": "text", "text": text}]}
+    assert json.dumps(conversation.to_wire()) == json.dumps([plain])
 
 
 def _journal(session_dir: pathlib.Path, *rows: dict[str, Any]) -> pathlib.Path:

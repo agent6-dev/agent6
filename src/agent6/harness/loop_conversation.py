@@ -137,8 +137,8 @@ class Notice:
 
     Attributes:
         text: The text.
-        origin: Who delivered the notice. A local summary is a `restart`, a steer from the
-            parent run a `parent`.
+        origin: Who delivered the notice. A local summary is a `restart`, a steer or an answer
+            from the parent run a `parent`.
         operator_words: Verbatim inputs within a rendered task, steer, answer notice or restart.
         result_index: Zero-based position of this answer's capped result in the same message.
         images: The images the operator sent with the text, which names each by its label.
@@ -434,7 +434,8 @@ class Conversation:
 
         Args:
             text: The notice.
-            origin: `operator` for the task, a steer or an answer; `parent` for a parent's steer.
+            origin: `operator` for the task, a steer or an answer; `parent` for a parent's
+                steer or answer.
             operator_words: The operator input without its harness framing.
             images: The images the operator sent with the text.
             outputs: The saved output a verify notice names.
