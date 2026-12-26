@@ -469,23 +469,37 @@ def test_the_empty_diff_of_a_listed_file_does_not_deny_its_row() -> None:
     """The row says `M` in a view of commits, and no sentence stands beside it.
 
     Where the head is the working tree, the row is what the list read before: a file restored since
-    says that it has no diff, where it opened an empty pane. A binary file and an image have their
-    own lines.
+    says that it has no diff, where it opened an empty pane, and its header claims no change. A
+    binary file and an image have their own lines.
     """
     _run(
         _CUT_VIEWS
         + """
 patch = '';
-files.push({...files[0], path:'c.bin', binary:true}, {...files[0], path:'d.png'});
+files.push({...files[0], path:'c.bin', binary:true}, {...files[0], path:'d.png'},
+  {...files[0], path:'e.txt', status:'D'});
 const holders = {...views, '#/git/compare/v1..WORKTREE':'This comparison'};
-for (const [view_, holder] of Object.entries(holders)) for (const {path} of files) {
+for (const [view_, holder] of Object.entries(holders)) for (const {path, status} of files) {
+  const at = view_ + ' ' + path;
   await open(view_ + '?path=' + path);
-  assert.ok(asked.pop()?.includes('&path=' + path + '&'), view_ + ': no diff was read');
-  assert.equal(view.querySelector('.git-diff-head').querySelector('.gf-st').textContent, 'M');
+  assert.ok(asked.pop()?.includes('&path=' + path + '&'), at + ': no diff was read');
+  assert.equal(asked.length, 0, at + ': the diff is read once');
+  const head = view.querySelector('.git-diff-head');
   const said = view.querySelector('.git-diff-body').children.filter(e => e.cls.has('err'));
   const restored = /worktree$/i.test(view_) && path.endsWith('.txt');
   assert.deepEqual(said.map(e => e.textContent),
-    restored ? [holder + ' has no diff for ' + path] : [], view_ + ' ' + path);
+    restored ? [holder + ' has no diff for ' + path] : [], at);
+  if (!restored) { assert.equal(head.querySelector('.gf-st').textContent, status, at); continue; }
+  assert.equal(head.querySelector('.gf-st'), null, at);
+  assert.equal(head.querySelector('.gf-counts').textContent, '', at);
+  assert.ok(head.querySelector('.diff-open-file').href, at + ': Open in Files is no link');
+  assert.ok(head.querySelector('.gview').children.every(b => !b.disabled), at);
+  head.children[0].onclick();
+  const row = view.querySelectorAll('.gf').find(r => r.dataset.path === path);
+  assert.equal(row.querySelector('.gf-st').textContent, status, at + ': the row in the list');
+  row.querySelector('.gf-open').click();
+  await tick();
+  assert.ok(asked.pop()?.includes('&path=' + path + '&'), at + ': its row read no diff');
 }
 """
     )

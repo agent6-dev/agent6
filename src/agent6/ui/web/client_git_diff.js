@@ -177,13 +177,18 @@ function gitDiffViewer(body) {
       const told = says('new') ? 'A' : says('deleted') ? 'D' : '';
       if (told !== f.change) { f.change = told; return showDiff(ctx, i, whole, fullContext, d); }
     }
+    // The working tree goes on after its list was read, so a listed file can be restored since.
+    // The rows of the list find their file in `files` by identity, so the header takes a copy.
+    const restored = f.status && !d.patch && ctx.head === GIT_WORKTREE && !f.binary && !isImagePath(f.path);
+    if (restored) {
+      const bare = {path: f.path, old_path: '', change: ''};
+      return showDiff({...ctx, files: ctx.files.with(i, bare), linked: f === ctx.linked ? bare : ctx.linked}, i, whole, fullContext, d);
+    }
     // The states come first, above the patch, so a cut patch reads as cut.
     if (isImagePath(f.path)) box.appendChild(imagePair(ctx, {...f, status: change}));
     if (d.binary) box.appendChild(el('div', 'muted gf-note', 'binary file: no text diff'));
     // Only the diff tells whether a file that a link added changed. A review's finding can be on one that did not.
-    // The working tree goes on after its list was read, so a listed file can be restored since.
-    const restored = ctx.head === GIT_WORKTREE && !f.binary && !isImagePath(f.path);
-    if (!d.patch && (f.status ? restored : !ctx.panel)) box.appendChild(noDiff(ctx, f.path));
+    if (!d.patch && !f.status && !ctx.panel) box.appendChild(noDiff(ctx, f.path));
     if (d.truncated) {
       const note = el('div', 'err gf-note', 'the patch is cut at ' + Math.round(d.max_bytes / 1024) + 'KiB ');
       const all = el('button', 'mini', 'Show the whole patch'); all.onclick = () => again(true);
