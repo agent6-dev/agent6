@@ -12,17 +12,20 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
+from textual import app as textual_app
 
 from agent6 import paths
 from agent6.app.session import setup as session_setup
+from agent6.machine import journal as machine_journal
+from agent6.sessions import layout
 from agent6.ui import spawn
 from agent6.ui.cli import entry, live
 from agent6.ui.cli import run as cli_run
 from agent6.ui.tui import __main__ as tui_entry
 from agent6.ui.tui import app as tui_app
-from agent6.ui.tui import conversation, home
+from agent6.ui.tui import conversation, home, machines
 from agent6.vcs.git import policy as git_policy
-from tests.tui import waits
+from tests.tui import test_machines, waits
 from tests.unit import test_cli_sessions_list
 
 _HEADER_VALUE = "DUMMY-NOT-A-REAL-SECRET"
@@ -47,7 +50,7 @@ def _open(
     monkeypatch: pytest.MonkeyPatch,
     act: Callable[[Any], Awaitable[None]] = _look,
 ) -> int:
-    """Return the exit code of a TUI started one of its ways, over the session `r1`.
+    """Return the exit code of a TUI started one of its ways, over the session `r1` or a machine.
 
     Each view runs without a terminal and leaves after the act.
     """
@@ -59,18 +62,24 @@ def _open(
     monkeypatch.chdir(repo)
     monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
     monkeypatch.setattr(
-        tui_app.Agent6TUI,
+        textual_app.App,
         "run",
-        functools.partialmethod(tui_app.Agent6TUI.run, headless=True, auto_pilot=leave),
+        functools.partialmethod(textual_app.App.run, headless=True, auto_pilot=leave),
     )
     runs = paths.state_dir(repo) / "sessions" / "runs"
     test_cli_sessions_list._run(runs, "r1")
+    machine = layout.machines_root(paths.state_dir(repo)) / "tiny"
+    journal = machine_journal.MachineJournal(machine)
+    journal.ensure_dirs()
+    journal.begin(machine="tiny", version=1)
+    (machine / "machine.asm.toml").write_text(test_machines.TINY, encoding="utf-8")
     if how == "module":
         return tui_entry.main(["--watch", str(runs / "r1")])
     return entry.run_guarded(lambda: entry.main(how.split()))
 
 
 _WAYS = ("tui", "tui r1", "attach --tui r1", "module")
+_MACHINE = "attach --tui tiny"
 
 
 @pytest.mark.parametrize("how", _WAYS)
@@ -95,7 +104,7 @@ def test_a_config_that_does_not_load_refuses_before_a_view_opens(
     assert _HEADER_VALUE not in said.out + said.err
 
 
-@pytest.mark.parametrize("how", _WAYS)
+@pytest.mark.parametrize("how", [*_WAYS, _MACHINE])
 def test_a_view_the_operator_leaves_exits_0(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
@@ -121,6 +130,7 @@ async def _review(pilot: Any) -> None:
         ("tui", home.HomeScreen, "_refresh_table", _look),
         ("tui r1", conversation.ConversationScreen, "_reload", _look),
         ("attach --tui r1", spawn, "run_cli_output", _review),
+        (_MACHINE, machines.MachineWatchScreen, "_poll", _look),
     ],
 )
 def test_a_crash_in_a_view_exits_1_and_saves_its_traceback(

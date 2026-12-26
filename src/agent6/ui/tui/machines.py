@@ -38,6 +38,7 @@ from agent6.machine import graph, schema, semantics
 from agent6.machine import journal as machine_journal
 from agent6.sessions import ipc_steer, layout, process
 from agent6.ui import keymap, notify, spawn
+from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, forms, menubar, modals, screen_chrome, theme
 from agent6.ui.tui import prompts as tui_prompts
 from agent6.viewmodel import events as viewmodel_events
@@ -1068,5 +1069,6 @@ class _MachineWatchApp(theme.PlainNotify, theme.MuxPointerShapes, textual_app.Ap
 
 
 def run_machine_watch_tui(instance_dir: pathlib.Path, spec: schema.MachineSpec) -> int:
-    """Return the exit code of the watch view run over an instance."""
-    return _MachineWatchApp(instance_dir, spec).run() or 0
+    """Return 0 once the operator leaves the watch view over an instance; a crash raises."""
+    tui_app.run_app(_MachineWatchApp(instance_dir, spec))
+    return 0

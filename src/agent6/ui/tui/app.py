@@ -1137,11 +1137,6 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             if cmd.title != "Quit" or self._session_dir is None:
                 yield cmd
 
-    @override
-    def _print_error_renderables(self) -> None:
-        """Drop textual's traceback, which shows every local; `run_view` raises the crash."""
-        self._exit_renderables.clear()
-
     def print_detach_hint(self) -> None:
         """Print the reattach command after leaving the terminal."""
         if not self.detached:
@@ -1155,8 +1150,30 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             print(f"          reattach:  agent6 attach {sid}")
 
 
+def run_app[Result](app: textual_app.App[Result]) -> Result | None:
+    """Run an app on this terminal, and raise what crashed it.
+
+    Args:
+        app: The app.
+
+    Returns:
+        What the app exited with.
+
+    Raises:
+        BaseException: What crashed the app; textual's `run` returns None then, as on a quit.
+    """
+    app.error_console.quiet = True  # textual's own traceback shows every local
+    result = app.run()
+    crash: BaseException | None = app._exception  # pyrefly: ignore[protected-access]
+    if isinstance(crash, textual_worker.WorkerFailed):
+        crash = crash.error
+    if crash is not None:
+        raise crash
+    return result
+
+
 def run_view(view: Agent6TUI) -> TuiExit | None:
-    """Run a view on this terminal, once the config loads.
+    """Run the hub or a run view, once the config loads.
 
     The first git call reads agent6's git policy from the config. Read here, a config that does
     not load raises `ConfigError` before the view takes the terminal, not inside the view.
@@ -1166,18 +1183,9 @@ def run_view(view: Agent6TUI) -> TuiExit | None:
 
     Returns:
         What the view exited with.
-
-    Raises:
-        BaseException: What crashed the view; textual's `run` returns None then, as on a quit.
     """
     git_policy.current_policy()
-    result = view.run()
-    crash: BaseException | None = view._exception  # pyrefly: ignore[protected-access]
-    if isinstance(crash, textual_worker.WorkerFailed):
-        crash = crash.error
-    if crash is not None:
-        raise crash
-    return result
+    return run_app(view)
 
 
 def run_tui(
