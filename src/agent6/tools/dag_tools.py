@@ -160,11 +160,13 @@ def list_tasks(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ListTa
         node = nodes[node_id]
         if args.status and node.status != args.status:
             continue
+        why = node.rationale if node.rationale != node.title else ""
         out.append(
             {
                 "id": node_id,
                 "parent_id": node.parent_id,
                 "title": node.title,
+                **({"rationale": why} if why else {}),
                 "status": node.status,
                 "acceptance": node.acceptance,
                 "relevant_paths": list(node.relevant_paths),

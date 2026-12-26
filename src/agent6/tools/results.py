@@ -688,7 +688,7 @@ class UpdateTaskResult(ToolResult):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ListTasksResult(ToolResult):
-    """list_tasks's rows, each {id, parent_id, title, status, acceptance, relevant_paths, ...}."""
+    """list_tasks's rows, each {id, parent_id, title, rationale, status, acceptance, ...}."""
 
     tasks: tuple[dict[str, Any], ...]
     count: int

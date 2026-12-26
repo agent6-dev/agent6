@@ -18,6 +18,7 @@ from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
 from agent6.harness import toolset
+from agent6.harness.tasks import operator_tasks
 from agent6.sessions import layout
 from agent6.tools import dispatch, schema, tool_errors
 
@@ -152,84 +153,80 @@ def test_status_and_edges_apply_together(tmp_path: pathlib.Path) -> None:
     assert out["status"] == "in_progress" and out["depends_on"] == [a["id"]]
 
 
-def test_list_tasks_wire_shape_is_stable(tmp_path: pathlib.Path) -> None:
-    """The list_tasks result dict is a frozen wire surface, JSON'd verbatim to the model.
+def _drop(*_args: object) -> None:
+    """Journal nothing."""
 
-    Each task projects to exactly {id, parent_id, title, status, acceptance, relevant_paths,
-    depends_on} with JSON lists, under a top-level {tasks, count}; a real curator and dispatcher
-    drive it.
+
+def test_list_tasks_wire_shape_is_stable(tmp_path: pathlib.Path) -> None:
+    """The list_tasks result is a frozen wire surface, JSON'd verbatim to the model.
+
+    A row names its rationale right after the title, whole, unless it is empty or the title
+    again: the model that saved it read no reason for its tasks after a compaction. A real
+    curator and dispatcher drive it, over a root the harness seeded.
     """
     cur = _curator(tmp_path)
-    root = cur.add_subtask(
-        models.AddSubtaskIntent(
-            parent_id=None, draft=models.TaskNodeDraft(title="root", created_by="planner")
-        )
+    harness_side = operator_tasks.OperatorTasks(
+        curator=cur, log=lambda _: None, emit=_drop, emit_graph_snapshot=lambda: None
     )
-    a = cur.add_subtask(
-        models.AddSubtaskIntent(
-            parent_id=root.id,
-            draft=models.TaskNodeDraft(
-                title="review providers",
-                acceptance="no bugs left",
-                relevant_paths=("a.py",),
-                created_by="worker",
-            ),
-        )
-    )
-    b = cur.add_subtask(
-        models.AddSubtaskIntent(
-            parent_id=root.id,
-            draft=models.TaskNodeDraft(
-                title="review sandbox", depends_on=(a.id,), created_by="worker"
-            ),
-        )
-    )
-    cur.update_status(models.UpdateStatusIntent(id=a.id, new_status="in_progress"))
-
+    root = harness_side.seed_root("root")
+    assert root is not None
     d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path), curator=cur)
+    d.set_run_root_node_id(root)
+    why = "The parser and the linter both need it.\nThe lexer does not."
+    a = d.dispatch(
+        "add_task",
+        {
+            "title": "review providers",
+            "rationale": why,
+            "acceptance": "no bugs left",
+            "relevant_paths": ["a.py"],
+        },
+    ).to_wire()["id"]
+    b = d.dispatch(
+        "add_task", {"title": "review sandbox", "rationale": "review sandbox", "depends_on": [a]}
+    ).to_wire()["id"]
+    c = d.dispatch("add_task", {"title": "review tests"}).to_wire()["id"]
+    d.dispatch("update_task", {"id": a, "status": "in_progress"})
+
     out = d.dispatch("list_tasks", {}).to_wire()
-    # Exact equality pins list-vs-tuple; `standing` rides along since the finish gate excludes it.
-    assert out == {
-        "tasks": [
-            {
-                "id": root.id,
-                "parent_id": None,
-                "title": "root",
-                "status": "pending",
-                "acceptance": "",
-                "relevant_paths": [],
-                "depends_on": [],
-                "standing": False,
-            },
-            {
-                "id": a.id,
-                "parent_id": root.id,
-                "title": "review providers",
-                "status": "in_progress",
-                "acceptance": "no bugs left",
-                "relevant_paths": ["a.py"],
-                "depends_on": [],
-                "standing": False,
-            },
-            {
-                "id": b.id,
-                "parent_id": root.id,
-                "title": "review sandbox",
-                "status": "pending",
-                "acceptance": "",
-                "relevant_paths": [],
-                "depends_on": [a.id],
-                "standing": False,
-            },
-        ],
-        "count": 3,
-    }
-    json.dumps(out)  # the loop JSONs the result for the model; must not raise
+
+    def row(node_id: str, parent: str | None, title: str, **over: object) -> dict[str, object]:
+        nothing: list[str] = []
+        fields: dict[str, object] = {
+            "status": "pending",
+            "acceptance": "",
+            "relevant_paths": nothing,
+            "depends_on": nothing,
+        }
+        rationale = {"rationale": over.pop("rationale")} if "rationale" in over else {}
+        named = {"id": node_id, "parent_id": parent, "title": title, **rationale}
+        return {**named, **fields, **over, "standing": False}
+
+    # The bytes: they pin the order of a row's keys too, and that nothing is a tuple.
+    assert json.dumps(out) == json.dumps(
+        {
+            "tasks": [
+                row(root, None, "root"),
+                row(
+                    a,
+                    root,
+                    "review providers",
+                    rationale=why,
+                    status="in_progress",
+                    acceptance="no bugs left",
+                    relevant_paths=["a.py"],
+                ),
+                row(b, root, "review sandbox", depends_on=[a]),
+                row(c, root, "review tests"),
+            ],
+            "count": 4,
+        }
+    )
 
     # The status filter narrows tasks and count together.
     filtered = d.dispatch("list_tasks", {"status": "in_progress"}).to_wire()
     assert filtered["count"] == 1
-    assert [t["id"] for t in filtered["tasks"]] == [a.id]
+    assert [t["id"] for t in filtered["tasks"]] == [a]
 
 
 def test_default_dag_prompt_records_completion_without_a_verify_verdict() -> None:
