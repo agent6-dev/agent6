@@ -770,7 +770,10 @@ def test_a_description_renders_one_point_per_line_everywhere(tmp_path: pathlib.P
         "description_points"
     ]
     assert points == list(config_view.description_points(leaf.description))
-    assert points[1:] == ["grant only what the build needs"]
+    assert points[1:] == [
+        "grant only what the build needs",
+        "each must be an absolute path with no `..` segment, or config load refuses",
+    ]
     shown = config_view.render_show(eff, descriptions=True)
     assert "      " + points[1] in shown
 

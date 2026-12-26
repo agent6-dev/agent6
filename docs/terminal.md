@@ -140,6 +140,9 @@ If the named entry is absent there, it leaves the other layer alone.
 Values from lower layers may become visible.
 The edit popup of an entry's row offers the same Add and Remove for its table.
 
+The TUI and [web](web.md#config-page) config pages edit the ordered roster with **Add reviewer…** and positional removal.
+Each edit writes the whole list to the global or repo config, including `[]` after the last removal.
+
 **Preset…** (`p`) opens the `agent6.preset` setting: the rows show the config under the selected preset, and a save, an unset or an entry change writes `[presets.<name>]` in the chosen layer; **Add preset…** (`P`) creates a table and selects it; **Remove preset…** removes the selected table and resets `preset` ([Presets](config.md#presets)).
 With `none` picked, edits go directly to the chosen global or repo config.
 

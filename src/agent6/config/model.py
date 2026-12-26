@@ -67,7 +67,9 @@ class Agent6Section(pydantic.BaseModel):
         default="none",
         description=(
             "The preset this layer selects: `none` (no preset, and lookup stops here), a built-in "
-            "(`no_review`, `review`, `deep_review`) or a `[presets.<name>]` table"
+            "(`no_review`, `review`, `deep_review`) or a `[presets.<name>]` table; applies above "
+            "the layer that selects it; a more specific layer, `--config FILE` or a flag still "
+            "wins; presets never stack"
         ),
     )
 

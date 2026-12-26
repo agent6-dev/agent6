@@ -312,7 +312,8 @@ class _ProviderBase(pydantic.BaseModel):
     extra_body: dict[str, Any] = pydantic.Field(
         default_factory=dict,
         description=(
-            "JSON fields merged last into each model request for this provider; "
+            "JSON fields merged last into each model request for this provider, a table key by "
+            "key and any other value replacing agent6's; "
             "fields such as `temperature` and `reasoning.effort` override role settings; "
             "config load refuses keys agent6 controls"
         ),

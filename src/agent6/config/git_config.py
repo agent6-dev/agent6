@@ -137,8 +137,9 @@ class GitWorktreeConfig(pydantic.BaseModel):
         },
         default="clone",
         description=(
-            "The worktree a fork or a `run --worktree` run works in; `linked` saves space for a "
-            "large repository when `git.worktree.base_dir` is on another filesystem"
+            "The worktree a fork or a `run --worktree` run works in (children and machine states "
+            "use clones); `linked` saves space for a large repository when "
+            "`git.worktree.base_dir` is on another filesystem"
         ),
     )
     setup_command: validation.Argv | Literal["auto"] = pydantic.Field(

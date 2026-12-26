@@ -12,7 +12,6 @@ The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
   `config show <key>` names the file a worked-out command came from: `uses: ["make", "check"] from packages/api/AGENTS.md`.
 - **`"auto"` and explicit values**: for a sandbox setting, `"auto"` takes the strongest option the host supports and warns when it falls back; an explicit value the host cannot honour refuses and names what is missing.
 - **`extra_body`**: a provider's `extra_body` is a layer over the role settings, for that provider's calls only.
-  A table merges key by key into agent6's request, and any other value replaces agent6's.
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
 - **Limits**: use `-1` for no limit only where the setting accepts it.
 - **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
@@ -54,12 +53,11 @@ The per-repo config lives in the state dir, out of the workspace: per-machine, n
 | Field | Default | Meaning |
 |---|---|---|
 | `config_version` | `1` | Config schema version; only `1` is accepted. |
-| `preset` | `"none"` | The preset this layer selects: `none` (no preset, and lookup stops here), a built-in (`no_review`, `review`, `deep_review`) or a `[presets.<name>]` table |
+| `preset` | `"none"` | The preset this layer selects: `none` (no preset, and lookup stops here), a built-in (`no_review`, `review`, `deep_review`) or a `[presets.<name>]` table; applies above the layer that selects it; a more specific layer, `--config FILE` or a flag still wins; presets never stack |
 
 ### Presets
 
 `agent6 config presets` lists them; select with `--preset <name>`, `agent6 config set agent6.preset <name>` (`--repo`), or the preset picker of the TUI and web new-task composers.
-A preset overrides config at the layer that selected it (most-specific source wins, presets never stack); a more-specific config layer, `--config FILE`, or an individual flag still beats it.
 
 | Preset | For | Sets |
 |---|---|---|
@@ -81,18 +79,15 @@ when = "finish"
 
 Reaching a cap stops the run (exit 3), but calls already in flight can take usage over the cap.
 
-For all three caps, `-1` means unlimited, `0` refuses that kind of usage and a positive value sets the limit.
-
 | Field | Default | Meaning |
 |---|---|---|
-| `max_usd` | `10.0` | Cap on one execution's metered spend: the reported cost, else tokens at the route's rates, cache tokens included, plus observed credit declines; at the cap the run ends, resumable |
-| `max_tokens_fallback` | `2000000` | Input plus output token cap for calls agent6 cannot price, such as local models and models without price data |
-| `max_plan_points` | `-1.0` | Cap on the plan percentage points one execution moves the account's usage windows, summed across window resets; other users of the account count too |
+| `max_usd` | `10.0` | Cap on one execution's metered spend: the reported cost, else tokens at the route's rates, cache tokens included, plus observed credit declines; at the cap the run ends, resumable; `-1`: unlimited; `0`: refuses this usage |
+| `max_tokens_fallback` | `2000000` | Input plus output token cap for calls agent6 cannot price, such as local models and models without price data; `-1`: unlimited; `0`: refuses this usage |
+| `max_plan_points` | `-1.0` | Cap on the plan percentage points one execution moves the account's usage windows, summed across window resets; other users of the account count too; `-1`: unlimited; `0`: refuses this usage |
 | `allow_plan_overage` | `false` | Let a `chatgpt` or `claude_code` plan draw on purchased credits or extra usage past its included window; `false` stops the run at the next boundary, a circuit breaker and not a guarantee |
 
 ## `[compaction]`
 
-Both writers use the size thresholds (about four characters per token).
 Only local compaction uses `summarizer`, `elision_gists` and the `keep_` settings.
 
 | Field | Default | Meaning |
@@ -100,8 +95,8 @@ Only local compaction uses `summarizer`, `elision_gists` and the `keep_` setting
 | `clear_at_task_start` | `"off"` | Which task starts trigger `/clear` after the opening job passes<ul><li><code>off</code>: Continue the conversation across tasks</li><li><code>queued</code>: Only tasks you queue with `/task`</li><li><code>top_level</code>: All top-level tasks, including the model&#x27;s own</li><li><code>all</code>: Every task, including nested steps</li></ul> |
 | `cold_start` | `"drop"` | local history on resume when the route changes or the provider's idle limit is reached (not used when the endpoint writes summaries)<ul><li><code>resend</code>: Send history without a cold-start rewrite</li><li><code>drop</code>: Replace all eligible old tool results</li><li><code>summarize</code>: Restart with a helper summary and the selected history</li><li><code>truncate</code>: Restart with the selected history and no summary</li></ul> |
 | `summarizer` | `"worker"` | Who writes a local summary; `worker` falls back once to `helper` when refused or unusable, and `claude_code` always uses `helper`, since its live session cannot roll back<ul><li><code>worker</code>: Worker continues its own request</li><li><code>helper</code>: Replaced history with operator answers, without other tool output</li></ul> |
-| `drop_at_chars` | `"auto"` | Total characters of tool output before the endpoint clears old results or agent6 replaces them with short notes; a number here requires a number in `compaction.summarize_at_chars`<ul><li><code>auto</code>: About 45% of the model&#x27;s context window</li></ul> |
-| `summarize_at_chars` | `"auto"` | Total context size in characters above which agent6 or the endpoint can summarize the conversation; a number must exceed `compaction.drop_at_chars` and `compaction.keep_recent_chars`<ul><li><code>auto</code>: Model&#x27;s window minus a 16k-token reserve</li></ul> |
+| `drop_at_chars` | `"auto"` | Total characters (about four per token) of tool output before the endpoint clears old results or agent6 replaces them with short notes; a number here requires a number in `compaction.summarize_at_chars`<ul><li><code>auto</code>: About 45% of the model&#x27;s context window</li></ul> |
+| `summarize_at_chars` | `"auto"` | Total context size in characters (about four per token) above which agent6 or the endpoint can summarize the conversation; a number must exceed `compaction.drop_at_chars` and `compaction.keep_recent_chars`<ul><li><code>auto</code>: Model&#x27;s window minus a 16k-token reserve</li></ul> |
 | `keep_operator_messages` | `-1` | At a local restart, keep the newest N messages the run was given (steers, answers and the task) word for word; `-1`: no limit; `0`: none outside kept turns |
 | `keep_recent_turns` | `-1` | Local restart: keep up to N consecutive replies with their inputs and paired results, newest first; -1: no count limit; 0: keep no optional turns |
 | `keep_recent_chars` | `80000` | At a local restart, the character cap shared by kept messages and recent turns; the newest turn stays whole even past the cap; `0`: keep nothing optional |
@@ -153,12 +148,10 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 ### `[git.worktree]`
 
-Children and machine states use clones.
-
 | Field | Default | Meaning |
 |---|---|---|
 | `base_dir` | `"auto"` | Directory for worktrees and clones, grouped by repository; `auto`: `<cache_dir>/worktrees`; container runs use `container.worktree_base_dir` instead |
-| `kind` | `"clone"` | The worktree a fork or a `run --worktree` run works in; `linked` saves space for a large repository when `git.worktree.base_dir` is on another filesystem<ul><li><code>clone</code>: Clone of the repository with its own git data</li><li><code>linked</code>: Linked git worktree sharing the repository&#x27;s git data</li></ul> |
+| `kind` | `"clone"` | The worktree a fork or a `run --worktree` run works in (children and machine states use clones); `linked` saves space for a large repository when `git.worktree.base_dir` is on another filesystem<ul><li><code>clone</code>: Clone of the repository with its own git data</li><li><code>linked</code>: Linked git worktree sharing the repository&#x27;s git data</li></ul> |
 | `setup_command` | `"auto"` | Command (argv, no shell) run once in each new worktree before the first turn, in the run's sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero exit or a 600 s timeout ends the session<ul><li><code>auto</code>: Nearest AGENTS.md setup block, else nothing run</li></ul> |
 
 ## `[harness]`
@@ -288,7 +281,7 @@ The `AGENT6_*` variables it adds: [Notify hook environment](formats.md#notify-ho
 | `<name>.token_command` | `[]` | argv command printing a short-lived bearer token to stdout; re-run after `token_command_ttl_s` and once after a `401` or `403`; precedence over `api_key_env` |
 | `<name>.token_command_ttl_s` | `300.0` | Seconds a `token_command` token is reused before the command runs again. |
 | `<name>.extra_headers` | `{}` | Extra HTTP headers: a literal string rides every API request, and a template table renders from request facts; the config file is not `0600`, so no secrets |
-| `<name>.extra_body` | `{}` | JSON fields merged last into each model request for this provider; fields such as `temperature` and `reasoning.effort` override role settings; config load refuses keys agent6 controls |
+| `<name>.extra_body` | `{}` | JSON fields merged last into each model request for this provider, a table key by key and any other value replacing agent6's; fields such as `temperature` and `reasoning.effort` override role settings; config load refuses keys agent6 controls |
 | `<name>.extra_query` | `{}` | Extra URL query parameters on every request (Azure's `api-version`). |
 | `<name>.oauth` | none | An OAuth issuer and public-client registration that `agent6 connect <name>` signs in at; needs `auth_style = "bearer"` and refuses `api_key_env` and `token_command` |
 | `<name>.http_timeout_s` | `600.0` | Seconds one HTTP call may take to read or write; the connect phase is capped at 20s. |
@@ -322,11 +315,10 @@ Chat Completions (`openai`) has no block markers: the first reasoning or tool-ca
 ### Request headers
 
 `[providers.<name>.extra_headers]` is the one place extra HTTP headers come from.
-The facts: `request_id` (fresh per HTTP attempt) and `agent6_version` on every request; `model`, `conversation_id` (an opaque id per [actor](usage.md#model-call-actors) and provider or per review panel and reviewer, kept across a resume), `initiator` (`user` or `agent`), `is_first_turn`, `is_subagent`, `has_tool_results` and `has_images` on a model call.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `template` | *(required)* | Header text with `{fact}` placeholders, `{{` and `}}` for literal braces; facts: `request_id`, `agent6_version`, and on a model call `model`, `conversation_id`, `initiator`, `is_first_turn`, `is_subagent`, `has_tool_results`, `has_images` |
+| `template` | *(required)* | Header text with `{fact}` placeholders, `{{` and `}}` for literal braces; facts: `request_id` (fresh per HTTP attempt), `agent6_version`, and on a model call `model`, `conversation_id` (an opaque id per actor and provider or per review panel and reviewer, kept across a resume), `initiator` (`user` or `agent`), `is_first_turn`, `is_subagent`, `has_tool_results`, `has_images` |
 | `targets` | `["inference"]` | Request classes the header reaches; OAuth and exchange targets require an `oauth` setting on the entry<ul><li><code>exchange</code>: Configured second token exchange</li><li><code>inference</code>: Model inference requests</li><li><code>models</code>: Model catalog listing requests</li><li><code>oauth</code>: Device, token and revocation requests</li><li><code>usage</code>: Subscription plan usage requests</li></ul> |
 | `when` | none | a Boolean fact; the header is sent only while it is true (model calls only)<ul><li><code>has_images</code>: Request includes image content</li><li><code>has_tool_results</code>: Request includes tool results</li><li><code>is_first_turn</code>: Request starts the first turn</li><li><code>is_subagent</code>: Request comes from a subagent</li></ul> |
 
@@ -373,25 +365,18 @@ A reviewer blocks when it reports a new grounded `block` finding.
 | `concurrency` | `1` | simultaneous reviewers, at most `harness.parallel.max_children`; a longer roster starts in roster order; `review.concurrency = 1`: one after another |
 | `max_turns` | `20` | Turns a reviewer may take, tool calls included; a tool call in the last turn is not run, and no verdict by then counts as an abstention |
 
-The [TUI](terminal.md#configuration) and [web](web.md#config-page) config pages edit the ordered roster with **Add reviewer…** and positional removal.
-Each edit writes the whole list to the global or repo config, including `[]` after the last removal.
-
 Each `reviewers` entry has these fields:
 
 | Field | Default | Meaning |
 |---|---|---|
 | `focus` | *(required)* | A short review stance. |
 | `model` | none | A provider/model route; inherits the reviewer role when unset. |
-| `temperature` | none | sampling temperature; route's value when unset; `temperature = 0.0` an explicit override |
-| `effort` | none | reasoning effort; route's value when unset; `effort = "off"` an explicit override<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
-
-Every omitted field inherits the resolved reviewer role's value, `model` pinned or not.
+| `temperature` | none | sampling temperature; the reviewer role's value when unset, `model` pinned or not; `temperature = 0.0` an explicit override |
+| `effort` | none | reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
 
 ## `[sandbox]`
 
 For the controls each isolation level enforces, see [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
-
-`extra_read_paths`, `extra_write_paths` and `hide_paths` take absolute paths with no `..` segment, and `extra_device_paths` only paths under `/dev`; anything else refuses at config load.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -404,10 +389,10 @@ For the controls each isolation level enforces, see [Sandbox](security.md#2-sand
 | `home` | `"auto"` | HOME for jailed commands; `tmp` needs `full` isolation and `host` refuses under a jail; a `cache` home persists, so a file one run leaves there reaches later jailed runs in this repository<ul><li><code>auto</code>: Each level&#x27;s own: tmp, cache or host</li><li><code>tmp</code>: Private temporary home removed with the run</li><li><code>cache</code>: Persistent private home for this repository</li><li><code>host</code>: The operator&#x27;s own HOME, no isolation only</li></ul> |
 | `memory_limit_mib` | `-1` | Per-process data-segment cap (`RLIMIT_DATA`) in MiB for Linux commands and their children, including in a container; going over it is an ordinary command error; local macOS commands require `-1` (no cap) |
 | `pass_env` | `[]` | Environment variables sandboxed commands receive, by name, under `partial` and `full` `sandbox.isolation`; under `none` commands inherit agent6's environment; provider `api_key_env` names and `AGENT6_WEB_SECRET` are refused |
-| `extra_read_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and run, at their real locations, such as toolchains and shared data; grant only what the build needs |
-| `extra_write_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and write, at their real locations, such as build caches and sibling checkouts; grant only what the task writes |
-| `extra_device_paths` | `[]` | Device nodes under `/dev` that jailed commands may read and write directly, such as `/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must exist as a character or block device, or the run refuses |
-| `hide_paths` | `[]` | Paths the file tools refuse at every `sandbox.isolation`; for commands, `full` masks them, `partial` and `container` refuse a start that would expose one, and `none` leaves them unrestricted; an entry inside the repository also stays out of every tree agent6 commits or compares |
+| `extra_read_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and run, at their real locations, such as toolchains and shared data; grant only what the build needs; each must be an absolute path with no `..` segment, or config load refuses |
+| `extra_write_paths` | `[]` | Paths outside the repository that jailed commands and the file tools may read and write, at their real locations, such as build caches and sibling checkouts; grant only what the task writes; each must be an absolute path with no `..` segment, or config load refuses |
+| `extra_device_paths` | `[]` | Device nodes under `/dev` that jailed commands may read and write directly, such as `/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must be a path under `/dev`, or config load refuses; each must exist as a character or block device, or the run refuses |
+| `hide_paths` | `[]` | Paths the file tools refuse at every `sandbox.isolation`; for commands, `full` masks them, `partial` and `container` refuse a start that would expose one, and `none` leaves them unrestricted; an entry inside the repository also stays out of every tree agent6 commits or compares; each must be an absolute path with no `..` segment, or config load refuses |
 
 ## `[skills]`
 

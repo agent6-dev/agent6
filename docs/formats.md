@@ -2504,7 +2504,7 @@ Source: `viewmodel.receipt.as_dict`.
 
 `/api/config/reviewer_choices` returns the enum choices from `config.write_entries.reviewer_choices`, keyed by reviewer field.
 
-- `effort` (`list[str]`): reasoning effort; route's value when unset; `effort = "off"` an explicit override
+- `effort` (`list[str]`): reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override
 
 ## Typed records
 
@@ -3996,8 +3996,8 @@ Source: `config.harness_config.ReviewerConfig`.
 
 - `focus` (`str`): A short review stance.
 - `model` (`str | None`): A provider/model route; inherits the reviewer role when unset.
-- `temperature` (`float | None`): sampling temperature; route's value when unset; `temperature = 0.0` an explicit override
-- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; route's value when unset; `effort = "off"` an explicit override
+- `temperature` (`float | None`): sampling temperature; the reviewer role's value when unset, `model` pinned or not; `temperature = 0.0` an explicit override
+- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override
 
 ### ModelRoute
 

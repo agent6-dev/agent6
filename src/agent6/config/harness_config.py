@@ -93,15 +93,16 @@ class ReviewerConfig(pydantic.BaseModel):
         ge=0.0,
         le=2.0,
         description=(
-            "sampling temperature; route's value when unset; `temperature = 0.0` an explicit "
-            "override"
+            "sampling temperature; the reviewer role's value when unset, `model` pinned or not; "
+            "`temperature = 0.0` an explicit override"
         ),
     )
     effort: kinds.EffortSetting | None = pydantic.Field(
         json_schema_extra={"choice_meanings": _EFFORT_MEANINGS},
         default=None,
         description=(
-            'reasoning effort; route\'s value when unset; `effort = "off"` an explicit override'
+            "reasoning effort; the reviewer role's value when unset, `model` pinned or not; "
+            '`effort = "off"` an explicit override'
         ),
     )
 
@@ -539,18 +540,18 @@ class CompactionConfig(pydantic.BaseModel):
         json_schema_extra={"choice_meanings": {"auto": "About 45% of the model's context window"}},
         default="auto",
         description=(
-            "Total characters of tool output before the endpoint clears old results or "
-            "agent6 replaces them with short notes; a number here requires a number in "
-            "`compaction.summarize_at_chars`"
+            "Total characters (about four per token) of tool output before the endpoint clears "
+            "old results or agent6 replaces them with short notes; a number here requires a "
+            "number in `compaction.summarize_at_chars`"
         ),
     )
     summarize_at_chars: pydantic.PositiveInt | Literal["auto"] = pydantic.Field(
         json_schema_extra={"choice_meanings": {"auto": "Model's window minus a 16k-token reserve"}},
         default="auto",
         description=(
-            "Total context size in characters above which agent6 or the endpoint can "
-            "summarize the conversation; a number must exceed `compaction.drop_at_chars` "
-            "and `compaction.keep_recent_chars`"
+            "Total context size in characters (about four per token) above which agent6 or the "
+            "endpoint can summarize the conversation; a number must exceed "
+            "`compaction.drop_at_chars` and `compaction.keep_recent_chars`"
         ),
     )
     keep_operator_messages: int = pydantic.Field(
@@ -770,7 +771,7 @@ class BudgetConfig(pydantic.BaseModel):
         description=(
             "Cap on one execution's metered spend: the reported cost, else tokens at the route's "
             "rates, cache tokens included, plus observed credit declines; at the cap the run ends, "
-            "resumable"
+            "resumable; `-1`: unlimited; `0`: refuses this usage"
         ),
     )
     max_tokens_fallback: int = pydantic.Field(
@@ -778,7 +779,7 @@ class BudgetConfig(pydantic.BaseModel):
         default=2_000_000,
         description=(
             "Input plus output token cap for calls agent6 cannot price, such as local models and "
-            "models without price data"
+            "models without price data; `-1`: unlimited; `0`: refuses this usage"
         ),
     )
 
@@ -786,7 +787,8 @@ class BudgetConfig(pydantic.BaseModel):
         default=-1.0,  # the float the loader validates it to, so `config fill` is idempotent
         description=(
             "Cap on the plan percentage points one execution moves the account's usage windows, "
-            "summed across window resets; other users of the account count too"
+            "summed across window resets; other users of the account count too; `-1`: unlimited; "
+            "`0`: refuses this usage"
         ),
     )
 

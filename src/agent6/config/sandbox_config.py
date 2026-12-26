@@ -190,7 +190,8 @@ class SandboxConfig(pydantic.BaseModel):
         description=(
             "Paths outside the repository that jailed commands and the file tools may read and "
             "run, at their real locations, such as toolchains and shared data; grant only what the "
-            "build needs"
+            "build needs; each must be an absolute path with no `..` segment, or config load "
+            "refuses"
         ),
     )
 
@@ -222,7 +223,8 @@ class SandboxConfig(pydantic.BaseModel):
         description=(
             "Paths outside the repository that jailed commands and the file tools may read and "
             "write, at their real locations, such as build caches and sibling checkouts; grant "
-            "only what the task writes"
+            "only what the task writes; each must be an absolute path with no `..` segment, or "
+            "config load refuses"
         ),
     )
 
@@ -252,7 +254,8 @@ class SandboxConfig(pydantic.BaseModel):
         description=(
             "Device nodes under `/dev` that jailed commands may read and write directly, such as "
             "`/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must "
-            "exist as a character or block device, or the run refuses"
+            "be a path under `/dev`, or config load refuses; each must exist as a character or "
+            "block device, or the run refuses"
         ),
     )
 
@@ -282,7 +285,8 @@ class SandboxConfig(pydantic.BaseModel):
             "Paths the file tools refuse at every `sandbox.isolation`; for commands, `full` masks "
             "them, `partial` and `container` refuse a start that would expose one, and `none` "
             "leaves them unrestricted; an entry inside the repository also stays out of every "
-            "tree agent6 commits or compares"
+            "tree agent6 commits or compares; each must be an absolute path with no `..` segment, "
+            "or config load refuses"
         ),
     )
 

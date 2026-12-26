@@ -11,7 +11,6 @@ The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
   `config show <key>` names the file a worked-out command came from: `uses: ["make", "check"] from packages/api/AGENTS.md`.
 - **`"auto"` and explicit values**: for a sandbox setting, `"auto"` takes the strongest option the host supports and warns when it falls back; an explicit value the host cannot honour refuses and names what is missing.
 - **`extra_body`**: a provider's `extra_body` is a layer over the role settings, for that provider's calls only.
-  A table merges key by key into agent6's request, and any other value replaces agent6's.
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
 - **Limits**: use `-1` for no limit only where the setting accepts it.
 - **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
@@ -55,7 +54,6 @@ The per-repo config lives in the state dir, out of the workspace: per-machine, n
 ### Presets
 
 `agent6 config presets` lists them; select with `--preset <name>`, `agent6 config set agent6.preset <name>` (`--repo`), or the preset picker of the TUI and web new-task composers.
-A preset overrides config at the layer that selected it (most-specific source wins, presets never stack); a more-specific config layer, `--config FILE`, or an individual flag still beats it.
 
 <!-- presets-table -->
 
@@ -73,13 +71,10 @@ when = "finish"
 
 Reaching a cap stops the run (exit 3), but calls already in flight can take usage over the cap.
 
-For all three caps, `-1` means unlimited, `0` refuses that kind of usage and a positive value sets the limit.
-
 <!-- config-table: budget -->
 
 ## `[compaction]`
 
-Both writers use the size thresholds (about four characters per token).
 Only local compaction uses `summarizer`, `elision_gists` and the `keep_` settings.
 
 <!-- config-table: compaction -->
@@ -101,8 +96,6 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 <!-- config-table: git.commit -->
 
 ### `[git.worktree]`
-
-Children and machine states use clones.
 
 <!-- config-table: git.worktree -->
 
@@ -171,7 +164,6 @@ Chat Completions (`openai`) has no block markers: the first reasoning or tool-ca
 ### Request headers
 
 `[providers.<name>.extra_headers]` is the one place extra HTTP headers come from.
-The facts: `request_id` (fresh per HTTP attempt) and `agent6_version` on every request; `model`, `conversation_id` (an opaque id per [actor](usage.md#model-call-actors) and provider or per review panel and reviewer, kept across a resume), `initiator` (`user` or `agent`), `is_first_turn`, `is_subagent`, `has_tool_results` and `has_images` on a model call.
 
 <!-- config-table: providers.<name>.extra_headers.<name> -->
 
@@ -187,20 +179,13 @@ A reviewer blocks when it reports a new grounded `block` finding.
 
 <!-- config-table: review -->
 
-The [TUI](terminal.md#configuration) and [web](web.md#config-page) config pages edit the ordered roster with **Add reviewer…** and positional removal.
-Each edit writes the whole list to the global or repo config, including `[]` after the last removal.
-
 Each `reviewers` entry has these fields:
 
 <!-- config-table: review.reviewers.<entry> -->
 
-Every omitted field inherits the resolved reviewer role's value, `model` pinned or not.
-
 ## `[sandbox]`
 
 For the controls each isolation level enforces, see [Sandbox](security.md#2-sandbox) and [Network](security.md#5-network).
-
-`extra_read_paths`, `extra_write_paths` and `hide_paths` take absolute paths with no `..` segment, and `extra_device_paths` only paths under `/dev`; anything else refuses at config load.
 
 <!-- config-table: sandbox -->
 

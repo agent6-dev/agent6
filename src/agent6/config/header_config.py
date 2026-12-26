@@ -122,8 +122,10 @@ class HeaderTemplate(pydantic.BaseModel):
     template: str = pydantic.Field(
         description=(
             "Header text with `{fact}` placeholders, `{{` and `}}` for literal braces; facts: "
-            "`request_id`, `agent6_version`, and on a model call `model`, `conversation_id`, "
-            "`initiator`, `is_first_turn`, `is_subagent`, `has_tool_results`, `has_images`"
+            "`request_id` (fresh per HTTP attempt), `agent6_version`, and on a model call `model`, "
+            "`conversation_id` (an opaque id per actor and provider or per review panel and "
+            "reviewer, kept across a resume), `initiator` (`user` or `agent`), `is_first_turn`, "
+            "`is_subagent`, `has_tool_results`, `has_images`"
         ),
     )
     targets: tuple[HeaderTarget, ...] = pydantic.Field(
