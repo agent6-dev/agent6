@@ -62,8 +62,13 @@ def _revoke(name: str, entry: provider_config.ProviderEntry | None) -> tuple[str
         or (not isinstance(entry, provider_config.ChatGPTProviderEntry) and entry.oauth is None)
     ):
         return "", ""
+    # A missing bound grant can also mean a stored entry in an older format.
+    secrets = secret_store.load_secrets()
+    providers = secrets.get("providers")
+    if not isinstance(providers, dict) or name not in providers:
+        return "", ""
     try:
-        grant = oauth.load_bound_grant(name, entry)
+        grant = oauth.load_bound_grant(name, entry, secrets=secrets)
     except provider_types.ProviderError as exc:
         return "", f"{exc} Not revoked."
     profile = oauth.profile_for(entry)

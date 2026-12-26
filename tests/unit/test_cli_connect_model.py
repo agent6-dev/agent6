@@ -1503,7 +1503,9 @@ def test_connect_logout_revokes_and_removes_tokens(
 
     rc = cli_entry.main(["connect", "chatgpt", "--logout"])
     assert rc == 0
-    assert "No stored credentials" in capsys.readouterr().out
+    output = capsys.readouterr()
+    assert "No stored credentials for 'chatgpt'." in output.out
+    assert output.err == ""
 
 
 def test_connect_chatgpt_headless_terminal_uses_the_device_flow(
