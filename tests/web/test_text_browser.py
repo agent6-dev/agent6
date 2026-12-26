@@ -59,7 +59,7 @@ def test_graph_shows_distinct_subjects(
                 "(es, edge) => es.map(e => e.getBoundingClientRect()[edge])", edge
             )
             assert len(set(positions)) == 1
-    page.get_by_role("button", name="a-long-branch-for-parser, parser, Update parser").click()
+    page.get_by_role("link", name="a-long-branch-for-parser, parser, Update parser").click()
     expect(page.locator(".gd-subject")).to_contain_text("Update parser")
     assert not errors
 
