@@ -26,6 +26,7 @@ jobs:
       run-tests: true
 
   lint:
+    name: ruff + pyrefly + tach
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -51,17 +52,17 @@ jobs:
       - run: uv run tach check
 
   rust:
-    name: rust lint (${{ matrix.crate }})
+    name: rustfmt + clippy (${{ matrix.crate }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { crate: agent6-jail, path: src/agent6/jail }
-          - { crate: agent6-gitoxide, path: src/agent6/vcs/gitoxide/crate }
+        crate:
+          - src/agent6/jail
+          - src/agent6/vcs/gitoxide/crate
     defaults:
       run:
-        working-directory: ${{ matrix.path }}
+        working-directory: ${{ matrix.crate }}
     env:
       RUSTUP_TOOLCHAIN: stable
     steps:
@@ -77,7 +78,7 @@ jobs:
         run: cargo clippy --release --locked --all-targets -- -D warnings
 
   test:
-    name: tests (${{ matrix.platform.arch }}, Python ${{ matrix.python }})
+    name: tests (${{ matrix.platform.arch }}, py${{ matrix.python }})
     needs: linux
     strategy:
       fail-fast: false
@@ -162,7 +163,7 @@ jobs:
       - run: uv run --no-sync pytest -ra --override-ini=pythonpath= -m "not browser"
 
   browser:
-    name: browser tests (amd64, Python 3.15)
+    name: browser tests (amd64, py3.15)
     needs: linux
     runs-on: ubuntu-24.04
     steps:
