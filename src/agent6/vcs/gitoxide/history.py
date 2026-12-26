@@ -12,6 +12,7 @@ from collections.abc import Sequence
 import pydantic
 
 from agent6 import errors
+from agent6.vcs import backend
 from agent6.vcs.git import history as git_history
 from agent6.vcs.gitoxide import helper, ref_read
 from agent6.vcs.gitoxide import read as gitoxide_read
@@ -123,7 +124,23 @@ def log_commits(
 def search_log(
     path: pathlib.Path, text: str, *, limit: int, regex: bool = False
 ) -> tuple[git_history.LogCommit, ...]:
-    """Return the newest commits on any ref whose message contains the text."""
+    """Return the newest commits on any ref whose message contains the text.
+
+    Args:
+        path: The repository.
+        text: Case-insensitive literal text; "" matches every commit.
+        limit: The most commits returned.
+        regex: Refused: the helper matches literal text only.
+
+    Returns:
+        The matching commits, newest first.
+
+    Raises:
+        OperatorError: `regex` is set.
+    """
+    if regex:
+        error = backend.lacks_patterns("gitoxide")
+        raise error
     try:
         tips = ref_read.commit_tips(path)
         commits = _log(path, tips, limit=limit, grep=text) if tips else []

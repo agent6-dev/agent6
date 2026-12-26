@@ -17,12 +17,14 @@ from typing import Any
 
 from agent6 import errors, paths
 from agent6.ui.web import diff_highlight, highlight
+from agent6.vcs import backend
 from agent6.vcs.git import diff as git_diff
 from agent6.vcs.git import fetch as git_fetch
 from agent6.vcs.git import files as git_files
 from agent6.vcs.git import grep as git_grep
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import index_ops, ref_read, status_read, tree_read, worktree_ops
+from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format, listing
 
@@ -86,6 +88,20 @@ class BlobResponse:
 def _repo(repo: pathlib.Path) -> None:
     if not git_read.is_git_repo(repo):
         raise GitRequestError(f"not a git repository: {repo}")
+
+
+def _check_regex(regex: bool) -> None:
+    """Refuse a pattern search the backend cannot run, before `_repo` starts its program.
+
+    Args:
+        regex: Whether the browser asks for a pattern search.
+
+    Raises:
+        GitRequestError: `git.backend` names a backend that searches for literal text only.
+    """
+    name = git_policy.current_policy().backend
+    if regex and name != "git":
+        raise GitRequestError(str(backend.lacks_patterns(name)))
 
 
 def _check_shape(value: str, what: str) -> str:
@@ -883,7 +899,11 @@ def search_payload(repo: pathlib.Path, query: str, *, regex: bool = False) -> di
 
     Returns:
         `refs`, `commits` and `truncated`.
+
+    Raises:
+        GitRequestError: This is no repository, or the backend cannot run a pattern search.
     """
+    _check_regex(regex)
     _repo(repo)
     q = query.strip()
     needle = q.lower()
@@ -1087,12 +1107,14 @@ def grep_payload(
         The searched revision, hits and truncation flag.
 
     Raises:
-        GitRequestError: The revision or search text is invalid.
+        GitRequestError: The revision or search text is invalid, or the backend cannot run a
+            pattern search.
     """
     if not query or any(c in query for c in "\0\r\n") or len(query.encode()) > 4096:
         raise GitRequestError(
             "search text must be one nonempty line of at most 4096 UTF-8 bytes without NUL"
         )
+    _check_regex(regex)
     _repo(repo)
     sha = _resolve(repo, rev, worktree_ok=True)
     hits, truncated = git_grep.search(repo, sha, query, regex=regex)

@@ -28,6 +28,8 @@ from agent6 import errors, paths
 from agent6.app.session import setup as session_setup
 from agent6.config import layer
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import grep as git_grep
+from agent6.vcs.git import history as git_history
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
@@ -251,6 +253,29 @@ def test_under_gitoxide_a_twin_without_its_helper_refuses_and_starts_no_git(
     ):
         git_read.toplevel(tmp_path)
     assert not record.exists()
+
+
+# Each routed search, asked for a pattern in a directory.
+_PATTERNS: dict[str, Callable[[pathlib.Path], object]] = {
+    "files": lambda root: git_grep.search(root, "HEAD", "a", regex=True),
+    "log": lambda root: git_history.search_log(root, "a", limit=1, regex=True),
+}
+
+
+@pytest.mark.parametrize("search", sorted(_PATTERNS))
+def test_under_gitoxide_a_pattern_search_refuses_and_names_the_backend(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, search: str
+) -> None:
+    """The helper matches literal text only: it would answer a pattern as if it were text."""
+    monkeypatch.setattr(helper, "HELPER", tmp_path / "absent")
+    with (
+        git_policy.use(git_policy.GitPolicy(backend="gitoxide")),
+        pytest.raises(
+            errors.OperatorError,
+            match=re.escape('git.backend = "gitoxide" cannot search for a pattern: '),
+        ),
+    ):
+        _PATTERNS[search](tmp_path)
 
 
 # Each way the runner starts git, called on a directory.

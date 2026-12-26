@@ -32,6 +32,21 @@ def lacks_helper(backend: str) -> errors.OperatorError:
     )
 
 
+def lacks_patterns(backend: str) -> errors.OperatorError:
+    """Return the refusal of a backend that searches for literal text only.
+
+    Args:
+        backend: The backend's package name under `agent6.vcs`.
+
+    Returns:
+        The error, naming the fix.
+    """
+    return errors.OperatorError(
+        f'git.backend = "{backend}" cannot search for a pattern: pattern search needs the git'
+        ' backend; set git.backend = "git" to run git'
+    )
+
+
 def _twin[**P, R](backend: str, module: str, func: Callable[P, R]) -> Callable[P, R]:
     """Return the function of a name in a backend's module.
 

@@ -1453,6 +1453,32 @@ def test_the_git_page_runs_git_under_the_policy_its_config_gives(
         served.close()
 
 
+@pytest.mark.parametrize("url", ["/api/git/grep?rev=HEAD&q=a", "/api/git/search?q=a"])
+def test_the_gitoxide_backend_refuses_a_pattern_before_any_process_starts(
+    repo: tuple[pathlib.Path, dict[str, str]],
+    port: int,
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+) -> None:
+    """A pattern reached the helper, which matches literal text only."""
+    _repo_config(repo[0], '[git]\nbackend = "gitoxide"\n')
+    started: list[list[str]] = []
+
+    def start(argv: list[str], **_kwargs: Any) -> subprocess.Popen[bytes]:
+        started.append(argv)
+        raise OSError("no process starts here")
+
+    monkeypatch.setattr(subprocess, "Popen", start)
+    monkeypatch.setattr(gitoxide_helper, "HELPER", pathlib.Path(sys.executable))
+    assert _refused(port, url + "&regex=1") == (
+        'git.backend = "gitoxide" cannot search for a pattern: pattern search needs the git'
+        ' backend; set git.backend = "git" to run git'
+    )
+    assert started == []
+    assert "no process starts here" in _refused(port, url)  # a literal search starts the helper
+    assert started == [[sys.executable]]
+
+
 def test_a_composer_completes_paths_under_the_policy_its_config_gives(
     tmp_path: pathlib.Path,
 ) -> None:
