@@ -13,8 +13,15 @@ from typing import TYPE_CHECKING
 import pytest
 
 from agent6 import paths
+from agent6.app.session import setup as session_setup
+from agent6.config import model as config_model
 from tests import review_helpers
-from tests.unit import test_git_history, test_sessions_show_group, test_viewmodel_children
+from tests.unit import (
+    test_cli_sessions_list,
+    test_git_history,
+    test_sessions_show_group,
+    test_viewmodel_children,
+)
 from tests.web import test_web_actions, test_web_browser
 
 if TYPE_CHECKING:
@@ -107,6 +114,40 @@ def test_a_refresh_keeps_the_focus_a_selection_and_a_press_in_the_list(
     _refresh(page)
     page.mouse.up()
     expect(page).to_have_url(f"http://127.0.0.1:{port}/#/session/alpha-AAAAAA")
+    assert not errors
+
+
+def test_the_hub_says_once_why_its_rows_carry_no_unmerged_mark(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The unmerged marks went missing in silence when agent6's git could not run.
+
+    The warning holds until dismissed, and stays away while each refresh repeats it. It shows
+    again when the marks come back and go missing again.
+    """
+    from playwright.sync_api import expect
+
+    _run(tmp_path, "alpha-AAAAAA", "Alpha task", STOP)
+    record = test_cli_sessions_list._close_git_jail(tmp_path, tmp_path, monkeypatch)
+    session_setup.apply_git_ops_policy(config_model.Config())
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    expect(page.locator(".item")).to_contain_text("Alpha task")
+    warning = page.locator("#toasts > .toast.warn")
+    expect(warning).to_contain_text(
+        "The list leaves out the unmerged marks: agent6's git cannot run"
+    )
+    warning.get_by_role("button", name="Dismiss").click()
+    _refresh(page)
+    expect(warning).to_have_count(0)
+    record.unlink()
+    _refresh(page)
+    record.write_text("partial\n", encoding="utf-8")
+    _refresh(page)
+    expect(warning).to_have_count(1)
     assert not errors
 
 

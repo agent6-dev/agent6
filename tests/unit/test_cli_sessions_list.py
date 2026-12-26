@@ -34,6 +34,20 @@ def _run(runs: pathlib.Path, session_id: str, *, winner: bool | None = None) -> 
     )
 
 
+def _close_git_jail(
+    repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> pathlib.Path:
+    """Leave agent6's git no jail to run in for the checkout; return the record that asks for one.
+
+    No launcher: `auto` resolves `none`, below the record's `partial`, so agent6's git refuses.
+    """
+    record = paths.git_exposure_record(repo)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("partial\n", encoding="utf-8")
+    monkeypatch.setenv("AGENT6_JAIL_BIN", str(tmp_path / "missing"))
+    return record
+
+
 def test_runs_list_marks_the_group_winner(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -64,11 +78,7 @@ def test_runs_list_lists_a_checkout_whose_git_jail_cannot_open(
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     monkeypatch.chdir(repo)
     _run(common._runs_dir(repo), "solo")
-    record = paths.git_exposure_record(repo)
-    record.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text("partial\n", encoding="utf-8")
-    # No launcher: `auto` resolves `none`, below the record's `partial`, so agent6's git refuses.
-    monkeypatch.setenv("AGENT6_JAIL_BIN", str(tmp_path / "missing"))
+    _close_git_jail(repo, tmp_path, monkeypatch)
 
     assert entry.main(["sessions", "list"]) == 0
 

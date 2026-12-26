@@ -21,6 +21,7 @@ import tomllib
 import types
 from collections.abc import Callable, Iterator
 from typing import Any, cast
+from urllib import parse
 
 import pytest
 
@@ -36,6 +37,7 @@ from agent6.ui.web import server_bodies
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel import wire
 from tests import child_env, child_patch_env
+from tests.unit import test_cli_sessions_list
 from tests.web import signin
 
 TINY = """
@@ -242,6 +244,44 @@ def test_hub_lists_newest_first_and_each_row_carries_its_open_findings(
     assert by_id["run-newest"]["open_findings"] == {"block": 0, "warn": 0, "nit": 0}
     assert by_id["run-newest"]["merge_note"] == "" and "overlaps" not in by_id["run-newest"]
     assert not {"review_queue", "queue_group", "child_groups"} & set(by_id["run-block"])
+
+
+def test_the_hub_says_why_its_rows_carry_no_unmerged_mark(
+    server: tuple[web_server.WebServer, int],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The hub dropped the unmerged marks in silence when agent6's git could not run.
+
+    Each answer carries the command line's warning, beside a pack's on the read that found one.
+    """
+    from tests.web import session_logs
+
+    _srv, port = server
+    session_logs.write_run(tmp_path, "active", [], live=True)
+    test_cli_sessions_list._close_git_jail(tmp_path, tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    assert cli_entry.main(["sessions", "list"]) == 0
+    printed = capsys.readouterr().err
+    (tmp_path / ".agent6").mkdir()
+    (tmp_path / ".agent6" / "pack.json").write_text("{}", encoding="utf-8")
+
+    def warnings() -> list[str]:
+        conn = signin.SignedIn(port)
+        try:
+            conn.request("GET", "/api/hub")
+            resp = conn.getresponse()
+            assert [r["session_id"] for r in json.loads(resp.read())["sessions"]] == ["active"]
+            return [parse.unquote(w) for w in resp.headers.get_all("X-Agent6-Warning") or []]
+        finally:
+            conn.close()
+
+    pack, marks = warnings()
+    assert "pack.json" in pack
+    assert marks.startswith("The list leaves out the unmerged marks: agent6's git cannot run")
+    assert printed == f"[agent6] WARNING: {marks}\n"
+    assert warnings() == [marks]
 
 
 def test_machine_snapshot_matches_watch_json(

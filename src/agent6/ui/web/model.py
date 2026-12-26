@@ -13,6 +13,7 @@ import dataclasses
 import json
 import pathlib
 import re
+from collections.abc import Callable
 from typing import Any
 
 from agent6 import errors, paths
@@ -208,9 +209,11 @@ def draft_dir_paths(cwd: pathlib.Path) -> list[pathlib.Path]:
 # --- hub listing -------------------------------------------------------------
 
 
-def _list_sessions(cwd: pathlib.Path) -> list[listing.SummaryRow]:
+def _list_sessions(
+    cwd: pathlib.Path, warn: Callable[[str], None] | None
+) -> list[listing.SummaryRow]:
     """Return every session the hub lists, newest first, a group's children under its row."""
-    rows, winners = listing.rows_for(cwd)
+    rows, winners = listing.rows_for(cwd, warn=warn)
     return [listing.row_json(r, winners=winners) for r in rows]
 
 
@@ -356,7 +359,12 @@ def merge_preview_payload(cwd: pathlib.Path, session_dir: pathlib.Path) -> dict[
     return {"same_paths": merge_plan.same_paths_note(cwd, session_dir)}
 
 
-def hub_payload(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()) -> dict[str, Any]:
+def hub_payload(
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...] = (),
+    *,
+    warn: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
     """Return the hub: sessions, machines, drafts, machine files, presets.
 
     Attributes:
@@ -370,13 +378,14 @@ def hub_payload(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()) 
     Args:
         cwd: The repository.
         config_paths: Config overlays in command-line order.
+        warn: Told why the sessions carry no unmerged mark; None tells no one.
 
     Returns:
         The hub listings and preset choices.
     """
     instances = machine_listing.machine_summaries(paths.state_dir(cwd))
     return {
-        "sessions": _list_sessions(cwd),
+        "sessions": _list_sessions(cwd, warn),
         "machines": [_machine_row(inst) for inst in instances],
         "machine_files": list_machine_files(
             machine_listing.join_machine_rows(cwd, instances, config_paths)

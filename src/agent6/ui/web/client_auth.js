@@ -12,12 +12,18 @@ function saveToken(login) { loginToken = login.token; remember(TOKEN_KEY, loginT
 function recall(key, fallback) { try { return localStorage.getItem(key) ?? fallback; } catch (_) { return fallback; } }
 function remember(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
 function forget(key) { try { localStorage.removeItem(key); } catch (_) {} }
+// A poll repeats a warning that still holds, so it shows when an answer first carries it.
+const warned = new Map();
+function showWarnings(url, header) {
+  const now = header ? header.split(', ') : [], before = warned.get(url) || [];
+  for (const w of now) if (!before.includes(w)) toast(decodeURIComponent(w), 'warn');
+  if (now.length) warned.set(url, now); else warned.delete(url);
+}
 async function serverFetch(url, init = {}) {
   let r;
   try { r = await fetch(url, { ...init, headers: authHeaders(init.headers) }); }
   catch (e) { throw new Error(`no answer from the agent6 web server at ${location.host} (${e.message})`); }
-  const packWarning = r.headers.get('X-Agent6-Pack-Warning');
-  if (packWarning) toast(decodeURIComponent(packWarning), 'warn');
+  showWarnings(url, r.headers.get('X-Agent6-Warning'));
   if (r.status !== 401) return r;
   r.body?.cancel(); // nothing reads it, and an unread body holds its request open
   loginToken = '';

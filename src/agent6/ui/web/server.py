@@ -167,7 +167,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     """One request's handler."""
 
     _streaming = False  # the SSE headers went out; an error is a frame now
-    _pack_warning = ""
+    _warnings: tuple[str, ...] = ()
     body_length = 0  # this request's Content-Length, parsed once per request
     protocol_version = "HTTP/1.1"
     # Seconds one socket read or one response write may block; an idle event stream is in neither.
@@ -183,16 +183,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """The repository the server reads."""
         return self.server.cwd
 
-    def warn_pack(self, message: str) -> None:
-        """Encode the warning for the signed-in viewer's response header."""
-        self._pack_warning = parse.quote(message)
+    def warn(self, message: str) -> None:
+        """Encode a warning for the signed-in viewer's response headers."""
+        self._warnings += (parse.quote(message),)
 
     @override
     def end_headers(self) -> None:
-        """Return the pack warning once on the read that found it."""
-        if self._pack_warning:
-            self.send_header("X-Agent6-Pack-Warning", self._pack_warning)
-            self._pack_warning = ""
+        """Return each warning once, on the read that found it."""
+        for warning in self._warnings:
+            self.send_header("X-Agent6-Warning", warning)
+        self._warnings = ()
         super().end_headers()
 
     @property

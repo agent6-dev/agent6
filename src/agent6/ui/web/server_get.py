@@ -125,7 +125,7 @@ def route(handler: server._Handler, path: str) -> None:  # noqa: PLR0911, PLR091
         path: The requested route path.
     """
     if path.startswith("/api/"):
-        pack.check_session_read(handler.cwd, warn=handler.warn_pack)
+        pack.check_session_read(handler.cwd, warn=handler.warn)
     if path == "/":
         handler.send_bytes(
             page.PAGE_HTML.encode("utf-8"),
@@ -158,7 +158,9 @@ def route(handler: server._Handler, path: str) -> None:  # noqa: PLR0911, PLR091
         )
         return
     reads = {
-        "/api/hub": lambda: handler.send_json(model.hub_payload(handler.cwd, handler.config_paths)),
+        "/api/hub": lambda: handler.send_json(
+            model.hub_payload(handler.cwd, handler.config_paths, warn=handler.warn)
+        ),
         "/api/model_routes": functools.partial(send_model_routes, handler),
         "/api/path/completion": functools.partial(
             server_files.under_git_policy,
