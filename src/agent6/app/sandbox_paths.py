@@ -35,6 +35,8 @@ DEVICE_WRITES = ("/dev/null", "/dev/zero", "/dev/full")
 _TMP = pathlib.Path("/tmp")  # noqa: S108 - a policy path, never opened
 _DEV_SHM = pathlib.Path("/dev/shm")  # noqa: S108 - a policy path, never opened
 _DEV_PTS = pathlib.Path("/dev/pts")
+# What `full` has of its own in /dev, over any device the launcher bound there first.
+_OWN_DEVICES = (pathlib.Path("/dev/ptmx"), _DEV_PTS, _DEV_SHM)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -47,6 +49,11 @@ class Row:
     tag: str = ""
     warning: bool = False
     exact_only: bool = False
+
+
+def own_device(path: pathlib.Path) -> pathlib.Path | None:
+    """Return the device or folder of its own that a `full` jail has at or above a path, if any."""
+    return next((own for own in _OWN_DEVICES if path.is_relative_to(own)), None)
 
 
 def _merge(rows: list[Row], access: Callable[[pathlib.Path], str]) -> list[Row]:
@@ -339,8 +346,13 @@ def _command_rules(
     rows += [r for r in configured if r.mode == "rw"]
     rows += [Row("rw", ws.root, "workspace"), _home_row(cfg, selected, ws.root, git_grant)]
     rows += [
-        Row("rw", pathlib.Path(p), "sandbox.extra_device_paths", "sys")
-        for p in cfg.sandbox.extra_device_paths
+        Row(
+            "" if selected == "full" and own_device(p) else "rw",
+            p,
+            "sandbox.extra_device_paths",
+            "sys",
+        )
+        for p in map(pathlib.Path, cfg.sandbox.extra_device_paths)
     ]
     rules = [r for r in rows if r.mode not in ("", "--")]
     git = ws.root / ".git"

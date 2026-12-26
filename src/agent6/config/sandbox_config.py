@@ -256,7 +256,8 @@ class SandboxConfig(pydantic.BaseModel):
             "Device nodes under `/dev` that jailed commands may read and write directly, such as "
             "`/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must "
             "be a path under `/dev`, or config load refuses; each must exist as a character or "
-            "block device, or the run refuses"
+            "block device, or the run refuses; `full` refuses `/dev/ptmx` and any path in "
+            "`/dev/pts` or `/dev/shm`, where the jail has its own"
         ),
     )
 

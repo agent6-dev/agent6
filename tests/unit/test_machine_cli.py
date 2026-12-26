@@ -2626,6 +2626,38 @@ def test_run_refuses_an_explicit_protect_git_the_host_cannot_enforce(
     assert "REFUSING" in err and "protect_git" in err
 
 
+def test_run_checks_a_states_devices_at_the_states_own_level(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The operator's `partial` grants the device, and the state's `full` jail covers it."""
+    cfg_home = tmp_path / "cfg"
+    (cfg_home / "agent6").mkdir(parents=True)
+    (cfg_home / "agent6" / "config.toml").write_text(
+        '[sandbox]\nisolation = "partial"\nextra_device_paths = ["/dev/pts/ptmx"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg_home))
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+
+    def _as_asked(requested: str, _env: object) -> str:
+        return requested
+
+    monkeypatch.setattr(detect, "resolve_isolation", _as_asked)
+    f = workspace / "probe.asm.toml"
+    f.write_text(
+        TOOL_PROBE_MACHINE + '\n[states.lint.config.sandbox]\nisolation = "full"\n',
+        encoding="utf-8",
+    )
+    assert entry.main(["machine", "run", str(f)]) == 2
+    err = capsys.readouterr().err
+    assert (
+        "REFUSING: [states.lint.config]: sandbox.extra_device_paths: commands cannot open"
+        " /dev/pts/ptmx at sandbox.isolation = 'full'"
+    ) in err
+
+
 def test_run_refuses_a_state_dir_inside_the_workspace(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

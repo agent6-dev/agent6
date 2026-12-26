@@ -337,7 +337,7 @@ See [pack recovery](usage.md#carry-your-state-with-the-workspace) before grantin
 
 Both levels grant reads of `/dev/null`, `/dev/zero`, `/dev/urandom`, `/dev/random` and `/dev/full`; Landlock allows writes to `null`, `zero` and `full`.
 `sandbox.extra_device_paths` grants named nodes read-write (for example for GPU compute), by bind under `full` and Landlock rule under `partial`.
-Each must be a character or block device on the host or launch fails.
+Each must be a character or block device on the host or launch fails; `full` refuses an entry that its own `/dev/ptmx`, `/dev/pts` or `/dev/shm` covers.
 
 - `full` provides private `/dev/shm` and private devpts at `/dev/pts` with `/dev/ptmx` pointing into it, not the host's terminals or `/dev/tty`.
 - `full` mounts a fresh private `/proc` or leaves it empty on failure, never substituting the host's.

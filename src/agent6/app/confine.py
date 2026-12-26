@@ -10,6 +10,8 @@ A half-measure reads as a guarantee it cannot keep, so these checks warn or refu
 from __future__ import annotations
 
 import pathlib
+import re
+import stat
 import sys
 from collections.abc import Callable, Mapping, Sequence
 
@@ -504,6 +506,44 @@ def check_protect_git_support(
     )
 
 
+# The covered entries a command opens at `partial`: devpts gives /dev/pts/ptmx mode 000 by default.
+_OPENS_AT_PARTIAL = re.compile(r"/dev/(?:ptmx|pts/[0-9]+)")
+
+
+def check_device_paths_support(
+    cfg: config_model.Config, isolation: kinds.IsolationLevel
+) -> str | None:
+    """Return the refusal when a `full` jail covers a granted device with its own, else None.
+
+    Args:
+        cfg: The resolved config.
+        isolation: The resolved isolation level.
+
+    Returns:
+        The refusal for the first such `sandbox.extra_device_paths` entry. None off `full`,
+        and for an entry the host lacks, which the launcher refuses by name.
+    """
+    if isolation != "full":
+        return None
+    for path in map(pathlib.Path, cfg.sandbox.extra_device_paths):
+        own = sandbox_paths.own_device(path)
+        if own is None:
+            continue
+        try:
+            mode = path.lstat().st_mode
+        except OSError:
+            continue
+        change = "Remove the entry"
+        # In a container /dev/ptmx is a link, and the launcher takes no link for a device.
+        if stat.S_ISCHR(mode) and _OPENS_AT_PARTIAL.fullmatch(str(path)):
+            change += ", or set sandbox.isolation = 'partial', which grants the host's device"
+        return (
+            f"sandbox.extra_device_paths: commands cannot open {path} at sandbox.isolation ="
+            f" 'full', because the jail has its own {own}. {change}."
+        )
+    return None
+
+
 def check_jail_home(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
@@ -946,6 +986,7 @@ def config_refusal(
         lambda: check_workspace_outside_private_dirs(workspace),
         lambda: host_path.install_refusal(workspace),
         lambda: check_protect_git_support(cfg, isolation),
+        lambda: check_device_paths_support(cfg, isolation),
     )
     for check in checks:
         try:
