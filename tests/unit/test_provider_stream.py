@@ -468,6 +468,32 @@ def test_an_html_error_page_reads_as_its_status_phrase(tmp_path: pathlib.Path) -
     assert json.loads(transcript.read_text(encoding="utf-8"))["response"]["body"] == page
 
 
+@pytest.mark.parametrize("image", [False, True])
+def test_length_refusal_survives_the_diagnostic_cut(tmp_path: pathlib.Path, image: bool) -> None:
+    """Clipping before classification lost a length refusal with metadata beyond 8 KiB."""
+    sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
+    payload = "a" * 9000
+    body = json.dumps({"error": {"code": "context_length_exceeded", "metadata": payload}})
+    resp = _ErrorResponse(status_code=400, body=body, headers={})
+    call = _call(sink)
+    if image:
+        call.body["input"] = [
+            {"type": "input_image", "image_url": f"data:image/png;base64,{payload}"}
+        ]
+    with (
+        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        pytest.raises(provider_types.RequestTooLongError) as error,
+        call.recording(),
+    ):
+        call.run(_drain)
+    [transcript] = (tmp_path / "transcripts").glob("*.json")
+    recorded = json.loads(transcript.read_text())["response"]["body"]
+    if image:
+        assert "error body omitted" in recorded and "a" * 20 not in str(error.value)
+    else:
+        assert recorded == body[:8192]
+
+
 def test_http_error_body_read_stops_at_the_surfaced_prefix(tmp_path: pathlib.Path) -> None:
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
     resp = _ChunkedErrorResponse()

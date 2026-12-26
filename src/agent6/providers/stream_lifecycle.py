@@ -36,6 +36,7 @@ from agent6.providers import provider_types, request_headers, transport
 # The tick also bounds how long a stop or steer waits; a quarter second reads as immediate.
 STREAM_WATCHDOG_TICK_S = 0.25
 _ERROR_BODY_PREFIX_BYTES = 8192
+_ERROR_ENVELOPE_BYTES = 64 * 1024
 
 
 @contextlib.contextmanager
@@ -145,21 +146,26 @@ def sse_events(
 _MEDIA_ERROR_OMITTED = "error body omitted: the 8 KiB excerpt may end inside a media payload"
 
 
-def _error_body_prefix(
+def _error_body(
     resp: httpx2.Response, request: dict[str, Any], headers: dict[str, str]
-) -> str:
-    """Return a bounded error excerpt, with media echoes omitted before clipping."""
+) -> tuple[str, str]:
+    """Return the bounded body for classification and the scrubbed excerpt for recording."""
+    limit = (
+        _ERROR_ENVELOPE_BYTES if resp.status_code in (400, 413, 422) else _ERROR_BODY_PREFIX_BYTES
+    )
     body = bytearray()
     for chunk in resp.iter_bytes():
-        remaining = _ERROR_BODY_PREFIX_BYTES - len(body)
+        remaining = limit - len(body)
         body.extend(chunk[:remaining])
-        if len(body) == _ERROR_BODY_PREFIX_BYTES:
+        if len(body) == limit:
             break
-    if len(body) == _ERROR_BODY_PREFIX_BYTES and media.input_modalities(request):
-        return _MEDIA_ERROR_OMITTED
-    text = provider_types.scrub_secret_values(body.decode("utf-8", errors="replace"), headers)
+    envelope = body.decode("utf-8", errors="replace")
+    if len(body) >= _ERROR_BODY_PREFIX_BYTES and media.input_modalities(request):
+        return envelope, _MEDIA_ERROR_OMITTED
+    text = provider_types.scrub_secret_values(envelope, headers)
     clean = media.omit_payloads({"request": request, "error": text})
-    return str(clean["error"])
+    excerpt = str(clean["error"]).encode("utf-8")[:_ERROR_BODY_PREFIX_BYTES]
+    return envelope, excerpt.decode("utf-8", errors="ignore")
 
 
 class StreamClock:
@@ -447,7 +453,7 @@ class SseCall:
                         status_code=resp.status_code,
                     )
                 if not 200 <= resp.status_code < 300:
-                    error_body = _error_body_prefix(resp, self.body, self.headers)
+                    envelope, error_body = _error_body(resp, self.body, self.headers)
                     self.record(status=resp.status_code, response=error_body)
                     excerpt = transport.error_excerpt(
                         resp,
@@ -455,11 +461,11 @@ class SseCall:
                         lambda text: provider_types.scrub_secret_values(text, self.headers),
                     )
                     refusal = provider_types.response_error(
-                        error_body,
+                        envelope,
                         f"{self.api_label} API error {resp.status_code}: {excerpt}",
-                        status_code=transport.error_status(resp.status_code, error_body),
+                        status_code=transport.error_status(resp.status_code, envelope),
                         tier_refused=provider_types.refuses_service_tier(
-                            error_body, resp.status_code
+                            envelope, resp.status_code
                         ),
                         retry_after_s=provider_types.parse_retry_after(resp.headers),
                         error_body=error_body,
