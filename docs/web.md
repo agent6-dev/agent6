@@ -191,7 +191,7 @@ Start a machine on the State machines page and watch the current state stream, a
 
 ### Machine view
 
-- the state overview with the status and its reason, as the list words them, the path taken and when a parked machine wakes, and the conversation of the agent state the machine is in, or last ran; the entry submits as **Steer** (into the current state) or **Message** (a `poke` a waiting machine's next tool reads), and Enter sends the filled one; **Stop…** parks the instance at its next transition and `machine run` resumes it
+- the state overview with the status and its reason, as the list words them, the path taken and when a parked machine wakes, and the conversation of the agent state the machine is in, or last ran; the entry submits as **Steer** (into the current state) or **Message** (a `poke` a waiting machine's next tool reads), and Enter sends the filled one; **Stop…** parks the instance at its next transition, or at once in a sleeping `wait`, and `machine run` resumes it
 - as in a run, the conversation shows its detail button only when it has detail to hide or reveal
 - an ended machine replaces its composer controls with the reason it ended
 

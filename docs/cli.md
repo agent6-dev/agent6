@@ -336,7 +336,7 @@ Run instance commands in the repository where you started the instance.
 | `agent6 machine status ID` | Read the current state, blackboard, spend and next wake. |
 | `agent6 attach ID` | Watch transitions and live reasoning (Ctrl-C to leave, `--tui` to [steer](terminal.md#watching-a-state-machine)). |
 | `agent6 machine poke ID [--data JSON\|--message TEXT]` | Wake a [waiting instance](state-machines.md#wait) with optional JSON data or a string message. |
-| `agent6 machine stop ID` | Park the machine after its current state until the next `machine run`. |
+| `agent6 machine stop ID` | Park the machine after its current state, or at once in a sleeping `wait`, until the next `machine run`. |
 | `agent6 machine replay ID` | Reproduce the recorded path offline. |
 | `agent6 machine install SOURCE [--force]` | Copy a file bundle, folder or Git repository without running it. `--force` replaces an existing installation. |
 | `agent6 machine update [NAME]` | Fetch one or all machines from their recorded origins (`updated`, `unchanged` or `skipped` per machine). |
