@@ -27,13 +27,10 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import pathlib
 import queue
 import re
-import shutil
 import signal
 import subprocess
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -355,8 +352,8 @@ class ClaudeCodeProvider:
             ProviderError: The binary is missing or cannot start, or the child failed
                 on the way; a spawned child is reaped.
         """
-        private_dir = pathlib.Path(tempfile.mkdtemp(prefix="agent6-claude-"))
-        prompt_file = private_dir / "system_prompt.txt"
+        private_dir = claude_code_session.PrivateDir.make()
+        prompt_file = private_dir.prompt_file
         # A new file lands 0600.
         portable.atomic_write(prompt_file, claude_code_wire.system_text(system))
         try:
@@ -365,16 +362,16 @@ class ClaudeCodeProvider:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                cwd=private_dir,
+                cwd=private_dir.path,
                 env=claude_code_wire.child_env(),
                 start_new_session=True,
                 preexec_fn=jail_launcher.die_with_parent(os.getpid(), sig=signal.SIGKILL),  # noqa: PLW1509
             )
         except FileNotFoundError as exc:
-            shutil.rmtree(private_dir, ignore_errors=True)
+            private_dir.remove()
             raise provider_types.ProviderError(_missing_binary(self.binary), fatal=True) from exc
         except OSError as exc:
-            shutil.rmtree(private_dir, ignore_errors=True)
+            private_dir.remove()
             raise provider_types.ProviderError(f"cannot start {self.binary!r}: {exc}") from exc
         # Unregistered, the child is exactly what the escapee sweep would kill.
         jail_sweep.keep_out_of_the_sweep(proc.pid)

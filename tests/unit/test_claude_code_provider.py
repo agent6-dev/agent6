@@ -19,6 +19,7 @@ import pathlib
 import select
 import subprocess
 import sys
+import tempfile
 import time
 from typing import IO, Any
 from unittest import mock
@@ -1357,6 +1358,59 @@ def test_an_unclosed_session_is_reaped_at_interpreter_exit(tmp_path: pathlib.Pat
         time.sleep(0.05)
     assert not _alive(spawn["pid"])
     assert not pathlib.Path(spawn["cwd"]).exists()
+
+
+def test_a_later_start_removes_the_folder_of_a_killed_worker_and_no_other(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """A worker killed with SIGKILL left its folder, the system prompt in it, for good."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(temp))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    binary, cap = _install(
+        tmp_path,
+        {"turns": [[_round(tool_uses=[{"id": "toolu_1", "name": "read_file", "input": {}}])]]},
+    )
+    script = (
+        "import time\n"
+        "from agent6.providers.claude_code import ClaudeCodeProvider\n"
+        "from agent6.providers.provider_types import ToolDefinition\n"
+        f"provider = ClaudeCodeProvider(model='m', binary={binary!r})\n"
+        "tools = [ToolDefinition(name='read_file', description='d', input_schema={})]\n"
+        "provider.call(system='s', messages=[{'role': 'user', 'content': 'go'}], tools=tools)\n"
+        "print('up', flush=True)\n"
+        "time.sleep(120)\n"
+    )
+
+    def start() -> tuple[subprocess.Popen[bytes], pathlib.Path]:
+        worker = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE)
+        request.addfinalizer(worker.wait)
+        request.addfinalizer(worker.kill)
+        assert worker.stdout is not None and worker.stdout.readline() == b"up\n"
+        return worker, pathlib.Path(_spawns(cap)[-1]["cwd"])
+
+    killed, left = start()
+    _live, kept = start()
+    # A folder still being set up, and one of an agent6 that takes no lock.
+    starting = pathlib.Path(tempfile.mkdtemp(prefix="agent6-claude-code-"))
+    unlocked = pathlib.Path(tempfile.mkdtemp(prefix="agent6-claude-"))
+    (unlocked / "system_prompt.txt").write_text("s", encoding="utf-8")
+    killed.kill()
+    killed.wait()
+    assert (left / "system_prompt.txt").exists()
+    with monkeypatch.context() as other_user:
+        other_user.setattr(os, "geteuid", lambda: os.getuid() + 1)
+        claude_code_session.PrivateDir.make().remove()
+    assert left.exists(), "another user's folder is never this one's to remove"
+
+    provider = _provider(binary)
+    request.addfinalizer(provider.close)
+    provider.call(system="s", messages=USER0, tools=TOOLS)
+    own = pathlib.Path(_spawns(cap)[-1]["cwd"])
+    claude_code_session.PrivateDir.make().remove()
+
+    assert set(temp.iterdir()) == {kept, starting, unlocked, own}
 
 
 def test_a_side_call_leaves_the_live_worker_session_untouched(tmp_path: pathlib.Path) -> None:

@@ -13,6 +13,7 @@ import queue
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import weakref
@@ -20,14 +21,67 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import agent6
-from agent6 import budget_usage, json_input, json_shape, kinds
+from agent6 import budget_usage, json_input, json_shape, kinds, portable
 from agent6.providers import claude_code_wire, provider_types, stream_lifecycle
 
 _MAX_LINE_BYTES = 8 * 1024 * 1024
 KILL_GRACE_S = 1.0
 
 
-def end_child(proc: subprocess.Popen[bytes], private_dir: pathlib.Path) -> None:
+# Not `agent6-claude-` alone: an agent6 that takes no lock gives its live folders that name.
+_PRIVATE_PREFIX = "agent6-claude-code-"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PrivateDir:
+    """A child's cwd, which holds the system prompt, locked while its worker lives.
+
+    Attributes:
+        path: The folder.
+        lock: The descriptor of the folder that holds the lock; the kernel ends the lock with
+            the process, however it dies.
+    """
+
+    path: pathlib.Path
+    lock: int
+
+    @property
+    def prompt_file(self) -> pathlib.Path:
+        """The system prompt's file, written once the folder is locked."""
+        return self.path / "system_prompt.txt"
+
+    @classmethod
+    def make(cls) -> PrivateDir:
+        """Return a new locked folder, with the folders of this user's dead workers removed."""
+        for left in pathlib.Path(tempfile.gettempdir()).glob(f"{_PRIVATE_PREFIX}*"):
+            with contextlib.suppress(OSError):  # Gone, a link, another user's or in use.
+                cls(left, _open_dir(left))._remove_if_abandoned()
+        path = pathlib.Path(tempfile.mkdtemp(prefix=_PRIVATE_PREFIX))
+        made = cls(path, _open_dir(path))
+        portable.lock_exclusive(made.lock, blocking=True)
+        return made
+
+    def _remove_if_abandoned(self) -> None:
+        """Remove a folder no process holds; one with no prompt yet is still being made."""
+        try:
+            if os.fstat(self.lock).st_uid == os.geteuid() and self.prompt_file.exists():
+                portable.lock_exclusive(self.lock, blocking=False)
+                shutil.rmtree(self.path, ignore_errors=True)
+        finally:
+            os.close(self.lock)
+
+    def remove(self) -> None:
+        """Remove the folder, then let its lock go."""
+        shutil.rmtree(self.path, ignore_errors=True)
+        os.close(self.lock)
+
+
+def _open_dir(path: pathlib.Path) -> int:
+    """Return a descriptor of a folder; a link is refused."""
+    return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def end_child(proc: subprocess.Popen[bytes], private_dir: PrivateDir) -> None:
     """End the child and remove its private directory.
 
     SIGTERM to its process group (the CLI exits at once; on stdin EOF alone it
@@ -50,7 +104,7 @@ def end_child(proc: subprocess.Popen[bytes], private_dir: pathlib.Path) -> None:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
-    shutil.rmtree(private_dir, ignore_errors=True)
+    private_dir.remove()
 
 
 @dataclasses.dataclass(slots=True)
@@ -90,14 +144,14 @@ class Session:
     """
 
     proc: subprocess.Popen[bytes]
-    private_dir: pathlib.Path
+    private_dir: PrivateDir
     set_model: str
     system: str
     tools: list[provider_types.ToolDefinition]
     lines: queue.Queue[dict[str, Any] | None]
     stderr_drain: threading.Thread
     pushback: list[dict[str, Any] | None] = dataclasses.field(default_factory=list)
-    reap: weakref.finalize[[subprocess.Popen[bytes], pathlib.Path], Session] = dataclasses.field(
+    reap: weakref.finalize[[subprocess.Popen[bytes], PrivateDir], Session] = dataclasses.field(
         init=False
     )
     stdin_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
