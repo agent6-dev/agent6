@@ -24,11 +24,14 @@ from collections.abc import Iterator
 import pytest
 
 from agent6 import errors, paths
-from agent6.app import fork_worktrees
+from agent6.app import fork_worktrees, role_providers
+from agent6.sessions import manifest as sessions_manifest
+from agent6.ui.cli import entry
 from agent6.vcs.git import worktree_ops
 from tests import jail_cases
 from tests.security import test_git_import_boundary as import_boundary
 from tests.security import test_git_jail_routing as routing
+from tests.unit import test_clone_worktree as clone_tests
 
 # One clone of a recorded repository at the level named, the transfer limit cut to 2 s.
 _CLONE = """
@@ -171,6 +174,46 @@ def test_a_fork_s_clone_of_a_recorded_repository_checks_out_an_undone_turn(
     assert made == fork_worktrees.Checkout(fork, None)
     assert import_boundary._git(fork, "rev-parse", "HEAD") == undone
     assert not import_boundary._has(fork, stray), "a local clone: the test pins nothing"
+
+
+@jail_cases.needs_partial
+def test_a_review_s_clone_of_a_recorded_repository_holds_the_base(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A review's clone by transfer held its head, and no base only a remote-tracking ref held.
+
+    The reviewer's `git diff <base tree> <head tree>` then failed in the clone.
+    """
+    repo = clone_tests._feature_repo(tmp_path, monkeypatch)
+    config = tmp_path / "cfg" / "agent6" / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace('"none"', '"partial"'))
+    import_boundary._git(repo, "switch", "-qc", "upstream")
+    (repo / "c.py").write_text("z = 1\n", encoding="utf-8")
+    import_boundary._git(repo, "add", "c.py")
+    import_boundary._git(repo, "commit", "-qm", "upstream")
+    base = import_boundary._git(repo, "rev-parse", "HEAD")
+    import_boundary._git(repo, "switch", "-q", "main")
+    import_boundary._git(repo, "update-ref", "refs/remotes/upstream/main", base)
+    import_boundary._git(repo, "branch", "-qD", "upstream")
+    stray = _stray(repo)
+    routing._record(repo, "partial")
+
+    def answers(*_a: object, **_k: object) -> clone_tests._Answers:
+        return clone_tests._Answers()
+
+    monkeypatch.setattr(role_providers, "build_role_provider", answers)
+
+    assert entry.cli_main(["ask", "/review upstream/main..feature"]) == 0
+
+    (ask,) = (paths.state_dir(repo) / "sessions/asks").iterdir()
+    clone = sessions_manifest.read_manifest(ask).worktree
+    assert clone is not None and fork_worktrees.is_clone(clone)
+    assert not import_boundary._has(clone, stray), "a local clone: the test pins nothing"
+    assert import_boundary._has(clone, base)
+    trees = [
+        import_boundary._git(repo, "rev-parse", f"{rev}^{{tree}}") for rev in (base, "feature")
+    ]
+    assert "z = 1" in import_boundary._git(clone, "diff", *trees)
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
