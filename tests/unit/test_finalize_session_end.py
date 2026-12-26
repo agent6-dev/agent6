@@ -1342,42 +1342,53 @@ def test_a_clean_finish_does_not_repeat_the_summary_the_stream_showed(
     assert "fixed it" not in capsys.readouterr().out
 
 
-def test_a_silent_finish_does_not_repeat_the_answer_the_stream_showed(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("reason", "sentence"),
+    [
+        ("budget_exhausted", "USD budget exhausted: ~$0.0030 >= $0.0020 (at turn 3)"),
+        ("provider_error", "provider error at turn 2 (HTTP 400): OpenAI API error 400: no\n"),
+        ("max_turns", "reached harness.max_turns (3)"),
+        ("children_ranked", "ranked 2 children:\n  1. a-l1 passed\n  2. a-l2 failed"),
+        ("silent_finish", advice.with_open_tasks("See calc.py.", [("t2", "write the docs")])),
+    ],
+    ids=lambda value: value if value.isidentifier() else "",
+)
+@pytest.mark.parametrize("stream", [True, False], ids=["stream", "headless"])
+def test_the_sentence_of_an_end_stands_once(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    reason: loop_snapshot.SessionEndReason,
+    sentence: str,
+    stream: bool,
 ) -> None:
-    """A run that ends on the model's own text prints that text once, in the stream.
+    """The end block repeated a budget stop's reason two lines under the stream's own line.
 
-    Its summary is that text, so the end block repeated the whole answer. The note of open
-    tasks ends the summary and the stream never carried it, so it still prints.
+    Only an operator stop was printed once; a silent finish repeated its note of open tasks.
     """
-    layout = _layout(
-        tmp_path,
-        "r-quiet",
-        [
-            {"type": "session.start", "session_id": "r-quiet", "user_task": "t"},
-            {"type": "session.stop", "reason": "silent_finish", "verification": "passed"},
-        ],
+    from agent6.ui.cli import console_render
+
+    events: list[dict[str, object]] = [
+        {"type": "session.start", "session_id": "r-once", "user_task": "t"},
+        {"type": "session.stop", "reason": reason, "summary": sentence},
+    ]
+    layout = _layout(tmp_path, "r-once", events)
+    if stream:
+        view = console_render.ConsoleView(color=False)
+        for event in events:
+            view(event)
+    _finalize.print_session_end(
+        loop_snapshot.SessionResult(
+            completed=False, reason=reason, summary=sentence, turns=3, tool_calls=1
+        ),
+        layout=layout,
+        cwd=tmp_path,
+        budget=budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1),
+        console_stream=stream,
+        reporter=reporter.STDIO_REPORTER,
     )
-
-    def end_block(summary: str) -> str:
-        result = loop_snapshot.SessionResult(
-            completed=True, reason="silent_finish", summary=summary, turns=1, tool_calls=0
-        )
-        _finalize.print_session_end(
-            result,
-            layout=layout,
-            cwd=tmp_path,
-            budget=budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1),
-            console_stream=True,
-            reporter=reporter.STDIO_REPORTER,
-        )
-        return capsys.readouterr().out
-
-    answer = "The fix is in calc.py (see add)."
-    assert answer not in end_block(answer)
-    out = end_block(advice.with_open_tasks(answer, [("t2", "write the docs")]))
-    assert answer not in out
-    assert "  (1 open task: write the docs)\n" in out
+    out, err = capsys.readouterr()
+    for line in sentence.strip().splitlines():
+        assert (err + out).count(line.strip()) == 1, err + out
 
 
 @pytest.mark.parametrize(

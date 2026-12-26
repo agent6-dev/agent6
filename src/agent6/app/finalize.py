@@ -20,7 +20,7 @@ from agent6 import budget_summary, errors, terminal
 from agent6.app import merge
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
-from agent6.harness import advice, loop_snapshot
+from agent6.harness import loop_snapshot
 from agent6.sessions import budget_events, event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -351,20 +351,17 @@ def _print_outcome(
     console_stream: bool,
     reporter: app_reporter.Reporter,
 ) -> None:
-    word, reason = summary.status, summary.detail
     if not console_stream:
         # Headless: this block is the only end output.
-        headline = format.status_label(word, reason)
-        reporter.out(f"\n{headline}")
+        reporter.out(f"\n{format.status_label(summary.status, summary.detail)}")
         if result.summary:
             reporter.out(f"  {result.summary}")
-    elif result.reason == "silent_finish":
-        # The stream showed the model's closing text; the open-task note is the harness's own.
-        if note := advice.open_tasks_note(result.summary):
-            reporter.out(f"  {note}")
-    elif result.summary and result.reason not in ("finish_session", "finish_planning"):
-        if result.reason in session_status.OPERATOR_STOPS and scan.end_summary == result.summary:
-            return
+    elif (
+        result.summary
+        and result.reason not in ("finish_session", "finish_planning")
+        and result.summary.strip() != scan.end_summary
+    ):
+        # The stream showed the sentence the journal holds; this one is not there.
         reporter.out(f"  {result.summary}")
 
 

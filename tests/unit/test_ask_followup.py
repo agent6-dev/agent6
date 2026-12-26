@@ -239,6 +239,9 @@ def test_next_returns_after_follow_ups_that_fail(
     ], terminal.text()
     assert [row.get("verification") for row in rows if row["type"] == "session.stop"][3] == "failed"
     assert code == 130, terminal.text()
+    # The provider's and the budget's sentence each stand once at their execution's end.
+    assert terminal.text().count("provider error at turn ") == 1, terminal.text()
+    assert terminal.text().count(" (at turn ") == 1, terminal.text()
 
 
 def test_a_question_after_undo_resumes_the_fork(
