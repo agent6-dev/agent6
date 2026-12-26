@@ -363,7 +363,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
   };
   const refresh = el('button', 'files-refresh', 'Refresh');
   refresh.onclick = () => relist();
-  bar.append(pick.root, refresh, fileContentSearch(() => rev || filesState.rev.rev), filter, ignoredToggle);
+  bar.append(pick.root, refresh, fileContentSearch(() => ({ rev: rev || filesState.rev.rev, label: filesState.rev.label })), filter, ignoredToggle);
   const body = el('div', 'files-body'); app.appendChild(body);
   const tree = el('div', 'files-tree'); tree.id = 'files-tree'; body.appendChild(tree);
   body.appendChild(resizeHandle(tree, {

@@ -133,6 +133,40 @@ def test_a_pattern_opens_its_matching_source_line(
     assert not errors
 
 
+@pytest.mark.parametrize(
+    ("row", "rev", "label"),
+    [("lots", "HEAD", "lots"), ("open room 101", "HEAD~1", "SHA open room 101")],
+    ids=["a branch", "a commit"],
+)
+def test_the_results_name_the_revision_as_its_box_does(
+    rooms: tuple[pathlib.Path, int],
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    row: str,
+    rev: str,
+    label: str,
+) -> None:
+    """A search of a picked branch read `"room" in 7a6f774a…`, the whole hash."""
+    from playwright import sync_api
+
+    repo, port = rooms
+    test_git_history._git(repo, "branch", "lots")
+    sha = test_git_history._git(repo, "rev-parse", rev)
+    label = label.replace("SHA", sha[:7])
+    page, errors = open_page(port)
+    pick = _picker(page, port)
+    pick.field.click()
+    pick.rows.filter(has_text=row).click()
+    sync_api.expect(pick.field).to_have_value(label)
+    page.locator(".files-tree [data-path='rooms.txt']").wait_for()
+    search = page.get_by_role("searchbox", name="Search file contents")
+    search.fill("room")
+    search.press("Enter")
+    sync_api.expect(page.locator(".files-matches p").first).to_have_text(f'"room" in {label}')
+    hit = page.locator(".files-matches").get_by_role("link", name="rooms.txt:2")
+    sync_api.expect(hit).to_have_attribute("href", f"#/files/{sha}/rooms.txt?line=2")
+    assert not errors
+
+
 def test_a_match_far_along_its_line_shows_on_a_phone(
     served: tuple[pathlib.Path, int], open_page: Callable[[int], tuple[Page, list[str]]]
 ) -> None:
