@@ -427,23 +427,8 @@ def test_resume_reannounces_restored_pins_for_the_read_model() -> None:
         ),
     )
     provider = mock.MagicMock()
-    provider.call.return_value = types.SimpleNamespace(
-        text="",
-        tool_uses=({"id": "t1", "name": "finish_session", "input": {"summary": "done"}},),
-        refused={},
-        stop_reason="tool_use",
-        input_tokens=1,
-        output_tokens=1,
-        raw={
-            "content": [
-                {
-                    "type": "tool_use",
-                    "id": "t1",
-                    "name": "finish_session",
-                    "input": {"summary": "done"},
-                }
-            ]
-        },
+    provider.call.return_value = test_harness._tool_resp(
+        "finish_session", {"summary": "done"}, tool_id="t1"
     )
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -513,23 +498,8 @@ def test_resume_start_carries_the_execution_identity(tmp_path: pathlib.Path) -> 
         ),
     )
     provider = mock.MagicMock()
-    provider.call.return_value = types.SimpleNamespace(
-        text="",
-        tool_uses=({"id": "t1", "name": "finish_session", "input": {"summary": "done"}},),
-        refused={},
-        stop_reason="tool_use",
-        input_tokens=1,
-        output_tokens=1,
-        raw={
-            "content": [
-                {
-                    "type": "tool_use",
-                    "id": "t1",
-                    "name": "finish_session",
-                    "input": {"summary": "done"},
-                }
-            ]
-        },
+    provider.call.return_value = test_harness._tool_resp(
+        "finish_session", {"summary": "done"}, tool_id="t1"
     )
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -569,23 +539,8 @@ def test_resume_with_no_pins_still_corrects_a_stale_pin_added() -> None:
         ),
     )
     provider = mock.MagicMock()
-    provider.call.return_value = types.SimpleNamespace(
-        text="",
-        tool_uses=({"id": "t1", "name": "finish_session", "input": {"summary": "done"}},),
-        refused={},
-        stop_reason="tool_use",
-        input_tokens=1,
-        output_tokens=1,
-        raw={
-            "content": [
-                {
-                    "type": "tool_use",
-                    "id": "t1",
-                    "name": "finish_session",
-                    "input": {"summary": "d"},
-                }
-            ]
-        },
+    provider.call.return_value = test_harness._tool_resp(
+        "finish_session", {"summary": "d"}, tool_id="t1"
     )
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -648,42 +603,8 @@ def test_snapshot_written_after_tool_dispatch_advances_turn(tmp_path: pathlib.Pa
     provider = mock.MagicMock()
     # Turn 1: a run_command tool_use (a side effect). Turn 2: finish_session.
     provider.call.side_effect = [
-        types.SimpleNamespace(
-            text="",
-            tool_uses=({"id": "a1", "name": "run_command", "input": {"command": "echo hi"}},),
-            refused={},
-            stop_reason="tool_use",
-            input_tokens=1,
-            output_tokens=1,
-            raw={
-                "content": [
-                    {
-                        "type": "tool_use",
-                        "id": "a1",
-                        "name": "run_command",
-                        "input": {"command": "echo hi"},
-                    }
-                ]
-            },
-        ),
-        types.SimpleNamespace(
-            text="",
-            tool_uses=({"id": "f1", "name": "finish_session", "input": {"summary": "done"}},),
-            refused={},
-            stop_reason="tool_use",
-            input_tokens=1,
-            output_tokens=1,
-            raw={
-                "content": [
-                    {
-                        "type": "tool_use",
-                        "id": "f1",
-                        "name": "finish_session",
-                        "input": {"summary": "x"},
-                    }
-                ]
-            },
-        ),
+        test_harness._tool_resp("run_command", {"command": "echo hi"}, tool_id="a1"),
+        test_harness._tool_resp("finish_session", {"summary": "x"}, tool_id="f1"),
     ]
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -903,15 +824,7 @@ def test_a_forked_execution_reports_the_elisions_its_context_carries() -> None:
         ),
     )
     provider = mock.MagicMock()
-    provider.call.return_value = types.SimpleNamespace(
-        text="",
-        tool_uses=({"id": "t1", "name": "finish_session", "input": {"summary": "done"}},),
-        refused={},
-        stop_reason="tool_use",
-        input_tokens=1,
-        output_tokens=1,
-        raw={"content": [{"type": "tool_use", "id": "t1", "name": "finish_session", "input": {}}]},
-    )
+    provider.call.return_value = test_harness._tool_resp("finish_session", {}, tool_id="t1")
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
     )
@@ -1177,23 +1090,8 @@ def test_a_gate_swapped_between_executions_is_announced_to_the_worker(
         ),
     )
     provider = mock.MagicMock()
-    provider.call.return_value = types.SimpleNamespace(
-        text="",
-        tool_uses=({"id": "t1", "name": "finish_session", "input": {"summary": "done"}},),
-        refused={},
-        stop_reason="tool_use",
-        input_tokens=1,
-        output_tokens=1,
-        raw={
-            "content": [
-                {
-                    "type": "tool_use",
-                    "id": "t1",
-                    "name": "finish_session",
-                    "input": {"summary": "done"},
-                }
-            ]
-        },
+    provider.call.return_value = test_harness._tool_resp(
+        "finish_session", {"summary": "done"}, tool_id="t1"
     )
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -1269,23 +1167,8 @@ def test_resume_keeps_the_adopted_gate_only_under_auto(
     )
     assert manifest.read_manifest(layout.session_dir).harness.gate.command == expected
     provider = mock.MagicMock()
-    provider.call.return_value = types.SimpleNamespace(
-        text="",
-        tool_uses=({"id": "t1", "name": "finish_session", "input": {"summary": "done"}},),
-        refused={},
-        stop_reason="tool_use",
-        input_tokens=1,
-        output_tokens=1,
-        raw={
-            "content": [
-                {
-                    "type": "tool_use",
-                    "id": "t1",
-                    "name": "finish_session",
-                    "input": {"summary": "done"},
-                }
-            ]
-        },
+    provider.call.return_value = test_harness._tool_resp(
+        "finish_session", {"summary": "done"}, tool_id="t1"
     )
     dispatcher = dispatch.ToolDispatcher(root=repo, config=config, session_dir=layout.session_dir)
     wf = _wf(
@@ -1560,23 +1443,8 @@ def test_a_gate_withheld_between_executions_is_no_swap_for_the_worker(
         ),
     )
     provider = mock.MagicMock()
-    provider.call.return_value = types.SimpleNamespace(
-        text="",
-        tool_uses=({"id": "t1", "name": "finish_session", "input": {"summary": "done"}},),
-        refused={},
-        stop_reason="tool_use",
-        input_tokens=1,
-        output_tokens=1,
-        raw={
-            "content": [
-                {
-                    "type": "tool_use",
-                    "id": "t1",
-                    "name": "finish_session",
-                    "input": {"summary": "done"},
-                }
-            ]
-        },
+    provider.call.return_value = test_harness._tool_resp(
+        "finish_session", {"summary": "done"}, tool_id="t1"
     )
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -1642,23 +1510,8 @@ def test_resume_restates_execution_local_gate_availability(
         }
     )
     provider = mock.MagicMock()
-    provider.call.return_value = types.SimpleNamespace(
-        text="",
-        refused={},
-        stop_reason="tool_use",
-        input_tokens=1,
-        output_tokens=1,
-        tool_uses=({"id": "end", "name": "finish_session", "input": {"summary": "done"}},),
-        raw={
-            "content": [
-                {
-                    "type": "tool_use",
-                    "id": "end",
-                    "name": "finish_session",
-                    "input": {"summary": "done"},
-                }
-            ]
-        },
+    provider.call.return_value = test_harness._tool_resp(
+        "finish_session", {"summary": "done"}, tool_id="end"
     )
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
