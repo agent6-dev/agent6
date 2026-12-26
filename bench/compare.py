@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import subprocess
 import sys
@@ -99,8 +100,8 @@ def _added_lines(task_dir: Path) -> int:
 def _read_result(task_dir: Path) -> tuple[bool, float, float]:
     """Returns (verify_pass, cost_usd, wall_seconds) from result.json.
 
-    For agent6 result.json the cost is buried in `cost_summary` as a string
-    like 'Total: in=... out=... cost~$0.0123'. Parse it out.
+    For agent6 result.json the cost is in `cost_summary`, a string like
+    'Total: in=... out=... cost=$0.0123' for an exact total and 'cost~$0.0123' for an estimate.
     """
     rp = task_dir / "result.json"
     if not rp.is_file():
@@ -115,12 +116,8 @@ def _read_result(task_dir: Path) -> tuple[bool, float, float]:
         cost = float(data["cost_usd"])
     else:
         summary = data.get("cost_summary", "") or ""
-        cost = 0.0
-        if "cost~$" in summary:
-            try:
-                cost = float(summary.split("cost~$", 1)[1].split()[0])
-            except (ValueError, IndexError):
-                pass
+        found = re.search(r"cost[~=]\$(\d+(?:\.\d+)?)", summary)
+        cost = float(found[1]) if found else 0.0
     return verify, cost, wall
 
 
