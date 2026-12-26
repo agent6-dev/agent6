@@ -166,6 +166,8 @@ def _child_works(monkeypatch: pytest.MonkeyPatch, work: Callable[[pathlib.Path],
             for key, value in kw["env"].items():
                 if key.startswith("AGENT6_"):
                     child.setenv(key, value)
+            # The bootstrap exports the away mode; set through the patch so it is undone.
+            child.setenv("AGENT6_DETACHED_AWAY", "wait")
             launch = child_launch.read()
             assert launch is not None and child_agent.main() == 0
         return launch.record_state / "sessions/runs" / launch.session_id, 1, ""
