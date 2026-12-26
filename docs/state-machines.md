@@ -216,7 +216,6 @@ on = { ok = "route", failed = "poll", timeout = "poll", budget_exhausted = "halt
 # [states.classify.config.models.default]  # this state's baseline for all roles
 # model = "anthropic/claude-haiku-5-5"
 # effort = "high"                  # off | low | medium | high | xhigh | max
-# temperature = 0.2
 
 # [states.classify.config.budget]
 # max_tokens_fallback = 100000     # this slice's unmetered-token cap (-1/0/>0)
