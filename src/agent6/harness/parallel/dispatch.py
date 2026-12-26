@@ -278,22 +278,20 @@ class ParallelDispatcher:
                 ),
                 children=admission.reserve(self, identity, children),
             )
+            attached = self.noded(record)
             try:
                 # The record is the launch's precondition: nothing runs that a resume cannot find.
-                self.write(record)
+                self.write(attached)
             except OSError as exc:
                 state.parallel_groups_dispatched -= 1
-                lines.append(
-                    self.refused(
-                        source,
-                        "could not persist the dispatch record for "
-                        f"{task_text.clip_title(seg.task)!r} ({exc}); task not dispatched.",
-                    ).message
+                message = (
+                    "could not persist the dispatch record for "
+                    f"{task_text.clip_title(seg.task)!r} ({exc}); task not dispatched."
                 )
+                if attached.node_id:
+                    message += f" Task {attached.node_id} stays open."
+                lines.append(self.refused(source, message).message)
                 continue
-            attached = self.noded(record)
-            if attached.node_id != record.node_id:
-                self.write(attached)
             prepared.append((attached, children))
         # Persisted before the children start: a crash there would reuse a group's id on resume.
         self.save_snapshot(state, conversation.to_wire(snapshot=True), next_turn=turn + 1)

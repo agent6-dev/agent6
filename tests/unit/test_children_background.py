@@ -1692,6 +1692,25 @@ def test_handoff_resets_the_stuck_count_and_refuses_a_second_owner(tmp_path: pat
     assert graph.nodes()["0002"].held_by == (retry,)
 
 
+def test_unwritable_attached_dispatch_refuses_before_launch(tmp_path: pathlib.Path) -> None:
+    """An error writing the node id escaped the refusal path."""
+    wf, children, graph = _listed_task(tmp_path)
+    write = child_dispatch.write_record
+
+    def refuse(
+        directory: pathlib.Path, record: child_dispatch.DispatchRecord, *, now: float
+    ) -> None:
+        if record.node_id:
+            raise OSError("disk full")
+        write(directory, record, now=now)
+
+    with mock.patch.object(child_dispatch, "write_record", refuse):
+        result = child_work.ChildWork(wf).start("Inventory", "")
+    assert not result.children and not children.tasks
+    assert "disk full" in result.message and "Task 0003 stays open." in result.message
+    assert not child_dispatch.read_records(graph.layout.session_dir)
+
+
 @pytest.mark.parametrize("interrupted", [False, True])
 def test_unstarted_text_dispatch_names_its_open_task(
     tmp_path: pathlib.Path, interrupted: bool
