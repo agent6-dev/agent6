@@ -281,6 +281,31 @@ def test_plan_mode_does_not_name_a_gate_it_says_is_absent(tmp_path: pathlib.Path
     assert "run_verify_command runs the operator's gate" in gated
 
 
+def test_the_preview_reads_the_override_file_and_the_git_link_that_a_start_reads(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The renderer reads no file, so a preview that left one out would show another prompt."""
+    from agent6.config import model as config_model
+    from agent6.harness.prompt import preview as prompt_preview
+    from agent6.prompts import loop
+
+    repo, linked = _git_repo(tmp_path), tmp_path / "linked"
+    subprocess.run(["git", "worktree", "add", "-q", "--detach", linked], cwd=repo, check=True)
+    monkeypatch.setattr(prompt_preview, "_shown_isolation", lambda _config: "partial")
+    assert loop.GIT_PROTECT_RULE not in prompt_preview.system_prompt_for(
+        config_model.Config(), repo
+    )
+    assert loop.GIT_PROTECT_RULE in prompt_preview.system_prompt_for(config_model.Config(), linked)
+
+    base = tmp_path / "base.txt"
+    base.write_text("MY BASE\n")
+    override = config_model.Config.model_validate(
+        {"harness": {"prompt": {"system_prompt_file": str(base)}}}
+    )
+    assert prompt_preview.system_prompt_for(override, repo).startswith("MY BASE\n")
+    assert "MY BASE" not in prompt_preview.system_prompt_for(override, repo, "plan")
+
+
 @pytest.mark.parametrize(("level", "listed"), [("full", True), ("partial", False), (None, False)])
 def test_the_preview_lists_fetch_only_where_a_start_here_gives_commands_no_network(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: str | None, listed: bool

@@ -74,8 +74,9 @@ def test_run_prompt(tmp_path: pathlib.Path, value: str) -> None:
         value == "write"
     )
     memory.add(state, "fact", "First line.")
-    prompt, *_ = loop_opening.open_task(wf, "task")
-    for text in (prompt.system, preview.system_prompt_for(cfg, tmp_path, state_dir=state)):
+    inputs, *_ = loop_opening.open_task(wf, "task")
+    sent = loop_opening.render_prompt(wf, inputs)
+    for text in (sent, preview.system_prompt_for(cfg, tmp_path, state_dir=state)):
         assert ("<memory>" in text) == (value != "off")
         assert ("- fact: First line." in text) == (value != "off")
         assert (" The edit tools can create, update and delete <name>.md files here." in text) == (

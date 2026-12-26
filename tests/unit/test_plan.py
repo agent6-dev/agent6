@@ -178,8 +178,16 @@ def test_system_prompt_file_override_replaces_run_base_keeps_blocks(tmp_path: pa
         agents_md="",
         recent_log="",
     )
-    run = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="run", skills=None)
-    plan = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="plan", skills=None)
+    run, plan = (
+        prompt_blocks.build_system_prompt(
+            config=cfg,
+            repo=repo,
+            mode=mode,
+            skills=None,
+            base=prompt_blocks.read_base_override(cfg, mode),
+        )
+        for mode in ("run", "plan")
+    )
     # override replaces the run base...
     assert "CUSTOM WORKER" in run and "<agent6>" not in run
     # ...but the dynamic blocks (budget, repo-priors) still append

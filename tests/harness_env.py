@@ -8,7 +8,7 @@ import functools
 import inspect
 from typing import Any
 
-from agent6.harness import driver_parts, loop, loop_opening, loop_snapshot
+from agent6.harness import driver_parts, loop, loop_snapshot
 
 # What `driver_parts.assemble` takes beside the harness.
 _ASSEMBLED = frozenset(inspect.signature(driver_parts.assemble).parameters) - {"harness"}
@@ -28,21 +28,21 @@ OBSERVED = loop_snapshot.StartObservations(
 
 def fixed_prompt(
     harness: loop.Harness, observed: loop_snapshot.StartObservations | None = None
-) -> loop_opening.Prompt:
+) -> str:
     """Stand in for `loop_opening.prepare_prompt` in a test that is not about the prompt.
 
-    A resume renders its prompt from the config and the dispatcher, which a stand-in for either
-    does not hold in full.
+    `drive_loop` sends a string as it is, as it does a contract's prompt. It renders the worker's
+    from the config and the dispatcher, which a stand-in for either does not hold in full.
 
     Args:
         harness: The execution's harness, unread.
-        observed: What the first start saw, handed back as it came.
+        observed: What the first start saw, unread.
 
     Returns:
         The one-word prompt.
     """
-    del harness
-    return loop_opening.Prompt("system", observed)
+    del harness, observed
+    return "system"
 
 
 def build(**arguments: Any) -> loop.Harness:

@@ -140,6 +140,7 @@ class TestBuildSystemPromptSkills:
             repo=_repo(tmp_path),
             mode="run",
             skills=_resolved(enabled=(_skill("tidy"),)),
+            base=prompt_blocks.read_base_override(cfg, "run"),
         )
         assert out.startswith("CUSTOM BASE")
         assert "<skills>" in out

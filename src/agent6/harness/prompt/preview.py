@@ -54,6 +54,8 @@ def system_prompt_for(
         memory_index=memory.index_text(recall) if recall is not None else "",
         memory_dir_path=str(memory.memory_dir(recall)) if recall is not None else "",
         skills=_installed_skills(root, config, mode),
+        base=prompt_blocks.read_base_override(config, mode),
+        git_link=(root / ".git").is_file(),
         isolation=_shown_isolation(config),
         web_search=config.offers_web_search(mode),
     )

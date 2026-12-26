@@ -29,32 +29,17 @@ if TYPE_CHECKING:
     from agent6.harness import loop
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class Prompt:
-    """An execution's system prompt, with what the session keeps of it.
-
-    Attributes:
-        system: The text.
-        observed: The observations the text states; None for a contract's text.
-        agents_md_files: The AGENTS.md files the text holds, relative to the git root.
-    """
-
-    system: str
-    observed: loop_snapshot.StartObservations | None = None
-    agents_md_files: tuple[str, ...] = ()
-
-
 def prepare_prompt(
     harness: loop.Harness, observed: loop_snapshot.StartObservations | None = None
-) -> Prompt:
-    """Render the execution's system prompt: its own rules, and what the first start saw.
+) -> prompt_blocks.PromptInputs:
+    """Read what the execution's system prompt takes from files, once for the execution.
 
     Args:
         harness: The execution's harness.
         observed: What the session's first start saw, from the snapshot; None observes now.
 
     Returns:
-        The prompt.
+        What `render_prompt` makes the text from.
     """
     harness.log("LOOP: LOAD_CONTEXT")
     root, hide = harness.parts.chain.root, harness.parts.config.sandbox.hide_paths
@@ -67,15 +52,36 @@ def prepare_prompt(
     if harness.base_rules is not None:
         # The checkout is the reviewed head: its rules are evidence, the base's bind.
         repo = dataclasses.replace(repo, agents_md=harness.base_rules, agents_md_files=())
-    system = prompt_blocks.build_system_prompt(
-        config=harness.parts.config,
+    return prompt_blocks.PromptInputs(
         repo=repo,
+        observed=observed,
+        skills=load_skills(harness),
+        base=prompt_blocks.read_base_override(harness.parts.config, harness.mode),
+        git_link=(root / ".git").is_file(),
+    )
+
+
+def render_prompt(harness: loop.Harness, inputs: prompt_blocks.PromptInputs) -> str:
+    """Render the worker's system prompt from what the execution holds, reading no file.
+
+    Args:
+        harness: The execution's harness.
+        inputs: What the execution read at its start.
+
+    Returns:
+        The prompt text.
+    """
+    return prompt_blocks.build_system_prompt(
+        config=harness.parts.config,
+        repo=inputs.repo,
         mode=harness.mode,
-        memory_index=observed.memory_index or "",
+        memory_index=inputs.observed.memory_index or "",
         memory_dir_path=str(agent6_memory.memory_dir(harness.state_dir))
         if harness.state_dir is not None
         else "",
-        skills=load_skills(harness),
+        skills=inputs.skills,
+        base=inputs.base,
+        git_link=inputs.git_link,
         isolation=harness.dispatcher.isolation,
         metric=harness.dispatcher.metric,
         commands_allowed=harness.dispatcher.command_policy() != "deny",
@@ -85,13 +91,12 @@ def prepare_prompt(
         web_search=harness.parts.web_search,
         is_child=harness.is_child,
     )
-    return Prompt(system, observed, repo.agents_md_files)
 
 
 def open_task(
     harness: loop.Harness, user_task: str, images: tuple[operator_input.ImageRef, ...] = ()
-) -> tuple[Prompt, loop_conversation.Conversation, str | None]:
-    """Open a worker's execution: the system prompt, the task block, the root task.
+) -> tuple[prompt_blocks.PromptInputs, loop_conversation.Conversation, str | None]:
+    """Open a worker's execution: the system prompt's inputs, the task block, the root task.
 
     Args:
         harness: The execution's harness.
@@ -99,10 +104,10 @@ def open_task(
         images: The images the operator sent with the task.
 
     Returns:
-        The prompt, the conversation holding the task block, and the root task's id
-        (None without a curator).
+        The inputs of the system prompt, the conversation holding the task block, and the root
+        task's id (None without a curator).
     """
-    prompt = prepare_prompt(harness)
+    inputs = prepare_prompt(harness)
 
     # The root task is what `add_task` with `parent_id=None` attaches under.
     root_id = harness.operator_tasks.seed_root(user_task)
@@ -114,8 +119,9 @@ def open_task(
         harness.operator_tasks.seed_standing(root_id, harness.standing_goal)
         emit_graph_snapshot(harness)  # show the root in the live task view
 
+    system = render_prompt(harness, inputs)
     harness.log(
-        f"LOOP: mode={harness.mode} system={len(prompt.system)} chars, task={len(user_task)} chars"
+        f"LOOP: mode={harness.mode} system={len(system)} chars, task={len(user_task)} chars"
     )
 
     dag_hint = dag_focus.initial_dag_hint(root_id, harness.mode, harness.parts.driver.decompose)
@@ -128,12 +134,12 @@ def open_task(
     conversation.notice(
         initial_user, origin=harness.task_source, operator_words=(user_task,), images=loaded
     )
-    return prompt, conversation, root_id
+    return inputs, conversation, root_id
 
 
 def open_contract(
     harness: loop.Harness, contract: kinds.ConversationContract
-) -> tuple[Prompt, loop_conversation.Conversation, None]:
+) -> tuple[str, loop_conversation.Conversation, None]:
     """Open a bounded conversation: the contract's system prompt and opening, no task block.
 
     Args:
@@ -141,8 +147,7 @@ def open_contract(
         contract: The contract.
 
     Returns:
-        The prompt, with no observations and no AGENTS.md, the conversation holding the
-        opening, and no root task.
+        The contract's system prompt, the conversation holding the opening, and no root task.
     """
     harness.dispatcher.allowed_tools = contract.allowed_tools
     harness.log(
@@ -151,7 +156,7 @@ def open_contract(
     )
     conversation = loop_conversation.Conversation()
     conversation.notice(contract.opening, origin="contract")
-    return Prompt(contract.system + "\n\n" + notices.SYSTEM_LINE), conversation, None
+    return contract.system + "\n\n" + notices.SYSTEM_LINE, conversation, None
 
 
 def container_roots(harness: loop.Harness) -> tuple[str, str] | None:

@@ -9,6 +9,7 @@ the text they render.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 
@@ -16,9 +17,29 @@ from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.config import provider_config
 from agent6.context import skills
+from agent6.harness import loop_snapshot
 from agent6.harness.prompt import repo_context
 from agent6.prompts import loop, notices
 from agent6.tools import target_policy
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PromptInputs:
+    """Hold what an execution read once, at its start, for its system prompt.
+
+    Attributes:
+        repo: The repository summary, with the AGENTS.md files or a review's base rules in it.
+        observed: What the session's first start saw, the memory index among it.
+        skills: The resolved skills, or None.
+        base: The text of `harness.prompt.system_prompt_file`; None keeps the mode's own base.
+        git_link: Whether the workspace's `.git` is a file, as in a linked worktree.
+    """
+
+    repo: kinds.RepoSummary
+    observed: loop_snapshot.StartObservations
+    skills: skills.ResolvedSkills | None
+    base: str | None
+    git_link: bool
 
 
 def memory_block(index: str, memory_dir_path: str, *, writes: bool) -> str:
@@ -199,6 +220,23 @@ def includes_repo_priors(mode: kinds.LoopMode) -> bool:
     return mode != "read_only"
 
 
+def read_base_override(config: config_model.Config, mode: kinds.LoopMode) -> str | None:
+    """Read the text that replaces run mode's static base.
+
+    Args:
+        config: The run's config.
+        mode: The run mode.
+
+    Returns:
+        The text of `harness.prompt.system_prompt_file`; None outside run mode or where the key
+        is unset.
+    """
+    override = config.harness.prompt.system_prompt_file
+    if mode != "run" or not override:
+        return None
+    return pathlib.Path(override).expanduser().read_text(encoding="utf-8")
+
+
 def build_system_prompt(
     *,
     config: config_model.Config,
@@ -207,6 +245,8 @@ def build_system_prompt(
     memory_index: str = "",
     memory_dir_path: str = "",
     skills: skills.ResolvedSkills | None,
+    base: str | None = None,
+    git_link: bool = False,
     isolation: kinds.IsolationLevel | None = None,
     metric: directive.MetricSpec | None = None,
     commands_allowed: bool | None = None,
@@ -218,9 +258,9 @@ def build_system_prompt(
 ) -> str:
     """Assemble the system prompt from the static blocks and the run's context.
 
-    The whole prompt is sent on every turn and cached by the provider's prompt caching. Plan
-    mode swaps the base block; the verify, budget and repository blocks append unchanged. The
-    metric block is run-mode only.
+    It reads no file: what a file decides comes in as an argument. The whole prompt is sent on
+    every turn and cached by the provider's prompt caching. Plan mode swaps the base block; the
+    verify, budget and repository blocks append unchanged. The metric block is run-mode only.
 
     Args:
         config: The run's config.
@@ -229,6 +269,8 @@ def build_system_prompt(
         memory_index: The rendered memory index.
         memory_dir_path: The memory directory, as the model names it.
         skills: The resolved skills, or None.
+        base: The text that replaces the mode's static base; None keeps it.
+        git_link: Whether the workspace's `.git` is a file, as in a linked worktree.
         isolation: The jail level; None where no level was selected, which names no rule that
             a jail makes true.
         metric: This run's operator-set metric.
@@ -243,19 +285,16 @@ def build_system_prompt(
     Returns:
         The prompt text.
     """
-    base = (
-        loop.ASK_SYSTEM_PROMPT_BASE
-        if mode == "ask"
-        else loop.AGENT_SYSTEM_PROMPT_BASE
-        if mode == "read_only"
-        else loop.PLAN_SYSTEM_PROMPT_BASE
-        if mode == "plan"
-        else loop.SYSTEM_PROMPT_BASE
-    )
-    # `harness.prompt.system_prompt_file` replaces run mode's static base; dynamic blocks append.
-    override = config.harness.prompt.system_prompt_file
-    if mode == "run" and override:
-        base = pathlib.Path(override).expanduser().read_text(encoding="utf-8")
+    if base is None:
+        base = (
+            loop.ASK_SYSTEM_PROMPT_BASE
+            if mode == "ask"
+            else loop.AGENT_SYSTEM_PROMPT_BASE
+            if mode == "read_only"
+            else loop.PLAN_SYSTEM_PROMPT_BASE
+            if mode == "plan"
+            else loop.SYSTEM_PROMPT_BASE
+        )
     role = config.models.effective(kinds.session_kind(mode).role)
     # The DAG-rules sentinel exists only in the run-mode default base; an override file has none.
     # A run with no curator (a machine agent state) has no DAG tools to teach.
@@ -269,7 +308,7 @@ def build_system_prompt(
     base = base.replace("__PARTIAL_FS_RULE__", partial_rule if carved else "")
     # `.git` is read-only under `full` with protect_git, and in a linked worktree under any jail.
     git_read_only = (isolation == "full" and config.protects_git) or (
-        isolation not in (None, "none") and (repo.root / ".git").is_file()
+        isolation not in (None, "none") and git_link
     )
     base = base.replace("__GIT_PROTECT_RULE__", loop.GIT_PROTECT_RULE if git_read_only else "")
     # `run_commands = "deny"` withholds every command tool: gateless whatever the config says.

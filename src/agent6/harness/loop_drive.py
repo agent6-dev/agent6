@@ -27,6 +27,7 @@ from agent6.harness import (
 )
 from agent6.harness.compaction import strategy
 from agent6.harness.compaction import window as compaction_window
+from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.review import history as review_history
 from agent6.providers import provider_types
 from agent6.sessions import journal_context, journal_model
@@ -43,7 +44,7 @@ STARVATION_BACKOFF_AFTER_QUIETS = 2
 def drive_loop(  # noqa: PLR0911, PLR0912
     harness: loop.Harness,
     *,
-    system: str,
+    system: str | prompt_blocks.PromptInputs,
     conversation: loop_conversation.Conversation,
     tool_calls: int,
     start_turn: int,
@@ -51,8 +52,6 @@ def drive_loop(  # noqa: PLR0911, PLR0912
     original_task: str,
     operator_task: str = "",
     resume_from: loop_snapshot.SessionSnapshot | None = None,
-    observed: loop_snapshot.StartObservations | None = None,
-    agents_md_files: tuple[str, ...] = (),
 ) -> loop_snapshot.SessionResult:
     """Drive the turns of one execution until a phase ends it.
 
@@ -61,7 +60,8 @@ def drive_loop(  # noqa: PLR0911, PLR0912
 
     Args:
         harness: The execution's harness.
-        system: The system prompt, fixed for the execution.
+        system: A contract's system prompt, sent as it is, or what a worker's is rendered from;
+            the text is fixed for the execution.
         conversation: The conversation so far.
         tool_calls: Tool calls already made in earlier executions.
         start_turn: The first turn of this execution.
@@ -69,9 +69,6 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         original_task: The task verbatim; the review panel grounds on it.
         operator_task: The operator's words before composition; "" when the same.
         resume_from: The snapshot a resumed execution restores; None for a fresh run.
-        observed: What the session's first start saw, as the system prompt states it; None for a
-            contract conversation.
-        agents_md_files: The AGENTS.md files the system prompt holds.
 
     Returns:
         How the execution ended.
@@ -83,9 +80,14 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         operator_task=operator_task,
         tool_calls=tool_calls,
         root_task_id=root_task_id,
-        system=system,
-        observed=observed,
-        agents_md=agents_md.Given(dict.fromkeys(agents_md_files, agents_md.NO_CARRIER)),
+        system=system if isinstance(system, str) else loop_opening.render_prompt(harness, system),
+        observed=None if isinstance(system, str) else system.observed,
+        agents_md=agents_md.Given(
+            dict.fromkeys(
+                () if isinstance(system, str) else system.repo.agents_md_files,
+                agents_md.NO_CARRIER,
+            )
+        ),
     )
     loop_resume.seed_carryover(harness, state, conversation, resume_from)
     if resume_from is None:
@@ -111,7 +113,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         ctx = loop_advice.turn_context(harness, state, turn=turn, execution_start=start_turn)
         got = turn_provider_call(
             harness,
-            system,
+            state.system,
             conversation,
             tools,
             state,
