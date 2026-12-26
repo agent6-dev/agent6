@@ -1262,7 +1262,7 @@ def test_a_tool_row_names_its_key_and_the_path_only_where_it_is_searched(
     monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (fixed,))
     monkeypatch.setenv("PATH", f"{tmp_path}/alias/../bin:{install}")
 
-    rows = sandbox_paths._tool_rows(policy.Grants(tools=(fixed, install)))
+    rows = sandbox_paths._tool_rows(policy.Grants(tools=((fixed, fixed), (install, install))))
 
     assert rows == [
         sandbox_paths.Row("ro", fixed, "sandbox.tool_paths", "tool"),
@@ -1277,7 +1277,7 @@ def test_a_tool_row_names_its_key_and_the_path_only_where_it_is_searched(
 def test_a_tool_folder_below_a_system_root_has_a_row_without_a_mode() -> None:
     """The launcher binds nothing below `/usr`: the system rows say what commands see there."""
     folder = pathlib.Path("/usr/local/bin")
-    rows = sandbox_paths._tool_rows(policy.Grants(tools=(folder,)))
+    rows = sandbox_paths._tool_rows(policy.Grants(tools=((folder, folder),)))
     assert [(row.mode, row.path, row.tag) for row in rows] == [("", folder, "tool")]
 
 

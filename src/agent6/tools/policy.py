@@ -12,7 +12,7 @@ import os
 import pathlib
 import stat
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from agent6 import child_env, kinds, path_safety, paths
@@ -338,8 +338,8 @@ class Grants:
     Attributes:
         read: Each read grant kept, as (configured path, resolved path).
         write: Each write grant kept, the same way.
-        tools: Each `sandbox.tool_paths` folder in use, by its configured path with `~`
-            expanded: commands read and run what it holds, and the file tools do not.
+        tools: Each `sandbox.tool_paths` folder in use, the same way: commands read and run
+            what it holds, and the file tools do not.
         dropped: The grants left out.
         stopped: The entries in no grant, which a start refuses.
         skipped: The default `sandbox.tool_paths` entries left out for a link the user can
@@ -348,7 +348,7 @@ class Grants:
 
     read: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
     write: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
-    tools: tuple[pathlib.Path, ...] = ()
+    tools: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
     dropped: tuple[DroppedGrant, ...] = ()
     stopped: tuple[StoppedGrant, ...] = ()
     skipped: tuple[StoppedGrant, ...] = ()
@@ -473,12 +473,12 @@ def resolve_grants(
     shared = tuple(s for s in (p.resolve() for p in shared_writes) if s not in own)
     regions = (*own, *shared)
     kept: dict[bool, list[tuple[pathlib.Path, pathlib.Path]]] = {False: [], True: []}
-    tools: list[pathlib.Path] = []
+    tools: list[tuple[pathlib.Path, pathlib.Path]] = []
     dropped: list[DroppedGrant] = []
     for key, writes, path, inside in walked:
         if key == _TOOL_PATHS:
             if _is_folder(inside[0]) and dropped_by(path, inside, False, own) is None:
-                tools.append(path)
+                tools.append((path, inside[0]))
         elif (drop := dropped_by(path, inside, writes, regions, shared=shared)) is not None:
             dropped.append(dataclasses.replace(drop, key=key))
         else:
@@ -665,6 +665,23 @@ def command_env(config: config_model.Config, isolation: kinds.IsolationLevel) ->
     return env
 
 
+def grant_sources(
+    paths: Iterable[pathlib.Path], resolved: Mapping[pathlib.Path, pathlib.Path]
+) -> tuple[tuple[pathlib.Path, pathlib.Path], ...]:
+    """Return the `JailPolicy.grant_sources` of the paths a jail grants.
+
+    Args:
+        paths: The granted paths.
+        resolved: What each path that agent6 has checked resolved to. It is never resolved
+            again, which would follow a link made since; the launcher refuses such a path.
+
+    Returns:
+        Each path that resolves to another one, once, with that one.
+    """
+    reals = {path: resolved[path] if path in resolved else path.resolve() for path in paths}
+    return tuple((path, real) for path, real in reals.items() if path != real)
+
+
 def jail_policy(
     root: pathlib.Path,
     config: config_model.Config,
@@ -694,7 +711,8 @@ def jail_policy(
         isolation: The resolved isolation level.
         argv: The command.
         timeout_s: The child's wall-clock limit; the policy's default when None.
-        extra_ro_paths: Paths granted read-only beyond the config's.
+        extra_ro_paths: Real paths granted read-only beyond the config's. The launcher refuses
+            one that became a link since the caller resolved it.
         extra_rw_paths: Paths granted read-write beyond the config's.
         extra_protect_paths: Paths re-bound read-only beyond `.git`.
         network: A caller's own network answer; see `resolve_network`.
@@ -777,6 +795,22 @@ def jail_policy(
                 " a rewritten pointer grants nothing. Restore the pointer, or fork again."
             )
         git_dir = worktree_git_dir
+    reads = (
+        *(path for path, _real in grants.read),
+        *extra_ro_paths,
+        *((git_dir,) if git_dir is not None else ()),
+        # The host network needs these to resolve names and verify TLS; `listed` the CA store.
+        *(host_network_reads() if network == "host" and isolation != "none" else ()),
+        *(ca_store_reads() if network == "listed" else ()),
+    )
+    writes = (
+        *(path for path, _real in grants.write),
+        *extra_rw_paths,
+        *((temp_dir,) if temp_dir is not None else ()),
+        *(() if persistent is None else (persistent,)),
+    )
+    tools = tool_paths.bound(path for path, _real in grants.tools)
+    checked = (*grants.read, *grants.write, *grants.tools, *((p, p) for p in extra_ro_paths))
     return kinds.JailPolicy(
         cwd=root,
         argv=argv,
@@ -784,25 +818,11 @@ def jail_policy(
         env=tuple(sorted(env.items())),
         network=network,
         extra_protect_paths=tuple(protect_paths),
-        extra_ro_paths=(
-            *(path for path, _real in grants.read),
-            *extra_ro_paths,
-            *((git_dir,) if git_dir is not None else ()),
-            # The host network needs these to resolve names and verify TLS; `listed` the CA store.
-            *(host_network_reads() if network == "host" and isolation != "none" else ()),
-            *(ca_store_reads() if network == "listed" else ()),
-        ),
-        extra_rw_paths=(
-            *(path for path, _real in grants.write),
-            *extra_rw_paths,
-            *((temp_dir,) if temp_dir is not None else ()),
-            *(() if persistent is None else (persistent,)),
-        ),
-        grant_sources=tuple(
-            (path, real) for path, real in (*grants.read, *grants.write) if path != real
-        ),
+        extra_ro_paths=reads,
+        extra_rw_paths=writes,
+        grant_sources=grant_sources((*reads, *writes, *tools), dict(checked)),
         extra_device_paths=tuple(pathlib.Path(p) for p in config.sandbox.extra_device_paths),
-        tool_paths=tool_paths.bound(grants.tools),
+        tool_paths=tools,
         hide_paths=tuple(pathlib.Path(p) for p in config.sandbox.hide_paths),
         memory_limit_mib=config.sandbox.memory_limit_mib,
         **policy_kwargs,

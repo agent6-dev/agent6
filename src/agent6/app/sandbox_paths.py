@@ -135,10 +135,11 @@ def _home_row(
 def _tool_rows(grants: tools_policy.Grants) -> list[Row]:
     """Return a row per tool folder in use, and per default entry left out for a link."""
     on_path = {pathlib.Path(p) for p in tool_paths.jail_search_path().split(os.pathsep)}
-    bound = tool_paths.bound(grants.tools)
+    listed = tuple(path for path, _real in grants.tools)
+    bound = tool_paths.bound(listed)
     rows: list[Row] = []
-    for folder in dict.fromkeys((*grants.tools, *bound)):
-        notes = ["sandbox.tool_paths"] if folder in grants.tools else []
+    for folder in dict.fromkeys((*listed, *bound)):
+        notes = ["sandbox.tool_paths"] if folder in listed else []
         notes += ["on the jail's PATH"] if folder in on_path else []
         # No mode: the launcher binds nothing there, so the other rows say what commands see.
         rows.append(Row("ro" if folder in bound else "", folder, "; ".join(notes), "tool"))

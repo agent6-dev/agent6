@@ -24,6 +24,7 @@ import tomllib
 from agent6 import kinds
 from agent6.app import reporter as app_reporter
 from agent6.sandbox import jail, jail_launcher
+from agent6.tools import policy as tools_policy
 
 __all__ = [
     "OfflineTestOutcome",
@@ -101,12 +102,14 @@ def _run_static(
     Returns:
         The problem text, or None on a clean pass.
     """
+    shown = (pathlib.Path(argv[0]), *read)
     policy = kinds.JailPolicy(
         cwd=cwd,
         argv=tuple(argv),
         network="none",
-        extra_ro_paths=(pathlib.Path(argv[0]), *read),
+        extra_ro_paths=shown,
         extra_rw_paths=write,
+        grant_sources=tools_policy.grant_sources((*shown, *write), {}),
         extra_protect_paths=(cwd,),
         timeout_s=180,
     )
@@ -329,6 +332,7 @@ def _run_offline_tests_in(
                 ),
                 network="none",
                 extra_rw_paths=(data_dir,),
+                grant_sources=tools_policy.grant_sources((data_dir,), {}),
                 timeout_s=timeout_s,
             )
             try:

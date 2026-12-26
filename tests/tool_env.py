@@ -34,6 +34,7 @@ def tool_folders(monkeypatch: pytest.MonkeyPatch, *folders: pathlib.Path) -> Non
         shared_writes: Sequence[pathlib.Path] = (),
     ) -> policy.Grants:
         found = real(config, root, server=server, shared_writes=shared_writes)
-        return dataclasses.replace(found, tools=folders, skipped=())
+        tools = tuple((folder, folder.resolve()) for folder in folders)
+        return dataclasses.replace(found, tools=tools, skipped=())
 
     monkeypatch.setattr(policy, "resolve_grants", resolved)

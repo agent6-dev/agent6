@@ -7,6 +7,7 @@ from __future__ import annotations
 import pathlib
 import shutil
 import subprocess
+import tempfile
 
 import pytest
 
@@ -133,6 +134,38 @@ def test_a_checker_writes_nothing_but_the_scripts_ruff_fixes(
     assert scriptcheck.lint_and_typecheck(tmp_path / "scripts", "full", fix=True) == []
     assert {path.name for path in (tmp_path / "scripts").iterdir()} == {"ok.py", "in--no-cache"}
     assert {path.name for path in tmp_path.iterdir()} == {"scripts", "tools"}
+
+
+def test_a_ruff_config_that_is_a_link_is_handed_over_with_its_target(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repository can link its `ruff.toml` to a shared one, and the launcher follows no link."""
+    if scriptcheck.resolve_tool("ruff") is None:
+        pytest.skip("ruff is not installed")
+    shared, linked = tmp_path / "shared.toml", tmp_path / "ruff.toml"
+    shared.write_text("line-length = 100\n", encoding="utf-8")
+    linked.symlink_to(shared)
+    seen = _recorded_jail(monkeypatch, tmp_path)
+    assert scriptcheck.lint_and_typecheck(tmp_path / "scripts", "full") == []
+    (lint,) = (policy for policy in seen if "ruff" in policy.argv[0])
+    assert linked in lint.extra_ro_paths
+    assert lint.grant_sources == ((linked, shared),)
+
+
+def test_an_offline_tests_data_folder_behind_a_link_is_handed_over_with_its_target(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bundle's copy sits under `$TMPDIR`, which can be a link."""
+    bundle, disk, link = tmp_path / "bundle", tmp_path / "disk", tmp_path / "link"
+    disk.mkdir()
+    link.symlink_to(disk, target_is_directory=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(link))
+    seen = _recorded_jail(monkeypatch, bundle)
+    _write(bundle / "scripts", "ok_test.py", "print('ok')\n")
+    assert scriptcheck.run_offline_tests(bundle, "full").ran == 1
+    (data,) = seen[0].extra_rw_paths
+    assert data.is_relative_to(link)
+    assert seen[0].grant_sources == ((data, disk / data.relative_to(link)),)
 
 
 def test_lint_catches_undefined_name(tmp_path: pathlib.Path) -> None:

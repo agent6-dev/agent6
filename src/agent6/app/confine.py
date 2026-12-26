@@ -679,10 +679,11 @@ def _grant_regions(
         (pathlib.Path(p), "the jail's HOME", True) for p in policy.extra_rw_paths if p == home
     ]
     if isolation == "partial":
+        listed = {path for path, _real in grants.tools}
         regions += [
             (
                 pathlib.Path(p),
-                "sandbox.tool_paths" if p in grants.tools else "an operator tool dir (PATH mount)",
+                "sandbox.tool_paths" if p in listed else "an operator tool dir (PATH mount)",
                 False,
             )
             for p in policy.tool_paths

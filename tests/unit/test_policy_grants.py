@@ -8,7 +8,7 @@ import pathlib
 
 import pytest
 
-from agent6 import kinds, path_safety
+from agent6 import kinds, path_safety, paths
 from agent6.config import model as config_model
 from agent6.sandbox import jail_launcher
 from agent6.tools import policy
@@ -116,6 +116,116 @@ def test_a_symlinked_grant_reaches_the_launcher_under_both_names(
     built = policy.jail_policy(tmp_path / "repo", cfg, "full", ("true",))
     assert link in built.extra_ro_paths and plain in built.extra_rw_paths
     assert built.grant_sources == ((link, real),)
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_a_resolver_file_that_is_a_link_is_handed_over_with_its_target(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+) -> None:
+    """`/etc/resolv.conf` is a link on many hosts, and the launcher follows none."""
+    target, resolv = tmp_path / "stub-resolv.conf", tmp_path / "resolv.conf"
+    target.touch()
+    resolv.symlink_to(target)
+    monkeypatch.setattr(policy, "_HOST_NETWORK_FILES", (str(resolv),))
+    built = policy.jail_policy(tmp_path / "repo", _host_cfg(), isolation, ("true",))
+    assert resolv in built.extra_ro_paths
+    assert built.grant_sources == ((resolv, target),)
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_a_linked_tool_folder_is_handed_over_with_its_target(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+) -> None:
+    """The launcher followed the link of a tool folder itself, at each launch."""
+    real, link = tmp_path / "tools-1.2", tmp_path / "tools"
+    real.mkdir()
+    link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
+    # Pinned to `full`: pytest's tmp_path sits in /tmp, where a tool folder is left out under auto.
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "full", "tool_paths": [str(link)]}}
+    )
+    built = policy.jail_policy(tmp_path / "repo", cfg, isolation, ("true",))
+    assert link in built.tool_paths
+    assert (link, real) in built.grant_sources
+
+
+def test_agent6s_own_paths_through_a_link_are_handed_over_with_their_targets(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache folder on another disk put HOME behind a link, which the launcher then followed.
+
+    The temporary folder, a linked worktree's git dir and a machine's data folder go the same way.
+    """
+    disk, link = tmp_path / "disk", tmp_path / "link"
+    for name in ("data", "repo.git", "temp"):
+        (disk / name).mkdir(parents=True)
+    link.symlink_to(disk, target_is_directory=True)
+
+    def recorded(_root: pathlib.Path) -> pathlib.Path:
+        return link / "repo.git"
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(link))
+    monkeypatch.setattr(paths, "linked_worktree_git_dir", recorded)
+    built = policy.jail_policy(
+        tmp_path / "repo",
+        config_model.Config(),
+        "partial",
+        ("true",),
+        extra_rw_paths=(link / "data",),
+        temp_dir=link / "temp",
+        worktree_git_dir=link / "repo.git",
+    )
+    sources = dict(built.grant_sources)
+    assert [sources[link / name] for name in ("data", "repo.git", "temp")] == [
+        disk / name for name in ("data", "repo.git", "temp")
+    ]
+    home = pathlib.Path(dict(built.env)["HOME"])
+    assert home in built.extra_rw_paths
+    assert sources[home] == disk / home.relative_to(link)
+
+
+def test_a_read_path_the_caller_checked_is_not_resolved_again(tmp_path: pathlib.Path) -> None:
+    """A skill's folder and a machine's `scripts/` are resolved and checked by their callers.
+
+    Resolved again for a launch, a link made since the check would choose what commands read.
+    """
+    checked, secret = tmp_path / "skill", tmp_path / "secret"
+    secret.mkdir()
+    checked.symlink_to(secret, target_is_directory=True)
+    built = policy.jail_policy(
+        tmp_path / "repo", config_model.Config(), "full", ("true",), extra_ro_paths=(checked,)
+    )
+    assert checked in built.extra_ro_paths
+    assert checked not in dict(built.grant_sources)
+
+
+@pytest.mark.parametrize("key", ["extra_read_paths", "extra_write_paths", "tool_paths"])
+def test_a_grant_whose_target_became_a_link_keeps_the_path_it_resolved_to(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """A second resolve would follow a link that another session's command made since.
+
+    The launcher refuses such a path. Resolved again, the new target would be bound in its place.
+    """
+    repo, real, link, plain, secret = (
+        tmp_path / name for name in ("repo", "tool-1.2", "tool", "data", "secret")
+    )
+    for made in (repo, real, plain, secret):
+        made.mkdir()
+    link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "full", key: [str(link), str(plain)]}}
+    )
+    grants = policy.resolve_grants(cfg, repo)
+    for became in (real, plain):
+        became.rename(became.with_name(f"{became.name}-away"))
+        became.symlink_to(secret, target_is_directory=True)
+    built = policy.jail_policy(repo, cfg, "full", ("true",), grants=grants)
+    assert {link, plain} <= {*built.extra_ro_paths, *built.extra_rw_paths, *built.tool_paths}
+    sources = dict(built.grant_sources)
+    assert (sources.get(link), sources.get(plain, plain)) == (real, plain)
 
 
 def test_a_grant_that_links_through_the_workspace_is_in_no_grant(

@@ -174,6 +174,8 @@ def policy_spec(policy: kinds.JailPolicy) -> dict[str, Any]:
     """Return the launcher's policy spec, JSON-shaped; the caller encodes it.
 
     An absent `mode` is the launcher's "once"; the exec and serve callers add theirs.
+    At `full` and `partial` the launcher follows no link, so the workspace and the protected
+    paths are resolved here. At `none` it resolves the workspace, which can be a container's.
 
     Args:
         policy: The jail policy.
@@ -183,7 +185,7 @@ def policy_spec(policy: kinds.JailPolicy) -> dict[str, Any]:
     """
     return {
         "isolation": policy.isolation,
-        "cwd": str(policy.cwd),
+        "cwd": str(policy.cwd if policy.isolation == "none" else policy.cwd.resolve()),
         "argv": list(policy.argv),
         "env": [list(pair) for pair in policy.env],
         # The door is the agent process's: to the launcher a `listed` child is a `session` one.
@@ -192,7 +194,7 @@ def policy_spec(policy: kinds.JailPolicy) -> dict[str, Any]:
         "extra_rw_paths": [str(p) for p in policy.extra_rw_paths],
         "grant_sources": [[str(path), str(real)] for path, real in policy.grant_sources],
         "extra_device_paths": [str(p) for p in policy.extra_device_paths],
-        "extra_protect_paths": [str(p) for p in policy.extra_protect_paths],
+        "extra_protect_paths": [str(p.resolve()) for p in policy.extra_protect_paths],
         "tool_paths": [str(p) for p in policy.tool_paths],
         # The builtin private set is unioned at this one choke point, so no policy can omit it:
         # secrets and state never enter the jail even under a $HOME-wide grant.

@@ -413,7 +413,7 @@ def for_checkout(
     base = paths.state_base() / "git-jail"
     try:
         paths.mkdir_for_real_user(base)
-        folder = pathlib.Path(tempfile.mkdtemp(prefix="agent6-git-jail-", dir=base))
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="agent6-git-jail-", dir=base)).resolve()
     except OSError as exc:
         raise jail_launcher.JailUnavailableError(
             f"cannot make a git jail folder in {base}: {exc}"

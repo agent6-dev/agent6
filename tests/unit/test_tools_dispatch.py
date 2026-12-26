@@ -2175,7 +2175,7 @@ def test_a_tool_folder_grants_itself_and_not_the_folder_above_it(tmp_path: pathl
     (root / "credentials.toml").touch()
     cfg = _tool_paths_config(bins, tmp_path / "absent")
 
-    assert tools_policy.resolve_grants(cfg, tmp_path / "ws").tools == (bins,)
+    assert tools_policy.resolve_grants(cfg, tmp_path / "ws").tools == ((bins, bins),)
     assert tools_policy.jail_policy(tmp_path / "ws", cfg, "full", ("true",)).tool_paths == (bins,)
 
 
@@ -2232,7 +2232,7 @@ def test_the_default_grants_uvs_pythons_with_or_without_a_shim(
 
     tools = tools_policy.resolve_grants(cfg, tmp_path / "ws").tools
 
-    assert [folder for folder in tools if folder.is_relative_to(home)] == [bins, pythons]
+    assert [path for path, _real in tools if path.is_relative_to(home)] == [bins, pythons]
 
 
 def test_tool_mounts_have_no_uv_specific_description() -> None:

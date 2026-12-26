@@ -138,7 +138,7 @@ def test_a_jail_binds_each_entry_that_exists_and_the_file_tools_read_none(
     cfg = _cfg(level)
     grants = policy.resolve_grants(cfg, tmp_path / "ws")
     bound = [home / ".cargo" / "bin", home / ".local" / "bin"]
-    assert _own(grants.tools, home) == bound
+    assert _own(tuple(path for path, _real in grants.tools), home) == bound
     assert (grants.read, grants.dropped, grants.stopped, grants.skipped) == ((), (), (), ())
     built = policy.jail_policy(tmp_path / "ws", cfg, level, ("true",), grants=grants)
     assert _own(built.tool_paths, home) == bound
@@ -187,7 +187,7 @@ def test_a_default_entry_through_a_link_of_the_users_is_skipped_with_one_warning
     cfg = _cfg(level) if written_by == "the default" else _cfg(level, tool_paths=listed)
     assert confine.config_refusal(cfg, level, tmp_path / "ws") is None
     grants = policy.resolve_grants(cfg, tmp_path / "ws")
-    assert _own(grants.tools, home) == []
+    assert _own(tuple(path for path, _real in grants.tools), home) == []
     assert grants.stopped == ()
     assert grants.skipped == (
         policy.StoppedGrant(_KEY, "~/.local/bin", home / ".local" / "bin", dotfiles, dotfiles),

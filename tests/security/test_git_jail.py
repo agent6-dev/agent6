@@ -111,6 +111,24 @@ def _open(
     return made
 
 
+@pytest.mark.parametrize("level", jail_cases.CONFINED)
+def test_git_runs_in_the_jail_where_the_state_folder_is_behind_a_link(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: kinds.IsolationLevel
+) -> None:
+    """The config git reads there sits in the state folder, and the launcher follows no link."""
+    disk, link = tmp_path / "disk", tmp_path / "link"
+    disk.mkdir()
+    link.symlink_to(disk, target_is_directory=True)
+    monkeypatch.setenv("XDG_STATE_HOME", str(link))
+    made = _open(_repo(tmp_path / "repo"), _config(level))
+    try:
+        assert made.folder.is_relative_to(disk)
+        logged = _in_jail(made, "git", "log", "-1", "--format=%s")
+    finally:
+        made.close()
+    assert (logged.returncode, logged.stdout) == (0, "add app.py\n"), logged
+
+
 @jail_cases.needs_partial
 def test_the_written_config_carries_only_the_listed_keys(tmp_path: pathlib.Path) -> None:
     """A URL with a token, a credential helper, an extra header, a signing key or an ssh command.

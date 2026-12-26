@@ -467,9 +467,9 @@ class JailPolicy:
             with its siblings, or an empty one of its own.
         extra_ro_paths: Trees bound read-only at their own paths.
         extra_rw_paths: Trees bound read-write at their own paths.
-        grant_sources: For each of those two whose path is a symlink or passes through one,
-            (the path, what it resolved to): the launcher binds the resolved tree at the
-            path and puts the Landlock rule on it, following no link of its own.
+        grant_sources: For each path of those two and of `tool_paths` whose resolved path
+            differs from the path itself, (the path, the resolved path): the launcher binds the
+            resolved tree at the path and puts the Landlock rule on it, following no link.
         extra_device_paths: Device nodes bound into the jail's `/dev`; each must be a
             char or block device on the host or the launcher refuses.
         extra_protect_paths: Paths inside the workspace made read-only from the child's
