@@ -178,8 +178,8 @@ def test_worker_summary_keeps_the_wire_prefix_and_bills_the_same_tracker(
         return httpx2.Response(200, json=body, request=httpx2.Request("POST", "https://test"))
 
     @contextlib.contextmanager
-    def stream(*args: Any, **kwargs: Any) -> Generator[httpx2.Response]:
-        if args[0] == "GET":
+    def stream(method: str, url: str, **kwargs: Any) -> Generator[httpx2.Response]:
+        if method == "GET":
             yield httpx2.Response(503, request=httpx2.Request("GET", "https://test/usage"))
             return
         captured.append(json.loads(kwargs["content"]))
@@ -189,7 +189,7 @@ def test_worker_summary_keeps_the_wire_prefix_and_bills_the_same_tracker(
         )
 
     monkeypatch.setattr(transport, "http_post", post)
-    monkeypatch.setattr(httpx2, "stream", stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(stream))
     conv = fixtures.history()
     if backend in ("chatgpt", "responses"):
         # The opaque item is route-bound; a helper-style conversion would discard it.

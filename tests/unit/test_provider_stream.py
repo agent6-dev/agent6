@@ -13,6 +13,7 @@ from __future__ import annotations
 import http.server
 import json
 import pathlib
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -28,7 +29,7 @@ from agent6.providers import openai, provider_types, responses, stream_lifecycle
 
 
 def _serve(resp: object) -> Callable[..., object]:
-    """side_effect factory returning ``resp`` for any httpx2.stream call."""
+    """side_effect factory returning ``resp`` for any httpx2.Client.stream call."""
 
     def factory(*_a: object, **_kw: object) -> object:
         return resp
@@ -144,7 +145,7 @@ def test_idle_kill_before_output_reports_prefill_and_records(
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_ParkedResponse())),
         pytest.raises(
             provider_types.ProviderIdleError, match=r"prefill.*stream_first_token_timeout_s"
         ),
@@ -171,7 +172,7 @@ def test_idle_kill_after_output_reports_mid_stream(monkeypatch: pytest.MonkeyPat
             clock.mark_output()
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse(["data: x"]))),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_ParkedResponse(["data: x"]))),
         pytest.raises(
             provider_types.ProviderIdleError,
             match=r"Anthropic SSE stream idle .* mid-stream.*stream_idle_timeout_s",
@@ -248,7 +249,7 @@ def test_reasoning_and_tool_frames_switch_the_idle_budget(backend: str) -> None:
     with (
         mock.patch.object(stream_lifecycle, "StreamClock", return_value=clock),
         mock.patch.object(stream_lifecycle, "sse_events", events),
-        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_ParkedResponse())),
     ):
         provider.call(system="s", messages=[], text_delta_callback=print)
     assert budgets == [
@@ -276,7 +277,7 @@ def test_idle_kill_in_thinking_reports_mid_thinking(monkeypatch: pytest.MonkeyPa
             clock.enter_block("mid-thinking")
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse(["data: x"]))),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_ParkedResponse(["data: x"]))),
         pytest.raises(
             provider_types.ProviderIdleError,
             match=r"Anthropic SSE stream idle .* mid-thinking.*stream_block_idle_timeout_s",
@@ -332,7 +333,7 @@ def test_a_cancel_wakes_a_silent_stream(poll: str, error: type[Exception]) -> No
 def test_abort_classifies_as_provider_aborted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_ParkedResponse())),
         pytest.raises(provider_types.ProviderAborted),
     ):
         _call(should_abort=lambda: True).run(_drain)
@@ -341,10 +342,59 @@ def test_abort_classifies_as_provider_aborted(monkeypatch: pytest.MonkeyPatch) -
 def test_interrupt_classifies_as_provider_interrupted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_ParkedResponse())),
         pytest.raises(provider_types.ProviderInterrupted),
     ):
         _call(should_interrupt=lambda: True).run(_drain)
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize(
+    ("poll", "error"),
+    [
+        ("should_abort", provider_types.ProviderAborted),
+        ("should_interrupt", provider_types.ProviderInterrupted),
+    ],
+)
+def test_a_cancel_ends_a_call_whose_response_never_starts(
+    scheme: str, poll: str, error: type[Exception]
+) -> None:
+    """A server that took the request and sent nothing held a stop until the worker was killed.
+
+    Over https the same server leaves the TLS handshake unanswered.
+    """
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(4)
+        peers: list[socket.socket] = []
+        taken = threading.Event()
+
+        def take() -> None:
+            peers.append(server.accept()[0])
+            peers[0].settimeout(4)
+            peers[0].recv(65536)
+            taken.set()
+
+        worker = threading.Thread(target=take)
+        worker.start()
+        asked = 0.0
+
+        def cancel() -> bool:
+            nonlocal asked
+            if taken.is_set() and not asked:
+                asked = time.monotonic()
+            return asked != 0
+
+        with pytest.raises(error):
+            _call(
+                url=f"{scheme}://127.0.0.1:{server.getsockname()[1]}/",
+                should_abort=cancel if poll == "should_abort" else None,
+                should_interrupt=cancel if poll == "should_interrupt" else None,
+            ).run(_drain)
+        assert time.monotonic() - asked < 1.0
+        worker.join()
+        with peers[0] as peer:
+            while peer.recv(65536):  # The connection ends too: the provider stops working on it.
+                pass
 
 
 @pytest.mark.parametrize(
@@ -369,7 +419,7 @@ def test_operator_stop_classifies_when_close_ends_iteration_cleanly(
         else _call(should_interrupt=lambda: True)
     )
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_CleanlyClosedResponse())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_CleanlyClosedResponse())),
         pytest.raises(error_type),
     ):
         call.run(_drain)
@@ -380,7 +430,7 @@ def test_idle_kill_classifies_when_close_ends_iteration_cleanly(
 ) -> None:
     monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_CleanlyClosedResponse())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_CleanlyClosedResponse())),
         pytest.raises(provider_types.ProviderIdleError, match="prefill"),
     ):
         _call(stream_limits=kinds.StreamLimits(first_token_timeout_s=0.05)).run(_drain)
@@ -391,7 +441,7 @@ def test_4xx_threads_status_retry_after_and_label(tmp_path: pathlib.Path) -> Non
     resp = _ErrorResponse(status_code=429, body='{"error":"rate"}', headers={"retry-after": "7"})
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(resp)),
         pytest.raises(provider_types.ProviderError) as ei,
     ):
         call = _call(sink)
@@ -411,7 +461,7 @@ def test_a_bearer_echoed_html_escaped_in_a_page_title_stays_redacted() -> None:
     page = "<html><head><title>Denied for sk-live&#38;secret-0123456789</title></head></html>"
     resp = _ErrorResponse(status_code=403, body=page, headers={"content-type": "text/html"})
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(resp)),
         pytest.raises(provider_types.ProviderError) as ei,
     ):
         _call(headers={"authorization": f"Bearer {bearer}"}).run(_drain)
@@ -439,7 +489,7 @@ def test_a_429_takes_the_status_its_body_names(
         headers={"content-type": "application/json"},
     )
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(resp)),
         pytest.raises(provider_types.ProviderError) as ei,
     ):
         _call().run(_drain)
@@ -460,7 +510,7 @@ def test_an_html_error_page_reads_as_its_status_phrase(tmp_path: pathlib.Path) -
     )
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(resp)),
         pytest.raises(provider_types.ProviderError) as ei,
     ):
         call = _call(sink)
@@ -486,7 +536,7 @@ def test_length_refusal_survives_the_diagnostic_cut(tmp_path: pathlib.Path, imag
             {"type": "input_image", "image_url": f"data:image/png;base64,{payload}"}
         ]
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(resp)),
         pytest.raises(provider_types.RequestTooLongError) as error,
         call.recording(),
     ):
@@ -504,7 +554,7 @@ def test_http_error_body_read_stops_at_the_surfaced_prefix(tmp_path: pathlib.Pat
     resp = _ChunkedErrorResponse()
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(resp)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(resp)),
         pytest.raises(provider_types.ProviderError, match="500"),
     ):
         call = _call(sink)
@@ -522,7 +572,7 @@ def test_consume_provider_error_propagates_unchanged() -> None:
         raise provider_types.ProviderError("mid-stream error frame")
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse([]))),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_ParkedResponse([]))),
         pytest.raises(provider_types.ProviderError, match="mid-stream error frame"),
     ):
         _call().run(consume)
@@ -530,7 +580,7 @@ def test_consume_provider_error_propagates_unchanged() -> None:
 
 def test_transport_error_names_the_wire_format() -> None:
     with (
-        mock.patch("httpx2.stream", side_effect=httpx2.ReadTimeout("boom")),
+        mock.patch("httpx2.Client.stream", side_effect=httpx2.ReadTimeout("boom")),
         pytest.raises(
             provider_types.ProviderError, match=r"HTTP error streaming from .* \(anthropic format\)"
         ),
@@ -579,7 +629,7 @@ def test_malformed_openai_frame_names_the_field(frame: object, message: str) -> 
     provider = openai.OpenAIProvider(api_key="", model="m", base_url="https://api.test")
     lines = [f"data: {json.dumps(frame)}", ""]
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_LinesResponse(lines))),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_LinesResponse(lines))),
         pytest.raises(provider_types.ProviderError) as exc,
     ):
         provider.call(system="s", messages=[], text_delta_callback=print)
@@ -598,7 +648,9 @@ def test_a_malformed_frame_normalizes_to_a_provider_error(
     """
     call = _call()
     monkeypatch.setattr(
-        stream_lifecycle.httpx2, "stream", _serve(_LinesResponse(['data: {"choices": "boom"}']))
+        stream_lifecycle.httpx2.Client,
+        "stream",
+        staticmethod(_serve(_LinesResponse(['data: {"choices": "boom"}']))),
     )
 
     def consume(resp: httpx2.Response, clock: stream_lifecycle.StreamClock) -> None:
@@ -619,7 +671,9 @@ def test_an_endless_frame_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     call = _call()
     huge = "data: " + "x" * 1024
-    monkeypatch.setattr(stream_lifecycle.httpx2, "stream", _serve(_LinesResponse([huge])))
+    monkeypatch.setattr(
+        stream_lifecycle.httpx2.Client, "stream", staticmethod(_serve(_LinesResponse([huge])))
+    )
 
     def consume(resp: httpx2.Response, clock: stream_lifecycle.StreamClock) -> None:
         for _line in stream_lifecycle.bounded_lines(resp, max_line_bytes=512):
@@ -637,7 +691,9 @@ def test_an_endless_event_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     call = _call()
     lines = ["data: " + "x" * 300] * 4
-    monkeypatch.setattr(stream_lifecycle.httpx2, "stream", _serve(_LinesResponse(lines)))
+    monkeypatch.setattr(
+        stream_lifecycle.httpx2.Client, "stream", staticmethod(_serve(_LinesResponse(lines)))
+    )
 
     def consume(resp: httpx2.Response, clock: stream_lifecycle.StreamClock) -> None:
         for _event in stream_lifecycle.sse_events(resp, max_event_bytes=512):
@@ -701,7 +757,7 @@ def test_a_raising_abort_poll_leaves_the_watchdog_alive(monkeypatch: pytest.Monk
         raise RuntimeError("operator state unreadable")
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_ParkedResponse())),
         pytest.raises(provider_types.ProviderError, match="prefill"),
     ):
         _call(should_abort=boom, should_interrupt=boom, stream_limits=limits).run(_drain)

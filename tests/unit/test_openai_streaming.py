@@ -17,7 +17,7 @@ the provider:
 * synthesises a non-streaming-shape response so ``_parse_response``
   yields the same ProviderResponse it would for a normal call;
 * surfaces HTTP errors as ``ProviderError``;
-* never calls ``httpx2.stream`` when the callback is None.
+* never calls ``httpx2.Client.stream`` when the callback is None.
 """
 
 from __future__ import annotations
@@ -177,7 +177,7 @@ def test_streaming_calls_back_on_each_text_delta() -> None:
         return _FakeStreamResponse(status_code=200, lines=_text_stream())
 
     pieces: list[str] = []
-    with mock.patch("httpx2.stream", side_effect=fake_stream):
+    with mock.patch("httpx2.Client.stream", side_effect=fake_stream):
         resp = provider.call(
             system="sys",
             messages=[{"role": "user", "content": "x"}],
@@ -202,7 +202,7 @@ def test_streaming_reassembles_tool_call_arguments_across_chunks() -> None:
     def fake_stream(method: str, url: str, **kwargs: Any) -> _FakeStreamResponse:
         return _FakeStreamResponse(status_code=200, lines=_tool_stream())
 
-    with mock.patch("httpx2.stream", side_effect=fake_stream):
+    with mock.patch("httpx2.Client.stream", side_effect=fake_stream):
         resp = provider.call(
             system="sys",
             messages=[{"role": "user", "content": "x"}],
@@ -229,7 +229,7 @@ def test_streaming_swallows_callback_exception() -> None:
     def fake_stream(method: str, url: str, **kwargs: Any) -> _FakeStreamResponse:
         return _FakeStreamResponse(status_code=200, lines=_text_stream())
 
-    with mock.patch("httpx2.stream", side_effect=fake_stream):
+    with mock.patch("httpx2.Client.stream", side_effect=fake_stream):
         resp = provider.call(
             system="sys",
             messages=[{"role": "user", "content": "x"}],
@@ -246,7 +246,7 @@ def test_streaming_http_error_raises_provider_error() -> None:
         return _FakeStreamResponse(status_code=429, lines=[], error_body='{"error": "rate limit"}')
 
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError, match="429"),
     ):
         provider.call(
@@ -263,7 +263,7 @@ def test_streaming_httpx_transport_error_raises_provider_error() -> None:
         raise httpx2.ReadTimeout("timed out")
 
     with (
-        mock.patch("httpx2.stream", side_effect=boom),
+        mock.patch("httpx2.Client.stream", side_effect=boom),
         pytest.raises(provider_types.ProviderError, match="HTTP error streaming from"),
     ):
         provider.call(
@@ -294,7 +294,7 @@ def test_streaming_mid_stream_error_frame_raises_not_silent() -> None:
             return _FakeStreamResponse(status_code=200, lines=lines)
 
         with (
-            mock.patch("httpx2.stream", side_effect=fake_stream),
+            mock.patch("httpx2.Client.stream", side_effect=fake_stream),
             pytest.raises(provider_types.ProviderError) as ei,
         ):
             provider.call(
@@ -328,7 +328,7 @@ def test_streaming_premature_end_without_done_or_finish_raises() -> None:
         return _FakeStreamResponse(status_code=200, lines=lines)
 
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError, match="ended prematurely"),
     ):
         provider.call(
@@ -348,7 +348,7 @@ def test_streaming_finish_reason_without_done_is_complete() -> None:
     def fake_stream(method: str, url: str, **kwargs: Any) -> _FakeStreamResponse:
         return _FakeStreamResponse(status_code=200, lines=lines)
 
-    with mock.patch("httpx2.stream", side_effect=fake_stream):
+    with mock.patch("httpx2.Client.stream", side_effect=fake_stream):
         resp = provider.call(
             system="sys",
             messages=[{"role": "user", "content": "x"}],
@@ -381,7 +381,7 @@ def test_streaming_with_budget_requires_usage_trailer() -> None:
         return _FakeStreamResponse(status_code=200, lines=lines)
 
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError) as exc_info,
     ):
         provider.call(
@@ -418,7 +418,7 @@ def test_streaming_cut_before_the_usage_trailer_is_retryable() -> None:
         return _FakeStreamResponse(status_code=200, lines=lines)
 
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError) as exc_info,
     ):
         provider.call(
@@ -448,7 +448,7 @@ def test_no_callback_does_not_stream() -> None:
 
     with (
         mock.patch("agent6.providers.transport.http_post", side_effect=fake_post) as post_mock,
-        mock.patch("httpx2.stream") as stream_mock,
+        mock.patch("httpx2.Client.stream") as stream_mock,
     ):
         resp = provider.call(
             system="sys",
@@ -516,7 +516,7 @@ def test_streaming_idle_watchdog_kills_heartbeat_only_stream(
 
     started = time.monotonic()
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError, match="idle for"),
     ):
         provider.call(
@@ -583,7 +583,7 @@ def test_streaming_idle_watchdog_mid_stream_uses_the_short_timeout(
 
     started = time.monotonic()
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError, match="mid-stream"),
     ):
         provider.call(
@@ -667,7 +667,7 @@ def test_empty_role_delta_stays_in_the_prefill_budget(monkeypatch: pytest.Monkey
 
     started = time.monotonic()
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError, match="prefill"),
     ):
         provider.call(
@@ -703,7 +703,7 @@ def test_a_stream_cut_before_usage_is_recorded_as_truncated(tmp_path: pathlib.Pa
         return _FakeStreamResponse(status_code=200, lines=lines)
 
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError),
     ):
         provider.call(
@@ -753,7 +753,7 @@ def test_streaming_wire_fields_are_not_coerced(event: dict[str, Any]) -> None:
 
     provider = openai.OpenAIProvider(api_key="sk-test", model="kimi")
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError),
     ):
         provider.call(
@@ -781,7 +781,7 @@ def test_streaming_joins_the_data_lines_of_one_event() -> None:
     def fake_stream(method: str, url: str, **kwargs: Any) -> _FakeStreamResponse:
         return _FakeStreamResponse(status_code=200, lines=lines)
 
-    with mock.patch("httpx2.stream", side_effect=fake_stream):
+    with mock.patch("httpx2.Client.stream", side_effect=fake_stream):
         resp = provider.call(
             system="s",
             messages=[{"role": "user", "content": "hi"}],
@@ -815,7 +815,9 @@ def test_an_infinite_prompt_count_on_a_budgeted_reply_is_a_provider_error(stream
     )
     with (
         mock.patch("agent6.providers.transport.http_post", return_value=posted),
-        mock.patch("httpx2.stream", return_value=_FakeStreamResponse(status_code=200, lines=lines)),
+        mock.patch(
+            "httpx2.Client.stream", return_value=_FakeStreamResponse(status_code=200, lines=lines)
+        ),
         pytest.raises(provider_types.ProviderError, match="usage"),
     ):
         provider.call(

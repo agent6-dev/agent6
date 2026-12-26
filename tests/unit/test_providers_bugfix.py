@@ -526,7 +526,7 @@ def test_anthropic_streaming_idle_watchdog_fires(monkeypatch: pytest.MonkeyPatch
         return _PingOnlyStreamResponse()
 
     with (
-        mock.patch("httpx2.stream", side_effect=fake_stream),
+        mock.patch("httpx2.Client.stream", side_effect=fake_stream),
         pytest.raises(provider_types.ProviderError) as ei,
     ):
         provider.call(
@@ -894,12 +894,19 @@ def test_both_http_seams_pass_the_granular_timeout(monkeypatch: pytest.MonkeyPat
         yield  # pragma: no cover
 
     monkeypatch.setattr(transport.httpx2, "stream", fake_stream)
-    monkeypatch.setattr(stream_lifecycle.httpx2, "stream", fake_stream)
+    monkeypatch.setattr(stream_lifecycle.httpx2.Client, "stream", staticmethod(fake_stream))
     with contextlib.suppress(httpx2.HTTPError):
         transport.http_post("https://x", headers={}, content=b"", timeout=600.0)
     with (
         contextlib.suppress(httpx2.HTTPError),
-        stream_lifecycle.http_stream("POST", "https://x", headers={}, content=b"", timeout=600.0),
+        stream_lifecycle.http_stream(
+            "POST",
+            "https://x",
+            headers={},
+            content=b"",
+            timeout=600.0,
+            on_connect=lambda _sock: None,
+        ),
     ):
         pass  # pragma: no cover, the stub raises before yielding
     assert [type(t) for t in seen] == [httpx2.Timeout, httpx2.Timeout]

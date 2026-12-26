@@ -1146,7 +1146,7 @@ def test_streaming_indexless_parallel_tool_calls_get_separate_slots(
     def fake_stream(method: str, url: str, **kwargs: Any) -> _Stream:
         return _Stream()
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = openai.OpenAIProvider(api_key="k", model="m")
     resp = provider.call(
         system="s",

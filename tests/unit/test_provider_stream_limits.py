@@ -46,7 +46,7 @@ def test_stream_first_token_timeout_s_ends_a_stream_that_sends_nothing(
     provider = _provider(entry, "claude-test")
     started = time.monotonic()
     with (
-        mock.patch("httpx2.stream", return_value=test_provider_stream._ParkedResponse()),
+        mock.patch("httpx2.Client.stream", return_value=test_provider_stream._ParkedResponse()),
         pytest.raises(
             provider_types.ProviderIdleError, match=r"idle for >1s before any data \(prefill\)"
         ),
@@ -65,7 +65,9 @@ def test_stream_idle_timeout_s_ends_a_stream_silent_after_content(
     delta = 'data: {"choices":[{"index":0,"delta":{"content":"hello"}}]}'
     started = time.monotonic()
     with (
-        mock.patch("httpx2.stream", return_value=test_provider_stream._ParkedResponse([delta, ""])),
+        mock.patch(
+            "httpx2.Client.stream", return_value=test_provider_stream._ParkedResponse([delta, ""])
+        ),
         pytest.raises(provider_types.ProviderIdleError, match=r"idle for >1s mid-stream"),
     ):
         provider.call(system="s", messages=_USER, text_delta_callback=_ignore)

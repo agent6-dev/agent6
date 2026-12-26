@@ -99,7 +99,7 @@ def test_clear_on_the_wire(tmp_path: pathlib.Path, backend: str) -> None:
         else:
             yield httpx2.Response(200, json=reply, request=request)
 
-    with mock.patch.object(httpx2, "stream", post):
+    with mock.patch.object(httpx2.Client, "stream", staticmethod(post)):
         clear._drive(tmp_path, endpoint=backend == "endpoint", provider=provider)
     before, after = bodies
     assert before["tools"] == after["tools"]

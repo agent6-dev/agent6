@@ -458,7 +458,7 @@ def test_streaming_preserves_thinking_blocks(
     def fake_stream(method: str, url: str, **kwargs: Any) -> _FakeStreamResponse:
         return _FakeStreamResponse(status_code=200, lines=_thinking_then_tool_stream())
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
     resp = provider.call(
         system="sys",

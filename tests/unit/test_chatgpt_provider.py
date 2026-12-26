@@ -171,7 +171,7 @@ def test_request_body_and_headers_speak_the_codex_dialect(
             ],
         },
     ]
-    with mock.patch("httpx2.stream", side_effect=fake_stream):
+    with mock.patch("httpx2.Client.stream", side_effect=fake_stream):
         resp = provider.call(system="SYS", messages=history, tools=tools, temperature=0.7)
         body = captured["body"]
         provider.call(
@@ -232,7 +232,7 @@ def test_calls_use_the_context_conversation_id(
     other = request_headers.RequestContext(
         conversation_id="conversation-2", is_first_turn=True, is_subagent=False, initiator="user"
     )
-    with mock.patch("httpx2.stream", side_effect=_serve(_happy_stream())) as stream:
+    with mock.patch("httpx2.Client.stream", side_effect=_serve(_happy_stream())) as stream:
         for ctx in (context, context, other):
             provider.call(system="s", messages=[{"role": "user", "content": "x"}], context=ctx)
 
@@ -256,7 +256,7 @@ def test_resumed_conversation_keeps_both_wire_ids(
     path = tmp_path / conversation_state.FILE_NAME
     conversations = conversation_state.Conversations(path=path)
     context = conversations.context("worker", "chatgpt", initiator="user")
-    with mock.patch("httpx2.stream", side_effect=_serve(_happy_stream())) as stream:
+    with mock.patch("httpx2.Client.stream", side_effect=_serve(_happy_stream())) as stream:
         _provider(signed_in).call(
             system="s", messages=[{"role": "user", "content": "x"}], context=context
         )
@@ -283,7 +283,7 @@ def test_a_call_without_a_conversation_sends_neither_wire_id(
 ) -> None:
     """Missing and initiator-only contexts send no session header or cache key."""
     provider = _provider(signed_in)
-    with mock.patch("httpx2.stream", side_effect=_serve(_happy_stream())) as stream:
+    with mock.patch("httpx2.Client.stream", side_effect=_serve(_happy_stream())) as stream:
         provider.call(system="s", messages=[{"role": "user", "content": "x"}], context=context)
 
     assert "session-id" not in stream.call_args.kwargs["headers"]
@@ -296,7 +296,7 @@ def test_stream_deltas_feed_callbacks_and_usage_normalises(
     provider = _provider(signed_in)
     pieces: list[str] = []
     with mock.patch(
-        "httpx2.stream",
+        "httpx2.Client.stream",
         side_effect=_serve(_happy_stream()),
     ):
         resp = provider.call(
@@ -341,7 +341,7 @@ def test_tool_call_and_reasoning_items_parse(signed_in: oauth.OAuthCredential) -
     )
     provider = _provider(signed_in)
     with mock.patch(
-        "httpx2.stream",
+        "httpx2.Client.stream",
         side_effect=_serve(lines),
     ):
         resp = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -390,7 +390,7 @@ def test_incomplete_max_output_tokens_maps_to_max_tokens(
     )
     provider = _provider(signed_in)
     with mock.patch(
-        "httpx2.stream",
+        "httpx2.Client.stream",
         side_effect=_serve(lines),
     ):
         resp = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -417,7 +417,7 @@ def test_response_done_uses_an_incomplete_response_status(
         }
     )
     provider = _provider(signed_in)
-    with mock.patch("httpx2.stream", side_effect=_serve(lines)):
+    with mock.patch("httpx2.Client.stream", side_effect=_serve(lines)):
         response = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
     assert response.stop_reason == "max_tokens" and response.text == "partial"
 
@@ -460,7 +460,7 @@ def test_response_done_raises_and_bills_a_failed_response(
     no_preflight, _ = _usage_get({}, status=503)
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
-        mock.patch("httpx2.stream", side_effect=_serve(lines)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(lines)),
         pytest.raises(provider_types.ProviderError, match="failed after generation"),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -477,7 +477,7 @@ def test_response_done_raises_and_bills_a_cancelled_response(
     no_preflight, _ = _usage_get({}, status=503)
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
-        mock.patch("httpx2.stream", side_effect=_serve(lines)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(lines)),
         pytest.raises(provider_types.ProviderError, match="cancelled"),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -503,7 +503,7 @@ def test_failed_event_raises_with_usage_limit_status(
     provider = _provider(signed_in)
     with (
         mock.patch(
-            "httpx2.stream",
+            "httpx2.Client.stream",
             side_effect=_serve(lines),
         ),
         pytest.raises(provider_types.ProviderError) as exc,
@@ -526,7 +526,7 @@ def test_a_plan_without_the_model_fails_at_once_and_a_spent_window_waits(
 
     lines = _evt({"type": "response.failed", "response": {"error": {"code": code, "message": "m"}}})
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(lines)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(lines)),
         pytest.raises(provider_types.ProviderError) as exc,
     ):
         _provider(signed_in).call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -581,7 +581,7 @@ def test_a_policy_refusal_in_the_stream_ends_the_call_at_once(
         emit=_journal,
     )
     with (
-        mock.patch("httpx2.stream", side_effect=stream),
+        mock.patch("httpx2.Client.stream", side_effect=stream),
         pytest.raises(provider_types.ProviderError, match=f"cyber_policy: {refusal}") as exc,
     ):
         caller.call("s", [{"role": "user", "content": "x"}], [], 1024)
@@ -607,7 +607,7 @@ def test_failed_event_usage_is_recorded(signed_in: oauth.OAuthCredential) -> Non
 
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
-        mock.patch("httpx2.stream", side_effect=_serve(lines)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(lines)),
         pytest.raises(provider_types.ProviderError, match="failed after generation"),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -623,7 +623,7 @@ def test_cut_stream_is_retryable_not_a_completed_turn(
     provider = _provider(signed_in)
     with (
         mock.patch(
-            "httpx2.stream",
+            "httpx2.Client.stream",
             side_effect=_serve(lines),
         ),
         pytest.raises(provider_types.ProviderError, match="ended without"),
@@ -656,7 +656,7 @@ def test_401_refreshes_the_credential_once_and_retries(
         return _FakeStreamResponse(status_code=200, lines=_happy_stream())
 
     provider = _provider(signed_in)
-    with mock.patch("httpx2.stream", side_effect=fake_stream):
+    with mock.patch("httpx2.Client.stream", side_effect=fake_stream):
         resp = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
     assert seen_auth == ["Bearer AT0", "Bearer AT1"]
     assert resp.text == "hello"
@@ -674,7 +674,7 @@ def test_budgeted_call_requires_usage(signed_in: oauth.OAuthCredential) -> None:
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
         mock.patch(
-            "httpx2.stream",
+            "httpx2.Client.stream",
             side_effect=_serve(lines),
         ),
         pytest.raises(provider_types.ProviderError, match="usage"),
@@ -699,7 +699,7 @@ def test_malformed_usage_count_is_a_provider_error(
     provider = _provider(signed_in)
 
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(lines)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(lines)),
         pytest.raises(provider_types.ProviderError, match=r"usage\.output_tokens"),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -720,7 +720,7 @@ def test_a_malformed_streamed_item_is_a_provider_error_that_books_its_usage(
     no_preflight, _ = _usage_get({}, status=503)
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
-        mock.patch("httpx2.stream", side_effect=_serve(lines)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(lines)),
         pytest.raises(provider_types.ProviderError, match=r"message\.content was not an array"),
     ):
         _provider(signed_in, budget=budget).call(
@@ -852,7 +852,7 @@ def test_plan_usage_headers_feed_the_percent_budget(
     no_preflight, _ = _usage_get({}, status=503)
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
-        mock.patch("httpx2.stream", side_effect=stream),
+        mock.patch("httpx2.Client.stream", side_effect=stream),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
     assert provider.budget is not None
@@ -886,7 +886,7 @@ def test_http_error_plan_headers_reach_the_budget(
 
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
-        mock.patch("httpx2.stream", side_effect=stream),
+        mock.patch("httpx2.Client.stream", side_effect=stream),
         pytest.raises(provider_types.ProviderError) as error,
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -919,7 +919,7 @@ def test_completed_stream_without_message_item_keeps_delta_text(
         }
     )
     provider = _provider(signed_in)
-    with mock.patch("httpx2.stream", side_effect=_serve(lines)):
+    with mock.patch("httpx2.Client.stream", side_effect=_serve(lines)):
         resp = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
     assert resp.text == "half answer"
     assert [b["type"] for b in resp.raw["content"]] == ["text", "tool_use"]
@@ -948,7 +948,7 @@ def test_terminal_output_supplies_items_missing_from_done_events(
     )
 
     provider = _provider(signed_in)
-    with mock.patch("httpx2.stream", side_effect=_serve(lines)):
+    with mock.patch("httpx2.Client.stream", side_effect=_serve(lines)):
         response = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
 
     assert response.text == "I'll inspect it."
@@ -976,7 +976,7 @@ def test_tool_calling_completed_turn_reports_tool_use(
         }
     )
     provider = _provider(signed_in)
-    with mock.patch("httpx2.stream", side_effect=_serve(lines)):
+    with mock.patch("httpx2.Client.stream", side_effect=_serve(lines)):
         resp = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
     assert resp.stop_reason == "tool_use" and len(resp.tool_uses) == 1
 
@@ -1344,7 +1344,7 @@ def test_preflight_refuses_a_credit_spending_run_before_its_first_call(
     )
     with (
         mock.patch.object(transport, "http_request", side_effect=get),
-        mock.patch("httpx2.stream", side_effect=stream),
+        mock.patch("httpx2.Client.stream", side_effect=stream),
         pytest.raises(agent6_budget.BudgetExceededError, match="purchased"),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -1361,7 +1361,7 @@ def test_preflight_refuses_a_credit_spending_run_before_its_first_call(
     )
     with (
         mock.patch.object(transport, "http_request", side_effect=get),
-        mock.patch("httpx2.stream", side_effect=stream),
+        mock.patch("httpx2.Client.stream", side_effect=stream),
     ):
         allowed.call(system="s", messages=[{"role": "user", "content": "x"}])
         allowed.call(system="s", messages=[{"role": "user", "content": "y"}])
@@ -1381,7 +1381,7 @@ def test_the_budget_reads_the_plan_once_more_after_the_run(
     provider = _provider(signed_in, budget=tracker)
     with (
         mock.patch.object(transport, "http_request", side_effect=get),
-        mock.patch("httpx2.stream", side_effect=stream),
+        mock.patch("httpx2.Client.stream", side_effect=stream),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
         tracker.settle()
@@ -1458,13 +1458,13 @@ def test_preflight_failure_never_blocks(signed_in: oauth.OAuthCredential) -> Non
     )
     with (
         mock.patch.object(transport, "http_request", side_effect=get),
-        mock.patch("httpx2.stream", side_effect=_serve(_happy_stream())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_happy_stream())),
     ):
         resp = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
     assert resp.text == "hello"
     with (
         mock.patch.object(transport, "http_request", side_effect=OSError("down")),
-        mock.patch("httpx2.stream", side_effect=_serve(_happy_stream())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_happy_stream())),
     ):
         fresh = _provider(
             signed_in,
@@ -1507,7 +1507,7 @@ def test_a_credential_fault_in_the_preflight_is_no_reading(
     )
     with (
         mock.patch.object(transport, "http_request", side_effect=get),
-        mock.patch("httpx2.stream", side_effect=_serve(_happy_stream())),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(_happy_stream())),
     ):
         resp = provider.call(system="s", messages=[{"role": "user", "content": "x"}])
     assert resp.text == "hello"
@@ -1538,7 +1538,7 @@ def test_a_completed_round_the_guard_refuses_still_books_its_plan_window(
     no_preflight, _ = _usage_get({}, status=503)
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
-        mock.patch("httpx2.stream", side_effect=stream),
+        mock.patch("httpx2.Client.stream", side_effect=stream),
         pytest.raises(provider_types.ProviderError, match="no usage input tokens"),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
@@ -1631,7 +1631,7 @@ def test_a_stream_refusal_without_the_effort_param_is_not_adapted(
         }
     )
     with (
-        mock.patch("httpx2.stream", side_effect=_serve(lines)),
+        mock.patch("httpx2.Client.stream", side_effect=_serve(lines)),
         pytest.raises(provider_types.ProviderError, match="unsupported_value"),
     ):
         _provider(signed_in, reasoning_effort="off").call(

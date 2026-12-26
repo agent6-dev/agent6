@@ -100,7 +100,7 @@ def test_failed_stream_usage_reaches_the_journal_and_telemetry(
     )
     response = httpx2.Response(200, stream=stream)
     with (
-        mock.patch("httpx2.stream", return_value=contextlib.closing(response)),
+        mock.patch("httpx2.Client.stream", return_value=contextlib.closing(response)),
         pytest.raises(provider_types.ProviderError) as caught,
     ):
         wrapper.call(system="s", messages=[], should_abort=stream.abort.is_set)
@@ -183,7 +183,7 @@ def test_successful_stream_reports_the_same_usage_fields(
         stream_text=True,
     )
     response = httpx2.Response(200, stream=_Stream(usage, None))
-    with mock.patch("httpx2.stream", return_value=contextlib.closing(response)):
+    with mock.patch("httpx2.Client.stream", return_value=contextlib.closing(response)):
         wrapper.call(system="s", messages=[])
     rows = [json.loads(line) for line in events.path.read_text().splitlines()]
     (result,) = [row for row in rows if row["type"] == "model.result"]
@@ -224,7 +224,7 @@ def test_failure_before_usage_does_not_invent_tokens(
     )
     response = httpx2.Response(200, stream=stream)
     with (
-        mock.patch("httpx2.stream", return_value=contextlib.closing(response)),
+        mock.patch("httpx2.Client.stream", return_value=contextlib.closing(response)),
         pytest.raises(provider_types.ProviderError),
     ):
         wrapper.call(system="s", messages=[], should_abort=stream.abort.is_set)

@@ -187,7 +187,7 @@ def _call(
         return _FakeStream(_stream_of(reply))
 
     monkeypatch.setattr("agent6.providers.transport.http_post", fake_post)
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     response = provider.call(
         system="sys",

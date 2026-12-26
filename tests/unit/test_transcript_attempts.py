@@ -134,7 +134,7 @@ def test_stream_attempt_keeps_one_record_with_its_outcome(
         ).for_actor("worker"),
     )
     error: BaseException | None = None
-    with mock.patch("httpx2.stream", return_value=contextlib.closing(response)):
+    with mock.patch("httpx2.Client.stream", return_value=contextlib.closing(response)):
         try:
             provider.call(
                 system="s",
@@ -207,7 +207,10 @@ def test_redacted_attempt_is_on_disk_before_the_http_send(tmp_path: pathlib.Path
         model="m",
         transcript_sink=provider_types.TranscriptSink(tmp_path, objects_dir=tmp_path / "objects"),
     )
-    with mock.patch("httpx2.stream", side_effect=send), pytest.raises(provider_types.ProviderError):
+    with (
+        mock.patch("httpx2.Client.stream", side_effect=send),
+        pytest.raises(provider_types.ProviderError),
+    ):
         provider.call(
             system=_SECRET,
             messages=[
@@ -277,7 +280,7 @@ def test_response_credentials_are_redacted_from_all_evidence(
         model="m",
         transcript_sink=provider_types.TranscriptSink(tmp_path, objects_dir=tmp_path / "objects"),
     )
-    with mock.patch("httpx2.stream", return_value=contextlib.closing(response)):
+    with mock.patch("httpx2.Client.stream", return_value=contextlib.closing(response)):
         provider.call(system="s", messages=[], text_delta_callback=lambda _: None)
     (path,) = tmp_path.glob("*.json")
     text = path.read_text()
@@ -347,7 +350,7 @@ def test_a_credential_split_across_deltas_never_reaches_a_failed_record(
         transcript_sink=provider_types.TranscriptSink(tmp_path, objects_dir=tmp_path / "objects"),
     )
     with (
-        mock.patch("httpx2.stream", return_value=contextlib.closing(response)),
+        mock.patch("httpx2.Client.stream", return_value=contextlib.closing(response)),
         pytest.raises(provider_types.ProviderError, match="prematurely"),
     ):
         provider.call(system="s", messages=[], text_delta_callback=lambda _: None)

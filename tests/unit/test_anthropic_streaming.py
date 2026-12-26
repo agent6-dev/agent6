@@ -209,7 +209,7 @@ def test_streaming_does_not_invent_cache_counts(
     def fake_stream(*_args: Any, **_kwargs: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     if truncated:
         with pytest.raises(provider_types.ProviderError) as exc:
@@ -246,7 +246,7 @@ def test_streaming_calls_back_on_each_text_delta(
         captured_bodies.append(body)
         return FakeStreamResponse(status_code=200, lines=_basic_text_stream())
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
     pieces: list[str] = []
     resp = provider.call(
@@ -285,7 +285,7 @@ def test_streaming_reassembles_tool_use_input_across_deltas(
     def fake_stream(method: str, url: str, **kwargs: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=_tool_use_stream())
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
     pieces: list[str] = []
     resp = provider.call(
@@ -320,7 +320,7 @@ def test_a_quiet_tool_use_block_outlives_the_mid_stream_limit(
     def fake_stream(*args: Any, **kwargs: Any) -> contextlib.closing[httpx2.Response]:
         return contextlib.closing(httpx2.Response(200, content=chunks()))
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(
         api_key="sk-test", model="claude-test", stream_limits=limits
     )
@@ -344,7 +344,7 @@ def test_streaming_callback_exception_does_not_break_stream(
     def fake_stream(method: str, url: str, **kwargs: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=_basic_text_stream())
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
     def boom(_piece: str) -> None:
         raise RuntimeError("renderer exploded")
@@ -406,7 +406,7 @@ def test_streaming_premature_end_without_message_stop_raises(
     def fake_stream(method: str, url: str, **kwargs: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=_truncated_text_stream())
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
     pieces: list[str] = []
     with pytest.raises(provider_types.ProviderError, match="ended prematurely"):
@@ -440,7 +440,7 @@ def test_streaming_error_event_raises_and_records_transcript(
     def fake_stream(method: str, url: str, **kwargs: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
     with pytest.raises(provider_types.ProviderError, match="overloaded_error"):
         provider.call(
@@ -470,7 +470,7 @@ def test_streaming_propagates_http_error(
             error_body='{"error":{"type":"rate_limit"}}',
         )
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
     with pytest.raises(provider_types.ProviderError):
         provider.call(
@@ -486,7 +486,7 @@ def test_streaming_redirect_status_is_preserved(monkeypatch: pytest.MonkeyPatch)
     def fake_stream(method: str, url: str, **kwargs: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=307, lines=[], error_body="moved")
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     with pytest.raises(provider_types.ProviderError) as exc_info:
         provider.call(
             system="sys",
@@ -512,7 +512,7 @@ def test_streaming_429_captures_retry_after(
             headers={"retry-after": "30"},
         )
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
     with pytest.raises(provider_types.ProviderError) as exc_info:
         provider.call(
@@ -527,7 +527,7 @@ def test_streaming_429_captures_retry_after(
 def test_non_streaming_path_unchanged_when_callback_is_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """With no callback the provider never calls httpx2.stream; bench runs rely on that path."""
+    """With no callback the provider never opens a stream; bench runs rely on that path."""
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
     provider = anthropic.AnthropicProvider(
         api_key="sk-test", model="claude-test", prompt_caching=False, transcript_sink=sink
@@ -558,7 +558,7 @@ def test_non_streaming_path_unchanged_when_callback_is_none(
     def fake_post(*_a: Any, **_kw: Any) -> _R:
         return _R()
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     monkeypatch.setattr("agent6.providers.transport.http_post", fake_post)
 
     resp = provider.call(system="sys", messages=[{"role": "user", "content": "x"}])
@@ -598,7 +598,7 @@ def test_streaming_refreshes_token_command_on_401(
         seen_auth.append(kwargs["headers"].get("authorization"))
         return responses[len(seen_auth) - 1]
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     resp = provider.call(
         system="sys",
         messages=[{"role": "user", "content": "x"}],
@@ -651,7 +651,7 @@ def test_streaming_with_budget_requires_usage_tokens(
     def fake_stream(method: str, url: str, **kwargs: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     with pytest.raises(provider_types.ProviderError) as exc_info:
         provider.call(
             system="sys",
@@ -740,7 +740,7 @@ def test_streaming_usage_counts_are_non_negative_integers(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match=rf"usage\.{field}"):
         provider.call(
@@ -765,7 +765,7 @@ def test_streaming_content_fields_are_not_coerced(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=_complete_stream(block=block))
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="content"):
         provider.call(
@@ -781,7 +781,7 @@ def test_streaming_terminal_event_requires_a_stop_reason(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=_complete_stream(stop_reason=None))
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="stop_reason"):
         provider.call(
@@ -797,7 +797,7 @@ def test_streaming_scalar_error_keeps_its_reason(monkeypatch: pytest.MonkeyPatch
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="upstream disconnected"):
         provider.call(
@@ -825,7 +825,7 @@ def test_streaming_error_keeps_the_anthropic_status(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError) as exc_info:
         provider.call(
@@ -853,7 +853,7 @@ def test_streaming_error_message_scrubs_the_api_key(monkeypatch: pytest.MonkeyPa
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key=api_key, model="claude-test")
     with pytest.raises(provider_types.ProviderError) as exc_info:
         provider.call(
@@ -871,7 +871,7 @@ def test_streaming_preserves_unknown_content_blocks(monkeypatch: pytest.MonkeyPa
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=_complete_stream(block=block))
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     response = provider.call(
         system="sys",
@@ -889,7 +889,7 @@ def test_streaming_thinking_requires_its_replay_signature(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=_complete_stream(block=block))
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="signature"):
         provider.call(
@@ -936,7 +936,7 @@ def test_streaming_completed_tool_input_must_be_valid_json(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="tool_use input JSON"):
         provider.call(
@@ -967,7 +967,7 @@ def test_streaming_message_stop_refuses_an_open_content_block(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="before content block 0 stopped"):
         provider.call(
@@ -986,7 +986,7 @@ def test_streaming_malformed_json_event_is_not_silently_dropped(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="event was not JSON"):
         provider.call(
@@ -1010,7 +1010,7 @@ def test_streaming_combines_all_data_lines_in_an_sse_event(
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     response = provider.call(
         system="sys",
@@ -1027,7 +1027,7 @@ def test_a_stream_cut_mid_event_reads_as_cut(monkeypatch: pytest.MonkeyPatch) ->
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="no message_stop"):
         provider.call(
@@ -1048,7 +1048,7 @@ def test_an_unknown_block_streaming_a_delta_is_an_error(monkeypatch: pytest.Monk
     def fake_stream(method: str, url: str, **request: Any) -> FakeStreamResponse:
         return FakeStreamResponse(status_code=200, lines=lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     provider = anthropic.AnthropicProvider(api_key="sk-test", model="claude-test")
     with pytest.raises(provider_types.ProviderError, match="'future_block' streamed a text_delta"):
         provider.call(

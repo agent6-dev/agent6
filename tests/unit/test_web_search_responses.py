@@ -164,7 +164,7 @@ def _call(
         return _FakeStream(_stream_lines())
 
     monkeypatch.setattr("agent6.providers.transport.http_post", fake_post)
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     response = provider.call(
         system="sys",
         messages=messages or [{"role": "user", "content": "what changed?"}],

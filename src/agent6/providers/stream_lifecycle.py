@@ -41,11 +41,17 @@ _ERROR_ENVELOPE_BYTES = 64 * 1024
 
 @contextlib.contextmanager
 def http_stream(
-    method: str, url: str, *, headers: dict[str, str], content: bytes, timeout: float
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str],
+    content: bytes,
+    timeout: float,
+    on_connect: Callable[[socket.socket], None],
 ) -> Generator[httpx2.Response]:
     """Open a streaming request; the seam tests stub in place of `httpx2`.
 
-    The connect phase gets its own bound. The watchdog has no response to close
+    The connect phase gets its own bound. The watchdog has no socket to shut down
     until the connect returns, so httpx2 must cut a blackholed connect.
 
     Args:
@@ -54,19 +60,28 @@ def http_stream(
         headers: The request headers.
         content: The request body.
         timeout: The read budget in seconds.
+        on_connect: Receives the TCP socket before the TLS handshake and the request.
 
     Yields:
         The open response.
     """
-    with httpx2.stream(
-        method,
-        url,
-        headers=headers,
-        content=content,
-        timeout=transport.granular_timeout(timeout),
-        follow_redirects=False,
-        trust_env=transport.trust_env_for(url),
-    ) as resp:
+
+    def trace(event: str, info: dict[str, Any]) -> None:
+        if event.endswith(".connect_tcp.complete"):
+            on_connect(info["return_value"].get_extra_info("socket"))
+
+    with (
+        httpx2.Client(trust_env=transport.trust_env_for(url)) as client,
+        client.stream(
+            method,
+            url,
+            headers=headers,
+            content=content,
+            timeout=transport.granular_timeout(timeout),
+            follow_redirects=False,
+            extensions={"trace": trace},
+        ) as resp,
+    ):
         yield resp
 
 
@@ -289,6 +304,94 @@ def record_billed_usage(
 
 
 @dataclasses.dataclass(slots=True)
+class _Watchdog:
+    """The thread that cuts one call: what it can cut, and why it did.
+
+    A stop or a steer counts once the connection is open, an idle limit once the response is.
+
+    Attributes:
+        call: The call it watches.
+        clock: The idle bookkeeping of the call's reply.
+        connection: The call's TCP connection; None while it connects.
+        resp: The call's response; None until the headers arrive.
+        aborted: An operator stop cut the call.
+        interrupted: An operator steer cut the call.
+        expired: The idle budget that cut the call.
+        ended: Set when the call is over.
+    """
+
+    call: SseCall
+    clock: StreamClock
+    connection: socket.socket | None = None
+    resp: httpx2.Response | None = None
+    aborted: bool = False
+    interrupted: bool = False
+    expired: tuple[float, str, str] | None = None
+    ended: threading.Event = dataclasses.field(default_factory=threading.Event)
+
+    def connected(self, sock: socket.socket) -> None:
+        """Keep a second descriptor of the connection, since a TLS handshake empties `sock`."""
+        self.connection = sock.dup()
+
+    def watch(self) -> None:
+        """Cut the call at the first tick that finds a reason to."""
+        while not self.ended.wait(STREAM_WATCHDOG_TICK_S):
+            resp = self.resp
+            if self.connection is None and resp is None:
+                continue  # Still connecting: there is nothing to cut.
+            if safe_poll(self.call.should_abort):
+                self.aborted = True
+            elif safe_poll(self.call.should_interrupt):
+                self.interrupted = True
+            elif resp is None:
+                continue  # The read timeout bounds the wait for the headers.
+            else:
+                budget = self.clock.idle_budget()
+                if time.monotonic() - self.clock.last_data_at <= budget[0]:
+                    continue
+                self.expired = budget
+            # Closing the response alone leaves a read blocked in another thread.
+            if self.connection is not None:
+                with contextlib.suppress(OSError):
+                    self.connection.shutdown(socket.SHUT_RDWR)
+            if resp is not None:
+                with contextlib.suppress(Exception):
+                    resp.close()
+            return
+
+    def raise_cut(self, cause: Exception | None = None) -> None:
+        """Raise why the call was cut; one that was not cut passes.
+
+        Args:
+            cause: The transport error the cut surfaced as.
+
+        Raises:
+            ProviderInterrupted: An operator steer cut the call.
+            ProviderAborted: An operator stop cut the call.
+            ProviderIdleError: An idle limit cut the call.
+        """
+        if self.interrupted:
+            raise provider_types.ProviderInterrupted("steer requested mid-stream") from cause
+        if self.aborted:
+            raise provider_types.ProviderAborted("run stopped by operator") from cause
+        if self.expired is not None:
+            phase_s, where, key = self.expired
+            self.call.record(
+                status=0,
+                response=f"SSE idle watchdog: no data event for {phase_s:g}s {where} ({key}).",
+            )
+            raise provider_types.ProviderIdleError(
+                f"{self.call.api_label} SSE stream idle for >{phase_s:g}s {where} ({key})."
+            ) from cause
+
+    def close(self) -> None:
+        """End the thread and let go of the connection."""
+        self.ended.set()
+        if self.connection is not None:
+            self.connection.close()
+
+
+@dataclasses.dataclass(slots=True)
 class SseCall:
     """One provider SSE request, as the shared lifecycle needs it.
 
@@ -360,9 +463,7 @@ class SseCall:
         self.transcript.response_status = self.transcript.response_status or status
         self.transcript.response_body = response
 
-    def run(  # noqa: PLR0915
-        self, consume: Callable[[httpx2.Response, StreamClock], None]
-    ) -> None:
+    def run(self, consume: Callable[[httpx2.Response, StreamClock], None]) -> None:
         """Open the stream, run the consumer under the watchdog and classify the teardown.
 
         The consumer parses the provider's events and marks the clock; accumulation
@@ -372,8 +473,8 @@ class SseCall:
             consume: Reads the open response to its end.
 
         Raises:
-            ProviderInterrupted: The operator asked to steer mid-stream.
-            ProviderAborted: The operator stopped the run mid-stream.
+            ProviderInterrupted: The operator asked to steer mid-call.
+            ProviderAborted: The operator stopped the run mid-call.
             ProviderIdleError: The idle watchdog ended the reply.
             ProviderError: An API error status, a transport error or a malformed
                 2xx frame (a shape error from the consumer is
@@ -381,59 +482,10 @@ class SseCall:
                 consumer raises itself propagates unchanged.
         """
         clock = StreamClock(self.stream_limits)
-        aborted = threading.Event()
-        interrupted = threading.Event()
-        expired: tuple[float, str, str] | None = None
-        watchdog_stop = threading.Event()
-        # The watchdog closure reaches the response through the holder, never racing its assignment.
-        resp_holder: dict[str, httpx2.Response] = {}
-
-        def _watchdog() -> None:
-            nonlocal expired
-            while not watchdog_stop.wait(STREAM_WATCHDOG_TICK_S):
-                resp = resp_holder.get("resp")
-                if resp is None:
-                    continue
-                if safe_poll(self.should_abort):
-                    aborted.set()
-                elif safe_poll(self.should_interrupt):
-                    interrupted.set()
-                else:
-                    budget = clock.idle_budget()
-                    if time.monotonic() - clock.last_data_at <= budget[0]:
-                        continue
-                    expired = budget
-                # Closing the response alone leaves a read blocked in another thread.
-                stream = resp.extensions.get("network_stream")
-                if stream is not None and isinstance(
-                    sock := stream.get_extra_info("socket"), socket.socket
-                ):
-                    with contextlib.suppress(OSError):
-                        sock.shutdown(socket.SHUT_RDWR)
-                with contextlib.suppress(Exception):
-                    resp.close()
-                return
-
-        watchdog = threading.Thread(
-            target=_watchdog, name=f"agent6-{self.backend}-sse-watchdog", daemon=True
-        )
-        watchdog.start()
-
-        def _raise_watchdog(cause: Exception | None = None) -> None:
-            if interrupted.is_set():
-                raise provider_types.ProviderInterrupted("steer requested mid-stream") from cause
-            if aborted.is_set():
-                raise provider_types.ProviderAborted("run stopped by operator") from cause
-            if expired is not None:
-                phase_s, where, key = expired
-                self.record(
-                    status=0,
-                    response=f"SSE idle watchdog: no data event for {phase_s:g}s {where} ({key}).",
-                )
-                raise provider_types.ProviderIdleError(
-                    f"{self.api_label} SSE stream idle for >{phase_s:g}s {where} ({key})."
-                ) from cause
-
+        watchdog = _Watchdog(self, clock)
+        threading.Thread(
+            target=watchdog.watch, name=f"agent6-{self.backend}-sse-watchdog", daemon=True
+        ).start()
         try:
             with http_stream(
                 "POST",
@@ -441,8 +493,9 @@ class SseCall:
                 headers=self.headers,
                 content=json.dumps(self.body).encode("utf-8"),
                 timeout=self.timeout_s,
+                on_connect=watchdog.connected,
             ) as resp:
-                resp_holder["resp"] = resp
+                watchdog.resp = resp
                 self.transcript.response_status = resp.status_code
                 self.transcript.response_headers = dict(resp.headers)
                 if self.response_headers is not None:
@@ -480,12 +533,12 @@ class SseCall:
                         f" {exc!r} (malformed 2xx event; retryable)"
                     ) from exc
                 # A cross-thread close may end iteration as a clean EOF rather than an HTTPError.
-                _raise_watchdog()
+                watchdog.raise_cut()
         except httpx2.HTTPError as exc:
-            _raise_watchdog(exc)
+            watchdog.raise_cut(exc)
             self.record(status=0, response=f"HTTPError: {exc}")
             raise provider_types.ProviderError(
                 f"HTTP error streaming from {self.url} ({self.backend} format): {exc}"
             ) from exc
         finally:
-            watchdog_stop.set()
+            watchdog.close()

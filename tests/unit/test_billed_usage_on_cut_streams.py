@@ -124,7 +124,9 @@ def test_other_streams_keep_failed_usage_on_the_result(
         stream_text=True,
     )
     with (
-        mock.patch("httpx2.stream", return_value=FakeStreamResponse(status_code=200, lines=lines)),
+        mock.patch(
+            "httpx2.Client.stream", return_value=FakeStreamResponse(status_code=200, lines=lines)
+        ),
         mock.patch("agent6.providers.transport.http_request", return_value=httpx2.Response(503)),
         pytest.raises(provider_types.ProviderError),
     ):

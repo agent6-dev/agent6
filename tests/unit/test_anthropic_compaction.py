@@ -215,7 +215,7 @@ def test_a_summary_stream_cut_before_its_end_is_billed(monkeypatch: pytest.Monke
     def stream(*_args: Any, **_kwargs: Any) -> wire._FakeStreamResponse:
         return wire._FakeStreamResponse(status_code=200, lines=wire._sse(events))
 
-    monkeypatch.setattr(wire.httpx2, "stream", stream)
+    monkeypatch.setattr(wire.httpx2.Client, "stream", staticmethod(stream))
     tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     provider = anthropic.AnthropicProvider(api_key="test", model="claude-haiku-5-5", budget=tracker)
     with pytest.raises(provider_types.ProviderError) as cut:
@@ -275,7 +275,7 @@ def test_stream_reports_the_same_history_and_cost(
     def stream(*_args: Any, **_kwargs: Any) -> wire._FakeStreamResponse:
         return wire._FakeStreamResponse(status_code=200, lines=wire._sse(events))
 
-    monkeypatch.setattr(wire.httpx2, "stream", stream)
+    monkeypatch.setattr(wire.httpx2.Client, "stream", staticmethod(stream))
     tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     provider = anthropic.AnthropicProvider(api_key="test", model="claude-haiku-5-5", budget=tracker)
     reply = provider.call(

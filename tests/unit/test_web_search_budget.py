@@ -164,7 +164,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
     def fake_stream(method: str, url: str, **_kwargs: Any) -> Any:
         return messages_reply._FakeStream(lines)
 
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
 
 
 def test_each_attempt_bills_its_own_search_once(

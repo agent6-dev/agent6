@@ -99,7 +99,12 @@ def test_a_loopback_destination_ignores_the_ambient_proxy(
     )
     assert resp.status_code == 200
     with stream_lifecycle.http_stream(
-        "POST", f"{loopback_server}/v1/chat/completions", headers={}, content=b"{}", timeout=5.0
+        "POST",
+        f"{loopback_server}/v1/chat/completions",
+        headers={},
+        content=b"{}",
+        timeout=5.0,
+        on_connect=lambda _sock: None,
     ) as streamed:
         assert streamed.status_code == 200
     assert transport.trust_env_for(loopback_server) is False

@@ -41,7 +41,7 @@ def _journal(
         return reply._FakeStream(reply._stream_of(reply._CONTENT))
 
     monkeypatch.setattr("agent6.providers.transport.http_post", fake_post)
-    monkeypatch.setattr(httpx2, "stream", fake_stream)
+    monkeypatch.setattr(httpx2.Client, "stream", staticmethod(fake_stream))
     budget = agent6_budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
     logs = tmp_path / "logs.jsonl"
     provider = role_providers.InstrumentedProvider(
