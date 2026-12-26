@@ -16,7 +16,7 @@ import pytest
 from agent6 import paths
 from agent6.config import provider_config, secret_store
 from agent6.providers import oauth, oauth_protocol, transport
-from agent6.ui.cli import connect_status
+from agent6.ui.cli import connect_mcp, connect_status
 from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import parser as cli_parser
 
@@ -402,6 +402,39 @@ def test_status_with_nothing_configured_says_so_in_one_line(
     assert capsys.readouterr().out == (
         "no providers configured. Set one up with `agent6 connect <provider>`.\n"
     )
+
+
+def test_status_rows_are_sorted_by_name(
+    status_config: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The rows followed the config file, so a provider stood where its table was written."""
+    status_config.write_text(
+        "".join(
+            f'[providers.{name}]\nbackend = "openai"\nauth_style = "none"\n'
+            'base_url = "http://127.0.0.1:1/v1"\n'
+            for name in ("work", "local", "azure-east")
+        )
+        + "[mcp]\nenabled = true\n"
+        + "".join(
+            f'[mcp.servers.{name}]\nurl = "https://{name}.example.invalid/mcp"\n'
+            for name in ("wiki", "bugs")
+        )
+    )
+
+    def state(*_: object) -> str:
+        return "signed in"
+
+    def listing(*_: object) -> tuple[bool, str]:
+        return True, ""
+
+    monkeypatch.setattr(connect_status, "_live_status", state)
+    monkeypatch.setattr(connect_mcp, "stored_state", state)
+    monkeypatch.setattr(connect_mcp, "tool_listing", listing)
+    assert cli_entry.main(["connect", "--status"]) == 0
+    names = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
+    assert names == ["name", "azure-east", "local", "work", "mcp.bugs", "mcp.wiki"]
 
 
 @pytest.mark.parametrize("config", ["", '[providers.work]\nbackend = "anthropic"\n'])

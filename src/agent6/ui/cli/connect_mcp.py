@@ -117,10 +117,10 @@ def status_rows(cfg: config_model.Config) -> list[tuple[str, str, str, str, str,
         cfg: The resolved config.
 
     Returns:
-        Rows of name, backend, authentication, state, live and plan.
+        Rows of name, backend, authentication, state, live and plan, sorted by name.
     """
     rows: list[tuple[str, str, str, str, str, str]] = []
-    for name, srv in cfg.mcp.servers.items():
+    for name, srv in sorted(cfg.mcp.servers.items(), key=lambda item: item[0]):
         if srv.url and not srv.token_env and (state := stored_state(cfg, name)):
             listed, said = tool_listing(cfg, name, srv)
             live = "verified" if listed else f"failed: {said}"

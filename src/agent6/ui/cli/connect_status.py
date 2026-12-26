@@ -155,10 +155,10 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
     """Print configured providers, local state and live checks.
 
     With no provider named, a row `mcp.<name>` follows for each `url` MCP server with a
-    stored sign-in.
+    stored sign-in, by name.
 
     Args:
-        provider: A single configured name; empty lists all entries in config order.
+        provider: A single configured name; empty lists all entries by name.
         config_paths: Explicit config overlays.
 
     Returns:
@@ -175,7 +175,7 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
         common.error(str(exc))
     else:
         rows = [("name", "backend", "authentication", "state", "live", "plan")]
-        for name, entry in cfg.providers.items():
+        for name, entry in sorted(cfg.providers.items(), key=lambda item: item[0]):
             if not provider or name == provider:
                 source, state = credential_status(name, entry, secrets)
                 live = _live_status(name, entry, secrets, state)
