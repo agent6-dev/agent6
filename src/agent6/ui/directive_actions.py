@@ -11,6 +11,7 @@ and `/review` are steers the loop parses itself; one it would refuse is not sent
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 import re
@@ -219,6 +220,24 @@ def waits_on_question(session_dir: pathlib.Path) -> bool:
     return uncalled and not took_turn
 
 
+def _child_named(session_dir: pathlib.Path, typed: str) -> str:
+    """Return the whole id of the session that `/stop ID` names, a queued child's included.
+
+    Args:
+        session_dir: The session the line was sent to.
+        typed: The id or its prefix.
+
+    Returns:
+        The id.
+
+    Raises:
+        SessionIdError: No session matches, or several do.
+    """
+    state_dir = layout.layout_of(session_dir).state_dir
+    queued = lineage.queued_children_of(session_dir)
+    return id.resolve_session(state_dir, typed, queued=queued).session_id
+
+
 def waits_for_worker(session_dir: pathlib.Path, text: str) -> bool:
     """Return whether the line just sent waits for the session's worker to read it.
 
@@ -239,7 +258,10 @@ def waits_for_worker(session_dir: pathlib.Path, text: str) -> bool:
     if agent6_directive.parse_metric(text) == "" or agent6_directive.parse_btw(text) is not None:
         return False
     if (typed := agent6_directive.parse_stop(text)) is not None:
-        return any(held.startswith(typed) for held in ipc.read_background_stops(session_dir))
+        held = ipc.read_background_stops(session_dir)
+        with contextlib.suppress(id.SessionIdError):  # a command's id names no session
+            typed = _child_named(session_dir, typed)
+        return typed in held
     said = agent6_directive.parse_now(text) or text
     return said.strip().lower() != "abort"
 
@@ -265,11 +287,7 @@ def _stop(
         said = f"stop requested for background command {typed}: it stops {when}"
         return requested, said if requested else NOT_LIVE
     try:
-        child = id.resolve_session(
-            layout.layout_of(session_dir).state_dir,
-            typed,
-            queued=lineage.queued_children_of(session_dir),
-        ).session_id
+        child = _child_named(session_dir, typed)
     except id.SessionIdError as exc:
         return False, stop_refusal(typed) if exc.no_match else str(exc)
     # A prefix can find an unrelated --session-id bg2 when the roster holds command bg2.

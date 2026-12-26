@@ -449,3 +449,24 @@ def test_steer_says_that_a_line_stays_queued_only_when_it_does(
     monkeypatch.setattr(directive_actions.btw, "open_btw", opened)
     assert entry.main(["steer", root.name, line]) == 0, capsys.readouterr().err
     assert ("\nnote: the session is waiting (question" in capsys.readouterr().out) is queued
+
+
+def test_steer_tells_a_running_child_from_a_queued_one_whose_id_goes_on(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The stop of `-l1` counted as queued, because the stop of the queued `-l10` still waited."""
+    monkeypatch.chdir(tmp_path)
+    root = stop_env.family(tmp_path)
+    stop_env.queue(root, "root-p1-l10")
+    questions = [{"question": "Which host?"}]
+    asked = {"type": "question.prompt", "id": "q1", "call_id": 1, "questions": questions}
+    with (root / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps({"ts": time.time(), **asked}) + "\n")
+
+    def queued(typed: str) -> bool:
+        assert entry.main(["steer", root.name, f"/stop {typed}"]) == 0, capsys.readouterr().err
+        return "stays queued until that is answered" in capsys.readouterr().out
+
+    assert queued("root-p1-l10")
+    assert not queued("root-p1-l1")
+    assert queued("root-p3")  # a prefix of the other queued child
