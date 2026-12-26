@@ -299,7 +299,7 @@ def check_run(
         repo: The repository directory.
         operator_task: The words before composition.
         session_id: An explicit id; empty allocates one.
-        interactive: Whether the ask REPL drives the session.
+        interactive: Whether `-i` was given, or the question was typed at `ask>`.
         tui: Whether `--tui` was asked for.
         mode: The session mode.
         sandbox_overrides: The sandbox flags.

@@ -111,7 +111,7 @@ def run_inputs(
         held: The teardown record, for the operator's untracked files and the writer lock
             the auto-merge shares.
         opened: The session's channels and its gate's origin.
-        interactive: Whether the ask REPL drives the session.
+        interactive: Whether `-i` was given, or the question was typed at `ask>`.
         standing_goal: The standing goal, when set.
         budget_overrides: The budget flags a child inherits.
         sandbox_overrides: The sandbox flags a child inherits.
@@ -223,7 +223,7 @@ def run_task(
             bridge markers written since.
         session_id: An explicit id; empty allocates one.
         source_session_id: The plan session a `run --from` came from.
-        interactive: Whether the ask REPL drives the session.
+        interactive: Whether `-i` was given, or the question was typed at `ask>`.
         tui: Whether `--tui` was asked for.
         mode: The session mode.
         metric: The operator's metric for this run, or None.

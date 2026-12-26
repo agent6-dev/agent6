@@ -253,7 +253,7 @@ def resume_start(
         config_paths: The `--config` files.
         frontend: The surface's seam.
         tui: Whether `--tui` was asked for.
-        interactive: Whether the ask REPL drives the session.
+        interactive: Whether `-i` was given, or the question was typed at `ask>`.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
         steer: The `--steer` text.

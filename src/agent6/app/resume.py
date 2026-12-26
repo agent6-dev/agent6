@@ -119,7 +119,7 @@ def resume_inputs(
         kept: The outside paths left in the tree for the run.
         config_paths: The `--config` files an `/undo` fork is stamped under.
         steer: The `--steer` text.
-        interactive: Whether the ask REPL drives the session.
+        interactive: Whether `-i` was given, or the question was typed at `ask>`.
         sandbox_overrides: The sandbox flags.
         reporter: Receives the gate's and the fork's notes, and why a review's rules are missing.
 
@@ -225,7 +225,7 @@ def resume_task(
         preset: The `--preset` flag's value.
         allow_task: Whether this surface accepts `/task` on resume.
         steer: An operator follow-up queued for the loop's first boundary.
-        interactive: Whether the ask REPL drives the session.
+        interactive: Whether `-i` was given, or the question was typed at `ask>`.
         model: The `--model` value for this execution.
         effort: The reasoning effort this execution's role runs at; None keeps the config's.
         merge_from: A branch to merge into the run's chain before the first turn, its

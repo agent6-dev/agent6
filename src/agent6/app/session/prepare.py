@@ -297,7 +297,7 @@ def headless_check(
         cfg: The run's config.
         frontend: The surface, which says whether it can ask.
         tui: Whether `--tui` was asked for.
-        interactive: Whether an operator is at the terminal.
+        interactive: Whether `-i` was given, or the question was typed at `ask>`.
         mode: The session mode.
         away: The away answer the refusal reads: the env, or on a resume the recorded one.
         reporter: Receives the refusal.

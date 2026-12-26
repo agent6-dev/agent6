@@ -159,7 +159,7 @@ class SessionFrontend:
         confirm_unconfined_autorun: Confirms running commands unconfined.
         confirm_run_on_run_branch: Confirms starting on a run branch.
         prompt_detach_away_mode: Asks the away mode when the run detaches.
-        build_repl_hook: Builds the `run -i` / `ask -i` hook.
+        build_repl_hook: Builds the hook a run with `-i` calls after each commit.
         save_ask_transcript: Saves an ask's transcript.
         build_parent_spawner: Builds the dispatch spawner or None, from the session's id and its
             execution's. The parent sink records child activity. The watch answers child prompts

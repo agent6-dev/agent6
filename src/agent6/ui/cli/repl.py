@@ -177,7 +177,6 @@ def repl_show_recent_events(root: pathlib.Path, session_id: str, *, n: int) -> N
     if not session_id:
         print("[agent6] /watch: no session id available", file=sys.stderr)
         return
-    # Across buckets: the REPL also runs inside an ask.
     try:
         layout = id.resolve_session(paths.state_dir(root), session_id)
     except id.SessionIdError as exc:
