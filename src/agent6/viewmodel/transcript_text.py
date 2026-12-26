@@ -527,6 +527,43 @@ def refused_end_body(event: dict[str, Any]) -> str:
     return f"{end} {end_refusal(event)}"
 
 
+def _argv(value: object) -> str:
+    """Return a recorded command as a shell would take it; "" for none."""
+    return shlex.join(str(word) for word in value) if json_shape.is_array(value) else ""
+
+
+def verify_inferred_body(event: dict[str, Any]) -> str | None:
+    """Return the line of a gate adopted or dropped during a session.
+
+    Args:
+        event: A `verify.inferred` event.
+
+    Returns:
+        The line; None for the gate of a start, which the settings line shows.
+    """
+    if event.get("adopted_at") is None:
+        return None
+    if command := _argv(event.get("command")):
+        return f"verify gate adopted from {event.get('source', '')}: {command}"
+    dropped = _argv(event.get("dropped"))
+    # A row of an older journal holds neither the argv nor the reason.
+    named = f" ({event.get('why', '')}): {dropped}" if dropped else ""
+    return f"WARNING: verify gate dropped{named}"
+
+
+def verify_scoped_body(event: dict[str, Any]) -> str:
+    """Return the line of a gate that overran and now runs the tests nearest the change."""
+    paths = event.get("paths")
+    count = len(paths) if json_shape.is_array(paths) else 0
+    return f"WARNING: verify gate overran; it now runs {grammar.plural(count, 'test file')}"
+
+
+def verify_swapped_body(event: dict[str, Any]) -> str:
+    """Return the line of a gate that a resume changed, added or removed."""
+    was, now = _argv(event.get("was")) or "none", _argv(event.get("now")) or "none"
+    return f"verify gate changed on resume: was {was}, now {now}"
+
+
 def driver_set_body(event: dict[str, Any]) -> str:
     """Return the line of a change of the session's driver: the driver now, and the one before.
 
@@ -584,6 +621,9 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "compact.cleared": compact_cleared_body,
     "compact.cold_start": lambda e: str(e.get("message", "")),
     "driver.set": driver_set_body,
+    "verify.inferred": verify_inferred_body,
+    "verify.scoped": verify_scoped_body,
+    "verify.swapped": verify_swapped_body,
     "compact.summarize.done": compact_done_body,
     "compact.summarize.failed": compact_failed_body,
     "compact.too_long": compact_too_long_body,

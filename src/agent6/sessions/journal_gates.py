@@ -384,6 +384,10 @@ class VerifyInferred(journal.Event):
         default=None,
         description="Turn where the gate was adopted, restored or dropped.",
     )
+    dropped: tuple[str, ...] = pydantic.Field(
+        default=(), description="The argv of a gate that was dropped; empty for any other row."
+    )
+    why: str = pydantic.Field(default="", description="Why the gate was dropped.")
 
 
 class VerifyRequested(journal.Event):

@@ -270,7 +270,7 @@ class VerifyGate:
                 )
             ):
                 # An adopted gate that cannot run here is un-adopted; a configured one stays red.
-                cmd = " ".join(verdict.adopted)
+                cmd, dropped = " ".join(verdict.adopted), verdict.adopted
                 verdict.unadoptable.add(verdict.adopted)
                 verdict.adopted = ()
                 turn.verify_just_failed = False  # no verdict was produced
@@ -278,10 +278,13 @@ class VerifyGate:
                 self.dispatcher.drop_verify_command()
                 self.log(f"LOOP: verify un-adopted ({why}): {cmd}")
                 self.emit(
+                    # `command` stays empty: the manifest's pin of the gate is read from it.
                     journal_gates.VerifyInferred(
                         command=[],
                         source="unadopted",
                         adopted_at=turn.number,
+                        dropped=list(dropped),
+                        why=why,
                     )
                 )
                 turn.tool_results.append(

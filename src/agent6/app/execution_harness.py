@@ -58,7 +58,7 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
         event: One journal event.
         log: The run's text logger.
     """
-    if event.get("type") in (
+    listed = event.get("type") in (
         "agents_md.loaded",
         "compact.refused",
         "compact.too_long",
@@ -70,8 +70,13 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
         "parallel.child_continued",
         "parallel.child_merged",
         "parallel.returned",
-    ) or (event.get("type") == "compact.summarize.done" and event.get("reason") == "too_long"):
-        log(f"[agent6] {transcript_text.MARKER_BODIES[event['type']](event)}")
+        "verify.inferred",
+        "verify.scoped",
+        "verify.swapped",
+    ) or (event.get("type") == "compact.summarize.done" and event.get("reason") == "too_long")
+    # A builder returns None for a row that is no line, such as the gate of a start.
+    if listed and (body := transcript_text.MARKER_BODIES[event["type"]](event)) is not None:
+        log(f"[agent6] {body}")
 
 
 def start_header(

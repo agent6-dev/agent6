@@ -8610,6 +8610,10 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
         e.get("command") == () and e.get("source") == "unadopted" and e.get("adopted_at") == 4
         for e in events
     )
+    # The row keeps what was dropped and why, for the line the conversation shows.
+    (dropped,) = [e for e in events if e.get("source") == "unadopted"]
+    assert dropped["dropped"] and dropped["why"]
+    assert dropped["why"] in next(t for t in texts if "The adopted verify command" in t)
 
     # A configured gate with the same failure stays a red verify; nothing is un-adopted.
     wf2 = _wf(

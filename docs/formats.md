@@ -1399,6 +1399,8 @@ Shared fields: `source`.
 
 - `command` (`list`): Resolved verify argv; empty when no command is adopted.
 - `adopted_at` (`int, optional`): Turn where the gate was adopted, restored or dropped.
+- `dropped` (`list, optional`): The argv of a gate that was dropped; empty for any other row.
+- `why` (`str, optional`): Why the gate was dropped.
 
 ### verify.requested
 
