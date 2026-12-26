@@ -45,7 +45,7 @@ tour() {
   export AGENT6_DEMO_REPO="$home/demo"
   git clone -q --no-hardlinks "$ROOT" "$AGENT6_DEMO_REPO"  # /tmp is often another filesystem
   git -C "$AGENT6_DEMO_REPO" fetch -q "$ROOT/docs/screenshots/seed/stats-demo.bundle" \
-    '+refs/heads/*:refs/screenshots/heads/*' '+refs/agent6/*:refs/screenshots/agent6/*'
+    '+refs/heads/agent6/*:refs/heads/agent6/*' '+refs/agent6/*:refs/agent6/*'
   # The Git page commits under the repository's own identity.
   git -C "$AGENT6_DEMO_REPO" config user.name "agent6 demo"
   git -C "$AGENT6_DEMO_REPO" config user.email "demo@agent6.dev"

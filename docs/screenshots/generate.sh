@@ -37,7 +37,7 @@ export XDG_CACHE_HOME="$TMP/cache"
 DEMO="$TMP/demo"
 git clone -q --no-hardlinks "$ROOT" "$DEMO"  # /tmp is often another filesystem
 git -C "$DEMO" fetch -q "$ROOT/docs/screenshots/seed/stats-demo.bundle" \
-  '+refs/heads/*:refs/screenshots/heads/*' '+refs/agent6/*:refs/screenshots/agent6/*'
+  '+refs/heads/agent6/*:refs/heads/agent6/*' '+refs/agent6/*:refs/agent6/*'
 export AGENT6_DEMO_REPO="$DEMO"
 
 echo "screenshots: seeding fixtures into $TMP"
