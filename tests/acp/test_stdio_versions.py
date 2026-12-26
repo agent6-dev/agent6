@@ -495,7 +495,7 @@ def test_a_cancel_at_an_open_permission_is_no_denial_live_or_on_replay(
     provider, connect = scripted
     repo = tmp_path / "repo"
     with (tmp_path / "config.toml").open("a", encoding="utf-8") as config:
-        config.write('[harness.verify]\ncommand = ["true"]\nwhen = "never"\n')
+        config.write('[harness.verify]\ncommand = ["true"]\n[models.worker]\nverify = "never"\n')
     editor = connect(version)
     session = _open(editor, repo)
     provider.script.append(_chunk(tool, {"argv": ["true"]} if tool == "run_command" else {}))
