@@ -184,7 +184,9 @@ For [`@` path completion](usage.md#files-and-images-in-a-message), use the TUI o
   Up recalls past messages and Ctrl-R searches them.
   A steer from another surface answers the open prompt.
 - `/detach` hands the run to the background after its current turn (`agent6 attach` reattaches); Ctrl-Z prints the run's state and never suspends it
-- `/exit` and `/stop` leave the run resumable; `/stop`, `abort` or Ctrl-C at a pause, approval or question prompt stops it now, as `agent6 stop ID` does
+- `/exit` and `/stop` leave the run resumable.
+  At the pause menu, `/stop` or `abort` stops the run now, as `agent6 stop ID` does.
+  Ctrl-C at the pause menu, an approval prompt or a question prompt stops it now too.
 - `run -i` prompts after every commit.
   Enter continues the run.
   A [`/parallel` line](usage.md#worktrees-and-parallel-attempts) previews first.
