@@ -23,6 +23,7 @@ from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import merge_ops, ref_read, worktree_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.viewmodel import fork_history
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 
@@ -325,6 +326,34 @@ def test_undo_of_a_finished_run_journals_its_undone_end(
         finished=scan.finished, verification=scan.verification, stop_reason=scan.stop_reason
     )
     assert word == "undone"
+
+
+def test_the_fork_of_an_undo_holds_the_turns_before_the_message_alone(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The message taken back and the end of its execution are the undone run's, not the fork's."""
+    repo, _c1, _c2 = _run_that_moved_on(tmp_path, monkeypatch)
+    layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id="run-AAAA11")
+    events = [
+        {"type": "session.start", "mode": "run", "user_task": "do the thing"},
+        {"type": "model.call", "actor": "worker"},
+        {"type": "steer.injected", "text": "steer 1"},
+        {"type": "session.stop", "reason": "finish_session"},
+    ]
+    lines = [json.dumps(e) + "\n" for e in events]
+    layout.logs_path.write_text("".join(lines), encoding="utf-8")
+    for turn, rows in ((1, 1), (2, 3)):
+        checkpoint = layout.checkpoint_path(turn)
+        saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+        size = sum(map(len, lines[:rows]))
+        checkpoint.write_text(json.dumps(saved | {"journal_size": size}), encoding="utf-8")
+
+    result = undo.undo_fork((), layout.session_id, cwd=repo)
+
+    assert result is not None
+    (source,) = fork_history.source_rows(layout.session_dir.with_name(result[0]))
+    assert source.session_dir == layout.session_dir
+    assert [row["type"] for row in source.rows] == ["session.start"]
 
 
 def test_undo_puts_back_only_the_paths_the_run_changed(
