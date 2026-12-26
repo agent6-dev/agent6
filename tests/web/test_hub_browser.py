@@ -515,7 +515,7 @@ def test_a_pressed_button_keeps_the_focus_through_the_repaint_it_starts(
     page, errors = open_page(port)
     page.route("**/api/hub", lambda route: route.fulfill(json={"sessions": [row]}))
     page.route("**/api/sessions/prune", lambda route: route.fulfill(json={"ok": True}))
-    merged = {"ok": True, "same_paths": "", "titles": []}
+    merged: dict[str, object] = {"ok": True, "same_paths": "", "titles": []}
     page.route("**/api/session/run-A/merge", lambda route: route.fulfill(json=merged))
     page.goto(f"http://127.0.0.1:{port}/#/")
     expect(page.get_by_role("button", name="Merge…", exact=True)).to_be_visible()
