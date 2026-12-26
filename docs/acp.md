@@ -41,6 +41,7 @@ The message names and examples use v1 unless [v2](#what-v2-changes) is specified
 
 The editor appends `connect` to the launch command and runs `agent6 acp connect` in a separate terminal in the launch directory.
 This runs `agent6 connect`, which asks for the provider.
+It refuses a setting that the editor's `--config` files make invalid.
 Exit zero requires `auth/status` to report `authenticated` or `not_required` for the launch directory, including the editor's `--config` files.
 Skipping the default model keeps the saved credential but returns a nonzero exit code.
 

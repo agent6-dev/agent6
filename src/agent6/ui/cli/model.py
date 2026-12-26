@@ -213,7 +213,11 @@ def _read_route(
 
 
 def offer_default_model(
-    config_paths: tuple[pathlib.Path, ...], provider: str, *, to_repo: bool = False
+    config_paths: tuple[pathlib.Path, ...],
+    provider: str,
+    *,
+    to_repo: bool = False,
+    launch_paths: tuple[pathlib.Path, ...] = (),
 ) -> None:
     """Offer the model picker for `models.default` right after a provider connects.
 
@@ -224,6 +228,7 @@ def offer_default_model(
         config_paths: The `--config` files in command-line order, if any.
         provider: The provider that just connected.
         to_repo: Write the route to the repo config instead of the global one.
+        launch_paths: The editor's launch layers, which the config must load with.
     """
     hint = (
         f"Next: `agent6 model default {provider}/<model>` to set the required default,"
@@ -251,7 +256,12 @@ def offer_default_model(
         print(hint)
         return
     _cmd_model(
-        config_paths, role="default", route=f"{provider}/{picked}", effort="", to_repo=to_repo
+        config_paths,
+        role="default",
+        route=f"{provider}/{picked}",
+        effort="",
+        to_repo=to_repo,
+        launch_paths=launch_paths,
     )
 
 
@@ -262,6 +272,7 @@ def _cmd_model(
     route: str,
     effort: str,
     to_repo: bool,
+    launch_paths: tuple[pathlib.Path, ...] = (),
 ) -> int:
     """Show or set the model and reasoning effort for a role.
 
@@ -271,6 +282,7 @@ def _cmd_model(
         route: The `PROVIDER/MODEL` value; "" prompts or lists.
         effort: The reasoning effort to set.
         to_repo: Write to the repo config instead of the global one.
+        launch_paths: The editor's launch layers, which the config must load with.
 
     Returns:
         The exit code; 2 on a refused value.
@@ -305,7 +317,13 @@ def _cmd_model(
     )
     # The shared edit path validates before it writes, so a bad route never reaches config.toml.
     for r in roles:
-        err = write.set_config_leaves(pathlib.Path.cwd(), f"models.{r}", fields, to_repo=to_repo)
+        err = write.set_config_leaves(
+            pathlib.Path.cwd(),
+            f"models.{r}",
+            fields,
+            to_repo=to_repo,
+            explicit_paths=launch_paths,
+        )
         if err is not None:
             common.refuse(f"{provider}/{model} would make the config invalid:\n{err}")
             return 2

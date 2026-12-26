@@ -210,7 +210,11 @@ def _prompt_base_url(offered: str) -> tuple[str, bool]:
 
 
 def _write_provider_block(
-    name: str, fields: dict[str, io.ConfigLeafValue], *, to_repo: bool
+    name: str,
+    fields: dict[str, io.ConfigLeafValue],
+    *,
+    to_repo: bool,
+    config_paths: tuple[pathlib.Path, ...],
 ) -> str | None:
     """Write the block's leaves, before any credential is stored.
 
@@ -220,6 +224,7 @@ def _write_provider_block(
         name: The provider name.
         fields: The leaves to set.
         to_repo: Write the per-repo config instead of the global one.
+        config_paths: The editor's launch layers, which the config must load with.
 
     Returns:
         The refusal, or None once written: a file the write would make invalid, or an entry
@@ -227,7 +232,11 @@ def _write_provider_block(
     """
     try:
         err = write.set_config_leaves(
-            pathlib.Path.cwd(), f"providers.{name}", fields, to_repo=to_repo
+            pathlib.Path.cwd(),
+            f"providers.{name}",
+            fields,
+            to_repo=to_repo,
+            explicit_paths=config_paths,
         )
     except validation.ConfigError as exc:
         return str(exc)
@@ -543,6 +552,7 @@ def _write_shown_values(
     template: dict[str, str | list[str]],
     target: pathlib.Path,
     to_repo: bool,
+    config_paths: tuple[pathlib.Path, ...],
 ) -> int:
     """Prompt for the base URL when the format takes one, then write what the prompts showed.
 
@@ -555,6 +565,7 @@ def _write_shown_values(
         template: The connection settings for the name, empty for a custom name.
         target: The config file connect edits.
         to_repo: Write the per-repo config instead of the global one.
+        config_paths: The editor's launch layers, which the config must load with.
 
     Returns:
         0 once written or already held; 2 after an invalid URL or a refused edit.
@@ -619,7 +630,8 @@ def _write_shown_values(
     if all(value is None for value in fields.values()):
         print(f"[providers.{name}] in {target} already holds these values.")
         return 0
-    if (refusal := _write_provider_block(name, fields, to_repo=to_repo)) is not None:
+    refusal = _write_provider_block(name, fields, to_repo=to_repo, config_paths=config_paths)
+    if refusal is not None:
         common.refuse(refusal)
         return 2
     print(f"Wrote [providers.{name}] to {target}.")
@@ -780,7 +792,7 @@ def _cmd_connect(  # noqa: PLR0911
     flow: str | None = None,
     status: bool = False,
     config_paths: tuple[pathlib.Path, ...] = (),
-    provider_paths: tuple[pathlib.Path, ...] = (),
+    launch_paths: tuple[pathlib.Path, ...] = (),
 ) -> int:
     """Interactively add a provider and its key or sign-in.
 
@@ -797,7 +809,7 @@ def _cmd_connect(  # noqa: PLR0911
         flow: How ChatGPT or a configured issuer signs in; None defaults to auto.
         status: List local credential state and free live checks instead.
         config_paths: Explicit config overlays for status, MCP and the model picker.
-        provider_paths: The editor's launch layers for the provider prompts and credential.
+        launch_paths: The editor's launch layers, for the provider prompts and every write.
 
     Returns:
         The exit code; 2 on a refused name, format or config edit.
@@ -834,7 +846,7 @@ def _cmd_connect(  # noqa: PLR0911
     template_format = str(template.get("backend", ""))
     target = paths.repo_config_path(pathlib.Path.cwd()) if to_repo else paths.global_config_path()
     try:
-        current = _current(name, target, to_repo, provider_paths)
+        current = _current(name, target, to_repo, launch_paths)
     except validation.ConfigError as exc:
         if not logout:
             common.error(str(exc))
@@ -850,7 +862,7 @@ def _cmd_connect(  # noqa: PLR0911
     try:
         # The model step reads the --config files, so a kept key goes where they send it.
         before = _current(name, target, to_repo, config_paths)
-        rc = _write_shown_values(name, backend, current, template, target, to_repo)
+        rc = _write_shown_values(name, backend, current, template, target, to_repo, launch_paths)
         if rc == 0:
             after = _current(name, target, to_repo, config_paths)
             rc = _credential_step(
@@ -860,11 +872,11 @@ def _cmd_connect(  # noqa: PLR0911
                 verify is not False,
                 sent_to=_moved_to(name, before, after, to_repo),
                 to_repo=to_repo,
-                config_paths=provider_paths,
+                config_paths=launch_paths,
             )
     except (validation.ConfigError, secret_store.SecretsError) as exc:
         common.error(str(exc))
         return 2
     if rc == 0:
-        model.offer_default_model(config_paths, name, to_repo=to_repo)
+        model.offer_default_model(config_paths, name, to_repo=to_repo, launch_paths=launch_paths)
     return rc

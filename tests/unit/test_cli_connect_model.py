@@ -1827,6 +1827,82 @@ def test_acp_connect_refuses_a_sign_in_the_editors_launch_config_contradicts(
     assert "api_key_env" in capsys.readouterr().err
 
 
+_WORK_ENTRY = '[providers.work]\nbackend = "openai"\nbase_url = "https://models.example"\n'
+
+
+@pytest.mark.parametrize(
+    ("launch", "held", "answers", "reason"),
+    [
+        pytest.param(
+            '[providers.work]\ndeployment = "vertex"\n',
+            _WORK_ENTRY,
+            ["responses", "https://models.example"],
+            "backend 'responses' supports deployment 'direct' only",
+            id="over a complete entry",
+        ),
+        pytest.param(
+            '[providers.work]\nservice_tier = "flex"\n',
+            "",
+            ["anthropic", "https://models.example"],
+            "providers.work.service_tier: Extra inputs are not permitted",
+            id="completing an entry the launch config starts",
+        ),
+        pytest.param(
+            '[models.default]\neffort = "high"\ntemperature = 0.3\n',
+            _WORK_ENTRY.replace("openai", "anthropic"),
+            ["", "", "none", "claude-x"],
+            "models.default.temperature = 0.3",
+            id="the default model",
+        ),
+    ],
+)
+def test_acp_connect_refuses_leaves_the_editors_launch_config_contradicts(
+    iso: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    launch: str,
+    held: str,
+    answers: list[str],
+    reason: str,
+) -> None:
+    """Leaves checked against the files alone landed, and the editor's config no longer loaded."""
+    pathlib.Path("editor.toml").write_text(launch)
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text(held)
+    _connect_terminal(monkeypatch, "\n".join(["work", *answers]) + "\n")
+    assert cli_entry.main(["--config", "editor.toml", "acp", "connect"]) == 2
+    assert config.read_text() == held
+    assert not paths.secrets_path().exists()
+    err = capsys.readouterr().err
+    assert "REFUSING:" in err and reason in err
+
+
+@pytest.mark.parametrize(
+    ("launch", "held"),
+    [
+        pytest.param("[review]\nstale = 1\n", "", id="a stale launch value"),
+        pytest.param(
+            '[models.default]\neffort = "high"\n',
+            "[providers.work]\nstale = 1\n",
+            id="a stale value in the written file",
+        ),
+    ],
+)
+def test_acp_connect_writes_into_a_config_the_leaves_did_not_break(
+    iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch, launch: str, held: str
+) -> None:
+    """Under launch layers as without them, a config broken before the write takes it."""
+    pathlib.Path("editor.toml").write_text(launch)
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text(held)
+    _connect_terminal(monkeypatch, "work\nopenai\nhttps://models.example\nsaved\n")
+    assert cli_entry.main(["--config", "editor.toml", "acp", "connect"]) == 2
+    entry = tomllib.loads(config.read_text())["providers"]["work"]
+    assert (entry["backend"], entry["base_url"]) == ("openai", "https://models.example")
+
+
 def test_acp_connect_uses_the_editors_credential_source(
     iso: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

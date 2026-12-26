@@ -241,6 +241,7 @@ def _write_fields(
     *,
     to_repo: bool,
     whole: bool,
+    explicit_paths: tuple[pathlib.Path, ...] = (),
 ) -> str | None:
     """Edit one `[table]` under the config lock and validate each leaf the edit writes.
 
@@ -250,6 +251,7 @@ def _write_fields(
         fields: The leaves; a None value is omitted.
         to_repo: The repo layer instead of the global one.
         whole: Replace the table's block; False upserts each leaf beside its siblings.
+        explicit_paths: The `--config FILE` layers the edited files must load under too.
 
     Returns:
         The error when the edit would leave an invalid config, else None.
@@ -270,7 +272,9 @@ def _write_fields(
         else:
             for key, val in written:
                 text = io.upsert_leaf_text(text, key, val, path=target)
-        return write_validation.write_validated(repo_root, target, text, written=written)
+        return write_validation.write_validated(
+            repo_root, target, text, written=written, explicit_paths=explicit_paths
+        )
 
 
 def preset_remove_layer(repo_root: pathlib.Path, preset: str) -> str:
@@ -402,6 +406,7 @@ def set_config_leaves(
     fields: dict[str, io.ConfigLeafValue],
     *,
     to_repo: bool = False,
+    explicit_paths: tuple[pathlib.Path, ...] = (),
 ) -> str | None:
     """Upsert individual `[table]` leaves, preserving sibling keys and comments.
 
@@ -412,6 +417,7 @@ def set_config_leaves(
         table: The table name.
         fields: The leaves; a None value is omitted.
         to_repo: The repo layer instead of the global one.
+        explicit_paths: The `--config FILE` layers the edited files must load under too.
 
     Returns:
         The error when the edit would leave an invalid config, else None.
@@ -420,7 +426,9 @@ def set_config_leaves(
         ConfigError: The target does not parse, or the surgery refuses a leaf.
         OperatorError: The target cannot be written.
     """
-    return _write_fields(repo_root, table, fields, to_repo=to_repo, whole=False)
+    return _write_fields(
+        repo_root, table, fields, to_repo=to_repo, whole=False, explicit_paths=explicit_paths
+    )
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

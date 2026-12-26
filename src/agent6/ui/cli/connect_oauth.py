@@ -20,20 +20,11 @@ import subprocess
 import sys
 import threading
 import time
-import tomllib
 from typing import override
 from urllib import parse
 
 from agent6 import child_env, paths
-from agent6.config import (
-    io,
-    layer,
-    layer_data,
-    provider_config,
-    validation,
-    write,
-    write_validation,
-)
+from agent6.config import io, layer, provider_config, validation, write, write_validation
 from agent6.providers import (
     oauth_chatgpt,
     oauth_profile,
@@ -251,11 +242,9 @@ def prompt_credential(
         if effective.origin(style) is None and entry.auth_style != "bearer":
             text = io.upsert_leaf_text(text, style, "bearer", path=target)
         text = io.upsert_table_text(text, f"{key}.oauth", settings)
-        # `write_validated` reads the files alone; a run here reads the launch layers too.
-        layer.load_effective(
-            repo, config_paths, candidate=layer_data.Candidate(target, tomllib.loads(text))
-        )
-        if refusal := write_validation.write_validated(repo, target, text, to_repo=to_repo):
+        if refusal := write_validation.write_validated(
+            repo, target, text, to_repo=to_repo, explicit_paths=config_paths
+        ):
             raise validation.ConfigError(refusal)
     return "oauth"
 

@@ -18,20 +18,26 @@ from agent6.config import io, layer, layer_data, provider_config, validation
 from agent6.config import model as config_model
 
 
-def merged_config_error(repo_root: pathlib.Path, *, allow_pack: bool = False) -> str | None:
+def merged_config_error(
+    repo_root: pathlib.Path,
+    explicit_paths: tuple[pathlib.Path, ...] = (),
+    *,
+    allow_pack: bool = False,
+) -> str | None:
     """Return the merged config's load error as it sits on disk, or None.
 
     `write_validated` tells an edit's breakage from an older one elsewhere by it.
 
     Args:
         repo_root: The repo.
+        explicit_paths: The `--config FILE` layers in command-line order.
         allow_pack: Allow config reads while replacing a workspace pack.
 
     Returns:
         The error message, or None when the config loads.
     """
     try:
-        layer.load_effective(repo_root, (), allow_pack=allow_pack)
+        layer.load_effective(repo_root, explicit_paths, allow_pack=allow_pack)
     except validation.ConfigError as exc:
         return str(exc)
     return None
@@ -278,11 +284,13 @@ def write_validated(
     written: Sequence[tuple[str, object]] = (),
     to_repo: bool = False,
     allow_pack: bool = False,
+    explicit_paths: tuple[pathlib.Path, ...] = (),
 ) -> str | None:
     """Write an edit's text to a config file when the edit validates; a refusal writes nothing.
 
     A config that was already invalid takes the edit, or a stale value in an unedited layer
-    would refuse every write; `agent6 config fix` removes it. The caller holds
+    would refuse every write; `agent6 config fix` removes it. The table an edit completes must
+    load under the `--config` layers, which can hold a part of it. The caller holds
     `writing_config` from its read of the file.
 
     Args:
@@ -293,6 +301,7 @@ def write_validated(
             as the text holds it, so a value a higher layer masks in the merge is caught here.
         to_repo: The target is the repo layer, so a command in the error keeps `--repo`.
         allow_pack: Allow config reads while replacing a workspace pack.
+        explicit_paths: The `--config FILE` layers the edited files must load under too.
 
     Returns:
         The error when the edit would break the config, else None.
@@ -317,16 +326,29 @@ def write_validated(
             is not None
         ):
             return value_err
-    try:
-        layer.load_effective(
-            repo_root, (), allow_pack=allow_pack, candidate=layer_data.Candidate(target, doc)
-        )
-    except validation.ConfigError as exc:
-        # A config broken before this edit is not this edit's to refuse.
-        if merged_config_error(repo_root, allow_pack=allow_pack) is None:
-            return str(exc) + whole_table_hint(exc, written, to_repo=to_repo)
+    candidate = layer_data.Candidate(target, doc)
+    files_load = True
+    for explicit in dict.fromkeys(((), explicit_paths)):
+        try:
+            layer.load_effective(repo_root, explicit, allow_pack=allow_pack, candidate=candidate)
+        except validation.ConfigError as exc:
+            completes = bool(explicit) and files_load and names_written_table(exc, written)
+            # A config broken before this edit is not this edit's to refuse.
+            if completes or merged_config_error(repo_root, explicit, allow_pack=allow_pack) is None:
+                return str(exc) + whole_table_hint(exc, written, to_repo=to_repo)
+            files_load = False
     portable.atomic_write(target, text)
     return None
+
+
+def names_written_table(exc: validation.ConfigError, written: Sequence[tuple[str, object]]) -> bool:
+    """Return whether a load error is at or under a table the edit wrote a leaf of."""
+    cause = exc.__cause__
+    if not isinstance(cause, pydantic.ValidationError):
+        return False
+    tables = [io.split_key(key)[:-1] for key, _ in written]
+    keys = [provider_config.file_key(issue["loc"]) for issue in cause.errors()]
+    return any(key[: len(table)] == table for key in keys for table in tables)
 
 
 def whole_table_hint(
