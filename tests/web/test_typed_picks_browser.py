@@ -215,3 +215,35 @@ def test_lines_in_new_work_set_its_pickers(
     assert argvs == [["run", *flags, "--", "port it"]]
     errors[:] = [e for e in errors if "422" not in e]
     assert not errors
+
+
+@pytest.mark.usefixtures("session")
+def test_the_word_after_each_command_completes(
+    open_page: OpenPage,  # noqa: F811
+    port: int,  # noqa: F811
+) -> None:
+    """The popup offered nothing after the three words."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/{pickers.NAME}")
+    entry = page.locator(".composer textarea")
+    expect(page.locator(".composer .pickers")).to_be_visible()
+    for typed, name, options, completed in (
+        ("/model sm", "Roles and model ids", ["small"], "/model small"),
+        ("/effort hi", "Efforts", ["high", "xhigh"], "/effort high"),
+        ("/preset ch", "Presets", ["cheap"], "/preset cheap"),
+    ):
+        entry.fill("")
+        entry.press_sequentially(typed)
+        popup = page.get_by_role("listbox", name=name)
+        expect(popup.get_by_role("option")).to_have_text(options)
+        entry.press("Tab")
+        expect(entry).to_have_value(completed)
+    # One word: no list of models and no effort before a colon.
+    for typed in ("/model deep,sm", "/model high:sm", "/model small no"):
+        entry.fill("")
+        entry.press_sequentially(typed)
+        page.wait_for_timeout(300)
+        expect(page.locator(".ac-pop")).to_have_count(0)
+    assert not errors

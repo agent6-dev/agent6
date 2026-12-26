@@ -554,7 +554,8 @@ Surface = Literal[
 ]
 
 
-Completes = Literal["", "models", "running"]
+# `models` completes each item of a `/parallel` spec; every other kind is one word.
+Completes = Literal["", "efforts", "models", "presets", "running", "selectors"]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -714,6 +715,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         _PICK,
         "agent6.ui.typed_picks.live_pick",
         _at("child"),
+        completes="selectors",
     ),
     SlashCommand(
         "/effort [LEVEL]",
@@ -722,6 +724,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         _PICK,
         "agent6.ui.typed_picks.live_pick",
         _at("child"),
+        completes="efforts",
     ),
     SlashCommand(
         "/preset [NAME]",
@@ -730,6 +733,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         _NEXT,
         "agent6.ui.typed_picks.live_pick",
         _PICK - _NEXT | _at("child"),
+        completes="presets",
     ),
     SlashCommand(
         "/standing <text>",

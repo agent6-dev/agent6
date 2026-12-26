@@ -235,3 +235,36 @@ def test_lines_in_a_new_session_set_its_pickers(
     asyncio.run(scenario())
     flags = ["--preset", "cheap", "--model=reviewer", "--effort=max", "--", "port it"]
     assert argvs == [["run", *flags]]
+
+
+def test_tab_completes_the_word_after_each_command(
+    repo: pathlib.Path,  # noqa: F811
+) -> None:
+    """Tab left the composer, and the hint line showed nothing for the three."""
+    session = pickers._ended(repo, "own-AAA111", "chatgpt/gpt-6.3-astra", "worker")
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(session)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pickers._resume_row(app, pilot)
+            bar = app._conv.query_one("#conv-input", composer.SteerInput)
+            hint = app._conv.query_one("#conv-completions", composer.SteerCompletions)
+            for typed, shown, completed in (
+                ("/model sm", "models: small", "/model small"),
+                ("/effort hi", "efforts: high  xhigh", "/effort high"),
+                ("/preset ch", "presets: cheap", "/preset cheap"),
+                ("/model nosuch", "no matching role or model id", "/model nosuch"),
+                ("/effort nosuch", "no matching effort", "/effort nosuch"),
+                ("/preset nosuch", "no matching preset", "/preset nosuch"),
+            ):
+                bar.focus()
+                bar.clear()
+                bar.insert(typed)
+                await waits.wait_for(
+                    pilot, lambda want=shown: str(hint.render()).startswith(want), shown
+                )
+                if completed != typed:
+                    await pilot.press("tab")
+                    assert (bar.text, app.focused) == (completed, bar)
+
+    asyncio.run(scenario())

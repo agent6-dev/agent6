@@ -325,7 +325,7 @@ def _line_reader(
         return stop() or ipc_steer.steer_answer_written(session_dir)
 
     def arguments(kind: str) -> tuple[str, ...]:
-        if kind == "models":
+        if kind in ("models", "selectors"):
             return models
         return directive_completion.complete_arguments(
             kind, cwd=pathlib.Path.cwd(), config_paths=(), session_dir=session_dir

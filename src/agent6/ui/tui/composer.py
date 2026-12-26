@@ -514,20 +514,16 @@ class SteerInput(widgets.TextArea):
         if not (found := self.argument_completions()):
             return None
         fragment, matches = found
+        name, none = directive_completion.HINTS[fragment.kind]
         if not matches:
-            return rich_text.Text(
-                "no matching role or model id" if fragment.kind == "models" else "no matching ids",
-                style="dim",
-            )
+            return rich_text.Text(none, style="dim")
         shown = matches[:8]
         more = (
             f"  (+{len(matches) - len(shown)} more, keep typing)"
             if len(matches) > len(shown)
             else ""
         )
-        return rich_text.Text.assemble(
-            (f"{fragment.kind}: ", "dim"), "  ".join(shown), (more, "dim")
-        )
+        return rich_text.Text.assemble((f"{name}: ", "dim"), "  ".join(shown), (more, "dim"))
 
     def _complete_argument(self) -> bool:
         """Return whether Tab completed an argument or held an ambiguous prefix."""

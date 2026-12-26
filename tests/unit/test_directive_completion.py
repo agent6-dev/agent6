@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import inspect
+import pathlib
+from collections.abc import Callable
 
 import pytest
 
 from agent6 import directive
+from agent6.config import layer_presets
 from agent6.ui import directive_completion
 from agent6.ui.cli import menu_input, steer_menu
 from agent6.ui.tui import composer
 from agent6.ui.web import page
+from tests.unit import test_picker_rows
 
 
 def test_argument_completers_never_name_a_command() -> None:
@@ -115,3 +119,82 @@ def test_argument_fragment_none_without_a_leading_directive() -> None:
     assert _fragment("do this /parallel 2") is None
     # /parallel embedded in a path is not whitespace-delimited: not a directive
     assert _fragment("edit src/parallel foo") is None
+
+
+Arguments = Callable[[str], tuple[str, ...]]
+_LEVELS = ("auto", "off", "low", "medium", "high", "xhigh", "max")
+
+
+@pytest.mark.parametrize(
+    ("line", "kind", "text"),
+    [
+        ("/model sm", "selectors", "sm"),
+        ("/Model ", "selectors", ""),
+        # One word: no list and no effort, which `/parallel` takes.
+        ("/model deep,sm", "selectors", "deep,sm"),
+        ("/model high:sm", "selectors", "high:sm"),
+        ("/model small now", None, None),
+        ("/effort h", "efforts", "h"),
+        ("/preset ch", "presets", "ch"),
+    ],
+)
+def test_a_pick_completes_one_word(line: str, kind: str | None, text: str | None) -> None:
+    fragment = directive_completion.argument_fragment(line, len(line), "resume")
+    assert (fragment and fragment.kind, fragment and fragment.text) == (kind, text)
+
+
+def test_a_running_session_completes_no_preset() -> None:
+    """It refuses the name, so nothing is offered for it."""
+    surfaces: tuple[directive.Surface, ...] = ("steer", "pause")
+    for surface in surfaces:
+        assert directive_completion.argument_fragment("/preset ch", 10, surface) is None
+        fragment = directive_completion.argument_fragment("/model sm", 9, surface)
+        assert fragment is not None and fragment.kind == "selectors"
+
+
+def test_the_values_are_those_of_the_flags(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`/model` offers what `--model` completes, `/preset` what `--preset` does."""
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "over.toml"
+    config.write_text(test_picker_rows.CONFIG + test_picker_rows.ROLES + test_picker_rows.PRESET)
+
+    def values(kind: str, preset: str = "") -> tuple[str, ...]:
+        return directive_completion.complete_arguments(
+            kind, cwd=tmp_path, config_paths=(config,), session_dir=None, preset=preset
+        )
+
+    roles = ("deep", "default", "helper", "planner", "reviewer", "small", "worker")
+    assert values("selectors")[: len(roles)] == roles
+    assert values("selectors") == values("models")
+    assert "chatgpt/gpt-6.1-terra" in values("selectors")
+    assert "tiny" in values("selectors", preset="cheap")
+    assert values("efforts") == _LEVELS
+    assert values("presets") == tuple(layer_presets.available_preset_names(tmp_path, (config,)))
+    assert {"none", "cheap"} <= set(values("presets"))
+
+
+def test_the_pause_menu_completes_the_model_and_the_effort(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The menu reads the roles of the `--config` file, as its `/model` does."""
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "over.toml"
+    config.write_text(test_picker_rows.CONFIG + test_picker_rows.ROLES)
+    offered: list[Callable[[str], tuple[str, ...]]] = []
+
+    def read_line(
+        *_args: object, arguments: Callable[[str], tuple[str, ...]], **_kw: object
+    ) -> str:
+        offered.append(arguments)
+        return ""
+
+    monkeypatch.setattr(menu_input, "read_line", read_line)
+    session = tmp_path / "session"
+    session.mkdir()
+    (session / "logs.jsonl").write_text('{"type": "session.start", "mode": "run"}\n')
+    assert steer_menu.pause_menu(session, config_paths=(config,)) == ""
+    for line, found in (("/model sm", ["small"]), ("/effort x", ["xhigh", "max"])):
+        fragment = directive_completion.argument_fragment(line, len(line), "pause")
+        assert fragment is not None and fragment.matches(offered[0](fragment.kind)) == found

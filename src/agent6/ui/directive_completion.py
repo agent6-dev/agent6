@@ -6,9 +6,10 @@ import contextlib
 import dataclasses
 import pathlib
 import re
+from typing import get_args
 
-from agent6 import directive
-from agent6.config import layer, validation
+from agent6 import directive, kinds
+from agent6.config import layer, layer_presets, validation
 from agent6.models import choices
 from agent6.sessions import lineage, manifest, process, shells
 
@@ -64,7 +65,11 @@ def complete_arguments(
     """
     if kind == "running" and session_dir is not None:
         return stoppable_ids(session_dir)
-    if kind == "models":
+    if kind == "efforts":
+        return get_args(kinds.EffortSetting)
+    if kind == "presets":
+        return tuple(layer_presets.available_preset_names(cwd, config_paths))
+    if kind in ("models", "selectors"):
         recorded = ""
         if session_dir is not None:
             with contextlib.suppress(manifest.ManifestError):
@@ -75,6 +80,16 @@ def complete_arguments(
             return ()
         return tuple(choices.selector_choices(effective.config))
     return ()
+
+
+# What a hint names each kind, and what it says when nothing matches.
+HINTS: dict[directive.Completes, tuple[str, str]] = {
+    "efforts": ("efforts", "no matching effort"),
+    "models": ("models", "no matching role or model id"),
+    "presets": ("presets", "no matching preset"),
+    "running": ("running", "no matching ids"),
+    "selectors": ("models", "no matching role or model id"),
+}
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -47,6 +47,7 @@ function unpointPopup(entry, box) {
   if (entry.getAttribute('aria-controls') !== box.id) return;
   entry.removeAttribute('aria-controls'); entry.removeAttribute('aria-activedescendant');
 }
+const COMPLETION_NAMES = { efforts: 'Efforts', models: 'Roles and model ids', presets: 'Presets', running: 'Running ids', selectors: 'Roles and model ids' };
 // The fragment matches directive_completion.argument_fragment.
 function attachDirectiveCompletion(task, root, offered, session = () => '', preset = () => '') {
   let request = null, box = null, items = [], active = -1, timer;
@@ -58,7 +59,7 @@ function attachDirectiveCompletion(task, root, offered, session = () => '', pres
     const word = first[1].toLowerCase();
     const kind = offered().find(([name]) => name === word)?.[2];
     if (!kind) return null;
-    if (kind === 'running') {
+    if (kind !== 'models') { // one word
       const fragStart = /^\s*\S+\s+/.exec(v)[0].length;
       const arg = v.slice(fragStart).trimEnd();
       if (caret < fragStart || /\s/.test(arg)) return null;
@@ -118,7 +119,7 @@ function attachDirectiveCompletion(task, root, offered, session = () => '', pres
     if (!f) { close(); return; }
     const query = new URLSearchParams();
     if (session()) query.set('session', session());
-    if (f.kind === 'models' && preset()) query.set('preset', preset());
+    if ((f.kind === 'models' || f.kind === 'selectors') && preset()) query.set('preset', preset());
     const url = '/api/directive/completion/' + f.kind + (query.size ? '?' + query : '');
     if (request?.url !== url) { close(); load(url); return; }
     // The running ids change while the entry holds the fragment; the roles and model ids do not.
@@ -136,7 +137,7 @@ function attachDirectiveCompletion(task, root, offered, session = () => '', pres
     if (active >= items.length) active = -1;
     if (!box) {
       box = el('div', 'ac-pop'); box.id = 'completion-' + ++completionLists; box.setAttribute('role', 'listbox');
-      box.setAttribute('aria-label', f.kind === 'models' ? 'Roles and model ids' : 'Running ids');
+      box.setAttribute('aria-label', COMPLETION_NAMES[f.kind]);
       root.appendChild(box); task.setAttribute('aria-controls', box.id);
     }
     box.textContent = '';
