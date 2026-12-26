@@ -5,9 +5,10 @@
 from __future__ import annotations
 
 import difflib
+import functools
 import pathlib
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated, get_args, get_origin
 
 import pydantic
@@ -196,6 +197,94 @@ def set_key_refusal(key: str, value: object = None) -> str | None:
     )
 
 
+def _nested(
+    parts: list[str], value: object, section: dict[str, object] | None = None
+) -> dict[str, object]:
+    """Return a table that holds a value at a key, beside the sibling leaves of its section."""
+    nested: dict[str, object] = {}
+    cur = nested
+    for part in parts[:-1]:
+        child: dict[str, object] = dict(section or {}) if part == parts[-2] else {}
+        cur[part] = child
+        cur = child
+    cur[parts[-1]] = value
+    return nested
+
+
+def _preset_error(parts: list[str], value: object, check: Callable[..., str | None]) -> str | None:
+    """Validate a value written to a preset, to a key in one or to the table of all presets.
+
+    Args:
+        parts: The parts of the key.
+        value: The value.
+        check: `written_value_error` with the write's settings.
+
+    Returns:
+        The refusal, or None.
+    """
+    if len(parts) > 1:
+        body = _nested(parts[2:], value) if len(parts) > 2 else value
+        if not json_shape.is_object(body):
+            return f"{io.render_key(parts)}: must be a table, got {type(body).__name__}"
+        if layer_data.own_selector(body) is not None:
+            selector = io.render_key((*parts[:2], "agent6", "preset"))
+            return f"{selector}: a preset cannot name another preset"
+    # The schema forbids the table itself; a preset's key validates as the Config key.
+    if len(parts) > 2:
+        return check(io.render_key(parts[2:]), value)
+    each = functools.partial(check, section=None, whole_preset=True)
+    return _keys_error(parts, value, each) if json_shape.is_object(value) else None
+
+
+def _keys_error(
+    parts: list[str], table: dict[str, object], check: Callable[[str, object], str | None]
+) -> str | None:
+    """Return the first refusal of a table's keys, each checked as if it was written alone.
+
+    Args:
+        parts: The parts of the table's key.
+        table: The table.
+        check: `written_value_error` with the write's settings.
+
+    Returns:
+        The refusal in the words the key alone gets, or None.
+    """
+    for name, value in table.items():
+        key = io.render_key((*parts, name))
+        if refusal := set_key_refusal(key, value) or check(key, value):
+            return refusal
+    return None
+
+
+def _partial_entry(
+    err: pydantic_core.ErrorDetails, nested: dict[str, object]
+) -> tuple[list[str], dict[str, object]] | None:
+    """Return the provider or the MCP server that an error refuses for what another layer can hold.
+
+    Args:
+        err: The error.
+        nested: The table that was validated.
+
+    Returns:
+        The parts of its key and its leaves; None for an error at a key, at an unknown table, in
+        another section, or at a server that has its `command` or its `url`.
+    """
+    at: list[str] = []
+    table: object = nested
+    for part in map(str, err["loc"]):
+        if json_shape.is_object(table) and part in table:
+            at.append(part)
+            table = table[part]
+        elif part not in get_args(provider_config.Backend):  # the branch of the union: no key
+            return None
+    if not json_shape.is_object(table) or err["type"] == "extra_forbidden":
+        return None
+    unstarted = at[:2] == ["mcp", "servers"] and not table.keys() & {"command", "url"}
+    if at[:1] != ["providers"] and not unstarted:
+        return None
+    return at, {k: v for k, v in table.items() if not json_shape.is_object(v)}
+
+
 def written_value_error(
     key: str,
     value: object,
@@ -204,6 +293,7 @@ def written_value_error(
     section: dict[str, object] | None = None,
     to_repo: bool = False,
     allow_pack: bool = False,
+    whole_preset: bool = False,
 ) -> str | None:
     """Validate a written `key = value` on its own, independent of the layer merge.
 
@@ -217,6 +307,8 @@ def written_value_error(
         section: The section's sibling leaves, so a rule spanning two keys sees them.
         to_repo: The write targets the repo layer, so a command in the error keeps `--repo`.
         allow_pack: Allow config reads while replacing a workspace pack.
+        whole_preset: The value is in a preset written as a table. Another layer can complete a
+            provider or an MCP server in it, so one refused as a whole is judged by its leaves.
 
     Returns:
         An error at the key, under it, or at a parent of it; None when the value is
@@ -225,34 +317,25 @@ def written_value_error(
     """
     parts = io.split_key(key)
     key = io.render_key(parts)
+    check = functools.partial(
+        written_value_error, repo_root=repo_root, to_repo=to_repo, allow_pack=allow_pack
+    )
     if parts[0] == "presets":
-        # The schema forbids the table itself; a preset's leaf validates as the Config leaf.
-        if len(parts) > 2:
-            return written_value_error(
-                io.render_key(parts[2:]),
-                value,
-                repo_root=repo_root,
-                section=section,
-                to_repo=to_repo,
-                allow_pack=allow_pack,
-            )
-        return None
+        in_preset = functools.partial(check, section=section, whole_preset=whole_preset)
+        return _preset_error(parts, value, in_preset)
     if parts[0] == "providers" and len(parts) == 3:
         return provider_key_refusal(key) or provider_field_error(key, parts[2], value)
-    nested: dict[str, object] = {}
-    cur = nested
-    for part in parts[:-1]:
-        child: dict[str, object] = dict(section or {}) if part == parts[-2] else {}
-        cur[part] = child
-        cur = child
-    cur[parts[-1]] = value
+    nested = _nested(parts, value, section)
     try:
         config_model.Config.model_validate(nested, context=validation.PART)
     except pydantic.ValidationError as exc:
         for err in exc.errors():
-            message = error_about(
-                err, key, value, repo_root, to_repo=to_repo, allow_pack=allow_pack
-            )
+            if whole_preset and (entry := _partial_entry(err, nested)):
+                message = _keys_error(*entry, check)
+            else:
+                message = error_about(
+                    err, key, value, repo_root, to_repo=to_repo, allow_pack=allow_pack
+                )
             if message is not None:
                 return message
     except validation.ConfigError as exc:

@@ -970,6 +970,99 @@ def test_a_preset_leaf_is_validated_and_has_an_inverse(
     assert "unset" in capsys.readouterr().out
 
 
+_NO_NETWORK = "sandbox.network: Input should be 'auto', 'session', 'listed' or 'host'"
+_ROLE_NAME = (
+    "role name 'a/b' is not valid (start with an ASCII letter, then use only ASCII letters,"
+    " digits, '-', '_')."
+)
+_NO_SELECTOR = "presets.x.agent6.preset: a preset cannot name another preset"
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        (
+            "presets.x",
+            '{ harness = { parallel = { judges = ["0"] } } }',
+            "harness.parallel.judges: parallel child count must be >= 1",
+        ),
+        (
+            "presets.x",
+            "{ nosuch = { a = 1 } }",
+            "unknown config key 'nosuch' (see `agent6 config show`)",
+        ),
+        ("presets.x", '{ sandbox = { network = "banana" } }', _NO_NETWORK),
+        ("presets.x", '{ models = { "a/b" = { model = "p/q" } } }', _ROLE_NAME),
+        ("presets", '{ x = { sandbox = { network = "banana" } } }', _NO_NETWORK),
+        ("presets.x", "5", "presets.x: must be a table, got int"),
+        ("presets", "{ x = 5 }", "presets.x: must be a table, got int"),
+        ("presets.x", '{ agent6 = { preset = "review" } }', _NO_SELECTOR),
+        ("presets.x.agent6", '{ preset = "review" }', _NO_SELECTOR),
+        ("presets.x.agent6.preset", "review", _NO_SELECTOR),
+        # A preset can have the name of a section.
+        (
+            "presets",
+            '{ agent6 = { preset = "review" } }',
+            "unknown config key 'preset': moved config key; use agent6.preset",
+        ),
+        # A key after a valid one.
+        (
+            "presets.x",
+            '{ review = { concurrency = 2 }, sandbox = { network = "banana" } }',
+            _NO_NETWORK,
+        ),
+        # A key of an entry that another layer has to complete, and entries that none can.
+        (
+            "presets.x",
+            '{ providers = { acme = { base_url = "h.example/v1" } } }',
+            "providers.acme.base_url: base_url 'h.example/v1' must start with http:// or https://",
+        ),
+        (
+            "presets.x",
+            '{ mcp = { servers = { s = { command = ["a"], url = "https://h.example/x" } } } }',
+            "mcp.servers.s: set exactly one of `command` (spawn) or `url` (connect)",
+        ),
+        (
+            "presets.x",
+            '{ models = { worker = { provider = "p", model = "v/m" } } }',
+            "models.worker: [models.worker] provider and model are one setting now:"
+            ' model = "p/v/m"',
+        ),
+    ],
+)
+def test_a_preset_written_as_a_table_is_refused_as_its_key_alone_is(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str, value: str, said: str
+) -> None:
+    """Each was written with exit 0, and selecting the preset then failed."""
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    before = "# mine\n[presets.kept.review]\nconcurrency = 2\n"
+    gcfg.write_text(before, encoding="utf-8")
+    assert _run(["config", "set", key, value]) == 2
+    assert capsys.readouterr() == ("", f"ERROR: {said}\n")
+    assert gcfg.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "{}",
+        '{ sandbox = { network = "host" }, review = { reviewers = [{ focus = "tests" }] } }',
+        "{ agent6 = { config_version = 1 } }",
+        # Another layer can hold the model, the backend, the URL, and the command or the URL.
+        '{ models = { worker = { effort = "high" } } }',
+        '{ providers = { acme = { base_url = "https://h.example/v1" } } }',
+        '{ providers = { acme = { backend = "responses" } } }',
+        "{ mcp = { servers = { s = { enabled = false } } } }",
+    ],
+)
+def test_a_preset_written_as_a_table_can_lack_what_another_layer_holds(
+    iso: pathlib.Path, body: str
+) -> None:
+    assert _run(["config", "set", "presets.x", body]) == 0
+    assert _global_toml(iso) == {"presets": {"x": tomllib.loads(f"value = {body}")["value"]}}
+
+
 def test_config_fix_reports_an_entry_it_cannot_auto_remove(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
