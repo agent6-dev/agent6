@@ -1093,10 +1093,8 @@ def test_the_apps_recorder_stamps_journals_and_prints_a_ranking_the_harness_made
     assert said[0] == "ranked candidates (best first):"
     assert said[1].startswith(f"  1. {TWO}  ")
     assert said[1].rsplit("   ", 1)[-1] == (
-        "selected for root's chain (merge pending)"
-        if top_gate == "passed"
-        else f"merge with: agent6 sessions merge {TWO}"
+        "selected for root's chain (merge pending)" if top_gate == "passed" else "not merged"
     )
     assert said[2].startswith(f"  2. {ONE}  passed  ")
-    assert said[2].endswith(f"   merge with: agent6 sessions merge {ONE}")
+    assert said[2].endswith("   not merged")
     assert said[-1] == "\njudge: two is tidier"

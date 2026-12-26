@@ -197,7 +197,8 @@ def print_ranked_candidates(
         candidates: The ranked candidates.
         outcome: The ranking.
         rows: Each candidate's listing row, by session id.
-        merged_into: Where a candidate is already merged, by session id.
+        merged_into: The branch a candidate is already merged into, by session id; a row
+            carries its merge into its parent's chain.
         committed: Whether a candidate's branch holds a commit, by session id; one named
             False has nothing to merge.
         model_refs: Imported work locations for model-controlled children.
@@ -215,8 +216,11 @@ def print_ranked_candidates(
     for rnk, rid in enumerate(outcome.ranking, start=1):
         cost = cost_cell(rows[rid], costs.get(rid))
         into = (merged_into or {}).get(rid, "")
+        chain = rows[rid].merge.merged_into_parent
         if into:
             merge_note = f"merged into {into}"
+        elif chain and not rows[rid].unmerged:
+            merge_note = format.parent_merge_label(chain)
         elif model_refs is not None and rid in model_refs:
             merge_note = (
                 f"work is on {model_refs[rid]}"
@@ -228,7 +232,7 @@ def print_ranked_candidates(
         elif parent := (merge_parents or {}).get(rid):
             merge_note = f"selected for {parent}'s chain (merge pending)"
         else:
-            merge_note = f"merge with: agent6 sessions merge {rid}"
+            merge_note = "not merged"
         reporter.out(f"  {rnk}. {rid}  {labels[rid]:<{width}}  {cost}   {merge_note}")
     if len(candidates) > 1:
         cand_total = sum(c.cost.usd for c in candidates if c.cost is not None)

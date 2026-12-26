@@ -30,7 +30,7 @@ from agent6.config import layer_data
 from agent6.config import model as config_model
 from agent6.harness.parallel import rank as parallel_rank
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import completion
+from agent6.sessions import child_dispatch, completion
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import compare_ranking, entry, sessions_compare
@@ -235,25 +235,24 @@ def test_compare_prefix_resolution_and_mechanical_ranking(
     out = capsys.readouterr().out
     assert "ranked candidates" in out
     assert out.index("run-BBBB22") < out.index("run-AAAA11")
-    assert "agent6 sessions merge run-BBBB22" in out
+    assert "agent6 sessions merge" not in out
+    assert next(ln for ln in out.splitlines() if "run-BBBB22" in ln).endswith("   not merged")
     assert "no reviewer model configured" in out
     # Candidate spend is totaled; no judge ran, so no judge figure.
     assert "total: candidates $0.10" in out and "+ judge" not in out
 
 
-def test_compare_row_of_a_run_without_a_commit_offers_no_merge(
+def test_compare_row_of_a_run_without_a_commit_has_nothing_to_merge(
     repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A ranked run that committed nothing has no branch, so its row offers no merge."""
+    """A ranked run that committed nothing has no branch, so its row says so."""
     base = _init_repo(repo)
     _setup_run(repo, "run-CCCC77", base_sha=base, commits=[("c.txt", "c\n", "add c")])
     _setup_run(repo, "run-NNNN88", base_sha=base, commits=[], status="passed", cost=0.01)
     _git(repo, "branch", "-D", "agent6/run-NNNN88")  # a run's branch appears at its first commit
     assert entry.main(["sessions", "compare", "run-CCCC77", "run-NNNN88"]) == 0
     out = capsys.readouterr().out
-    assert next(ln for ln in out.splitlines() if "run-CCCC77" in ln).endswith(
-        "merge with: agent6 sessions merge run-CCCC77"
-    )
+    assert next(ln for ln in out.splitlines() if "run-CCCC77" in ln).endswith("   not merged")
     assert next(ln for ln in out.splitlines() if "run-NNNN88" in ln).endswith(
         "nothing to merge (no commit)"
     )
@@ -274,7 +273,7 @@ def test_compare_marks_a_run_merged_only_until_its_next_commit(
     merged_row = next(line for line in out.splitlines() if "run-MMMM55" in line)
     assert merged_row.endswith("merged into main")
     other_row = next(line for line in out.splitlines() if "run-NNNN66" in line)
-    assert other_row.endswith("merge with: agent6 sessions merge run-NNNN66")
+    assert other_row.endswith("   not merged")
 
     _git(repo, "switch", "agent6/run-MMMM55")
     (repo / "m.txt").write_text("more\n", encoding="utf-8")
@@ -284,7 +283,7 @@ def test_compare_marks_a_run_merged_only_until_its_next_commit(
     assert entry.main(compare) == 0
     out = capsys.readouterr().out
     resumed_row = next(line for line in out.splitlines() if "run-MMMM55" in line)
-    assert resumed_row.endswith("merge with: agent6 sessions merge run-MMMM55")
+    assert resumed_row.endswith("   not merged")
 
 
 def test_compare_rows_and_total_format_cost_the_same_way(
@@ -1376,6 +1375,50 @@ def test_compare_of_a_group_id_prints_the_recorded_verdict_without_judging(
     assert "judge $0.01" in out
     assert out.index("run-BBBB22") < out.index("run-AAAA11"), "the stamped order, best first"
     assert out.endswith("judge: b covers the edge case\n"), "the verdict ends the output"
+
+
+def test_compare_of_a_group_says_which_child_its_parent_merged(
+    repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The winner in its parent's chain read as unmerged, with a merge command beside it."""
+    _stamped_group(repo)
+    parent = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id="fan")
+    tip = _git(repo, "rev-parse", "agent6/run-BBBB22")
+    child_dispatch.write_record(
+        parent.session_dir,
+        child_dispatch.DispatchRecord(
+            identity="fan",
+            source="model",
+            merge_policy="rank",
+            owner="exec-1",
+            turn=1,
+            base="a" * 40,
+            children=(
+                child_dispatch.ChildRecord(session_id="run-AAAA11", number=1, task="t"),
+                child_dispatch.ChildRecord(
+                    session_id="run-BBBB22",
+                    number=2,
+                    task="t",
+                    merge=child_records.ChildMerge("merged", sha=tip),
+                ),
+            ),
+            state="complete",
+        ),
+        now=1,
+    )
+
+    def notes() -> list[str]:
+        assert entry.main(["sessions", "compare", "fan"]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        return [ln.rsplit("   ", 1)[1] for ln in lines if ln.startswith(("  1. ", "  2. "))]
+
+    assert notes() == ["merged into fan's chain", "not merged"]
+
+    # A commit past the merge is in no chain but the child's own.
+    _git(repo, "switch", "-q", "agent6/run-BBBB22")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "extend b")
+    _git(repo, "switch", "-q", "main")
+    assert notes() == ["not merged", "not merged"]
 
 
 def test_rejudge_on_a_group_id_spends_a_fresh_judge_call(

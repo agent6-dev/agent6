@@ -1293,7 +1293,7 @@ def test_the_ranked_table_spells_a_children_cost_and_outcome_as_the_listing_does
         committed=dict.fromkeys(summaries, True),
     )
 
-    ranked = [ln for ln in capsys.readouterr().out.splitlines() if "merge with:" in ln]
+    ranked = [ln for ln in capsys.readouterr().out.splitlines() if ln.endswith("   not merged")]
     rows = {ln.split()[1]: ln for ln in ranked}
     assert "passed" in rows["fan-l2"] and "2.5pt" in rows["fan-l2"]
     assert "finished · gate red" in rows["fan-l1"] and "1pt" in rows["fan-l1"]
@@ -2852,9 +2852,9 @@ def test_model_parallel_import_keeps_child_commits(
     for name in tips:
         expected = name if head_kind == "branch" else ref_read.chain_ref_for(name)
         assert f"work is on {expected}" in compared
-    assert "merge with:" not in compared
+    assert "not merged" not in compared
     assert all(not clone.exists() for clone in clones)
-    assert "merge with:" not in out
+    assert "merge with:" not in out and "not merged" not in out
     assert "nothing to merge" not in out
 
 

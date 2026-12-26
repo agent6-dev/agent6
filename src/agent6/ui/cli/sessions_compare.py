@@ -18,7 +18,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import common, compare_ranking, sessions_cmds
 from agent6.vcs.git import ref_read, tree_read
-from agent6.viewmodel import comparison, format, listing, wire
+from agent6.viewmodel import comparison, format, listing, merges, wire
 from agent6.viewmodel.session import status as session_status
 
 
@@ -104,8 +104,9 @@ def _screen_candidates(
     candidates: list[child_records.CandidateBrief] = []
     rows: dict[str, listing.SessionSummary] = {}
     notes: list[str] = []
+    tips = merges.read_branch_tips(cwd)
     for layout, manifest in resolved:
-        summary = listing.summarize_session_dir(layout.session_dir)
+        summary = listing.summarize_session_dir(layout.session_dir, branch_tips=tips, repo=cwd)
         if summary.status in session_status.LIVE_STATUS_WORDS:
             notes.append(
                 f"note: {layout.session_id} is still {summary.status};"
