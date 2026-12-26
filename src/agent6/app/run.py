@@ -188,7 +188,6 @@ def run_task(
     pins: Sequence[str] = (),
     preset_stamp: tuple[str, bool] | None = None,
     model: str | kinds.SessionDriver | None = None,
-    driver_from_flag: bool | None = None,
     explicit_leaves: frozenset[str] = frozenset(),
     worktree: bool = False,
     config_paths: tuple[pathlib.Path, ...] = (),
@@ -234,8 +233,6 @@ def run_task(
         preset_stamp: `(name, from_flag)` to stamp in place of deriving from `agent6.preset`,
             so a parked resume replays the original submission's precedence.
         model: The `--model` value, or the driver a parked session's record holds.
-        driver_from_flag: Whether a `--model` set the driving role; None reads it from `model`,
-            and a parked resume says it of the driver it keeps.
         explicit_leaves: The config leaves the operator wrote, as dotted paths; a
             default this host cannot honour degrades, a written value refuses.
         worktree: Whether the run works in its own worktree (`git.worktree.kind`), added at
@@ -261,8 +258,6 @@ def run_task(
     # The operator's words enter the session here; an argv byte not in UTF-8 is a lone surrogate.
     task, standing_goal, pins = unicode_text.valid_unicode((task, standing_goal, tuple(pins)))
     operator_task = unicode_text.valid_unicode(task if operator_task is None else operator_task)
-    if driver_from_flag is None:
-        driver_from_flag = bool(model)
     try:
         start, selection = run_preflight.check_run(
             cfg,
@@ -299,7 +294,6 @@ def run_task(
                 preset=preset,
                 initial_steer=initial_steer,
                 preset_stamp=preset_stamp,
-                driver_from_flag=driver_from_flag,
                 effective=effective,
                 reporter=reporter,
             )

@@ -272,6 +272,7 @@ def _add_fork_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         action="store_true",
         help="Create the copy without continuing it. Start it later with `agent6 resume`.",
     )
+    _add_model_flag(fork_p)
     common._add_config_flag(fork_p)
     fork_p.add_argument(
         "--tui",

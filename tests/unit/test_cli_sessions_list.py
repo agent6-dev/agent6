@@ -131,7 +131,6 @@ def test_runs_list_json_carries_the_row_facts(
         "plan_cap",
         "model",
         "role",
-        "model_from_flag",
         "last_activity",
         "when",
         "winner",
@@ -792,7 +791,7 @@ def _group(runs: pathlib.Path) -> None:
                     "mode": "run",
                     "models": {
                         "driver": {"provider": "openai", "model": f"child-{child}"},
-                        "driver_from_flag": True,
+                        "driver_role": "small",
                     },
                     "parallel": {"group": "fan", "number": child, "parent": "fan"},
                     "placement": {"rank": 3 - child, "of": 2, "winner": child == 2},
@@ -829,7 +828,7 @@ def test_runs_list_folds_a_groups_children_under_it(
     assert [ln["session_id"] for ln in row["children"]] == ["fan-l1", "fan-l2"]
     assert row["children"][1]["winner"] is True
     assert [child["model"] for child in row["children"]] == ["openai/child-1", "openai/child-2"]
-    assert all(child["model_from_flag"] is True for child in row["children"])
+    assert [child["role"] for child in row["children"]] == ["small", "small"]
 
 
 def test_a_folded_group_shows_its_latest_activity(

@@ -1169,7 +1169,7 @@ def test_hub_folds_a_groups_children_under_its_row(tmp_path: pathlib.Path) -> No
                 "mode": "run",
                 "models": {
                     "driver": {"provider": "openrouter", "model": "moonshotai/kimi-k2.6"},
-                    "driver_from_flag": True,
+                    "driver_role": "small",
                 },
                 "parallel": {"group": "fan", "number": 1, "parent": "fan"},
             }
@@ -1180,7 +1180,7 @@ def test_hub_folds_a_groups_children_under_its_row(tmp_path: pathlib.Path) -> No
     assert row["session_id"] == "fan"
     assert [ln["session_id"] for ln in row["children"]] == ["fan-l1"]
     assert row["children"][0]["model"] == "openrouter/moonshotai/kimi-k2.6"
-    assert row["children"][0]["model_from_flag"] is True
+    assert row["children"][0]["role"] == "small"
 
 
 def test_hub_continuation_keeps_original_task(tmp_path: pathlib.Path) -> None:

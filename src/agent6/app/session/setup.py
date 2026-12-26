@@ -144,14 +144,6 @@ def route_text(model: str | kinds.SessionDriver | None) -> str:
     return model if model and "/" in model else ""
 
 
-def flag_route(cfg: config_model.Config, mode: str, model: str) -> kinds.ModelRoute | None:
-    """Return the pair the mode's role runs on when a `--model` set it, else None."""
-    if not model:
-        return None
-    rm = cfg.models.resolve(kinds.session_kind(mode).role)
-    return kinds.ModelRoute(rm.provider, rm.model) if rm is not None else None
-
-
 @dataclasses.dataclass(frozen=True, slots=True)
 class SandboxOverrides:
     """Hold the per-invocation sandbox and approval overrides the flags set.

@@ -314,15 +314,15 @@ def test_a_parked_start_keeps_the_session_it_was_seeded_from(
 
 
 @pytest.mark.parametrize(
-    ("first", "again", "model", "mark"),
+    ("first", "again", "model"),
     [
-        ([], [], "m", ""),
-        (["--model", "p/other"], [], "other", " (from --model)"),
-        ([], ["--model", "p/other"], "other", " (from --model)"),
+        ([], [], "m"),
+        (["--model", "p/other"], [], "other"),
+        ([], ["--model", "p/other"], "other"),
     ],
     ids=["neither", "start", "resume"],
 )
-def test_a_parked_start_names_a_model_flag_only_where_one_was_given(
+def test_a_parked_start_runs_the_model_of_its_record_or_of_its_resume(
     repo: pathlib.Path,
     calls: list[dict[str, Any]],
     monkeypatch: pytest.MonkeyPatch,
@@ -330,12 +330,8 @@ def test_a_parked_start_names_a_model_flag_only_where_one_was_given(
     first: list[str],
     again: list[str],
     model: str,
-    mark: str,
 ) -> None:
-    """Every parked start read `(from --model)` after its resume, and its forks kept the model.
-
-    A start sent to the background hands no model on: the record has it.
-    """
+    """A start sent to the background hands no model on: the record has it."""
     left_out = journal.SessionStop(execution_id="e", reason="detached", turns=1)
     handed: list[list[str]] = []
 
@@ -357,7 +353,7 @@ def test_a_parked_start_names_a_model_flag_only_where_one_was_given(
     assert [call["model"] for call in calls] == [model]
     capsys.readouterr()
     assert entry.main(["sessions", "show", "parked-AAAAAA"]) == 0
-    assert f"model:      p/{model}{mark}" in capsys.readouterr().out.splitlines()
+    assert f"model:      p/{model}" in capsys.readouterr().out.splitlines()
 
 
 @pytest.mark.usefixtures("calls")

@@ -529,9 +529,7 @@ def test_the_surfaces_name_the_role_beside_the_model(
     capsys.readouterr()
     assert policy.model_lines(record())[0] == "small chatgpt/gpt-6.1-terra effort low from global"
     assert entry.main(["sessions", "show", "s-AAAAAA"]) == 0
-    assert "model:      chatgpt/gpt-6.1-terra (small)" in [
-        line.removesuffix(" (from --model)") for line in capsys.readouterr().out.splitlines()
-    ]
+    assert "model:      chatgpt/gpt-6.1-terra (small)" in capsys.readouterr().out.splitlines()
     assert entry.main(["sessions", "show", "s-AAAAAA", "--json"]) == 0
     shown = json.loads(capsys.readouterr().out)
     assert (shown["role"], shown["model"]) == ("small", "chatgpt/gpt-6.1-terra")
@@ -688,3 +686,130 @@ def test_a_typed_role_of_the_modes_own_keeps_each_keys_layer(
     assert "(worker)" not in capsys.readouterr().out
     assert dataclasses.asdict(kinds.SessionDriver("worker")) == {"role": "worker", "route": None}
     assert os.environ.get("AGENT6_LAUNCH") is None
+
+
+def fork(*argv: str) -> int:
+    """Fork `s-AAAAAA` as `f-AAAAAA`."""
+    return cli("fork", "s-AAAAAA", "--session-id", "f-AAAAAA", *argv)
+
+
+@pytest.mark.parametrize(
+    ("argv", "ran_as", "role"),
+    [
+        ([], ("claude-base", None), "worker"),
+        (["--model", "small"], ("gpt-6.1-terra", "low"), "small"),
+    ],
+    ids=["no-flag", "role"],
+)
+@pytest.mark.parametrize("continues", [["--steer", "Go on"], ["--no-run"]], ids=["runs", "no-run"])
+def test_a_fork_runs_what_its_source_ran(
+    configure: Callable[..., None],
+    calls: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    ran_as: tuple[str, str | None],
+    role: str,
+    continues: list[str],
+) -> None:
+    """A fork kept its source's model only where a flag had set it."""
+    assert start(*argv) == 0
+    config = paths.global_config_path()
+    changed = config.read_text().replace("claude-base", "claude-new")
+    config.write_text(changed.replace("gpt-6.1-terra", "gpt-6.3-astra"))
+    calls.clear()
+    capsys.readouterr()
+    assert fork(*continues) == 0
+    assert "resuming with" not in capsys.readouterr().err
+    if "--no-run" in continues:
+        assert resume(session_id="f-AAAAAA") == 0
+    assert ran(calls) == [ran_as]
+    assert (record("f-AAAAAA").driver_role, record("f-AAAAAA").models.driver) == (
+        role,
+        record().models.driver,
+    )
+
+
+@pytest.mark.parametrize("continues", [["--steer", "Go on"], ["--no-run"]], ids=["runs", "no-run"])
+def test_a_forks_own_selector_is_recorded_in_the_fork_alone(
+    calls: list[dict[str, Any]], capsys: pytest.CaptureFixture[str], continues: list[str]
+) -> None:
+    """`fork` took no `--model`: another one needed `--no-run` and a resume."""
+    assert start("--model", "small") == 0
+    calls.clear()
+    capsys.readouterr()
+    assert fork("--model", "deep", *continues) == 0
+    said = capsys.readouterr().err.splitlines()
+    assert [line for line in said if "resuming with" in line] == [
+        "[agent6] resuming with anthropic/claude-opus-5-6 (deep);"
+        " recorded: chatgpt/gpt-6.1-terra (small)"
+    ]
+    assert (record("f-AAAAAA").driver_role, record().driver_role) == ("deep", "small")
+    if "--no-run" in continues:
+        assert resume(session_id="f-AAAAAA") == 0
+        assert "resuming with" not in capsys.readouterr().err
+    assert ran(calls) == [("claude-opus-5-6", "high")]
+    assert record().recorded_driver.route == kinds.ModelRoute("chatgpt", "gpt-6.1-terra")
+
+
+@pytest.mark.parametrize(
+    ("argv", "said"),
+    [
+        ([], f"REFUSING: cannot fork s-AAAAAA: {_GONE}"),
+        (["--model", "tiny"], _NO_TINY.replace(", small", "")),
+    ],
+    ids=["gone", "tiny"],
+)
+@pytest.mark.usefixtures("calls")
+def test_a_fork_checks_the_role_before_the_fork_exists(
+    configure: Callable[..., None],
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    said: str,
+) -> None:
+    assert start("--model", "small") == 0
+    configure(_DEEP)
+    capsys.readouterr()
+    assert fork("--steer", "Go on", *argv) == 2
+    assert said in capsys.readouterr().err.splitlines()[-1]
+    assert not directory("f-AAAAAA").exists()
+    assert fork("--no-run", "--model", "deep") == 0
+    assert record("f-AAAAAA").driver_role == "deep"
+
+
+def test_an_undo_keeps_the_role_and_refuses_one_that_is_gone_before_it_commits(
+    configure: Callable[..., None],
+    calls: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
+    repo: pathlib.Path,
+) -> None:
+    """`/undo` committed the tree as it stood before the fork was refused."""
+    assert start("--model", "small") == 0
+    assert resume() == 0
+    configure(_DEEP)
+    (repo / "f.txt").write_text("an edit since\n")
+    refs = child_env.git(repo, "for-each-ref")
+    sessions = sorted(path.name for path in directory().parent.iterdir())
+    capsys.readouterr()
+    assert cli("resume", "s-AAAAAA", "--steer", "/undo") == 2
+    assert capsys.readouterr().err.splitlines()[-1] == f"REFUSING: cannot fork s-AAAAAA: {_GONE}"
+    assert child_env.git(repo, "for-each-ref") == refs
+    assert sorted(path.name for path in directory().parent.iterdir()) == sessions
+
+    configure(_ASTRA)
+    assert cli("resume", "s-AAAAAA", "--steer", "/undo") == 0
+    (undone,) = {path.name for path in directory().parent.iterdir()} - set(sessions)
+    calls.clear()
+    assert resume(session_id=undone) == 0
+    assert (ran(calls), record(undone).driver_role) == ([("gpt-6.1-terra", "low")], "small")
+
+
+@pytest.mark.usefixtures("calls")
+def test_no_surface_says_that_a_flag_set_the_model(capsys: pytest.CaptureFixture[str]) -> None:
+    """The mark told a fork apart that kept its source's model; every fork keeps it."""
+    assert start("--model", "small", "--parallel", "1") == 0
+    capsys.readouterr()
+    for argv in (["show", "s-AAAAAA"], ["show", "s-AAAAAA", "--json"], ["list", "--json"]):
+        assert cli("sessions", *argv) == 0
+        out = capsys.readouterr().out
+        assert "from --model" not in out and "from_flag" not in out.replace("preset_from_flag", "")
+    assert "driver_from_flag" not in (directory() / manifest.MANIFEST_NAME).read_text()

@@ -8,6 +8,7 @@ import pytest
 
 from agent6 import kinds, paths
 from agent6.app import fork
+from agent6.app import reporter as app_reporter
 from agent6.app import run as run_lifecycle
 from agent6.app.session import runtime as session_runtime
 from agent6.config import layer
@@ -92,8 +93,9 @@ def test_resume_and_forks_keep_the_recorded_git_grant(
     monkeypatch.setattr(session_runtime, "build_session_tools", tools)
     worktree_tests._script(monkeypatch)
     assert entry.cli_main(["resume", "linked-source", "--steer", "look again"]) == 0
-    child, rc = fork.create_fork(
-        (), "linked-source", new_session_id="linked-child", cwd=checkout, worktree=False
+    plan = fork.plan_fork((), "linked-source", new_session_id="linked-child", cwd=checkout)
+    child, rc = fork.create_planned(
+        plan, cwd=checkout, worktree=False, reporter=app_reporter.STDIO_REPORTER
     )
     assert rc == 0 and child == "linked-child"
     saved = sessions_manifest.read_manifest(worktree_tests._run_dir(repo, child))

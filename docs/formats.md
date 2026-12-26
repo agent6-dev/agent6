@@ -1565,7 +1565,6 @@ Source: `viewmodel.listing.summary_row`.
 - `usage` (`str`): The rendered usage cell: plan points, dollars, or both.
 - `model` (`str`): The resolved provider/model route.
 - `role` (`str`): The role the session runs as, or an empty string when no driver was recorded.
-- `model_from_flag` (`bool`): Whether a model flag selected the route.
 - `id_cell` (`str`): The session identifier with winner and worktree marks.
 - `unmerged` (`bool`): Whether the run has agent6-owned work outside its recorded merges.
 - `retained_ref` (`str | None`): The retained model-owned ref, or null without one.
@@ -1602,7 +1601,6 @@ Source: `ui.cli.sessions_show._cmd_status`.
 - `model` (`str`): The resolved provider/model route, or ? when unknown.
 - `role` (`str`): The role the session runs as, or an empty string when no driver was recorded.
 - `models` (`dict[str, Any]`): The recorded driver, reviewer, helper and reviewers, with effort and origin.
-- `model_from_flag` (`bool`): Whether a model flag selected the route.
 - `preset` (`str | None`): The launch preset, or null when absent.
 - `status` (`str`): The lifecycle status word shared with listings.
 - `status_label` (`str`): The rendered status with mode and unmerged marks.
@@ -3291,7 +3289,6 @@ Source: `sessions.manifest.ModelsBrief`.
 - `helper` (`ModelBrief | None`): The helper; None unset.
 - `reviewers` (`dict[str, ModelBrief]`): Each reviewer's facts, in roster order, labelled by index and focus.
 - `driver_role` (`str`): The role whose keys the driver uses; empty in a record without one, which ran as the role of its mode.
-- `driver_from_flag` (`bool`): The driver came from a `--model`, the run's or a resume's.
 
 ### HarnessStamp
 

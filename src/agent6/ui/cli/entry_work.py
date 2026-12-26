@@ -514,6 +514,7 @@ def dispatch_fork(args: argparse.Namespace) -> int:
         budget_overrides=session_setup.BudgetOverrides.from_args(args),
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
         steer=args.steer,
+        model=args.model,
     )
     # The TUI owns its screen, and `--no-run` ran nothing to follow up on.
     return rc if args.tui or args.no_run else prompt_for_the_next_input(args, rc, session_id)

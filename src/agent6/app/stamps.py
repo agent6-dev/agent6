@@ -78,7 +78,6 @@ def _model_brief(
 def _models_brief(
     cfg: config_model.Config,
     mode: str,
-    driver_from_flag: bool,
     sources: Mapping[str, str],
     effort_source: str,
 ) -> manifest.ModelsBrief:
@@ -113,7 +112,6 @@ def _models_brief(
         helper=_model_brief(cfg, cfg.models.resolve("helper"), role_source("helper"), sources),
         reviewers=reviewers,
         driver_role=role,
-        driver_from_flag=driver_from_flag,
     )
 
 
@@ -148,7 +146,6 @@ def write_session_manifest(
     mode: str = "run",
     effective_preset: str = "none",
     preset_from_flag: bool = False,
-    driver_from_flag: bool = False,
     gate: manifest.GateStamp | None = None,
     isolation: str = "",
     parent_session_id: str | None = None,
@@ -176,7 +173,6 @@ def write_session_manifest(
         mode: The session's mode, a `kinds.SESSION_KINDS` name.
         effective_preset: The preset the run uses.
         preset_from_flag: The preset came from `--preset`, so a resume replays it.
-        driver_from_flag: The driver model came from `--model`.
         gate: A fork's pinned gate record from its source.
         isolation: The resolved isolation level.
         review: What a `/review` session compares, None for any other session.
@@ -208,7 +204,7 @@ def write_session_manifest(
         base_branch=base_branch,
         run_branch=run_branch,
         git_control=cfg.git.control,
-        models=_models_brief(cfg, mode, driver_from_flag, config_sources or {}, effort_source),
+        models=_models_brief(cfg, mode, config_sources or {}, effort_source),
         harness=manifest.HarnessStamp(
             review_when=cfg.review.when,
             preset=effective_preset,
@@ -334,9 +330,7 @@ def stamp_execution(
         session_dir / manifest.MANIFEST_NAME,
         m.model_copy(
             update={
-                "models": _models_brief(
-                    cfg, mode, m.models.driver_from_flag, config_sources or {}, effort_source
-                ),
+                "models": _models_brief(cfg, mode, config_sources or {}, effort_source),
                 "harness": harness,
                 "policy": _policy_stamp(cfg, isolation),
             }
@@ -371,18 +365,6 @@ def stamp_preset(session_dir: pathlib.Path, name: str) -> None:
     m = manifest.read_manifest(session_dir)
     harness = m.harness.model_copy(update={"preset": name, "preset_from_flag": True})
     write_manifest(session_dir / manifest.MANIFEST_NAME, m.model_copy(update={"harness": harness}))
-
-
-def stamp_model(session_dir: pathlib.Path, route: kinds.ModelRoute) -> None:
-    """Record the route `--model` set on a resume; a later resume without the flag replays it."""
-    m = manifest.read_manifest(session_dir)
-    models = m.models.model_copy(
-        update={
-            "driver": manifest.ModelBrief(provider=route.provider, model=route.model),
-            "driver_from_flag": True,
-        }
-    )
-    write_manifest(session_dir / manifest.MANIFEST_NAME, m.model_copy(update={"models": models}))
 
 
 def stamp_continued_from(session_dir: pathlib.Path, sha: str, branch: str) -> None:

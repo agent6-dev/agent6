@@ -176,7 +176,7 @@ def _select_checkpoint_path(
     return None
 
 
-class _ForkRefusedError(Exception):
+class ForkRefusedError(Exception):
     """The fork was refused before anything was created; the reason is reported.
 
     Attributes:
@@ -189,7 +189,7 @@ class _ForkRefusedError(Exception):
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _ForkPlan:
+class ForkPlan:
     """Everything a fork writes, resolved first so a refusal creates nothing.
 
     Attributes:
@@ -208,8 +208,8 @@ class _ForkPlan:
         mode: The source's mode, kept.
         preset: The child's preset as the continuation stamps it.
         preset_from_flag: Whether the source's preset came from a flag.
-        driver_from_flag: Whether the source's driver came from `--model`.
         cfg: The child's config.
+        changed_driver: The note of a `--model` that is not the source's; "" for none.
         gate: The source's inferred or adopted gate, which no config can give again; one with no
             command where the source ran a configured gate or none.
         worktree_git_dir: The source's recorded git grant for a fork that keeps its checkout.
@@ -230,15 +230,15 @@ class _ForkPlan:
     mode: kinds.ResumableMode
     preset: str
     preset_from_flag: bool
-    driver_from_flag: bool
     cfg: config_model.Config
+    changed_driver: str
     config_sources: dict[str, str]
     gate: sessions_manifest.GateStamp
     worktree_git_dir: pathlib.Path | None
     review: sessions_manifest.ReviewStamp | None
 
 
-def _plan_fork(
+def plan_fork(
     config_paths: tuple[pathlib.Path, ...],
     source_session_id: str,
     *,
@@ -247,8 +247,9 @@ def _plan_fork(
     cwd: pathlib.Path,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
     refuse_continuation: Callable[[config_model.Config, str], str | None] | None = None,
+    model: str = "",
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
-) -> _ForkPlan:
+) -> ForkPlan:
     """Resolve a fork of a source session at a checkpoint.
 
     The child's config is built as its continuation builds it, so the manifest
@@ -264,28 +265,29 @@ def _plan_fork(
         refuse_continuation: Given the child's config and mode, returns why the
             continuation would refuse, or None; a reason refuses before anything is
             created, so the id stays free.
+        model: The `--model` selector; "" keeps the source's role and model.
         reporter: Receives each refusal's reason.
 
     Returns:
         The resolved plan.
 
     Raises:
-        _ForkRefusedError: The fork was refused; the reason is reported.
+        ForkRefusedError: The fork was refused; the reason is reported.
     """
     state = paths.state_dir(cwd)
     src = resolve_source(state, source_session_id, reporter=reporter)
     if src is None:
-        raise _ForkRefusedError(2)
+        raise ForkRefusedError(2)
 
     try:
         checkpoint_path = _select_checkpoint_path(src, at_turn, reporter=reporter)
         if checkpoint_path is None:
-            raise _ForkRefusedError(2)
+            raise ForkRefusedError(2)
         checkpoint = loop_snapshot.load_session_snapshot(checkpoint_path)
         metric = session_log.read_metric(src.logs_path, revision=checkpoint.metric_revision)
     except (OSError, ValueError) as exc:
         reporter.error(f"failed to load checkpoint for {src.session_id}: {exc}")
-        raise _ForkRefusedError(1) from exc
+        raise ForkRefusedError(1) from exc
 
     # A damaged manifest fails loud: the mode must never fall open to "run".
     try:
@@ -293,34 +295,37 @@ def _plan_fork(
         src_mode = sm.session_mode()
     except sessions_manifest.ManifestError as exc:
         reporter.error(f"cannot read source session manifest {src.manifest_path}: {exc}")
-        raise _ForkRefusedError(2) from exc
+        raise ForkRefusedError(2) from exc
     refusal = sessions_manifest.model_git_refusal(sm, "fork")
     if refusal is not None:
         reporter.refuse(refusal)
-        raise _ForkRefusedError(2)
+        raise ForkRefusedError(2)
 
     forked_from_sha = checkpoint.head_sha
     if not forked_from_sha:
         reporter.error(
             "the chosen checkpoint records no head_sha, so the fork branch cannot be cut."
         )
-        raise _ForkRefusedError(1)
+        raise ForkRefusedError(1)
 
     try:
         # The child's stamp derives from the same preset-resolved config resume replays.
         effective = layer.load_effective(cwd, config_paths, preset=sm.harness.replay_preset)
-        driven = effective.config.with_session_driver(
-            kinds.session_kind(src_mode).role, sm.replay_driver
-        )
+        own = kinds.session_kind(src_mode).role
+        driver = effective.config.session_driver(own, model) if model else sm.recorded_driver
+        driven = effective.config.with_session_driver(own, driver)
         cfg = session_setup.session_config(driven, src_mode, sandbox_overrides)
+    except validation.RecordedChoiceError as exc:
+        reporter.refuse(f"cannot fork {src.session_id}: {exc}")
+        raise ForkRefusedError(2) from exc
     except validation.ConfigError as exc:
         reporter.error(str(exc))
-        raise _ForkRefusedError(2) from exc
+        raise ForkRefusedError(2) from exc
     if refuse_continuation is not None:
         refusal = refuse_continuation(cfg, src_mode)
         if refusal is not None:
             reporter.refuse(refusal)
-            raise _ForkRefusedError(2)
+            raise ForkRefusedError(2)
 
     # The fork's git runs under the config it loaded, the preset it replays included.
     with git_policy.use(session_setup.git_ops_policy(cfg)):
@@ -331,7 +336,7 @@ def _plan_fork(
         moved = sm.merged is not None and not ref_read.is_ancestor(
             cwd, sm.base_sha, forked_from_sha
         )
-    return _ForkPlan(
+    return ForkPlan(
         src=src,
         # A fork keeps its source's mode, so its dir belongs in that mode's bucket.
         dst=layout.SessionLayout(
@@ -354,8 +359,8 @@ def _plan_fork(
         # A flag-selected preset replays its name; a config-selected one re-derives.
         preset=sm.harness.replay_preset or cfg.agent6.preset,
         preset_from_flag=sm.harness.preset_from_flag,
-        driver_from_flag=sm.models.driver_from_flag,
         cfg=cfg,
+        changed_driver=resume_record.changed_driver(cfg, sm),
         config_sources=effective.sources,
         gate=sm.harness.gate
         if sm.harness.gate.command == sm.harness.gate.replay_command
@@ -376,20 +381,20 @@ def _refuse_explicit_id(
         reporter: Receives the refusal's reason.
 
     Raises:
-        _ForkRefusedError: The id was refused; the reason is reported.
+        ForkRefusedError: The id was refused; the reason is reported.
     """
     try:
         id.validate_explicit_session_id(session_id)
     except id.SessionIdError as exc:
         reporter.error(str(exc))
-        raise _ForkRefusedError(2) from exc
+        raise ForkRefusedError(2) from exc
     # Ids are unique across buckets, so any bucket holding it refuses.
     if (held := id.session_id_bucket(state, session_id)) is not None:
         reporter.refuse(
             f"--session-id {session_id!r} already names a session under {held}/;"
             " ids are unique across every bucket. Pick another id."
         )
-        raise _ForkRefusedError(2)
+        raise ForkRefusedError(2)
 
 
 def create_fork(
@@ -401,9 +406,7 @@ def create_fork(
     cwd: pathlib.Path,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
     refuse_continuation: Callable[[config_model.Config, str], str | None] | None = None,
-    worktree: bool = True,
-    checkout: fork_worktrees.Checkout | None = None,
-    checkout_untracked: frozenset[str] | None = None,
+    model: str = "",
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> tuple[str, int]:
     """Create a new session cloned from a source at a checkpoint, without starting it.
@@ -420,19 +423,15 @@ def create_fork(
         new_session_id: An explicit id for the fork; empty allocates one.
         cwd: The repository.
         sandbox_overrides: This invocation's sandbox flags.
-        refuse_continuation: Why the continuation would refuse, see `_plan_fork`.
-        worktree: Whether a run fork gets its own worktree.
-        checkout: With `worktree` off, the checkout the child works in; None for the
-            operator's.
-        checkout_untracked: The operator's untracked files in that checkout, which
-            the source's set need not describe.
+        refuse_continuation: Why the continuation would refuse, see `plan_fork`.
+        model: The `--model` selector; "" keeps the source's role and model.
         reporter: Receives the refusal or the "forked" note.
 
     Returns:
         `(child_id, 0)` on success, else `("", rc)` after reporting the reason.
     """
     try:
-        plan = _plan_fork(
+        plan = plan_fork(
             config_paths,
             source_session_id,
             at_turn=at_turn,
@@ -440,13 +439,40 @@ def create_fork(
             cwd=cwd,
             sandbox_overrides=sandbox_overrides,
             refuse_continuation=refuse_continuation,
+            model=model,
             reporter=reporter,
         )
-    except _ForkRefusedError as refused:
+    except ForkRefusedError as refused:
         return "", refused.rc
-    # The fork's git runs under the config it loaded, the preset it replays included.
+    return create_planned(plan, cwd=cwd, reporter=reporter)
+
+
+def create_planned(
+    plan: ForkPlan,
+    *,
+    cwd: pathlib.Path,
+    worktree: bool = True,
+    checkout: fork_worktrees.Checkout | None = None,
+    checkout_untracked: frozenset[str] | None = None,
+    reporter: app_reporter.Reporter,
+) -> tuple[str, int]:
+    """Create a planned fork under the config it loaded, the preset it replays included.
+
+    Args:
+        plan: The resolved fork.
+        cwd: The repository.
+        worktree: Whether a run fork gets its own worktree.
+        checkout: With `worktree` off, the checkout the child works in; None for the
+            operator's.
+        checkout_untracked: The operator's untracked files in that checkout, which
+            the source's set need not describe.
+        reporter: Receives the refusal, or the "forked" note and the one of a changed driver.
+
+    Returns:
+        `(child_id, 0)` on success, else `("", rc)` after reporting the reason.
+    """
     with git_policy.use(session_setup.git_ops_policy(plan.cfg)):
-        return _create_planned(
+        child, rc = _create_planned(
             plan,
             cwd=cwd,
             worktree=worktree,
@@ -454,10 +480,13 @@ def create_fork(
             checkout_untracked=checkout_untracked,
             reporter=reporter,
         )
+    if rc == 0 and plan.changed_driver:
+        reporter.note(plan.changed_driver)
+    return child, rc
 
 
 def _create_planned(
-    plan: _ForkPlan,
+    plan: ForkPlan,
     *,
     cwd: pathlib.Path,
     worktree: bool,
@@ -535,7 +564,7 @@ def _create_planned(
 
 
 def _materialize_fork(
-    plan: _ForkPlan,
+    plan: ForkPlan,
     *,
     cwd: pathlib.Path,
     checkout: fork_worktrees.Checkout | None,
@@ -608,7 +637,6 @@ def _materialize_fork(
         mode=plan.mode,
         effective_preset=plan.preset,
         preset_from_flag=plan.preset_from_flag,
-        driver_from_flag=plan.driver_from_flag,
         parent_session_id=src.session_id,
         forked_from_turn=plan.forked_from_turn,
         forked_from_sha=plan.forked_from_sha,

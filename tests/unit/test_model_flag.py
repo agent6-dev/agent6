@@ -161,7 +161,7 @@ def test_a_resume_rows_defaults_name_what_a_bare_resume_runs_under(
     assert choices.resume_defaults(repo, (), run, preset="fast")[1] == "o/m (as recorded)"
     manifest(
         harness={"preset": "fast", "preset_from_flag": True},
-        models={"driver": {"provider": "o", "model": "m"}, "driver_from_flag": True},
+        models={"driver": {"provider": "o", "model": "m"}},
     )
     assert choices.resume_defaults(repo, (), run, preset="no_review") == (
         "fast (as recorded)",
@@ -309,11 +309,10 @@ def test_a_fresh_run_records_its_model_flag(repo: pathlib.Path) -> None:
         base_branch="",
         run_branch=None,
         cfg=cfg,
-        driver_from_flag=True,
     )
     stamp = sessions_manifest.read_manifest(layout.session_dir)
-    assert stamp.models.driver_from_flag is True
-    assert stamp.models.driver is not None and stamp.models.driver.model == "claude-y"
+    route = kinds.ModelRoute("anthropic", "claude-y")
+    assert stamp.recorded_driver == kinds.SessionDriver("worker", route)
 
 
 @pytest.mark.parametrize(

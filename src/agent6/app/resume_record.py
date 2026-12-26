@@ -20,12 +20,13 @@ from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import resume as child_resume
 from agent6.app.session import prepare as session_prepare
+from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.sessions import child_dispatch, id, ipc, ipc_questions, ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read, worktree_ops
-from agent6.viewmodel import listing
+from agent6.viewmodel import format, listing
 from agent6.viewmodel.session import log as session_log
 
 
@@ -43,6 +44,26 @@ def resumable_bucket_dirs(state_dir: pathlib.Path) -> list[pathlib.Path]:
         for kind in kinds.SESSION_KINDS.values()
         if kind.resumable
     ]
+
+
+def changed_driver(cfg: config_model.Config, record: sessions_manifest.SessionManifest) -> str:
+    """Return the note of a driver whose role or model is not the recorded one, or "".
+
+    Args:
+        cfg: The config the next execution runs under.
+        record: The manifest of the session it continues, or of a fork's source.
+
+    Returns:
+        The driver and the recorded one, each as `MODEL (ROLE)`; the mode's own role is left out.
+    """
+    own = kinds.session_kind(record.mode).role
+    recorded, driver = record.models.driver, cfg.models.resolve(own)
+    if recorded is None or driver is None:
+        return ""
+    role = cfg.models.driver_role(own)
+    was = format.format_driver(f"{recorded.provider}/{recorded.model}", record.picked_role)
+    now = format.format_driver(f"{driver.provider}/{driver.model}", role if role != own else "")
+    return f"resuming with {now}; recorded: {was}" if now != was else ""
 
 
 def covering_stamp(

@@ -356,6 +356,17 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         exclude = sessions_layout.read_untracked_at_start(undone.session_dir)
         left_alone = exclude | status_read.hidden_in_repo(checkout, cfg.sandbox.hide_paths)
         try:
+            # Refused here, before the commit below.
+            plan = fork.plan_fork(
+                config_paths,
+                target.source_session_id,
+                at_turn=target.at_turn,
+                cwd=cwd,
+                reporter=reporter,
+            )
+        except fork.ForkRefusedError:
+            return None
+        try:
             kept = merge_ops.chain_commit(
                 checkout,
                 f"agent6 undo: the tree before turn {target.turn} was taken back",
@@ -370,10 +381,8 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
         except errors.GitError as exc:
             reporter.error(f"the tree as it stands could not be committed onto {where}: {exc}")
             return None
-        child, rc = fork.create_fork(
-            config_paths,
-            target.source_session_id,
-            at_turn=target.at_turn,
+        child, rc = fork.create_planned(
+            plan,
             cwd=cwd,
             worktree=False,
             checkout=(

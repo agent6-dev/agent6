@@ -26,8 +26,7 @@
     },
     "helper": null,
     "reviewers": {},
-    "driver_role": "worker",
-    "driver_from_flag": false
+    "driver_role": "worker"
   },
   "harness": {
     "review_when": "off",

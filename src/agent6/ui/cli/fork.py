@@ -34,6 +34,7 @@ def _cmd_fork(
     budget_overrides: session_setup.BudgetOverrides | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
     steer: str = "",
+    model: str = "",
 ) -> int:
     """Create a session cloned from a source at a checkpoint, then continue it.
 
@@ -50,6 +51,7 @@ def _cmd_fork(
         budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
         steer: A steering instruction for the continuation's first safe boundary.
+        model: The `--model` selector, which the fork alone records.
 
     Returns:
         The exit code; 2 when the flags conflict, the steer is no instruction or the source
@@ -107,6 +109,7 @@ def _cmd_fork(
         cwd=pathlib.Path.cwd(),
         sandbox_overrides=None if no_run else sandbox_overrides,
         refuse_continuation=None if no_run else refuse_continuation,
+        model=model,
     )
     if rc != 0:
         return rc

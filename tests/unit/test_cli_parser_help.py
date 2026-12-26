@@ -412,7 +412,6 @@ def test_sessions_help_matches_each_commands_target_scope() -> None:
         "plan_cap",
         "model",
         "role",
-        "model_from_flag",
         "id_cell",
         "children",
     ):
@@ -480,7 +479,7 @@ def test_profile_flags_have_the_profiles_completer() -> None:
 
 
 def test_the_model_flag_rides_every_session_verb_with_its_completer() -> None:
-    """`--model SELECTOR` rides run, resume, plan run and ask query.
+    """`--model SELECTOR` rides run, resume, fork, plan run and ask query.
 
     Completing the roles and the routes.
     """
@@ -488,6 +487,7 @@ def test_the_model_flag_rides_every_session_verb_with_its_completer() -> None:
     carriers = (
         _find(parser, "run"),
         _find(parser, "resume"),
+        _find(parser, "fork"),
         _find(_find(parser, "plan"), "run"),
         _find(parser, "query"),
     )

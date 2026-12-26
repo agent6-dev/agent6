@@ -57,7 +57,6 @@ class ModelsBrief(pydantic.BaseModel):
         reviewers: Each reviewer's facts, in roster order, labelled by index and focus.
         driver_role: The role whose keys the driver uses; empty in a record without one, which
             ran as the role of its mode.
-        driver_from_flag: The driver came from a `--model`, the run's or a resume's.
     """
 
     model_config = _MODEL_CONFIG
@@ -67,7 +66,6 @@ class ModelsBrief(pydantic.BaseModel):
     helper: ModelBrief | None = None
     reviewers: dict[str, ModelBrief] = pydantic.Field(default_factory=dict)
     driver_role: str = ""
-    driver_from_flag: bool = False
 
 
 class PolicyStamp(pydantic.BaseModel):
@@ -430,16 +428,10 @@ class SessionManifest(pydantic.BaseModel):
 
     @property
     def recorded_driver(self) -> kinds.SessionDriver:
-        """What drove the session, which a resume without `--model` runs again."""
+        """What drove the session, which a resume or a fork without `--model` runs again."""
         driver = self.models.driver
         route = kinds.ModelRoute(driver.provider, driver.model) if driver is not None else None
         return kinds.SessionDriver(self.driver_role, route)
-
-    @property
-    def replay_driver(self) -> kinds.SessionDriver:
-        """What a fork without its own `--model` runs: the model only where a pick set it."""
-        picked = self.models.driver_from_flag or self.picked_role
-        return self.recorded_driver if picked else kinds.SessionDriver(self.driver_role)
 
     def session_mode(self) -> kinds.ResumableMode:
         """Return the session's mode, refusing one this agent6 does not know.

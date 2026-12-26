@@ -33,7 +33,6 @@ from agent6.sessions import ipc_approvals, journal, lock
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import merge_ops, ref_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
-from agent6.viewmodel import format
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -107,23 +106,6 @@ def load_config(
         raise preflight.SessionRefusedError(2) from exc
 
 
-def note_changed_driver(
-    cfg: config_model.Config, target: resume_record.ResumeTarget, *, reporter: app_reporter.Reporter
-) -> None:
-    """Say what drives this execution when its role or its model is not the recorded one."""
-    recorded = target.manifest.models.driver
-    driver = cfg.models.resolve(target.role)
-    role = cfg.models.driver_role(target.role)
-    if recorded is None or driver is None:
-        return
-    was = format.format_driver(f"{recorded.provider}/{recorded.model}", target.manifest.picked_role)
-    now = format.format_driver(
-        f"{driver.provider}/{driver.model}", role if role != target.role else ""
-    )
-    if now != was:
-        reporter.note(f"resuming with {now}; recorded: {was}")
-
-
 def start_parked(
     target: resume_record.ResumeTarget,
     parked: sessions_manifest.ParkedStamp,
@@ -137,7 +119,6 @@ def start_parked(
     budget_overrides: session_setup.BudgetOverrides | None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
-    model: str,
     steer: str,
     effort: kinds.EffortSetting | None,
     reporter: app_reporter.Reporter,
@@ -156,7 +137,6 @@ def start_parked(
         budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
-        model: The `--model` value.
         steer: The `--steer` text, which rides the start as its initial steer.
         effort: The reasoning effort of this execution's role.
         reporter: Receives the refusal and the notes.
@@ -177,7 +157,8 @@ def start_parked(
         effort=effort,
         reporter=reporter,
     )
-    note_changed_driver(effective.config, target, reporter=reporter)
+    if changed := resume_record.changed_driver(effective.config, manifest):
+        reporter.note(changed)
     # run_task takes both locks itself, so ours is released first; the pid is its own too.
     lock.release_single_writer(held.worker_lock_fd)
     held.worker_lock_fd = None
@@ -204,7 +185,6 @@ def start_parked(
         sandbox_overrides=sandbox_overrides,
         preset=preset,
         model=target.driver,
-        driver_from_flag=bool(model) or manifest.models.driver_from_flag,
         explicit_leaves=effective.explicit_leaves,
         effective=effective,
         # The original stamp survives only for a flag-selected preset this resume
@@ -484,7 +464,6 @@ def stamp_resume(
     base_sha: str,
     *,
     preset: str,
-    model: str,
     steer: str,
     reporter: app_reporter.Reporter,
 ) -> None:
@@ -496,17 +475,15 @@ def stamp_resume(
         tree: Whose the working tree's changes are.
         base_sha: The run's base.
         preset: The `--preset` flag's value.
-        model: The `--model` value.
         steer: The `--steer` text.
         reporter: Receives the notes.
     """
     layout, manifest, mode, cfg = target.layout, target.manifest, target.mode, start.cfg
-    note_changed_driver(cfg, target, reporter=reporter)
+    if changed := resume_record.changed_driver(cfg, manifest):
+        reporter.note(changed)
     # Every preflight passed: the operator's new choices are recorded from here.
     if preset:
         stamps.stamp_preset(layout.session_dir, preset)
-    if (flagged := session_setup.flag_route(cfg, mode, model)) is not None:
-        stamps.stamp_model(layout.session_dir, flagged)
     if steer.strip() and manifest.parent_session_id:
         stamps.stamp_fork_task(
             layout.session_dir,

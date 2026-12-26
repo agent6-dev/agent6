@@ -42,7 +42,7 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
             " task_line, status, status_detail, status_label, status_level,"
             " stop_reason, last_activity, group_last_activity, when,"
             " cost_usd, usd_partial, plan_observed_points,"
-            " plan_cap, usage, model, role, model_from_flag, id_cell, unmerged, verification,"
+            " plan_cap, usage, model, role, id_cell, unmerged, verification,"
             " winner, child,"
             " parent, worktree, open_findings, merge_note, and nested children."
         ),

@@ -272,7 +272,6 @@ class StatusJSON(TypedDict):
     model: str
     role: str
     models: dict[str, Any]
-    model_from_flag: bool
     preset: str | None
     status: str
     status_label: str
@@ -328,7 +327,6 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
         model: The resolved provider/model route, or ? when unknown.
         role: The role the session runs as, or an empty string when no driver was recorded.
         models: The recorded driver, reviewer, helper and reviewers, with effort and origin.
-        model_from_flag: Whether a model flag selected the route.
         preset: The launch preset, or null when absent.
         status: The lifecycle status word shared with listings.
         status_label: The rendered status with mode and unmerged marks.
@@ -409,7 +407,6 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     )
 
     model = format.format_model_route(manifest.models.driver) or "?"
-    model_from_flag = manifest.models.driver_from_flag
     changes = _changes(
         target,
         manifest,
@@ -439,7 +436,6 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
             "model": model,
             "role": summary.role,
             "models": manifest.models.model_dump(mode="json"),
-            "model_from_flag": model_from_flag,
             "preset": manifest.harness.preset or None,
             "status": status,
             "status_label": status_cell,
@@ -543,7 +539,6 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     print(
         terminal.scrub_terminal_controls(
             f"model:      {format.format_driver(model, manifest.picked_role)}"
-            f"{' (from --model)' if model_from_flag else ''}"
             + (f"\npreset:     {manifest.harness.preset}" if manifest.harness.preset else "")
             + "\n"
             + receipt.environment_summary(scan, live=alive and not scan.finished)

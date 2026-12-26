@@ -274,7 +274,6 @@ def resume_task(
                     budget_overrides=budget_overrides,
                     sandbox_overrides=sandbox_overrides,
                     preset=preset,
-                    model=model,
                     steer=steer,
                     effort=effort,
                     reporter=reporter,
@@ -340,7 +339,6 @@ def resume_task(
                 tree,
                 chain.base_sha,
                 preset=preset,
-                model=model,
                 steer=steer,
                 reporter=reporter,
             )

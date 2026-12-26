@@ -462,7 +462,7 @@ def test_a_late_resume_refusal_does_not_record_unrun_preset_or_model_picks(
             "plan-PICKREFUSE",
             force=False,
             preset="no_review",
-            model="claude-y",
+            model="anthropic/claude-y",
         )
         == 2
     )
@@ -470,7 +470,7 @@ def test_a_late_resume_refusal_does_not_record_unrun_preset_or_model_picks(
         paths.state_dir(repo) / "sessions" / "runs" / "plan-PICKREFUSE"
     )
     assert manifest.harness.preset == "none"
-    assert manifest.models.driver_from_flag is False
+    assert manifest.models.driver is None
 
 
 def test_a_resume_after_a_death_mid_turn_asks_nothing_and_keeps_the_record_for_the_loop(
@@ -1443,7 +1443,6 @@ def test_resume_model_flag_is_recorded_and_replayed(
 
     A later plain resume routes to X again; a refused route stamps nothing.
     """
-    from agent6.app import stamps
     from agent6.config import model as config_model
     from agent6.sessions import manifest as sessions_manifest
 
@@ -1473,15 +1472,11 @@ def test_resume_model_flag_is_recorded_and_replayed(
         cli_resume._cmd_resume((), "plan-MODEL1", force=False, model="anthropic/claude-refused")
         == 2
     )
-    assert sessions_manifest.read_manifest(session_dir).models.driver_from_flag is False
+    assert sessions_manifest.read_manifest(session_dir).models.driver is None
     assert cli_resume._cmd_resume((), "plan-MODEL1", force=False, model="anthropic/claude-y") == 0
     stamped = sessions_manifest.read_manifest(session_dir).models
-    assert stamped.driver_from_flag and stamped.driver is not None
+    assert stamped.driver is not None
     assert (stamped.driver.provider, stamped.driver.model) == ("anthropic", "claude-y")
-    cfg = config_model.load_config(tmp_path / "cfg.toml")
-    route = cfg.model_route("anthropic/claude-y")
-    stamps.stamp_execution(session_dir, cfg.with_model_route("planner", route), "plan", "none")
-    assert sessions_manifest.read_manifest(session_dir).models.driver_from_flag
     assert cli_resume._cmd_resume((), "plan-MODEL1", force=False) == 0
     # The replayed execution carries the recorded pair, spelled provider/model.
     assert routes == [

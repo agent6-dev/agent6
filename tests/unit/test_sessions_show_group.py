@@ -60,7 +60,7 @@ def group(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
             {
                 "models": {
                     "driver": {"provider": "openai", "model": f"child-{child}"},
-                    "driver_from_flag": True,
+                    "driver_role": "small",
                 },
                 "parallel": {"group": "fan", "number": child, "parent": "fan"},
                 "placement": {"rank": 3 - child, "of": 2, "winner": child == 2, "group": "fan"},
@@ -69,7 +69,7 @@ def group(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     return repo
 
 
-def test_show_names_the_driving_route_and_its_model_flag(
+def test_show_names_the_driving_route_and_its_role(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -78,21 +78,22 @@ def test_show_names_the_driving_route_and_its_model_flag(
     monkeypatch.chdir(repo)
     _session(
         repo,
-        "flagged",
+        "picked",
         {
+            "mode": "run",
             "models": {
                 "driver": {"provider": "openrouter", "model": "moonshotai/kimi-k2.6"},
-                "driver_from_flag": True,
-            }
+                "driver_role": "small",
+            },
         },
     )
 
-    assert entry.main(["sessions", "show", "flagged"]) == 0
-    assert "model:      openrouter/moonshotai/kimi-k2.6 (from --model)" in capsys.readouterr().out
-    assert entry.main(["sessions", "show", "flagged", "--json"]) == 0
+    assert entry.main(["sessions", "show", "picked"]) == 0
+    assert "model:      openrouter/moonshotai/kimi-k2.6 (small)\n" in capsys.readouterr().out
+    assert entry.main(["sessions", "show", "picked", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["model"] == "openrouter/moonshotai/kimi-k2.6"
-    assert data["model_from_flag"] is True
+    assert data["role"] == "small"
 
 
 def test_show_names_the_preset_the_run_continues_under(
@@ -148,7 +149,7 @@ def test_show_on_a_parent_lists_each_children_route(
     assert entry.main(["sessions", "show", "fan", "--json"]) == 0
     children = json.loads(capsys.readouterr().out)["children"]
     assert [child["model"] for child in children] == ["openai/child-1", "openai/child-2"]
-    assert all(child["model_from_flag"] is True for child in children)
+    assert [child["role"] for child in children] == ["small", "small"]
 
 
 def test_dead_parent_does_not_offer_resume(
