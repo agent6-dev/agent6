@@ -270,7 +270,7 @@ def _files(repo: pathlib.Path, base: str, head: str) -> tuple[list[dict[str, Any
     """Return the first changed files, how many changed and a working-tree head's status codes."""
     if head == git_history.WORKTREE:
         rows = git_history.worktree_files(repo, base)
-        entries = git_read.porcelain_entries(repo)
+        entries: list[tuple[str, str]] = git_read.porcelain_entries(repo)
     else:
         rows = git_history.changed_files(repo, base, head)
         entries = []
