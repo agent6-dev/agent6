@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 import shutil
 import subprocess
@@ -67,6 +68,51 @@ def reviewed_session(cwd: pathlib.Path) -> layout.SessionLayout:
     sink = event_log.EventSink(saved.logs_path)
     sink.emit(journal_gates.ReviewPanel(**panel.model_dump(mode="json")))
     return saved
+
+
+def shuffled_session(cwd: pathlib.Path) -> tuple[layout.SessionLayout, list[str]]:
+    """Create a session whose findings are in no order, with one of them resolved.
+
+    Returns:
+        The session, and the finding ids in the order every listing shows.
+    """
+    saved = reviewed_session(cwd)
+    panel = json.loads(saved.logs_path.read_text())
+    row = panel["findings"][0]
+    panel["findings"] = [
+        {
+            **row,
+            "finding_id": name,
+            "finding": {
+                **row["finding"],
+                "severity": severity,
+                "title": f"Defect {name}",
+                "location": {"path": path, "side": "head", "start_line": line, "end_line": line},
+            },
+        }
+        for name, severity, path, line in (
+            ("resolved", "block", "a.py", 1),
+            ("nit", "nit", "a.py", 1),
+            ("line-10", "warn", "b.py", 10),
+            ("line-9", "warn", "b.py", 9),
+            ("whole-file", "warn", "b.py", None),
+            ("other-path", "warn", "a.py", 30),
+            ("tie-2", "block", "z.py", 2),
+            ("tie-1", "block", "z.py", 2),
+        )
+    ]
+    panel["injected_finding_ids"] = []
+    resolved = {
+        "type": "review.finding.resolved",
+        "finding_id": "resolved",
+        "request_id": "request",
+        "source": "cli",
+        "version": 2,
+        "resolution": {"disposition": "fixed", "reason": "Corrected"},
+    }
+    saved.logs_path.write_text(json.dumps(panel) + "\n" + json.dumps(resolved) + "\n")
+    warns = ["other-path", "whole-file", "line-9", "line-10"]
+    return saved, ["tie-1", "tie-2", *warns, "nit", "resolved"]
 
 
 def reviewed_repo(cwd: pathlib.Path) -> layout.SessionLayout:

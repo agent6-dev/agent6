@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterator, Mapping
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import pydantic
 
@@ -93,6 +93,14 @@ class FindingView:
     def line_origin(self) -> review_records.LineOrigin:
         """Return the latest observation's evidence without discarding earlier attribution."""
         return self.observations[-1].line_origin
+
+
+def _finding_order(finding: FindingView) -> tuple[bool, int, str, int, str]:
+    """Return the sort key of a listed finding; a finding on a whole file precedes its lines."""
+    report = finding.observations[-1].finding
+    severity = get_args(review_records.Severity).index(report.severity)
+    line = report.location.start_line or 0
+    return finding.status != "open", severity, report.location.path, line, finding.finding_id
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -203,8 +211,13 @@ class ReviewView:
 
     @property
     def listed_findings(self) -> tuple[FindingView, ...]:
-        """Return findings not folded by the panel that last observed them."""
-        return tuple(f for f in self.findings if f.repeat_label is not None)
+        """Return the findings that the panel that last observed them did not fold.
+
+        Open ones come first, then the worst severity, then the path, the line and the id.
+        """
+        return tuple(
+            sorted((f for f in self.findings if f.repeat_label is not None), key=_finding_order)
+        )
 
     def in_review(self, execution_id: str | None) -> bool:
         """Return whether this execution's latest panel is still running."""

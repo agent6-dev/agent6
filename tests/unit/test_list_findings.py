@@ -82,8 +82,8 @@ def test_the_worker_lists_open_findings_and_resolved_ones_with_all(tmp_path: pat
     every = d.dispatch("list_findings", {"all": True})
     assert isinstance(every, results.FindingsResult)
     rows = every.to_wire()["findings"]
-    assert [(r["id"], r["status"]) for r in rows] == [("f1", "resolved"), ("f2", "open")]
-    assert rows[0]["resolution"] == "duplicate of f2: Same defect"
+    assert [(r["id"], r["status"]) for r in rows] == [("f2", "open"), ("f1", "resolved")]
+    assert rows[1]["resolution"] == "duplicate of f2: Same defect"
     assert every.summary() == "1 open, 1 resolved"
     assert review_actions.read_review(saved.session_dir).version == 2  # nothing recorded
 

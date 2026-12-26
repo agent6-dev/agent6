@@ -105,6 +105,23 @@ def test_empty_findings_show_recorded_review_state(
     asyncio.run(scenario())
 
 
+def test_the_findings_table_puts_open_blocks_first(tmp_path: pathlib.Path) -> None:
+    """The table's first row, the one selected, was the first finding of the journal."""
+    saved, order = review_helpers.shuffled_session(tmp_path)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await _open_findings(pilot)
+            table = app.screen.query_one("#findings", widgets.DataTable)
+            ids = [str(table.get_row_at(row)[-1]) for row in range(table.row_count)]
+            assert ids == order
+            detail = _shown(app.screen.query_one("#finding-detail", widgets.Static))
+            assert order[0] in detail
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("entry", ["hub", "dashboard"])
 def test_open_select_and_preview_recorded_trees(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, entry: str

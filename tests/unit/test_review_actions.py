@@ -10,6 +10,7 @@ import pytest
 from agent6 import review_records
 from agent6.app.review import actions as review_actions
 from agent6.sessions import event_log, ipc_requests, ipc_steer, journal_gates, lock, process
+from agent6.ui.acp import review as acp_review
 from agent6.ui.cli import entry as cli_entry
 from agent6.viewmodel.session import log as session_log
 from tests import review_helpers
@@ -32,6 +33,28 @@ def test_cli_lists_line_evidence_without_lowering_severity(
     wire = json.loads(capsys.readouterr().out)
     assert wire["findings"][0]["line_origin"]["kind"] == "pre_existing"
     assert wire["findings"][2]["line_origin"]["kind"] == "changed"
+
+
+def test_every_text_listing_puts_open_blocks_first(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`sessions findings` listed a nit first and the block last, in the order of the journal."""
+    saved, order = review_helpers.shuffled_session(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    args = ["sessions", "findings", saved.session_id, "--all"]
+    assert cli_entry.main(args) == 0
+    rows = [ln for ln in capsys.readouterr().out.splitlines()[1:] if not ln.startswith(" ")]
+    assert [row.split()[0] for row in rows] == order
+    listed = review_actions.findings_result(saved.session_dir).findings
+    assert [finding.id for finding in listed] == order
+    view = review_actions.read_review(saved.session_dir)
+    blocks = acp_review._findings_text(view, include_resolved=True).split("\n\n")
+    assert [block.split()[0] for block in blocks] == order
+    journal_order = [finding.finding_id for finding in view.findings]
+    assert journal_order[:2] == ["resolved", "nit"]
+    assert cli_entry.main([*args, "--json"]) == 0
+    wire = json.loads(capsys.readouterr().out)
+    assert [finding["finding_id"] for finding in wire["findings"]] == journal_order
 
 
 _VERSION_1 = (
