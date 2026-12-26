@@ -48,7 +48,7 @@ The actor is the calling role, optionally followed by `:` and a detail:
 - `worker` runs the coding turn; `worker:squash` drafts a squash commit message.
 - `helper:verify_inferer` infers a verification command; `helper:summarizer` writes helper summaries and gists.
 - A panel review child calls as `reviewer:<focus>`; a review child with no actor specified calls as `reviewer`.
-- `reviewer:recap` reviews a finished session's record for `agent6 sessions review <id>`.
+- `reviewer:recap` reviews a finished session's record for `agent6 sessions review ID`.
 
 Read `actor` on `model.*` and `provider.request` journal events and on provider transcripts.
 
@@ -73,10 +73,10 @@ During the run:
 - the run ends when the model finishes the work, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it
 - at a terminal it then asks for the next input: type to continue, `/exit` to finish
     - at `next`, `/task <text>` resumes the run and adds the work to its task list
-- `agent6 resume <id> --steer "<what to do next>"` continues a run that ended by `finish_session`
+- `agent6 resume ID --steer "<what to do next>"` continues a run that ended by `finish_session`
 
 ```sh
-agent6 plan "refactor the config loader"      # no edit tools; run --from <id> executes it
+agent6 plan "refactor the config loader"      # no edit tools; run --from ID executes it
 agent6 plan show ID                          # print the plan
 agent6 plan edit ID                          # open plan.md in $EDITOR (answer its open questions)
 agent6 resume ID --steer "answered"          # the planner re-reads and revises
@@ -146,14 +146,14 @@ A resume starts with a fresh budget.
 
 - `--at-turn 0` on a run that is itself a fork picks the seed it started from, before anything it did; the fork line says so
 - after the run's work is merged, a resume continues from the checkout's HEAD if HEAD contains that merge: the run's next commits, `sessions diff` and its next merge then hold only the new work
-- a `sessions merge` that conflicts names `agent6 resume <id> --merge <branch>` for a run with its own worktree: the resume merges the branch into the run's work there and leaves conflict markers for the run to resolve before the next `sessions merge`
+- a `sessions merge` that conflicts names `agent6 resume ID --merge <branch>` for a run with its own worktree: the resume merges the branch into the run's work there and leaves conflict markers for the run to resolve before the next `sessions merge`
 - a new untracked file is left out of the run's commits as yours, unless the last execution died mid-turn (a kill, a crash): a command of that turn may have written it, so the run keeps it, and the resume names up to four files either way
 
 Every end has one reason and a headline every surface shows; [Exit codes and end reasons](cli.md#exit-codes-and-end-reasons) lists them with the exit codes scripts branch on.
 A transient provider error (a 5xx, a 429, a dropped connection) is retried up to 30 times, with about ten minutes of backoff in all, before the run ends `failed · provider error`.
 
 A run whose worker exited without recording an end reads `dead`, for example after SIGKILL or a machine crash.
-`agent6 resume <id>` continues it from its last snapshot, and `agent6 sessions show <id>` prints that command.
+`agent6 resume ID` continues it from its last snapshot, and `agent6 sessions show ID` prints that command.
 
 ## AGENTS.md
 
@@ -241,7 +241,7 @@ Each action prints its request ID and resulting review version.
 
 The merge note counts open findings by severity, for example `open findings: 2 block, 1 warn`.
 
-`agent6 sessions receipt <id> [--json]` reads testing, review, cache use and reversal evidence from the journal and manifest.
+`agent6 sessions receipt ID [--json]` reads testing, review, cache use and reversal evidence from the journal and manifest.
 It makes no provider call and reruns no checks.
 `Worker input cache` is cache-read tokens divided by fresh input, cache-read and cache-write tokens together.
 [`execution.jobs`](formats.md#executionjobs) records `settled` only after the prepared supervisor confirms cleanup.
@@ -288,7 +288,7 @@ Under agent6-owned git, the other children keep their branches, so `agent6 sessi
 `kept clone: <path>` names the checkout that holds any uncommitted edits, even when no commit was imported.
 
 A `run --parallel` parent makes no model call of its own.
-Use `agent6 resume <id> --steer "..."` to continue it with the worker model from the parent's tree, including any merged child work.
+Use `agent6 resume ID --steer "..."` to continue it with the worker model from the parent's tree, including any merged child work.
 
 By default, a top-level run's model can start children without an operator directive.
 Set [`harness.parallel.tool = false`](config.md#harnessparallel) to withhold `parallel` and `steer_child`.

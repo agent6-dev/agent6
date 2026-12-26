@@ -1,6 +1,6 @@
 # Terminal UI
 
-`agent6 tui` opens the full-screen interface on this repository; `agent6 tui <id>` opens one session.
+`agent6 tui` opens the full-screen interface on this repository; `agent6 tui ID` opens one session.
 For plain terminal output, [run without the full-screen interface](cli.md#foreground-runs).
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox"
@@ -23,7 +23,7 @@ A plan's **Run this plan…** opens the same composer with the plan chosen.
 At 140 columns or more the table adds a run's branch.
 For a non-live run with a branch, `R` opens the composer with `/review <branch>`.
 Before `m` merges a run, the confirmation names up to four other ended, unmerged runs that changed some of the same paths, excluding attempts this run ranked out.
-On a conflict in a run with its own worktree, the hub offers **Resume and resolve**: `agent6 resume <id> --merge <branch>`, which merges the base into the run's work for the run to resolve.
+On a conflict in a run with its own worktree, the hub offers **Resume and resolve**: `agent6 resume ID --merge <branch>`, which merges the base into the run's work for the run to resolve.
 Type [`/parallel [SPEC --] TASK`](usage.md#worktrees-and-parallel-attempts) to preview the selector and child count for each task.
 A session that starts waiting on an answer or ends is announced with a toast and a desktop notification (`notify-send`, when present).
 **View > Questions** lists every open question set of the repository; Enter answers the selected one ([drafts](usage.md#answer-questions-and-approvals)).
@@ -79,7 +79,7 @@ Below 28 rows the run summary has no border and the task graph keeps two lines b
 The run pane shows the status, usage, budget and plan on its first line and the latest [model call actor](usage.md#model-call-actors), its model and the task on its second.
 Before the first call it shows the driving role instead.
 It adds a line for where commands run only when that is not the local host, and the branch, fork lineage, pins, serving ports and a child's comparison when the run has them.
-`agent6 sessions show <id>` prints every role's model and the full environment record.
+`agent6 sessions show ID` prints every role's model and the full environment record.
 The children table refreshes every second and keeps the same child selected when rows move.
 Each row labels the attempt within its task or the reviewer within its panel.
 It shows the id, task, model route, status, current tool, turn, tokens, spend and elapsed seconds.

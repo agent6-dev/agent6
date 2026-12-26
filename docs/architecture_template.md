@@ -137,7 +137,7 @@ flowchart TD
 - A crashed writer releases on death, so a resume after a crash never blocks.
 - A per-mutation flock on the session dir guards a concurrent `fork`'s read of the graph.
 - One live run-mode worker per checkout is the level above: a flock on `<state-dir>/locks/<checkout-id>.lock` (`sessions/lock.py`).
-- A second `agent6 run` parks: the manifest keeps its task (`parked_task`, `parked_reason`), and `agent6 resume <id>` starts it once the checkout is free.
+- A second `agent6 run` parks: the manifest keeps its task (`parked_task`, `parked_reason`), and `agent6 resume ID` starts it once the checkout is free.
 - A start that parks moves the steer it was given into `steers/`, where the next start finds it.
 - Plan and ask expose no edit tools and spawn freely.
 - A run's children work in isolated clones.
@@ -348,7 +348,7 @@ On Linux a spawn starts one command on the caller's own descriptors.
     - `gate` schedules the panel and `history` restores panels on resume.
     - `verdict` parses each reviewer's completion and `panel` aggregates the verdicts.
 - `/review [TARGET]` is an ordinary session whose first message is the review instruction: `directive.parse_review` parses it, and `app/review/directive.py` builds the comparison and the message.
-- `agent6 sessions review <id>` reviews a finished session's record in one provider call (`app/review/recap.py`), and writes nothing to the repo or the memory.
+- `agent6 sessions review ID` reviews a finished session's record in one provider call (`app/review/recap.py`), and writes nothing to the repo or the memory.
 
 - `review_records.py` owns the findings, verdicts, targets and observations ([Review records](data-contracts.md#review-records)).
 - `viewmodel/review.py` folds panel evidence and finding history for the live state and for `scan_session_log`.
