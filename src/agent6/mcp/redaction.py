@@ -12,9 +12,9 @@ from agent6 import json_shape
 REDACTED = "<REDACTED>"
 
 
-def arguments(argv: tuple[str, ...]) -> tuple[str, ...]:
-    """Return the argv and each option value a server can echo separately."""
-    return (*argv, *(arg.partition("=")[2] for arg in argv if arg.startswith("-")))
+def arguments(args: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the editor's arguments and each value after the first '='."""
+    return (*args, *(arg.partition("=")[2] for arg in args))
 
 
 def query_values(url: str) -> tuple[str, ...]:

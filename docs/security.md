@@ -1363,14 +1363,13 @@ These two commands are the only place agent6 discovers a host: a run never signs
 
 ### MCP replies
 
-- Each server has its own set of private values.
-    - stdio: values passed by `pass_env`, or the editor's environment values, command, arguments and option values after `=`
-    - HTTP: query values as written and decoded, editor header values and their bearer tokens, `token_env` and [sign-in credentials](#mcp-sign-in)
-- agent6 replaces nonempty literal matches with `<REDACTED>`, longest first, before quoting, clipping or serializing server text.
-  This covers tool descriptions, input schemas, skip notices, errors and successful results, including JSON keys.
-  agent6 skips a tool if its name contains a private value or redaction changes an `x-mcp-header` mapping for a stateless HTTP request.
-- For a process with private inputs, a spawn failure names only the exception type and agent6 withholds stderr: a bounded tail can start or end inside a private value.
-- The filter does not change tool arguments or prevent a server from sending an encoded secret.
+- In successful replies, agent6 replaces that server's credentials with `<REDACTED>`: [sign-in secrets](#mcp-sign-in), `token_env`, editor header values, bearer headers and every token sent.
+- Errors and skip notices also hide `pass_env` values, editor environment values and arguments (including values after `=`), and URL queries and their raw and decoded values.
+- Matches are literal, nonempty and longest first.
+- agent6 skips a tool if its name contains a credential or filtering changes an `x-mcp-header` mapping.
+- For a process with private inputs, agent6 withholds stderr and shows only the exception type on spawn failure.
+- A server can encode a secret or return an environment, query or argument value in a successful reply.
+- Likewise, jailed command output can include `sandbox.pass_env` values.
 
 ### 9. State and locks
 

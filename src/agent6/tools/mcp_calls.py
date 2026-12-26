@@ -24,6 +24,7 @@ def refresh_tools(server: mcp_client._MCPServer, deadline: float = math.inf) -> 
         server.name,
         list_tools(server, deadline),
         server.redactor,
+        credentials=server.credentials,
         mirror_headers=server.http is not None and protocol.stateless(server.protocol_version),
     )
 
@@ -102,7 +103,7 @@ def call(
         raise mcp_rpc.MCPError(
             f"server {server.name!r} tool {tool_name!r} reported error: {detail}"
         )
-    return mcp_rpc.bounded_result(server.redactor.clean(result))
+    return mcp_rpc.bounded_result(server.credentials.clean(result))
 
 
 def call_result(

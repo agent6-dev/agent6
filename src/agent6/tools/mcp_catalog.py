@@ -153,7 +153,12 @@ def skip_notices(skips: tuple[MCPToolSkip, ...]) -> list[str]:
 
 
 def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing order
-    server_name: str, listed: list[object], redact: redaction.Redactor, *, mirror_headers: bool
+    server_name: str,
+    listed: list[object],
+    redact: redaction.Redactor,
+    *,
+    credentials: redaction.Redactor,
+    mirror_headers: bool,
 ) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
     """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
 
@@ -166,7 +171,8 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
         server_name: The server's name in config.
         listed: Every page's tool entries, unvalidated.
         mirror_headers: Validate header marks for stateless HTTP.
-        redact: Strips private values from descriptors and skips before any text or schema cap.
+        redact: Strips both credentials and other inputs from skip notices.
+        credentials: Strips only credentials from descriptors.
 
     Returns:
         The offered tools in listing order, then each skipped tool with its reason.
@@ -179,14 +185,14 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
         name = raw_name if isinstance(raw_name, str) else ""
         if not name:
             reason = "it has no name"
-        elif redact.text(name) != name:
+        elif credentials.text(name) != name:
             reason = "its name contains a private value"
         elif not VALID_MCP_TOOL_NAME.fullmatch(name):
             reason = "its name has a character outside A-Z, a-z, 0-9, '_', '-' and '.'"
         else:
-            desc = redact.clean(entry.get("description"))
+            desc = credentials.clean(entry.get("description"))
             raw_schema = entry.get("inputSchema")
-            schema = redact.clean(raw_schema)
+            schema = credentials.clean(raw_schema)
             tool = MCPToolDescriptor(
                 server_name=server_name,
                 tool_name=name,

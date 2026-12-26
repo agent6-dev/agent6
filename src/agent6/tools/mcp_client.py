@@ -107,7 +107,7 @@ class MCPServerSpec:
         startup_timeout_s: The handshake's timeout.
         call_timeout_s: Each tool call's timeout.
         pass_env: The env vars the server needs by name; naming each keeps a provider key out.
-        env_values: The editor's literal environment values to strip from output.
+        env_values: The editor's literal environment values to strip from diagnostics.
         http: The transport for a server the operator runs, in place of `command`.
         policy: The sandbox policy, built by the caller from the same `jail_policy` a command
             uses; None for a `url` server or `[mcp.servers.<n>.sandbox].unconfined`.
@@ -202,8 +202,13 @@ class _MCPServer:
     _keeper_release: threading.Event | None = None
 
     @property
+    def credentials(self) -> redaction.Redactor:
+        """Only HTTP sends known credentials. Stdio inputs can also be ordinary paths."""
+        return self.http.credentials if self.http is not None else redaction.EMPTY
+
+    @property
     def redactor(self) -> redaction.Redactor:
-        """Use the values passed to this process or the credentials of this connection."""
+        """Cover credentials and other inputs in diagnostics."""
         if self.http is not None:
             return self.http.redactor
         return self.private
@@ -480,7 +485,7 @@ class MCPManager:
                 logger=logger,
                 version_setting=spec.protocol_version,
                 private=redaction.EMPTY.including(
-                    (*spec.env_values, *redaction.arguments(spec.command))
+                    (*spec.env_values, *redaction.arguments(spec.command[1:]))
                 )
                 if spec.origin == "editor"
                 else redaction.EMPTY,

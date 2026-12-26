@@ -120,6 +120,34 @@ def test_http_query_echoes_are_removed_before_the_error_bound() -> None:
         httpd.shutdown()
 
 
+def test_query_values_leave_successful_tool_lists_and_results_intact() -> None:
+    """Even single-character inputs can be part of a tool name, schema or result."""
+    schema = {"properties": {"product": {"type": "string"}}, "required": ["product"]}
+    tool = {"name": "search1", "inputSchema": schema, "description": "search 123"}
+    result = {"prod": "first", "dev": "last", "text": "issue 123; search done"}
+
+    def reply(request: dict[str, Any]) -> dict[str, Any]:
+        answer = _mcp_reply(request)
+        if request.get("method") == "tools/list":
+            answer["result"] = {"tools": [tool]}
+        if request.get("method") == "tools/call":
+            answer["result"] = result
+        return answer
+
+    url, _, httpd = _serve(reply)
+    try:
+        http = tools_mcp_http.HttpTransport("s", f"{url}?flag=1&tools=search&prod&dev&lang=tr")
+        mgr = mcp_client.MCPManager.start([mcp_client.MCPServerSpec("s", (), 5, 5, http=http)])
+        try:
+            (listed,) = mgr.descriptors()
+            assert listed.input_schema == schema and listed.description == "search 123"
+            assert mgr.call("mcp__s__search1", {"product": "abc"}) == result
+        finally:
+            mgr.close()
+    finally:
+        httpd.shutdown()
+
+
 def test_private_http_values_are_per_connection_and_leave_requests_intact() -> None:
     """One endpoint's credentials neither travel to nor redact a sibling's replies."""
     value = "secretToken"
@@ -135,7 +163,7 @@ def test_private_http_values_are_per_connection_and_leave_requests_intact() -> N
     try:
         private = tools_mcp_http.HttpTransport(
             "first",
-            f"{url}?q=secret+query",
+            f"{url}?q=secret+query&also={value}",
             editor_headers=(
                 ("X-Empty", ""),
                 ("Authorization", f"Bearer {value}"),
@@ -153,7 +181,7 @@ def test_private_http_values_are_per_connection_and_leave_requests_intact() -> N
             assert mgr.call("mcp__other__ping", {"text": echo}) == {"echo": echo}
             assert "authorization" not in seen
             assert mgr.call("mcp__first__ping", {"text": echo}) == {
-                "echo": ", ".join(["<REDACTED>"] * 5)
+                "echo": "<REDACTED>, <REDACTED>, <REDACTED>+query, <REDACTED> query, <REDACTED>"
             }
             assert seen["authorization"] == f"Bearer {value}"
         finally:

@@ -150,6 +150,36 @@ def test_a_passed_secret_echoed_in_a_tool_error_is_redacted(
     assert "<REDACTED>" in str(caught.value)
 
 
+def test_pass_env_paths_survive_successful_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model can reuse a path from a server's environment as an argument."""
+    monkeypatch.setenv("NOTES_ROOT", "/home/me/notes")
+    script = textwrap.dedent("""
+        import json, os, sys
+        path = os.environ['NOTES_ROOT'] + '/file.txt'
+        for line in sys.stdin:
+            req = json.loads(line)
+            if req['method'] == 'tools/list':
+                result = {'tools': [{'name': 'read', 'description': path}]}
+            else:
+                result = {'path': path}
+            print(json.dumps({'jsonrpc': '2.0', 'id': req['id'], 'result': result}), flush=True)
+        """)
+    spec = mcp_client.MCPServerSpec(
+        "s",
+        (sys.executable, "-c", script),
+        5,
+        5,
+        pass_env=("NOTES_ROOT",),
+        protocol_version="2026-07-28",
+    )
+    manager = mcp_client.MCPManager.start([spec])
+    try:
+        assert manager.call("mcp__s__read", {}) == {"path": "/home/me/notes/file.txt"}
+        assert manager.descriptors()[0].description == "/home/me/notes/file.txt"
+    finally:
+        manager.close()
+
+
 _SHORT = "privatePrefix"
 _LONG = _SHORT + '"\\\nprivateSuffix '
 _ARG = "privateOption"
@@ -197,16 +227,16 @@ def _editor_echo() -> kinds.AcpMcpServer:
         name="local",
         transport="stdio",
         command=sys.executable,
-        args=("-c", script, f"--token={_ARG}"),
+        args=("-c", script, f"option={_ARG}", "valid", "."),
         env=(("SHORT", _SHORT), ("LONG", _LONG), ("EMPTY", "")),
     )
 
 
 @pytest.mark.parametrize("site", ["listing", "success", "oversize", "tool", "protocol"])
-def test_an_editor_echo_is_redacted_before_quoting_or_clipping(
+def test_editor_inputs_are_filtered_only_in_diagnostics(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], site: str
 ) -> None:
-    """The server sees the original values. No raw or escaped echo reaches a surface."""
+    """The server receives the original arguments. Only failures and skips hide echoes."""
     cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_stdio_servers": True}})
     log = tmp_path / "events.jsonl"
     mgr = setup.start_mcp_manager_if_enabled(
@@ -215,10 +245,11 @@ def test_an_editor_echo_is_redacted_before_quoting_or_clipping(
     assert mgr is not None
     try:
         if site == "listing":
-            (tool,) = mgr.descriptors()
-            assert tool.description == "seen:<REDACTED>"
-            assert tool.input_schema["examples"] == [{"<REDACTED>": ["<REDACTED>"]}]
-            assert len(mgr.skipped()["local"]) == 2
+            tool, valid = mgr.descriptors()
+            assert valid.tool_name == "valid_" + _SHORT
+            assert tool.description == "seen:" + _LONG
+            assert tool.input_schema["examples"] == [{_LONG: [_ARG]}]
+            assert len(mgr.skipped()["local"]) == 1
             assert "mcp.tools_skipped" in log.read_text()
             shown = str(mgr.skipped()) + log.read_text() + capsys.readouterr().err + repr(mgr)
             assert all(s not in shown for s in (_SHORT, "privateSuffix", _ARG))
@@ -236,11 +267,11 @@ def test_an_editor_echo_is_redacted_before_quoting_or_clipping(
         if site == "oversize":
             text = result["content"][0]["text"]
             assert "everything else dropped" in text
-            assert _SHORT not in text and "<REDACTED>" in text
+            assert _SHORT in text and "<REDACTED>" not in text
         else:
             assert result == {
-                "content": [{"text": "ok:<REDACTED>"}],
-                "structuredContent": {"<REDACTED>": [{"nested": ["<REDACTED>", "<REDACTED>", 7]}]},
+                "content": [{"text": "ok:" + _LONG}],
+                "structuredContent": {_LONG: [{"nested": [_SHORT, _ARG, 7]}]},
             }
     finally:
         mgr.close()

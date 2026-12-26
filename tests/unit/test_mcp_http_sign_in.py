@@ -383,7 +383,7 @@ def test_an_error_after_the_resend_is_redacted_of_both_tokens(
     )
     with pytest.raises(mcp_http.MCPHttpError) as caught:
         _initialize(_transport(mcp.url))
-    assert str(caught.value) == "server 's' returned HTTP 400: <REDACTED> Bearer <REDACTED>"
+    assert str(caught.value) == "server 's' returned HTTP 400: <REDACTED> <REDACTED>"
 
 
 def test_a_server_that_answers_401_forever_gets_two_requests_per_call(
@@ -627,7 +627,7 @@ def test_an_error_echoing_the_token_a_request_carried_is_redacted_after_a_refres
         manager.close()
     assert len(service.forms) == 1
     assert len(failures) == 1
-    assert "bad token Bearer <REDACTED>" in failures[0]
+    assert "bad token <REDACTED>" in failures[0]
     assert _ACCESS not in failures[0]
 
 

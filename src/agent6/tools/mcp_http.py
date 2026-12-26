@@ -164,10 +164,9 @@ class HttpTransport:
     _sent: set[str] = dataclasses.field(default_factory=set, init=False)
 
     @property
-    def redactor(self) -> redaction.Redactor:
-        """Cover the endpoint's query, private headers, sent tokens and current credentials."""
+    def credentials(self) -> redaction.Redactor:
+        """Cover editor headers, sent tokens and current credentials, even after a refresh."""
         values = self._sent.copy()
-        values.update(redaction.query_values(self.url))
         for _, header in self.editor_headers or ():
             values.add(header)
             scheme, _, token = header.partition(" ")
@@ -178,6 +177,11 @@ class HttpTransport:
         if self.credential is not None:
             values.update(self.credential.secrets())
         return redaction.EMPTY.including(values)
+
+    @property
+    def redactor(self) -> redaction.Redactor:
+        """Failure text also excludes the endpoint's query values."""
+        return self.credentials.including(redaction.query_values(self.url))
 
     def _token(self) -> str:
         """Return the token the next request carries, or "" for none.
@@ -314,7 +318,7 @@ class HttpTransport:
             ) as client:
                 for resent in (False, True):
                     if token:
-                        self._sent.add(token)
+                        self._sent.update((token, f"Bearer {token}"))
                     with client.stream(
                         "POST",
                         self.url,
