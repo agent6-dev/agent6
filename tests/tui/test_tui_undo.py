@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from textual import widgets
 
-from agent6 import paths
+from agent6 import errors, paths
 from agent6.app import fork, reporter, undo
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
@@ -148,6 +148,40 @@ def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
             app.submit_instruction("the message, edited")
             await app.workers.wait_for_complete()
             assert spawned == [("fork-child-BBBBBB", "the message, edited")]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("engine", "name", "action"),
+    [(undo, "undo_fork", "_undo_session"), (fork, "create_fork", "action_fork")],
+)
+def test_an_undo_or_fork_says_why_agent6s_git_cannot_run(
+    tmp_path: pathlib.Path, monkeypatch: Any, engine: Any, name: str, action: str
+) -> None:
+    """An undo or a fork ended the view when agent6's git could not run in the jail."""
+    reason = "agent6's git cannot run in the jail of /repo: no launcher"
+
+    def _refuse(*_a: object, **_k: object) -> None:
+        raise errors.GitJailUnavailableError(reason)
+
+    monkeypatch.setattr(engine, name, _refuse)
+    run = tmp_path / "done-run-AAAAAA"
+    run.mkdir()
+    evs = [
+        {"type": "session.start", "session_id": run.name, "mode": "run", "user_task": "t"},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+    ]
+    (run / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
+
+    async def scenario() -> None:
+        app = app_mod.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            getattr(app, action)()
+            await pilot.pause()
+            assert [n.message for n in app._notifications] == [reason]
+            assert not app.continue_as
 
     asyncio.run(scenario())
 

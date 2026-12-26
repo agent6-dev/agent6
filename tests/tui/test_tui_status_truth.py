@@ -26,7 +26,9 @@ import pytest
 from textual import app as textual_app
 from textual import screen, widgets
 
+from agent6.app.session import setup as session_setup
 from agent6.config import layer_presets
+from agent6.config import model as config_model
 from agent6.models import choices
 from agent6.sessions import process
 from agent6.ui import spawn
@@ -35,6 +37,7 @@ from agent6.ui.tui import composer, dashboard_header
 from agent6.viewmodel import format, tail
 from agent6.viewmodel.session import view as state_view
 from tests.tui import waits
+from tests.unit import test_cli_sessions_list
 
 
 def _mk_parked(d: pathlib.Path) -> None:
@@ -1424,6 +1427,52 @@ def test_dashboard_header_says_where_the_changes_are(
     assert "branch: agent6/branched (merged into main)" in after
     assert "branch: agent6/branched → merges into main" in resumed
     assert "branch: agent6/branched → merges into main" in asyncio.run(header())  # a reopen agrees
+
+
+@pytest.mark.parametrize("ended", [True, False])
+def test_a_run_view_stays_open_where_agent6s_git_cannot_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, ended: bool
+) -> None:
+    """The view ended when agent6's git could not run in the checkout's jail.
+
+    An ended session's status goes without the unmerged mark, and one notice says why. The
+    header gives the branch the manifest records as not checked, and checks it once git runs.
+    """
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    monkeypatch.chdir(repo)
+    d = tmp_path / "solo"
+    d.mkdir()
+    evs = [{"type": "session.start", "session_id": d.name, "mode": "run", "user_task": "t"}]
+    if ended:
+        evs.append({"type": "session.stop", "verification": "passed", "reason": "finish_session"})
+    (d / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
+    manifest = {"mode": "run", "run_branch": "agent6/solo", "base_branch": "main"}
+    (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    process.write_worker_pid(d, os.getpid())
+    record = test_cli_sessions_list._close_git_jail(repo, tmp_path, monkeypatch)
+    session_setup.apply_git_ops_policy(config_model.Config())
+    reason = f"agent6's git cannot run in the jail of {repo}: "
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(240, 40)) as pilot:
+            await _open_dash(app, pilot)
+            header = app._dash.query_one(dashboard_header.RunHeader)
+            unchecked = f"branch: agent6/solo → merges into main (not checked: {reason}"
+            assert unchecked in str(header.render())
+            app._manifest_due = 0.0
+            app._refresh_dir_status()
+            await pilot.pause()
+            said = [n.message.partition(reason)[0] for n in app._notifications]
+            assert said == (["The status leaves out the unmerged mark: "] if ended else [])
+            record.unlink()
+            header._branch_recheck_at = 0.0
+            app._dash.render_heartbeat()
+            await pilot.pause()
+            assert "branch:" not in str(header.render())  # no commit yet: no branch to name
+
+    asyncio.run(scenario())
 
 
 def test_dashboard_header_says_what_the_run_serves(tmp_path: pathlib.Path) -> None:

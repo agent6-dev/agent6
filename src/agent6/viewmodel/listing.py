@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pathlib
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
 from typing import NotRequired, TypedDict
 
 from agent6 import errors, kinds, paths
@@ -349,24 +349,23 @@ def same_path_runs(
 
 def rows_for(
     cwd: pathlib.Path,
+    dirs: Collection[pathlib.Path],
     *,
-    buckets: Iterable[str] = layout.HUB_BUCKETS,
     warn: Callable[[str], None] | None = None,
 ) -> tuple[list[ListingRow], set[str]]:
-    """Return a repository's listing rows and its group winners' ids.
+    """Return the listing rows of a repository's session dirs and the group winners' ids.
 
     Only the unmerged marks need agent6's git: where it cannot run in the checkout's jail,
     no row carries one.
 
     Args:
         cwd: The repository.
-        buckets: The session buckets to list; the hub's by default.
+        dirs: The session dirs to list, as `session_dirs` returns them.
         warn: Told why the rows carry no unmerged mark; None tells no one.
 
     Returns:
-        The nested rows in that order, and the ids of the compare winners.
+        The nested rows, newest activity first, and the ids of the compare winners.
     """
-    dirs = session_dirs(paths.state_dir(cwd), buckets)
     tips: dict[str, str] | None = None
     if dirs:
         try:

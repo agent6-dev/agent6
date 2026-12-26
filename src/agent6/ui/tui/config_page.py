@@ -286,9 +286,17 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         eff = layer.load_effective(self.repo_root, self.config_paths)
         session_setup.apply_git_ops_policy(eff.config)
         self._eff = eff
-        self._view = config_view.build_config_view(
-            eff, resolved=confine.resolved_config_values(eff.config, self.repo_root)
-        )
+        resolved: dict[str, config_view.Resolved] = {}
+        try:
+            resolved = confine.resolved_config_values(eff.config, self.repo_root)
+        except errors.GitJailUnavailableError as exc:
+            # The page stays: the setting the reason names can be changed on it.
+            self.notify(
+                f"The page leaves out what `auto` settings resolve to: {exc}",
+                severity="warning",
+                timeout=15.0,
+            )
+        self._view = config_view.build_config_view(eff, resolved=resolved)
 
     def _entry_source(self, key: str) -> str:
         """Return the highest layer holding this entry or any of its leaves."""

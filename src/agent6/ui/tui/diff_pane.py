@@ -109,9 +109,12 @@ class DiffPane(forms.ScrollPane):
         base = ""
         with contextlib.suppress(manifest.ManifestError):
             run = manifest.read_manifest(self._session_dir)
-            preview = patches.child_patch(
-                repo, self._session_dir, run, sha, cumulative=self.cumulative
-            )
+            try:
+                preview = patches.child_patch(
+                    repo, self._session_dir, run, sha, cumulative=self.cumulative
+                )
+            except errors.GitError as exc:
+                preview = patches.RecordedPatch("", error=f"git could not read the diff: {exc}")
             if preview is not None:
                 # The parent can import the commit without another row in the child's journal.
                 self._rendered = None
@@ -202,49 +205,9 @@ class DiffPane(forms.ScrollPane):
         body = text.Text(keymap.REVIEW_TEXT["preview"].format(location=location) + "\n")
         if target is None:
             body.append(keymap.REVIEW_TEXT["missing"])
-        elif not all(
-            ref_read.object_exists(cwd, tree) for tree in (target.base_tree, target.head_tree)
-        ):
-            body.append(keymap.REVIEW_TEXT["trees_missing"])
         else:
             try:
-                files = git_history.changed_files(cwd, target.base_tree, target.head_tree)
-                entry = next(
-                    (
-                        f
-                        for f in files
-                        if (f.old_path or f.path if location.side == "base" else f.path)
-                        == location.path
-                    ),
-                    None,
-                )
-                patch, truncated = git_history.file_patch(
-                    cwd,
-                    target.base_tree,
-                    target.head_tree,
-                    entry.path if entry else location.path,
-                    entry.old_path if entry else "",
-                    max_bytes=200_000,
-                )
-                if location.start_line is not None:
-                    chunks = re.split(r"(?=^@@ )", patch, flags=re.MULTILINE)
-                    cited: list[str] = []
-                    for chunk in chunks[1:]:
-                        match = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", chunk)
-                        if match is None:
-                            continue
-                        offset = 1 if location.side == "base" else 3
-                        start = int(match[offset])
-                        end = start + int(match[offset + 1] or "1") - 1
-                        if (
-                            start <= (location.end_line or location.start_line)
-                            and end >= location.start_line
-                        ):
-                            cited.append(chunk)
-                    patch = chunks[0] + "".join(cited) if cited else ""
-                append_colored_diff(body, patch or keymap.REVIEW_TEXT["no_hunk"])
-                if truncated:
-                    body.append(keymap.REVIEW_TEXT["truncated"])
+                _append_cited(body, cwd, target, location)
             except errors.GitError as exc:
                 body.append(str(exc))
         self.query_one("#diff-body", widgets.Static).update(body)
@@ -294,6 +257,51 @@ class DiffPane(forms.ScrollPane):
         else:
             dt.append("(no diffs yet)", style="dim")
         return dt
+
+
+def _append_cited(
+    body: text.Text,
+    cwd: pathlib.Path,
+    target: review_records.ReviewTarget,
+    location: review_records.ReviewLocation,
+) -> None:
+    """Append the recorded trees' diff of the cited file, cut to the cited lines' hunks."""
+    if not all(ref_read.object_exists(cwd, tree) for tree in (target.base_tree, target.head_tree)):
+        body.append(keymap.REVIEW_TEXT["trees_missing"])
+        return
+    files = git_history.changed_files(cwd, target.base_tree, target.head_tree)
+    entry = next(
+        (
+            f
+            for f in files
+            if (f.old_path or f.path if location.side == "base" else f.path) == location.path
+        ),
+        None,
+    )
+    patch, truncated = git_history.file_patch(
+        cwd,
+        target.base_tree,
+        target.head_tree,
+        entry.path if entry else location.path,
+        entry.old_path if entry else "",
+        max_bytes=200_000,
+    )
+    if location.start_line is not None:
+        chunks = re.split(r"(?=^@@ )", patch, flags=re.MULTILINE)
+        cited: list[str] = []
+        for chunk in chunks[1:]:
+            match = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", chunk)
+            if match is None:
+                continue
+            offset = 1 if location.side == "base" else 3
+            start = int(match[offset])
+            end = start + int(match[offset + 1] or "1") - 1
+            if start <= (location.end_line or location.start_line) and end >= location.start_line:
+                cited.append(chunk)
+        patch = chunks[0] + "".join(cited) if cited else ""
+    append_colored_diff(body, patch or keymap.REVIEW_TEXT["no_hunk"])
+    if truncated:
+        body.append(keymap.REVIEW_TEXT["truncated"])
 
 
 def _append_preview(dt: text.Text, latest: state_types.DiffView, *, empty: str) -> None:

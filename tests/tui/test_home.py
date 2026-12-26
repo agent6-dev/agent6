@@ -8,7 +8,10 @@ import asyncio
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 import time
+from collections.abc import Collection
 from typing import Any
 
 import pytest
@@ -17,11 +20,14 @@ from textual.widgets._select import SelectCurrent
 
 from agent6 import paths
 from agent6.app import merge_plan
+from agent6.app.session import setup as session_setup
+from agent6.config import model as config_model
 from agent6.models import choices
 from agent6.sessions import ipc_approvals, ipc_questions, ipc_steer, process
 from agent6.ui import spawn
 from agent6.viewmodel import listing
 from tests.tui import waits
+from tests.unit import test_cli_sessions_list
 
 # textual paints a span's colour as the ANSI colour a theme maps, and a base style's as CSS.
 _ANSI_RED = rich_color.Color.parse("color(1)")
@@ -161,6 +167,99 @@ def test_refresh_keeps_runs_list_aligned_with_table_when_a_run_vanishes(
             assert len(runs) == 2  # pre-fix this stayed 3 (the vanished run kept)
             assert vanished not in runs
             assert all(rd.exists() for rd in runs)  # every selectable row maps to a live run
+
+    asyncio.run(scenario())
+
+
+def test_a_session_that_vanishes_during_a_refresh_keeps_the_rows_and_dirs_matched(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dir removed while the rows are read must not shift `_runs` against the table."""
+    from textual import widgets
+
+    from agent6.ui.tui import home
+
+    state = paths.state_dir(tmp_path)
+    start: dict[str, object] = {"type": "session.start", "mode": "run", "user_task": "t"}
+    dirs = [_write_run(state, "runs", rid, [start]) for rid in ("r1", "r2", "r3")]
+    read, vanished = listing.rows_for, list[pathlib.Path]()
+
+    def vanish(
+        cwd: pathlib.Path, listed: Collection[pathlib.Path], **kw: Any
+    ) -> tuple[list[listing.ListingRow], set[str]]:
+        shutil.rmtree(dirs[1])
+        vanished.append(dirs[1])
+        return read(cwd, listed, **kw)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(state, tmp_path)
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await waits.mounted(pilot, home.HomeScreen)
+            table = screen.query_one("#sessions", widgets.DataTable)
+            assert table.row_count == 3
+            with monkeypatch.context() as patch:
+                patch.setattr(listing, "rows_for", vanish)
+                screen.action_refresh()
+            assert vanished == [dirs[1]]
+            shown = [str(table.get_row_at(i)[3]) for i in range(table.row_count)]
+            assert shown == [rd.name for rd in screen._runs]
+            screen.action_refresh()
+            assert {rd.name for rd in screen._runs} == {"r1", "r3"} and table.row_count == 2
+
+    asyncio.run(scenario())
+
+
+def test_the_hub_stays_open_where_agent6s_git_cannot_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub ended when agent6's git could not run in the checkout's jail.
+
+    One notice says why its rows carry no unmerged mark, and it stays away while each refresh
+    repeats the reason. It shows again when the marks come back and go missing again. An action
+    that needs git gives the reason too.
+    """
+    from textual import widgets
+
+    from agent6.ui.tui import config_page, home
+
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    test_cli_sessions_list._run(state / "sessions" / "runs", "solo")
+    record = test_cli_sessions_list._close_git_jail(repo, tmp_path, monkeypatch)
+    session_setup.apply_git_ops_policy(config_model.Config())
+    reason = f"agent6's git cannot run in the jail of {repo}: "
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(state, repo)
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = await waits.mounted(pilot, home.HomeScreen)
+
+            def said() -> list[tuple[str, str]]:
+                return [(n.message.partition(reason)[0], n.severity) for n in app._notifications]
+
+            marks = ("The list leaves out the unmerged marks: ", "warning")
+            assert screen.query_one("#sessions", widgets.DataTable).row_count == 1
+            assert said() == [marks]
+            screen.action_refresh()
+            await pilot.pause()
+            assert said() == [marks]
+            record.unlink()
+            screen.action_refresh()
+            record.write_text("partial\n", encoding="utf-8")
+            screen.action_refresh()
+            await pilot.pause()
+            assert said() == [marks, marks]
+            app.clear_notifications()
+            await pilot.press("m")
+            await pilot.pause()
+            assert app.screen is screen  # the reason stands in for the merge dialog
+            assert said() == [("", "error")]
+            screen.action_open_config()
+            await waits.mounted(pilot, config_page.ConfigScreen)
+            values = ("The page leaves out what `auto` settings resolve to: ", "warning")
+            assert said() == [("", "error"), values]
 
     asyncio.run(scenario())
 

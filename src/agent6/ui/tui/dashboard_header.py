@@ -11,6 +11,7 @@ than wraps, so a long model id never pushes the status onto a line of its own.
 
 from __future__ import annotations
 
+import math
 import pathlib
 import time
 from typing import TYPE_CHECKING, cast
@@ -18,7 +19,7 @@ from typing import TYPE_CHECKING, cast
 from rich import markup, text
 from textual import widgets
 
-from agent6 import kinds
+from agent6 import errors, kinds
 from agent6.sessions import manifest, process
 from agent6.ui.tui import theme
 from agent6.viewmodel import comparison, format, policy, wire
@@ -62,7 +63,7 @@ class RunHeader(widgets.Static):
         self._compare_line: str | None = None  # a child's compare header, once stamped
         self._branch_line: str | None = None
         self._branch_finished = False  # the run state the branch line was read under
-        self._branch_recheck_at = 0.0  # a finished run re-reads every few seconds
+        self._branch_recheck_at = 0.0  # when the cached branch line is read again
         self._lineage_line: str | None = None  # the fork lineage, which never changes
         self._start_actor_line: str | None = None  # the manifest's driver, before any call
 
@@ -196,7 +197,8 @@ class RunHeader(widgets.Static):
         Cached while the run lives. A finished run re-reads it every few seconds,
         since the auto-merge happens after the end while a held screen keeps
         repainting; a resume in place drops the cache, since a commit past the stamp
-        unmakes the merge.
+        unmakes the merge. Where agent6's git cannot run in the checkout's jail, the
+        line is the manifest's word and says so, re-read every few seconds too.
 
         Returns:
             The line, starting with a newline; "" while the run has no manifest or no branch.
@@ -206,15 +208,20 @@ class RunHeader(widgets.Static):
             self._branch_finished = finished
             self._branch_line = None
         now = time.monotonic()
-        if self._branch_line is not None and (not finished or now < self._branch_recheck_at):
+        if self._branch_line is not None and now < self._branch_recheck_at:
             return self._branch_line
-        line = wire.manifest_branches(self._tui.session_dir, repo=pathlib.Path.cwd()).get(
-            "branch_line", ""
-        )
+        recheck_s, unchecked = 5.0 if finished else math.inf, ""
+        session_dir = self._tui.session_dir
+        try:
+            facts = wire.manifest_branches(session_dir, repo=pathlib.Path.cwd())
+        except errors.GitJailUnavailableError as exc:
+            recheck_s, unchecked = 5.0, f" (not checked: {exc})"
+            facts = wire.manifest_branches(session_dir)
+        line = facts.get("branch_line", "")
         if not line:
             return ""  # not cached: a launching run has no manifest yet
-        self._branch_line = f"\nbranch: {line}"
-        self._branch_recheck_at = now + 5.0
+        self._branch_line = f"\nbranch: {line}{unchecked}"
+        self._branch_recheck_at = now + recheck_s
         return self._branch_line
 
     @staticmethod

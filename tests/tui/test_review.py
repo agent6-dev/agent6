@@ -13,12 +13,15 @@ from textual import widgets
 
 from agent6.app import merge_plan
 from agent6.app.review import actions as review_actions
+from agent6.app.session import setup as session_setup
+from agent6.config import model as config_model
 from agent6.sessions import event_log, ipc_requests, journal_gates, lock, process
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import dashboard, home, modals, review
 from tests import review_helpers
 from tests.tui import waits
+from tests.unit import test_cli_sessions_list
 
 
 async def _open_findings(pilot: textual_pilot.Pilot[tui_app.TuiExit]) -> None:
@@ -160,6 +163,24 @@ def test_open_select_and_preview_recorded_trees(
 
     asyncio.run(scenario())
     assert git("status", "--porcelain") == before
+
+
+def test_the_preview_says_why_agent6s_git_cannot_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Findings screen ended the app when agent6's git could not run in the jail."""
+    saved = review_helpers.reviewed_session(tmp_path)
+    test_cli_sessions_list._close_git_jail(tmp_path, tmp_path, monkeypatch)
+    session_setup.apply_git_ops_policy(config_model.Config())
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await _open_findings(pilot)
+            body = _shown(app.screen.query_one("#diff-body", widgets.Static))
+            assert body.partition("\n")[2].startswith("agent6's git cannot run in the jail of ")
+
+    asyncio.run(scenario())
 
 
 def test_finding_detail_uses_panel_words_and_short_ids(tmp_path: pathlib.Path) -> None:

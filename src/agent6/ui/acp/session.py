@@ -322,7 +322,7 @@ class Sessions:
         for cwd in cwds:
             state_dir = self.state_dir_for(cwd)
             with self.git_under_config(cwd):
-                rows, _winners = listing.rows_for(cwd, buckets=(bucket,))
+                rows, _winners = listing.rows_for(cwd, listing.session_dirs(state_dir, (bucket,)))
             for row in history.flat(rows):
                 saved = sessions_layout.SessionLayout(
                     state_dir, row.summary.session_id, subdir=bucket
@@ -418,10 +418,11 @@ class Sessions:
         replay = _replays(params)
         cwd, servers = self._opening(params, version, declared=declared)
         session = self._recorded(cwd, params)
-        saved = session.layout(self.state_dir_for(session.cwd))
+        state_dir = self.state_dir_for(session.cwd)
+        saved = session.layout(state_dir)
         with self.git_under_config(session.cwd):
             rows, _winners = listing.rows_for(
-                session.cwd, buckets=(kinds.session_bucket(ACP_MODE),)
+                session.cwd, listing.session_dirs(state_dir, (kinds.session_bucket(ACP_MODE),))
             )
         setup = self._register(session, params, version, servers)
         if replay:

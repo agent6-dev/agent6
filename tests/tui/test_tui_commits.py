@@ -11,9 +11,12 @@ import pathlib
 import pytest
 from textual import widgets
 
+from agent6.app.session import setup as session_setup
+from agent6.config import model as config_model
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import diff_pane
 from tests import child_env, child_patch_env
+from tests.unit import test_cli_sessions_list
 
 
 def _mk(d: pathlib.Path) -> None:
@@ -204,6 +207,19 @@ def test_the_picker_reads_the_child_record_until_import(
             assert "+committed text" in str(body.render())
 
     asyncio.run(scenario())
+
+
+def test_a_child_pick_says_why_agent6s_git_cannot_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Picking a child's commit ended the view when agent6's git could not run in the jail."""
+    monkeypatch.chdir(tmp_path)
+    child = child_patch_env.recorded_child(tmp_path, monkeypatch)
+    test_cli_sessions_list._close_git_jail(tmp_path, tmp_path, monkeypatch)
+    session_setup.apply_git_ops_policy(config_model.Config())
+    pane = diff_pane.DiffPane(child.directory, id="diff")
+    said = pane._commit_patch(child.sha).plain
+    assert said.startswith("git could not read the diff: agent6's git cannot run in the jail of ")
 
 
 def test_a_clipped_diff_pane_marks_the_cut() -> None:

@@ -213,7 +213,7 @@ def _list_sessions(
     cwd: pathlib.Path, warn: Callable[[str], None] | None
 ) -> list[listing.SummaryRow]:
     """Return every session the hub lists, newest first, a group's children under its row."""
-    rows, winners = listing.rows_for(cwd, warn=warn)
+    rows, winners = listing.rows_for(cwd, listing.session_dirs(paths.state_dir(cwd)), warn=warn)
     return [listing.row_json(r, winners=winners) for r in rows]
 
 
@@ -252,7 +252,8 @@ def _machine_row(s: machine_state.MachineSummary) -> dict[str, Any]:
 
 def _list_drafts(cwd: pathlib.Path) -> list[listing.SummaryRow]:
     """Return the `machine create` drafts as listing rows, newest first."""
-    rows, winners = listing.rows_for(cwd, buckets=("machines",))
+    dirs = listing.session_dirs(paths.state_dir(cwd), ("machines",))
+    rows, winners = listing.rows_for(cwd, dirs)
     return [listing.row_json(r, winners=winners) for r in rows]
 
 

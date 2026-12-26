@@ -10,7 +10,7 @@ every other verb shells out to the CLI the same way.
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import ClassVar, override
 
 from agent6.config import layer_presets
@@ -47,8 +47,7 @@ from agent6.ui.tui import (
     screen_chrome,
     theme,
 )
-from agent6.vcs.git import ref_read
-from agent6.viewmodel import comparison, format
+from agent6.viewmodel import format
 from agent6.viewmodel import listing as viewmodel_listing
 from agent6.viewmodel.session import status as session_status
 
@@ -206,6 +205,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self._summaries: dict[str, viewmodel_listing.SessionSummary] = {}
         # The last poll's status per session; None before the first, which announces nothing.
         self._statuses: dict[str, str] | None = None
+        self._marks_missing = False  # the last rows had no unmerged marks, and a notice said why
         # The groups listed, by parent id, and the ones the operator expanded.
         self._groups: dict[str, viewmodel_listing.ListingRow] = {}
         self._expanded: set[str] = set()
@@ -264,6 +264,18 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             return
         self._refresh_table()
 
+    def _read_rows(
+        self, dirs: Collection[pathlib.Path]
+    ) -> tuple[list[viewmodel_listing.ListingRow], set[str]]:
+        """Return the rows and the winners' ids, saying once why the unmerged marks are missing."""
+        missing: list[str] = []
+        listed = viewmodel_listing.rows_for(self.repo_cwd, dirs, warn=missing.append)
+        # Each refresh repeats a reason that still holds.
+        if missing and not self._marks_missing:
+            self.app.notify(missing[0], severity="warning", timeout=15.0)
+        self._marks_missing = bool(missing)
+        return listed
+
     def _refresh_table(self) -> None:
         """Keep the cursor on the same session as activity reorders the rows."""
         table = self.query_one("#sessions", widgets.DataTable)
@@ -283,14 +295,10 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         # both, or every cursor-indexed action past the gap maps to the wrong session.
         survivors: list[pathlib.Path] = []
         rows: dict[str, viewmodel_listing.SessionSummary] = {}
-        tips = ref_read.run_ref_tips(self.repo_cwd)
         dirs = {
             rd.name: rd for rd in viewmodel_listing.session_dirs(self.agent6_dir) if rd.is_dir()
         }
-        listing = viewmodel_listing.nested_rows(
-            viewmodel_listing.summarize_session_dir(rd, branch_tips=tips, repo=self.repo_cwd)
-            for rd in dirs.values()
-        )
+        listing, winners = self._read_rows(dirs.values())
         self._groups = {row.summary.session_id: row for row in listing if row.children}
 
         pending: list[_Row] = []
@@ -321,9 +329,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
         def emit(row: viewmodel_listing.ListingRow, depth: int) -> None:
             s = row.summary
-            marked = s.id_cell(
-                winner=s.status != "queued" and comparison.is_winner(dirs[s.session_id])
-            )
+            marked = s.id_cell(winner=s.status != "queued" and s.session_id in winners)
             if depth:
                 add(row, format.child_id_cell(marked, depth))
                 for child in row.children:
@@ -512,7 +518,11 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         """Merge the selected session's branch into its base, after a confirm."""
         if not (session_dir := self._selected_dir()):
             return
-        same = merge_plan.same_paths_note(self.repo_cwd, session_dir)
+        try:
+            same = merge_plan.same_paths_note(self.repo_cwd, session_dir)
+        except errors.GitError as exc:
+            self.app.notify(str(exc), severity="error", timeout=15.0)
+            return
         self.app.push_screen(
             modals.ConfirmModal(
                 f"Merge session {session_dir.name}?",

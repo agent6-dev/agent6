@@ -137,6 +137,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         # Set by action_detach_exit; run_tui reads it to print the reattach hint.
         self.detached = False
         self._merge = merges.MergeState()
+        self._mark_missing = False  # the last read left out the unmerged mark; a notice said why
         self._manifest_due = 0.0
         # A run is silent for a whole reasoning turn; the ~1/s repaint tells thinking from hung.
         self.last_event_arrival = time.monotonic()
@@ -428,14 +429,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                     self.fallback_continued = manifest.continued_task
                     self._dirty = True
                 if self.state.finished:
-                    repo = pathlib.Path.cwd()
-                    merge = merges.read_merge_state(
-                        self.session_dir,
-                        manifest,
-                        status[0],
-                        ref_read.run_ref_tips(repo),
-                        repo,
-                    )
+                    merge = self._read_merge_state(manifest, status[0])
         seen = (self.dir_status, self._merge, self.unreadable, self.manifest_resume_blocker)
         if (status, merge, unreadable, blocker) != seen:
             self.dir_status = status
@@ -444,6 +438,38 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self.manifest_resume_blocker = blocker
             self._dirty = True
             self._conv.refresh_liveness()
+
+    def _read_merge_state(
+        self, manifest: sessions_manifest.SessionManifest, word: str
+    ) -> merges.MergeState:
+        """Read the ended session's merge facts.
+
+        Only the unmerged mark needs agent6's git: where it cannot run in the checkout's jail,
+        the facts go without the mark, and one notice says why.
+
+        Args:
+            manifest: The session's manifest.
+            word: Its status word.
+
+        Returns:
+            The merge facts.
+        """
+        repo = pathlib.Path.cwd()
+        try:
+            merge = merges.read_merge_state(
+                self.session_dir, manifest, word, ref_read.run_ref_tips(repo), repo
+            )
+        except errors.GitJailUnavailableError as exc:
+            if not self._mark_missing:
+                self.notify(
+                    f"The status leaves out the unmerged mark: {exc}",
+                    severity="warning",
+                    timeout=15.0,
+                )
+            self._mark_missing = True
+            return merges.read_merge_state(self.session_dir, manifest, word, None, None)
+        self._mark_missing = False
+        return merge
 
     def _screen_or_none(self) -> textual_screen.Screen[object] | None:
         """Return the active screen, or None while the stack is empty at startup or teardown."""
@@ -563,12 +589,16 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self.notify("could not write the undo request", severity="warning")
             return False
         said: list[str] = []
-        result = undo.undo_fork(
-            self.config_paths,
-            self.session_dir.name,
-            cwd=pathlib.Path.cwd(),
-            reporter=reporter.Reporter(out=said.append, err=said.append),
-        )
+        result = None
+        try:
+            result = undo.undo_fork(
+                self.config_paths,
+                self.session_dir.name,
+                cwd=pathlib.Path.cwd(),
+                reporter=reporter.Reporter(out=said.append, err=said.append),
+            )
+        except errors.GitError as exc:
+            said.append(str(exc))
         if result is None:
             self.notify(
                 spawn.capture_message(said[-1]) if said else "undo failed", severity="warning"
@@ -870,12 +900,16 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         live run it keeps steering this run and the notice says how the fork starts.
         """
         said: list[str] = []
-        child, rc = fork.create_fork(
-            self.config_paths,
-            self.session_dir.name,
-            cwd=pathlib.Path.cwd(),
-            reporter=reporter.Reporter(out=said.append, err=said.append),
-        )
+        child, rc = "", 1
+        try:
+            child, rc = fork.create_fork(
+                self.config_paths,
+                self.session_dir.name,
+                cwd=pathlib.Path.cwd(),
+                reporter=reporter.Reporter(out=said.append, err=said.append),
+            )
+        except errors.GitError as exc:
+            said.append(str(exc))
         if rc != 0:
             self.notify(
                 spawn.capture_message(said[-1]) if said else "fork failed", severity="error"

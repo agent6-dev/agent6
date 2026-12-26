@@ -35,9 +35,11 @@ def cmd_list(*, as_json: bool = False, children: bool = False) -> int:
     Returns:
         The exit code, 0.
     """
+    cwd = pathlib.Path.cwd()
+    state = agent6_paths.state_dir(cwd)
     listing, winners = viewmodel_listing.rows_for(
-        pathlib.Path.cwd(),
-        buckets=sessions_layout.SESSION_BUCKETS,
+        cwd,
+        viewmodel_listing.session_dirs(state, sessions_layout.SESSION_BUCKETS),
         warn=app_reporter.STDIO_REPORTER.warn,
     )
     if not listing:
@@ -45,7 +47,6 @@ def cmd_list(*, as_json: bool = False, children: bool = False) -> int:
             "[]" if as_json else common.nothing_yet()
         )  # the empty listing is output, not an error
         return 0
-    state = agent6_paths.state_dir(pathlib.Path.cwd())
     rosters: dict[str, tuple[sessions_children.ChildRow, ...]] = {}
     for row in listing:
         sid = row.summary.session_id
