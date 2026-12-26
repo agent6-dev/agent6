@@ -96,7 +96,6 @@ def test_in_loop_subdirectory_panel_uses_repository_relative_evidence(
                 verdict="block",
                 findings=[
                     dict(
-                        category="security",
                         severity="block",
                         title="Unchanged citation",
                         location=dict(path=new_name, side="head", start_line=1, end_line=1),
@@ -274,7 +273,6 @@ def test_panel_classifies_immutable_bytes_before_its_single_record(
                     summary="two defects",
                     findings=[
                         dict(
-                            category="security",
                             severity="block",
                             title=f"Defect {line}",
                             location=dict(

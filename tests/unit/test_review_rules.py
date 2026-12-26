@@ -358,7 +358,6 @@ def test_malicious_rules_do_not_add_tools_or_change_grounding(
                 "verdict": "block",
                 "findings": [
                     {
-                        "category": "style",
                         "severity": "block",
                         "title": "style",
                         "location": {"path": path, "side": "head"},
@@ -433,7 +432,6 @@ def test_earlier_findings_whose_tree_is_gone_match_nothing(repo: pathlib.Path) -
     tree = _commit(repo)
     base = _git(repo, "rev-parse", "HEAD")
     finding = review_records.Finding(
-        category="correctness",
         severity="block",
         title="Defect",
         detail="d",
@@ -469,7 +467,7 @@ def test_prepared_review_freezes_rules_findings_and_failed_verification(repo: pa
     tree = _commit(repo)
     provider = mock.Mock()
     provider.call.return_value = test_review_gate._resp(
-        '{"verdict":"block","findings":[{"category":"security","severity":"block",'
+        '{"verdict":"block","findings":[{"severity":"block",'
         '"title":"problem","location":{"path":"foo.py","side":"head",'
         '"start_line":1,"end_line":1}}]}'
     )

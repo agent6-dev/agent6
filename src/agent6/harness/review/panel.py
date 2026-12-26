@@ -282,7 +282,7 @@ def render_findings(
     lines = []
     for f in findings:
         label = labels.get(review_records.finding_key(f), "") if labels else ""
-        lines.append(f"- [{f.severity}:{f.category}] ({f.location}) {f.title}{label}")
+        lines.append(f"- [{f.severity}] ({f.location}) {f.title}{label}")
         if f.detail.strip():
             lines.append(f"    {f.detail.strip()}")
         if f.suggestion:

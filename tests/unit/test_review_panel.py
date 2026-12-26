@@ -56,8 +56,8 @@ def _location(
     )
 
 
-def _block(category: str, location: review_records.ReviewLocation) -> review_records.Finding:
-    return review_records.Finding(category=category, severity="block", location=location, title="x")
+def _block(location: review_records.ReviewLocation) -> review_records.Finding:
+    return review_records.Finding(severity="block", location=location, title="x")
 
 
 def _agg(
@@ -105,39 +105,33 @@ def test_a_colon_in_the_path_is_not_a_line_separator() -> None:
 # --- executable grounding in aggregation --------------------------------------
 
 
-def test_grounded_security_block_gates_under_veto() -> None:
-    res = _agg([_reviewer("m1", _block("security", _location("foo.py", 11)))], block_on="any")
+def test_grounded_block_gates_under_veto() -> None:
+    finding = _block(_location("foo.py", 11))
+    res = _agg([_reviewer("m1", finding)], block_on="any")
     assert res.blocked is True and res.n_block == 1
-    assert res.merged_findings[0].severity == "block"
+    assert res.merged_findings == (finding,)
 
 
 def test_ungrounded_block_is_not_reported_and_does_not_gate() -> None:
     # A finding at a line absent from the reviewed tree is not reportable.
-    res = _agg([_reviewer("m1", _block("security", _location("foo.py", 99)))], block_on="any")
+    res = _agg([_reviewer("m1", _block(_location("foo.py", 99)))], block_on="any")
     assert res.blocked is False and res.n_block == 0
     assert res.merged_findings == ()
     assert res.per_reviewer[0].verdict == "pass"
 
 
-def test_a_grounded_block_in_the_reviewers_own_category_gates() -> None:
-    finding = _block("Rounding", _location("foo.py", 11))
-    res = _agg([_reviewer("m1", finding)], block_on="any")
-    assert res.blocked and res.n_block == 1
-    assert res.merged_findings == (finding,)
-
-
 def test_verify_status_does_not_change_a_findings_severity() -> None:
-    finding = _block("verify-uncovered-correctness", _location("foo.py", 11))
+    finding = _block(_location("foo.py", 11))
     assert _agg([_reviewer("m1", finding)], ctx=_ctx(verification="failed")).blocked
 
 
 def test_a_large_patch_does_not_hide_the_block_from_the_worker() -> None:
     patch = "+" + "界" * 1_999
-    finding = _block("Bounds", _location("foo.py", 11)).model_copy(update={"suggestion": patch})
+    finding = _block(_location("foo.py", 11)).model_copy(update={"suggestion": patch})
     (shown,) = review_panel.findings_within((finding,), 512)
     notice = review_panel.render_findings((shown,))
     assert len(notice.encode()) <= 512
-    assert "[block:Bounds]" in notice and "Suggestion: +界" in notice and "cut" in notice
+    assert "[block]" in notice and "Suggestion: +界" in notice and "cut" in notice
     assert "recorded finding" in notice and "list_findings" not in notice
     assert finding.suggestion == patch
     assert review_records.finding_key(shown) == review_records.finding_key(finding)
@@ -146,14 +140,14 @@ def test_a_large_patch_does_not_hide_the_block_from_the_worker() -> None:
 # --- block_on policies --------------------------------------------------------
 
 
-def test_advisory_never_blocks_even_with_grounded_security_block() -> None:
-    res = _agg([_reviewer("m1", _block("security", _location("foo.py", 11)))], block_on="none")
+def test_advisory_never_blocks_even_with_grounded_block() -> None:
+    res = _agg([_reviewer("m1", _block(_location("foo.py", 11)))], block_on="none")
     assert res.blocked is False
     assert res.merged_findings[0].severity == "block"  # still reported, just not gating
 
 
 def test_quorum_counts_distinct_models_not_reviewers() -> None:
-    g = lambda: _block("security", _location("foo.py", 11))  # noqa: E731
+    g = lambda: _block(_location("foo.py", 11))  # noqa: E731
     # two blocking reviewers but the SAME model -> counts as one -> min_blocking_models(2) unmet.
     same = [_reviewer("m1", g(), reviewer="a"), _reviewer("m1", g(), reviewer="b")]
     assert _agg(same, block_on="model_quorum", min_blocking_models=2).blocked is False
@@ -164,11 +158,11 @@ def test_quorum_counts_distinct_models_not_reviewers() -> None:
 
 
 def test_all_requires_every_non_abstaining_reviewer_to_block() -> None:
-    blk = _reviewer("m1", _block("security", _location("foo.py", 11)), reviewer="a")
+    blk = _reviewer("m1", _block(_location("foo.py", 11)), reviewer="a")
     passing = _reviewer("m2", reviewer="b")  # no findings -> pass
     assert _agg([blk, passing], block_on="all").blocked is False
     assert _agg(
-        [blk, _reviewer("m2", _block("security", _location("bar.py", 1)), reviewer="b")],
+        [blk, _reviewer("m2", _block(_location("bar.py", 1)), reviewer="b")],
         block_on="all",
     ).blocked
 
@@ -177,7 +171,7 @@ def test_all_lone_blocker_with_mostly_errored_panel_does_not_gate() -> None:
     """Abstentions filtered out before the `all` check let one lone block gate an errored panel."""
     # "all" means the reviewers that reviewed agreed unanimously, and one vote is not a
     # min_blocking_models of five.
-    blk = _reviewer("m1", _block("security", _location("foo.py", 11)), reviewer="a")
+    blk = _reviewer("m1", _block(_location("foo.py", 11)), reviewer="a")
     errs = [_reviewer(f"m{i}", reviewer=f"s{i}", error="provider timeout") for i in range(2, 6)]
     res = _agg([blk, *errs], block_on="all")
     assert res.n_abstain == 4 and res.n_block == 1
@@ -187,7 +181,7 @@ def test_all_lone_blocker_with_mostly_errored_panel_does_not_gate() -> None:
 
 
 def test_abstain_does_not_count_as_pass_or_block() -> None:
-    blk = _reviewer("m1", _block("security", _location("foo.py", 11)), reviewer="a")
+    blk = _reviewer("m1", _block(_location("foo.py", 11)), reviewer="a")
     err = _reviewer("m2", reviewer="b", error="provider timeout")
     err2 = _reviewer("m3", reviewer="c", error="unparseable")
     # "all" must NOT gate when only a minority responded: a lone blocker with
@@ -199,7 +193,7 @@ def test_abstain_does_not_count_as_pass_or_block() -> None:
     res3 = _agg([blk, err, err2], block_on="all")
     assert res3.n_abstain == 2 and res3.blocked is False
     # "all" means every configured reviewer, so an abstention prevents a gate.
-    blk2 = _reviewer("m2", _block("security", _location("bar.py", 1)), reviewer="b")
+    blk2 = _reviewer("m2", _block(_location("bar.py", 1)), reviewer="b")
     res4 = _agg([blk, blk2, err2], block_on="all")
     assert res4.n_abstain == 1 and res4.blocked is False
     # under veto, a single grounded block still gates regardless of abstentions.
@@ -213,7 +207,7 @@ def test_abstain_does_not_count_as_pass_or_block() -> None:
 
 
 def test_dedup_across_reviewers_and_against_prior_findings() -> None:
-    f = _block("security", _location("foo.py", 11))
+    f = _block(_location("foo.py", 11))
     patch = f.model_copy(update={"suggestion": "Use a constant."})
     res = _agg(
         [_reviewer("m1", f, reviewer="a"), _reviewer("m2", patch, reviewer="b")], block_on="none"
@@ -234,8 +228,8 @@ def test_prior_deduped_block_does_not_count_toward_the_gate() -> None:
     # A reviewer whose only surviving block dedups away against prior_findings must
     # not gate: otherwise blocked=True ships with merged_findings=() and the
     # worker is rejected while being told "No blocking findings.".
-    f = _block("security", _location("foo.py", 11))
-    prior = (f.model_copy(update={"category": "Privacy", "suggestion": "Limit access."}),)
+    f = _block(_location("foo.py", 11))
+    prior = (f.model_copy(update={"suggestion": "Limit access."}),)
     for block_on in ("any", "model_quorum", "all"):
         res = review_panel.aggregate_verdicts(
             [_reviewer("m1", f)],
@@ -247,7 +241,7 @@ def test_prior_deduped_block_does_not_count_toward_the_gate() -> None:
         assert res.merged_findings == ()
         assert res.n_block == 0 and res.blocked is False, block_on
     # A NEW grounded block alongside the deduped one still gates.
-    new = _block("data-loss", _location("bar.py", 1))
+    new = _block(_location("bar.py", 1))
     res2 = review_panel.aggregate_verdicts(
         [_reviewer("m1", f, new)],
         _ctx(prior_findings=prior),
@@ -256,12 +250,12 @@ def test_prior_deduped_block_does_not_count_toward_the_gate() -> None:
         panel_id="p",
     )
     assert res2.blocked is True and res2.n_block == 1
-    assert [x.category for x in res2.merged_findings] == ["data-loss"]
+    assert res2.merged_findings == (new,)
 
 
 def test_two_defects_at_the_same_location_remain_distinct() -> None:
-    """Keep different finding content at the same line, category and severity."""
-    first = _block("security", _location("foo.py", 11))
+    """Keep different finding content at the same line and severity."""
+    first = _block(_location("foo.py", 11))
     second = first.model_copy(update={"title": "a different defect"})
     result = _agg([_reviewer("m1", first, second)])
     assert result.merged_findings == (first, second)
@@ -269,7 +263,7 @@ def test_two_defects_at_the_same_location_remain_distinct() -> None:
 
 def test_normalized_exact_repeat_is_not_reinjected() -> None:
     """Ignore surrounding whitespace without combining different finding text."""
-    first = _block("security", _location("foo.py", 11))
+    first = _block(_location("foo.py", 11))
     repeat = first.model_copy(update={"title": " x \n"})
     result = _agg([_reviewer("m1", repeat)], ctx=_ctx(prior_findings=(first,)))
     assert result.merged_findings == ()
@@ -281,7 +275,6 @@ def test_render_findings_formats_and_empty() -> None:
     out = review_panel.render_findings(
         (
             review_records.Finding(
-                category="security",
                 severity="block",
                 location=_location("foo.py", 11),
                 title="leak",
@@ -289,24 +282,24 @@ def test_render_findings_formats_and_empty() -> None:
             ),
         )
     )
-    assert "[block:security]" in out and "foo.py:11" in out and "leak" in out and "fix it" in out
+    assert out == "- [block] (foo.py:11) leak\n    fix it"
 
 
 def test_render_findings_distinguishes_base_and_head_locations() -> None:
     """Name the base side when both sides cite the same path and line."""
     findings = (
-        _block("security", _location("foo.py", 11, side="base")),
-        _block("security", _location("foo.py", 11)),
+        _block(_location("foo.py", 11, side="base")),
+        _block(_location("foo.py", 11)),
     )
     assert review_panel.render_findings(findings) == (
-        "- [block:security] (foo.py:11 (base)) x\n- [block:security] (foo.py:11) x"
+        "- [block] (foo.py:11 (base)) x\n- [block] (foo.py:11) x"
     )
 
 
 def test_only_block_severity_counts_toward_the_gate() -> None:
     location = _location("foo.py", 11)
     findings = tuple(
-        review_records.Finding(severity=severity, category="Bounds", location=location, title="x")
+        review_records.Finding(severity=severity, location=location, title="x")
         for severity in ("warn", "nit")
     )
     result = _agg([_reviewer("m1", *findings)])
@@ -338,7 +331,6 @@ def test_quoted_paths_ground_by_their_name() -> None:
     cited = review_verdict.coerce_findings(
         [
             {
-                "category": "other",
                 "severity": "nit",
                 "title": "t",
                 "location": {
@@ -361,7 +353,6 @@ def test_a_lone_surrogate_in_a_quoted_citation_grounds_nothing() -> None:
     cited = review_verdict.coerce_findings(
         [
             {
-                "category": "other",
                 "severity": "nit",
                 "title": "t",
                 "location": {
@@ -392,7 +383,6 @@ def test_quoted_hunkless_entries_and_literal_quote_names_ground() -> None:
     cited = review_verdict.coerce_findings(
         [
             {
-                "category": "other",
                 "severity": "nit",
                 "title": "t",
                 "location": {"path": '"note.py"', "side": "head", "start_line": 2, "end_line": 2},
@@ -449,7 +439,7 @@ def test_in_place_modification_grounds_old_side_lines() -> None:
     ]  # old side of the in-place hunk
     assert review_panel.is_grounded(_location("mod.py", 103, side="base"), ranges)
     res = _agg(
-        [_reviewer("m1", _block("data-loss", _location("mod.py", 103, side="base")))],
+        [_reviewer("m1", _block(_location("mod.py", 103, side="base")))],
         block_on="any",
         ctx=review_panel.ReviewContext(diff=diff),
     )
@@ -509,7 +499,7 @@ def test_a_citation_under_a_real_top_level_a_or_b_dir_grounds() -> None:
     )
     assert not review_panel.is_grounded(_location("foo.py", 2), ranges)  # a different file
     res = _agg(
-        [_reviewer("m1", _block("security", _location("a/foo.py", 2)))],
+        [_reviewer("m1", _block(_location("a/foo.py", 2)))],
         ctx=review_panel.ReviewContext(diff=diff),
     )
     assert res.blocked is True and res.merged_findings[0].severity == "block"
@@ -520,7 +510,7 @@ def test_a_citation_under_a_real_top_level_a_or_b_dir_grounds() -> None:
 def test_range_block_with_unchanged_start_still_gates() -> None:
     # End-to-end: a grounded block citing a real range whose start line is
     # unchanged must keep blocking (not be silently downgraded to warn).
-    res = _agg([_reviewer("m1", _block("security", _location("foo.py", 8, 12)))], block_on="any")
+    res = _agg([_reviewer("m1", _block(_location("foo.py", 8, 12)))], block_on="any")
     assert res.blocked is True and res.n_block == 1
     assert res.merged_findings[0].severity == "block"
 
@@ -633,11 +623,11 @@ def test_prior_findings_notice_distinguishes_base_and_head_locations() -> None:
     from agent6.harness.review import verdict as review_verdict
 
     prior = (
-        _block("security", _location("foo.py", 11, side="base")),
-        _block("security", _location("foo.py", 11)),
+        _block(_location("foo.py", 11, side="base")),
+        _block(_location("foo.py", 11)),
     )
     prompt = review_verdict.build_user_message(_ctx(prior_findings=prior))
-    assert "ALREADY RAISED: foo.py:11 (base) [security] x; foo.py:11 [security] x" in prompt
+    assert "ALREADY RAISED: foo.py:11 (base) x; foo.py:11 x" in prompt
 
 
 def test_the_reviewer_prompt_carries_the_whole_large_diff() -> None:
@@ -657,16 +647,12 @@ TWO_HUNKS_DIFF = SAMPLE_DIFF.replace(
 
 
 def test_two_findings_in_different_hunks_of_one_file_both_survive() -> None:
-    """The dedup key was (path, category).
-
-    A second finding in another hunk of the same file was dropped as a duplicate of the first, and
-    the report never said it existed. The key carries the hunk.
-    """
+    """A second finding in another hunk was dropped as a duplicate of the first."""
     ctx = review_panel.ReviewContext(diff=TWO_HUNKS_DIFF)
     reviewer = _reviewer(
         "m1",
-        _block("security", _location("foo.py", 11)),
-        _block("security", _location("foo.py", 43)),
+        _block(_location("foo.py", 11)),
+        _block(_location("foo.py", 43)),
     )
     res = _agg([reviewer], ctx=ctx)
     assert [str(f.location) for f in res.merged_findings] == ["foo.py:11", "foo.py:43"]
@@ -674,13 +660,13 @@ def test_two_findings_in_different_hunks_of_one_file_both_survive() -> None:
 
 def test_distinct_locations_in_one_hunk_remain_distinct() -> None:
     """Keep uncertain matches separate, including nearby lines in the same hunk."""
-    a = _block("security", _location("foo.py", 11))
-    b = _block("security", _location("foo.py", 13))
+    a = _block(_location("foo.py", 11))
+    b = _block(_location("foo.py", 13))
     res = _agg([_reviewer("m1", a), _reviewer("m2", b, reviewer="t")])
     assert len(res.merged_findings) == 2
     res = _agg([_reviewer("m1", b)], ctx=_ctx(prior_findings=(a,)))
     assert res.merged_findings == (b,) and res.blocked
-    res = _agg([_reviewer("m1", a, _block("security", _location("foo.py")))])
+    res = _agg([_reviewer("m1", a, _block(_location("foo.py")))])
     assert len(res.merged_findings) == 2
 
 
@@ -695,15 +681,15 @@ def test_side_and_location_distinguish_findings_in_overlapping_hunks() -> None:
     )
     ctx = review_panel.ReviewContext(diff=diff)
     pre, post = (
-        _block("security", _location("foo.py", 40, side="base")),
-        _block("security", _location("foo.py", 42)),
+        _block(_location("foo.py", 40, side="base")),
+        _block(_location("foo.py", 42)),
     )
     res = _agg([_reviewer("m1", post)], ctx=dataclasses.replace(ctx, prior_findings=(pre,)))
     assert res.merged_findings == (post,) and res.blocked
     reviewer = _reviewer(
         "m1",
-        _block("security", _location("bar.py", 23)),
-        _block("security", _location("bar.py", 55, side="base")),
+        _block(_location("bar.py", 23)),
+        _block(_location("bar.py", 55, side="base")),
     )
     res = _agg([reviewer], ctx=ctx)
     assert [str(f.location) for f in res.merged_findings] == ["bar.py:23", "bar.py:55 (base)"]
@@ -783,7 +769,7 @@ def test_type_changed_path_keeps_both_sides_hunks() -> None:
     assert review_panel.is_grounded(_location("config", 1, side="base"), hunks)
     assert review_panel.is_grounded(_location("config", 2), hunks)
     assert not review_panel.is_grounded(_location("config", 2, side="base"), hunks)
-    finding = _block("data-loss", _location("config", 1, side="base"))
+    finding = _block(_location("config", 1, side="base"))
     result = _agg([_reviewer("m1", finding)], ctx=review_panel.ReviewContext(diff=diff))
     assert result.merged_findings == (finding,)
     assert result.blocked and result.n_block == 1

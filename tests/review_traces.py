@@ -14,7 +14,6 @@ BLOCK = json.dumps(
         "summary": "bug",
         "findings": [
             {
-                "category": "correctness",
                 "severity": "block",
                 "location": {"path": "README.md", "side": "head", "start_line": 2, "end_line": 2},
                 "title": "bug",

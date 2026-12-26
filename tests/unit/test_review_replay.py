@@ -16,9 +16,8 @@ from agent6.providers import provider_calls, provider_types, transport
 from tests import review_replay_env as env
 
 
-def finding(category: str, title: str, detail: str, severity: str = "block") -> dict[str, Any]:
+def finding(title: str, detail: str, severity: str = "block") -> dict[str, Any]:
     return {
-        "category": category,
         "title": title,
         "detail": detail,
         "location": {"path": "schema.py", "side": "head", "start_line": 7, "end_line": 7},
@@ -53,11 +52,11 @@ def test_cli_replays_one_call_per_arm_and_reports_only_comparable_pairs(
     for sid in ("alpha", second):
         env.record_review(state, sid, env.responses_body())
 
-    reader = finding("security", "Metadata exposed", "An unauthenticated client can read the row.")
-    bug = finding("data-loss", "Loses zero", "Zero becomes null.")
-    warning = finding("style", "Wrap line", "Long line.", "warn")
+    reader = finding("Metadata exposed", "An unauthenticated client can read the row.")
+    bug = finding("Loses zero", "Zero becomes null.")
+    warning = finding("Wrap line", "Long line.", "warn")
     both = answer(reader, warning, bug)
-    changed = finding("exposure", "Row visible", "Reader: an API client.")
+    changed = finding("Row visible", "Reader: an API client.")
     shifted = {**bug, "location": {**bug["location"], "side": "base"}}
     tool = {"type": "function_call", "call_id": "x", "name": "run_command", "arguments": "{}"}
     # Odd pairs: recorded then tree. Even pairs: tree then recorded.

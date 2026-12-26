@@ -264,7 +264,6 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             finding_id=finding.finding_id,
             status=finding.status,
             severity=report.severity,
-            category=report.category,
             location=report.location,
             title=finding.title,
             detail=report.detail,

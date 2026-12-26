@@ -25,9 +25,7 @@ def build_user_message(ctx: review_panel.ReviewContext) -> str:
         out = ctx.verify_output.strip()[-2000:]
         parts.append(f"VERIFY: {status}\n{out}" if out else f"VERIFY: {status}")
     if ctx.prior_findings:
-        already = "; ".join(
-            f"{f.location} [{f.category}] {f.title}" for f in ctx.prior_findings[:20]
-        )
+        already = "; ".join(f"{f.location} {f.title}" for f in ctx.prior_findings[:20])
         parts.append(f"ALREADY RAISED: {already}")
     parts.append(f"DIFF:\n{ctx.diff}")
     return "\n\n".join(parts)
@@ -37,9 +35,6 @@ def coerce_findings(raw: object) -> tuple[review_records.Finding, ...]:
     """Return bounded findings, preserving line breaks in suggested patches."""
     out: list[review_records.Finding] = []
     for item in pydantic.TypeAdapter(list[dict[str, object]]).validate_python(raw, strict=True):
-        category = item.get("category")
-        if isinstance(category, str):
-            category = category.strip()[: review_records.CATEGORY_CHARS]
         suggestion = item.get("suggestion")
         if isinstance(suggestion, str):
             suggestion = suggestion[: review_records.SUGGESTION_CHARS] or None
@@ -57,7 +52,6 @@ def coerce_findings(raw: object) -> tuple[review_records.Finding, ...]:
         out.append(
             review_records.Finding.model_validate(
                 {
-                    "category": category,
                     "suggestion": suggestion,
                     "severity": severity,
                     "location": location,

@@ -29,7 +29,6 @@ def _panel(
     panel_id: str = "p1", *, findings: bool = True, completion: str = "complete"
 ) -> dict[str, Any]:
     finding = review_records.Finding(
-        category="security",
         severity="block",
         title="leak",
         detail="a secret",

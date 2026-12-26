@@ -740,7 +740,6 @@ _REVIEWER_REPLY = json.dumps(
         "summary": "one defect",
         "findings": [
             {
-                "category": "correctness",
                 "severity": "block",
                 "title": "x = 2 breaks the invariant",
                 "detail": "the caller expects 1",
@@ -1121,11 +1120,10 @@ def test_review_without_grouping_keeps_the_request_bytes(
     assert len(calls) == len(wire) == 1
     assert (
         result
-        and result.text
-        == "- [block:correctness] (a.py:1) x = 2 breaks the invariant\n    the caller expects 1"
+        and result.text == "- [block] (a.py:1) x = 2 breaks the invariant\n    the caller expects 1"
     )
     assert "repeat_merge" not in events[-1].model_dump(exclude_unset=True)
     assert (
         hashlib.sha256(wire[0]).hexdigest()
-        == "6b9809bd9ae0520d24070027f340c6238cb6bcf2ff005f1b680c910669da0efb"
+        == "23976a450855d7fed66538b444b27c7653dba21be8cc67d622df285e464ffd41"
     )

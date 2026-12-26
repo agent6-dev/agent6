@@ -1149,7 +1149,6 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 
 - `model_route` (`str`): The reviewer's configured model route.
 - `findings` (`list`): Grounded findings or panel observations.
-- `findings[].category` (`str`): The reviewer's label, one word of up to 64 characters.
 - `findings[].severity` (`Literal['block', 'warn', 'nit']`): The grounded block, warn or nit severity.
 - `findings[].title` (`str`): The short finding title.
 - `findings[].detail` (`str, optional`): The supporting explanation and evidence.
@@ -4113,7 +4112,6 @@ Hold one review finding at a structured location.
 
 Source: `review_records.Finding`.
 
-- `category` (`str`): The reviewer's label, one word of up to 64 characters.
 - `severity` (`Literal['block', 'warn', 'nit']`): The grounded block, warn or nit severity.
 - `title` (`str`): The short finding title.
 - `detail` (`str`): The supporting explanation and evidence.

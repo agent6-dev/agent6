@@ -943,7 +943,7 @@
         },
         {
           "function": {
-            "description": "List this session's review findings: id, status, severity, category, location, title, detail, and a pre-existing tag when the cited lines exist at the reviewed base; `all` adds resolved findings with their disposition, and `session_id` names this session. Read-only: the operator resolves, reopens or fixes a finding with `agent6 sessions resolve merry-fountain-B7XAJS <id>`, `agent6 sessions reopen merry-fountain-B7XAJS <id>` and `agent6 steer merry-fountain-B7XAJS --finding <id>`; propose what to do and name the command.",
+            "description": "List this session's review findings: id, status, severity, location, title, detail, and a pre-existing tag when the cited lines exist at the reviewed base; `all` adds resolved findings with their disposition, and `session_id` names this session. Read-only: the operator resolves, reopens or fixes a finding with `agent6 sessions resolve merry-fountain-B7XAJS <id>`, `agent6 sessions reopen merry-fountain-B7XAJS <id>` and `agent6 steer merry-fountain-B7XAJS --finding <id>`; propose what to do and name the command.",
             "name": "list_findings",
             "parameters": {
               "additionalProperties": false,

@@ -37,7 +37,6 @@ def _brief(finding_id: str, status: str) -> results_mod.FindingBrief:
         id=finding_id,
         status=status,
         severity="block",
-        category="correctness",
         location="a.py:1",
         title="t",
         detail="",

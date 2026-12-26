@@ -143,7 +143,6 @@ class ReviewerProvider:
             "summary": "one defect",
             "findings": [
                 {
-                    "category": "correctness",
                     "severity": "block",
                     "title": "x = 2 breaks the invariant",
                     "detail": "the caller expects 1",

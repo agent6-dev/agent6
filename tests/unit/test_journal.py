@@ -156,7 +156,6 @@ def _writer_payloads() -> list[Any]:
     target = review_records.ReviewTarget("base", "bt", None, "ht", "snap", ("a.py",), "worktree")
     target_json = pydantic.TypeAdapter(review_records.ReviewTarget).dump_python(target, mode="json")
     finding = review_records.Finding(
-        category="bug",
         severity="warn",
         title="Off by one",
         location=review_records.ReviewLocation(path="a.py", side="head"),

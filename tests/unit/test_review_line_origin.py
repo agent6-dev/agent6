@@ -43,7 +43,6 @@ def _observe(
     side: Literal["base", "head"] = "head",
 ) -> review_records.FindingObservation:
     finding = review_records.Finding(
-        category="security",
         severity="block",
         title="Defect beside an edit",
         location=review_records.ReviewLocation(
@@ -118,7 +117,7 @@ def test_one_observation_keeps_the_suggestion_from_a_second_reviewer(
     review_helpers.git(tmp_path, "init", "-q")
     target = _target(tmp_path, None, _commit(tmp_path, b"line\n"))
     first = _observe(tmp_path, target, 1).finding
-    second = first.model_copy(update={"category": "Bounds", "suggestion": "Use a constant."})
+    second = first.model_copy(update={"suggestion": "Use a constant."})
     verdicts = (
         review_records.ReviewVerdict(0, "a", "model", (first,)),
         review_records.ReviewVerdict(1, "b", "model", (second,)),

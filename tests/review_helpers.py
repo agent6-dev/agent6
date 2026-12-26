@@ -37,7 +37,6 @@ def reviewed_session(cwd: pathlib.Path) -> layout.SessionLayout:
             name,
             "panel",
             review_records.Finding(
-                category="correctness",
                 severity="block",
                 title=f"Defect {name}",
                 detail="Reproduce with an empty input.",
@@ -108,7 +107,6 @@ def reviewed_repo(cwd: pathlib.Path) -> layout.SessionLayout:
             name,
             "panel",
             review_records.Finding(
-                category="correctness",
                 severity="block",
                 title="<img src=x onerror=alert(1)>",
                 detail="<script>hostile()</script>",
@@ -202,7 +200,6 @@ def panel_rows(
     severities: list[review_records.Severity] = [*["block"] * block, *["warn"] * warn]
     for index, severity in enumerate(severities):
         finding = review_records.Finding(
-            category="correctness",
             severity=severity,
             title=f"f{index}",
             location=review_records.ReviewLocation(

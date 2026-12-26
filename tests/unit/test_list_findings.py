@@ -72,7 +72,6 @@ def test_the_worker_lists_open_findings_and_resolved_ones_with_all(tmp_path: pat
                 "id": "f2",
                 "status": "open",
                 "severity": "block",
-                "category": "correctness",
                 "location": "parser.py:3-4",
                 "title": "Defect f2",
                 "detail": "Reproduce with an empty input.",
@@ -137,7 +136,7 @@ def test_the_run_lifecycle_wires_the_session_journal_to_the_tool(tmp_path: pathl
     definitions = {tool.name: tool for tool in toolset.tool_definitions(tools.dispatcher)}
     description = definitions["list_findings"].description
     prefix = (
-        "List this session's review findings: id, status, severity, category, location, title,"
+        "List this session's review findings: id, status, severity, location, title,"
         " detail, optional suggestion, and a pre-existing tag when the cited lines exist at the"
         " reviewed base; `all` adds resolved findings with their disposition, and `session_id`"
         " names this session. Read-only: the operator resolves or reopens a finding with"

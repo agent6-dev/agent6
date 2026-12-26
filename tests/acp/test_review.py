@@ -80,7 +80,8 @@ def test_findings_resolve_and_reopen_never_reach_the_model(tmp_path: pathlib.Pat
     saved = current.layout(paths.state_dir(tmp_path))
     _prompt(connection, current, "/findings")
     assert not ran
-    assert "f1" in _notices(out) and "Defect f2" in _notices(out)
+    assert "f1 · open · block · parser.py:3-4\n" in _notices(out)
+    assert "Defect f2" in _notices(out)
     assert "[agent6]" in _notices(out)
     out.seek(0)
     out.truncate()

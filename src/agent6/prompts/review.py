@@ -65,7 +65,6 @@ What happens to your reply:
 End with JSON only; findings may be empty:
 {{"summary": "<one line>",
  "findings": [{{"severity": "block" | "warn" | "nit",
-               "category": "<one word of your own>",
                "location": {{"path": "<repo-relative>", "side": "base" | "head",
                             "start_line": <n or null>, "end_line": <n or null>}},
                "title": "<short>", "detail": "<why>",

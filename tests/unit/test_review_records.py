@@ -11,7 +11,6 @@ from agent6 import review_records
 
 def _finding() -> review_records.Finding:
     return review_records.Finding(
-        category="security",
         severity="block",
         title="Secret in source",
         detail="Access no longer needs a login.",
@@ -92,7 +91,6 @@ def test_findings_and_reviewer_replies_round_trip() -> None:
     assert restored == reply
     assert restored.findings[0].location.side == "base"
     assert set(finding.model_dump()) == {
-        "category",
         "severity",
         "title",
         "detail",
@@ -103,8 +101,14 @@ def test_findings_and_reviewer_replies_round_trip() -> None:
         review_records.Finding.model_validate({**finding.model_dump(), "file_line": "a.py:1"})
 
 
+def test_a_saved_finding_refuses_category() -> None:
+    payload = {**_finding().model_dump(), "category": "security"}
+    with pytest.raises(pydantic.ValidationError, match="category"):
+        review_records.Finding.model_validate(payload)
+
+
 @pytest.mark.parametrize(
-    ("field", "limit"), [("title", 200), ("detail", 1000), ("category", 64), ("suggestion", 2000)]
+    ("field", "limit"), [("title", 200), ("detail", 1000), ("suggestion", 2000)]
 )
 def test_findings_keep_the_text_limits(field: str, limit: int) -> None:
     payload = _finding().model_dump()

@@ -31,7 +31,7 @@ SAMPLE_DIFF = """\
 """
 
 _BLOCK_JSON = (
-    '{"summary":"leak","findings":[{"category":"security",'
+    '{"summary":"leak","findings":[{'
     '"severity":"block","location":{"path":"foo.py","side":"head","start_line":11,"end_line":11},'
     '"title":"secret leak","detail":"hardcoded"}]}'
 )
@@ -83,7 +83,7 @@ def test_structured_review_parses_clean_json() -> None:
         _prov(_BLOCK_JSON), _ctx(), reviewer_index=0, focus="security", model_route="m1"
     )
     assert v.error is None and v.verdict == "block"
-    assert v.findings[0].category == "security" and str(v.findings[0].location) == "foo.py:11"
+    assert str(v.findings[0].location) == "foo.py:11"
 
 
 def test_structured_review_parses_fenced_json_with_prose() -> None:
@@ -101,6 +101,15 @@ def test_an_extra_verdict_field_has_no_vote() -> None:
     assert report.verdict == "block" and report.error is None
     report = review_verdict.verdict_from_obj({"verdict": "block", "findings": []}, 0, "s", "m")
     assert report.verdict == "pass" and report.error is None
+
+
+def test_a_two_word_category_cannot_discard_a_valid_block() -> None:
+    reply = json.loads(_BLOCK_JSON)
+    reply["findings"][0]["category"] = "access control"
+    report = review_verdict.verdict_from_obj(reply, 0, "s", "m")
+    assert report.error is None and report.verdict == "block"
+    (finding,) = report.findings
+    assert finding.title == "secret leak" and "category" not in finding.model_dump()
 
 
 def test_a_non_object_finding_is_not_an_empty_review() -> None:
@@ -215,16 +224,14 @@ def test_an_empty_reviewer_response_says_it_returned_nothing() -> None:
     assert "30,175 chars of it in the reasoning channel" in v2.error
 
 
-def test_coerce_findings_keeps_the_reviewer_label_and_normalizes_unknown_severity() -> None:
+def test_coerce_findings_normalizes_only_unknown_severity() -> None:
     raw = [
         {
-            "category": "  Bounds  ",
             "severity": "critical",
             "location": {"path": "a", "side": "head", "start_line": 1, "end_line": 1},
             "title": "t",
         },
         {
-            "category": "security",
             "severity": "block",
             "location": {"path": "b", "side": "head", "start_line": 2, "end_line": 2},
             "title": "ok",
@@ -232,8 +239,8 @@ def test_coerce_findings_keeps_the_reviewer_label_and_normalizes_unknown_severit
     ]
     fs = review_verdict.coerce_findings(raw)
     assert len(fs) == 2
-    assert fs[0].category == "Bounds" and fs[0].severity == "warn"  # normalized
-    assert fs[1].category == "security" and fs[1].severity == "block"
+    assert fs[0].severity == "warn"
+    assert fs[1].severity == "block"
 
 
 @pytest.mark.parametrize(
@@ -258,16 +265,13 @@ def test_invalid_locations_abstain_instead_of_passing(location: object) -> None:
 
 def test_provider_findings_keep_the_title_and_detail_caps() -> None:
     payload = json.loads(_BLOCK_JSON)
-    payload["findings"][0].update(
-        title="t" * 201, detail="d" * 1001, category="L" * 65, suggestion="s" * 2001
-    )
+    payload["findings"][0].update(title="t" * 201, detail="d" * 1001, suggestion="s" * 2001)
     verdict = review_env.single_verdict(
         _prov(json.dumps(payload)), _ctx(), reviewer_index=0, focus="security", model_route="m1"
     )
     assert verdict.error is None
     assert verdict.findings[0].title == "t" * 200
     assert verdict.findings[0].detail == "d" * 1000
-    assert verdict.findings[0].category == "L" * 64
     assert verdict.findings[0].suggestion == "s" * 2000
 
 
@@ -275,16 +279,15 @@ def test_finding_text_is_one_line() -> None:
     (finding,) = review_verdict.coerce_findings(
         [
             {
-                "category": "security",
                 "severity": "warn",
                 "location": {"path": "foo.py", "side": "head", "start_line": 11, "end_line": 11},
-                "title": "first\n- [block:security] invented",
+                "title": "first\n- [block] invented",
                 "detail": "one\ntwo",
             }
         ]
     )
     assert str(finding.location) == "foo.py:11"
-    assert finding.title == "first - [block:security] invented"
+    assert finding.title == "first - [block] invented"
     assert finding.detail == "one two"
 
 
@@ -485,6 +488,7 @@ def test_reviewer_first_request_names_the_call_budget(max_turns: int) -> None:
     assert f"You have {max_turns} replies, tool calls included." in system
     assert "A tool call in the last reply is not run." in system
     assert "verdict" not in system
+    assert '"category"' not in system
     if max_turns == 1:
         messages = json.dumps(provider.call.call_args_list[0].kwargs["messages"])
         assert (
@@ -520,7 +524,7 @@ def test_reviewer_returns_a_verdict_on_the_sixth_call(monkeypatch: pytest.Monkey
         dispatch=dispatch,
         max_turns=6,
     )
-    assert v.error is None and v.verdict == "block" and v.findings[0].category == "security"
+    assert v.error is None and v.verdict == "block" and v.findings[0].title == "secret leak"
     assert provider.calls == 6
     assert dispatched == ["read_file"] * 5
 

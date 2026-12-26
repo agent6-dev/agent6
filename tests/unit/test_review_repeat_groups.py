@@ -20,7 +20,6 @@ def observation(
         fid,
         "p",
         review_records.Finding(
-            category="retry",
             severity="block",
             title=title,
             location=review_records.ReviewLocation(path=path, side="head"),
@@ -42,9 +41,10 @@ def _merge(
     provider.call.assert_called_once()
     args = provider.call.call_args.kwargs
     assert args["tools"] is None
-    assert [row["id"] for row in json.loads(args["messages"][0]["content"])] == [
-        o.finding_id for o in observations
-    ]
+    rows = json.loads(args["messages"][0]["content"])
+    assert [row["id"] for row in rows] == [o.finding_id for o in observations]
+    for row in rows:
+        assert set(row) == {"id", "severity", "title", "detail", "location", "suggestion"}
     return result
 
 

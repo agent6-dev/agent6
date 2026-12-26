@@ -177,6 +177,7 @@ def test_finding_detail_uses_panel_words_and_short_ids(tmp_path: pathlib.Path) -
         async with app.run_test(size=(120, 40)) as pilot:
             await _open_findings(pilot)
             detail = _shown(app.screen.query_one("#finding-detail", widgets.Static))
+            assert detail.splitlines()[0] == "f1 · open · block"
             assert detail.endswith("Panel 60caa1e5c123: complete")
             assert panel_id not in detail
             assert "block_on=" not in detail

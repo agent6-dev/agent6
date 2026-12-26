@@ -43,7 +43,7 @@ _DIFF = """\
 +    API_KEY = "sk-secret"
 """
 _BLOCK = (
-    '{"verdict":"block","summary":"leak","findings":[{"category":"security",'
+    '{"verdict":"block","summary":"leak","findings":[{'
     '"severity":"block","location":{"path":"foo.py","side":"head","start_line":11,"end_line":11},'
     '"title":"hardcoded key","detail":"x","suggestion":"Read the key from the environment."}]}'
 )
@@ -55,7 +55,6 @@ _BLOCK_AND_NEW = json.dumps(
         "findings": [
             *json.loads(_BLOCK)["findings"],
             {
-                "category": "data-loss",
                 "severity": "block",
                 "location": {"path": "foo.py", "side": "head", "start_line": 11, "end_line": 11},
                 "title": "overwrites data",
@@ -356,7 +355,7 @@ def test_second_panel_prompt_names_prior_finding() -> None:
     )
     _drive(wf, _begin())
     prompt = reviewer_provider.call.call_args_list[1].kwargs["messages"][0]["content"][0]["text"]
-    assert "ALREADY RAISED: foo.py:11 [security] hardcoded key" in prompt
+    assert "ALREADY RAISED: foo.py:11 hardcoded key" in prompt
 
 
 @pytest.mark.usefixtures("immutable_target")
@@ -443,7 +442,7 @@ def test_observe_only_panels_do_not_repeat_findings(
     )
     assert feedback.count("hardcoded key") == 1
     prompt = reviewer_provider.call.call_args_list[1].kwargs["messages"][0]["content"][0]["text"]
-    assert "ALREADY RAISED: foo.py:11 [security] hardcoded key" in prompt
+    assert "ALREADY RAISED: foo.py:11 hardcoded key" in prompt
 
 
 @pytest.mark.usefixtures("immutable_target")
@@ -530,7 +529,7 @@ def test_an_advisory_finding_reaches_the_accepted_finish(severity: str) -> None:
     messages = _begin()
     result = _drive(wf, messages)
     assert result.reason == "finish_session" and result.turns == 1
-    assert f"[{severity}:security] (foo.py:11) hardcoded key" in json.dumps(messages)
+    assert f"[{severity}] (foo.py:11) hardcoded key" in json.dumps(messages)
 
 
 @pytest.mark.parametrize("cap", [2, 4])
@@ -618,7 +617,6 @@ def test_findings_the_notice_cut_are_not_remembered_as_injected(
             "summary": "three",
             "findings": [
                 {
-                    "category": category,
                     "severity": "block",
                     "location": {
                         "path": "foo.py",
@@ -629,7 +627,7 @@ def test_findings_the_notice_cut_are_not_remembered_as_injected(
                     "title": f"finding {i}",
                     "detail": "d" * 500,
                 }
-                for i, category in enumerate(("security", "data-loss", "sandbox-bypass"), 1)
+                for i in (1, 2, 3)
             ],
         }
     )
@@ -666,9 +664,8 @@ def test_findings_the_notice_cut_are_not_remembered_as_injected(
     assert "[2 more findings not shown]" in notices[0]
     assert "[1 more finding not shown]" in notices[1]
     assert "not shown" not in notices[2]
-    category = {"finding 1": "security", "finding 2": "data-loss", "finding 3": "sandbox-bypass"}
     prompt = reviewer_provider.call.call_args_list[1].kwargs["messages"][0]["content"][0]["text"]
-    assert f"foo.py:11 [{category[shown[0][0]]}] {shown[0][0]}" in prompt
+    assert f"ALREADY RAISED: foo.py:11 {shown[0][0]}" in prompt
     assert all(t[0] not in prompt for t in shown[1:])
 
 

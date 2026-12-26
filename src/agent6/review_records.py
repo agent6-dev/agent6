@@ -10,7 +10,6 @@ from typing import Annotated, Literal, Self, override
 import pydantic
 
 Severity = Literal["block", "warn", "nit"]
-CATEGORY_CHARS = 64
 SUGGESTION_CHARS = 2_000
 Reason = Annotated[
     str, pydantic.StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
@@ -143,7 +142,6 @@ class Finding(pydantic.BaseModel):
     """Hold one review finding at a structured location.
 
     Attributes:
-        category: The reviewer's label, one word of up to 64 characters.
         severity: The grounded block, warn or nit severity.
         title: The short finding title.
         detail: The supporting explanation and evidence.
@@ -153,12 +151,6 @@ class Finding(pydantic.BaseModel):
 
     model_config = pydantic.ConfigDict(extra="forbid", frozen=True)
 
-    category: Annotated[
-        str,
-        pydantic.StringConstraints(
-            strip_whitespace=True, pattern=r"^\S+$", max_length=CATEGORY_CHARS
-        ),
-    ]
     severity: Severity
     title: str = pydantic.Field(max_length=200)
     detail: str = pydantic.Field(default="", max_length=1000)
@@ -360,13 +352,13 @@ class ReviewPanel(pydantic.BaseModel):
 
 
 def finding_key(finding: Finding) -> str:
-    """Return the key for a defect, independent of its label and suggested fix."""
+    """Return the key for a defect, independent of its suggested fix."""
     return finding.model_copy(
         update={
             "title": finding.title.strip(),
             "detail": finding.detail.strip(),
         }
-    ).model_dump_json(exclude={"category", "suggestion"})
+    ).model_dump_json(exclude={"suggestion"})
 
 
 def group_findings(verdicts: Iterable[ReviewVerdict]) -> dict[str, tuple[Finding, list[int]]]:

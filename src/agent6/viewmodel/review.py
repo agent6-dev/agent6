@@ -574,10 +574,8 @@ def _panel_fate_text(kind: str, event: Mapping[str, Any]) -> str:
 
 
 def _report_text(finding: review_records.Finding, label: str) -> str:
-    return (
-        f"{finding.severity} · {finding.category} · {finding.location}\n"
-        f"{finding.title}{label}\n{finding.detail}"
-        + (f"\nSuggestion: {finding.suggestion}" if finding.suggestion else "")
+    return f"{finding.severity} · {finding.location}\n{finding.title}{label}\n{finding.detail}" + (
+        f"\nSuggestion: {finding.suggestion}" if finding.suggestion else ""
     )
 
 

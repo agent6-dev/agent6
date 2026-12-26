@@ -46,7 +46,7 @@ function findingCard(entry, card = el('span', 'finding')) {
   const range = loc.start_line == null ? ' (file)' : ':' + loc.start_line
     + (loc.end_line !== loc.start_line ? '-' + loc.end_line : '');
   const meta = record.appendChild(el('span', 'muted'));
-  meta.append(copyText('finding id', entry.finding.finding_id), ' · ' + f.category + ' · ' + loc.side + ' · ',
+  meta.append(copyText('finding id', entry.finding.finding_id), ' · ' + loc.side + ' · ',
     copyText('path and line', loc.path + (loc.start_line == null ? '' : range), loc.path + range));
   record.appendChild(el('span', 'finding-detail', f.detail));
   if (f.suggestion) record.appendChild(el('span', 'finding-detail', 'Suggestion: ' + f.suggestion));

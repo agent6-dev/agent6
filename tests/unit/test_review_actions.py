@@ -23,7 +23,10 @@ def test_cli_lists_line_evidence_without_lowering_severity(
     assert cli_entry.main(["sessions", "findings", saved.session_id]) == 0
     text = capsys.readouterr().out
     assert text.count("Pre-existing line") == 1
-    assert "old.txt:2" in text and text.count("  block  ") == 4
+    assert (
+        "rename  open  block  old.txt:2 (base): <img src=x onerror=alert(1)>" in text.splitlines()
+    )
+    assert text.count("  block  ") == 4
     assert "Blame:" in text
     assert cli_entry.main(["sessions", "findings", saved.session_id, "--json"]) == 0
     wire = json.loads(capsys.readouterr().out)

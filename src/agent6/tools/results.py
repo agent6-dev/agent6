@@ -894,7 +894,6 @@ class FindingBrief:
         id: The id the operator's commands take.
         status: open or resolved.
         severity: block, warn or nit.
-        category: The reviewer's category.
         location: The cited path and lines, with the side when it is the base.
         title: The finding's title.
         detail: The finding's detail.
@@ -907,7 +906,6 @@ class FindingBrief:
     id: str
     status: str
     severity: str
-    category: str
     location: str
     title: str
     detail: str

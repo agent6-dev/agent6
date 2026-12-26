@@ -61,7 +61,7 @@ const entry = (side = 'base', line = 2, path = 'old.txt') => ({
   session_id: 'run', version: 1, matches: true,
   panel: {panel_id: 'panel', target: {base_tree: 'bt', head_tree: 'ht'}},
   finding: {finding_id: 'f1', status: 'open', actions: [], fix_state: 'none'},
-  observation: {panel_id: 'panel', finding: {severity: 'block', category: 'correctness',
+  observation: {panel_id: 'panel', finding: {severity: 'block',
     title: '<img src=x onerror=alert(1)>', detail: '<script>hostile()</script>',
     location: {path, side, start_line: line, end_line: line}}},
 });
@@ -123,13 +123,12 @@ assert.ok(view.querySelector('dialog').textContent.includes('Receipt run'));
 """)
 
 
-def test_card_shows_the_reviewers_label_and_optional_patch_as_text() -> None:
+def test_card_shows_the_citation_and_optional_patch_as_text() -> None:
     _run(r"""
 const e = entry(), f = e.observation.finding;
-f.category = 'Bounds';
 f.suggestion = '- upper\n+ upper + 1 <limit>';
 const card = findingCard(e);
-assert.ok(card.textContent.includes('Bounds'));
+assert.equal(card.querySelector('.muted').textContent, 'f1 · base · old.txt:2');
 assert.ok(card.textContent.includes(f.suggestion));
 assert.equal(card.querySelector('limit'), null);
 delete f.suggestion;

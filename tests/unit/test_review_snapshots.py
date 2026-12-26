@@ -99,7 +99,7 @@ def test_a_panel_over_unchanged_trees_is_reused_not_sat_again(tmp_path: pathlib.
     sink.subscribe(rows.append)
     provider = mock.MagicMock()
     provider.call.return_value = test_review_gate._resp(
-        '{"verdict":"block","summary":"leak","findings":[{"category":"security",'
+        '{"verdict":"block","summary":"leak","findings":[{'
         '"severity":"block","title":"leak","detail":"a secret","location":{"path":"foo.py",'
         '"side":"head","start_line":1,"end_line":1}}]}'
     )

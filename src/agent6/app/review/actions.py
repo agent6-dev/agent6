@@ -155,7 +155,6 @@ def finding_brief(finding: review.FindingView) -> results.FindingBrief:
         id=finding.finding_id,
         status=finding.status,
         severity=report.severity,
-        category=report.category,
         location=str(report.location),
         title=finding.title,
         detail=report.detail,
@@ -258,7 +257,7 @@ def _finding_text(view: review.ReviewView, finding: review.FindingView) -> str:
         f"head {target.head_commit or '(worktree)'} ({target.head_tree}); "
         f"snapshot {target.snapshot_commit}; paths {target.paths or ('all',)}\n"
         f"Location: {report.location} ({report.location.side})\n"
-        f"Severity: {report.severity}\nCategory: {report.category}\n"
+        f"Severity: {report.severity}\n"
         f"Title: {report.title}\nDetail: {report.detail}"
         + (f"\nSuggestion: {report.suggestion}" if report.suggestion else "")
     )

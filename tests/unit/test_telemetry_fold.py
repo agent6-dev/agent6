@@ -204,7 +204,6 @@ def test_a_journal_folds_into_a_deterministic_span_tree() -> None:
 def test_panel_telemetry_counts_distinct_blocking_routes() -> None:
     """Three blocking reviewers on two routes export two routes, not reviewers or findings."""
     finding = review_records.Finding(
-        category="security",
         severity="block",
         title="Unsafe input",
         location=review_records.ReviewLocation(
