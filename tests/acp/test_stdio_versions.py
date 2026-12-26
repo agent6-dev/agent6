@@ -1115,6 +1115,74 @@ def test_a_lone_command_of_another_front_end_is_refused_at_every_prompt(
         assert f"/undo the {text}" in request, "words after it make it text"
 
 
+def _gate_at_start(config_path: pathlib.Path) -> None:
+    """Configure a gate that runs before the first model call, so before any checkpoint."""
+    with config_path.open("a", encoding="utf-8") as config:
+        config.write('[harness.verify]\ncommand = ["true"]\nat_start = true\n')
+        config.write('[models.worker]\nverify = "finish"\n')
+
+
+def _gated_turn(editor: _Editor, session: str, text: str, *, cancel: bool = False) -> None:
+    """Run one prompt, cancelled at the approval its start gate asks for or allowed there."""
+    prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text(text)})
+    while True:
+        frame = editor.until(
+            lambda f: (
+                f.get("method") == "session/request_permission"
+                or (_idle(f) if editor.version == 2 else f.get("id") == prompt)
+            )
+        )[-1]
+        if frame.get("method") != "session/request_permission":
+            return
+        if cancel:
+            editor.notify("session/cancel", {"sessionId": session})
+            continue
+        options = frame["params"]["options"]
+        allow = next(o["optionId"] for o in options if o["kind"] == "allow_always")
+        outcome = {"outcome": "selected", "optionId": allow}
+        editor._write({"id": frame["id"], "result": {"outcome": outcome}})
+
+
+@pytest.mark.parametrize("scripted", ["ask"], indirect=True)
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_v1_editor_gets_no_command_list_it_already_holds(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int
+) -> None:
+    """A prompt that replaced a run without a resume point sent v1 the same list again."""
+    _provider, connect = scripted
+    repo = tmp_path / "repo"
+    _gate_at_start(tmp_path / "config.toml")
+    editor = connect(version)
+    session = _open(editor, repo)
+    created = editor.reply_to(editor.send("session/new", {"cwd": str(repo)}))
+    other = created["result"]["sessionId"]
+    _gated_turn(editor, session, "First.", cancel=True)
+    _gated_turn(editor, session, "Second.")
+    _gated_turn(editor, other, "Elsewhere.")
+    replaying = {"sessionId": session, "cwd": str(repo), "replayFrom": {"type": "start"}}
+    method = "session/load" if version == 1 else "session/resume"
+    assert "result" in editor.reply_to(editor.send(method, replaying))
+    editor.reply_to(editor.send("session/list", {}))  # a v1 setup sends its list after its reply
+
+    def sent(session_id: str) -> list[list[str]]:
+        own = [f for f in editor.frames if f.get("params", {}).get("sessionId") == session_id]
+        lists = _updates(own, "available_commands_update")
+        return [[command["name"] for command in update["availableCommands"]] for update in lists]
+
+    first, later = (
+        [command.name.removeprefix("/") for command in directive.commands_for(surface)]
+        for surface in ("acp start", "acp")
+    )
+    starts = [f for f in editor.frames if "this prompt starts a new run" in json.dumps(f)]
+    assert len(starts) == 1, "the second prompt replaced the first one's run"
+    if version == 1:
+        assert sent(session) == [first, later, later], "its setup, its first run, its load"
+        assert sent(other) == [first, later], "each session holds its own list"
+    else:
+        assert sent(session) == [later, later], "v2 gets the list as each run starts"
+        assert sent(other) == [later]
+
+
 @pytest.mark.parametrize("scripted", ["ask"], indirect=True)
 @pytest.mark.parametrize("version", [1, 2])
 def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(
@@ -1123,31 +1191,9 @@ def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(
     """A prompt cancelled before its first turn cost the editor its thread at the next restart."""
     _provider, connect = scripted
     repo = tmp_path / "repo"
-    with (tmp_path / "config.toml").open("a", encoding="utf-8") as config:
-        config.write('[harness.verify]\ncommand = ["true"]\nat_start = true\n')
-        config.write('[models.worker]\nverify = "finish"\n')
+    _gate_at_start(tmp_path / "config.toml")
     editor = connect(version)
     held = _open(editor, repo)
-
-    def turn(editor: _Editor, text: str, *, cancel: bool = False) -> None:
-        """Run one prompt, cancelled at the approval its start gate asks for or allowed there."""
-        prompt = editor.send("session/prompt", {"sessionId": held, "prompt": _text(text)})
-        while True:
-            frame = editor.until(
-                lambda f: (
-                    f.get("method") == "session/request_permission"
-                    or (_idle(f) if version == 2 else f.get("id") == prompt)
-                )
-            )[-1]
-            if frame.get("method") != "session/request_permission":
-                return
-            if cancel:
-                editor.notify("session/cancel", {"sessionId": held})
-                continue
-            options = frame["params"]["options"]
-            allow = next(o["optionId"] for o in options if o["kind"] == "allow_always")
-            outcome = {"outcome": "selected", "optionId": allow}
-            editor._write({"id": frame["id"], "result": {"outcome": outcome}})
 
     def rows(run: str, kind: str) -> list[Frame]:
         saved = layout.session_layout(paths.state_dir(repo), run)
@@ -1155,9 +1201,9 @@ def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(
         journal = map(json.loads, saved.logs_path.read_text().splitlines())
         return [row for row in journal if row["type"] == kind]
 
-    turn(editor, "First.", cancel=True)
-    turn(editor, "Second.", cancel=True)
-    turn(editor, "Third.")
+    _gated_turn(editor, held, "First.", cancel=True)
+    _gated_turn(editor, held, "Second.", cancel=True)
+    _gated_turn(editor, held, "Third.")
     (replaced,) = rows(held, "session.replaced")
     (again,) = rows(replaced["new_session_id"], "session.replaced")
     last = again["new_session_id"]
@@ -1174,7 +1220,7 @@ def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(
     assert [str(update["content"]).count("Third.") for update in said] == [1]
     assert {f["params"]["sessionId"] for f in restarted.frames if "params" in f} == {held}
 
-    turn(restarted, "Fourth.")
+    _gated_turn(restarted, held, "Fourth.")
     assert [row["steer"] for row in rows(last, "session.resume")] == ["Fourth."]
     assert not rows(last, "session.replaced"), "a run with a resume point goes on"
 

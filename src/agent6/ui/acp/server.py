@@ -92,6 +92,8 @@ class ACPServer:
     _pending_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
     _next_id: int = 0
     _asks: int = 0  # under `_pending_lock`; numbers the calls v1 makes up for a bare prompt
+    # The command list each v1 session got last.
+    _commands: dict[str, tuple[model.Command, ...]] = dataclasses.field(default_factory=dict)
     _used: bool = False  # a request other than `initialize` arrived
     _plan_updates: bool = False
     _terminal_auth: bool = False
@@ -199,6 +201,7 @@ class ACPServer:
         if skips:
             text = "Skipped editor MCP servers: " + "; ".join(skips) + "."
             self.update(session.acp_id, updates.notice(text))
+        self._commands.pop(session.acp_id, None)  # each setup sends its list
         self.update(session.acp_id, model.AvailableCommandsUpdate(sessions.commands(session)))
 
     def _envelope(  # noqa: PLR0911
@@ -720,7 +723,18 @@ class ACPServer:
         self.notify_raw(body)
 
     def update(self, acp_session_id: str, update: model.Update) -> None:
-        """Send one session update as the connection's version reads it, when it has a form."""
+        """Send one session update as the connection's version reads it, when it has a form.
+
+        A v1 session gets no command list equal to the last one it got.
+
+        Args:
+            acp_session_id: The conversation the update belongs to.
+            update: The update.
+        """
+        if self.protocol_version == 1 and isinstance(update, model.AvailableCommandsUpdate):
+            if self._commands.get(acp_session_id) == update.commands:
+                return
+            self._commands[acp_session_id] = update.commands
         body = wire.render(self.protocol_version, update, plan_updates=self._plan_updates)
         if body is not None:
             self.notify_raw(wire.notification(acp_session_id, body))
