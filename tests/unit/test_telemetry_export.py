@@ -1218,3 +1218,48 @@ def test_the_cli_refuses_an_unselected_export_and_names_a_missing_header_secret(
     assert entry.main(["--config", str(textfile), "telemetry", "export"]) == 0
     assert f"metrics written to {out}" in capsys.readouterr().out
     assert out.read_text(encoding="utf-8").startswith("# HELP ")
+
+
+def _no_handler(_signum: int, _handler: object) -> None:
+    """Leave the test process's own signal handlers in place."""
+
+
+@pytest.mark.parametrize("follow", [False, True], ids=["once", "follow"])
+@pytest.mark.parametrize(
+    ("held", "reason"),
+    [
+        ("node/sub/agent6.prom/x", "Is a directory"),
+        ("node/sub", "File exists"),
+        ("node", "Not a directory"),
+    ],
+    ids=["a folder at the path", "its folder is a file", "a file above its folder"],
+)
+def test_a_textfile_that_cannot_be_written_is_an_error_and_no_crash(
+    repo: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    held: str,
+    reason: str,
+    follow: bool,
+) -> None:
+    """It printed `unexpected IsADirectoryError`, the path of a traceback and "report it"."""
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(export, "FLUSH_S", 0.0)
+    monkeypatch.setattr(export, "POLL_S", 0.0)
+    monkeypatch.setattr(signal, "signal", _no_handler)
+    _write_session(repo, "run-a", fold_tests._journal())
+    out = tmp_path / "node" / "sub" / "agent6.prom"
+    (tmp_path / held).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / held).write_text("", encoding="utf-8")
+    config = tmp_path / "prom.toml"
+    config.write_text(
+        f'[telemetry]\nmetrics = "prometheus"\nprometheus_file = "{out}"\n', encoding="utf-8"
+    )
+    argv = ["--config", str(config), "telemetry", "export"]
+    assert entry.cli_main([*argv, *(["run-a", "--follow"] if follow else [])]) == 1
+    assert capsys.readouterr() == (
+        "",
+        f"ERROR: telemetry.prometheus_file: cannot write {out}: {reason}\n",
+    )
+    assert not list(tmp_path.rglob("*.tmp"))

@@ -60,6 +60,10 @@ class ExportError(Exception):
     """The export could not start: no such session, or `--follow` without one."""
 
 
+class TextfileError(ExportError):
+    """The Prometheus textfile cannot be written: a failed write, where the others refuse."""
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class ExportReport:
     """What one export delivered.
@@ -508,6 +512,7 @@ def export(
 
     Raises:
         ExportError: The session does not exist, or `follow` came without a session.
+        TextfileError: The Prometheus textfile cannot be written, which ends a follow too.
     """
     if follow and not session_id:
         raise ExportError("--follow needs a session id; the one-shot export reads every session")
@@ -577,7 +582,14 @@ class _MetricsSink:
         self.written = ""
 
     def publish(self, sessions: list[_Session]) -> None:
-        """Post or write the sessions' merged reading, dated from their earliest event."""
+        """Post or write the sessions' merged reading, dated from their earliest event.
+
+        Args:
+            sessions: The sessions the export folds.
+
+        Raises:
+            TextfileError: The Prometheus textfile cannot be written.
+        """
         if self._config.metrics == "none":
             return
         snapshot = telemetry_metrics.merge_snapshots(s.metrics() for s in sessions)
@@ -589,7 +601,14 @@ class _MetricsSink:
             if self._destination.send(otlp.METRICS_PATH, body):
                 self.posts += 1
         if self._config.metrics == "prometheus":
-            target = pathlib.Path(self._config.prometheus_file)
-            # The mode rides the temp file into the rename; nothing touches the destination path.
-            portable.atomic_write(target, prometheus.exposition(snapshot), mode=TEXTFILE_MODE)
-            self.written = self._config.prometheus_file
+            text = prometheus.exposition(snapshot)
+            target = self._config.prometheus_file
+            try:
+                # The mode rides the temp file into the rename; nothing touches the destination.
+                portable.atomic_write(pathlib.Path(target), text, mode=TEXTFILE_MODE)
+            except OSError as exc:
+                # The error's own text names the temp file.
+                raise TextfileError(
+                    f"telemetry.prometheus_file: cannot write {target}: {exc.strerror or exc}"
+                ) from exc
+            self.written = target

@@ -30,7 +30,8 @@ def cmd_export(config_paths: tuple[pathlib.Path, ...], session_id: str, *, follo
 
     Returns:
         0 when every selected destination took its records; 1 when one refused or rejected
-        records; 2 when nothing is selected, a secret is missing or the session does not exist.
+        records, or the Prometheus textfile cannot be written; 2 when nothing is selected, a
+        secret is missing or the session does not exist.
     """
     try:
         cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
@@ -67,7 +68,7 @@ def cmd_export(config_paths: tuple[pathlib.Path, ...], session_id: str, *, follo
         )
     except export.ExportError as exc:
         common.error(str(exc))
-        return 2
+        return 1 if isinstance(exc, export.TextfileError) else 2
     delivered = [
         f"{report.sessions} session{'' if report.sessions == 1 else 's'}",
         f"{report.spans} spans",
