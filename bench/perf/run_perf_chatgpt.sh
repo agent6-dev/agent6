@@ -34,11 +34,6 @@ AGENT6_BIN="$REPO/.venv/bin/agent6"
 [ -x "$AGENT6_BIN" ] || { echo "agent6 not found at $AGENT6_BIN" >&2; exit 1; }
 [ -x "$AGENT6_JAIL_BIN" ] || { echo "jail launcher missing at $AGENT6_JAIL_BIN" >&2; exit 1; }
 
-# v1-shape benchmark: disable architect/editor split so this run uses
-# the same model on a single edit loop. (No-op on the current single
-# loop workflow; kept for parity with older result JSONs.)
-export AGENT6_DISABLE_ARCHITECT_EDITOR=1
-
 mkdir -p "$BENCH_ROOT/_logs/agent6"
 WORKDIR="$BENCH_ROOT/perf_agent6"
 LOGDIR="$BENCH_ROOT/_logs/agent6"

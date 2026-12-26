@@ -33,7 +33,6 @@ for model in "${MODELS[@]}"; do
   echo "[overnight-smoke] launching $model -> $rundir"
   (
     AGENT6_REALWORLD_MODEL="$model" \
-    AGENT6_REALWORLD_OPENROUTER=1 \
     AGENT6_REALWORLD_CRITIC=never \
     AGENT6_REALWORLD_TASK_FILTER="$TASK_FILTER" \
     BENCH_ROOT="$rundir" \

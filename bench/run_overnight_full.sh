@@ -34,7 +34,6 @@ for model in "${MODELS[@]}"; do
   # Realworld (all 11 tasks).
   (
     AGENT6_REALWORLD_MODEL="$model" \
-    AGENT6_REALWORLD_OPENROUTER=1 \
     AGENT6_REALWORLD_CRITIC=never \
     BENCH_ROOT="$rwdir" \
       bash "$REPO/bench/realworld/run_realworld.sh" \
