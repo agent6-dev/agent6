@@ -23,6 +23,7 @@ from agent6.config import (
     write_validation,
 )
 from agent6.config import model as config_model
+from agent6.ui.cli import entry
 from agent6.viewmodel import config_view
 
 _GLOBAL = """\
@@ -138,10 +139,104 @@ def test_a_table_refused_whole_names_the_file_that_holds_it(
     assert hint == [f"    set in the {name} config: {path}", f"    fix: {fix}"]
 
 
-def test_a_table_refused_for_what_it_lacks_names_no_key_it_holds(repo: pathlib.Path) -> None:
-    """Setting `base_url` again would not give a provider entry the `backend` it lacks."""
-    text = '[providers.p]\nbase_url = "https://c"\n'
-    assert _error_hint(repo, "global", text, "providers.p")[1] == []
+def _write_layers(repo: pathlib.Path, texts: dict[str, str]) -> dict[str, pathlib.Path]:
+    """Write each named layer's file, the other ones empty; return them all by name."""
+    files = {
+        "global": paths_mod.global_config_path(),
+        "repo": paths_mod.repo_config_path(repo),
+        "flag": repo / "flag.toml",
+    }
+    for name, path in files.items():
+        path.write_text(texts.get(name, ""), encoding="utf-8")
+    return files
+
+
+_NO_BACKEND = '[providers.p]\nbase_url = "http://localhost:1/v1"\n'
+_ALSO_P = "[providers.p]\nhttp_timeout_s = 5.0\n"
+_IN_A_PRESET_TOO = (
+    f'[agent6]\npreset = "x"\n{_NO_BACKEND}[presets.x.providers.p]\nweb_search = false\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("texts", "holder"),
+    [
+        ({"global": _NO_BACKEND}, "global"),
+        ({"repo": _NO_BACKEND}, "repo"),
+        ({"flag": _NO_BACKEND}, "flag"),
+        ({"global": _NO_BACKEND, "repo": _ALSO_P}, "repo"),
+        ({"global": _NO_BACKEND, "repo": _ALSO_P, "flag": _ALSO_P}, "flag"),
+        ({"global": _IN_A_PRESET_TOO}, "global"),
+        ({"global": "[providers.p]\n"}, "global"),
+        ({"global": '[providers.p]\nbackend = "opnai"\n', "repo": _NO_BACKEND}, "global"),
+    ],
+    ids=["global", "repo", "flag", "global+repo", "all", "preset", "empty", "unknown-backend"],
+)
+def test_a_provider_without_a_known_backend_names_its_file_and_a_fix_that_works(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, texts: dict[str, str], holder: str
+) -> None:
+    """The error is at the entry, a table that the locator knew by no key.
+
+    With keys of the entry in more than one file, the highest one is named.
+    """
+    files = _write_layers(repo, texts)
+    flags = (files["flag"],) if "flag" in texts else ()
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo, flags)
+    _, error, where, fix = str(exc.value).splitlines()
+    assert error.startswith("  - providers.p: ") and "'openai'" in error.replace('"', "'")
+    assert where == f"    set in the {holder} config: {files[holder]}"
+    if holder == "flag":
+        assert fix == f"    fix: edit {files['flag']}"
+        return
+    option = "--repo " if holder == "repo" else ""
+    assert fix == f"    fix: agent6 config set {option}providers.p.backend <value>"
+    monkeypatch.chdir(repo)
+    program, *args = fix.removeprefix("    fix: ").replace("<value>", "openai").split()
+    assert program == "agent6" and entry.main(args) == 0
+    assert layer.load_effective(repo, flags).config.providers["p"].backend == "openai"
+
+
+def test_a_badly_named_provider_without_a_backend_points_at_the_file(repo: pathlib.Path) -> None:
+    """`config set` refuses the name, so it cannot add the `backend`."""
+    files = _write_layers(repo, {"global": _NO_BACKEND.replace("providers.p", 'providers."a b"')})
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo)
+    assert str(exc.value).splitlines()[2:] == [
+        f"    set in the global config: {files['global']}",
+        f"    fix: edit {files['global']}",
+    ]
+
+
+def test_a_provider_without_a_backend_in_a_preset_alone_names_the_preset(
+    repo: pathlib.Path,
+) -> None:
+    """No file holds the entry outside the preset, so there is no line to change by command."""
+    preset = _NO_BACKEND.replace("[providers", "[presets.x.providers")
+    _write_layers(repo, {"global": f'[agent6]\npreset = "x"\n{preset}'})
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo)
+    assert str(exc.value).splitlines()[2:] == ["    set by the preset layer"]
+
+
+def test_a_refused_new_provider_names_no_file_as_holding_it(repo: pathlib.Path) -> None:
+    """The edit's own table is in no file, as for a refused value."""
+    error = write.set_config_value(repo, "providers.p.base_url", "http://localhost:1/v1")
+    assert error is not None and '  - providers.p: set backend = "anthropic"' in error
+    assert "set in the" not in error and "fix:" not in error
+
+
+def test_an_unknown_table_in_two_files_names_the_higher_one(repo: pathlib.Path) -> None:
+    """The first key found named the lower file, or the higher one when it repeated a key."""
+    files = _write_layers(
+        repo, {"global": "[review.gate]\nx = 1\n", "repo": "[review.gate]\ny = 1\n"}
+    )
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo)
+    assert str(exc.value).splitlines()[2:] == [
+        f"    set in the repo config: {files['repo']}",
+        "    fix: agent6 config fix",
+    ]
 
 
 @pytest.mark.parametrize("name", ["global", "repo", "flag"])

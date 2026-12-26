@@ -463,22 +463,26 @@ def leaf_fix_hint(
         A function from (dotted leaf, pydantic error type) to a line naming the layer that
         set it or the list around it, with the file and the fix command when the layer has one
         (an unknown key or table and a refused role name point at `agent6 config fix`, or at the
-        file inside a provider entry or a list, where that command drops no key); None for a
-        built-in default or an unsaved edit.
+        file inside a provider entry or a list, where that command drops no key); for a table,
+        the highest file that writes a key of it; None for a built-in default or an unsaved edit.
     """
     by_name = {layer.source: layer for layer in layers}
+    # A file outranks a preset or an overlay, which no command edits.
+    rank = {layer.source: (layer.path is not None, at) for at, layer in enumerate(layers)}
 
     def locate(leaf: str, error_type: str) -> str | None:
         refused_whole = error_type == "extra_forbidden" or is_refused_role(leaf)
-        # An error in a list is found by the list's key, a table refused whole by a key it holds.
-        key = next(
-            (
-                k
-                for k in source_of_leaf
-                if f"{leaf}.".startswith(f"{k}.") or (refused_whole and k.startswith(f"{leaf}."))
-            ),
-            "",
-        )
+        no_backend = error_type == "union_tag_not_found"
+        if error_type == "union_tag_invalid":
+            leaf = f"{leaf}.backend"  # pydantic reports the unknown value at the entry
+        # An error in a list is found by the list's key, one of a whole table by a key it holds.
+        found = [
+            k
+            for k in source_of_leaf
+            if f"{leaf}.".startswith(f"{k}.")
+            or ((refused_whole or no_backend) and k.startswith(f"{leaf}."))
+        ]
+        key = max(found, key=lambda k: rank[source_of_leaf[k]], default="")
         layer = by_name.get(source_of_leaf.get(key, ""))
         if layer is None or key in layer.unsaved:
             # A refused edit's own value: no file holds it, so the error names none.
@@ -486,17 +490,20 @@ def leaf_fix_hint(
         if layer.path is None:
             # A preset's override or a file-less machine overlay: no single file to point at.
             return f"    set by the {layer.name} layer"
+        by_hand = layer.name == "flag"
+        if refused_whole:
+            by_hand |= leaf.startswith(f"{key}.") or in_providers(key)
+        elif no_backend:
+            key = f"{leaf}.backend"
+            by_hand |= bool(provider_config.provider_name_refusal(io.split_key(leaf)[1]))
         if unset := provider_unset_hint(key, layer.name):
             fix = unset
-        elif layer.name == "flag":
+        elif by_hand:
             fix = f"edit {layer.path}"
         elif refused_whole:
-            by_hand = leaf.startswith(f"{key}.") or in_providers(key)
-            fix = f"edit {layer.path}" if by_hand else "agent6 config fix"
-        elif layer.name == "repo":
-            fix = f"agent6 config set --repo {key} <value>"
+            fix = "agent6 config fix"
         else:
-            fix = f"agent6 config set {key} <value>"
+            fix = f"agent6 config set {'--repo ' if layer.name == 'repo' else ''}{key} <value>"
         return f"    set in the {layer.name} config: {layer.path}\n    fix: {fix}"
 
     return locate
