@@ -13,6 +13,7 @@ from urllib import parse
 import httpx2
 
 from agent6 import json_input, json_shape
+from agent6.app.session import setup as session_setup
 from agent6.config import layer, provider_config, secret_store, validation
 from agent6.models import cache
 from agent6.providers import chatgpt, claude_code, oauth, provider_types, token_command, transport
@@ -54,7 +55,9 @@ def credential_status(
     source = entry.api_key_env or "secrets.toml"
     if key and not (entry.api_key_env and os.environ.get(entry.api_key_env, "").strip()):
         source = "secrets.toml"
-    return source, "ok" if key else "key unset"
+    if session_setup.key_refusal(name, entry, key) is not None:
+        return source, "key unset"
+    return source if key else "none", "ok"
 
 
 def _live_status(

@@ -338,7 +338,8 @@ def test_status_checks_claude_code_login_without_a_model_call(
     ("config", "reason"),
     [
         ('backend = "chatgpt"\n', "missing"),
-        ('backend = "openai"\n', "key unset"),
+        ('backend = "anthropic"\n', "key unset"),
+        ('backend = "openai"\napi_key_env = "CST_UNSET_KEY"\n', "key unset"),
         (
             'backend = "openai"\ndeployment = "azure"\nauth_style = "none"\n'
             'base_url = "https://azure.example"\nextra_query = {api-version = "2025-01-01"}\n',
@@ -362,6 +363,34 @@ def test_status_skips_without_credentials_or_listing(
     monkeypatch.setattr(transport, "http_request", forbidden)
     assert cli_entry.main(["connect", "--status"]) == 0
     assert capsys.readouterr().out.splitlines()[1].endswith(f"skipped: {reason}")
+
+
+@pytest.mark.parametrize("backend", ["openai", "responses"])
+@pytest.mark.parametrize(("reply", "live"), [(200, "verified"), (401, "refused: HTTP 401")])
+def test_status_checks_a_provider_a_run_calls_without_a_key(
+    status_config: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    backend: str,
+    reply: int,
+    live: str,
+) -> None:
+    """An entry that names no key read "key unset" and was skipped, and a run started on it."""
+    url = "http://localhost:11434/v1"
+    status_config.write_text(f'[providers.local]\nbackend = "{backend}"\nbase_url = "{url}"\n')
+    sent: list[tuple[str, dict[str, str]]] = []
+
+    def request(
+        method: str, url: str, *, headers: dict[str, str], timeout: float
+    ) -> httpx2.Response:
+        sent.append((url, headers))
+        return httpx2.Response(reply, json={"data": []}, request=httpx2.Request(method, url))
+
+    monkeypatch.setattr(transport, "http_request", request)
+    assert cli_entry.main(["connect", "--status"]) == 0
+    row = capsys.readouterr().out.splitlines()[1]
+    assert " ".join(row.split()) == f"local {backend} none ok {live}"
+    assert sent == [(url + "/models", {})]
 
 
 def test_status_with_nothing_configured_says_so_in_one_line(
