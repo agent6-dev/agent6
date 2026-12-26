@@ -27,7 +27,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import ref_read, worktree_ops
+from agent6.vcs.git import ref_read
 from agent6.viewmodel import listing
 
 
@@ -418,6 +418,7 @@ def add_worktree(
     Raises:
         preflight.SessionRefusedError: The worktree could not be placed or added.
     """
+    world = start.review_world
     try:
         path = worktrees.place(start.cfg, start.repo, start.layout.session_id)
         checkout = fork_worktrees.add_session_worktree(
@@ -425,7 +426,8 @@ def add_worktree(
             path,
             start.base_sha,
             start.cfg.git.worktree.kind,
-            refs=start.review_world.refs if start.review_world is not None else (),
+            refs=world.refs if world is not None else (),
+            base=world.target.base_commit if world is not None else None,
             copy_objects=child_repo.copies_objects(start.cfg),
         )
     except errors.OperatorError as exc:
@@ -438,14 +440,6 @@ def add_worktree(
     held.added_worktree = session_prepare.AddedWorktree(
         start.repo, checkout.worktree, start.base_sha
     )
-    # A clone by transfer lacks a base that only a remote-tracking ref or no ref holds.
-    base = start.review_world.target.base_commit if start.review_world is not None else None
-    try:
-        if base and not ref_read.object_exists(checkout.worktree, base):
-            worktree_ops.fetch_branch(checkout.worktree, start.repo, base, sender=None)
-    except errors.GitError as exc:
-        reporter.error(f"could not add the run's worktree: {exc}")
-        raise preflight.SessionRefusedError(1) from exc
     return dataclasses.replace(
         start,
         cwd=checkout.worktree,

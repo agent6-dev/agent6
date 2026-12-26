@@ -520,6 +520,7 @@ def _create_planned(
                 plan.forked_from_sha,
                 plan.cfg.git.worktree.kind,
                 refs=plan.review_refs,
+                base=plan.review_base_tree or None,
                 copy_objects=child_repo.copies_objects(plan.cfg),
             )
         except (errors.OperatorError, errors.GitError, OSError) as exc:

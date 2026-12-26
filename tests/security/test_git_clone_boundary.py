@@ -25,6 +25,7 @@ import pytest
 
 from agent6 import errors, paths
 from agent6.app import fork_worktrees, role_providers
+from agent6.harness import loop, loop_snapshot
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
 from agent6.vcs.git import worktree_ops
@@ -214,6 +215,72 @@ def test_a_review_s_clone_of_a_recorded_repository_holds_the_base(
         import_boundary._git(repo, "rev-parse", f"{rev}^{{tree}}") for rev in (base, "feature")
     ]
     assert "z = 1" in import_boundary._git(clone, "diff", *trees)
+
+
+@jail_cases.needs_partial
+@pytest.mark.parametrize("held", [True, False], ids=["remote-tracking-ref", "no-ref"])
+def test_a_fork_of_a_review_by_transfer_holds_the_base_tree(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    """A fork's clone by transfer lacked the review's base tree.
+
+    Its resume read no rule there and said nothing, and the diff the review names failed.
+    """
+    repo = clone_tests._feature_repo(tmp_path, monkeypatch)
+    config = tmp_path / "cfg" / "agent6" / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace('"none"', '"partial"'))
+    import_boundary._git(repo, "switch", "-qc", "upstream")
+    (repo / "AGENTS.md").write_text("Keep the API stable.\n", encoding="utf-8")
+    import_boundary._git(repo, "add", "AGENTS.md")
+    import_boundary._git(repo, "commit", "-qm", "upstream")
+    base = import_boundary._git(repo, "rev-parse", "HEAD")
+    import_boundary._git(repo, "switch", "-q", "main")
+    import_boundary._git(repo, "update-ref", "refs/remotes/upstream/main", base)
+    import_boundary._git(repo, "branch", "-qD", "upstream")
+    stray = _stray(repo)
+    routing._record(repo, "partial")
+    rules: list[str | None] = []
+    resume = loop.Harness.resume
+
+    def recorded(self: loop.Harness, *, steer: str = "") -> loop_snapshot.SessionResult:
+        rules.append(self.base_rules)
+        return resume(self, steer=steer)
+
+    monkeypatch.setattr(loop.Harness, "resume", recorded)
+    clone_tests._script(monkeypatch)
+    review = ["run", "--session-id", "rv-SRC001", "/review upstream/main..feature"]
+    assert entry.cli_main(review) == 0
+    if not held:
+        import_boundary._git(repo, "update-ref", "-d", "refs/remotes/upstream/main")
+
+    fork = ["fork", "--session-id", "rv-FRK001", "--steer", "check it again", "rv-SRC001"]
+    assert entry.cli_main(fork) == 0
+
+    clone = clone_tests._manifest(repo, "rv-FRK001").worktree
+    assert clone is not None and fork_worktrees.is_clone(clone)
+    assert not import_boundary._has(clone, stray), "a local clone: the test pins nothing"
+    (read,) = rules
+    assert read is not None and "Keep the API stable." in read
+    trees = [
+        import_boundary._git(repo, "rev-parse", f"{rev}^{{tree}}") for rev in (base, "feature")
+    ]
+    assert "Keep the API stable." in import_boundary._git(clone, "diff", *trees)
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_review_s_fork_outlives_a_base_its_repository_pruned(
+    tmp_path: pathlib.Path, isolation: str
+) -> None:
+    """Its saved conversation holds the review's rules and patch, so the fork is still made."""
+    origin = _origin(tmp_path)
+    head = import_boundary._git(origin, "rev-parse", "HEAD")
+    _recorded(origin, isolation)
+    fork = tmp_path / "fork"
+
+    made = fork_worktrees.add_session_worktree(origin, fork, head, "clone", base="e" * 40)
+
+    assert made == fork_worktrees.Checkout(fork, None)
+    assert import_boundary._git(fork, "rev-parse", "HEAD") == head
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)

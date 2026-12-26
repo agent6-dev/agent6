@@ -361,10 +361,10 @@ def test_only_a_fetch_out_of_a_repository_names_no_sender() -> None:
         and keyword.value.value is None
     )
     assert found == [
+        "app/fork_worktrees.py",  # a review's base, into its or its fork's clone by transfer
         "app/machine/agent.py",  # a state's clone, seeded from the checkout
         "app/parallel/resume.py",  # a child's clone, restored from its parent's repository
         "app/resume_record.py",  # a session's clone, brought up to its repository
         "app/resume_setup.py",  # the branch a resume merges
-        "app/run_preflight.py",  # a review's base, into its clone by transfer
         "vcs/git/fetch.py",  # the Git page's Fetch of a remote
     ]

@@ -46,6 +46,7 @@ def add_session_worktree(
     kind: Literal["clone", "linked"],
     *,
     refs: Sequence[tuple[str, str]] = (),
+    base: str | None = None,
     copy_objects: bool = True,
 ) -> Checkout:
     """Make a session's own worktree, detached at the sha.
@@ -61,6 +62,8 @@ def add_session_worktree(
         kind: `[git.worktree].kind`: a clone of the repository, or a linked worktree of it.
         refs: Refs a clone sets at the repository's objects, so the names the session was
             given resolve there; a linked worktree shares the repository's refs.
+        base: The base commit or tree of a `/review` session, fetched into a clone by transfer
+            that lacks it, unless the repository has pruned it; None for any other session.
         copy_objects: Whether a clone copies the repository's object files; False shares
             them by hard link (`harness.parallel.repo.copies_objects`).
 
@@ -79,6 +82,13 @@ def add_session_worktree(
             rollback.callback(shutil.rmtree, path)
             rollback.callback(git_jail.close_checkout, path)
             worktree_ops.checkout_detached(path, sha)
+            # A clone by transfer lacks a base that only a remote-tracking ref or no ref holds.
+            if (
+                base
+                and not ref_read.object_exists(path, base)
+                and ref_read.object_exists(repo, base)
+            ):
+                worktree_ops.fetch_branch(path, repo, base, sender=None)
             # A clone turns the repository's branches into `origin/<name>`.
             for ref, oid in refs:
                 worktree_ops.set_ref(path, ref, oid)
