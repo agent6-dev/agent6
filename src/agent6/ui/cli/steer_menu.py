@@ -154,7 +154,7 @@ def _print_pins(session_dir: pathlib.Path) -> None:
     if not s.pins:
         print("[agent6] no pinned instructions; pin one with `/pin <text>`")
         return
-    print(f"[agent6] {len(s.pins)} pinned (survive context compaction; `/pin <text>` adds):")
+    print(f"[agent6] {len(s.pins)} pinned:")
     for i, pin in enumerate(s.pins, start=1):
         print(f"  {i}. {pin}")
 

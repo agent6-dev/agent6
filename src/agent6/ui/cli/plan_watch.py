@@ -590,12 +590,7 @@ def _install_front_end(target: pathlib.Path, view: console_render.ConsoleView) -
         return _CliFrontEnd(target, view, terminal=False)
     front_end = _CliFrontEnd(target, view)
     process.register_frontend(target, os.getpid())
-    print(
-        f"[agent6] attached to {target.name}: approvals and waiting questions prompt here;"
-        f" a queued question is announced with the command that answers it."
-        f" Ctrl-C detaches{stop_hint}.",
-        file=sys.stderr,
-    )
+    print(f"[agent6] attached to {target.name}. Ctrl-C detaches{stop_hint}.", file=sys.stderr)
     return front_end
 
 

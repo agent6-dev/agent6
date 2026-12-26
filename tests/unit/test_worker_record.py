@@ -90,8 +90,10 @@ def test_attach_offers_stop_only_for_a_recorded_execution(
     with mock.patch.object(tail, "tail_events", side_effect=KeyboardInterrupt):
         assert entry.main(["attach", session.session_id]) == 0
     banner = capsys.readouterr().err
-    assert ("Ctrl-C detaches" if terminal else "Ctrl-C exits") in banner
-    assert (f"agent6 stop {session.session_id}" in banner) is has_execution
+    name = session.session_id
+    says = f"attached to {name}. Ctrl-C detaches" if terminal else f"following {name}. Ctrl-C exits"
+    stop = f"; agent6 stop {name} stops it" if has_execution else ""
+    assert f"[agent6] {says}{stop}.\n" in banner
 
 
 def test_stop_refuses_a_worker_without_an_execution(

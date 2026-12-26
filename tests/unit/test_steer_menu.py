@@ -527,7 +527,7 @@ def test_pause_menu_status_and_bare_pin_list_pins(
     assert "pins 2" in printed  # /status
     assert "1. never touch schema" in printed  # bare /pin lists them
     assert "2. goal:" in printed
-    assert "/pin <text>" in printed  # usage line
+    assert "[agent6] 2 pinned:\n" in printed  # the count alone; `/help` says what a pin is
     # /pin with text stays a verbatim steer for the loop's parser
     assert (
         steer_menu.pause_menu(tmp_path, input_fn=_feed(["/pin keep the API stable"]))
@@ -657,7 +657,9 @@ def test_ctrl_z_shows_status_and_cancels_an_armed_pause(
         # interrupt the operator never asked for.
         printed.clear()
         sigint(signal.SIGINT, None)
-        assert "pausing after this turn" in printed[0]
+        said = printed[0].splitlines()
+        assert said[1] == "[agent6] pausing after this turn; Ctrl-C again interrupts now"
+        assert "$1.42" in said[2]
     finally:
         state.restore()
 
