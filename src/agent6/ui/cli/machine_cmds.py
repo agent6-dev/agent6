@@ -22,7 +22,7 @@ from agent6.app.machine import listing
 from agent6.machine import contracts, schema, semantics
 from agent6.machine import engine as machine_engine
 from agent6.machine import journal as machine_journal
-from agent6.sessions import layout, process
+from agent6.sessions import id, layout, process
 from agent6.ui import notify
 from agent6.ui.cli import common, machine_check, plan_watch
 from agent6.viewmodel import events as viewmodel_events
@@ -155,7 +155,8 @@ def _existing_machine_root(machine_id: str, cwd: pathlib.Path) -> pathlib.Path |
     if root is not None and root.is_dir():
         return root
     common.error(
-        f"no machine instance {machine_id!r} in repo {cwd}.{_no_instance_hint(machine_id, cwd)}"
+        id.live_elsewhere(machine_id, "machine")
+        or f"no machine instance {machine_id!r} in repo {cwd}.{_no_instance_hint(machine_id, cwd)}"
     )
     return None
 

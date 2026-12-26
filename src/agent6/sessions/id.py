@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import pathlib
 from collections.abc import Sequence
+from typing import Literal
 
 from agent6 import paths, words
 from agent6.graph import ulid
@@ -131,31 +132,36 @@ def unused_session_id(state_dir: pathlib.Path, bucket: str) -> str:
     )
 
 
-def live_elsewhere(query: str) -> str:
+def live_elsewhere(query: str, kind: Literal["session", "machine"] = "session") -> str:
     """Return the refusal of an id that is live in another directory, for the operator.
 
     `resolve_session` never names that directory: an MCP client reads its refusals.
 
     Args:
-        query: The id or prefix that matched nothing in this directory.
+        query: The session id or prefix, or the machine's full name, that matched nothing in
+            this directory.
+        kind: What the command takes.
 
     Returns:
         The refusal, naming the directory; "" when no directory `agent6 ps` can name has a
         live match, or several do.
     """
+
+    def matches(state: pathlib.Path) -> list[pathlib.Path]:
+        if kind == "machine":
+            return [d for d in layout.machines_root(state).glob("*") if d.name == query]
+        return [match.session_dir for match in layout.session_matches(state, query)]
+
     roots = {
         root
         for state in paths.state_base().glob("*")
         if (root := paths.repo_root_of_id(state.name)) is not None
-        and any(
-            process.worker_is_alive(match.session_dir)
-            for match in layout.session_matches(state, query)
-        )
+        and any(process.worker_is_alive(found) for found in matches(state))
     }
     if len(roots) != 1:
         return ""
     directory = paths.home_contracted(str(roots.pop()))
-    return f"session {query!r} is live in {directory}: run this command there"
+    return f"{kind} {query!r} is live in {directory}: run this command there"
 
 
 def resolve_session(

@@ -314,6 +314,57 @@ def test_a_refused_id_names_only_the_one_directory_that_has_it_live(
 
 
 @pytest.mark.parametrize(
+    "argv",
+    [["attach"], *(["machine", verb] for verb in ("poke", "replay", "status", "stop"))],
+    ids=" ".join,
+)
+def test_a_live_machine_of_another_directory_is_refused_with_its_directory(
+    tmp_path: pathlib.Path,
+    short_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    """`attach` and the machine commands said only that nothing matched the name."""
+    monkeypatch.setenv("HOME", str(short_repo))
+    monkeypatch.chdir(tmp_path)
+    there = paths.state_dir(short_repo / "b") / "machines/waiter-demo"
+    there.mkdir(parents=True)
+    process.write_worker_pid(there, os.getpid())
+
+    assert entry.main([*argv, "waiter-demo"]) == 2
+    err = capsys.readouterr().err
+    assert err == "ERROR: machine 'waiter-demo' is live in ~/b: run this command there\n"
+
+    # A second live one of that name, then none: no single directory to send the operator to.
+    other = paths.state_dir(short_repo / "a") / "machines/waiter-demo"
+    other.mkdir(parents=True)
+    process.write_worker_pid(other, os.getpid())
+    assert entry.main([*argv, "waiter-demo"]) == 2
+    several = capsys.readouterr().err
+    process.clear_worker_pid(there)
+    process.clear_worker_pid(other)
+    assert entry.main([*argv, "waiter-demo"]) == 2
+    assert capsys.readouterr().err == several
+    assert several.startswith("ERROR: no ") and "waiter-demo" in several
+
+
+def test_a_session_command_names_no_live_machine(
+    tmp_path: pathlib.Path,
+    short_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The command would not find the machine in its directory either."""
+    monkeypatch.chdir(tmp_path)
+    there = paths.state_dir(short_repo / "b") / "machines/waiter-demo"
+    there.mkdir(parents=True)
+    process.write_worker_pid(there, os.getpid())
+    assert entry.main(["resume", "waiter-demo"]) == 2
+    assert "no session matches 'waiter-demo'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
     "args",
     [["sessions"], ["sessions", "show", "step-AAAAAA"], ["ps"]],
 )
