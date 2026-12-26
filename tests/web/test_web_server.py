@@ -2826,6 +2826,41 @@ def test_commit_diff_serves_one_commit_or_the_cumulative_chain(
     assert status == 422 and "owns git" in str(json.loads(raw)["error"])
 
 
+def test_the_chain_of_a_session_that_started_with_no_commit_is_its_whole_change(
+    server: tuple[web_server.WebServer, int],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty `base_sha` read as an unknown base, and the cumulative box showed one commit."""
+    from agent6.vcs.git import command
+
+    _srv, port = server
+    first, _c1, last = _git_chain(tmp_path)  # the root commit is the session's own here
+    session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "no-base"
+    session_dir.mkdir(parents=True)
+    row = {"type": "diff.updated", "sha": first, "patch": "", "error": "bad object"}
+    (session_dir / "logs.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    (session_dir / "manifest.json").write_text(
+        json.dumps({"version": 0, "mode": "run", "base_sha": "", "git_control": "agent6"}),
+        encoding="utf-8",
+    )
+    route = "/api/session/no-base/diff?sha="
+    status, raw, _ = _get(port, f"{route}{last}&cumulative=1")
+    chain = json.loads(raw)
+    assert status == 200 and chain["cumulative"] is True
+    assert all(f"+{line}\n" in chain["patch"] for line in ("one", "two", "three"))
+    status, raw, _ = _get(port, route + last)
+    one = json.loads(raw)
+    assert status == 200 and one["cumulative"] is False
+    assert "+three\n" in one["patch"] and "+one\n" not in one["patch"]
+    # A git that cannot run leaves the recorded reason of a pick in place.
+    monkeypatch.setattr(command, "GIT_TIMEOUT_S", 0)
+    status, raw, _ = _get(port, route + first)
+    assert status == 422 and json.loads(raw)["error"] == "bad object"
+    status, raw, _ = _get(port, f"{route}{first}&cumulative=1")
+    assert status == 422 and "timed out" in json.loads(raw)["error"]
+
+
 def test_a_chain_diff_git_cannot_read_says_why(
     server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
 ) -> None:

@@ -16,7 +16,7 @@ from agent6.config import model as config_model
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import diff_pane
 from tests import child_env, child_patch_env
-from tests.unit import test_cli_sessions_list
+from tests.unit import test_cli_sessions_list, test_git_history
 
 
 def _mk(d: pathlib.Path) -> None:
@@ -236,6 +236,47 @@ def test_the_picker_reads_the_child_record_until_import(
             child_env.git(tmp_path, "fetch", str(child.clone), f"{branch}:{branch}")
             app._dash.render_state()
             assert "+committed text" in str(body.render())
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("base", ["", "first"])
+def test_a_cumulative_pick_holds_the_whole_change_since_the_start(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, base: str
+) -> None:
+    """A session that started with no commit showed one commit under `cumulative to`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    test_git_history._git(repo, "init", "-q")
+    shas: list[str] = []
+    for name in ("first", "second", "third"):
+        (repo / f"{name}.txt").write_text(f"{name}\n")
+        shas.append(test_git_history._commit(repo, name))
+    run = tmp_path / "s5"
+    run.mkdir()
+    base_sha = shas[0] if base else ""
+    (run / "manifest.json").write_text(
+        json.dumps({"version": 0, "mode": "run", "base_sha": base_sha, "git_control": "agent6"})
+    )
+    rows = [{"type": "session.start", "user_task": "t", "mode": "run"}]
+    rows += [{"type": "checkpoint.committed", "sha": sha, "subject": sha[:7]} for sha in shas]
+    (run / "logs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(140, 60)) as pilot:
+            await pilot.pause()
+            pane = app._dash.diff
+            pane.query_one("#diff-commit", widgets.Select).value = shas[-1]
+            await pilot.pause()
+            box = pane.query_one("#diff-cumulative", widgets.Checkbox)
+            box.value = True
+            await pilot.pause()
+            said = str(pane.query_one("#diff-body", widgets.Static).render())
+            assert said.startswith("cumulative to ") and box.value
+            shown = [name for name in ("first", "second", "third") if f"+{name}\n" in said]
+            assert shown == (["second", "third"] if base else ["first", "second", "third"])
 
     asyncio.run(scenario())
 

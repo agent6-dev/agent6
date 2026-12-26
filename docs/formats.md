@@ -2169,7 +2169,7 @@ Source: `ui.web.model.machine_reasoning_snapshot`.
 
 ### `/api/session/<id>/diff` payload
 
-Return one commit's patch, or the chain `base..sha` when cumulative and a base is known.
+Return one commit's patch, or the chain `base..sha` when cumulative.
 
 Source: `ui.web.model._diff_payload`.
 

@@ -19,6 +19,7 @@ from agent6.sessions import (
     journal_tools,
 )
 from tests import task_runs
+from tests.unit import test_git_history
 from tests.web import session_logs, test_files_preview_browser, test_web_browser
 
 if TYPE_CHECKING:
@@ -331,6 +332,38 @@ def test_a_cumulative_diff_failure_keeps_the_selected_commits_graph(
     sync_api.expect(tree).to_contain_text("as of turn 1")
     sync_api.expect(tree).to_contain_text("Link pages")
     assert not [e for e in errors if not e.startswith("Failed to load resource")]
+
+
+def test_the_cumulative_box_stays_set_in_a_session_that_started_with_no_commit(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The page cleared the box, and said that the session has no base to accumulate from."""
+    from playwright import sync_api
+
+    test_git_history._git(tmp_path, "init", "-q")
+    shas: list[str] = []
+    for name in ("first", "second"):
+        (tmp_path / f"{name}.txt").write_text(f"{name}\n")
+        test_git_history._git(tmp_path, "add", f"{name}.txt")
+        test_git_history._git(tmp_path, "commit", "-q", "-m", name)
+        shas.append(test_git_history._git(tmp_path, "rev-parse", "HEAD"))
+    rows = [{"type": "checkpoint.committed", "sha": sha, "subject": sha[:7]} for sha in shas]
+    session = session_logs.write_run(tmp_path, "new-AAA111", rows)
+    (session / "manifest.json").write_text(
+        json.dumps({"version": 0, "mode": "run", "base_sha": "", "git_control": "agent6"})
+    )
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/new-AAA111")
+    page.get_by_role("combobox", name="Commit", exact=True).select_option(shas[1])
+    card, box = page.locator(".card-diff"), page.get_by_label("cumulative")
+    sync_api.expect(card).to_contain_text("+second")
+    sync_api.expect(card).not_to_contain_text("+first")
+    box.check()
+    sync_api.expect(card).to_contain_text("+first")
+    sync_api.expect(card).to_contain_text("+second")
+    sync_api.expect(box).to_be_checked()
+    sync_api.expect(page.locator("#toasts")).to_be_empty()
+    assert not errors
 
 
 def test_stop_palette_label_has_no_icon_spacing(

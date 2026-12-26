@@ -106,7 +106,7 @@ class DiffPane(forms.ScrollPane):
     def _commit_patch(self, sha: str) -> text.Text:
         repo = pathlib.Path.cwd()
         body = text.Text()
-        base = ""
+        base = None  # until the manifest is read; "" where the session started with no commit
         with contextlib.suppress(manifest.ManifestError):
             run = manifest.read_manifest(self._session_dir)
             try:
@@ -126,11 +126,13 @@ class DiffPane(forms.ScrollPane):
                     body.append(terminal.scrub_terminal_controls(preview.note) + "\n", style="dim")
                 return body
             base = run.base_sha
-        whole = self.cumulative and bool(base)
+        whole = self.cumulative and base is not None
         failure = ""
         try:
             patch = (
-                tree_read.diff_range(repo, base, sha) if whole else tree_read.commit_diff(repo, sha)
+                tree_read.diff_range(repo, base or tree_read.empty_tree(repo), sha)
+                if whole
+                else tree_read.commit_diff(repo, sha)
             )
         except (errors.GitError, OSError) as exc:
             patch = ""

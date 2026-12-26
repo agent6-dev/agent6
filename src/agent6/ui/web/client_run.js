@@ -899,7 +899,6 @@ function paintCommits(cards, s) {
         // The parent's import replaces a journal preview with the commit's own diff.
         if (d.recorded) cards._diffCache.delete(url);
         if (!current()) return;
-        if (cum.checked && d.cumulative === false) { cum.checked = false; cards._diffPick.cumulative = false; toast('this session has no base to accumulate from; showing the single commit'); }
         body.innerHTML = ''; body.appendChild(renderDiff(d));
         if (d.note) body.appendChild(el('div', 'muted', d.note));
         if (!selected || cards._commitState) return;

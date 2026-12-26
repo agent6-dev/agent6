@@ -137,7 +137,7 @@ def draft_commit_diff_payload(
     return _diff_payload(
         workspace,
         sha,
-        base=tree_read.empty_tree(workspace),
+        base="",
         cumulative=cumulative,
         miss="not a commit of this draft",
     )
@@ -152,7 +152,7 @@ def _diff_payload(
     miss: str,
     session_dir: pathlib.Path | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
-    """Return one commit's patch, or the chain `base..sha` when cumulative and a base is known.
+    """Return one commit's patch, or the chain `base..sha` when cumulative.
 
     Attributes:
         patch: The unified patch for the selected commit or chain.
@@ -166,7 +166,7 @@ def _diff_payload(
     Args:
         repo: The repository.
         sha: The commit sha.
-        base: The chain's base; "" when unknown.
+        base: The chain's base; "" where the chain started with no commit, at the empty tree.
         cumulative: The chain instead of the one commit.
         miss: The reason to give when the sha has no diff.
         session_dir: Where to look for a recorded failure, absent for a draft.
@@ -177,23 +177,26 @@ def _diff_payload(
     # The shape of one object id, for the page's own message; git refuses an option-shaped rev.
     if not re.fullmatch(r"[0-9a-f]{7,64}", sha):
         return None, f"not a commit sha: {sha!r}"
-    whole = cumulative and bool(base)
     failure = ""
     try:
-        patch = tree_read.diff_range(repo, base, sha) if whole else tree_read.commit_diff(repo, sha)
+        if cumulative:
+            base = base or tree_read.empty_tree(repo)
+            patch = tree_read.diff_range(repo, base, sha)
+        else:
+            patch = tree_read.commit_diff(repo, sha)
     except (errors.GitError, OSError) as exc:
         patch = ""
         failure = f"git could not read the diff of {sha[:12]}: {exc}"
     if not patch:
-        if not whole and session_dir and (error := patches.recorded_error(session_dir, sha)):
+        if not cumulative and session_dir and (error := patches.recorded_error(session_dir, sha)):
             return None, error
         return None, failure or f"no diff for {sha[:12]} ({miss})"
-    if not whole:
+    if not cumulative:
         parents = git_history.commit_info(repo, sha).parents
         base = parents[0] if parents else tree_read.empty_tree(repo)
     old_spans, new_spans = diff_highlight.revision_spans(repo, base, sha, patch)
     return {
-        "cumulative": whole,
+        "cumulative": cumulative,
         "patch": patch,
         "old_spans": old_spans,
         "new_spans": new_spans,
