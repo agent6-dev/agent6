@@ -935,3 +935,33 @@ def test_find_opens_the_matching_line_and_keeps_it_on_append(
             assert screen._detail == detail
 
     asyncio.run(scenario())
+
+
+def test_find_on_a_live_run_keeps_the_operators_scroll(tmp_path: pathlib.Path) -> None:
+    """Each poll that read events scrolled a live run back to the current match."""
+    events: list[dict[str, object]] = [
+        dict(_EVENTS[0], user_task="task target\n" + "filler line\n" * 120),
+        _EVENTS[1],
+        dict(_EVENTS[3], text="streaming"),
+    ]
+
+    async def scenario() -> None:
+        app = _hosted(tmp_path, events, live=True)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            screen = app._conv
+            scroll = screen.query_one("#conv-scroll", containers.VerticalScroll)
+            count = screen.query_one("#find-count", widgets.Static)
+            await pilot.press("ctrl+f", *"target")
+            await waits.wait_for(pilot, lambda: str(count.content) == "1 of 1", "the match")
+            await pilot.pause(0.3)
+            await pilot.press("pagedown", "pagedown")
+            moved = scroll.scroll_y
+            assert moved > 0
+            with (tmp_path / "logs.jsonl").open("a") as log:
+                log.write(json.dumps(dict(_EVENTS[3], text=" streamed target")) + "\n")
+            await waits.wait_for(pilot, lambda: str(count.content) == "1 of 2", "the new match")
+            await pilot.pause(0.3)
+            assert scroll.scroll_y == moved
+
+    asyncio.run(scenario())

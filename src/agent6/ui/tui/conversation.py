@@ -571,7 +571,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         body.append("".join(self._live_text))
         self._find.live.update(body)
         self._find.live.display = bool(body)
-        self.call_after_refresh(self._find.locate)
+        self.call_after_refresh(self._find.locate, live=True)
 
     def _settle_dead(self) -> None:
         """Settle the calls a dead worker left in flight into the scrollback."""

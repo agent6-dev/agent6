@@ -30,6 +30,7 @@ class FindBar(containers.Horizontal):
         self.count = widgets.Static(id="find-count")
         self._index = 0
         self._marked: tuple[widgets.Static, text.Text, text.Text] | None = None
+        self._revealed_y: float | None = None  # where the last reveal left the scroll
 
     @override
     def compose(self) -> app.ComposeResult:
@@ -58,8 +59,13 @@ class FindBar(containers.Horizontal):
         self._index += 1
         self.locate()
 
-    def locate(self) -> None:
-        """Refresh the count and highlight without editing the transcript used for copy."""
+    def locate(self, *, live: bool = False) -> None:
+        """Refresh the count and highlight without editing the transcript used for copy.
+
+        Args:
+            live: Whether the scrollback changed under the search; the match is then revealed
+                only while the scroll is where the last reveal left it.
+        """
         if self._marked:
             chunk, original, marked = self._marked
             if chunk.content is marked:
@@ -86,7 +92,8 @@ class FindBar(containers.Horizontal):
         marked.stylize("reverse bold", start, end)
         self._marked = chunk, original, marked
         chunk.update(marked)
-        self.call_after_refresh(self._reveal)
+        if not live or self.scroll.scroll_y == self._revealed_y:
+            self.call_after_refresh(self._reveal)
 
     def _reveal(self) -> None:
         if not self._marked:
@@ -95,6 +102,9 @@ class FindBar(containers.Horizontal):
         for y in range(chunk.content_size.height):
             if any(s.style and s.style.reverse for s in chunk.render_line(y)):
                 self.scroll.scroll_to(
-                    y=chunk.virtual_region.y + y - self.scroll.size.height // 2, animate=False
+                    y=chunk.virtual_region.y + y - self.scroll.size.height // 2,
+                    animate=False,
+                    immediate=True,
                 )
+                self._revealed_y = self.scroll.scroll_y
                 break
