@@ -141,8 +141,8 @@ def ask_prompt(
     """Answer questions at the `ask>` prompt until `/exit`, each question one execution.
 
     The first question starts a session, and each later one resumes it with the question as
-    its steer, under the invocation's own overrides. The prompt stays after every end and
-    every refusal.
+    its steer, under the invocation's own overrides. A session `/undo` took back is resumed as
+    its fork. The prompt stays after every end and every refusal.
 
     Args:
         config_paths: The invocation's `--config`.
@@ -218,6 +218,10 @@ def ask_prompt(
                 common.error(problem)
                 rc = 2
             else:
+                while fork := session_log.scan_session_log(
+                    layout.SessionLayout(state, resumes, subdir=bucket).logs_path
+                ).undone_to:
+                    resumes = fork
                 rc = resume._cmd_resume(
                     config_paths,
                     resumes,

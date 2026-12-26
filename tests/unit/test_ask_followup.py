@@ -114,6 +114,15 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str) 
     return paths.state_dir(work) / "sessions" / "asks"
 
 
+def _commit_the_notes(work: pathlib.Path) -> None:
+    """Make the scratch directory a repository whose one commit holds its file."""
+    child_env.git(work, "init", "-q", "-b", "main")
+    child_env.git(work, "config", "user.email", "t@example.com")
+    child_env.git(work, "config", "user.name", "t")
+    child_env.git(work, "add", "notes.txt")
+    child_env.git(work, "commit", "-qm", "base")
+
+
 def _rows(session_dir: pathlib.Path) -> list[dict[str, Any]]:
     """Return the session's journal rows."""
     log = session_dir / sessions_layout.LOGS_NAME
@@ -202,12 +211,7 @@ def test_next_returns_after_follow_ups_that_fail(
 
     with launch_env.scripted_provider(reply_for=reply, cost_usd=0.02) as (url, _calls):
         runs = _prepare(tmp_path, monkeypatch, url).parent / "runs"
-        work = tmp_path / "work"
-        child_env.git(work, "init", "-q", "-b", "main")
-        child_env.git(work, "config", "user.email", "t@example.com")
-        child_env.git(work, "config", "user.name", "t")
-        child_env.git(work, "add", "notes.txt")
-        child_env.git(work, "commit", "-qm", "base")
+        _commit_the_notes(tmp_path / "work")
         config = paths.global_config_path()
         policy = config.read_text(encoding="utf-8").replace(
             'run_commands = "deny"', 'run_commands = "allow"'
@@ -235,6 +239,41 @@ def test_next_returns_after_follow_ups_that_fail(
     ], terminal.text()
     assert [row.get("verification") for row in rows if row["type"] == "session.stop"][3] == "failed"
     assert code == 130, terminal.text()
+
+
+def test_a_question_after_undo_resumes_the_fork(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After `/undo` each follow-up was refused until `/reset`: the prompt kept the undone session.
+
+    The next question continues the fork, and a second `/undo` takes back that question.
+    """
+    replies = ["Answer one.", "Answer two.", "Answer three.", "Answer four."]
+    with launch_env.scripted_provider(replies) as (url, calls):
+        asks = _prepare(tmp_path, monkeypatch, url)
+        _commit_the_notes(tmp_path / "work")
+        terminal = _Terminal("ask", "-i", "--session-id", "root", "question one")
+        for line in ("question two", "/undo", "question three", "/undo", "question four", "/exit"):
+            terminal.answer(line)
+        assert terminal.close() == 0, terminal.text()
+
+    shown = terminal.text()
+    assert "REFUSING" not in shown, shown
+    asked = ["question one", "question two", "question three", "question four"]
+    sent = [json.dumps(call["messages"]) for call in calls]
+    assert [[text for text in asked if text in body] for body in sent] == [
+        ["question one"],
+        ["question one", "question two"],
+        ["question one", "question three"],
+        ["question one", "question four"],
+    ], shown
+    root = asks / "root"
+    (fork,) = (row["new_session_id"] for row in _rows(root) if row["type"] == "session.undone")
+    (last,) = (
+        row["new_session_id"] for row in _rows(asks / fork) if row["type"] == "session.undone"
+    )
+    assert _rows(asks / last)[-1]["reason"] != "undone"
+    assert {path.name for path in asks.iterdir()} == {"root", fork, last}
 
 
 def test_reset_starts_a_new_session_for_the_next_question(
