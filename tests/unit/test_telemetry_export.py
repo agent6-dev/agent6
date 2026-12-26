@@ -13,6 +13,8 @@ import pathlib
 import stat
 import sys
 import threading
+import time
+import types
 from typing import Any, override
 
 import httpx2
@@ -539,6 +541,63 @@ def test_follow_posts_as_the_journal_grows_and_drains_when_told_to_stop(
     assert collector.paths().count("metrics") >= 2  # published with a flush and at the end
     with pytest.raises(export.ExportError, match="no session 'run-z'"):
         export.export(repo, _config(), session_id="run-z", post=collector.post)
+
+
+@pytest.mark.parametrize("metrics", ["otlp", "prometheus"])
+@pytest.mark.parametrize("machine", [False, True], ids=["run", "machine"])
+def test_a_follow_publishes_metrics_only_when_it_read_an_event(
+    repo: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    machine: bool,
+    metrics: str,
+) -> None:
+    """A silent follow published every five seconds, once for each journal of a machine."""
+    state = paths.state_dir(repo)
+    held = {state / "sessions/runs/demo/logs.jsonl": fold_tests._journal()}
+    if machine:
+        held = {
+            state / "machines/demo/journal.jsonl": machine_tests.journal()[:4],
+            state / "machines/demo/states/0003-review/logs.jsonl": machine_tests.worker(),
+        }
+    for path, rows in held.items():
+        path.parent.mkdir(parents=True)
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    monkeypatch.setattr(export, "BATCH", 1)  # what the journals hold takes several requests
+    textfile = tmp_path / "agent6.prom"
+    collector = _Collector()
+    now = 0.0
+    published: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        for url, _headers, _body in collector.requests:
+            published.extend([now] if url.endswith("/metrics") else [])
+        collector.requests.clear()
+        if textfile.exists():
+            published.append(now)
+            textfile.unlink()
+        now += seconds
+
+    def stop() -> bool:
+        # The last journal grows after a silence, then every journal within one interval.
+        for path in {60.0: list(held)[-1:], 62.0: list(held)}.get(now, []):
+            with path.open("a") as fh:
+                fh.write(json.dumps({"type": "budget.update", "usd_own_calls": now}) + "\n")
+        return now == 125.0
+
+    clock = types.SimpleNamespace(monotonic=lambda: now, sleep=sleep, time_ns=time.time_ns)
+    monkeypatch.setattr(export, "time", clock)
+    export.export(
+        repo,
+        _config(metrics=metrics, prometheus_file=str(textfile)),
+        session_id="demo",
+        follow=True,
+        post=collector.post,
+        should_stop=stop,
+    )
+    sleep(0.0)
+    assert published == [5.0, 60.0, 65.0, 125.0]
 
 
 def test_a_live_runs_unfinished_work_is_not_sent_as_incomplete(repo: pathlib.Path) -> None:

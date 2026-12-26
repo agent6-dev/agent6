@@ -323,7 +323,6 @@ class _Session:
         self.closing = False
         self.sent_spans = 0
         self.sent_logs = 0
-        self.last_flush = time.monotonic()
 
     def journals(self) -> list[_Session]:
         """Return this journal and the worker journals retained under a machine instance."""
@@ -394,15 +393,12 @@ class _Session:
         if logs is not None and logs.pending(self.position, closing=self.closing):
             self.logs.extend(emitted.logs)
 
-    def due(self, *, follow: bool) -> bool:
-        """Return whether a request is due: a full batch, or a follow's flush interval."""
-        if len(self.spans) >= BATCH or len(self.logs) >= BATCH:
-            return True
-        return follow and time.monotonic() - self.last_flush >= FLUSH_S
+    def full(self) -> bool:
+        """Return whether the queued spans or log records fill a request."""
+        return len(self.spans) >= BATCH or len(self.logs) >= BATCH
 
     def flush(self) -> None:
         """Post the queued records; a signal's cursor moves only past what its endpoint took."""
-        self.last_flush = time.monotonic()
         if self.destination is None:
             return
         for signal, records in (("traces", self.spans), ("logs", self.logs)):
@@ -518,28 +514,33 @@ def export(
         _Session(d, config, destination, state_dir, resource)
         for d in _session_dirs(cwd, session_id)
     ]
+    heard = False  # a follow read a journal event since it last posted
+    posted_at = time.monotonic()
     while True:
         stopping = not follow or (should_stop is not None and should_stop())
-        for root in sessions:
-            for session in root.journals():
-                for emitted in session.read(closing=stopping):
-                    session.collect(emitted)
-                    if session.due(follow=follow):
-                        session.flush()
-                        if follow:
-                            sink.publish(sessions)
-                if stopping or session.due(follow=follow):
+        journals = [session for root in sessions for session in root.journals()]
+        for session in journals:
+            for emitted in session.read(closing=stopping):
+                heard = True
+                session.collect(emitted)
+                if session.full():
                     session.flush()
-                    if follow and not stopping:
-                        sink.publish(sessions)
+            if stopping:
+                session.flush()
         if stopping:
             break
+        if heard and time.monotonic() - posted_at >= FLUSH_S:
+            for session in journals:
+                session.flush()
+            sink.publish(sessions)
+            heard = False
+            posted_at = time.monotonic()
         time.sleep(POLL_S)
     sink.publish(sessions)
     return ExportReport(
         sessions=len(sessions),
-        spans=sum(s.sent_spans for root in sessions for s in root.journals()),
-        logs=sum(s.sent_logs for root in sessions for s in root.journals()),
+        spans=sum(s.sent_spans for s in journals),
+        logs=sum(s.sent_logs for s in journals),
         metric_posts=sink.posts,
         prometheus_file=sink.written,
         notes=tuple(destination.notes) if destination is not None else (),
