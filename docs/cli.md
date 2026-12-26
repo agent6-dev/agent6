@@ -141,7 +141,7 @@ An MCP client starts the server through the runtime's exec, in the workspace's p
 podman exec -i -w /workspaces/proj CONTAINER agent6 mcp serve
 ```
 
-`sandbox.run_commands = "allow"` in the container's config publishes its command tools ([As an MCP server](acp.md#as-an-mcp-server)).
+`sandbox.run_commands = "allow"` in the container's config publishes its command tools ([Serve agent6 over MCP](mcp.md#serve-agent6-over-mcp)).
 A machine starts the same way: `podman exec -w /workspaces/proj <container> agent6 machine run <name>`.
 `docker exec` takes the same `-i`, `-w` and `-e` flags.
 
@@ -611,5 +611,5 @@ agent6 config fill [--force]                         # write the defaults + glob
 See [workspace state transfer](usage.md#carry-your-state-with-the-workspace) for pack contents and conflict handling.
 See [repo memory](security.md#3-file-access) for the distinction between facts and rules.
 
-`agent6 connect mcp.NAME` [signs in to a `url` MCP server](usage.md#sign-in-to-an-mcp-server).
+`agent6 connect mcp.NAME` [signs in to a `url` MCP server](mcp.md#sign-in-to-a-server).
 It exits `0` when signed in, signed out, or when the server asks for no sign-in; `1` when the sign-in was declined or failed, or the tool listing after it failed (the sign-in stays); `2` on a refusal before anything is dialled.

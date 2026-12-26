@@ -1,6 +1,6 @@
 # Editor integration
 
-Configure your editor to start `agent6 acp` to drive a run or [`agent6 mcp serve`](#as-an-mcp-server) to give another agent access to tools.
+Configure your editor to start `agent6 acp` to drive a run or [`agent6 mcp serve`](mcp.md#serve-agent6-over-mcp) to give another agent access to tools.
 Both use stdio.
 
 ## Agent Client Protocol
@@ -238,15 +238,7 @@ A session is one conversation in one directory.
 
 ### MCP servers from the editor
 
-**Only enable this for a trusted editor.**
-Set `enabled = true` under [`[mcp]`](config.md#mcp-and-mcpserversname-optional) and opt in to each transport separately.
-Each execution, including a follow-up, discovers tools **before** any tool call asks for approval.
-
-- `acp_stdio_servers = true`: the editor supplies programs.
-  The [run's isolation](security.md#2-sandbox) applies: `none` leaves the programs unconfined and `container` skips them.
-- `acp_http_servers = true`: the editor chooses HTTP or HTTPS endpoints and headers.
-  Discovery sends requests [from the host](security.md#5-network), outside the command jail.
-  Use HTTPS: plain HTTP exposes the headers, arguments and replies on the network path.
+Turning these on, and what each trusts: [Servers from the editor](mcp.md#servers-from-the-editor).
 
 `initialize` advertises only transports enabled in the launch directory, including the `--config` layers.
 The session directory's config must also permit each transport at setup and execution.
@@ -394,44 +386,3 @@ v2 rules agent6 does not meet:
 - stdout is the protocol stream: nothing but JSON-RPC
 - everything agent6 would print goes to stderr (the editor's agent logs)
 - a wrapper echoing to stdout before exec'ing `agent6` breaks the connection irrecoverably; write to stderr
-
-## As an MCP server
-
-`agent6 mcp serve` speaks MCP over stdio, so another agent (an editor's own, or a second agent6 with `[mcp.servers]`) can use agent6's jail and run state.
-The cwd's config decides everything: the sandbox the commands run in, and which tools exist at all.
-At start it refuses a config `agent6 exec` refuses, `sandbox.isolation = "container"` included, and prints a run's sandbox warnings, all on stderr; stdout carries only JSON-RPC.
-Under `container`, serve from [agent6 inside the container](cli.md#agent6-inside-the-container).
-
-At revision `2026-07-28`, a client can send `server/discover`, `tools/list` or `tools/call` without a handshake.
-Each request needs `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `params._meta`.
-`server/discover` lists the supported revisions and capabilities; both discovery and the tool list return `ttlMs: 0` and `cacheScope: "private"`.
-An unsupported revision gets `-32022` with the requested and supported revisions; missing required metadata gets `-32602`.
-
-For a handshake client, `initialize` answers with the requested revision when it is one of 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, and with 2025-11-25 otherwise.
-
-By default, the server publishes only `get_task_graph` and `list_sessions`.
-
-| Tool | Withheld when |
-| --- | --- |
-| `get_task_graph` (a run's task graph) | never |
-| `list_sessions` (this repository's sessions) | never |
-| `run_verify_command` (the configured gate, jailed) | no `[harness.verify] command`, or `[sandbox] run_commands` is not `allow` |
-| `run_in_sandbox` (an argv, jailed) | `[sandbox] run_commands` is not `allow` |
-| `apply_patch_in_sandbox` (a patch, then the gate) | either of the two above |
-
-`run_commands = "ask"` withholds the command tools: the MCP boundary has no operator to prompt.
-A request whose id is not an integer or a string gets `-32600` (invalid request) under a null id.
-A call to an unknown or withheld tool gets JSON-RPC error `-32602` (invalid params), which names the reason.
-Arguments that fail the tool's published schema come back as a tool result with `isError` set, so the calling model can correct them.
-A failure inside agent6 answers `-32603` (internal error) with no detail, and the server keeps serving; the detail goes to stderr.
-
-```jsonc
-// Zed: settings.json -- agent6's jail as another agent's tool surface
-{
-  "context_servers": {
-    "agent6": { "command": "agent6", "args": ["mcp", "serve"] }
-  }
-}
-```
-
-The tools reach the repository the server was started in, under that repository's sandbox policy; `list_sessions` and `get_task_graph` read its state dir and nothing else.

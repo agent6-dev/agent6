@@ -17,6 +17,7 @@ AGENT6_DOC_FILES = (
     "INSTALLATION.md",
     "CONFIG.md",
     "ANTHROPIC.md",
+    "MCP.md",
     "FORMATS.md",
     "SECURITY.md",
     "ARCHITECTURE.md",

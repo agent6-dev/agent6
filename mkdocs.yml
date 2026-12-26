@@ -139,6 +139,7 @@ nav:
   - Editor integration: acp.md
   - Configuration: config.md
   - Anthropic Messages: anthropic.md
+  - MCP: mcp.md
   - Formats: formats.md
   - Security: security.md
   - Workflows: state-machines.md

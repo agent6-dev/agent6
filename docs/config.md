@@ -340,76 +340,7 @@ Headless surfaces without a dispatcher answer "not available".
 
 ## `[mcp]` and `[mcp.servers.<name>]` (optional)
 
-agent6 as an MCP client; for the other direction (`agent6 mcp serve`, agent6 as a server) see [Editor integration](acp.md#as-an-mcp-server).
-
-MCP servers, spawned (`command`) or connected (`url`); tools appear as `mcp__<name>__<tool>` in run mode only (plan, ask, machine and reviewer sessions never offer them: agent6 cannot classify an external tool as read-only).
-A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
-A spawned server runs as a jailed child by default (its own `[mcp.servers.<name>.sandbox]` policy; `unconfined = true` opts out) with a curated env (never your provider keys; `pass_env` adds named vars); a `url` server is a process you run and confine yourself.
-The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
-
-**ACP:** Set both `enabled = true` and `acp_stdio_servers = true` under `[mcp]` only if you trust the [editor's programs](acp.md#mcp-servers-from-the-editor).
-Each ACP execution starts them before any tool call asks for approval.
-They run under the [run's isolation](security.md#2-sandbox), unconfined at `none` and skipped at `container`.
-With `enabled = true`, `acp_http_servers = true` separately trusts the editor to choose HTTP or HTTPS endpoints and headers.
-Discovery sends requests from the host outside the jail before tool approval.
-Plain HTTP exposes headers and tool traffic on the network path.
-Editor endpoints get neither your sign-in nor `token_env`.
-
-`agent6 mcp add` saves a spawned server unprobed with a warning when `sandbox.isolation` resolves to `none` or a run would refuse the config; otherwise it requires a successful probe before writing the entry.
-agent6 first sends `server/discover` at revision 2026-07-28.
-At that revision each request carries the client's revision and capabilities instead of a session id.
-Older servers get an `initialize` handshake at 2025-11-25, 2025-06-18, 2025-03-26 or 2024-11-05.
-The start line and `agent6 check mcp` show the agreed revision.
-The start line also names the server's source (`config` or `editor`).
-`protocol_version = "auto"` waits up to `startup_timeout_s`, at most 10 seconds, for a stdio server to answer discovery before trying the handshake.
-If that wait runs out and the server answers `initialize` with an error, agent6 sends `server/discover` once more.
-To skip discovery, set a revision, for example `agent6 config set mcp.servers.files.protocol_version '"2025-11-25"'`.
-If the server refuses that revision, agent6 reports the pin and what the server supports instead of changing revisions.
-On stateless HTTP, `Mcp-Method` names the method and `Mcp-Name` names the called tool.
-A tool can mark string, integer and boolean arguments with `x-mcp-header` to copy them into `Mcp-Param-*` headers visible to intermediaries.
-Unsafe text travels as Base64, not encryption.
-Invalid marks skip the tool; a header mismatch refreshes the listing and retries the call once.
-If a tool returns `input_required` with only `requestState`, agent6 echoes the state with a new request id, at most four times within `call_timeout_s`.
-A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
-On timeout, agent6 cancels the stdio request (except `initialize`) or closes its HTTP stream.
-If a replacement stdio server times out on the same call, agent6 waits until the next call to start another.
-After a handshake agent6 answers a server's `ping`, refuses the server's other requests (`-32601`, method not found), and drops its notifications, log messages included.
-A server's request gets no answer when its id is neither an integer nor a string of at most 256 characters, or when 64 messages already wait for a stdio server that stopped reading.
-Under `2025-03-26`, a stdio server's batch of requests gets its answers as one array, or none past 64 answers.
-During a run, agent6 reserves the names of disabled servers in config without trying to start them.
-For each rejected editor entry or failed server start, agent6 records `mcp.server_unavailable` and shows the reason in the conversation.
-The run continues even if no server starts.
-A dot in a tool name, which no provider accepts, reaches the model as `_`: `admin.tools.list` appears as `mcp__<name>__admin_tools_list`.
-A tool is skipped when its name has a character outside `A-Z a-z 0-9 _ - .`, its model name is longer than 64 characters, or an earlier tool of the server has the same model name.
-Its input schema must fit in 64 KiB of compact JSON, nest at most 64 levels deep and, if it declares a `type`, use `object`.
-A server that lists more than 1,000 tool entries, counting entries agent6 would skip, fails to start.
-A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
-`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#2-sandbox)).
-
-```
-agent6 mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
-agent6 mcp add browser --url http://127.0.0.1:8931/mcp --token-env PW_TOKEN
-agent6 mcp list
-agent6 mcp remove files
-```
-
-A `url` server without `token_env` that answers `401` takes a sign-in: `agent6 connect mcp.<name>`, or `agent6 mcp add` as it adds the server ([Sign in to an MCP server](usage.md#sign-in-to-an-mcp-server)).
-`oauth_client_id` names a client registered by hand at the sign-in service the server names; left empty, agent6 uses its client metadata document or registers itself there.
-
-`agent6 mcp remove <name>` signs out of the server, then drops the entry from the global config (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
-
-A spawned server's `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets.
-
-```toml
-[mcp.servers.notes]
-command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/notes"]
-
-[mcp.servers.notes.sandbox]
-extra_write_paths = ["~/notes"]   # additive; includes read access
-```
-
-A confined spawn also loses the desktop-session addresses (`DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`, `DISPLAY`, `WAYLAND_DISPLAY`): Landlock does not gate unix-socket `connect()`, and an unconfined session daemon would act on the server's behalf.
-Anything else that reaches an unconfined process is still a way out, so name the narrowest paths that work.
+[MCP](mcp.md) covers adding a server, signing in, confining it and serving agent6 over MCP.
 
 | Field | Default | Meaning |
 |---|---|---|

@@ -71,43 +71,7 @@ It does not replace the required default.
 `agent6 config show` names the key an inherited leaf takes its value from: `models.default.effort (global)`.
 If your only model table is `[models.worker]`, rename it to `[models.default]`.
 
-### Sign in to an MCP server
-
-A `url` MCP server that answers `401` takes a sign-in in place of `token_env`:
-
-```sh
-agent6 connect mcp.tracker              # sign in
-agent6 connect mcp.tracker --status     # the stored sign-in; never refreshes
-agent6 connect mcp.tracker --logout     # revoke at the sign-in service, then delete
-```
-
-```text
-$ agent6 connect mcp.tracker --flow paste
-MCP server tracker at https://mcp.example.com/mcp asks for a sign-in.
-It names this sign-in service: https://auth.example.com
-Scopes asked: issues:read issues:write
-Continue? [y/N] y
-Open this URL to sign in at https://auth.example.com:
-...
-Signed in. The token lasts 1h 0min; agent6 refreshes it.
-tracker: 23 tools.
-```
-
-- `Continue?` is where a look-alike host shows: a server can name any sign-in service, and nothing reaches that service before you answer `y`.
-  A later sign-in at the same service skips the question.
-- `--flow browser` opens the browser and takes the redirect on `127.0.0.1:10106`.
-  `--flow paste` prints the address to open on any machine; paste the address the browser lands on, a page that does not load.
-  The default, `auto`, uses the browser when one is available.
-- A client registered by hand at the sign-in service goes in `mcp.servers.<name>.oauth_client_id`; agent6 asks for its secret when the service requires one.
-- `agent6 mcp add NAME --url URL` signs in the same way when the server answers `401`, lists the tools, and only then writes the entry and the sign-in; `--oauth-client-id ID` sets `oauth_client_id`.
-  `agent6 mcp remove NAME` signs out first.
-- `--no-verify` skips the tool listing at the end.
-  `--repo` and `--flow device` refuse: a sign-in writes only the secrets file, and MCP has no device flow.
-- A run sends the token to the server's `url`, and refreshes it as it nears expiry or when the server refuses it.
-  A run never signs in: without a usable sign-in, a server is skipped at start, or its call fails, with `needs a sign-in: run agent6 connect mcp.<name>`.
-- `agent6 mcp list` shows the stored sign-in without dialling: `signed in (expires in 42min, refreshes)`, or `sign-in expired` when it holds no refresh token.
-  `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
-- What a sign-in dials, and where the tokens live: [MCP sign-in](security.md#mcp-sign-in).
+Sign in to a `url` MCP server: [MCP](mcp.md#sign-in-to-a-server).
 
 ## Your first run
 
