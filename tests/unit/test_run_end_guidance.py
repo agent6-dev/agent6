@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from agent6 import budget, errors, paths
-from agent6.app import finalize, reporter, role_providers
+from agent6.app import finalize, fork_worktrees, reporter, role_providers
 from agent6.harness import loop_snapshot
 from agent6.providers import provider_types
 from agent6.sessions import layout as sessions_layout
@@ -168,6 +168,25 @@ def test_committed_work_keeps_verification_guidance(
         _git(repo, "checkout", "--detach", "HEAD~")
     out = _end(repo, layout, policy=policy)
     assert "nothing verified the final tree" in out and '--steer "verify"' in out
+
+
+@pytest.mark.parametrize("policy", ["model", "agent6"])
+def test_a_models_resume_that_left_nothing_in_its_clone_has_nothing_to_verify(
+    tmp_path: pathlib.Path, repo: pathlib.Path, layout: sessions_layout.SessionLayout, policy: str
+) -> None:
+    """The session's ref, which a resume copies into the clone, read as commits of the run.
+
+    Under agent6's control that ref is the record. A model's commits are on HEAD.
+    """
+    clone, manifest = tmp_path / "clone", json.loads(layout.manifest_path.read_text())
+    fork_worktrees.add_session_worktree(repo, clone, manifest["base_sha"], "clone")
+    copied = _git(clone, "commit-tree", "-p", "HEAD", "-m", "work", "HEAD^{tree}")
+    _git(clone, "update-ref", ref_read.chain_ref_for(layout.session_id), copied)
+    manifest["worktree"] = str(clone)
+    layout.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    out = _end(clone, layout, policy=policy)
+    assert ("nothing verified the final tree" in out) is (policy == "agent6")
+    assert "git was model-controlled" not in out
 
 
 @pytest.mark.parametrize("policy", ["model", "no_commit", "failed_commit"])
