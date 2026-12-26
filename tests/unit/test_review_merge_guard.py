@@ -213,7 +213,7 @@ def test_show_and_the_end_of_the_run_offer_no_merge_that_the_review_refuses(
     execution.report_end(
         config_model.Config.model_validate({"review": {"block_on": block_on}}),
         run,
-        mock.MagicMock(mode="run", role="worker", contract=None),
+        mock.MagicMock(mode="run", role="worker", contract=None, mirror_into=None),
         result=loop_snapshot.SessionResult(
             True, "finish_session", "done", 2, 1, verification="passed"
         ),

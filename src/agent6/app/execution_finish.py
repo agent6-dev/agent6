@@ -13,6 +13,7 @@ from agent6 import budget as agent6_budget
 from agent6 import errors, kinds
 from agent6.app import (
     finalize,
+    fork_worktrees,
 )
 from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
@@ -22,6 +23,7 @@ from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import event_log, ipc, ipc_approvals, journal, lock, process
 from agent6.sessions import layout as sessions_layout
+from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import target_policy
 from agent6.vcs.git import ref_read, worktree_ops
 from agent6.viewmodel.session import status as session_status
@@ -200,6 +202,63 @@ def trees_left(chain: run_chain.RunChain, mode: str) -> tuple[str, str]:
         return "", ""
 
 
+def _copy_last_commits(
+    cfg: config_model.Config,
+    layout: sessions_layout.SessionLayout,
+    inputs: execution.ExecutionInputs,
+    mirror: run_chain.MirrorTarget,
+    *,
+    wf: loop.Harness | None,
+    end_block: bool,
+    reporter: app_reporter.Reporter,
+    cwd: pathlib.Path,
+) -> fork_worktrees.UncopiedCommits | None:
+    """Copy a clone's commits into its repository once more, and warn of what git refused.
+
+    A merge taken in or an undo moves the chain with no commit; under `git.control = "model"`
+    the model's own commits are the record.
+
+    Args:
+        cfg: The config the tools resolved.
+        layout: The session's directory layout.
+        inputs: What the lifecycle hands the body.
+        mirror: The repository the session copies its commits into.
+        wf: The harness, or None when the execution escaped before it was built.
+        end_block: The run ends in the block that names the commits returned.
+        reporter: The output channels.
+        cwd: The workspace.
+
+    Returns:
+        The commits that only the clone holds, or None.
+    """
+    failed = ""
+    try:
+        if cfg.git.control == "model":
+            worktree_ops.mirror_session(
+                mirror.repository,
+                cwd,
+                ref_read.chain_ref_for(inputs.session_id),
+                None,
+                sender=mirror.sender,
+                head=True,
+            )
+        elif wf is not None and (refused := wf.parts.chain.mirror()):
+            where = f"{inputs.chain_branch} could not be made in {inputs.mirror_into}"
+            reporter.warn(f"branch {where}: {refused}")
+    except errors.GitError as exc:
+        failed = str(exc)
+    lost = None
+    with contextlib.suppress(sessions_manifest.ManifestError):
+        manifest = sessions_manifest.read_manifest(layout.session_dir)
+        lost = fork_worktrees.uncopied_commits(mirror.repository, layout.session_dir, manifest)
+    if failed and not (lost and end_block):
+        reporter.warn(
+            f"the session's commits could not be copied into {inputs.mirror_into}: {failed};"
+            f" they are in its worktree {cwd}"
+        )
+    return lost
+
+
 def finish_chain(
     cfg: config_model.Config,
     layout: sessions_layout.SessionLayout,
@@ -232,32 +291,20 @@ def finish_chain(
         cwd: The workspace.
     """
     mode = inputs.mode
+    lost = None
     if mirror is not None and mode == "run":
-        # Once more at the end: a merge taken in or an undo moves the chain with no commit;
-        # under `git.control = "model"` the model's own commits are the record.
-        try:
-            if cfg.git.control == "model":
-                worktree_ops.mirror_session(
-                    mirror.repository,
-                    cwd,
-                    ref_read.chain_ref_for(inputs.session_id),
-                    None,
-                    sender=mirror.sender,
-                    head=True,
-                )
-            elif wf is not None and (refused := wf.parts.chain.mirror()):
-                where = f"{inputs.chain_branch} could not be made in {inputs.mirror_into}"
-                reporter.warn(f"branch {where}: {refused}")
-        except errors.GitError as exc:
-            reporter.warn(
-                f"the session's commits could not be copied into {inputs.mirror_into}: {exc};"
-                f" they are in its worktree {cwd}"
-            )
+        # An undone, a detached and a crashed run end without the block.
+        end_block = interrupted or (
+            result is not None and result.unrecorded is None and result.reason != "undone"
+        )
+        lost = _copy_last_commits(
+            cfg, layout, inputs, mirror, wf=wf, end_block=end_block, reporter=reporter, cwd=cwd
+        )
     # A child's base branch belongs to its throwaway clone. Its parent owns the merge.
     auto_merge = cfg.git.auto_merge and mode == "run" and not child_launch.is_child()
     if interrupted or result is None or not auto_merge:
         return
-    if finalize.auto_merge_eligible(result):
+    if finalize.auto_merge_eligible(result) and lost is None:
         finalize.finalize_auto_merge(
             # The merge target is the repository's branch, not the clone's.
             inputs.mirror_into or cwd,
@@ -274,6 +321,8 @@ def finish_chain(
     elif result.child_verification:
         child_id = result.child_verification.session_id
         reason = f"only child {child_id} verified the final tree"
+    elif lost is not None:
+        reason = lost.text
     else:
         reason = f"the gate on the final tree is {result.verification}"
     reporter.note(f"auto_merge skipped: {reason}")

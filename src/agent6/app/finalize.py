@@ -357,6 +357,7 @@ def print_session_end(
     reporter: app_reporter.Reporter,
     hidden: frozenset[str] = frozenset(),
     block_on: str = "none",
+    repo: pathlib.Path | None = None,
 ) -> None:
     """Print the run's outcome, summary, cost, review and next step.
 
@@ -370,6 +371,7 @@ def print_session_end(
         console_stream: Whether a console view already rendered the done line.
         reporter: Receives the lines.
         block_on: The run's `review.block_on`, under which a merge is offered.
+        repo: The repository that a run in a clone belongs to; None for a run in the repository.
     """
     summary = listing.summarize_session_dir(layout.session_dir)
     scan = session_log.scan_session_log(layout.logs_path)
@@ -433,6 +435,7 @@ def print_session_end(
         result,
         layout=layout,
         cwd=cwd,
+        repo=repo or cwd,
         offer=not merge.review_refusal(scan.review.merge_guard, block_on),
         reporter=reporter,
         hidden=hidden,
@@ -447,16 +450,20 @@ def _print_run_branch_footer(
     *,
     layout: sessions_layout.SessionLayout,
     cwd: pathlib.Path,
+    repo: pathlib.Path,
     offer: bool,
     reporter: app_reporter.Reporter,
     hidden: frozenset[str] = frozenset(),
 ) -> None:
     """Print where the run's changes are, every claim checked against git.
 
+    The commits are those the repository holds; the working files are the checkout's.
+
     Args:
         result: The session's result.
         layout: The session's layout.
         cwd: The checkout.
+        repo: The repository the checkout belongs to, itself or the origin of a clone.
         offer: Whether the review record permits the merge, so the command is named.
         hidden: The run's hidden paths inside the repository, left out like its
             untracked files.
@@ -466,21 +473,29 @@ def _print_run_branch_footer(
     base_branch = ""
     merged_into = ""
     manifest: sessions_manifest.SessionManifest | None = None
+    uncopied: fork_worktrees.UncopiedCommits | None = None
     with contextlib.suppress(sessions_manifest.ManifestError):
         manifest = sessions_manifest.read_manifest(layout.session_dir)
         run_branch = manifest.run_branch or ""
         base_branch = manifest.base_branch
         if manifest.merged is not None and ref_read.merge_stamp_holds(
-            cwd, manifest.session_id, run_branch, manifest.merged.tip
+            repo, manifest.session_id, run_branch, manifest.merged.tip
         ):
             merged_into = manifest.merged.into or base_branch
-    if result.completed and manifest is not None and manifest.git_control == "model":
+        uncopied = fork_worktrees.uncopied_commits(repo, layout.session_dir, manifest)
+    if uncopied is not None:
+        reporter.out(f"\n{uncopied.text}")
+    if not result.completed:
+        print_resume(layout, reporter=reporter)
+    elif manifest is not None and manifest.git_control == "model":
         _print_model_git_footer(manifest, layout=layout, cwd=cwd, reporter=reporter, hidden=hidden)
-    elif result.completed and merged_into:
+    elif uncopied is not None:
+        pass  # the line above is where the changes are
+    elif merged_into:
         # The merge stamp survives pruning of the run branch.
         reporter.out(f"\nchanges merged into {merged_into}")
         reporter.out(f"  inspect:     agent6 sessions diff {layout.session_id}")
-    elif result.completed and manifest is not None and (where := wire.commits_ref(manifest, cwd)):
+    elif manifest is not None and (where := wire.commits_ref(manifest, repo)):
         # The run branch, or the chain ref a branchless run commits to.
         reporter.out(f"\nchanges are on {where}")
         if offer:
@@ -492,13 +507,13 @@ def _print_run_branch_footer(
             current = status_read.head_commit(cwd)[1]
         if run_branch and current == run_branch and base_branch and base_branch != run_branch:
             reporter.out(f"  you are on {run_branch}; return with: git switch {base_branch}")
-    elif result.completed and manifest is not None and not manifest.policy.commit_per_turn:
+    elif manifest is not None and not manifest.policy.commit_per_turn:
         where = f"the worktree {manifest.worktree}" if manifest.worktree else "the working tree"
         reporter.out(
             "\nnothing was committed ([git].commit_per_turn = false): the run's edits are in"
             f" {where}"
         )
-    elif result.completed and (manifest is None or manifest.mode not in ("plan", "ask")):
+    elif manifest is None or manifest.mode not in ("plan", "ask"):
         # A plan or an ask never commits: its deliverable is printed above.
         _print_no_commit_footer(
             result,
@@ -508,8 +523,6 @@ def _print_run_branch_footer(
             reporter=reporter,
             hidden=hidden,
         )
-    elif not result.completed:
-        print_resume(layout, reporter=reporter)
     ref = merged_into or (wire.commits_ref(manifest, cwd) if manifest is not None else "")
     _print_left_out(layout, cwd=cwd, ref=ref, reporter=reporter)
 
@@ -741,25 +754,29 @@ def print_interrupt_end(
     cwd: pathlib.Path,
     budget: agent6_budget.BudgetTracker,
     reporter: app_reporter.Reporter,
+    repo: pathlib.Path | None = None,
 ) -> None:
-    """Print the cost so far and the resume and branch-return hints after an interrupt.
+    """Print the cost so far, commits not copied, and the resume and branch-return hints.
 
     Args:
         layout: The session's layout.
         cwd: The checkout.
         budget: The execution's tracker.
         reporter: Receives the lines.
+        repo: The repository that a run in a clone belongs to; None for a run in the repository.
     """
     reporter.out("")
     reporter.cost(budget_summary.format_summary(budget))
     print_session_usage(session_log.scan_session_log(layout.logs_path), emit=reporter.cost)
-    print_resume(layout, reporter=reporter)
     run_branch = ""
     base_branch = ""
     with contextlib.suppress(sessions_manifest.ManifestError):
         manifest = sessions_manifest.read_manifest(layout.session_dir)
         run_branch = manifest.run_branch or ""
         base_branch = manifest.base_branch
+        if lost := fork_worktrees.uncopied_commits(repo or cwd, layout.session_dir, manifest):
+            reporter.out(f"\n{lost.text}")
+    print_resume(layout, reporter=reporter)
     if run_branch:
         current = ""
         with contextlib.suppress(errors.GitError):

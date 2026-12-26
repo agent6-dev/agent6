@@ -15,10 +15,10 @@ import shutil
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
-from agent6 import errors, paths, terminal
+from agent6 import errors, grammar, paths, terminal
 from agent6.app.parallel import trees as child_trees
+from agent6.sessions import journal_tools, lock, process
 from agent6.sessions import layout as sessions_layout
-from agent6.sessions import lock, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import git_jail
 from agent6.vcs.git import history, ref_read, status_read, tree_read, worktree_ops
@@ -145,6 +145,86 @@ def mirror_origin(repo: pathlib.Path, worktree: pathlib.Path) -> pathlib.Path | 
         or in a linked worktree, where a commit is the repository's as it is made.
     """
     return repo if worktree.resolve() != repo.resolve() and is_clone(worktree) else None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UncopiedCommits:
+    """The commits of a session that its clone holds and the repository does not.
+
+    Attributes:
+        count: How many.
+        worktree: The clone.
+        reason: Why the last copy failed, on one line; "" when the journal does not say.
+        beside: The repository has earlier commits of the session.
+    """
+
+    count: int
+    worktree: pathlib.Path
+    reason: str
+    beside: bool
+
+    @property
+    def text(self) -> str:
+        """The one sentence every reader says it with."""
+        commits = f"{grammar.plural(self.count, 'commit')} {'is' if self.count == 1 else 'are'}"
+        where = f"{commits} only in the worktree {self.worktree}, not in this repository"
+        return f"{where}: {self.reason}" if self.reason else where
+
+
+def uncopied_commits(
+    repo: pathlib.Path, session_dir: pathlib.Path, manifest: sessions_manifest.SessionManifest
+) -> UncopiedCommits | None:
+    """Return which commits of a session in a clone never reached the repository.
+
+    A child's commits wait in its clone for its parent, so a child has none to name.
+
+    Args:
+        repo: The repository the session belongs to.
+        session_dir: The session's directory.
+        manifest: The session's manifest.
+
+    Returns:
+        The commits; None when there are none, when the worktree is no clone or is gone, when git
+        cannot read it, and while a live worker's copy may be under way.
+    """
+    clone = manifest.worktree
+    if manifest.parallel is not None or clone is None or mirror_origin(repo, clone) is None:
+        return None
+    reason = _failed_copy(session_dir / sessions_layout.LOGS_NAME)
+    if not reason and process.worker_is_alive(session_dir):
+        return None
+    chain, stamp = ref_read.chain_ref_for(manifest.session_id), manifest.merged
+    try:
+        tip = ref_read.chain_tip(clone, "HEAD" if manifest.git_control == "model" else chain)
+        copied = ref_read.chain_tip(repo, chain)
+        if tip is None or tip in (manifest.base_sha, copied):
+            return None
+        held = copied if copied and ref_read.object_exists(clone, copied) else ""
+        # A merged session's chain is pruned, and its stamp speaks for what it covered.
+        if any(
+            covered and ref_read.is_ancestor(clone, tip, covered)
+            for covered in (held, stamp.tip if stamp else "")
+        ):
+            return None
+        start = held or manifest.base_sha or tree_read.empty_tree(clone)
+        count = len(tree_read.list_run_commits(clone, start, tip))
+    except (errors.GitError, OSError):
+        return None
+    beside = copied is not None and copied != manifest.base_sha
+    return UncopiedCommits(count, clone, reason, beside) if count else None
+
+
+def _failed_copy(logs: pathlib.Path) -> str:
+    """Return the error of the last failed checkpoint that no later one made good, or ""."""
+    for event in session_log.events_backward(logs):
+        kind = event.get("type")
+        if kind == journal_tools.CheckpointCommitted.TYPE:
+            break
+        if kind == journal_tools.CheckpointFailed.TYPE:
+            return terminal.escape_unprintable(
+                "; ".join(str(event.get("error") or "").splitlines())
+            )
+    return ""
 
 
 def _commits_preserved(repo: pathlib.Path, worktree: pathlib.Path, tips: tuple[str, ...]) -> bool:

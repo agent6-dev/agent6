@@ -7,10 +7,17 @@ Driven through `cli_main` with a scripted provider over a real git repository.
 
 from __future__ import annotations
 
+import json
+import os
 import pathlib
+import shutil
 
 import pytest
 
+from agent6 import paths
+from agent6.app import fork_worktrees
+from agent6.sessions import manifest as sessions_manifest
+from agent6.sessions import process
 from agent6.ui.cli import entry
 from agent6.vcs.git import ref_read
 from agent6.vcs.gitoxide import helper
@@ -62,11 +69,12 @@ def test_a_refused_branch_leaves_the_chain_in_the_repository(
     repo = _repo(tmp_path, monkeypatch, backend)
     clones._git(repo, "branch", "agent6")
     worktree = clones._run(repo, monkeypatch, "cl-FLAT01")
-    said = capfd.readouterr().err
+    end, said = capfd.readouterr()
     assert said.count(f"WARNING: branch agent6/cl-FLAT01 could not be made in {repo}: ") == 1
     assert "refs/heads/agent6/cl-FLAT01" in said
 
     chain = ref_read.chain_ref_for("cl-FLAT01")
+    assert f"\nchanges are on {chain}\n  merge with:  agent6 sessions merge cl-FLAT01\n" in end
     tip = ref_read.chain_tip(repo, chain)
     assert tip is not None and tip == ref_read.chain_tip(worktree, chain)
     assert not ref_read.branch_exists(repo, "agent6/cl-FLAT01")
@@ -118,3 +126,137 @@ def test_a_resume_refuses_a_clone_that_cannot_hold_the_branch(
         " git could not fetch them: "
     ) in err
     assert "refs/heads/agent6/cl-BACK01" in err
+
+
+def _locked(repo: pathlib.Path, session_id: str) -> pathlib.Path:
+    """Make every copy of the session's chain fail, until the returned file is unlinked."""
+    lock = repo / ".git" / f"{ref_read.chain_ref_for(session_id)}.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.touch()
+    return lock
+
+
+def _uncopied(repo: pathlib.Path, session_id: str) -> fork_worktrees.UncopiedCommits | None:
+    session_dir = paths.state_dir(repo) / "sessions" / "runs" / session_id
+    return fork_worktrees.uncopied_commits(
+        repo, session_dir, sessions_manifest.read_manifest(session_dir)
+    )
+
+
+def test_every_reader_says_that_the_commits_are_only_in_the_worktree(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    backend: str,
+) -> None:
+    """The end named a branch that does not exist; the commands said that nothing was committed."""
+    repo = _repo(tmp_path, monkeypatch, backend, "auto_merge = true")
+    _locked(repo, "cl-LOST01")
+    worktree = clones._run(repo, monkeypatch, "cl-LOST01")
+    end, said = capfd.readouterr()
+
+    lost = f"1 commit is only in the worktree {worktree}, not in this repository: "
+    assert f"\n{lost}" in end
+    assert "changes are on" not in end and "merge with:" not in end and "inspect:" not in end
+    assert f"auto_merge skipped: {lost}" in said and "could not be copied" not in said
+    (text,) = [line for line in end.splitlines() if line.startswith(lost)]
+    assert "refs/agent6/cl-LOST01/head" in text.removeprefix(lost)  # git's own reason
+
+    out, _err = _said(capfd, "sessions", "show", "cl-LOST01")
+    assert f"changes:    {text}\n" in out
+    for command in ("diff", "commits"):
+        assert _said(capfd, "sessions", command, "cl-LOST01", code=2) == ("", f"ERROR: {text}\n")
+    out, err = _said(capfd, "sessions", "merge", "cl-LOST01", code=2)
+    assert (out, err) == ("", f"REFUSING: {text}\n")
+    out, _err = _said(capfd, "sessions", "show", "cl-LOST01", "--json")
+    assert "only in the worktree" not in out
+
+
+def test_every_reader_names_the_later_commits_beside_the_copied_one(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    backend: str,
+) -> None:
+    """The first of three commits reached the repository, and every reader showed that one alone."""
+    repo = _repo(tmp_path, monkeypatch, backend)
+    worktree = clones._run(repo, monkeypatch, "cl-PART01")
+    copied = ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-PART01"))
+    assert copied is not None
+    _locked(repo, "cl-PART01")
+    clones._script(monkeypatch, clones._edit("two.txt", "2\n"), clones._edit("three.txt", "3\n"))
+    end, _err = _said(capfd, "resume", "cl-PART01", "--steer", "two more")
+
+    lost = f"2 commits are only in the worktree {worktree}, not in this repository: "
+    (text,) = [line for line in end.splitlines() if line.startswith(lost)]
+    assert "changes are on" not in end and "merge with:" not in end and "inspect:" not in end
+    out, _err = _said(capfd, "sessions", "show", "cl-PART01")
+    assert f"changes:    agent6/cl-PART01 \u2192 merges into main; {text}\n" in out
+    out, err = _said(capfd, "sessions", "commits", "cl-PART01")
+    assert out.startswith(copied[:12]) and out.count("\n") == 1
+    assert f"[agent6] WARNING: {text}\n" in err
+    if backend == "git":
+        out, err = _said(capfd, "sessions", "diff", "cl-PART01")
+        assert "new.txt" in out and "two.txt" not in out
+        assert f"[agent6] WARNING: {text}\n" in err
+    assert _said(capfd, "sessions", "merge", "cl-PART01", code=2)[1] == f"REFUSING: {text}\n"
+
+
+def test_a_run_that_stops_short_says_it_beside_the_resume(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """An end that is no finish named the resume command alone."""
+    repo = _repo(tmp_path, monkeypatch, "git", "[harness]", "max_turns = 2")
+    _locked(repo, "cl-STOP01")
+    clones._script(monkeypatch, *[clones._edit(f"{n}.txt", "x\n") for n in range(5)])
+    entry.cli_main(["run", "--worktree", "--session-id", "cl-STOP01", "add files"])
+    out = capfd.readouterr().out
+    assert "\n2 commits are only in the worktree " in out
+    assert "resume with:  agent6 resume cl-STOP01" in out
+
+
+def test_a_session_with_nothing_of_its_own_in_the_worktree_names_no_commit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A copied, a merged and pruned, a child's and a deleted clone hold no commit to name."""
+    repo = _repo(tmp_path, monkeypatch, "git")
+    clones._git(repo, "checkout", "-q", "--", "a.py")
+    worktree = clones._run(repo, monkeypatch, "cl-NONE01")
+    assert _uncopied(repo, "cl-NONE01") is None  # level with the repository
+
+    session_dir = paths.state_dir(repo) / "sessions" / "runs" / "cl-NONE01"
+    record = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
+    _said(capfd, "sessions", "merge", "cl-NONE01", "--method", "squash")
+    chain = ref_read.chain_ref_for("cl-NONE01")
+    clones._git(repo, "branch", "-D", "agent6/cl-NONE01")
+    clones._git(repo, "update-ref", "-d", chain)
+    assert worktree.is_dir() and _uncopied(repo, "cl-NONE01") is None  # its chain was pruned
+
+    def rewrite(**changes: object) -> None:
+        text = json.dumps({**record, **changes})
+        (session_dir / "manifest.json").write_text(text, encoding="utf-8")
+
+    rewrite()
+    found = _uncopied(repo, "cl-NONE01")
+    assert found == fork_worktrees.UncopiedCommits(1, worktree, "", beside=False)
+    assert found.text == f"1 commit is only in the worktree {worktree}, not in this repository"
+    process.write_worker_pid(session_dir, os.getpid())
+    assert _uncopied(repo, "cl-NONE01") is None  # a live worker's copy may be under way
+    process.write_worker_pid(session_dir, 999_999_999)
+    rewrite(parallel={"group": "p-p1", "number": 1, "parent": "p"})
+    assert _uncopied(repo, "cl-NONE01") is None  # a child's commits wait for its parent
+    rewrite()
+    shutil.rmtree(worktree)
+    assert _uncopied(repo, "cl-NONE01") is None
+    out, _err = _said(capfd, "sessions", "show", "cl-NONE01")
+    assert "changes:    none (the session made no commit)\n" in out
+
+
+@pytest.mark.usefixtures("linked_worktrees")
+def test_a_linked_worktree_holds_no_commit_of_its_own(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its commits are the repository's as they are made."""
+    repo = _repo(tmp_path, monkeypatch, "git")
+    clones._run(repo, monkeypatch, "wt-LINK01")
+    assert _uncopied(repo, "wt-LINK01") is None

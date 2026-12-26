@@ -15,7 +15,7 @@ import time
 from typing import Any, TypedDict
 
 from agent6 import child_records, kinds, terminal
-from agent6.app import merge, resume_record
+from agent6.app import fork_worktrees, merge, resume_record
 from agent6.app.parallel import trees as child_trees
 from agent6.config import layer, validation
 from agent6.sessions import layout as sessions_layout
@@ -678,8 +678,8 @@ def _changes(
     """Return where the run's work lives, checked against git as the end-of-run footer does.
 
     Merged into the checkout, on the run branch awaiting `sessions merge`, on the hidden chain
-    ref alone (no branch, the commits kept), measured in the child but not seen here,
-    nowhere (no commit was made), or taken back by `/undo`.
+    ref alone (no branch, the commits kept), measured in the child but not seen here, only in
+    the session's worktree, nowhere (no commit was made), or taken back by `/undo`.
 
     Args:
         session_dir: The session's directory, named for its id.
@@ -693,12 +693,14 @@ def _changes(
     """
 
     def changes(line: str, merged_into_checkout: str = "") -> _Changes:
-        row = "; ".join(part for part in (line, uncommitted) if part)
+        row = "; ".join(part for part in (line, lost, uncommitted) if part)
         return _Changes(row, merged_into_checkout)
 
     session_id = session_dir.name
     run_branch = manifest.run_branch or ""
     cwd = pathlib.Path.cwd()
+    uncopied = None if undone else fork_worktrees.uncopied_commits(cwd, session_dir, manifest)
+    lost = uncopied.text if uncopied else ""
     if manifest.git_control == "model":
         ref = wire.commits_ref(manifest, cwd)
         return changes(f"work is on {ref}" if ref else "")
@@ -718,14 +720,15 @@ def _changes(
     if tip is None or tip == manifest.base_sha:
         # A fork cut before its source's first commit sits on the base with no commit of its own.
         note = patches.child_commit_note(cwd, session_dir, manifest)
-        return changes("" if uncommitted else note or "none (the session made no commit)")
+        held = lost or uncommitted
+        return changes("" if held else note or "none (the session made no commit)")
     where = (
         format.format_branch(run_branch, manifest.base_branch, "")
         if branch_kept
         else f"{chain} (no branch {run_branch}; the commits are kept)"
     )
     command = merge.merge_command(session_id, manifest.base_branch)
-    return changes(f"{where}; merge with: {command}" if offer else where)
+    return changes(f"{where}; merge with: {command}" if offer and not lost else where)
 
 
 def _print_listening_ports(session_dir: pathlib.Path) -> None:

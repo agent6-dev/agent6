@@ -47,7 +47,8 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
             would take over.
 
     Returns:
-        git's exit code; 2 when the run cannot be resolved or has no branch.
+        git's exit code; 2 when the run cannot be resolved, has no branch or has its commits only
+        in its worktree.
     """
     cwd = pathlib.Path.cwd()
     res = _resolve_session_manifest(
@@ -59,6 +60,8 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
     if isinstance(res, int):
         return res
     layout, manifest = res
+    if _refuse_uncopied(cwd, layout, manifest):
+        return 2
 
     ref = merge_plan.commits_ref(cwd, manifest)
     if not ref.head_ref:
@@ -235,6 +238,29 @@ def _resolve_session_manifest(
     return layout, manifest
 
 
+def _refuse_uncopied(
+    cwd: pathlib.Path,
+    layout: sessions_layout.SessionLayout,
+    manifest: sessions_manifest.SessionManifest,
+) -> bool:
+    """Print which commits of the session are only in its worktree, if any.
+
+    Args:
+        cwd: The repo.
+        layout: The run's directory layout.
+        manifest: The run's manifest.
+
+    Returns:
+        True after an error: the repository has no commit of the session to show. Beside earlier
+        ones the line is a warning.
+    """
+    lost = fork_worktrees.uncopied_commits(cwd, layout.session_dir, manifest)
+    if lost is None:
+        return False
+    (common.warn if lost.beside else common.error)(lost.text)
+    return not lost.beside
+
+
 def _committed_nothing(cwd: pathlib.Path, session_id: str) -> bool:
     """Return whether a run left no commit anywhere.
 
@@ -346,13 +372,16 @@ def _cmd_commits(*, session_id: str) -> int:
         session_id: The run, or "" for the newest.
 
     Returns:
-        The exit code; 2 when the run cannot be resolved, or names no branch and has no chain ref.
+        The exit code; 2 when the run cannot be resolved, names no branch and has no chain ref, or
+        has its commits only in its worktree.
     """
     cwd = pathlib.Path.cwd()
     res = _resolve_session_manifest(cwd, session_id)
     if isinstance(res, int):
         return res
     layout, manifest = res
+    if _refuse_uncopied(cwd, layout, manifest):
+        return 2
     ref = merge_plan.commits_ref(cwd, manifest)
     if not ref.head_ref:
         common.error(f"this session has no branch to list commits from ({ref.reason}).")

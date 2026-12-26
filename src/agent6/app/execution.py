@@ -205,7 +205,9 @@ def report_end(
     finalize.settle_budget(budget, events)
     frontend.budget_settled(budget)
     if interrupted:
-        finalize.print_interrupt_end(layout=layout, cwd=cwd, budget=budget, reporter=reporter)
+        finalize.print_interrupt_end(
+            layout=layout, cwd=cwd, budget=budget, reporter=reporter, repo=inputs.mirror_into
+        )
         return ExecutionEnd(session_status.EXIT_OPERATOR_STOP)
     if result is None:
         return ExecutionEnd(1)
@@ -247,6 +249,7 @@ def report_end(
         reporter=reporter,
         hidden=hidden,
         block_on=cfg.review.block_on,
+        repo=inputs.mirror_into,
     )
     if inputs.contract is None:
         notify_hook.session_end(

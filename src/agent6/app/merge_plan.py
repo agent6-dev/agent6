@@ -14,7 +14,7 @@ import pathlib
 from collections.abc import Sequence
 
 from agent6 import errors, kinds, terminal
-from agent6.app import merge, resume_record, worktrees
+from agent6.app import fork_worktrees, merge, resume_record, worktrees
 from agent6.app import reporter as app_reporter
 from agent6.config import layer, validation
 from agent6.config import model as config_model
@@ -182,6 +182,9 @@ def plan_merge(  # noqa: PLR0911
     """
     if refusal := chain_refusal(manifest) or not_mergeable_now(layout, manifest.session_id):
         reporter.refuse(refusal)
+        return 2
+    if lost := fork_worktrees.uncopied_commits(cwd, layout.session_dir, manifest):
+        reporter.refuse(lost.text)
         return 2
     ref = commits_ref(cwd, manifest)
     if (stamp := resume_record.covering_stamp(cwd, manifest)) is not None and (
