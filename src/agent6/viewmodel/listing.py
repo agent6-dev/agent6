@@ -121,7 +121,7 @@ class SessionSummary:
 
     Attributes:
         session_id: The session's id.
-        mode: "run", "plan", "ask", "reviewer" or "?".
+        mode: "run", "plan", "ask", "reviewer", "machine" (a draft) or "?".
         task_label: The original task and latest continuation, before display clipping.
         status: The status word (created, starting, running, waiting, dead, passed,
             answered, planned, finished, stopped, undone, failed).

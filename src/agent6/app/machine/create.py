@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Callable
 
 from agent6 import errors, grammar, kinds, path_safety, paths, portable
-from agent6.app import confine, preflight, worktrees
+from agent6.app import confine, preflight, stamps, worktrees
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import agent, bundle
 from agent6.app.machine import draft as drafting
@@ -176,6 +176,19 @@ def _open_draft(
     paths.mkdir_for_real_user(scratch.parent)
     scratch.mkdir(mode=0o700)
     (scratch / "prompt.txt").write_text(task, encoding="utf-8")
+    stamps.write_session_manifest(
+        layout.layout_of(scratch),
+        session_id=scratch.name,
+        user_task=task,
+        base_sha="",  # its workspace is a repository of its own
+        base_branch="",
+        run_branch=None,
+        cfg=cfg,
+        config_sources={**eff.sources, **eff.applied_sources},
+        mode="machine",
+        effective_preset=cfg.agent6.preset,
+        isolation=isolation,
+    )
     # The draft's watchable log: this process owns session.start, the attempt markers and
     # session.stop; each attempt's subprocess appends its own events to the same file.
     events_log = scratch / layout.LOGS_NAME

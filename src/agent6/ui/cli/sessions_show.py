@@ -381,9 +381,8 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     loaded: sessions_manifest.SessionManifest | None = None
     with contextlib.suppress(sessions_manifest.ManifestError):
         loaded = sessions_manifest.read_manifest(target)
-    # A missing manifest still renders, with `mode` as "?" rather than the model default.
+    # A missing manifest still renders, its model as "?".
     manifest = loaded or sessions_manifest.SessionManifest()
-    mode_display = loaded.mode if loaded is not None else None
 
     scan = (
         session_log.scan_session_log(layout.logs_path)
@@ -412,6 +411,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     repo = pathlib.Path.cwd()
     tips = ref_read.run_ref_tips(repo)
     summary = listing.summarize_session_dir(target, branch_tips=tips, repo=repo)
+    mode_display = summary.mode if summary.mode != "?" else None
     children = sessions_children.read_children(target, tips=tips)
     status, status_cell, status_detail = _status_state(summary, scan, last_age=last_age)
     state = f"{status_cell} ({status_detail})" if status_detail else status_cell

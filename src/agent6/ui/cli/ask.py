@@ -167,8 +167,11 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
         common.error(f"{exc}")
         return None
     target = layout.session_id
-    if not layout.manifest_path.is_file():
-        common.error(f"run {target} has no manifest.json")
+    draft = layout.subdir == "machines"
+    if draft or not layout.manifest_path.is_file():
+        missing = f"run {target} has no manifest.json"
+        refusal = f"{target} is a machine draft; --from takes a run, a plan or an ask"
+        common.error(refusal if draft else missing)
         return None
     try:
         manifest = sessions_manifest.read_manifest(layout.session_dir)

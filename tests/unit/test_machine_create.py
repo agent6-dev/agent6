@@ -23,10 +23,18 @@ from agent6.config import model as config_model
 from agent6.machine import authoring, contracts
 from agent6.providers import claude_code
 from agent6.sandbox import detect
-from agent6.sessions import budget_events, event_log, journal, journal_model, journal_tools
+from agent6.sessions import (
+    budget_events,
+    event_log,
+    journal,
+    journal_model,
+    journal_tools,
+    process,
+)
 from agent6.ui.cli import entry
-from agent6.viewmodel import format, telemetry
+from agent6.viewmodel import format, telemetry, wire
 from agent6.viewmodel.session import status as session_status
+from tests import child_env, provider_endpoint
 
 VALID_MACHINE = """\
 machine = "greeter"
@@ -543,6 +551,76 @@ def test_create_writes_watchable_event_log(
     end = next(e for e in events if e["type"] == "session.stop")
     assert {"reason", "turns", "verification"} <= end.keys()
     assert end["verification"] == "passed"
+
+
+@pytest.fixture
+def draft_dir(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Draft a machine in a repository; return the ended draft's session dir."""
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+    start = process.emit_session_start
+
+    def emit(events: Any, session_dir: pathlib.Path, *args: Any, **kw: Any) -> Any:
+        assert (session_dir / "manifest.json").is_file(), "a reader saw the journal alone"
+        return start(events, session_dir, *args, **kw)
+
+    with monkeypatch.context() as patch:
+        _stub_preflight(patch)
+        patch.setattr(process, "emit_session_start", emit)
+        ended = contracts.AgentExecResult(payload=None, reason="finish_session", usd=0.0)
+        _stub_runner(patch, [(_draft(VALID_MACHINE), ended)])
+        assert entry.main(["machine", "create", "Greet the user"]) == 0
+    (draft,) = (paths.state_dir(repo) / "sessions" / "machines").iterdir()
+    process.clear_worker_pid(draft)
+    return draft
+
+
+@pytest.mark.parametrize("recorded", [True, False], ids=["manifest", "journal"])
+def test_a_draft_shows_its_mode_and_model(
+    draft_dir: pathlib.Path, capsys: pytest.CaptureFixture[str], recorded: bool
+) -> None:
+    """A draft had no manifest, so `sessions show` read `(mode=?)` and `model: ?`."""
+    if not recorded:
+        (draft_dir / "manifest.json").unlink()
+    model = "openrouter/test-model" if recorded else "?"
+    capsys.readouterr()
+    assert entry.main(["sessions", "show", draft_dir.name]) == 0
+    text = capsys.readouterr().out
+    assert f"session:    {draft_dir.name}  (mode=machine)\n" in text
+    assert f"\nmodel:      {model}\n" in text
+    assert entry.main(["sessions", "show", draft_dir.name, "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert (shown["mode"], shown["model"]) == ("machine", model)
+
+
+def test_a_drafts_manifest_makes_no_session_action_available(
+    draft_dir: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With a manifest, `--from` took a draft and its page's actions read as available."""
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    commands = (
+        ["resume", draft_dir.name],
+        ["fork", draft_dir.name],
+        ["sessions", "merge", draft_dir.name],
+        ["run", "--from", draft_dir.name, "go on"],
+        ["ask", "--from", draft_dir.name, "go on"],
+    )
+    with provider_endpoint.serve({"error": {"message": "no"}}, status=400) as (url, calls):
+        config.write_text(
+            f'[providers.o]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
+            '[models.default]\nmodel = "o/m"\n[sandbox]\nisolation = "none"\n'
+        )
+        assert [entry.cli_main(command) for command in commands] == [2] * len(commands)
+    assert not any(calls), "a refused command called the model"
+    refusal = f"ERROR: {draft_dir.name} is a machine draft; --from takes a run, a plan or an ask\n"
+    assert capsys.readouterr().err.count(refusal) == 2
+    assert entry.main(["sessions", "prune", "--delete-squashed"]) == 0 and draft_dir.is_dir()
+    header = wire.manifest_header(draft_dir, repo=pathlib.Path.cwd())
+    assert header["unmerged"] is False and not {"commits_ref", "branch_line"} & header.keys()
+    assert set(header["session_actions"].values()) == {False}
+    assert [path.name for path in draft_dir.parent.iterdir()] == [draft_dir.name]
 
 
 def test_create_logs_the_model_turns_of_every_attempt(

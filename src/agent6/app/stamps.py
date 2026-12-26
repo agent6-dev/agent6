@@ -164,7 +164,7 @@ def write_session_manifest(
         run_branch: The branch the start cut, when one was.
         cfg: The resolved config.
         config_sources: The layer that supplied each config leaf.
-        mode: run, plan or ask.
+        mode: The session's mode, a `kinds.SESSION_KINDS` name.
         effective_preset: The preset the run uses.
         preset_from_flag: The preset came from `--preset`, so a resume replays it.
         driver_from_flag: The driver model came from `--model`.
