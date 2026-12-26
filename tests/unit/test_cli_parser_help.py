@@ -108,6 +108,13 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
         (("connect",), ("How ChatGPT or a provider", "a configured issuer needs a fixed port")),
         (("connect",), ("newly saved key or configured-issuer sign-in",)),
         (("mcp", "add"), ("If no jail is in force, or a run would refuse the config",)),
+        (
+            ("mcp", "serve"),
+            (
+                'run_in_sandbox only where sandbox.run_commands resolves to "allow" (nothing here'
+                " can answer an approval)",
+            ),
+        ),
         (("web",), ("non-loopback `--host`", "a non-loopback `[web].host` needs")),
         (("run",), ("Without a terminal the run continues in CLI mode", "cannot be used with -i")),
         (("plan", "run"), ("Without a terminal the plan continues in CLI mode",)),
@@ -125,6 +132,7 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
         "connect-flow",
         "connect-verify",
         "mcp-probe",
+        "mcp-serve-commands",
         "web-bind",
         "run-tui",
         "plan-tui",

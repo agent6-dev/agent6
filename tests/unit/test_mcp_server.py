@@ -996,6 +996,20 @@ def _commands_under_auto(
     return {tool["name"] for tool in listed["result"]["tools"]}, called
 
 
+def test_the_description_of_run_in_sandbox_names_the_resolved_word(tmp_path: pathlib.Path) -> None:
+    """It said `= 'allow'`, and under `auto` at `full` the tool is published with no such word."""
+    server = _server(tmp_path, run_commands="allow")
+    (listed,) = _roundtrip(
+        server, [{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}]
+    )
+    described = {tool["name"]: tool["description"] for tool in listed["result"]["tools"]}
+    assert described["run_in_sandbox"] == (
+        "Run an arbitrary argv inside the agent6 jail (Landlock + seccomp + user namespace)."
+        " Requires [sandbox].run_commands to resolve to 'allow' in your config; 'ask' and 'deny'"
+        " are refused at the MCP boundary because there is no operator to prompt."
+    )
+
+
 _WITHDRAWN = (
     "run_in_sandbox is withdrawn: [sandbox].run_commands = 'auto' (no operator answers the MCP"
     " boundary)"

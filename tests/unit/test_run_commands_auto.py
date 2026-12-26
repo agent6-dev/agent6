@@ -342,6 +342,23 @@ def test_an_mcp_call_and_a_fetch_off_the_list_are_asked_for_as_before(
     assert prompts == ['Allow mcp__fake__echo: {"text": "hi"}', "Allow fetch: docs.example /a"]
 
 
+def test_the_detach_notice_names_the_resolved_word(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It said `run_commands=ask`, which a config that holds `auto` does not say."""
+    monkeypatch.setattr(interact.portable, "has_controlling_tty", lambda: True)
+
+    def wait(*_args: object, **_kwargs: object) -> str:
+        return "w"
+
+    monkeypatch.setattr(interact.steer_tty, "tty_prompt", wait)
+    interact.prompt_detach_away_mode(tmp_path, app_frontend.approval_scopes(_cfg()))
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "[agent6] Detaching where run_commands resolves to ask; nothing will be watching to"
+        " approve."
+    )
+
+
 # --- what records or shows the policy ----------------------------------------------------------
 
 

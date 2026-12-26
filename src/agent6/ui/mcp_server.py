@@ -5,8 +5,8 @@
 Exposes the workspace's verify command, jail, patch tool and task graph to an
 external MCP client, as line-delimited JSON-RPC 2.0. The trust posture is the
 agent's own tools': every command routes through the jail by way of a
-`ToolDispatcher` built on the loaded config, and `[sandbox].run_commands =
-"ask"` is a hard deny, since nobody answers at the MCP boundary.
+`ToolDispatcher` built on the loaded config, and a `[sandbox].run_commands`
+that resolves to "ask" is a hard deny, since nobody answers at the MCP boundary.
 
 The tools: `run_verify_command`, `run_in_sandbox`, `apply_patch_in_sandbox`,
 `get_task_graph`, `list_sessions`.
@@ -330,9 +330,9 @@ class MCPServer:
                 name="run_in_sandbox",
                 description=(
                     "Run an arbitrary argv inside the agent6 jail (Landlock + seccomp"
-                    " + user namespace). Requires [sandbox].run_commands = 'allow' in"
-                    " your config; 'ask' and 'deny' are refused at the MCP boundary"
-                    " because there is no operator to prompt."
+                    " + user namespace). Requires [sandbox].run_commands to resolve to"
+                    " 'allow' in your config; 'ask' and 'deny' are refused at the MCP"
+                    " boundary because there is no operator to prompt."
                 ),
                 input_schema={
                     "type": "object",

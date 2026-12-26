@@ -120,7 +120,8 @@ def prompt_detach_away_mode(session_dir: pathlib.Path, scopes: tuple[str, ...]) 
         ipc_approvals.set_away_mode(session_dir, "wait")
         return
     print(
-        "[agent6] Detaching with run_commands=ask; nothing will be watching to approve.",
+        "[agent6] Detaching where run_commands resolves to ask; nothing will be watching to"
+        " approve.",
         file=sys.stderr,
     )
     lead, choice = "While away:", None

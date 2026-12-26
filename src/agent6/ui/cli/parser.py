@@ -587,8 +587,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         help=(
             "Run agent6 as an MCP stdio server over this directory's agent6 config, for an MCP"
             " client to spawn; it speaks line-delimited JSON-RPC on stdin and stdout. It offers"
-            " get_task_graph and list_sessions; run_in_sandbox only where sandbox.run_commands ="
-            ' "allow" (nothing here can answer an approval); run_verify_command and'
+            " get_task_graph and list_sessions; run_in_sandbox only where sandbox.run_commands"
+            ' resolves to "allow" (nothing here can answer an approval); run_verify_command and'
             " apply_patch_in_sandbox where a verify command is also set."
         ),
     )

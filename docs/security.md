@@ -970,7 +970,7 @@ There is no auto-update or remote control plane.
   A deny or a cleared allow on the run holds for each child at its next read, and after "allow host" on the run a child's proxy lets that host through at its first connection.
   A child started on its own holds its own answers, and so does a child nobody answers for (`compare`'s judges).
 - `agent6 mcp serve` has no operator at all, so the tools that would prompt are not published, and a host a command reached under `listed` stays refused.
-  Under `run_commands = "ask"` or `"deny"` its command tools are absent from `tools/list`, and a client that names one is told which setting withheld it ([the tools](mcp.md#serve-agent6-over-mcp)).
+  Where `run_commands` resolves to `"ask"` or `"deny"` its command tools are absent from `tools/list`, and a client that names one is told which setting withheld it ([the tools](mcp.md#serve-agent6-over-mcp)).
 
 ### 7. Git
 

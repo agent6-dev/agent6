@@ -79,7 +79,7 @@ The cwd's config decides everything: the sandbox the commands run in, and which 
 At start it refuses a config `agent6 exec` refuses, `sandbox.isolation = "container"` included, and prints a run's sandbox warnings, all on stderr; stdout carries only JSON-RPC.
 Under `container`, serve from [agent6 inside the container](cli.md#agent6-inside-the-container).
 
-By default, the server publishes only `get_task_graph` and `list_sessions`.
+By default, the server publishes `get_task_graph` and `list_sessions`, and `run_in_sandbox` only where `run_commands` resolves to `"allow"`.
 
 | Tool | Withheld when |
 | --- | --- |
