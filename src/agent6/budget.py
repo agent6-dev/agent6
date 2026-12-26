@@ -105,7 +105,8 @@ class BudgetTracker:
     recovered_children: dict[str, dict[str, int]] = dataclasses.field(default_factory=dict)
     # The spend the settled children's usage charged, and each running child's last reading.
     children_usd: float = 0.0
-    children_partial: bool = False
+    children_unpriced: bool = False
+    child_cut_off: bool = False
     children_io: token_usage.TokenCounts = token_usage.ZERO
     charged_children: set[str] = dataclasses.field(default_factory=set)
     unknown_children: set[str] = dataclasses.field(default_factory=set)
@@ -503,7 +504,9 @@ class BudgetTracker:
                 credit_reading_count=len(self.credits),
                 credits=self.credits.unpublished if for_journal else credit_usage.Batch((), {}),
                 usd_own_calls=own_usd,
-                usd_partial=partial or self.children_partial,
+                usd_partial=partial or self.children_unpriced or self.child_cut_off,
+                children_unpriced=self.children_unpriced,
+                child_cut_off=self.child_cut_off,
                 search_fee_unpriced=any(t.search_fee_unpriced for t in per_model.values()),
                 usd_observed_credits=self.credits.spent_usd,
                 input_total=self._input_total,
@@ -544,7 +547,8 @@ class BudgetTracker:
 
     def _estimate_usd_locked(self) -> tuple[float, bool]:
         own, partial = self._own_cost_locked()
-        return own + self.children_usd + self.credits.spent_usd, partial or self.children_partial
+        partial = partial or self.children_unpriced or self.child_cut_off
+        return own + self.children_usd + self.credits.spent_usd, partial
 
     def _own_cost_locked(self) -> tuple[float, bool]:
         total_usd = 0.0

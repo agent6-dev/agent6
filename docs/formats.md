@@ -1628,7 +1628,7 @@ Source: `budget_summary.format_summary`.
 - `cache_w` (`text`): Cache-write tokens for the route.
 - `calls` (`text`): Calls recorded for the route.
 - `searches` (`text`): Hosted web searches billed on the route; printed when above zero.
-- `cost` (`text`): USD spend, reported or estimated from that route's prices. The total includes the observed decline in account credits. `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls or search fees; a total of unpriced calls over nothing priced is `$?`.
+- `cost` (`text`): USD spend, reported or estimated from that route's prices. The total includes the observed decline in account credits. `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls, search fees or a call a child's stop cut off; with nothing priced, those leave `$?`.
 - `of` (`text`): The USD cap when a route is USD-metered; `unlimited` means no cap.
 - `unmetered` (`text`): Tokens counted against the fallback cap, followed by that cap.
 - `plan` (`text`): One plan usage line per provider, with its binding window's used percent, observed window movement in points, optional cap, reset time and credit balance. Account-wide movement includes other consumers.

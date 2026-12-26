@@ -174,7 +174,8 @@ def child_usage(session_dir: pathlib.Path) -> budget_usage.UsageSettlement | Non
         Incomplete or unreadable descendant records leave the child unsettled (None), and so
         does a journal that is missing or unreadable, or whose model calls left no spend
         reading: what it spent is unknown. A child that made no model call spent nothing; one
-        whose last call left no reading spent at least its last reading.
+        whose last call left no reading spent at least its last reading, and no more dollars
+        when that call's provider had reported a plan.
     """
     try:
         records = child_dispatch.read_records(session_dir)
@@ -195,15 +196,16 @@ def child_usage(session_dir: pathlib.Path) -> budget_usage.UsageSettlement | Non
     ):
         return None
     readings: list[tuple[int, str, budget_usage.PlanUsage]] = []
-    called = cut_off = False
+    called = False
+    open_call: str | None = None  # the provider of a model call that no reading followed
     try:
         for directory in (session_dir, *lineage.descendants_of(session_dir)):
             for raw in tail.tail_events(directory / sessions_layout.LOGS_NAME, follow=False):
                 kind = raw.get("type")
                 if directory == session_dir and kind in ("model.call", "budget.update"):
                     # Every model call ends with a reading, so one without was cut off.
-                    cut_off = kind == "model.call"
-                    called = called or cut_off
+                    open_call = str(raw.get("provider") or "") if kind == "model.call" else None
+                    called = called or open_call is not None
                 if kind != "budget.update":
                     continue
                 event = events.parse_event(raw)
@@ -229,11 +231,15 @@ def child_usage(session_dir: pathlib.Path) -> budget_usage.UsageSettlement | Non
         return None
     if not (session_dir / sessions_layout.LOGS_NAME).is_file() or (called and not scan.budget_seen):
         return None
+    unpriced = scan.budget.session.usd_partial
+    # A call on a subscription plan costs no dollars, whether or not it returned.
+    cut_off = open_call is not None and open_call not in {plan for _, plan, _ in readings}
     return budget_usage.UsageSettlement(
         usd=scan.budget.session.usd,
         usd_observed_credits=scan.budget.session.usd_observed_credits,
         credit_readings=scan.credit_readings,
-        usd_partial=scan.budget.session.usd_partial or cut_off,
+        usd_partial=unpriced or cut_off,
+        cut_off=cut_off and not unpriced,
         tokens=scan.budget.session.unmetered_tokens,
         model_tokens=scan.budget.model_tokens.total,
         plan_readings=tuple((p, r) for _, p, r in sorted(readings, key=lambda item: item[0])),

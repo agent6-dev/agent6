@@ -147,7 +147,8 @@ def settle_child(
             return
         tracker.running.pop(child, None)
         tracker.children_usd += usage.additive_usd
-        tracker.children_partial |= usage.usd_partial
+        tracker.children_unpriced |= usage.usd_partial and not usage.cut_off
+        tracker.child_cut_off |= usage.cut_off
         tracker.children_io += usage.model_tokens
         tracker.unmetered_tokens += max(usage.tokens, 0)
         tracker.charged_children.add(child)

@@ -10,9 +10,10 @@ import threading
 
 import pytest
 
-from agent6 import budget, budget_children, budget_usage, kinds, paths
+from agent6 import budget, budget_children, budget_summary, budget_usage, kinds, paths
 from agent6.app.parallel import child_results
 from agent6.app.parallel import relay as child_watch
+from agent6.harness import nudges
 from agent6.sessions import budget_events, child_dispatch, event_log, journal, journal_model, layout
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import view
@@ -111,6 +112,77 @@ def _call(tracker: budget.BudgetTracker, dollars: float) -> None:
         cache_write_tokens=0,
         cost_usd=dollars,
     )
+
+
+@pytest.mark.parametrize(
+    ("cut_off", "spent", "total", "metered"),
+    [
+        ("plan", 0.0, "cost=$0", "metered=$0/"),
+        ("plan", 0.5, "cost=$0.50", "metered=$0.50/"),
+        ("api", 0.0, "cost~$? (a child was cut off during a model call)", "metered=$?/"),
+        (
+            "api",
+            0.5,
+            "cost~$0.50+ (a child was cut off during a model call; figure is a lower bound)",
+            "metered=~$0.50/",
+        ),
+    ],
+)
+def test_a_call_cut_off_on_a_plan_leaves_no_dollars_unknown(
+    tmp_path: pathlib.Path, cut_off: str, spent: float, total: str, metered: str
+) -> None:
+    """A child stopped inside a subscription call left its parent's total at `$?`.
+
+    Inside a call that costs dollars it still leaves a lower bound, and the summary says why
+    instead of "some calls unpriced".
+    """
+    sink = event_log.EventSink(tmp_path / "logs.jsonl")
+    child = budget.BudgetTracker(max_usd=10, max_tokens_fallback=-1, max_plan_points=-1)
+
+    def call(provider: str) -> None:
+        sink.emit(
+            journal_model.ModelCall(actor="worker", model="m", provider=provider, model_call_id="c")
+        )
+
+    call("plan")
+    child.record(
+        route=kinds.ModelRoute("plan", "m"),
+        input_tokens=100,
+        output_tokens=20,
+        cache_read_tokens=0,
+        cache_write_tokens=0,
+        plan_usage=budget_usage.PlanUsage.single(10, 300, 2e9),
+    )
+    budget_events.emit_budget_update(child, sink.emit)
+    if spent:
+        call("api")
+        _call(child, spent)
+        budget_events.emit_budget_update(child, sink.emit)
+    call(cut_off)  # the stop came before its reading
+
+    parent = budget.BudgetTracker(max_usd=10, max_tokens_fallback=-1, max_plan_points=-1)
+    budget_children.settle_child(parent, "child", child_results.child_usage(tmp_path))
+
+    summary = budget_summary.format_summary(parent).splitlines()
+    (line,) = [text for text in summary if text.startswith("  Total:")]
+    assert line.endswith(f" {total}"), line
+    assert metered in nudges.budget_line(parent.snapshot(), turn=1, max_turns=-1)
+
+
+def test_the_summary_names_a_cut_off_child_beside_a_childs_unpriced_calls() -> None:
+    """Each cause of a lower bound is named: neither one stands for the other."""
+    parent = budget.BudgetTracker(max_usd=10, max_tokens_fallback=-1, max_plan_points=-1)
+    unpriced = budget_usage.UsageSettlement(usd=0.25, usd_partial=True, tokens=0)
+    budget_children.settle_child(parent, "unpriced", unpriced)
+    assert "$0.25+ (some calls unpriced; figure is a lower bound)" in (
+        budget_summary.format_summary(parent)
+    )
+    cut = budget_usage.UsageSettlement(usd=0.5, usd_partial=True, tokens=0, cut_off=True)
+    budget_children.settle_child(parent, "cut off", cut)
+    assert (
+        "$0.75+ (some calls unpriced; a child was cut off during a model call;"
+        " figure is a lower bound)"
+    ) in budget_summary.format_summary(parent)
 
 
 def test_failed_budget_append_keeps_the_balance_for_child_settlement(

@@ -98,8 +98,8 @@ def format_summary(tracker: budget.BudgetTracker, *, include_stop_reason: bool =
         searches: Hosted web searches billed on the route; printed when above zero.
         cost: USD spend, reported or estimated from that route's prices.
             The total includes the observed decline in account credits.
-            `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls
-            or search fees; a total of unpriced calls over nothing priced is `$?`.
+            `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls,
+            search fees or a call a child's stop cut off; with nothing priced, those leave `$?`.
         of: The USD cap when a route is USD-metered; `unlimited` means no cap.
         unmetered: Tokens counted against the fallback cap, followed by that cap.
         plan: One plan usage line per provider, with its binding window's used percent,
@@ -114,10 +114,13 @@ def format_summary(tracker: budget.BudgetTracker, *, include_stop_reason: bool =
     lines.extend(route_lines)
     any_unknown = any_unknown or priced < len(snap.per_model)
     approx = "~" if any_unknown or any_estimated else "="
-    # A search fee is the one cause the snapshot names apart from unpriced calls.
+    # The causes the snapshot names apart from unpriced calls.
     causes = ["search fee unpriced"] if snap.search_fee_unpriced else []
+    if snap.child_cut_off:
+        causes.append("a child was cut off during a model call")
     costs = [budget_usage.model_cost_usd(usage) for usage in snap.per_model.values()]
-    if not causes or any(cost is None or cost.partial for cost in costs):
+    unpriced = snap.children_unpriced or any(cost is None or cost.partial for cost in costs)
+    if unpriced or not causes:
         causes.insert(0, "some calls unpriced")
     if any_unknown and not total_usd:
         # Unpriced calls over nothing priced: no figure to bound.

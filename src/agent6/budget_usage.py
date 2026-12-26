@@ -255,7 +255,9 @@ class UsageSettlement:
         usd: The child's cumulative USD cap reading, including observed credit movement.
         usd_observed_credits: The part of `usd` that the parent folds from balances instead.
         credit_readings: Balances observed in the subtree, with their original times.
-        usd_partial: Some of the child's calls were unpriced, so `usd` is a lower bound.
+        usd_partial: Some of the child's calls were unpriced or cut off, so `usd` is a lower
+            bound.
+        cut_off: The one call `usd` leaves out is the last, which the child's stop cut off.
         tokens: The child's fallback-ledger tokens.
         plan_readings: The provider entry and reading of each plan observation the child
             made, oldest first: account-global movement the parent folds, not spend.
@@ -269,6 +271,7 @@ class UsageSettlement:
     model_tokens: token_usage.TokenCounts = token_usage.UNKNOWN
     usd_observed_credits: float = 0.0
     credit_readings: tuple[credit_usage.Reading, ...] = ()
+    cut_off: bool = False
 
     @property
     def additive_usd(self) -> float:
@@ -321,8 +324,11 @@ class BudgetSnapshot:
         exhausted_reason: Why, or "".
         per_model: The usage totals by provider/model route.
         usd_own_calls: The cost of this execution's priced calls, excluding children and balances.
-        usd_partial: Unpriced calls or search fees make the USD reading a lower bound.
+        usd_partial: Unpriced calls, search fees or a call a child's stop cut off make the USD
+            reading a lower bound.
         search_fee_unpriced: A hosted search's fee is among what `usd_partial` leaves out.
+        children_unpriced: A settled child's unpriced calls are among it.
+        child_cut_off: A call a settled child's stop cut off is among it.
         usd_observed_credits: The credit declines charged to this execution's cap.
         credits: The unpublished balance observations and their parent executions.
         credit_reading_count: How many balance readings the credit ledger keeps.
@@ -362,6 +368,8 @@ class BudgetSnapshot:
     settled_children: frozenset[str] = frozenset()
     child_model_tokens: token_usage.TokenCounts = token_usage.ZERO
     unknown_children: frozenset[str] = frozenset()
+    children_unpriced: bool = False
+    child_cut_off: bool = False
 
     @property
     def usd_total(self) -> float:
