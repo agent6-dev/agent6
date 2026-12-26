@@ -782,8 +782,14 @@ def test_a_dead_stream_ends_at_the_limit_of_its_phase(
     with pytest.raises(provider_types.ProviderIdleError) as exc:
         provider.call(system="s", messages=USER0, tools=TOOLS)
     assert limit <= time.monotonic() - started < limit + 0.75
+    key = {
+        "message_start": "stream_first_token_timeout_s",
+        "content_block_start": "stream_block_idle_timeout_s",
+        "content_block_delta": "stream_block_idle_timeout_s",
+        "content_block_stop": "stream_idle_timeout_s",
+    }[event]
     assert str(exc.value) == (
-        f"claude produced no output for {limit}s {phase} (last line: stream_event {event})"
+        f"claude produced no output for {limit}s {phase} ({key}; last line: stream_event {event})"
     )
 
 

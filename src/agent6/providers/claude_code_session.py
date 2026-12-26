@@ -382,10 +382,11 @@ class Watch:
         self._check_stop()
         if stream_lifecycle.safe_poll(self._interrupt):
             raise provider_types.ProviderInterrupted("steer requested mid-turn")
-        limit, phase = self.clock.idle_budget()
+        limit, phase, key = self.clock.idle_budget()
         if time.monotonic() - self.clock.last_data_at > limit:
             raise provider_types.ProviderIdleError(
-                f"claude produced no output for {limit:.0f}s {phase} (last line: {self._last_kind})"
+                f"claude produced no output for {limit:g}s {phase} "
+                f"({key}; last line: {self._last_kind})"
             )
 
 

@@ -145,7 +145,9 @@ def test_idle_kill_before_output_reports_prefill_and_records(
 
     with (
         mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
-        pytest.raises(provider_types.ProviderIdleError, match="prefill"),
+        pytest.raises(
+            provider_types.ProviderIdleError, match=r"prefill.*stream_first_token_timeout_s"
+        ),
     ):
         call = _call(sink, stream_limits=kinds.StreamLimits(first_token_timeout_s=0.05))
         with call.recording():
@@ -156,6 +158,7 @@ def test_idle_kill_before_output_reports_prefill_and_records(
     doc = json.loads(files[0].read_text(encoding="utf-8"))
     assert doc["response"]["status"] == 200
     assert "idle watchdog" in doc["response"]["body"]
+    assert "stream_first_token_timeout_s" in doc["response"]["body"]
 
 
 def test_idle_kill_after_output_reports_mid_stream(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,7 +173,8 @@ def test_idle_kill_after_output_reports_mid_stream(monkeypatch: pytest.MonkeyPat
     with (
         mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse(["data: x"]))),
         pytest.raises(
-            provider_types.ProviderIdleError, match=r"Anthropic SSE stream idle .* mid-stream"
+            provider_types.ProviderIdleError,
+            match=r"Anthropic SSE stream idle .* mid-stream.*stream_idle_timeout_s",
         ),
     ):
         _call(api_label="Anthropic", backend="anthropic", stream_limits=limits).run(consume)
@@ -181,13 +185,13 @@ def test_idle_budget_prefers_the_thinking_phase_over_mid_stream() -> None:
     # budget must win over the tight mid-stream budget while it is open, else a
     # long reason false-kills (the sonnet stylebook regression).
     clock = stream_lifecycle.StreamClock(kinds.StreamLimits(1.0, 2.0, 3.0))
-    assert clock.idle_budget() == (1.0, "before any data (prefill)")
+    assert clock.idle_budget() == (1.0, "before any data (prefill)", "stream_first_token_timeout_s")
     clock.mark_output()
-    assert clock.idle_budget() == (2.0, "mid-stream")
+    assert clock.idle_budget() == (2.0, "mid-stream", "stream_idle_timeout_s")
     clock.enter_block("mid-thinking")
-    assert clock.idle_budget() == (3.0, "mid-thinking")
+    assert clock.idle_budget() == (3.0, "mid-thinking", "stream_block_idle_timeout_s")
     clock.exit_block()
-    assert clock.idle_budget() == (2.0, "mid-stream")
+    assert clock.idle_budget() == (2.0, "mid-stream", "stream_idle_timeout_s")
 
 
 def test_idle_budget_gives_an_open_tool_call_block_the_block_limit() -> None:
@@ -195,16 +199,16 @@ def test_idle_budget_gives_an_open_tool_call_block_the_block_limit() -> None:
     clock = stream_lifecycle.StreamClock(kinds.StreamLimits(1.0, 2.0, 3.0))
     clock.mark_output()
     clock.enter_block("mid-tool-call")
-    assert clock.idle_budget() == (3.0, "mid-tool-call")
+    assert clock.idle_budget() == (3.0, "mid-tool-call", "stream_block_idle_timeout_s")
     clock.exit_block()
-    assert clock.idle_budget() == (2.0, "mid-stream")
+    assert clock.idle_budget() == (2.0, "mid-stream", "stream_idle_timeout_s")
 
 
 @pytest.mark.parametrize("backend", ["responses", "openai"])
 def test_reasoning_and_tool_frames_switch_the_idle_budget(backend: str) -> None:
     """Reasoning and tool arguments waited only for the prefill or ordinary idle limit."""
     clock = stream_lifecycle.StreamClock(kinds.StreamLimits(120, 45, 200))
-    budgets: list[tuple[float, str]] = []
+    budgets: list[tuple[float, str, str]] = []
     frames: list[dict[str, Any]]
     if backend == "responses":
         provider = responses.ResponsesProvider(api_key="", model="m", base_url="https://api.test")
@@ -248,12 +252,12 @@ def test_reasoning_and_tool_frames_switch_the_idle_budget(backend: str) -> None:
     ):
         provider.call(system="s", messages=[], text_delta_callback=print)
     assert budgets == [
-        (200, "mid-thinking"),
-        (200, "mid-thinking"),
-        (45, "mid-stream"),
-        (200, "mid-tool-call"),
-        (200, "mid-tool-call"),
-        (45, "mid-stream"),
+        (200, "mid-thinking", "stream_block_idle_timeout_s"),
+        (200, "mid-thinking", "stream_block_idle_timeout_s"),
+        (45, "mid-stream", "stream_idle_timeout_s"),
+        (200, "mid-tool-call", "stream_block_idle_timeout_s"),
+        (200, "mid-tool-call", "stream_block_idle_timeout_s"),
+        (45, "mid-stream", "stream_idle_timeout_s"),
     ]
 
 
@@ -274,7 +278,8 @@ def test_idle_kill_in_thinking_reports_mid_thinking(monkeypatch: pytest.MonkeyPa
     with (
         mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse(["data: x"]))),
         pytest.raises(
-            provider_types.ProviderIdleError, match=r"Anthropic SSE stream idle .* mid-thinking"
+            provider_types.ProviderIdleError,
+            match=r"Anthropic SSE stream idle .* mid-thinking.*stream_block_idle_timeout_s",
         ),
     ):
         _call(api_label="Anthropic", backend="anthropic", stream_limits=limits).run(consume)

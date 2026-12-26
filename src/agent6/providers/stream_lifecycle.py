@@ -201,17 +201,21 @@ class StreamClock:
         """Restore the idle budget outside the block."""
         self._block_phase = None
 
-    def idle_budget(self) -> tuple[float, str]:
-        """Return the active idle timeout and its label.
+    def idle_budget(self) -> tuple[float, str, str]:
+        """Return the active idle timeout and its source.
 
         Returns:
-            The timeout in seconds and the phase the idle error names.
+            The timeout in seconds, the stream phase and the provider config key.
         """
         if (phase := self._block_phase) is not None:
-            return (self._limits.block_idle_timeout_s, phase)
+            return self._limits.block_idle_timeout_s, phase, "stream_block_idle_timeout_s"
         if self._seen_output.is_set():
-            return (self._limits.idle_timeout_s, "mid-stream")
-        return (self._limits.first_token_timeout_s, "before any data (prefill)")
+            return self._limits.idle_timeout_s, "mid-stream", "stream_idle_timeout_s"
+        return (
+            self._limits.first_token_timeout_s,
+            "before any data (prefill)",
+            "stream_first_token_timeout_s",
+        )
 
 
 def safe_poll(fn: Callable[[], bool] | None) -> bool:
@@ -379,12 +383,13 @@ class SseCall:
         clock = StreamClock(self.stream_limits)
         aborted = threading.Event()
         interrupted = threading.Event()
-        idle_killed = threading.Event()
+        expired: tuple[float, str, str] | None = None
         watchdog_stop = threading.Event()
         # The watchdog closure reaches the response through the holder, never racing its assignment.
         resp_holder: dict[str, httpx2.Response] = {}
 
         def _watchdog() -> None:
+            nonlocal expired
             while not watchdog_stop.wait(STREAM_WATCHDOG_TICK_S):
                 resp = resp_holder.get("resp")
                 if resp is None:
@@ -394,10 +399,10 @@ class SseCall:
                 elif safe_poll(self.should_interrupt):
                     interrupted.set()
                 else:
-                    timeout, _ = clock.idle_budget()
-                    if time.monotonic() - clock.last_data_at <= timeout:
+                    budget = clock.idle_budget()
+                    if time.monotonic() - clock.last_data_at <= budget[0]:
                         continue
-                    idle_killed.set()
+                    expired = budget
                 # Closing the response alone leaves a read blocked in another thread.
                 stream = resp.extensions.get("network_stream")
                 if stream is not None and isinstance(
@@ -419,18 +424,14 @@ class SseCall:
                 raise provider_types.ProviderInterrupted("steer requested mid-stream") from cause
             if aborted.is_set():
                 raise provider_types.ProviderAborted("run stopped by operator") from cause
-            if idle_killed.is_set():
-                phase_s, where = clock.idle_budget()
+            if expired is not None:
+                phase_s, where, key = expired
                 self.record(
                     status=0,
-                    response=(
-                        f"SSE idle watchdog: no data event for {phase_s:.0f}s {where} "
-                        f"(only heartbeats). Upstream model appears wedged."
-                    ),
+                    response=f"SSE idle watchdog: no data event for {phase_s:g}s {where} ({key}).",
                 )
                 raise provider_types.ProviderIdleError(
-                    f"{self.api_label} SSE stream idle for >{phase_s:.0f}s {where} "
-                    "(only heartbeats received); upstream model appears wedged."
+                    f"{self.api_label} SSE stream idle for >{phase_s:g}s {where} ({key})."
                 ) from cause
 
         try:
