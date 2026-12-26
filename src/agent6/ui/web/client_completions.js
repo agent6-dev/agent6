@@ -217,6 +217,8 @@ function attachImages(ta, root, onChange = () => {}) {
     // The entry's label line, with the button at its end: the entry's row keeps its width.
     head: (label) => { const line = el('div', 'entry-head'); line.append(label, button, input); return line; },
     count: () => items.length,
+    items: () => items,
+    put: (kept) => { items = kept; paint(); },
     // A body without images stays the body a text message always sent.
     into: (body) => items.length ? { ...body, images: items.map(({ media_type, data }) => ({ media_type, data })) } : body,
     clear: () => { items = []; paint(); },

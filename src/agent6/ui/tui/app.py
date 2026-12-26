@@ -76,18 +76,22 @@ class TuiExit:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _SentPicks:
-    """The resume row's picks that a message took along.
+class _Sent:
+    """A message on its way to an execution, with the resume row's picks that it took along.
 
     Attributes:
         picks: The picks at the send.
         session: The directory of the session the message resumes.
         before: The last execution of that session at the send, "" for none.
+        text: The message; "" for a resume without one.
+        bar: The composer it was typed in; None for a resume from the menu.
     """
 
     picks: choices.Picks
     session: pathlib.Path
     before: str
+    text: str = ""
+    bar: composer.SteerInput | None = None
 
 
 class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiExit]):
@@ -168,7 +172,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._presets: list[str] = []
         # What a composer resume continues under; a pick stays until an execution started with it.
         self.resume_picks = choices.Picks()
-        self._sent_picks: _SentPicks | None = None
+        self._sent_message: _Sent | None = None
         # The journal prefix folded at open; the reader starts after it.
         self._seed_log_count = 0
         self._reader_start_at = 0
@@ -426,7 +430,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self._end_hold = False
             # The task is known and a resumed execution releases the hold: retitle the view.
             self._refresh_view_title()
-            self._settle_picks()
+            self._settle_sent()
             self._reread_resume_rows()
         if event.get("type") in _STATUS_NOW_EVENTS:
             self._refresh_dir_status()
@@ -550,7 +554,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         now = time.monotonic()
         if now - self._heartbeat_at >= 1.0:
             self._heartbeat_at = now
-            self._settle_picks()
+            self._settle_sent()
             self._refresh_dir_status()
             if self.model_call_in_flight():
                 self.spin += 1
@@ -726,7 +730,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             _restore_refused(bar, text)
             return
         if (typed := directive.parse_pick(text)) is None:
-            self._spawn_resume(self._sent_now(), steer=text, bar=bar)
+            self._spawn_resume(self._sent_now(text, bar))
             return
         outcome = typed_picks.next_pick(
             *typed,
@@ -754,17 +758,31 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             return self.state.execution_id
         return session_log.scan_session_log(session_dir / layout.LOGS_NAME).execution_id or ""
 
-    def _sent_now(self) -> _SentPicks:
-        """Return what a message sent now takes along."""
+    def _sent_now(self, text: str = "", bar: composer.SteerInput | None = None) -> _Sent:
+        """Return a message sent now, with what it takes along."""
         record = self._resumed_dir
-        return _SentPicks(self.resume_picks, record, self._last_execution(record))
+        return _Sent(self.resume_picks, record, self._last_execution(record), text, bar)
 
-    def _settle_picks(self) -> None:
-        """Clear the picks that an execution has started with; one made after the send stays."""
-        sent = self._sent_picks
-        if sent is None or sent.before == self._last_execution(sent.session):
+    def _settle_sent(self) -> None:
+        """Clear the picks that an execution has started with, or take back a message none took.
+
+        A pick made after the send stays. A start can still end once its worker is up: at a
+        question about the changed tree, or at a refusal behind it.
+        """
+        sent = self._sent_message
+        if sent is None:
             return
-        self._sent_picks = None
+        if sent.before == self._last_execution(sent.session):
+            # From disk, the worker first: the fold of this view runs behind the journal.
+            logs = sent.session / layout.LOGS_NAME
+            if process.read_live_worker_identity(sent.session) is not None or sent.before != (
+                session_log.scan_session_log(logs).execution_id or ""
+            ):
+                return
+            self._sent_message = None
+            _restore_refused(sent.bar, sent.text)
+            return
+        self._sent_message = None
         if self.resume_picks == sent.picks:
             self.resume_picks = choices.Picks()
         self._reread_resume_rows()
@@ -780,26 +798,22 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     @textual.work(thread=True)
     def _spawn_resume(
         self,
-        sent: _SentPicks,
+        sent: _Sent,
         *,
         started: str = "",
-        steer: str = "",
-        bar: composer.SteerInput | None = None,
     ) -> None:
         """Spawn the detached resume off the UI thread and post its notice.
 
         The spawn waits until the child owns the run or refuses, a second or more.
 
         Args:
-            sent: The session to resume and the picks it continues under.
+            sent: The message, the session it resumes and the picks it continues under.
             started: The notice on success.
-            steer: The first instruction, or "".
-            bar: Where to keep a refused line.
         """
         err = spawn.spawn_detached_resume(
             pathlib.Path.cwd(),
             sent.session.name,
-            steer=steer,
+            steer=sent.text,
             preset=sent.picks.preset,
             model=sent.picks.model,
             effort=sent.picks.effort,
@@ -807,10 +821,10 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             flags=self.budget_flags,
         )
         if err:
-            self.call_from_thread(_restore_refused, bar, steer)
+            self.call_from_thread(_restore_refused, sent.bar, sent.text)
             self.call_from_thread(self.notify, err, severity="error")
             return
-        self.call_from_thread(setattr, self, "_sent_picks", sent)
+        self.call_from_thread(setattr, self, "_sent_message", sent)
         if started:
             self.call_from_thread(self.notify, started)
 

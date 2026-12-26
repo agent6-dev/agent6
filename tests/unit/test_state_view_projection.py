@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import dataclasses
+import os
+import pathlib
 
+from agent6.sessions import process
 from agent6.viewmodel.session import records as state_types
+from agent6.viewmodel.session import state
 from agent6.viewmodel.session import view as state_view
 
 
@@ -51,3 +55,24 @@ def test_every_state_field_has_an_explicit_wire_classification() -> None:
     payload = state_view.session_state_as_dict(state_types.SessionState())
     assert public <= payload.keys()
     assert not private & payload.keys()
+
+
+def test_a_session_is_live_from_the_registration_of_a_resumes_worker(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Between the answer about the changed tree and the start, the web read an ended session."""
+    rows = (
+        {"type": "session.start", "mode": "run", "execution_id": "first"},
+        {"type": "session.stop", "reason": "max_turns", "execution_id": "first"},
+    )
+    folded = state.fold_session(iter(rows))
+
+    def live() -> object:
+        return state_view.session_state_as_dict(folded, tmp_path)["live"]
+
+    assert live() is False
+    process.write_worker_pid(tmp_path, os.getpid(), "next")
+    assert live() is True
+    # The worker of the execution that ended is still at its teardown: nothing reads a steer.
+    process.write_worker_pid(tmp_path, os.getpid(), "first")
+    assert live() is False

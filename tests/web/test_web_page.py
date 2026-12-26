@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "9a57d6dd20b318054614e7cf34ede9c2d05a65ba98b4089a0fae3d38a6f5ab16"
+PAGE_SHA256 = "006daa65cdbf87fe5ea4484054dea20e875b209b7f79ea456b495f97636b9324"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -356,7 +356,7 @@ def test_the_resume_row_asks_what_a_bare_resume_runs_under() -> None:
     assert "'/resume_defaults?preset=' + encodeURIComponent(preset.value)" in composer
     assert "if (request !== rowRequest) return;" in composer
     assert "preset.onchange = model.onchange = readRows;" in composer
-    assert "if (finished && !rowShown) { settlePicks(); readRows(); }" in composer
+    assert "if (finished && !rowShown) { settleSent(); readRows(); }" in composer
     assert "/api/model_routes" not in composer
 
 

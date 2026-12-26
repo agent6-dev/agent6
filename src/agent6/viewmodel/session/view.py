@@ -227,6 +227,24 @@ def mark_saved_answers(rows: Iterable[dict[str, Any]], answer_dir: pathlib.Path)
             )
 
 
+def _starts_next(session_dir: pathlib.Path, state: state_types.SessionState) -> bool:
+    """Return whether a worker holds the session for an execution that has not started yet.
+
+    A resume registers its worker before it asks about a changed tree, and can end there.
+
+    Args:
+        session_dir: The session's state dir.
+        state: The fold of its journal, which ends in the stop of the execution before.
+
+    Returns:
+        True from the worker's registration to the start of its execution.
+    """
+    worker = process.read_live_worker_identity(session_dir)
+    if worker is None or worker.execution is None:
+        return False  # a record of an older agent6 names no execution
+    return state.finished and state.execution_id not in ("", worker.execution)
+
+
 def session_state_as_dict(
     state: state_types.SessionState,
     session_dir: pathlib.Path | None = None,
@@ -307,7 +325,7 @@ def session_state_as_dict(
     if session_dir is not None:
         mark_saved_answers(d["questions"], session_dir)
         word, reason = session_status.status_for_session_dir(session_dir, status_facts(state))
-        d["live"] = word in session_status.LIVE_STATUS_WORDS
+        d["live"] = word in session_status.LIVE_STATUS_WORDS or _starts_next(session_dir, state)
         # A forked execution's log opens at session.resume and folds its identity empty.
         d["session_id"] = d["session_id"] or session_dir.name
         d["mode"] = d.get("mode") or ""

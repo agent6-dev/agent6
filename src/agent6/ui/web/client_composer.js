@@ -39,8 +39,8 @@ function openHistorySearch(id, onPick) {
   });
 }
 
-// The picks a resume took along, by session: its row keeps them until an execution has started.
-const sentPicks = new Map();
+// The message of a resume and the picks it took along, by session, until an execution has started.
+const sentMessages = new Map();
 
 const SEND_ICON = '<svg class="ic" viewBox="0 0 24 24" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 4 21.5 12 4 20l3-8z"/><path d="M7 12h7"/></svg>';
 function makeComposer(id) {
@@ -90,10 +90,14 @@ function makeComposer(id) {
     }).catch(() => {});
   };
   let execution = ''; // the last one the page saw start
-  // A started execution recorded the picks it took; a message refused before that leaves them.
-  const settlePicks = () => {
-    const sent = sentPicks.get(id);
-    if (!sentPicks.delete(id)) return;
+  // A started execution took the message and recorded its picks. Refused before that, both come back.
+  const settleSent = () => {
+    const sent = sentMessages.get(id);
+    if (!sentMessages.delete(id)) return;
+    if (sent.execution === execution && !ta.value && !attached.count()) {
+      ta.value = sent.text; ta.dispatchEvent(new Event('input'));
+      attached.put(sent.images);
+    }
     for (const [name, select] of Object.entries(picks)) {
       const pick = sent.execution === execution ? sent[name] : '';
       if (![...select.options].some(o => o.value === pick)) select.append(new Option(pick, pick));
@@ -139,7 +143,7 @@ function makeComposer(id) {
     }
     presetRow.style.display = summary.style.display = finished ? '' : 'none';
     if (finished) fillPresets();
-    if (finished && !rowShown) { settlePicks(); readRows(); }
+    if (finished && !rowShown) { settleSent(); readRows(); }
     rowShown = !!finished;
     if (busy) { hint.textContent = 'resuming…'; return; }
     const keys = ' · Ctrl+R past messages · Ctrl+K switch session · ? keys';
@@ -163,7 +167,7 @@ function makeComposer(id) {
     busy = true; apply();
     try {
       await postJSON('/api/session/' + encodeURIComponent(id) + '/resume', attached.into({ text, ...picked() }));
-      sentPicks.set(id, { execution, ...picked() });
+      sentMessages.set(id, { execution, ...picked(), text, images: attached.items() });
       const under = Object.entries(picked()).filter(([, value]) => value).map(pick => pick.join(' ')).join(', ');
       if (bare) toast(under ? 'resuming the session under ' + under + '…' : 'resuming the session…');
       // A parked run is already unfinished; only a live worker or a new execution confirms a resume.

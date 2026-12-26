@@ -45,5 +45,5 @@ def live_graph(repo: pathlib.Path, *, child_title: str = "Link pages") -> layout
             cursor="0001",
         )
     )
-    process.write_worker_pid(run.session_dir, os.getpid())
+    process.write_worker_pid(run.session_dir, os.getpid(), "first")
     return run
