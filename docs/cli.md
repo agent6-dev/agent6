@@ -313,7 +313,7 @@ None of them is reachable by the model.
 
 - with stdin and stdout on a terminal the command gets a terminal of its own, with job control; otherwise stdin, stdout and stderr pass through, so pipes and redirects work
 - Ctrl-Z stops a job of the shell you opened; a command you run directly keeps running
-- a command a signal ended reports 128 plus the signal, at every `sandbox.isolation` level
+- a command a signal ended reports 128 plus the signal, and a program that cannot start reports 2, at every `sandbox.isolation` level
 - `agent6 exec ID -- COMMAND...` works in the run's workspace: a file your command writes there is in the run's tree, and the run's next commit holds it
 
 ## Machine commands

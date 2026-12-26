@@ -252,21 +252,25 @@ fn dispatch(plan: &plan::Plan, spawn: Option<OwnedFd>, session: system::Session)
         session::serve(&policy.cwd, &session, spawn);
     }
     let mut owner = session.once();
+    if plan.mode == plan::Mode::Exec {
+        if let Err(e) = run_child_exec(&policy.child_spec(), &policy.cwd, &owner) {
+            // Nobody parses this stderr: it names the program, as the host does for the other modes.
+            let program = policy.argv.first().map_or("", String::as_str);
+            die(format!("{program}: execution failed: {e}"));
+        }
+        std::process::exit(0);
+    }
     // A one-shot launcher never hands a command back (its spec sets no
     // check-in), so there is no pid to carry out of here.
-    let outcome = if plan.mode == plan::Mode::Exec {
-        run_child_exec(&policy.child_spec(), &policy.cwd, &owner)
-    } else {
-        run_child(
-            &policy.child_spec(),
-            &policy.cwd,
-            None,
-            &mut owner,
-            Streams::Captured(&capture::Capture::new(None)),
-            false,
-        )
-        .and_then(|answer| session::write_answer(&answer))
-    };
+    let outcome = run_child(
+        &policy.child_spec(),
+        &policy.cwd,
+        None,
+        &mut owner,
+        Streams::Captured(&capture::Capture::new(None)),
+        false,
+    )
+    .and_then(|answer| session::write_answer(&answer));
     if let Err(e) = outcome {
         die(format!("child execution failed: {e}"));
     }

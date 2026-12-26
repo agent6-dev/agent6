@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The launcher's exec mode: the command's terminal and its exit code."""
+"""The launcher's exec mode: the command's terminal, its exit code and a failed start."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail
+from agent6.ui.cli import exec_cmds
 from tests import jail_cases
 
 
@@ -128,3 +129,27 @@ def test_a_command_a_signal_ended_exits_128_plus_the_signal(
         assert proc.popen.wait(timeout=20) == 128 + signal.SIGTERM
     finally:
         proc.close()
+
+
+@pytest.mark.parametrize("isolation", ["none", *jail_cases.CONFINED])
+@pytest.mark.parametrize(
+    ("program", "reason"),
+    [
+        ("nosuchcmd", "No such file or directory (os error 2)"),
+        ("./plain.txt", "Permission denied (os error 13)"),
+    ],
+)
+def test_a_program_that_cannot_start_is_named_at_every_level(
+    tmp_path: pathlib.Path,
+    capfd: pytest.CaptureFixture[str],
+    isolation: kinds.IsolationLevel,
+    program: str,
+    reason: str,
+) -> None:
+    """Unsandboxed it read as a crash of agent6, with exit 1; a launcher named no program."""
+    (tmp_path / "plain.txt").write_text("text\n", encoding="utf-8")
+    policy = kinds.JailPolicy(
+        cwd=tmp_path, argv=(program, "arg"), isolation=isolation, network="host", timeout_s=0.0
+    )
+    assert exec_cmds.run_attached(policy) == 2
+    assert capfd.readouterr().err.endswith(f": {program}: execution failed: {reason}\n")

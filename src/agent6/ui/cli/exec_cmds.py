@@ -203,10 +203,12 @@ def run_attached(
         session_net: The session network the command joins, when its policy names one.
 
     Returns:
-        The command's exit code; 128 plus the signal for a command a signal ended.
+        The command's exit code; 128 plus the signal for a command a signal ended, 2 for a
+        program that cannot start.
 
     Raises:
         JailUnavailableError: The launcher is missing or cannot be executed.
+        OSError: agent6 ran out of processes or descriptors.
     """
     sys.stdout.flush()
     sys.stderr.flush()
@@ -238,6 +240,12 @@ def run_attached(
             proc = jail.spawn_in_jail(policy, session_net=session_net)
         code = proc.popen.wait()
         return code if code >= 0 else 128 - code
+    except OSError as exc:
+        # Unsandboxed, the program's failed start reaches this process; a launcher reports its own.
+        if exc.filename != policy.argv[0]:
+            raise
+        common.error(f"{exc.filename}: execution failed: {exc.strerror} (os error {exc.errno})")
+        return 2
     finally:
         left = proc.close() if proc is not None else frozenset[int]()
         if master >= 0:
