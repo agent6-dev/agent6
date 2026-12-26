@@ -490,7 +490,7 @@ def test_cmd_ps_lists_live_sessions_with_decoded_directory(
     )
     assert ps_cmd.cmd_ps() == 0
     out = capsys.readouterr().out
-    assert f"? ({paths.repo_id(long_repo)})" in out
+    assert f"unknown ({paths.repo_id(long_repo)})" in out
 
     monkeypatch.setattr(paths, "state_base", lambda: tmp_path / "empty")
     assert ps_cmd.cmd_ps() == 0

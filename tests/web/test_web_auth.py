@@ -277,10 +277,7 @@ def test_a_launch_prints_the_minted_secret_and_a_url_that_signs_in(
     assert url, err
     secret = url.group(1)
     assert len(secret.split("-")) == 6
-    assert err[1] == (
-        f"agent6 web: secret: {secret} (type it once per browser;"
-        " --secret or AGENT6_WEB_SECRET sets your own)"
-    )
+    assert err[1] == f"agent6 web: secret: {secret} (type it once per browser)"
     assert launch[0].session_token == auth.session_token(secret)
 
 

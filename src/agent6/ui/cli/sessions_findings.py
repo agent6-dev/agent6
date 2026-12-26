@@ -99,10 +99,7 @@ def cmd_findings(session_id: str, *, all_findings: bool, as_json: bool) -> int:
     if view.version == 0:
         print("no review recorded")
         return 0
-    print(
-        f"Review version {view.version} (resolve and reopen with --expected-version "
-        f"{view.version} refuse once the review changes)"
-    )
+    print(f"review version {view.version}")
     if not payload["findings"] and not view.legacy_notice:
         if view.completion == "skipped":
             print(view.summary)

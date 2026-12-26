@@ -247,7 +247,21 @@ def test_ps_lists_rows_by_directory_then_id(
     ids = (" alpha ", " mid ", " zeta ", " zeta-l1 ", " zeta-l2 ", " beta ", " aaa ")
     assert len(table) == len(ids)
     assert all(cell in line for cell, line in zip(ids, table, strict=True))
-    assert table[-1].startswith("? (a-lost-000000)")
+    assert table[-1].startswith("unknown (a-lost-000000)")
+
+
+def test_a_row_words_what_it_does_not_know() -> None:
+    """A `?` stood for the directory and the pid, two marks the reader had to work out."""
+    row = ps_cmd._Row(None, "a-lost-000000", "aaa", "run", "running", "", None, False)
+    assert row.cells("aaa") == (
+        "unknown (a-lost-000000)",
+        "aaa",
+        "run",
+        "running",
+        "unknown",
+        "",
+        "",
+    )
 
 
 ELSEWHERE = "brave-otter-AAAAAA"

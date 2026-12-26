@@ -57,9 +57,7 @@ def test_every_text_listing_puts_open_blocks_first(
     assert [finding["finding_id"] for finding in wire["findings"]] == journal_order
 
 
-_VERSION_1 = (
-    "Review version 1 (resolve and reopen with --expected-version 1 refuse once the review changes)"
-)
+_VERSION_1 = "review version 1"
 
 
 def test_findings_names_an_absent_review_and_an_empty_review(

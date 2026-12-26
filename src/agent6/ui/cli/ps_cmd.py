@@ -53,14 +53,14 @@ class _Row:
         where = (
             paths.home_contracted(self.directory)
             if self.directory is not None
-            else f"? ({self.repo_id})"
+            else f"unknown ({self.repo_id})"
         )
         return (
             where,
             id_cell,
             self.mode,
             self.status,
-            str(self.pid) if self.pid is not None else "?",
+            str(self.pid) if self.pid is not None else "unknown",
             "attached" if self.attached else "",
             paths.home_contracted(self.worktree) if self.worktree else "",
         )

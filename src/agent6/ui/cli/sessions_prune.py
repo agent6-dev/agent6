@@ -173,10 +173,7 @@ def _keep_branch_line(br: str, stamp: sessions_manifest.MergeStamp, why: str) ->
             f"remove with: sessions prune --delete-squashed, or: git branch -D {br})"
         )
     at = "" if stamp.sha == sessions_manifest.NO_MERGE_COMMIT else f" at {stamp.sha[:12]}"
-    return (
-        f"[agent6] kept {br} (squash-merged into {stamp.into}{at}, but {why};"
-        f" review, then: git branch -D {br})"
-    )
+    return f"[agent6] kept {br} (squash-merged into {stamp.into}{at}, but {why})"
 
 
 def _prune_branch(
@@ -266,7 +263,7 @@ def cmd_prune(*, delete_squashed: bool = False, config_paths: tuple[pathlib.Path
         if why or stamp is None or not stamp.sha:
             label = why or "unmerged"
             kept_why[label] += 1
-            print(f"[agent6] kept {br} ({label}; review, then: git branch -D {br})")
+            print(f"[agent6] kept {br} ({label})")
             continue
         state = prune_state(
             cwd, stamp, ref_read.branch_tip_sha(cwd, br), delete_squashed=delete_squashed

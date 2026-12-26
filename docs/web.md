@@ -43,7 +43,7 @@ The server requires a secret and prints it when it starts:
 
 ```text
 agent6 web: serving on http://127.0.0.1:7658/#secret=amber-acorn-agile-alder-alert-arrow  (Ctrl-C to stop)
-agent6 web: secret: amber-acorn-agile-alder-alert-arrow (type it once per browser; --secret or AGENT6_WEB_SECRET sets your own)
+agent6 web: secret: amber-acorn-agile-alder-alert-arrow (type it once per browser)
 ```
 
 - Open the printed URL: the page signs in with the secret in the address, then removes it from the address bar.

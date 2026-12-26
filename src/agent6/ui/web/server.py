@@ -510,8 +510,7 @@ def _launch_lines(url: str, secret: auth.Secret) -> list[str]:
     if secret.origin == "minted":
         return [
             f"serving on {url}/#secret={secret.value}  (Ctrl-C to stop)",
-            f"secret: {secret.value} (type it once per browser;"
-            f" --secret or {auth.SECRET_ENV} sets your own)",
+            f"secret: {secret.value} (type it once per browser)",
         ]
     lines = [f"serving on {url}  (Ctrl-C to stop)"]
     if secret.origin == "env":

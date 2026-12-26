@@ -113,7 +113,7 @@ def test_runs_prune_classifies_branches(
     assert _branch_exists(tmp_path, "agent6/unmrg11")  # kept (unmerged)
     assert "deleted agent6/reach11" in text
     assert "squash-merged" in text  # sqush11 classification
-    assert "unmerged" in text  # unmrg11 classification
+    assert "[agent6] kept agent6/unmrg11 (unmerged)\n" in text
     assert cap.out.index("kept agent6/sqush11") < cap.out.index(
         "[agent6] branches: deleted 1; kept 2"
     )
@@ -380,8 +380,8 @@ def test_runs_prune_says_why_a_pre_tip_manifest_is_kept(
     assert entry.main(["sessions", "prune", "--delete-squashed"]) == 0
     text = "".join(capsys.readouterr())
     assert _branch_exists(tmp_path, "agent6/pretip1")  # unconfirmed: kept
-    assert "no merge tip was recorded" in text
-    assert "git branch -D agent6/pretip1" in text
+    assert ", but no merge tip was recorded)\n" in text
+    assert "git branch -D" not in text
     # It must NOT tell the operator to re-run the command that just skipped it.
     assert "--delete-squashed, or:" not in text
 
@@ -428,8 +428,8 @@ def test_plain_prune_never_points_at_a_flag_that_would_skip_the_branch(
 
     assert entry.main(["sessions", "prune"]) == 0
     plain = "".join(capsys.readouterr())
-    assert "no merge tip was recorded" in plain
-    assert "git branch -D agent6/pretip2" in plain
+    assert ", but no merge tip was recorded)\n" in plain
+    assert "git branch -D" not in plain
     assert "--delete-squashed, or:" not in plain
 
     # A recorded tip is not enough: --delete-squashed also needs the base branch to confirm.
@@ -907,7 +907,7 @@ def test_prune_preserves_a_created_fork_at_an_already_reachable_commit(
     assert _branch_exists(tmp_path, "agent6/fresh11"), out
     assert _chain_ref_exists(tmp_path, "fresh11")
     assert worktree.is_dir()
-    assert "kept agent6/fresh11 (unmerged" in out
+    assert "kept agent6/fresh11 (unmerged; fork has not started)\n" in out
     assert "kept fresh11's worktree (unmerged)" in out
     assert "deleted agent6/fresh11" not in out
     assert entry.main(["sessions", "show", "fresh11"]) == 0
@@ -1499,7 +1499,7 @@ def test_prune_counts_a_branch_without_a_record_apart_from_the_unmerged(
     assert entry.main(["sessions", "prune"]) == 0
 
     out = capsys.readouterr().out
-    assert "kept agent6/norec11 (no session record; review, then: git branch -D" in out
+    assert "kept agent6/norec11 (no session record)\n" in out
     assert "kept 1 (0 merged, 0 unmerged, 1 without a record)" in out
 
 
