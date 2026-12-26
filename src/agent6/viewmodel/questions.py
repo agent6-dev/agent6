@@ -332,7 +332,7 @@ def parent_can_answer(session_dir: pathlib.Path, prompt: state_types.QuestionPro
         True under `harness.parallel.parent_answers`, while the parent runs.
     """
     lineage = None if prompt.from_harness else _lineage(session_dir)
-    # A child's record lies beside its parent's: only a run dispatches a child that asks.
+    # Only a run's model answers its children, and their records lie beside the run's own.
     if lineage is None or not process.worker_is_alive(session_dir.parent / lineage.parent):
         return False
     launches = layout.launch_dir(layout.layout_of(session_dir).state_dir, lineage.group)

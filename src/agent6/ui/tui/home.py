@@ -273,15 +273,13 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self.action_refresh()
 
     def _announce(self, rows: dict[str, viewmodel_listing.SessionSummary]) -> None:
-        """Toast and desktop-notify a session that started waiting or ended since the last poll.
-
-        A child whose question its parent's model can answer needs nobody.
-        """
+        """Toast and desktop-notify a session that started waiting or ended since the last poll."""
         if self._statuses is not None:
             for session_dir in self._runs:
                 summary = rows[session_dir.name]
                 before = self._statuses.get(session_dir.name)
                 notice = attention_notice(before, summary) if before is not None else None
+                # A child whose question its parent's model can answer does not need the operator.
                 if notice is None or (
                     summary.status == "waiting" and viewmodel_questions.waits_on_parent(session_dir)
                 ):
