@@ -205,6 +205,34 @@ def test_repo_connect_keeps_a_global_sign_in(
     sign_in.assert_called_once()
 
 
+def test_connect_on_a_terminal_warns_of_the_missing_key_once(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The warning came after the blank key, before the model list and after the pick."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    setup = """
+from unittest import mock
+from agent6.models import choices
+choices.provider_model_choices = mock.Mock(return_value=["m1", "m2"])
+"""
+    with _connect_on_terminal("anthropic", setup=setup) as (master, proc):
+        shown = terminal.read_pty(master, b"blank for none): ")
+        os.write(master, b"\n")
+        shown += terminal.read_pty(master, b"Model (name or number): ")
+        os.write(master, b"2\n")
+        with contextlib.suppress(OSError):  # the terminal closed
+            while chunk := os.read(master, 4096):
+                shown += chunk.decode()
+        assert proc.wait(timeout=20) == 0
+    warning = "WARNING: no API key for [providers.anthropic] (Anthropic)."
+    assert "Set [models.default] = anthropic/m2" in shown, shown
+    assert shown.count(warning) == 1, shown
+    # Each later command warns again.
+    for args in (["model"], ["model", "default", "anthropic/m1"]):
+        assert cli_entry.cli_main(args) == 0
+        assert capsys.readouterr().err.count(warning) == 1
+
+
 @pytest.mark.parametrize(
     ("name", "backend"), [("bedrock-claude", "anthropic"), ("bedrock-openai", "openai")]
 )

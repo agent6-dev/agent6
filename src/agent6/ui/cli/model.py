@@ -11,6 +11,7 @@ import pathlib
 import sys
 
 from agent6 import kinds, paths
+from agent6.app import reporter
 from agent6.app.session import setup as session_setup
 from agent6.config import io, layer, layer_data, provider_config, secret_store, validation, write
 from agent6.models import choices
@@ -169,32 +170,40 @@ def _print_catalog(config_paths: tuple[pathlib.Path, ...], role: str, provider: 
 
 
 def _warn_unusable_provider(config_paths: tuple[pathlib.Path, ...], provider: str) -> None:
-    """Warn why a displayed or assigned provider cannot run without hiding its models."""
+    """Warn why a displayed or assigned provider cannot run without hiding its models.
+
+    One command warns once: `connect` lists the models and then assigns one.
+
+    Args:
+        config_paths: The `--config` files in command-line order, if any.
+        provider: The provider.
+    """
+    warn = reporter.STDIO_REPORTER.warn_once
     try:
         eff = layer.load_effective(pathlib.Path.cwd(), config_paths)
     except validation.ConfigError:
         return
     entry = eff.config.providers.get(provider)
     if entry is None:
-        common.warn(f"provider {provider!r} is not configured; run `agent6 connect` first.")
+        warn(f"provider {provider!r} is not configured; run `agent6 connect` first.")
         return
     if isinstance(entry, provider_config.ClaudeCodeProviderEntry):
         if (err := claude_code.login_status(entry.binary)) is not None:
-            common.warn(f"provider {provider!r}: {err}")
+            warn(f"provider {provider!r}: {err}")
         return
     if entry.backend == "chatgpt" or entry.oauth is not None:
         if (err := session_setup.sign_in_refusal(provider, entry)) is not None:
-            common.warn(err)
+            warn(err)
         return
     if entry.auth_style == "none" or entry.token_command:
         return
     try:
         key = secret_store.resolve_api_key(provider, entry.api_key_env)
     except secret_store.SecretsError as exc:
-        common.warn(str(exc))
+        warn(str(exc))
         return
     if (err := session_setup.key_refusal(provider, entry, key)) is not None:
-        common.warn(err)
+        warn(err)
 
 
 def _read_route(

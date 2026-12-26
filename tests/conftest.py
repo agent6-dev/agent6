@@ -20,6 +20,7 @@ import tree_sitter_language_pack
 from xdist import workermanage
 
 from agent6 import host_path, kinds
+from agent6.app import reporter as app_reporter
 from agent6.app import sandbox_paths
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
@@ -179,6 +180,12 @@ def _fresh_git_policy(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(git_policy, "_deferred", {})
     yield
     git_jail.close_all()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_warnings() -> None:
+    """Start each test with no warning given: `main` alone keeps what `cli_main` clears."""
+    app_reporter.STDIO_REPORTER.warned.clear()
 
 
 @pytest.fixture(autouse=True)

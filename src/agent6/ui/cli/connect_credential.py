@@ -8,6 +8,7 @@ import pathlib
 import sys
 import time
 
+from agent6.app import reporter
 from agent6.app.session import setup as session_setup
 from agent6.config import provider_config, provider_templates, secret_store, validation
 from agent6.models import cache
@@ -413,6 +414,6 @@ def _report_blank_key(
     elif isinstance(entry, provider_config.ClaudeCodeProviderEntry):
         print("No key entered; a run here uses Claude Code's own login.")
     elif (refusal := session_setup.key_refusal(name, entry, None)) is not None:
-        common.warn(refusal)
+        reporter.STDIO_REPORTER.warn_once(refusal)
     else:
         print("No key entered; assuming an unauthenticated/local endpoint.")
