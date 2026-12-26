@@ -541,7 +541,8 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             modals.ConfirmModal(
                 f"Merge session {session_dir.name}?",
                 "Merges this session's branch into its base using your git.merge_method, as"
-                " `agent6 sessions merge` does. Ref plumbing only: the checkout never moves."
+                " `agent6 sessions merge` does. If the base is checked out, its files are updated"
+                " too; a file with uncommitted changes keeps them. No checkout switches branch."
                 + (f"\n\n{same}" if same else ""),
                 confirm_label="Merge",
             ),
