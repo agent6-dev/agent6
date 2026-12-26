@@ -20,7 +20,8 @@ def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         help=(
             "Write a plan to plan.md without edit tools or automatic commits; approved commands"
             " can still modify files. A planning session asks before running commands even when"
-            " the config approves them; --auto-approve approves them for the session. Execute the"
+            " the config approves them, unless sandbox.protect_workspace keeps the workspace"
+            " read-only to them; --auto-approve approves them for the session. Execute the"
             " plan with `agent6 run --from ID`; read or edit it with `agent6 plan show ID`"
             " or `agent6 plan edit ID`."
         ),
@@ -90,7 +91,8 @@ def _add_ask_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
             "Ask for a prose answer without edit tools or automatic commits; approved commands"
             " can still modify files. No repository is required. On a foreground terminal, bare"
             " `agent6 ask` starts a conversation. An ask asks before running commands even when"
-            " the config approves them; --auto-approve approves them for the session."
+            " the config approves them, unless sandbox.protect_workspace keeps the workspace"
+            " read-only to them; --auto-approve approves them for the session."
         ),
     )
     # `query` is the default verb, so `ask "why ..."` and `ask query "why ..."` are the same.

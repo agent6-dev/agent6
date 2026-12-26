@@ -119,6 +119,22 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
         (("run",), ("Without a terminal the run continues in CLI mode", "cannot be used with -i")),
         (("plan", "run"), ("Without a terminal the plan continues in CLI mode",)),
         (
+            ("plan",),
+            (
+                "A planning session asks before running commands even when the config approves"
+                " them, unless sandbox.protect_workspace keeps the workspace read-only to them;"
+                " --auto-approve approves them for the session.",
+            ),
+        ),
+        (
+            ("ask",),
+            (
+                "An ask asks before running commands even when the config approves them, unless"
+                " sandbox.protect_workspace keeps the workspace read-only to them; --auto-approve"
+                " approves them for the session.",
+            ),
+        ),
+        (
             ("sessions", "compare"),
             ("[harness.parallel].judges rank their changes", "with no ranking from a judge"),
         ),
@@ -136,12 +152,18 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
         "web-bind",
         "run-tui",
         "plan-tui",
+        "plan-commands",
+        "ask-commands",
         "compare-judge",
         "remove-asks",
     ],
 )
-def test_help_states_the_current_scope(command: tuple[str, ...], phrases: tuple[str, ...]) -> None:
+def test_help_states_the_current_scope(
+    monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...], phrases: tuple[str, ...]
+) -> None:
     """Help names the supported scope rather than promising a broader operation."""
+    # On one line: a wrap can split a word at its hyphen.
+    monkeypatch.setenv("COLUMNS", "10000")
     parser = cli_parser.build_parser()
     for name in command:
         parser = _find(parser, name)
