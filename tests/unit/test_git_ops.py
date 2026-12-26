@@ -1098,7 +1098,7 @@ def test_a_merge_stamp_stops_holding_once_the_run_commits_past_it(tmp_path: path
     )
 
     assert not ref_read.merge_stamp_holds(tmp_path, "branchless1", "", tip)
-    # No chain and no branch (auto_prune took both): the claim stands.
+    # No chain and no branch (`sessions prune` took both): the claim stands.
     assert ref_read.merge_stamp_holds(tmp_path, "gone-run111", "", tip)
 
 

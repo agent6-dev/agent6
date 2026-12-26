@@ -101,13 +101,13 @@ def test_auto_merge_takes_the_chain_where_the_branch_was_refused(
     backend: str,
 ) -> None:
     """It read the branch alone, and ended without a word where that was missing."""
-    repo = _repo(tmp_path, monkeypatch, backend, "auto_merge = true", "auto_prune = true")
+    repo = _repo(tmp_path, monkeypatch, backend, "auto_merge = true", "auto_delete_branch = true")
     clones._git(repo, "branch", "agent6")
     clones._run(repo, monkeypatch, "cl-AUTO01")
     chain = ref_read.chain_ref_for("cl-AUTO01")
     assert f"auto_merged {chain} into main (tasks) -> " in capfd.readouterr().err
     assert clones._git(repo, "show", "main:new.txt") == "made by the run\n"
-    # `git.auto_prune` deletes branches: the chain ref stays as the session's record.
+    # `git.auto_delete_branch` deletes branches: the chain ref stays as the session's record.
     assert ref_read.chain_tip(repo, chain) is not None
 
 
@@ -118,7 +118,7 @@ def test_a_last_copy_that_failed_skips_the_automatic_merge(
     backend: str,
 ) -> None:
     """Every checkpoint was copied, so the merge followed the warning of the failed last copy."""
-    repo = _repo(tmp_path, monkeypatch, backend, "auto_merge = true", "auto_prune = true")
+    repo = _repo(tmp_path, monkeypatch, backend, "auto_merge = true", "auto_delete_branch = true")
     copy = execution_finish._copy_last_commits
 
     def full(_self: run_chain.RunChain) -> str:
@@ -138,7 +138,7 @@ def test_a_last_copy_that_failed_skips_the_automatic_merge(
     skipped = f"the last copy of the session's commits into {repo} failed"
     assert f"[agent6] auto_merge skipped: {skipped}\n" in said
     assert "auto_merged" not in said and ref_read.branch_tip_sha(repo, "main") == before
-    # `git.auto_prune` deletes only after a merge.
+    # `git.auto_delete_branch` deletes only after a merge.
     chain = ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-DISK01"))
     assert chain is not None and chain == ref_read.branch_tip_sha(repo, "agent6/cl-DISK01")
 

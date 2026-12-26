@@ -265,7 +265,7 @@ class GitConfig(pydantic.BaseModel):
         ),
     )
     # The hidden chain ref stays as the run's record until `sessions remove`.
-    auto_prune: bool = pydantic.Field(
+    auto_delete_branch: bool = pydantic.Field(
         default=False,
         description=(
             "After an auto-merge, delete the run's branch where `git branch -d` allows it (`merge` "
@@ -311,14 +311,15 @@ class GitConfig(pydantic.BaseModel):
 
     @pydantic.model_validator(mode="after")
     def _check_auto_merge(self) -> GitConfig:
-        """Refuse the stash and prune settings without the setting each depends on.
+        """Refuse the stash and branch settings without the setting each depends on.
 
         Returns:
             The model unchanged.
 
         Raises:
             pydantic.ValidationError: `auto_stash_pop` without `dirty_tree = "stash"`, or
-                `auto_prune` without `auto_merge`, refused at the key that requires the other.
+                `auto_delete_branch` without `auto_merge`, refused at the key that requires the
+                other.
         """
         if self.auto_stash_pop and self.dirty_tree != "stash":
             validation.refuse_at(
@@ -327,11 +328,11 @@ class GitConfig(pydantic.BaseModel):
                 "pre-run there is nothing to restore at run end.",
                 "auto_stash_pop",
             )
-        if self.auto_prune and not self.auto_merge:
+        if self.auto_delete_branch and not self.auto_merge:
             validation.refuse_at(
                 self,
-                "git.auto_prune requires git.auto_merge: pruning a run branch only makes "
+                "git.auto_delete_branch requires git.auto_merge: deleting a run branch only makes "
                 "sense once it has been merged.",
-                "auto_prune",
+                "auto_delete_branch",
             )
         return self

@@ -1288,8 +1288,8 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             {},
         ),
         (
-            '[git]\nauto_prune = true\ndirty_tree = "stash"\n',
-            ("git.auto_prune",),
+            '[git]\nauto_delete_branch = true\ndirty_tree = "stash"\n',
+            ("git.auto_delete_branch",),
             {"git": {"dirty_tree": "stash"}},
         ),
         (

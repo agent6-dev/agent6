@@ -373,6 +373,7 @@ def test_the_source_column_alone_says_what_a_layer_set(repo: pathlib.Path) -> No
     ("old", "new"),
     [
         ('preset = "review"\n', "agent6.preset"),
+        ("[git]\nauto_prune = true\nauto_merge = true\n", "git.auto_delete_branch"),
         ('[git.commit.checkpoint]\nmessage = "model"\n', "git.commit.checkpoint_message"),
         ('[git.commit.squash]\nmessage = "model"\n', "git.commit.squash_message"),
         ('[prompt]\ndecompose = "on"\n', "[harness.prompt]"),

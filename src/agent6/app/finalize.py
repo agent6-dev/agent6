@@ -865,14 +865,14 @@ def finalize_auto_merge(
             f"merge record could not be written: {outcome.stamp_error};"
             " `sessions prune` will call this branch unmerged"
         )
-    # auto_prune is a branch verb: the chain ref stays as the run's record.
+    # auto_delete_branch takes the branch alone: the chain ref stays as the run's record.
     merged = outcome.status == "merged" or outcome.recorded
-    if merged and cfg.git.auto_prune and run_branch == manifest.run_branch:
+    if merged and cfg.git.auto_delete_branch and run_branch == manifest.run_branch:
         if worktree_ops.delete_branch_if_merged(cwd, run_branch):
-            reporter.note(f"auto_pruned {run_branch}")
+            reporter.note(f"auto_delete_branch deleted {run_branch}")
         else:
             reporter.note(
-                f"auto_prune kept {run_branch} (squash-merged, unreachable; "
+                f"auto_delete_branch kept {run_branch} (squash-merged, unreachable; "
                 f"remove with: git branch -D {run_branch})"
             )
 

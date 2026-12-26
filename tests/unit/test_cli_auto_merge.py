@@ -245,7 +245,7 @@ def test_auto_merge_skips_when_base_branch_is_gone(
     assert "failed" in capsys.readouterr().err.lower()
 
 
-def test_auto_prune_deletes_reachable_merge_branch(
+def test_auto_delete_branch_deletes_a_reachable_merge_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
@@ -257,7 +257,7 @@ def test_auto_prune_deletes_reachable_merge_branch(
     )
     cfg = layer.load_effective(tmp_path, ()).config
     git2 = cfg.git.model_copy(
-        update={"auto_merge": True, "auto_prune": True, "merge_method": "merge"}
+        update={"auto_merge": True, "auto_delete_branch": True, "merge_method": "merge"}
     )
     cfg2 = cfg.model_copy(update={"git": git2})
     finmod.finalize_auto_merge(
@@ -266,13 +266,13 @@ def test_auto_prune_deletes_reachable_merge_branch(
         cfg=cfg2,
         reporter=reporter.STDIO_REPORTER,
     )
-    assert _git(tmp_path, "branch", "--list", "agent6/run-AP1111") == ""  # pruned (reachable)
+    assert _git(tmp_path, "branch", "--list", "agent6/run-AP1111") == ""  # deleted (reachable)
 
 
-def test_auto_prune_follows_a_recorded_noop_merge(
+def test_auto_delete_branch_follows_a_recorded_noop_merge(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Auto prune follows a recorded merge whatever it added, a no-op merge included."""
+    """The branch goes after a recorded merge whatever it added, a no-op merge included."""
     monkeypatch.chdir(tmp_path)
     _setup_run_on_branch(
         tmp_path,
@@ -283,7 +283,7 @@ def test_auto_prune_follows_a_recorded_noop_merge(
     _git(tmp_path, "update-ref", "refs/heads/main", "agent6/run-AP3333")  # main has it already
     cfg = layer.load_effective(tmp_path, ()).config
     git2 = cfg.git.model_copy(
-        update={"auto_merge": True, "auto_prune": True, "merge_method": "squash"}
+        update={"auto_merge": True, "auto_delete_branch": True, "merge_method": "squash"}
     )
     finmod.finalize_auto_merge(
         tmp_path,
@@ -292,11 +292,11 @@ def test_auto_prune_follows_a_recorded_noop_merge(
         reporter=reporter.STDIO_REPORTER,
     )
     err = capsys.readouterr().err
-    assert "recorded as merged" in err and "auto_pruned agent6/run-AP3333" in err
+    assert "recorded as merged" in err and "auto_delete_branch deleted agent6/run-AP3333" in err
     assert _git(tmp_path, "branch", "--list", "agent6/run-AP3333") == ""
 
 
-def test_auto_prune_keeps_squash_branch(
+def test_auto_delete_branch_keeps_a_squash_branch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
@@ -308,7 +308,7 @@ def test_auto_prune_keeps_squash_branch(
     )
     cfg = layer.load_effective(tmp_path, ()).config
     git2 = cfg.git.model_copy(
-        update={"auto_merge": True, "auto_prune": True, "merge_method": "squash"}
+        update={"auto_merge": True, "auto_delete_branch": True, "merge_method": "squash"}
     )
     cfg2 = cfg.model_copy(update={"git": git2})
     finmod.finalize_auto_merge(

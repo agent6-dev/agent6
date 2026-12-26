@@ -1009,6 +1009,7 @@ REPLACED_KEYS = {
         " summarise_at_chars use compaction.summarize_at_chars and for task_checkoff use"
         " models.default.task_checkoff"
     ),
+    "git.auto_prune": "renamed config key; use git.auto_delete_branch",
     "git.commit.checkpoint": "moved config key; use git.commit.checkpoint_message",
     "git.commit.squash": "moved config key; use git.commit.squash_message",
     "harness.memory_advisory": (

@@ -211,9 +211,9 @@ def test_auto_merge_works_without_branch_per_run(tmp_path: pathlib.Path) -> None
     assert cfg.git.auto_merge and not cfg.git.branch_per_run
 
 
-def test_auto_prune_requires_auto_merge(tmp_path: pathlib.Path) -> None:
-    body = "[git]\nauto_prune = true\nauto_merge = false\n"
-    with pytest.raises(validation.ConfigError, match="auto_prune requires"):
+def test_auto_delete_branch_requires_auto_merge(tmp_path: pathlib.Path) -> None:
+    body = "[git]\nauto_delete_branch = true\nauto_merge = false\n"
+    with pytest.raises(validation.ConfigError, match="auto_delete_branch requires"):
         config_model.load_config(_write(tmp_path, body))
 
 
