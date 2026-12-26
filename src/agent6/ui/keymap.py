@@ -162,6 +162,7 @@ REVIEW_TEXT = {
     "keys": "Keys & actions",
     "palette": "Command palette",
     "reason": "Reason (required, at most 2,000 characters)",
+    "reason_length": "The reason must have 1 to 2,000 characters.",
     "duplicate": "Duplicate finding ID (for duplicate only)",
     "submit": "Submit",
     "cancel": "Cancel",

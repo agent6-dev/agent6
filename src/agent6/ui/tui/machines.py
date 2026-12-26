@@ -291,7 +291,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self.app.push_screen(modals.SteerModal(), self._on_steer(state_dir))
 
     def _on_steer(self, state_dir: pathlib.Path) -> Callable[[str | None], None]:
-        """Return the steer modal's callback, which re-reads the gate before writing."""
+        """Return the steer modal's callback: it re-reads the gate, writes, and says what it did."""
 
         def cb(answer: str | None) -> None:
             self._steer_open = False
@@ -300,12 +300,20 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 self.app.notify(refusal, severity="warning", timeout=6.0)
                 return
             if answer and answer.strip().lower() == "abort":
-                if not ipc_steer.submit_steer(state_dir, answer):
+                if ipc_steer.submit_steer(state_dir, answer):
+                    self.app.notify(f"stop requested for {state_dir.name}", timeout=4.0)
+                else:
                     self.app.notify(
                         f"could not write the stop request for {state_dir.name}", severity="warning"
                     )
                 return
             ipc_steer.write_steer_answer(state_dir, answer or "")
+            self.app.notify(
+                "steer sent; the agent state reads it at its next step"
+                if answer
+                else "nothing sent; the agent state goes on",
+                timeout=4.0,
+            )
 
         return cb
 

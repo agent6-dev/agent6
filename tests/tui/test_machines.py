@@ -1707,6 +1707,7 @@ class _Pair:
         self.root = tmp_path / "machines" / "pair"
         self.journal = machine_journal.MachineJournal(self.root)
         self.journal.ensure_dirs()
+        _write(self.root / "machine.asm.toml", PAIR)
         self.journal.begin(machine="pair", version=1)
         process.write_worker_pid(self.root, os.getpid())
 
@@ -1905,6 +1906,39 @@ def test_watch_footer_refreshes_when_only_poke_availability_changes(tmp_path: pa
             screen._poll()
             assert asked, "the poll that sees the change asks for the redraw"
             await waits.wait_for(pilot, lambda: dimmed() == [True], "Message dimmed in the footer")
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("turn left", "steer sent; the agent state reads it at its next step"),
+        ("", "nothing sent; the agent state goes on"),
+        ("Abort", "stop requested for 0000-work"),
+    ],
+)
+def test_a_steer_to_a_machine_says_what_became_of_it(
+    tmp_path: pathlib.Path, typed: str, said: str
+) -> None:
+    """The dialog closed and nothing said that the steer was sent; a poke beside it did."""
+    pair = _Pair(tmp_path)
+    pair.enter("0000-work")
+    state = pair.root / "states" / "0000-work"
+
+    async def scenario() -> None:
+        app = machmod._MachineWatchApp(pair.root, pair.spec)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.mounted(pilot, machmod.MachineWatchScreen)
+            await pilot.press("s")
+            box = await waits.mounted(pilot, modals.SteerModal)
+            box.query_one(widgets.TextArea).insert(typed)
+            await pilot.press("ctrl+s")
+            await waits.wait_for(pilot, lambda: bool(app._notifications), "the notice")
+            assert [n.message for n in app._notifications] == [said]
+            assert (state / "stop.request").exists() == (typed == "Abort")
+            if typed != "Abort":
+                assert (state / "steer.answer").read_text(encoding="utf-8") == typed
 
     asyncio.run(scenario())
 

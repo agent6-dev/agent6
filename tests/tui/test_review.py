@@ -296,6 +296,40 @@ def test_selected_finding_shows_its_own_panels_rules(
     asyncio.run(scenario())
 
 
+_NO_REASON = "The reason must have 1 to 2,000 characters."
+
+
+@pytest.mark.parametrize(
+    ("disposition", "reason", "said"),
+    [
+        ("fixed", "  ", _NO_REASON),
+        ("fixed", "x" * 2001, _NO_REASON),
+        ("duplicate", "The same", "duplicate resolution requires another finding ID"),
+    ],
+)
+def test_the_resolve_form_says_what_it_lacks(
+    tmp_path: pathlib.Path, disposition: str, reason: str, said: str
+) -> None:
+    """It answered with pydantic's five lines on `FindingResolution`, cut at the edge of 80x24."""
+    saved = review_helpers.reviewed_session(tmp_path)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await _open_findings(pilot)
+            await pilot.press("s")
+            form = await waits.mounted(pilot, review.DispositionModal)
+            form.query_one("#review-disposition", widgets.Select).value = disposition
+            form.query_one("#review-reason", widgets.TextArea).load_text(reason)
+            await pilot.press("ctrl+s")
+            error = form.query_one("#review-error", widgets.Static)
+            await waits.painted(pilot, error, said)
+            assert _shown(error) == said
+            assert app.screen is form
+
+    asyncio.run(scenario())
+
+
 def test_resolve_and_reopen_record_the_reason_and_tui_source(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -312,7 +346,7 @@ def test_resolve_and_reopen_record_the_reason_and_tui_source(
             await waits.wait_for(pilot, lambda: bool(submit.region), "the submit button layout")
             await pilot.click(submit)
             assert review_actions.read_review(saved.session_dir).version == 1
-            assert app.screen.query_one("#review-error", widgets.Static).content
+            assert _shown(form.query_one("#review-error", widgets.Static)) == _NO_REASON
             app.screen.query_one("#review-reason", widgets.TextArea).load_text(
                 "Reproduced and fixed"
             )

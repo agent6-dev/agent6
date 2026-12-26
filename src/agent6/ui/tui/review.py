@@ -88,7 +88,13 @@ class DispositionModal(screen.ModalScreen[review_records.FindingAction]):
                 reason=reason if self._action == "reopen" else None,
             )
         except pydantic.ValidationError as exc:
-            self.query_one("#review-error", widgets.Static).update(str(exc))
+            lacks = [
+                keymap.REVIEW_TEXT["reason_length"]
+                if "reason" in error["loc"]
+                else error["msg"].removeprefix("Value error, ")
+                for error in exc.errors()
+            ]
+            self.query_one("#review-error", widgets.Static).update("\n".join(lacks))
             return
         self.dismiss(action)
 

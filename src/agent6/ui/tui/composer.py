@@ -70,7 +70,7 @@ def composer_labels(
             return ("what should it do next", "Enter sends · Ctrl-J newline")
         else:
             title = "continue this session"
-        return (title, "Enter resumes · Ctrl-J newline")
+        return (title, "Enter sends and resumes · Ctrl-J newline")
     return ("new session", "Enter starts · Ctrl-J newline")
 
 
@@ -568,6 +568,7 @@ class SteerInput(widgets.TextArea):
     policy = ""  # the session policy's short form, set once the session dir is known
     mode: ComposerMode = "steer"
     allow_empty = False  # Enter on an empty bar submits "": a seeded run needs no task
+    _resumes_bare = False  # the Run menu can resume the session without a message
 
     def set_mode(
         self,
@@ -588,6 +589,9 @@ class SteerInput(widgets.TextArea):
             refusal: Why every resume of this session refuses; the empty bar shows it whole.
         """
         self.mode = mode
+        self._resumes_bare = mode == "resume" and (
+            bool(continue_as) or not (needs_new_work or refusal)
+        )
         title, keys = composer_labels(
             mode, continue_as=continue_as, needs_new_work=needs_new_work, refusal=refusal
         )
@@ -627,6 +631,11 @@ class SteerInput(widgets.TextArea):
             elif text or self.allow_empty:
                 self.post_message(self.Submitted(text))
                 self.clear()
+            else:
+                said = "nothing to send: the message box is empty"
+                if self._resumes_bare:
+                    said += "\nRun menu: Resume this session needs no message"
+                self.notify(said, severity="warning")
         elif event.key in ("ctrl+j", "shift+enter"):
             event.prevent_default()
             event.stop()
