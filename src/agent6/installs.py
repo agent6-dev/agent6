@@ -105,9 +105,9 @@ def local_source(source: str, command: str) -> pathlib.Path:
         OperatorError: A `~user` source names no user.
     """
     try:
-        validation.refuse_unknown_user(command, source)
+        validation.refuse_unknown_user(source)
     except ValueError as exc:
-        raise errors.OperatorError(str(exc)) from None
+        raise errors.OperatorError(f"{command}: {exc}") from None
     return pathlib.Path(source).expanduser()
 
 

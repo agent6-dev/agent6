@@ -61,7 +61,7 @@ class SkillsConfig(pydantic.BaseModel):
         for p in v:
             if not p.startswith(("/", "~")):
                 raise ValueError(f"skills.extra_dirs must be absolute or start with ~: {p!r}")
-            validation.refuse_unknown_user("skills.extra_dirs", p)
+            validation.refuse_unknown_user(p)
         return v
 
     # One value per skill, so contradictory states are unrepresentable.

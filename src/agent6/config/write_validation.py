@@ -269,7 +269,7 @@ def error_about(
     to_repo: bool,
     allow_pack: bool,
 ) -> str | None:
-    """Render one validation error as a message about the key.
+    """Render one validation error as a message about the key, or the key in a table written to it.
 
     Args:
         err: The error.
@@ -295,6 +295,10 @@ def error_about(
     if err["type"] == "missing":
         # The written container is partial; the merged validation catches a genuine absence.
         return None
+    for part in err["loc"][len(io.split_key(key)) :]:
+        if not (validation.is_input_dict(value) and part in value):
+            break  # a place in a list, or the branch of a union: no key
+        key, value = io.render_key((*io.split_key(key), str(part))), value[part]
     if err["type"] in ("bool_parsing", "bool_type"):
         detail = f"expected true or false, got {value!r}"
     elif err["type"] in ("tuple_type", "list_type"):

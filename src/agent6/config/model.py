@@ -329,9 +329,8 @@ class Config(pydantic.BaseModel):
                     self.child_settings(selector, own="reviewer")
         except validation.ConfigError as exc:
             judges = ("harness", "parallel", "judges")
-            why = f"harness.parallel.judges: {exc}"
             validation.refuse_at_keys(
-                type(self).__name__, [(judges, self.harness.parallel.judges, why)]
+                type(self).__name__, [(judges, self.harness.parallel.judges, str(exc))]
             )
         return self
 

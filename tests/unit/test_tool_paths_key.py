@@ -77,7 +77,7 @@ def test_the_default_is_where_uv_pipx_and_cargo_put_programs() -> None:
         ("tools/bin", "sandbox.tool_paths must be absolute or start with '~': 'tools/bin'"),
         ("/opt/../etc", "sandbox.tool_paths must not contain '..': '/opt/../etc'"),
         ("~/../other", "sandbox.tool_paths must not contain '..': '~/../other'"),
-        ("~agent6-no-such-user/bin", "sandbox.tool_paths: no user named in"),
+        ("~agent6-no-such-user/bin", "  - sandbox.tool_paths: no user named in"),
     ],
 )
 def test_an_entry_the_load_refuses(tmp_path: pathlib.Path, entry: str, said: str) -> None:

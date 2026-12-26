@@ -246,7 +246,7 @@ class SandboxConfig(pydantic.BaseModel):
                 raise ValueError(f"sandbox.tool_paths must be absolute or start with '~': {p!r}")
             if ".." in pathlib.Path(p).parts:
                 raise ValueError(f"sandbox.tool_paths must not contain '..': {p!r}")
-            validation.refuse_unknown_user("sandbox.tool_paths", p)
+            validation.refuse_unknown_user(p)
         return v
 
     # On top of /usr /bin /lib /lib64 /etc /dev and the workspace; no effect under `none`.
@@ -430,9 +430,9 @@ def _grant_refusal(key: str, group: tuple[str, ...]) -> str:
     """
     for raw in group:
         try:
-            validation.refuse_unknown_user(key, raw)
+            validation.refuse_unknown_user(raw)
         except ValueError as exc:
-            return str(exc)
+            return f"{key}: {exc}"
         if not pathlib.Path(raw).expanduser().is_absolute():
             return (
                 f"sandbox paths must be absolute (or start with ~): {raw!r}."

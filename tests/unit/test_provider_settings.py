@@ -176,7 +176,7 @@ def test_load_refuses_a_judge_route_that_cannot_take_the_reviewer_temperature() 
             }
         )
     assert (
-        "harness.parallel.judges: models.default.temperature = 0.2 reaches plan/example on "
+        "  - harness.parallel.judges: models.default.temperature = 0.2 reaches plan/example on "
         'backend "chatgpt", which has no temperature field'
     ) in str(error.value)
 

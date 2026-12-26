@@ -408,7 +408,7 @@ def test_the_check_of_a_judge_names_the_reviewers_temperature(
     assert rank.configured_judges(_load(repo), log=pytest.fail)[0].settings.temperature is None
     configure(plan, _REVIEWER)
     _edit("judges = []", 'judges = ["plan/x"]')
-    said = r"harness\.parallel\.judges: models\.reviewer\.temperature = 0\.1 reaches plan/x"
+    said = r"  - harness\.parallel\.judges: models\.reviewer\.temperature = 0\.1 reaches plan/x"
     with pytest.raises(validation.ConfigError, match=said):
         _load(repo)
 

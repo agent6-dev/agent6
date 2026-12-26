@@ -312,19 +312,21 @@ _SERVER = (
     [
         (
             f'[skills]\nextra_dirs = ["{_NO_USER}"]',
-            f"skills.extra_dirs: no user named in '{_NO_USER}'",
+            f"  - skills.extra_dirs: no user named in '{_NO_USER}'",
         ),
         (
             f'[harness.prompt]\nsystem_prompt_file = "{_NO_USER}"',
-            f"harness.prompt.system_prompt_file: no user named in '{_NO_USER}'",
+            f"  - harness.prompt.system_prompt_file: no user named in '{_NO_USER}'",
         ),
         (
             f'{_SERVER}\nextra_read_paths = ["{_NO_USER}"]',
-            f"extra_read_paths: no user named in '{_NO_USER}'",
+            "  - mcp.servers.fs.sandbox.extra_read_paths:"
+            f" extra_read_paths: no user named in '{_NO_USER}'",
         ),
         (
             f'{_SERVER}\nextra_write_paths = ["{_NO_USER}"]',
-            f"extra_write_paths: no user named in '{_NO_USER}'",
+            "  - mcp.servers.fs.sandbox.extra_write_paths:"
+            f" extra_write_paths: no user named in '{_NO_USER}'",
         ),
     ],
 )

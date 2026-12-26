@@ -170,12 +170,11 @@ def refuse_split_model(data: object, where: str) -> None:
         )
 
 
-def refuse_unknown_user(key: str, entry: str) -> None:
+def refuse_unknown_user(entry: str) -> None:
     """Refuse a `~user` path whose user does not exist, which `Path.expanduser` raises on.
 
     Args:
-        key: The config key, as the refusal names it.
-        entry: The configured path.
+        entry: The path the operator gave.
 
     Raises:
         ValueError: `Path.expanduser` cannot expand the entry.
@@ -183,7 +182,7 @@ def refuse_unknown_user(key: str, entry: str) -> None:
     try:
         pathlib.Path(entry).expanduser()
     except RuntimeError:
-        raise ValueError(f"{key}: no user named in {entry!r}") from None
+        raise ValueError(f"no user named in {entry!r}") from None
 
 
 # strict: TOML delivers native types, so a typo must not coerce ("5" is not an int).

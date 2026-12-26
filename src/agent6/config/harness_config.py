@@ -327,27 +327,26 @@ class PromptConfig(pydantic.BaseModel):
         ),
     )
 
-    @pydantic.model_validator(mode="after")
-    def _check_system_prompt_file(self) -> PromptConfig:
+    @pydantic.field_validator("system_prompt_file")
+    @classmethod
+    def _check_system_prompt_file(cls, v: str) -> str:
         """Refuse an override path that is not a file, at config time rather than at run start.
 
+        Args:
+            v: The configured path, "" for none.
+
         Returns:
-            The model unchanged.
+            The path unchanged.
 
         Raises:
-            pydantic.ValidationError: `system_prompt_file` is set and names a user that does not
-                exist, or is not a readable file, refused at that key.
+            ValueError: The path names a user that does not exist, or is not a readable file.
         """
-        if self.system_prompt_file:
-            key = "harness.prompt.system_prompt_file"
-            try:
-                validation.refuse_unknown_user(key, self.system_prompt_file)
-            except ValueError as exc:
-                validation.refuse_at(self, str(exc), "system_prompt_file")
-            p = pathlib.Path(self.system_prompt_file).expanduser()
+        if v:
+            validation.refuse_unknown_user(v)
+            p = pathlib.Path(v).expanduser()
             if not p.is_file():
-                validation.refuse_at(self, f"{key}: not a readable file: {p}", "system_prompt_file")
-        return self
+                raise ValueError(f"not a readable file: {p}")
+        return v
 
 
 class VerifyConfig(pydantic.BaseModel):

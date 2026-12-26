@@ -1472,6 +1472,86 @@ def test_set_takes_a_telemetry_destination_before_its_signal(iso: pathlib.Path) 
     assert _run(["config", "set", "telemetry.traces", "otlp"]) == 0
 
 
+@pytest.mark.parametrize(
+    ("key", "value", "why"),
+    [
+        ("harness.parallel.judges", '["0"]', "parallel child count must be >= 1"),
+        (
+            "harness.prompt.system_prompt_file",
+            '"~agent6-no-such-user/p"',
+            "no user named in '~agent6-no-such-user/p'",
+        ),
+        (
+            "harness.prompt.system_prompt_file",
+            '"/nonexistent"',
+            "not a readable file: /nonexistent",
+        ),
+        (
+            "sandbox.tool_paths",
+            '["~agent6-no-such-user/p"]',
+            "no user named in '~agent6-no-such-user/p'",
+        ),
+        (
+            "skills.extra_dirs",
+            '["~agent6-no-such-user/p"]',
+            "no user named in '~agent6-no-such-user/p'",
+        ),
+    ],
+)
+def test_a_refusal_names_its_key_once(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str, value: str, why: str
+) -> None:
+    """Each line starts with the key, and the text of these validators named it again."""
+    assert _run(["config", "set", key, value]) == 2
+    assert capsys.readouterr() == ("", f"ERROR: {key}: {why}\n")
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    assert not gcfg.exists()
+    gcfg.parent.mkdir(parents=True, exist_ok=True)
+    gcfg.write_text(f"{key} = {value}\n", encoding="utf-8")
+    assert _refuse(["config", "show"]) == 2
+    assert f"\n  - {key}: {why}\n" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("key", "table", "said"),
+    [
+        (
+            "harness",
+            '{ parallel = { judges = ["0"], max_children = 2 } }',
+            "harness.parallel.judges: parallel child count must be >= 1",
+        ),
+        (
+            "presets.x.skills",
+            '{ extra_dirs = ["~agent6-no-such-user/p"] }',
+            "skills.extra_dirs: no user named in '~agent6-no-such-user/p'",
+        ),
+        (
+            "harness",
+            '{ parallel = { max_children = "x" } }',
+            "harness.parallel.max_children: Input should be a valid integer",
+        ),
+        # The branch of `auto` or a number, and the place in a list, are no keys.
+        (
+            "presets.x.compaction",
+            '{ drop_at_chars = "x" }',
+            "compaction.drop_at_chars: Input should be a valid integer",
+        ),
+        (
+            "presets.x.review",
+            '{ reviewers = [{ focus = "a", bogus = 1 }] }',
+            "review.reviewers: unknown key",
+        ),
+    ],
+)
+def test_a_refusal_inside_a_written_table_names_the_key_there(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str, table: str, said: str
+) -> None:
+    """The line named the table alone, so only a text that held the key told which one it was."""
+    assert _run(["config", "set", key, table]) == 2
+    assert capsys.readouterr() == ("", f"ERROR: {said}\n")
+    assert not (iso / "g" / "agent6" / "config.toml").exists()
+
+
 def test_fix_drops_a_sign_in_beside_a_fixed_token_with_its_server(
     iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

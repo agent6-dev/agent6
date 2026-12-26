@@ -51,9 +51,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        validation.refuse_unknown_user("agent6 tui", args.watch)
+        validation.refuse_unknown_user(args.watch)
     except ValueError as exc:
-        print(exc, file=sys.stderr)
+        print(f"agent6 tui: {exc}", file=sys.stderr)
         return 2
     session_dir = pathlib.Path(args.watch).expanduser().resolve()
     if not session_dir.exists():

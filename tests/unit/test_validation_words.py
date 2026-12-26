@@ -94,8 +94,7 @@ def test_config_fix_reports_what_it_keeps_in_plain_words(
     config.write_text('[harness.parallel]\njudges = ["worker", "0"]\n', encoding="utf-8")
     assert _refusal(capsys, "config", "fix") == (
         "ERROR: config still invalid (not an auto-removable entry); fix it by hand:\n"
-        "  - harness.parallel.judges: harness.parallel.judges: parallel child count must be >= 1"
-        + at
+        "  - harness.parallel.judges: parallel child count must be >= 1" + at
     )
 
 
