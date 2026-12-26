@@ -204,7 +204,7 @@ def test_a_merge_that_cannot_happen_says_why_and_offers_no_merge(
     expect(dialog).to_have_accessible_name(f"Session {titles_env.SID} cannot be merged")
     expect(dialog).to_contain_text("hit conflicts in parser.py")
     expect(dialog).to_contain_text("Resolve them by hand:")
-    expect(dialog.get_by_role("button")).to_have_count(1)
+    expect(dialog.get_by_role("button")).to_have_count(2)  # Close and Cancel
     cancel = dialog.get_by_role("button", name="Cancel")
     expect(cancel).to_be_focused()
     expect(dialog.locator("input, label")).to_have_count(0)
