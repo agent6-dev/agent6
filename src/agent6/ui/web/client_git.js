@@ -97,7 +97,9 @@ function refBadge(r) {
 function orderedRefs(refs) {
   return refs.toSorted((a, b) => Number(b.head) - Number(a.head));
 }
+// A file's letter, or its empty place where the page does not know the status.
 function statusBadge(status) {
+  if (!status) return el('span', 'gf-st');
   const s = el('span', 'gf-st st-' + esc(status), status);
   s.title = { A: 'added', M: 'modified', D: 'deleted', R: 'renamed', T: 'type changed', I: 'ignored', U: 'untracked' }[status] || status;
   return s;
@@ -220,15 +222,15 @@ function imagePair(ctx, f) {
 // A changed-file list shared by the commit, working-tree and compare views, as a flat
 // list or a folder tree (the choice kept per browser): a row per file of the view's context,
 // reachable by `data-path`; a click opens the file's diff over the whole tab, `open(ctx, i)`.
-// `total` counts the files that a cut list leaves out too.
+// `listed` are the files that the server sent, and `total` counts those that a cut list leaves out too.
 const FILES_VIEW_KEY = 'a6-files-view';
-function fileList(ctx, {total, truncated}, open, actions) {
+function fileList(ctx, {files: listed, total, truncated}, open, actions) {
   const files = ctx.files;
   const root = el('div', 'gfiles');
   const head = el('div', 'row gf-head'); root.appendChild(head);
   head.appendChild(el('div', 'muted gf-count', plural(total, 'file') + ' changed'));
   const view = el('span', 'gview'); head.appendChild(view);
-  if (truncated) root.appendChild(el('div', 'err gf-note', 'the list is cut: the first ' + files.filter(f => !f.unlisted).length + ' files are shown'));
+  if (truncated) root.appendChild(el('div', 'err gf-note', 'the list is cut: the first ' + listed.length + ' files are shown'));
   const body = el('div'); root.appendChild(body);
   let mode = recall(FILES_VIEW_KEY, 'list');
   const stop = rovingRows(body, '.gf-open, .gtree-dir', '.gf');
@@ -247,8 +249,8 @@ function fileList(ctx, {total, truncated}, open, actions) {
     if (index) { path.appendChild(document.createTextNode(' ')); path.appendChild(el('span', 'gf-index', index)); }
     const link = row.appendChild(el('a', 'gf-open'));
     rowLink(link, f.path.isWellFormed() && diffHash(ctx, f),
-      badge.title + ' ' + f.path + (f.old_path ? ' from ' + f.old_path : '') + (index ? ', ' + index : ''), () => open(ctx, files.indexOf(f)));
-    link.title = badge.title + (index ? ', ' + index : '');
+      (status ? badge.title + ' ' : '') + f.path + (f.old_path ? ' from ' + f.old_path : '') + (index ? ', ' + index : ''), () => open(ctx, files.indexOf(f)));
+    if (status) link.title = badge.title + (index ? ', ' + index : '');
     link.appendChild(path);
     // The row opens the diff, so its paths copy from buttons of their own, over the row's link.
     const copies = row.appendChild(el('span', 'gf-copy'));
@@ -262,7 +264,7 @@ function fileList(ctx, {total, truncated}, open, actions) {
     const under = treeFiles(d);
     if (truncated) return plural(under.length + '+', 'file');
     let add = 0, del = 0;
-    for (const f of under) if (!f.binary) { add += f.additions; del += f.deletions; }
+    for (const f of under) { add += f.additions || 0; del += f.deletions || 0; }
     return plural(under.length, 'file') + ' · +' + add + ' −' + del;
   };
   const paint = () => {
@@ -305,7 +307,7 @@ function filePath(f, short, copy = false) {
 function fileCounts(f) {
   const counts = el('span', 'gf-counts');
   if (f.binary) counts.appendChild(el('span', 'muted', 'binary'));
-  else {
+  else if (f.status) {
     counts.appendChild(el('span', 'add', '+' + f.additions));
     counts.appendChild(el('span', 'del', ' −' + f.deletions));
   }
@@ -816,10 +818,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   const setCompare = (which, v) => { compareQuery = new URLSearchParams(); gitState.compare[which] = v; showCompare(); };
   // The file that the view's address names opens over the view. The address first becomes the one
   // the file has in the view, so Back meets one spelling of it.
-  const openLinked = (ctx, host, holder) => {
+  const openLinked = (ctx, host) => {
     if (ctx.linked) { setViewHash(diffHash(ctx, ctx.linked), true); return showDiff(ctx, ctx.files.indexOf(ctx.linked)); }
     const path = ctx.query.get('path');
-    if (path) host.appendChild(el('div', 'err', holder + ' has no diff for ' + path));
+    if (path) host.appendChild(noDiff(ctx, path));
   };
   // Set a view's address. A link gives its query, and its address takes the place of the one it was
   // written with; a click gives null, and adds an entry.
@@ -830,7 +832,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   const showWorktree = (link = null) => {
     closeDiff();
     selected = anchor = GIT_WORKTREE;
-    const ctx = diffContext('#/git/worktree', wt.base, GIT_WORKTREE, wt.files, link || new URLSearchParams());
+    const ctx = diffContext({holder: 'The working tree', address: '#/git/worktree', base: wt.base, head: GIT_WORKTREE},
+      wt, link || new URLSearchParams());
     viewHash(ctx.address, link);
     markRow(GIT_WORKTREE);
     const held = focusInSide(), path = held?.closest('.gf')?.dataset.path;
@@ -883,7 +886,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     pad.appendChild(wt.files.length ? fileList(ctx, wt, showDiff, fileActions) : el('div', 'empty', 'no uncommitted changes in the working tree'));
     openSide();
     refocus(held === msg ? msg : [...pad.querySelectorAll('.gf')].find(r => r.dataset.path === path)?.querySelector('.gf-open'));
-    return openLinked(ctx, pad, 'The working tree');
+    return openLinked(ctx, pad);
   };
   // `link` is the query of the address that opened the commit, null for a click.
   const showCommit = async (sha, link = null) => {
@@ -903,7 +906,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     catch (e) { if (selected === sha && wait.isConnected && gen === routeGen) { wait.remove(); side.appendChild(failure('err page-pad gd-status', e, () => showCommit(sha, link))); } return; }
     if (selected !== sha || !wait.isConnected || gen !== routeGen) return;
     selected = anchor = c.sha; opened = c;
-    const ctx = diffContext('#/git/commit/' + encodeURIComponent(c.sha), c.base, c.sha, c.files, link || new URLSearchParams());
+    const ctx = diffContext({holder: 'This commit', address: '#/git/commit/' + encodeURIComponent(c.sha), base: c.base, head: c.sha},
+      c, link || new URLSearchParams());
     viewHash(ctx.address, ctx.query);
     markRow(c.sha)?.scrollIntoView({ block: 'nearest' });
     wait.remove();
@@ -944,7 +948,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     pad.appendChild(acts);
     if (c.body) pad.appendChild(commitBody(c.body));
     pad.appendChild(fileList(ctx, c, showDiff));
-    await openLinked(ctx, pad, 'This commit');
+    await openLinked(ctx, pad);
   };
 
   let compareRun = 0;
@@ -994,19 +998,15 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         }
         result.appendChild(sum);
         if (reviewed) result.appendChild(reviewRules(panel.panel));
-        const ctx = diffContext(address, d.base.sha, d.head.sha, d.files, compareQuery, reviewed ? compareQuery.get('panel') : '');
-        const path = compareQuery.get('path');
-        if (reviewed && path && !ctx.linked) {
-          ctx.linked = {path, status: 'M', old_path: '', additions: 0, deletions: 0, unlisted: true};
-          d.files.push(ctx.linked);
-        }
+        const ctx = diffContext({holder: 'This comparison', address, base: d.base.sha, head: d.head.sha,
+          panel: reviewed ? compareQuery.get('panel') : ''}, d, compareQuery);
         result.appendChild(fileList(ctx, d, showDiff));
         reveal = { sha: d.head.sha, top };
         // Without a range (an empty-tree base or a recorded review tree), the head may still be a commit.
         const r = d.commit_range, tips = r ? [r.base, r.head] : reviewed || d.head.sha === GIT_WORKTREE ? [] : [d.head.sha];
         await Promise.all([
           showCompared({ base: d.base.sha, head: d.head.sha, range: r || null, tips }),
-          openLinked(ctx, result, 'This comparison'),
+          openLinked(ctx, result),
         ]);
       } catch (e) {
         if (n !== compareRun || !result.isConnected) return;

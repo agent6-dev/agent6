@@ -13,14 +13,19 @@ function diffBlameRows(host, mode, file) {
     ? row(r, 'head', r.dataset.new) : row(r, 'base', r.dataset.old));
 }
 
-// What the files of a view share: the view's own address, without a query; the two revisions; the
-// files; the query of the address that opened the view; a recorded review's panel; and `linked`,
-// the file that the query names by its own path, else by a rename's old one.
-function diffContext(address, base, head, files, query, panel = '') {
+// What the files of a view share. `view` is the view itself: its `holder`, as its sentences name it;
+// its `address`, without a query; its revisions, `base` and `head`; and a recorded review's `panel`.
+// `query` is that of the address that opened the view, and `linked` the file that it names by its own
+// path, else by a rename's old one. A cut list can lack that file, and a review's finding can name one
+// that did not change: the file then follows the listed ones with its path, all that the page knows.
+function diffContext(view, {files, truncated}, query) {
   const path = query.get('path');
-  const linked = path ? files.find(f => f.path === path) || files.find(f => f.old_path === path) : undefined;
-  return {address, base, head, files, query, panel, linked};
+  let linked = path ? files.find(f => f.path === path) || files.find(f => f.old_path === path) : undefined;
+  if (path && !linked && (view.panel || truncated)) { linked = {path, old_path: ''}; files = [...files, linked]; }
+  return {...view, files, query, linked};
 }
+// The sentence for a file that has no diff in the view.
+function noDiff(ctx, path) { return el('div', 'err', ctx.holder + ' has no diff for ' + path); }
 // The address of a file's diff, or of its view without a file. The linked file keeps the rest of
 // its link, and a review's panel stays for every file. A path that is not UTF-8 has no address.
 function diffHash(ctx, file) {
@@ -69,7 +74,7 @@ function gitDiffViewer(body) {
       if (focused) row.querySelector('.gf-open').focus();
     };
     head.appendChild(back);
-    head.appendChild(statusBadge(f.status));
+    if (f.status) head.appendChild(statusBadge(f.status));
     head.appendChild(filePath(f, false, true));
     head.appendChild(fileCounts(f));
     // The controls keep to one line beside or under the path, scrolled sideways where it is narrow.
@@ -166,6 +171,8 @@ function gitDiffViewer(body) {
     // The states come first, above the patch, so a cut patch reads as cut.
     if (isImagePath(f.path)) box.appendChild(imagePair(ctx, f));
     if (d.binary) box.appendChild(el('div', 'muted gf-note', 'binary file: no text diff'));
+    // A review's finding can be on a file that did not change.
+    if (!d.patch && !ctx.panel) box.appendChild(noDiff(ctx, f.path));
     if (d.truncated) {
       const note = el('div', 'err gf-note', 'the patch is cut at ' + Math.round(d.max_bytes / 1024) + 'KiB ');
       const all = el('button', 'mini', 'Show the whole patch'); all.onclick = () => again(true);

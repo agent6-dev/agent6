@@ -38,7 +38,7 @@ class Element {
   append(...cs) {
     for (const c of cs) this.appendChild(typeof c === 'string' ? el('text', '', c) : c);
   }
-  prepend(c) { this.children.unshift(c); c.parent = this; }
+  prepend(...cs) { this.children.unshift(...cs); for (const c of cs) c.parent = this; }
   insertBefore(c, before) {
     this.children.splice(this.children.indexOf(before), 0, c); c.parent = this;
   }
@@ -319,6 +319,97 @@ assert.ok(!view.querySelector('.git-body').classList.contains('diffing'));
 assert.equal(location.hash, '#/git/commit/' + sha);
 assert.ok(view.querySelector('.gfiles').textContent.includes(file.path));
 """)
+
+
+_CUT_VIEWS = """
+const end = sha => ({sha, short:sha, subject:sha}), who = {name:'t', email:'t@t', date:'2026'};
+const files = ['a.txt', 'b.txt'].map(path => ({path, old_path:'', status:'M', additions:1,
+  deletions:1, unstaged:true}));
+const list = {files, total:3, truncated:true}, asked = [];
+let patch = '@@ -0,0 +1 @@\\n+text\\n';
+getJSON = async url => {
+  if (url === '/api/git/refs') return {head:{sha:'v2'}, refs:[], remotes:[]};
+  if (url === '/api/git/worktree') return {base:'v2', staged:0, ...list};
+  if (url.startsWith('/api/git/graph')) return {commits:[], tips:[], has_more:false};
+  if (url === '/api/git/commit/v2') return {sha:'v2', short:'v2', subject:'two', parents:[],
+    refs:[], author:who, committer:who, base:'v1', ...list};
+  if (url.startsWith('/api/git/compare')) return {base:end('v1'), head:end('v2'), ...list};
+  if (url.startsWith('/api/git/findings')) return {findings:[], read_failures:[]};
+  if (!url.startsWith('/api/git/diff')) throw new Error(url);
+  asked.push(url);
+  return {base:'v1', head:'v2', patch};
+};
+const views = {'#/git/commit/v2':'This commit', '#/git/compare/v1..v2':'This comparison',
+  '#/git/worktree':'The working tree'};
+const open = async hash => { location.hash = hash; await route(); await tick(); };
+"""
+
+
+def test_a_link_to_a_file_past_a_cut_list_opens_its_diff() -> None:
+    """The view looked in the cut list alone, and said that it has no diff for the file."""
+    _run(
+        _CUT_VIEWS
+        + """
+for (const view_ in views) {
+  await open(view_ + '?path=dir%2Fc.txt');
+  assert.ok(asked.pop()?.includes('&path=dir%2Fc.txt&'), view_ + ': no diff was read');
+  assert.equal(location.hash, view_ + '?path=dir%2Fc.txt');
+  const head = view.querySelector('.git-diff-head');
+  assert.equal(head.querySelector('.gf-path').textContent, 'dir/c.txt');
+  assert.equal(head.querySelector('.gf-st'), null);
+  assert.equal(head.querySelector('.gf-counts').textContent, '');
+  head.children[0].onclick();
+  assert.equal(location.hash, view_);
+  const rows = view.querySelectorAll('.gf'), row = rows[2];
+  assert.equal(rows.length, 3);
+  assert.equal(row.querySelector('.gf-st').textContent, '');
+  assert.equal(row.querySelector('.gf-counts').textContent, '');
+  assert.equal(row.querySelector('.gf-open')['aria-label'], 'dir/c.txt');
+  assert.ok(!row.querySelector('.gf-open').title);
+  assert.equal(view.querySelector('.gf-count').textContent, '3 files changed');
+  assert.equal(view.querySelector('.gf-note').textContent,
+    'the list is cut: the first 2 files are shown');
+  assert.equal(files.length, 2, 'the row went into the payload');
+}
+"""
+    )
+
+
+def test_a_folder_counts_no_lines_for_the_file_that_a_reviews_link_adds() -> None:
+    """The page knows the path alone, and an unknown count would make the folder's sum `NaN`."""
+    _run("""
+const list = {files:[{path:'dir/a.txt', old_path:'', status:'M', additions:2, deletions:1},
+  {path:'dir/b.bin', old_path:'', status:'M', additions:null, deletions:null, binary:true}],
+  total:2, truncated:false};
+const ctx = diffContext({holder:'This comparison', address:'#/git/compare/a..b', base:'a',
+  head:'b', panel:'p'}, list, new URLSearchParams('path=dir/c.txt'));
+remember('a6-files-view', 'tree');
+const tree = fileList(ctx, list, () => {});
+assert.equal(tree.querySelector('.gtree-note').textContent, '3 files · +2 \\u22121');
+assert.equal(tree.querySelectorAll('.gf').length, 3);
+""")
+
+
+def test_a_linked_file_that_did_not_change_is_said_to_have_no_diff() -> None:
+    """A cut list cannot tell that the file did not change, and its diff alone is an empty pane."""
+    _run(
+        _CUT_VIEWS
+        + """
+patch = '';
+const said = () => view.querySelector('.git-diff-body').querySelectorAll('.err')
+  .map(e => e.textContent);
+for (const [view_, holder] of Object.entries(views)) {
+  await open(view_ + '?path=dir%2Fc.txt');
+  assert.deepEqual(said(), [holder + ' has no diff for dir/c.txt']);
+}
+list.truncated = false;
+await open('#/git/commit/v2?path=dir%2Fc.txt');
+assert.equal(view.querySelector('.git-diff-body'), null, 'a whole list has no row for it');
+assert.ok(view.querySelector('.git-side').textContent.includes(
+  'This commit has no diff for dir/c.txt'));
+assert.equal(asked.length, 3);
+"""
+    )
 
 
 def test_a_comparison_that_ended_opens_again_without_its_links_file() -> None:

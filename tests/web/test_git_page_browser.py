@@ -1172,6 +1172,133 @@ def test_a_cut_list_of_files_gives_the_total(
     assert errors == [], errors
 
 
+def _three_changes(path: pathlib.Path, change: str = "changed") -> str:
+    """Edit two files of a new repository and leave a third added, deleted or changed.
+
+    Returns:
+        The commit that the uncommitted changes are on; `same.txt` stays as it is there.
+    """
+    names = ("a.txt", "b.txt", "dir/c.txt")
+    (path / "dir").mkdir()
+    for name in (*(names[:2] if change == "added" else names), "same.txt"):
+        (path / name).write_text("one\n", encoding="utf-8")
+    _git(path, "init", "-q", "-b", "main")
+    _git(path, "add", "-A")
+    _git(path, "commit", "-q", "-m", "one")
+    for name in names:
+        (path / name).write_text("two\n", encoding="utf-8")
+    if change == "deleted":
+        (path / names[2]).unlink()
+    return _git(path, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("change", ["added", "deleted", "changed"])
+@pytest.mark.parametrize("view", ["commit", "compare", "worktree"])
+def test_a_link_to_a_file_past_a_cut_list_opens_its_diff(
+    open_page: OpenPage,
+    port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    view: str,
+    change: str,
+) -> None:
+    """The view looked in the cut list alone, and said that it has no diff for the file."""
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(git_model, "FILES_MAX", 2)
+    base = _three_changes(tmp_path, change)
+    if view != "worktree":
+        _git(tmp_path, "add", "-A")
+        _git(tmp_path, "commit", "-q", "-m", "two")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    addresses = {"commit": f"commit/{head}", "compare": f"compare/{base}..{head}"}
+    address = f"http://127.0.0.1:{port}/#/git/{addresses.get(view, view)}"
+    linked = address + "?path=dir%2Fc.txt"
+    page, errors = open_page(port)
+    page.goto(linked)
+    lines = {"added": ["+two"], "deleted": ["-one"], "changed": ["-one", "+two"]}
+    expect(page.locator(".git-diff .dl:is(.add, .del)")).to_have_text(lines[change])
+    expect(page).to_have_url(linked)
+    diff = page.locator(".git-diff-head")
+    expect(diff.locator(".gf-path")).to_have_text("dir/c.txt")
+    expect(diff.locator(".gf-st, .gf-counts > *")).to_have_count(0)
+    diff.get_by_role("button", name="Files", exact=True).click()
+    expect(page).to_have_url(address)
+    side = page.locator(".git-side")
+    rows, link = side.locator(".gf"), side.locator(".gf-open").last
+    expect(side.locator(".gf-note")).to_have_text("the list is cut: the first 2 files are shown")
+    expect(side.locator(".gf-count")).to_have_text("3 files changed")
+    expect(rows.locator(".gf-path")).to_have_text(["a.txt", "b.txt", "dir/c.txt"])
+    expect(rows.locator(".gf-st")).to_have_text(["M", "M", ""])
+    expect(rows.locator(".gf-counts")).to_have_text(["+1 −1", "+1 −1", ""])  # noqa: RUF001
+    expect(link).to_have_accessible_name("dir/c.txt")
+    assert link.get_attribute("title") is None
+    lefts = "ps => ps.map(p => p.getBoundingClientRect().left)"
+    assert len(set(rows.locator(".gf-path").evaluate_all(lefts))) == 1
+    link.click()
+    expect(page).to_have_url(linked)
+    expect(page.locator(".git-diff .dl:is(.add, .del)")).to_have_text(lines[change])
+    assert errors == [], errors
+
+
+def test_the_row_that_a_link_adds_to_the_working_tree_stays_out_of_its_next_paint(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The working tree's answer stays on the page, so a row put into it came back each time."""
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(git_model, "FILES_MAX", 2)
+    _three_changes(tmp_path)
+    page, errors = open_page(port)
+    rows = page.locator(".git-side .gf")
+    files = page.get_by_role("button", name="Files", exact=True)
+    linked = f"http://127.0.0.1:{port}/#/git/worktree?path=dir/c.txt"
+    page.goto(linked)
+    files.click()
+    expect(rows).to_have_count(3)
+    expect(rows.last.locator(".gf-acts")).to_have_count(0)  # the page knows its path alone
+    page.locator(".gc-row", has_text="one").click()
+    expect(page.locator(".gd-subject")).to_have_text("mainone")
+    page.locator(".gc-wt").click()
+    expect(page.get_by_role("heading", name="Working tree")).to_be_visible()
+    expect(rows).to_have_count(2)
+    page.goto("about:blank")
+    page.goto(linked)
+    files.click()
+    expect(rows).to_have_count(3)
+    rows.first.get_by_role("button", name="Stage", exact=True).click()
+    expect(rows.first.get_by_role("button", name="Unstage", exact=True)).to_be_visible()
+    expect(rows).to_have_count(2)
+    note = page.locator(".git-side .gf-note")
+    expect(note).to_have_text("the list is cut: the first 2 files are shown")
+    assert errors == [], errors
+
+
+@pytest.mark.parametrize(
+    ("path", "said"),
+    [
+        ("no/such.txt", "no file 'no/such.txt' in either revision"),
+        ("same.txt", "The working tree has no diff for same.txt"),
+    ],
+)
+def test_a_linked_file_without_a_diff_past_a_cut_list_says_so(
+    open_page: OpenPage,
+    port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    said: str,
+) -> None:
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(git_model, "FILES_MAX", 2)
+    _three_changes(tmp_path)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/git/worktree?path={path}")
+    expect(page.locator(".git-diff-body .err")).to_have_text(said)
+    assert [e for e in errors if "422" not in e] == []  # the unknown path's response
+
+
 def test_a_segmented_toggle_draws_one_seam_and_a_whole_focus_ring(
     open_page: OpenPage, git_port: int
 ) -> None:

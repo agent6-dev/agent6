@@ -292,6 +292,31 @@ def test_a_cut_reviews_note_leaves_out_the_file_a_link_adds(
     assert not errors
 
 
+def test_the_file_that_a_reviews_link_adds_shows_its_path_alone(
+    open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """The row and the diff's head read `M` and `+0 -0`, for a file that did not change."""
+    from playwright.sync_api import expect
+
+    port, revs = evidence
+    page, errors = open_page(port)
+    page.goto(
+        f"http://127.0.0.1:{port}/#/git/compare/{revs['base']}..{revs['head']}"
+        "?panel=panel&finding=file&path=context.txt&side=head"
+    )
+    head = page.locator(".git-diff-head")
+    expect(page.locator('.git-diff [data-finding="file"]')).to_be_visible()
+    expect(page.locator(".git-diff-body > .err")).to_have_count(0)
+    expect(head.locator(".gf-path")).to_have_text("context.txt")
+    expect(head.locator(".gf-st, .gf-counts > *")).to_have_count(0)
+    head.get_by_role("button", name="Files", exact=True).click()
+    row = page.locator(".gcmp .gf[data-path='context.txt']")
+    expect(row.locator(".gf-st")).to_be_empty()
+    expect(row.locator(".gf-counts")).to_be_empty()
+    expect(row.locator(".gf-open")).to_have_accessible_name("context.txt")
+    assert not errors
+
+
 def test_a_rule_separates_findings_without_framing_each_one(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:
