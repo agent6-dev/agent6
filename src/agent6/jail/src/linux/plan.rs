@@ -188,15 +188,17 @@ pub fn floor_attributes(floor: MsFlags) -> (u64, u64) {
     (set, libc::MOUNT_ATTR_RDONLY & !set)
 }
 
-const SYSTEM_BINDS: [&str; 7] = [
-    "/usr",
-    "/bin",
-    "/sbin",
-    "/lib",
-    "/lib64",
-    "/etc/alternatives",
-    "/etc/fonts",
-];
+const fn system_binds() -> [&'static str; 7] {
+    [
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/etc/alternatives",
+        "/etc/fonts",
+    ]
+}
 
 #[derive(Debug, PartialEq)]
 pub struct MountSpec<'a> {
@@ -237,30 +239,83 @@ pub enum RootStep<'a> {
 
 const OLD_ROOT: &str = "/.old_root";
 
-pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<RootStep<'a>> {
-    use RootStep::*;
-    use TreeFailure::*;
-    let tmpfs = |source, target, options| {
-        Mount(MountSpec {
-            source,
-            target,
-            fs_type: "tmpfs",
-            flags: RW_FLOOR,
-            options,
-        })
-    };
-    // Real paths keep absolute references valid without a second alias to mask.
-    let bind = |source: &'a Path, flags| MountSpec {
+fn tmpfs<'a>(source: &'a Path, target: PathBuf, options: &'static str) -> RootStep<'a> {
+    RootStep::Mount(MountSpec {
+        source,
+        target,
+        fs_type: "tmpfs",
+        flags: RW_FLOOR,
+        options,
+    })
+}
+
+// Real paths keep absolute references valid without a second alias to mask.
+fn bind<'a>(root: &Path, source: &'a Path, flags: MsFlags) -> MountSpec<'a> {
+    MountSpec {
         source,
         target: paths::under_root(root, source),
         fs_type: "",
         flags,
         options: "",
+    }
+}
+
+fn system_steps<'a>(
+    mut steps: Vec<RootStep<'a>>,
+    root: &Path,
+    flags: MsFlags,
+) -> Vec<RootStep<'a>> {
+    for path in system_binds() {
+        let mount = bind(root, Path::new(path), flags);
+        steps.push(RootStep::Tree(mount, RO_FLOOR, TreeFailure::SkipMissing));
+    }
+    steps
+}
+
+// Recursive, because Aeneas does not translate it as a loop.
+fn tool_steps<'a>(
+    mut steps: Vec<RootStep<'a>>,
+    policy: &'a Policy,
+    names: &'a [PathBuf],
+    root: &Path,
+    flags: MsFlags,
+) -> Vec<RootStep<'a>> {
+    let Some((name, names)) = names.split_first() else {
+        return steps;
     };
+    let tool = MountSpec {
+        source: paths::grant_source(policy, name),
+        ..bind(root, name, flags)
+    };
+    steps.push(RootStep::Tree(tool, RO_FLOOR, TreeFailure::SkipFailed));
+    tool_steps(steps, policy, names, root, flags)
+}
+
+fn device_steps<'a>(
+    mut steps: Vec<RootStep<'a>>,
+    policy: &'a Policy,
+    root: &Path,
+) -> Vec<RootStep<'a>> {
+    for path in device_reads() {
+        steps.push(RootStep::DeviceIfPresent(bind(
+            root,
+            Path::new(path),
+            MsFlags::MS_BIND,
+        )));
+    }
+    for path in &policy.extra_device_paths {
+        steps.push(RootStep::CheckedDevice(bind(root, path, MsFlags::MS_BIND)));
+    }
+    steps
+}
+
+pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<RootStep<'a>> {
+    use RootStep::*;
+    use TreeFailure::*;
     let recursive = MsFlags::MS_BIND | MsFlags::MS_REC;
     // A recursive bind of /tmp must skip the whole stage. Otherwise the
     // workspace floor could make copies of the root's read-only binds writable.
-    let mut steps = vec![
+    let steps = Vec::from([
         tmpfs(Path::new("tmpfs"), stage.into(), ""),
         Mount(MountSpec {
             source: Path::new(""),
@@ -271,37 +326,23 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
         }),
         CreateRoot,
         tmpfs(root, root.into(), "size=64m"),
-    ];
-    for dir in ["proc", "tmp", "dev", "etc", "home", "root"] {
-        steps.push(Dir(root.join(dir)));
-    }
-    for path in SYSTEM_BINDS {
-        steps.push(Tree(
-            bind(Path::new(path), recursive),
-            RO_FLOOR,
-            SkipMissing,
-        ));
-    }
+        Dir(root.join("proc")),
+        Dir(root.join("tmp")),
+        Dir(root.join("dev")),
+        Dir(root.join("etc")),
+        Dir(root.join("home")),
+        Dir(root.join("root")),
+    ]);
+    let mut steps = system_steps(steps, root, recursive);
     // Build caches outgrow the root. Helpers under HOME need exec. Bind tools
     // after the tmpfs so it cannot cover a tool installed under /tmp.
     steps.push(tmpfs(Path::new(""), root.join("tmp"), "size=1g"));
     steps.push(Home(root.join("tmp/agent6-home")));
-    for path in &policy.tool_paths {
-        let tool = MountSpec {
-            source: paths::grant_source(policy, path),
-            ..bind(path, recursive)
-        };
-        steps.push(Tree(tool, RO_FLOOR, SkipFailed));
-    }
+    let mut steps = tool_steps(steps, policy, &policy.tool_paths, root, recursive);
     steps.push(Dir(root.join("proc")));
     // Plain binds keep the nodes usable. No /dev/tty: it would give the child
     // a channel to the host terminal. Only the private devpts supplies ptys.
-    for path in device_reads() {
-        steps.push(DeviceIfPresent(bind(Path::new(path), MsFlags::MS_BIND)));
-    }
-    for path in &policy.extra_device_paths {
-        steps.push(CheckedDevice(bind(path, MsFlags::MS_BIND)));
-    }
+    let mut steps = device_steps(steps, policy, root);
     steps.push(Dir(root.join("dev/shm")));
     steps.push(tmpfs(Path::new("tmpfs"), root.join("dev/shm"), "mode=1777"));
     steps.push(Dir(root.join("dev/pts")));
@@ -317,7 +358,7 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     // A containing grant must not cover the workspace, nor the workspace a
     // grant inside it. Protection and masks must cover both.
     steps.push(Grants(paths::GrantPass::Outside));
-    let workspace = bind(&policy.cwd, recursive);
+    let workspace = bind(root, &policy.cwd, recursive);
     let cwd = workspace.target.clone();
     steps.push(Tree(workspace, RW_FLOOR, Required));
     steps.push(Grants(paths::GrantPass::Inside));
@@ -328,7 +369,7 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     steps.push(SealMasks);
     // No later mount can cover a link.
     steps.push(HomeLinks(paths::under_root(root, &policy.home)));
-    steps.push(Pivot(root.join(OLD_ROOT.trim_start_matches('/'))));
+    steps.push(Pivot(paths::under_root(root, Path::new(OLD_ROOT))));
     steps
 }
 

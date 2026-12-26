@@ -29,7 +29,7 @@ _PROGRAM_ROOTS = (
     pathlib.Path("/lib"),
     pathlib.Path("/lib64"),
 )
-# The folders a `full` jail shows whole. tests/security pins them to the launcher's SYSTEM_BINDS.
+# The folders a `full` jail shows whole. tests/security pins them to the launcher's `system_binds`.
 SYSTEM_BINDS = (*_PROGRAM_ROOTS, pathlib.Path("/etc/alternatives"), pathlib.Path("/etc/fonts"))
 # The folders a `full` jail builds itself: it shows a part of the host's alone.
 _BUILT_ROOTS = (pathlib.Path("/etc"), pathlib.Path("/dev"))

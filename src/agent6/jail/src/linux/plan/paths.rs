@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use nix::errno::Errno;
 use nix::mount::MsFlags;
 
-use super::{MountSpec, Plan, RO_FLOOR, RW_FLOOR, SYSTEM_BINDS};
+use super::{system_binds, MountSpec, Plan, RO_FLOOR, RW_FLOOR};
 use crate::Policy;
 
 impl Plan {
@@ -349,7 +349,7 @@ impl GrantPass {
 }
 
 fn under_system_bind(name: &Path) -> bool {
-    SYSTEM_BINDS.iter().any(|dir| name.starts_with(dir))
+    system_binds().iter().any(|dir| name.starts_with(dir))
 }
 
 impl fmt::Display for Grant<'_> {

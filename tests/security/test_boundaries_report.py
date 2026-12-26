@@ -3,7 +3,7 @@
 """`agent6 check sandbox` tells the truth about what the launcher enforces.
 
 The report's system-path lists are Python mirrors of lists the Rust launcher owns:
-SYSTEM_BINDS, and the `partial` system read, write and device grants. The `partial`
+`system_binds`, and the `partial` system read, write and device grants. The `partial`
 hide_paths preflight reads them too. A drift from the enforcer would make the report or the
 preflight lie, so the mirrors are pinned against the launcher's source text.
 """
@@ -51,15 +51,10 @@ def _listed(name: str) -> tuple[str, ...]:
 
 
 def test_full_system_binds_mirror_the_launcher() -> None:
-    assert (
-        "for path in SYSTEM_BINDS { steps.push(Tree(bind(Path::new(path), recursive),"
-        in _function("root_steps")
-    )
-    src = (_LINUX / "plan.rs").read_text(encoding="utf-8")
-    table = re.search(r"const SYSTEM_BINDS[^=]*=\s*\[(.*?)\];", src, re.S)
-    assert table, "SYSTEM_BINDS not found in plan.rs"
-    launcher = tuple(re.findall(r'"([^"]+)"', table[1]))
-    assert launcher == tuple(map(str, tool_paths.SYSTEM_BINDS))
+    assert "system_steps(steps, root, recursive)" in _function("root_steps")
+    mount = "let mount = bind(root, Path::new(path), flags); steps.push(RootStep::Tree(mount,"
+    assert f"for path in system_binds() {{ {mount}" in _function("system_steps")
+    assert _listed("system_binds") == tuple(map(str, tool_paths.SYSTEM_BINDS))
 
 
 def test_partial_ro_base_mirrors_the_launcher() -> None:
@@ -90,8 +85,9 @@ def test_partial_device_nodes_mirror_the_launcher() -> None:
     assert "rules.push(fixed(path, access));" in _function("fixed_rules")
     write = "rules.push(fixed(path, AccessFs::WriteFile));"
     assert f"for path in device_writes() {{ {write} }}" in _function("full_rules")
-    step = "steps.push(DeviceIfPresent(bind(Path::new(path), MsFlags::MS_BIND)));"
-    assert f"for path in device_reads() {{ {step} }}" in _function("root_steps")
+    assert "device_steps(steps, policy, root)" in _function("root_steps")
+    step = "steps.push(RootStep::DeviceIfPresent(bind(root, Path::new(path), MsFlags::MS_BIND)));"
+    assert f"for path in device_reads() {{ {step} }}" in _function("device_steps")
     assert _listed("device_reads") == sandbox_paths.PARTIAL_DEVICE_NODES
     assert _listed("device_writes") == sandbox_paths.DEVICE_WRITES
 
