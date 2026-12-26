@@ -402,8 +402,6 @@ def _cmd_skills_install(
             )
     if _print_disabled_notes(installed, config_paths):
         print(common.sgr("Installed; `agent6 skills list` shows the effective state.", "2"))
-    else:
-        print(common.sgr("Enabled and active now; `agent6 skills list` to review.", "2"))
     return 0
 
 
@@ -415,7 +413,7 @@ def _print_disabled_notes(installed: list[str], config_paths: tuple[pathlib.Path
         config_paths: The `--config` files in command-line order, if any.
 
     Returns:
-        Whether any was named; the closing line must not then read "active".
+        Whether any was named.
     """
     disabled = sorted(n for n in installed if _state_map(config_paths).get(n) == "disabled")
     for name in disabled:

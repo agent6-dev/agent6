@@ -639,6 +639,33 @@ def test_watch_follows_a_live_machine_in_a_wait(
     assert "WAITING" in capsys.readouterr().out
 
 
+def test_attach_names_the_poke_command_once_and_only_in_a_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every watch began with the poke command, also of a machine that never waits."""
+    monkeypatch.chdir(tmp_path)
+    _stalled_instance(tmp_path, parked=False)
+    inst = paths.state_dir(tmp_path) / "machines" / "tiny"
+    process.write_worker_pid(inst, os.getpid())
+    journal = machine_journal.MachineJournal(inst)
+    wait = machine_journal.PendingWait(state="route", wake_epoch=None)
+    hint = "poke a waiting machine from another shell: agent6 machine poke tiny [--message TEXT]"
+    polls: list[int] = []
+
+    def poll(_seconds: float) -> None:
+        polls.append(capsys.readouterr().err.count(hint))
+        if len(polls) in (2, 5):
+            journal.write_pending_wait(wait)
+        elif len(polls) == 4:
+            journal.clear_pending_wait()
+        elif len(polls) == 7:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(time, "sleep", poll)
+    assert entry.main(["attach", "tiny"]) == 0
+    assert polls == [0, 0, 1, 0, 0, 0, 0]
+
+
 def test_attach_shows_each_agent_state_as_a_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

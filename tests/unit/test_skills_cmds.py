@@ -696,17 +696,19 @@ def test_update_follows_an_upstream_rename(
 def test_install_names_a_surviving_disabled_state(
     env: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A reinstall under a name whose state is "disabled" never claims "Enabled and active now"."""
+    """A reinstall under a "disabled" name says so; an active install ends with its rows."""
     src = _write_skill_file(env / "src" / "SKILL.md", "sleeper")
     assert cli_skills_cmds._cmd_skills_install(str(src), force=False) == 0
+    shown = "Installed sleeper\n  Use when testing sleeper.\n"
+    assert capsys.readouterr().out == shown
     cli_skills_cmds._cmd_skills_disable("sleeper", repo=False)
     assert cli_skills_cmds._cmd_skills_remove("sleeper") == 0
     out = capsys.readouterr().out
     assert 'skills.state.sleeper = "disabled" remains' in out
     assert cli_skills_cmds._cmd_skills_install(str(src), force=False) == 0
     out = capsys.readouterr().out
-    assert "Enabled and active now" not in out
-    assert 'skills.state.sleeper = "disabled"' in out
+    assert out.startswith(shown) and 'skills.state.sleeper = "disabled"' in out
+    assert out.endswith("Installed; `agent6 skills list` shows the effective state.\n")
 
 
 def test_enable_clears_a_state_leaf_whose_skill_is_gone(
@@ -867,7 +869,7 @@ def test_a_config_defect_reaches_the_crash_path_and_an_unreadable_config_degrade
     """Only a ConfigError reads as "config unreadable"; anything else reaches the crash reporter.
 
     A config read that catches every exception makes a defect inside the config subsystem read as
-    nothing at all, and `skills install` closes with "Enabled and active now".
+    nothing at all, and `skills install` names no disabled state.
     """
     from agent6.config import validation
 

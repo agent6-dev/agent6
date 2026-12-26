@@ -441,12 +441,14 @@ class _Follower:
         root: The instance dir.
         cursor: What was printed already.
         view: The conversation of the newest agent state; None before the machine enters one.
+        poke_shown: The poke command was printed; a machine that polls waits many times.
     """
 
     machine_id: str
     root: pathlib.Path
     cursor: machine_watch.MachineWatchCursor
     view: console_render.ConsoleView | None = None
+    poke_shown: bool = False
 
     def show(self, ms: machine_state.MachineState) -> None:
         """Print what happened since the last poll.
@@ -475,6 +477,18 @@ class _Follower:
                 sys.stdout, session_id=f"{self.machine_id} · {name.split('-', 1)[-1]}"
             )
             self._converse()
+
+    def name_poke(self, ms: machine_state.MachineState) -> None:
+        """Print the poke command the first time the machine is seen in a wait."""
+        if self.poke_shown or _armed_wait_tolerant(self.root, ms)[0] is None:
+            return
+        self.poke_shown = True
+        with self.view.pause() if self.view is not None else contextlib.nullcontext():
+            print(
+                "[agent6] poke a waiting machine from another shell: "
+                f"agent6 machine poke {self.machine_id} [--message TEXT]",
+                file=sys.stderr,
+            )
 
     def _say(self, line: str) -> None:
         """Print a line of the machine's own, clear of the conversation's spinner."""
@@ -544,6 +558,7 @@ def _follow(
                     # No session.stop settled the call the worker died on.
                     follower.view.settle_dead("the worker died")
                 return end
+            follower.name_poke(ms)
             time.sleep(0.5)
     except KeyboardInterrupt:
         return 0, "\n[agent6] watch: stopped.", sys.stderr
@@ -578,11 +593,6 @@ def _cmd_machine_watch(machine_id: str) -> int:
             return 0 if ms.ended.status == "ok" else 1
         if (end := _watch_liveness_exit(root, machine_id, ms)) is None:
             print("\n[agent6] watching (Ctrl-C to stop)...", file=sys.stderr)
-            print(
-                "[agent6] poke a waiting machine from another shell: "
-                f"agent6 machine poke {machine_id} [--message TEXT]",
-                file=sys.stderr,
-            )
             cursor = machine_watch.MachineWatchCursor(seen_steps=len(ms.transitions))
             cursor.seed_notifications(ms)  # history already rendered by the overview
             end = _follow(_Follower(machine_id, root, cursor), spec, journal)
