@@ -68,6 +68,13 @@ if TYPE_CHECKING:
     from agent6.sessions import event_log
 
 
+def _first_eight(paths: Sequence[str]) -> str:
+    """Return the first eight paths, then how many more there are."""
+    shown = [terminal.printable_name(p) for p in paths[:8]]
+    more = len(paths) - len(shown)
+    return ", ".join(shown) + (f", +{more} more" if more else "")
+
+
 @dataclasses.dataclass
 class Harness:
     """Drive one execution of the agent loop over a session.
@@ -376,14 +383,16 @@ class Harness:
         if self.operator_edits:
             # The model's last read of these files is stale; said before the steer that
             # started this execution, so the steer stays the operator's last word.
-            shown = [terminal.printable_name(p) for p in self.operator_edits[:8]]
-            more = len(self.operator_edits) - len(shown)
-            names = ", ".join(shown) + (f", +{more} more" if more else "")
+            names = _first_eight(self.operator_edits)
+            uncommitted = self.chain.uncommitted(self.operator_edits)
+            edits = "the edits"
+            if len(uncommitted) < len(self.operator_edits):
+                edits += f" to {_first_eight(uncommitted)}"
+            left = f" and left {edits} uncommitted in the working tree" if uncommitted else ""
             conversation.notice(
                 notices.render(
                     notices.Topic.RESUME,
-                    f"The operator changed {names} since the last execution and left the"
-                    " edits uncommitted in the working tree.",
+                    f"The operator changed {names} since the last execution{left}.",
                 )
             )
             self.log(f"LOOP: operator edits kept in the tree: {names}")

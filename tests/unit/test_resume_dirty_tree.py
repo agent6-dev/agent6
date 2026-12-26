@@ -967,6 +967,49 @@ def test_resume_names_the_files_the_operator_kept_in_the_tree_to_the_model(
     assert (repo / "a.py").read_text(encoding="utf-8") == "x = 2\n"
 
 
+@pytest.mark.parametrize("control", ["agent6", "model"])
+@pytest.mark.parametrize(
+    ("change", "told"),
+    [
+        ("commit a.py", "a.py since the last execution."),
+        (
+            "commit a.py, edit b.py",
+            "a.py, b.py since the last execution and left the edits to b.py uncommitted in the"
+            " working tree.",
+        ),
+        (
+            "stage a rename",
+            "b.py, b.rst since the last execution and left the edits uncommitted in the working"
+            " tree.",
+        ),
+    ],
+)
+def test_resume_calls_only_what_differs_from_head_uncommitted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, control: str, change: str, told: str
+) -> None:
+    """The model read that a change the operator had committed was uncommitted.
+
+    The paths come from a comparison with the last end's tree, which says nothing of HEAD.
+    """
+    policy = f'dirty_tree = "include"\ncontrol = "{control}"\n'
+    repo = _setup(tmp_path, monkeypatch, policy)
+    _stopped_run(repo, monkeypatch, "tree-TELL03", _edit("z.txt", "1\n"))
+    if change == "stage a rename":
+        _git(repo, "mv", "b.py", "b.rst")
+    else:
+        (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
+        _git(repo, "commit", "-qm", "Change a", "--", "a.py")
+        if change.endswith("edit b.py"):
+            (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+
+    rc, prov = _resume_recording(monkeypatch, "tree-TELL03", [_finish()])
+
+    assert rc == 0
+    assert [t for t in _user_texts(prov.requests[0]) if "since the last execution" in t] == [
+        f'<harness topic="resume">The operator changed {told}</harness>'
+    ]
+
+
 def test_resume_says_nothing_to_the_model_about_a_stashed_outside_edit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

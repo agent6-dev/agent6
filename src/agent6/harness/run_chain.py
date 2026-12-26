@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+from collections.abc import Sequence
 
 from agent6 import errors, kinds, review_records
 from agent6.config import git_config
@@ -207,6 +208,27 @@ class RunChain:
                 self.root, self.ref, self.fallback_parent, exclude=self.excluded
             )
         return not status_read.status(self.root, exclude=self.excluded).is_clean
+
+    def uncommitted(self, paths: Sequence[str]) -> tuple[str, ...]:
+        """Return the given paths whose measured content differs from HEAD.
+
+        Args:
+            paths: Repo-relative paths.
+
+        Returns:
+            The paths that differ in a tree `read_tree_ids` measures, in the order given;
+            empty when git cannot read the checkout.
+        """
+        try:
+            head = ref_read.chain_tip(self.root, "HEAD") or tree_read.empty_tree(self.root)
+            differing = {
+                path
+                for tree in filter(None, self.read_tree_ids())
+                for path in tree_read.tree_diff_paths(self.root, head, tree)
+            }
+        except (errors.GitError, OSError):
+            return ()
+        return tuple(p for p in paths if p in differing)
 
     def dirty_note(self) -> str:
         """Return a summary suffix naming an uncommitted or unreadable worktree.
