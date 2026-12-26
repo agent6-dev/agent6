@@ -16,6 +16,7 @@ import pytest
 from agent6 import paths
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, history_cmds
+from agent6.viewmodel import format, listing
 
 
 @pytest.mark.parametrize("query", ["NEEDLE", "absent"])
@@ -278,37 +279,79 @@ def test_window_decodes_backslashes_not_bare_backslash_space() -> None:
     )
 
 
-def test_run_id_from_path_finds_the_run_dir_child() -> None:
-    assert (
-        history_cmds._session_id_from_path(
-            pathlib.Path("/s/sessions/runs/deep-poppy-AB/logs.jsonl")
+def test_a_match_file_belongs_to_the_session_dir_that_holds_it() -> None:
+    for session, below in (
+        ("/s/sessions/runs/deep-poppy-AB", "logs.jsonl"),
+        ("/s/sessions/asks/quiet-fox-CD", "transcripts/0003.json"),
+        # A state-base ancestor sharing a bucket name must not shadow the real bucket.
+        ("/mnt/runs/state/agent6/repo-x/sessions/runs/deep-poppy-AB", "logs.jsonl"),
+        ("/mnt/asks/state/agent6/repo-x/sessions/asks/quiet-fox-CD", "logs.jsonl"),
+        # A valid explicit id may itself equal a bucket name.
+        ("/s/sessions/runs/runs", "logs.jsonl"),
+    ):
+        root = pathlib.Path(session)
+        assert history_cmds._session_dir_from_path(root / below) == root
+
+
+def test_the_order_of_rg_does_not_change_the_output(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Rg searches in parallel, and five calls of one search printed five orders."""
+    runs = tmp_path / "sessions" / "runs"
+    lines: list[str] = []
+    for sid, day in (("zeta-tie", 21), ("alpha-tie", 21), ("middle-newest", 22)):
+        events = [
+            {"ts": f"2026-12-{day}T{clock}+00:00", "type": kind, "text": text}
+            for clock, kind, text in (
+                ("03:00:00.000001", "session.start", f"NEEDLE of {sid}"),
+                ("04:00:00.000001", "tool.call", "second NEEDLE"),
+                ("05:00:00.000001", "model.result", "third NEEDLE"),
+            )
+        ]
+        events[0]["user_task"] = f"NEEDLE of {sid}\nwith a second line"
+        # The day before, at a later clock time: the printed time alone would put it last.
+        events.append(
+            {"ts": "2026-12-20T23:00:00.000001+00:00", "type": "tool.call", "text": "NEEDLE first"}
         )
-        == "deep-poppy-AB"
-    )
-    assert (
-        history_cmds._session_id_from_path(
-            pathlib.Path("/s/sessions/asks/quiet-fox-CD/transcripts/0003.json")
+        journal = runs / sid / "logs.jsonl"
+        journal.parent.mkdir(parents=True)
+        journal.write_text(
+            "".join(json.dumps(e) + "\n" for e in [events[3], *events[:3]]), encoding="utf-8"
         )
-        == "quiet-fox-CD"
-    )
-    # A state-base ancestor sharing a bucket name must not shadow the real bucket.
-    assert (
-        history_cmds._session_id_from_path(
-            pathlib.Path("/mnt/runs/state/agent6/repo-x/sessions/runs/deep-poppy-AB/logs.jsonl")
-        )
-        == "deep-poppy-AB"
-    )
-    assert (
-        history_cmds._session_id_from_path(
-            pathlib.Path("/mnt/asks/state/agent6/repo-x/sessions/asks/quiet-fox-CD/logs.jsonl")
-        )
-        == "quiet-fox-CD"
-    )
-    # A valid explicit id may itself equal a bucket name.
-    assert (
-        history_cmds._session_id_from_path(pathlib.Path("/s/sessions/runs/runs/logs.jsonl"))
-        == "runs"
-    )
+        lines += [_rg_match_bytes(str(journal), json.dumps(e), "NEEDLE") for e in events]
+        for name, text in (
+            ("manifest.json", "NEEDLE in the manifest"),
+            ("graph/0002.md", "NEEDLE b"),
+            ("graph/0001.md", "NEEDLE a"),
+            ("graph/0001.md", "third NEEDLE"),
+            ("transcripts/0003.json", '"text": "NEEDLE said"'),
+        ):
+            lines.append(_rg_match_bytes(str(journal.parent / name), text, "NEEDLE"))
+
+    printed: list[str] = []
+    for order in (lines, lines[::-1]):
+        hits = history_cmds._parse_rg_matches("\n".join(order))
+        history_cmds._render_history_hits(hits, tmp_path)
+        printed.append(capsys.readouterr().out)
+
+    assert printed[0] == printed[1]
+    assert [ln.split()[0] for ln in printed[0].splitlines() if ln[:1].isalpha()] == [
+        "middle-newest",
+        "alpha-tie",
+        "zeta-tie",
+    ]
+    newest = format.format_when(listing.session_mtime(runs / "middle-newest"))
+    assert printed[0].split("\n\n")[0].splitlines() == [
+        f"middle-newest  {newest}  NEEDLE of middle-newest",
+        "  23:00:00  tool.call  NEEDLE first",
+        "  03:00:00  session.start  NEEDLE of middle-newest",
+        "  04:00:00  tool.call  second NEEDLE",
+        "  model.result  third NEEDLE (x2)",
+        "  transcript  NEEDLE said",
+        "  0001.md  NEEDLE a",
+        "  0002.md  NEEDLE b",
+        "  manifest.json  NEEDLE in the manifest",
+    ]
 
 
 def test_parse_extracts_event_type_and_time_for_logs_jsonl() -> None:
@@ -317,16 +360,16 @@ def test_parse_extracts_event_type_and_time_for_logs_jsonl() -> None:
         _rg_match("/s/sessions/runs/r1/logs.jsonl", json.dumps(event), 40)
     )
     assert len(out) == 1
-    assert out[0].session_id == "r1"
+    assert out[0].session_dir.name == "r1"
     assert out[0].kind == "tool.call"
-    assert out[0].when == "09:15:30"
+    assert out[0].ts == "2026-07-12T09:15:30.1Z"
 
 
 def test_a_valid_json_non_event_in_the_journal_degrades_to_a_file_hit() -> None:
     line = '["NEEDLE", "a partial write"]'
     out = history_cmds._parse_rg_matches(_rg_match("/s/sessions/runs/r1/logs.jsonl", line, 2))
     assert len(out) == 1
-    assert (out[0].when, out[0].kind) == ("", "logs.jsonl")
+    assert (out[0].ts, out[0].kind) == ("", "logs.jsonl")
 
 
 def test_summary_counts_matching_lines_not_submatches(capsys: pytest.CaptureFixture[str]) -> None:
@@ -557,7 +600,7 @@ def test_a_line_that_is_not_utf8_still_parses_from_its_bytes() -> None:
     }
     out = history_cmds._parse_rg_matches(json.dumps(rec))
     assert len(out) == 1
-    assert (out[0].session_id, out[0].kind) == ("r1", "tool.call")
+    assert (out[0].session_dir.name, out[0].kind) == ("r1", "tool.call")
     assert "NEEDLE" in out[0].snippet and "caf\ufffd" in out[0].snippet
 
 

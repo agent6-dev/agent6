@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import bisect
+import collections
 import contextlib
 import dataclasses
 import hashlib
@@ -23,6 +24,8 @@ from agent6.sandbox import ripgrep
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common, history_transcripts, task_tree
+from agent6.viewmodel import format, listing
+from agent6.viewmodel.session import status as session_status
 
 
 def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
@@ -97,15 +100,15 @@ class _SearchHit:
     """A search hit rendered readably: never the whole JSON event line.
 
     Attributes:
-        session_id: The session the match file belongs to.
-        when: The short clock time, or "" when the line is not a timestamped event.
+        session_dir: The session dir that holds the match file.
+        ts: The event's full time, or "" when the line is not a timestamped event.
         kind: The event type, or the file's basename for a non-event file.
         snippet: The window around the match.
         key: The hash of the normalized content identity across storage encodings.
     """
 
-    session_id: str
-    when: str
+    session_dir: pathlib.Path
+    ts: str
     kind: str
     snippet: str
     key: str
@@ -311,13 +314,12 @@ def _parse_rg_matches(
         b_start = subs[0].get("start", 0) if subs else 0
         b_end = subs[0].get("end", b_start) if subs else b_start
         start, end = _char_span(raw_bytes, b_start, b_end)
-        session_id = _session_id_from_path(path)
-        when, kind = _event_when_kind(path, raw)
+        ts, kind = _event_ts_kind(path, raw)
         snippet = _field_snippet(raw, start, end) or _window(raw, start)
         hits.append(
             _SearchHit(
-                session_id=session_id,
-                when=when,
+                session_dir=_session_dir_from_path(path),
+                ts=ts,
                 kind=kind,
                 snippet=snippet,
                 key=hashlib.sha256((_match_core(raw, start, end) or snippet).encode()).hexdigest(),
@@ -326,25 +328,25 @@ def _parse_rg_matches(
     return hits
 
 
-def _kind_rank(hit: _SearchHit) -> int:
-    """Return the readability order when the same content collapses across encodings.
+def _hit_order(hit: _SearchHit) -> tuple[int, str, str, str, str]:
+    """Return the sort key of a hit in its session; of equal content the first one prints.
 
-    A timestamped event line beats the transcript record, which beats a rendered .md,
-    which beats raw internals (manifest.json, per-call JSON).
+    The timestamped event lines come first, in time order. The lines without a time follow:
+    the transcript record, a rendered .md, then raw internals (manifest.json, per-call JSON).
 
     Args:
-        hit: The hit to rank.
+        hit: The hit to place.
 
     Returns:
-        The rank, from 0 (most readable) to 3.
+        The key: the kind's rank, the time, then what the line prints.
     """
-    if hit.when:
-        return 0
-    if hit.kind == "transcript":
-        return 1
-    if hit.kind.endswith(".md"):
-        return 2
-    return 3
+    if hit.ts:
+        rank = 0
+    elif hit.kind == "transcript":
+        rank = 1
+    else:
+        rank = 2 if hit.kind.endswith(".md") else 3
+    return rank, hit.ts, hit.kind, hit.snippet, hit.key
 
 
 def _rg_bytes(field: object) -> bytes:
@@ -374,18 +376,18 @@ def _char_span(line: bytes, b_start: int, b_end: int) -> tuple[int, int]:
     return start, start + len(line[b_start:b_end].decode("utf-8", "replace"))
 
 
-def _session_id_from_path(path: pathlib.Path) -> str:
-    """Return the session id owning a match file: `<sessions>/<bucket>/<id>`."""
+def _session_dir_from_path(path: pathlib.Path) -> pathlib.Path:
+    """Return the session dir owning a match file: `<sessions>/<bucket>/<id>`."""
     parts = path.parts
     anchors = set(sessions_layout.SESSION_BUCKETS)
     for i in range(len(parts) - 3, -1, -1):
         if parts[i] == sessions_layout.SESSIONS_ROOT and parts[i + 1] in anchors:
-            return parts[i + 2]
-    return path.parent.name
+            return pathlib.Path(*parts[: i + 3])
+    return path.parent
 
 
-def _event_when_kind(path: pathlib.Path, raw: str) -> tuple[str, str]:
-    """Return `(clock time, event type)` when the matched line is a logs.jsonl event.
+def _event_ts_kind(path: pathlib.Path, raw: str) -> tuple[str, str]:
+    """Return `(time, event type)` when the matched line is a logs.jsonl event.
 
     Transcript snapshots are cumulative, so they share one label to collapse repeated text.
 
@@ -394,7 +396,7 @@ def _event_when_kind(path: pathlib.Path, raw: str) -> tuple[str, str]:
         raw: The matched line.
 
     Returns:
-        The event's `HH:MM:SS` time and type; otherwise "" and the file's name, or
+        The event's full `ts` and its type; otherwise "" and the file's name, or
         "transcript" for a transcript snapshot.
     """
     if path.name == sessions_layout.LOGS_NAME:
@@ -405,7 +407,7 @@ def _event_when_kind(path: pathlib.Path, raw: str) -> tuple[str, str]:
         if not json_shape.is_object(event):
             return "", path.name
         ts = str(event.get("ts", ""))
-        return ts[11:19] if len(ts) >= 19 else "", str(event.get("type", "event"))
+        return ts if len(ts) >= 19 else "", str(event.get("type", "event"))
     if path.parent.name == "transcripts":
         return "", "transcript"
     return "", path.name
@@ -504,37 +506,39 @@ def _window(text: str, start: int) -> str:
 
 
 def _render_history_hits(hits: list[_SearchHit], target: pathlib.Path) -> None:
-    """Print the hits grouped by session, a faded header once, then one line per hit.
+    """Print the hits grouped by session, the newest activity first, then one line per hit.
 
     Identical snippets within a session's cumulative transcripts collapse to one line
     with an `(xN)` count.
 
     Args:
-        hits: The hits, in rg's order.
+        hits: The hits, in any order.
         target: The searched directory, named when nothing matched.
     """
     if not hits:
         print(f"[agent6] no matches under {target}.")
         return
-    grouped: dict[str, list[_SearchHit]] = {}
-    for hit in hits:
-        grouped.setdefault(hit.session_id, []).append(hit)
+    grouped: dict[pathlib.Path, list[_SearchHit]] = {}
+    for hit in sorted(hits, key=_hit_order):
+        grouped.setdefault(hit.session_dir, []).append(hit)
+    sessions = [(listing.summarize_session_dir(d), run_hits) for d, run_hits in grouped.items()]
+    sessions.sort(key=lambda s: (-s[0].last_activity, s[0].session_id))
     total = 0
-    for i, (session_id, run_hits) in enumerate(grouped.items()):
+    for i, (session, run_hits) in enumerate(sessions):
         print("" if i == 0 else "\n", end="")
-        print(common.sgr(session_id, "1"))
+        updated = format.format_when(session.last_activity) if session.last_activity else "-"
+        # The width `agent6 sessions` cuts a task to in piped output.
+        task = session_status.task_snippet(session.task_label.task, max_chars=60)
+        print(f"{common.sgr(session.session_id, '1')}  {updated}  {task}".rstrip())
         # Dedup by content identity: one task string lives in many storage encodings.
-        counts: dict[str, int] = {}
-        best: dict[str, _SearchHit] = {}
+        counts = collections.Counter(hit.key for hit in run_hits)
+        first: dict[str, _SearchHit] = {}
         for hit in run_hits:
-            counts[hit.key] = counts.get(hit.key, 0) + 1
-            cur = best.get(hit.key)
-            if cur is None or _kind_rank(hit) < _kind_rank(cur):
-                best[hit.key] = hit
-        for key, hit in best.items():
+            first.setdefault(hit.key, hit)
+        for key, hit in first.items():
             n = counts[key]
             # A collapsed group spans several times, so it shows a count, not a timestamp.
-            meta = "  ".join(p for p in (hit.when, hit.kind) if p) if n == 1 else hit.kind
+            meta = f"{hit.ts[11:19]}  {hit.kind}" if n == 1 and hit.ts else hit.kind
             tag = f" {common.sgr(f'(x{n})', '2')}" if n > 1 else ""
             print(f"  {common.sgr(meta, '2')}  {hit.snippet}{tag}")
         total += len(run_hits)
