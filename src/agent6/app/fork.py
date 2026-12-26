@@ -205,7 +205,7 @@ class ForkPlan:
         base_sha: The source's base commit, carried forward.
         base_branch: The source's base branch, carried forward.
         user_task: The source's task, carried forward.
-        mode: The source's mode, kept.
+        mode: The source's mode, (record or sm).
         preset: The source's preset, at the rank it has there.
         cfg: The child's config.
         effort_source: What set the effort of its driver; "" for the key of its role.
@@ -249,6 +249,7 @@ def plan_fork(
     refuse_continuation: Callable[[config_model.Config, str], str | None] | None = None,
     model: str = "",
     effort: kinds.EffortSetting | None = None,
+    record: sessions_manifest.SessionManifest | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> ForkPlan:
     """Resolve a fork of a source session at a checkpoint.
@@ -268,6 +269,8 @@ def plan_fork(
             created, so the id stays free.
         model: The `--model` selector; "" keeps the source's role, model and effort.
         effort: The `--effort` value; None keeps the source's, or the picked role's.
+        record: The manifest of the session an `/undo` was typed in, whose role, model, effort
+            and preset the fork keeps and whose id a refusal names; None for the source's.
         reporter: Receives each refusal's reason.
 
     Returns:
@@ -311,16 +314,20 @@ def plan_fork(
         raise ForkRefusedError(1)
 
     try:
-        # The child's stamp derives from the config a resume of the source would load.
-        effective = layer.load_effective(cwd, config_paths, preset=sm.harness.ranked_preset)
+        # An `/undo` forks at a checkpoint that can lie in the source of the session it was
+        # typed in, whose choices `record` holds.
+        # The child's stamp derives from the config a resume of that session would load.
+        effective = layer.load_effective(
+            cwd, config_paths, preset=(record or sm).harness.ranked_preset
+        )
         own = kinds.session_kind(src_mode).role
         driver = session_setup.session_driver(
-            effective.config, own, model or sm.recorded_driver, effort
+            effective.config, own, model or (record or sm).recorded_driver, effort
         )
         driven = effective.config.with_session_driver(own, driver)
         cfg = session_setup.session_config(driven, src_mode, sandbox_overrides)
     except validation.RecordedChoiceError as exc:
-        reporter.refuse(f"cannot fork {src.session_id}: {exc.fork}")
+        reporter.refuse(f"cannot fork {(record or sm).session_id or src.session_id}: {exc.fork}")
         raise ForkRefusedError(2) from exc
     except validation.ConfigError as exc:
         reporter.error(str(exc))
@@ -363,7 +370,7 @@ def plan_fork(
         preset=effective.preset,
         cfg=cfg,
         effort_source=driver.effort_source,
-        changed_driver=resume_record.changed_driver(cfg, sm),
+        changed_driver=resume_record.changed_driver(cfg, record or sm),
         config_sources=effective.sources,
         gate=sm.harness.gate
         if sm.harness.gate.command == sm.harness.gate.replay_command

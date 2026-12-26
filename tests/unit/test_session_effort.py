@@ -272,3 +272,16 @@ def test_a_settings_row_names_what_set_the_effort(repo: pathlib.Path) -> None:
     assert not paths.repo_config_path(repo).exists()
     with pytest.raises(validation.ConfigError):
         session_setup.load_session_config(repo, (), mode="run", model="high:small", effort="low")
+
+
+def test_an_undo_in_a_fork_keeps_the_effort_of_the_fork(
+    configure: Callable[..., None], calls: list[dict[str, Any]]
+) -> None:
+    """The new session ran at the effort of the session that holds the checkpoint."""
+    undone = sessions.undo_in_a_fork("--effort", "high")
+    driver = sessions.record(undone).models.driver
+    assert driver is not None
+    assert (driver.effort, driver.effort_source) == ("high", "flag")
+    calls.clear()
+    assert sessions.resume(session_id=undone) == 0
+    assert sessions.ran(calls) == [("gpt-6.1-terra", "high")]

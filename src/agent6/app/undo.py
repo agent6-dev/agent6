@@ -380,6 +380,7 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
                 target.source_session_id,
                 at_turn=target.at_turn,
                 cwd=cwd,
+                record=manifest,
                 reporter=reporter,
             )
         except fork.ForkRefusedError:

@@ -314,3 +314,23 @@ def test_an_editors_slash_word_names_the_session_whose_preset_is_gone(
     recorded = kinds.RankedPreset("careful", "global")
     with pytest.raises(validation.RecordedChoiceError):
         layer.load_effective(repo, (), preset=recorded)
+
+
+def test_an_undo_in_a_fork_keeps_the_preset_of_the_fork(
+    configure: Callable[..., None],
+    calls: list[dict[str, Any]],
+    next_config: Callable[..., config_model.Config],
+) -> None:
+    """The new session ran under the preset of the session that holds the checkpoint."""
+    configure(extra=_PRESETS)
+    assert sessions.start() == 0
+    assert sessions.resume() == 0
+    assert sessions.fork("--no-run") == 0
+    assert sessions.cli("resume", "f-AAAAAA", "--preset", "review") == 0
+    names = {path.name for path in sessions.directory().parent.iterdir()}
+    assert sessions.cli("resume", "f-AAAAAA", "--steer", "/undo") == 0
+    (undone,) = {path.name for path in sessions.directory().parent.iterdir()} - names
+    kept = sessions.record("f-AAAAAA").harness.ranked_preset
+    assert kept.name == "review"
+    assert sessions.record(undone).harness.ranked_preset == kept
+    assert next_config(*resumed(undone)).agent6.preset == "review"

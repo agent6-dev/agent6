@@ -844,3 +844,59 @@ def test_no_surface_says_that_a_flag_set_the_model(capsys: pytest.CaptureFixture
         out = capsys.readouterr().out
         assert "from --model" not in out and "from_flag" not in out
     assert "driver_from_flag" not in (directory() / manifest.MANIFEST_NAME).read_text()
+
+
+def undo_in_a_fork(*fork_argv: str) -> str:
+    """Fork a `small` session of two messages without a run, `/undo` in the fork, name the new one.
+
+    The fork got no message of its own, so its last message lies in its source.
+    """
+    assert start("--model", "small") == 0
+    assert resume() == 0
+    assert fork("--no-run", *fork_argv) == 0
+    sessions = {path.name for path in directory().parent.iterdir()}
+    assert cli("resume", "f-AAAAAA", "--steer", "/undo") == 0
+    (undone,) = {path.name for path in directory().parent.iterdir()} - sessions
+    return undone
+
+
+def test_an_undo_in_a_fork_keeps_the_role_of_the_fork(
+    configure: Callable[..., None],
+    calls: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The new session took the role of the session that holds the checkpoint: the source's."""
+    undone = undo_in_a_fork("--model", "deep")
+    assert record(undone).driver_role == "deep"
+    calls.clear()
+    capsys.readouterr()
+    assert resume(session_id=undone) == 0
+    assert ran(calls) == [("claude-opus-5-6", "high")]
+    # Nothing differs from the session that was undone, so the note stays silent.
+    assert "resuming with" not in capsys.readouterr().err
+    # A second undo, in the new session, follows the same rule.
+    sessions = {path.name for path in directory().parent.iterdir()}
+    assert cli("resume", undone, "--steer", "/undo") == 0
+    (again,) = {path.name for path in directory().parent.iterdir()} - sessions
+    assert record(again).driver_role == "deep"
+
+
+def test_an_undo_in_a_fork_whose_role_is_gone_names_the_fork(
+    configure: Callable[..., None],
+    calls: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
+    repo: pathlib.Path,
+) -> None:
+    """The refusal names the session that was undone, and nothing is committed or created."""
+    assert start("--model", "small") == 0
+    assert resume() == 0
+    assert fork("--no-run", "--model", "deep") == 0
+    configure(_SMALL)
+    refs = child_env.git(repo, "for-each-ref")
+    sessions = sorted(path.name for path in directory().parent.iterdir())
+    capsys.readouterr()
+    assert cli("resume", "f-AAAAAA", "--steer", "/undo") == 2
+    last = capsys.readouterr().err.splitlines()[-1]
+    assert last.startswith('REFUSING: cannot fork f-AAAAAA: the session runs as the role "deep"')
+    assert child_env.git(repo, "for-each-ref") == refs
+    assert sorted(path.name for path in directory().parent.iterdir()) == sessions
