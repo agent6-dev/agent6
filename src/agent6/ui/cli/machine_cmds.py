@@ -68,16 +68,16 @@ def _cmd_machine_list(config_paths: tuple[pathlib.Path, ...]) -> int:
         )
     status_w = max(6, *(len(plain) for _, _, plain, *_ in rows))
     state_w = max(5, *(len(r[3]) for r in rows))
-    name_w = max(7, *(len(r[4]) for r in rows))
+    id_w = max(2, *(len(r[4]) for r in rows))
     spec_w = max(4, *(len(r[5]) for r in rows))
     print(
-        f"{'updated':<11}  {'status':<{status_w}}  {'state':<{state_w}}  {'machine':<{name_w}}"
+        f"{'updated':<11}  {'status':<{status_w}}  {'state':<{state_w}}  {'id':<{id_w}}"
         f"  {'spec':<{spec_w}}  file"
     )
     for when, styled, plain, state, name, spec, file in rows:
         pad = " " * (status_w - len(plain))
         print(
-            f"{when:<11}  {styled}{pad}  {state:<{state_w}}  {name:<{name_w}}"
+            f"{when:<11}  {styled}{pad}  {state:<{state_w}}  {name:<{id_w}}"
             f"  {spec:<{spec_w}}  {file}"
         )
     return 0

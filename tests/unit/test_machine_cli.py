@@ -2704,7 +2704,7 @@ def test_list_joins_instances_with_their_files_and_names_the_rest(
     assert entry.main(["machine"]) == 0
     out = capsys.readouterr().out
     lines = out.splitlines()
-    assert lines[0].split() == ["updated", "status", "state", "machine", "spec", "file"]
+    assert lines[0].split() == ["updated", "status", "state", "id", "spec", "file"]
     tiny = next(line for line in lines if "tiny.asm.toml" in line)
     assert tiny.split()[2:] == ["ok", "done", "tiny", "valid", "tiny.asm.toml"]  # [2:]: the when
     waiter = next(line for line in lines if "waiter.asm.toml" in line)
