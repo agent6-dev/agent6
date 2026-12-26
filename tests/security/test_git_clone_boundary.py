@@ -219,12 +219,13 @@ def test_a_review_s_clone_of_a_recorded_repository_holds_the_base(
 
 @jail_cases.needs_partial
 @pytest.mark.parametrize("held", [True, False], ids=["remote-tracking-ref", "no-ref"])
-def test_a_fork_of_a_review_by_transfer_holds_the_base_tree(
+def test_a_fork_of_a_review_by_transfer_holds_the_base(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, held: bool
 ) -> None:
-    """A fork's clone by transfer lacked the review's base tree.
+    """A fork's clone by transfer lacked the review's base, and then held its tree alone.
 
-    Its resume read no rule there and said nothing, and the diff the review names failed.
+    Its resume read no rule there and said nothing, and the diff the review names failed. With
+    the tree alone, `git log` of the reviewed range still failed. A fork of the fork is the same.
     """
     repo = clone_tests._feature_repo(tmp_path, monkeypatch)
     config = tmp_path / "cfg" / "agent6" / "config.toml"
@@ -253,18 +254,19 @@ def test_a_fork_of_a_review_by_transfer_holds_the_base_tree(
     if not held:
         import_boundary._git(repo, "update-ref", "-d", "refs/remotes/upstream/main")
 
-    fork = ["fork", "--session-id", "rv-FRK001", "--steer", "check it again", "rv-SRC001"]
-    assert entry.cli_main(fork) == 0
-
-    clone = clone_tests._manifest(repo, "rv-FRK001").worktree
-    assert clone is not None and fork_worktrees.is_clone(clone)
-    assert not import_boundary._has(clone, stray), "a local clone: the test pins nothing"
-    (read,) = rules
-    assert read is not None and "Keep the API stable." in read
     trees = [
         import_boundary._git(repo, "rev-parse", f"{rev}^{{tree}}") for rev in (base, "feature")
     ]
-    assert "Keep the API stable." in import_boundary._git(clone, "diff", *trees)
+    for source, fork in (("rv-SRC001", "rv-FRK001"), ("rv-FRK001", "rv-FRK002")):
+        argv = ["fork", "--session-id", fork, "--steer", "check it again", source]
+        assert entry.cli_main(argv) == 0
+        clone = clone_tests._manifest(repo, fork).worktree
+        assert clone is not None and fork_worktrees.is_clone(clone)
+        assert not import_boundary._has(clone, stray), "a local clone: the test pins nothing"
+        read = rules.pop()
+        assert read is not None and "Keep the API stable." in read
+        assert "Keep the API stable." in import_boundary._git(clone, "diff", *trees)
+        assert import_boundary._git(clone, "log", "--format=%s", f"{base}..feature") == "feature"
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)

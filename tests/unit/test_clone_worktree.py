@@ -558,3 +558,20 @@ def test_a_fork_of_a_review_in_a_clone_sets_the_names_its_range_gives(
     clone = _manifest(repo, "rv-FRK001").worktree
     assert clone is not None and fork_worktrees.is_clone(clone)
     assert _git(clone, "rev-parse", "feature") == _git(repo, "rev-parse", "feature")
+
+
+def test_a_fork_of_a_review_with_no_base_commit_keeps_the_trees_it_compares(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root commit's review compares the empty tree: its fork has no base commit to fetch."""
+    repo = _feature_repo(tmp_path, monkeypatch)
+    _script(monkeypatch)
+    assert entry.cli_main(["run", "--session-id", "rv-SRC001", "/review main^..main"]) == 0
+    assert entry.cli_main(["fork", "--no-run", "--session-id", "rv-FRK001", "rv-SRC001"]) == 0
+
+    source, fork = (_manifest(repo, sid) for sid in ("rv-SRC001", "rv-FRK001"))
+    assert source.review is not None and source.review.base_commit is None
+    assert source.review.base_tree == tree_read.empty_tree(repo)
+    assert fork.review == source.review
+    assert fork.worktree is not None and fork_worktrees.is_clone(fork.worktree)
+    assert "+x = 1" in _git(fork.worktree, "diff", source.review.base_tree, "main^{tree}")

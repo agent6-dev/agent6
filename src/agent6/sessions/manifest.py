@@ -159,6 +159,24 @@ class BudgetStamp(pydantic.BaseModel):
     max_plan_points: float | None = None
 
 
+class ReviewStamp(pydantic.BaseModel):
+    """What a `/review` session compares, kept for its resume and its fork.
+
+    Attributes:
+        base_commit: The base commit, or null for a comparison of trees only, as in
+            `ReviewTarget`.
+        base_tree: The base's tree, whose AGENTS.md binds the review and its fork.
+        refs: The branches and tags the review's range names, with the object each pointed at;
+            a clone made for the session or its fork sets them.
+    """
+
+    model_config = _MODEL_CONFIG
+
+    base_commit: str | None = None
+    base_tree: str = ""
+    refs: tuple[tuple[str, str], ...] = ()
+
+
 # The `sha` of a merge that added no commit; the target's own tip is not the run's.
 NO_MERGE_COMMIT = "0" * 40
 
@@ -304,9 +322,7 @@ class SessionManifest(pydantic.BaseModel):
         base_sha: The commit the run's unmerged work starts from: where it started, or the
             commit a resume continued from after its work merged.
         base_branch: The branch that commit was on.
-        review_base_tree: The base tree of a `/review` session, whose AGENTS.md binds it.
-        review_refs: The branches and tags a `/review` session's range names, with the object
-            each pointed at; a clone made for the session or its fork sets them.
+        review: What a `/review` session compares, None for any other session.
         run_branch: The run's own branch, or None.
         git_control: `[git].control` at start; a `model` run has no per-turn chain or branch.
             The git surfaces refuse through `model_git_refusal`.
@@ -353,8 +369,7 @@ class SessionManifest(pydantic.BaseModel):
     continued_task: str = ""
     base_sha: str = ""
     base_branch: str = ""
-    review_base_tree: str = ""
-    review_refs: tuple[tuple[str, str], ...] = ()
+    review: ReviewStamp | None = None
     run_branch: str | None = None
     git_control: str = "agent6"
     models: ModelsBrief = ModelsBrief()

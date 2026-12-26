@@ -147,8 +147,7 @@ def write_session_manifest(
     forked_from_sha: str | None = None,
     worktree: pathlib.Path | None = None,
     worktree_git_dir: pathlib.Path | None = None,
-    review_base_tree: str = "",
-    review_refs: tuple[tuple[str, str], ...] = (),
+    review: manifest.ReviewStamp | None = None,
     worktree_set_up: bool = False,
     budget: manifest.BudgetStamp | None = None,
 ) -> None:
@@ -171,8 +170,7 @@ def write_session_manifest(
         driver_from_flag: The driver model came from `--model`.
         gate: A fork's pinned gate record from its source.
         isolation: The resolved isolation level.
-        review_base_tree: The base tree of a `/review` session; "" otherwise.
-        review_refs: The branches and tags a `/review` session's range names, and their objects.
+        review: What a `/review` session compares, None for any other session.
         parent_session_id: A fork's source run.
         forked_from_turn: The turn a fork was cut at.
         forked_from_sha: The workspace sha at that turn.
@@ -217,8 +215,7 @@ def write_session_manifest(
         forked_from_sha=forked_from_sha,
         worktree=worktree,
         worktree_git_dir=worktree_git_dir,
-        review_base_tree=review_base_tree,
-        review_refs=review_refs,
+        review=review,
         worktree_set_up=worktree_set_up,
         parallel=lineage,
     )

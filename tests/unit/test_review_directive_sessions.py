@@ -13,7 +13,7 @@ import pytest
 from agent6 import paths
 from agent6.app import role_providers
 from agent6.app.session import runtime as session_runtime
-from agent6.harness import agents_md, loop
+from agent6.harness import agents_md, loop, loop_snapshot
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_types
 from agent6.sessions import manifest
@@ -235,7 +235,12 @@ def test_other_ref_runs_in_a_detached_worktree_at_its_head(
     assert world_tests.git(worktree, "branch", "--show-current") == ""
     assert saved.base_sha == head
     assert saved.base_branch == "feature-x"
-    assert saved.review_base_tree == world_tests.git(repo, "rev-parse", "main^{tree}")
+    base = world_tests.git(repo, "rev-parse", "main")
+    assert saved.review == manifest.ReviewStamp(
+        base_commit=base,
+        base_tree=world_tests.git(repo, "rev-parse", "main^{tree}"),
+        refs=(("refs/heads/main", base), ("refs/heads/feature-x", head)),
+    )
     assert saved.user_task == "/review feature-x"
     assert saved.worktree_git_dir == repo / ".git"
     assert "Review: /review feature-x" in json.dumps(provider.calls[0]["messages"])
@@ -546,6 +551,41 @@ def test_the_system_prompt_carries_the_base_rules_not_the_heads(
     assert "Head rule" in json.dumps(provider.calls[0]["messages"])
 
 
+def test_a_session_that_is_no_review_records_no_comparison(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The manifest of every session named an empty base tree and an empty list of refs."""
+    install(monkeypatch, ScriptedReview())
+    assert cli("run", "inspect a.py") == 0
+    saved = json.loads((session(repo, "run") / "manifest.json").read_text(encoding="utf-8"))
+    assert saved["review"] is None
+
+
+def test_a_resumed_review_takes_the_rules_of_its_base_tree(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A resume that lost the review's base tree would take the reviewed checkout's rules."""
+    for branch, rule in (("main", "Base rule.\n"), ("feature-x", "Head rule.\n")):
+        world_tests.git(repo, "switch", "-q", branch)
+        (repo / "AGENTS.md").write_text(rule, encoding="utf-8")
+        world_tests.git(repo, "add", ".")
+        world_tests.git(repo, "commit", "-qm", "rules")
+    install(monkeypatch, ScriptedReview())
+    assert cli("run", "/review main..HEAD") == 0
+    bound: list[str | None] = []
+    resume = loop.Harness.resume
+
+    def recorded(self: loop.Harness, *, steer: str = "") -> loop_snapshot.SessionResult:
+        bound.append(self.base_rules)
+        return resume(self, steer=steer)
+
+    monkeypatch.setattr(loop.Harness, "resume", recorded)
+    install(monkeypatch, ScriptedReview())
+    assert entry.cli_main(["resume", "review-session", "--steer", "check"]) == 0
+    (rules,) = bound
+    assert rules is not None and "Base rule." in rules and "Head rule." not in rules
+
+
 def test_resuming_a_fork_of_a_review_keeps_the_base_rules(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -567,7 +607,9 @@ def test_resuming_a_fork_of_a_review_keeps_the_base_rules(
         entry.cli_main(["fork", "review-session", "--session-id", "continued", "--steer", "check"])
         == 0
     )
-    assert manifest.read_manifest(session(repo, "run", "continued")).review_base_tree == base_tree
+    kept = manifest.read_manifest(session(repo, "run", "continued")).review
+    assert kept is not None and kept.base_tree == base_tree
+    assert kept == manifest.read_manifest(session(repo, "run")).review
     assert decisions and not any(decisions)
 
 
@@ -582,8 +624,9 @@ def test_a_review_goes_on_with_a_warning_when_its_base_tree_is_gone(
     install(monkeypatch, ScriptedReview())
     assert cli("run", "/review main...HEAD") == 0
     path = session(repo, "run") / "manifest.json"
-    gone = {**json.loads(path.read_text(encoding="utf-8")), "review_base_tree": "f" * 40}
-    path.write_text(json.dumps(gone), encoding="utf-8")
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["review"]["base_tree"] = "f" * 40
+    path.write_text(json.dumps(saved), encoding="utf-8")
     provider = ScriptedReview()
     install(monkeypatch, provider)
     capsys.readouterr()

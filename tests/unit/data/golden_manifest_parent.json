@@ -8,8 +8,7 @@
   "continued_task": "",
   "base_sha": "",
   "base_branch": "",
-  "review_base_tree": "",
-  "review_refs": [],
+  "review": null,
   "run_branch": null,
   "git_control": "agent6",
   "models": {

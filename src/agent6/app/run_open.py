@@ -227,8 +227,15 @@ def open_run(
         isolation=isolation,
         worktree=start.cwd if start.worktree else None,
         worktree_git_dir=start.worktree_git_dir,
-        review_base_tree=review_world.target.base_tree if review_world is not None else "",
-        review_refs=review_world.refs if review_world is not None else (),
+        review=(
+            sessions_manifest.ReviewStamp(
+                base_commit=review_world.target.base_commit,
+                base_tree=review_world.target.base_tree,
+                refs=review_world.refs,
+            )
+            if review_world is not None
+            else None
+        ),
         budget=budget_overrides.stamp() if budget_overrides is not None else None,
     )
     if metric is not None and mode == "run":

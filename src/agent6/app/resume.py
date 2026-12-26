@@ -128,9 +128,9 @@ def resume_inputs(
     """
     layout, manifest, cfg = target.layout, target.manifest, start.cfg
     base_rules = None
-    if manifest.review_base_tree:
+    if manifest.review is not None:
         rules = repo_context.review_rules(
-            target.cwd, manifest.review_base_tree, cfg.sandbox.hide_paths
+            target.cwd, manifest.review.base_tree, cfg.sandbox.hide_paths
         )
         base_rules = rules.text
         if not rules.complete:

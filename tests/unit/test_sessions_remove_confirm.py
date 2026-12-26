@@ -345,7 +345,7 @@ def test_remove_refuses_a_session_that_went_live_while_the_question_stood(
 
 
 @pytest.mark.parametrize("failure", [False, True])
-def test_remove_owns_review_refs_only_after_the_record_goes(
+def test_remove_owns_review_snapshots_only_after_the_record_goes(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -372,7 +372,7 @@ def test_remove_owns_review_refs_only_after_the_record_goes(
         assert "1 review snapshot" in capsys.readouterr().out
 
 
-def test_remove_asks_removes_their_review_refs(
+def test_remove_asks_removes_their_review_snapshots(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A /review ask owns its snapshots even when the whole asks bucket is removed."""

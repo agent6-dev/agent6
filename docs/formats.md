@@ -2656,8 +2656,7 @@ Source: `sessions.manifest.SessionManifest`.
 - `continued_task` (`str`): The latest resume steer, clipped the same way; the fallback for the continuation line.
 - `base_sha` (`str`): The commit the run's unmerged work starts from: where it started, or the commit a resume continued from after its work merged.
 - `base_branch` (`str`): The branch that commit was on.
-- `review_base_tree` (`str`): The base tree of a `/review` session, whose AGENTS.md binds it.
-- `review_refs` (`tuple[tuple[str, str], ...]`): The branches and tags a `/review` session's range names, with the object each pointed at; a clone made for the session or its fork sets them.
+- `review` (`ReviewStamp | None`): What a `/review` session compares, None for any other session.
 - `run_branch` (`str | None`): The run's own branch, or None.
 - `git_control` (`str`): `[git].control` at start; a `model` run has no per-turn chain or branch. The git surfaces refuse through `model_git_refusal`.
 - `models` (`ModelsBrief`): The models the run resolved.
@@ -3242,6 +3241,16 @@ Source: `sessions.child_dispatch.ChildRecord`.
 - `settled` (`bool`): Whether its usage was charged; False while it is unknown.
 - `merge` (`ChildMerge | None`): What the parent did with its work; None until the merge step handled it.
 - `merge_request` (`MergeRequest | None`): The explicit request to merge retained work; None before one.
+
+### ReviewStamp
+
+**Support: durable but private.** What a `/review` session compares, kept for its resume and its fork.
+
+Source: `sessions.manifest.ReviewStamp`.
+
+- `base_commit` (`str | None`): The base commit, or null for a comparison of trees only, as in `ReviewTarget`.
+- `base_tree` (`str`): The base's tree, whose AGENTS.md binds the review and its fork.
+- `refs` (`tuple[tuple[str, str], ...]`): The branches and tags the review's range names, with the object each pointed at; a clone made for the session or its fork sets them.
 
 ### ModelsBrief
 
