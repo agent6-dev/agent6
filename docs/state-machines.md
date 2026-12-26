@@ -802,7 +802,6 @@ It gives the worker the machine grammar and uses `apply_edit` to draft the `.asm
     - a ruff or pyrefly finding refuses the draft; on a bundle written by hand, `machine check` and `machine test` only warn
     - ruff, pyrefly and the mock tests run under `full` `sandbox.isolation` only: elsewhere agent6 reports them as not run and publishes the draft without them
     - agent6 runs those validators itself between attempts (they need agent6, which no jailed command can reach) and hands the problems back
-- Check the [attempt limits and overwrite rules](cli.md#machine-commands) before choosing an output path.
 - for each variable a drafted `tool` state lists in `pass_env` and your `[machine].pass_env` lacks, `create` prints the command that allows it: `agent6 config add machine.pass_env <NAME>`
 - each attempt is watchable: a draft dir under the state dir carries the prompt, the transcript, and a `logs.jsonl` the TUI/web follow live
     - the CLI streams in the foreground; the TUI and web start detached and follow the dir
