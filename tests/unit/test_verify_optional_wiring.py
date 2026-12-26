@@ -492,8 +492,9 @@ def test_a_withheld_resumed_execution_is_not_regated_by_the_snapshot(
     def _load(*_a: object, **_k: object) -> layer_data.EffectiveConfig:
         return layer_data.EffectiveConfig(config=cfg, sources={}, layers=())
 
-    def _full(*_a: object, **_k: object) -> str:
-        return "full"
+    # The execution's session really starts: at `none` it needs no namespace.
+    def _unconfined(*_a: object, **_k: object) -> str:
+        return "none"
 
     def _provider(*_a: object, **_k: object) -> mock.MagicMock:
         return mock.MagicMock()
@@ -504,7 +505,7 @@ def test_a_withheld_resumed_execution_is_not_regated_by_the_snapshot(
     pinned: list[dict[str, object]] = []
     monkeypatch.setattr(layer, "load_effective", _load)
     monkeypatch.setattr(detect, "probed_environment", object)
-    monkeypatch.setattr(detect, "resolve_isolation", _full)
+    monkeypatch.setattr(detect, "resolve_isolation", _unconfined)
     monkeypatch.setattr(confine, "warn_sandbox_gaps", _none)
     monkeypatch.setattr(confine, "check_network_support", _none)
     monkeypatch.setattr(preflight, "budget_preflight", _none)
@@ -560,15 +561,16 @@ def test_a_withheld_fresh_execution_is_not_regated_by_inference(
     def _none(*_a: object, **_k: object) -> None:
         return None
 
-    def _full(*_a: object, **_k: object) -> str:
-        return "full"
+    # The execution's session really starts: at `none` it needs no namespace.
+    def _unconfined(*_a: object, **_k: object) -> str:
+        return "none"
 
     def _provider(*_a: object, **_k: object) -> mock.MagicMock:
         return mock.MagicMock()
 
     pinned: list[dict[str, object]] = []
     monkeypatch.setattr(detect, "probed_environment", object)
-    monkeypatch.setattr(detect, "resolve_isolation", _full)
+    monkeypatch.setattr(detect, "resolve_isolation", _unconfined)
     monkeypatch.setattr(confine, "warn_sandbox_gaps", _none)
     monkeypatch.setattr(confine, "check_network_support", _none)
     monkeypatch.setattr(preflight, "budget_preflight", _none)

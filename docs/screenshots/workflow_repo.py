@@ -29,7 +29,7 @@ SEED = pathlib.Path(__file__).resolve().parent / "seed"
 CONFIG = """\
 # Config for the workflow tour: the model's answers come from llm_proxy.py; no secrets here.
 [sandbox]
-network = "session"
+network = "auto"
 run_commands = "allow"
 protect_git = "auto"
 
