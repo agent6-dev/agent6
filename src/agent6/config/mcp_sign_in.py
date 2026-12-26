@@ -90,7 +90,7 @@ _FIELDS = tuple(field.name for field in dataclasses.fields(SignIn))
 
 
 def save(name: str, sign_in: SignIn, *, user: paths.RealUser | None = None) -> pathlib.Path:
-    """Write a server's sign-in, replacing its entry, under the secrets lock.
+    """Replace a server's sign-in fields under the secrets lock.
 
     Args:
         name: The server's name under `mcp.servers`.
@@ -101,7 +101,7 @@ def save(name: str, sign_in: SignIn, *, user: paths.RealUser | None = None) -> p
         The secrets file's path.
     """
     user = user or paths.effective_user()
-    entry: dict[str, str | bool] = {}
+    entry: dict[str, object] = {}
     for field in _FIELDS:
         value = getattr(sign_in, field)
         if isinstance(value, float):
@@ -113,6 +113,9 @@ def save(name: str, sign_in: SignIn, *, user: paths.RealUser | None = None) -> p
         mcp = mcp if json_shape.is_object(mcp) else {}
         servers = mcp.get("servers")
         servers = servers if json_shape.is_object(servers) else {}
+        previous = servers.get(name)
+        if json_shape.is_object(previous) and "env" in previous:
+            entry["env"] = previous["env"]
         servers[name] = entry
         data["mcp"] = {**mcp, "servers": servers}
     return paths.secrets_path(user)
@@ -132,7 +135,7 @@ def load(
         user: The operator; None resolves the effective one.
 
     Returns:
-        The sign-in; None when the file holds no entry for the server.
+        The sign-in; None when the file holds no sign-in for the server.
 
     Raises:
         SecretsError: The file refuses to be read, or the entry does not parse; the message
@@ -142,7 +145,7 @@ def load(
     mcp = data.get("mcp")
     servers = mcp.get("servers") if validation.is_input_dict(mcp) else None
     entry = servers.get(name) if validation.is_input_dict(servers) else None
-    if entry is None:
+    if entry is None or (json_shape.is_object(entry) and entry.keys() == {"env"}):
         return None
     try:
         return _parse(entry)
@@ -181,7 +184,7 @@ def _parse(entry: object) -> SignIn:
     """
     if not json_shape.is_object(entry):
         raise ValueError("it is not a table")
-    unknown = sorted(set(entry) - set(_FIELDS))
+    unknown = sorted(set(entry) - set(_FIELDS) - {"env"})
     if unknown:
         raise ValueError(f"`{unknown[0]}` is not a sign-in field")
     values: dict[str, Any] = {"expires_at": None}
@@ -194,11 +197,12 @@ def _parse(entry: object) -> SignIn:
     return SignIn(**values)
 
 
-def delete(name: str, *, user: paths.RealUser | None = None) -> bool:
+def delete(name: str, *, remove_server: bool = False, user: paths.RealUser | None = None) -> bool:
     """Remove a server's sign-in under the secrets lock.
 
     Args:
         name: The server's name under `mcp.servers`.
+        remove_server: Delete the entire record, including any stdio environment.
         user: The operator; None resolves the effective one.
 
     Returns:
@@ -215,5 +219,11 @@ def delete(name: str, *, user: paths.RealUser | None = None) -> bool:
         servers = mcp.get("servers") if json_shape.is_object(mcp) else None
         if not json_shape.is_object(servers) or name not in servers:
             return False
-        del servers[name]
+        entry = servers[name]
+        if not remove_server and json_shape.is_object(entry) and "env" in entry:
+            if entry.keys() == {"env"}:
+                return False
+            servers[name] = {"env": entry["env"]}
+        else:
+            del servers[name]
     return True

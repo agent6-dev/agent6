@@ -41,6 +41,7 @@ depends_on = [
   "agent6.config.io",
   "agent6.config.layer",
   "agent6.config.layer_data",
+  "agent6.config.mcp_env",
   "agent6.config.model",
   "agent6.config.provider_config",
   "agent6.config.sandbox_config",
@@ -162,6 +163,7 @@ depends_on = [
   "agent6.config.layer",
   "agent6.config.layer_data",
   "agent6.config.layer_presets",
+  "agent6.config.mcp_env",
   "agent6.config.mcp_sign_in",  # an MCP server's sign-in: stored, shown and signed out
   "agent6.config.model",
   "agent6.config.notices",
@@ -1199,6 +1201,10 @@ depends_on = ["agent6.errors"]
 [[modules]]
 path = "agent6.config.secret_store"
 depends_on = ["agent6.config.io", "agent6.config.validation", "agent6.json_shape", "agent6.paths", "agent6.portable"]
+
+[[modules]]
+path = "agent6.config.mcp_env"
+depends_on = ["agent6.child_env", "agent6.config.io", "agent6.config.model", "agent6.config.sandbox_config", "agent6.config.secret_store", "agent6.json_shape", "agent6.paths"]
 
 [[modules]]
 # A `url` MCP server's sign-in, in the secrets file `secret_store` owns.

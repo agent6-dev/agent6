@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The config secret target writes telemetry headers without exposing their values."""
+"""The config secret target writes credentials without exposing their values."""
 
 from __future__ import annotations
 
@@ -21,6 +21,132 @@ def _run(argv: list[str]) -> int:
         return entry.main(argv)
     except SystemExit as exc:
         return int(exc.code or 0)
+
+
+def test_stdio_secrets_are_private_literal_entries_listed_by_name_only(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    key = "mcp.servers.notes.env.NOTES_KEY"
+    value = '  privateNotesKey"notes\\key  '
+    assert _run(["config", "set", "--secret", key, value]) == 0
+    path = paths.secrets_path()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert tomllib.loads(path.read_text())["mcp"]["servers"]["notes"]["env"] == {"NOTES_KEY": value}
+    assert not paths.global_config_path().exists()
+    paths.global_config_path().write_text(
+        '[mcp.servers.notes]\ncommand = ["true"]\npass_env = ["ROOT"]\n'
+    )
+    sibling = 'mcp.servers.notes.env."notes.region"'
+    assert _run(["config", "set", "--secret", sibling, "sibling-value"]) == 0
+    assert _run(["config", "unset", "--secret", sibling]) == 0
+    output = capsys.readouterr()
+    assert f"Set {key} in {path}" in output.out and f"Unset {sibling} in {path}" in output.out
+    assert (
+        "privateNotesKey" not in output.out + output.err
+        and "sibling-value" not in output.out + output.err
+    )
+    args = argparse.Namespace(config_command="unset", secret=True)
+    assert completers._complete_config_keys("mcp.", parsed_args=args) == [key]
+    for argv in (["config", "show", "mcp"], ["config", "show", "--json"], ["connect", "--status"]):
+        assert _run(argv) == 0
+        shown = capsys.readouterr()
+        assert "NOTES_KEY" not in shown.out and "privateNotesKey" not in shown.out + shown.err
+    assert _run(["mcp", "list"]) == 0
+    listed = capsys.readouterr()
+    assert "env ROOT" in listed.out and "secrets.toml: NOTES_KEY" in listed.out
+    assert "privateNotesKey" not in listed.out + listed.err and "notes.region" not in listed.out
+    assert _run(["config", "unset", "--secret", key]) == 0
+    assert "notes" not in secret_store.load_secrets().get("mcp", {}).get("servers", {})
+
+
+def test_mcp_remove_deletes_only_that_servers_credentials(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = secret_store.save_secret("anthropic", "private-provider-key")
+    path.write_text(
+        path.read_text()
+        + '[mcp.servers.notes.env]\nKEY = "private-key"\n[mcp.servers.keep.env]\nKEY = "sibling"\n'
+    )
+    paths.global_config_path().write_text('[mcp.servers.notes]\ncommand = ["true"]\n')
+    assert _run(["mcp", "remove", "notes"]) == 0
+    shown = capsys.readouterr()
+    assert "private-key" not in shown.out + shown.err
+    assert "notes" not in paths.global_config_path().read_text()
+    assert secret_store.load_secrets()["mcp"]["servers"] == {"keep": {"env": {"KEY": "sibling"}}}
+    assert secret_store.resolve_api_key("anthropic", None) == "private-provider-key"
+
+
+def test_mcp_remove_keeps_the_server_when_its_keys_cannot_be_deleted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = secret_store.save_secret("anthropic", "private-provider-key")
+    path.write_text(path.read_text() + '[mcp.servers.notes.env]\nKEY = "private-key"\n')
+    paths.global_config_path().write_text('[mcp.servers.notes]\ncommand = ["true"]\n')
+    path.with_name(path.name + ".lock").mkdir()
+    assert _run(["mcp", "remove", "notes"]) == 1
+    shown = capsys.readouterr()
+    assert "server credentials could not be deleted" in shown.err and "lock" in shown.err
+    assert "private-key" not in shown.out + shown.err
+    assert "notes" in paths.global_config_path().read_text() and "private-key" in path.read_text()
+
+
+def test_a_malformed_environment_is_neither_printed_nor_overwritten(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = secret_store.save_secret("anthropic", "private-provider-key")
+    path.write_text(path.read_text() + '[mcp.servers.notes]\nenv = "private-key"\n')
+    paths.global_config_path().write_text('[mcp.servers.notes]\ncommand = ["true"]\n')
+    message = "[mcp.servers.notes.env] in secrets.toml must be a table"
+    assert _run(["mcp", "list"]) == 0
+    assert _run(["config", "set", "--secret", "mcp.servers.notes.env.KEY", "new-key"]) == 2
+    shown = capsys.readouterr()
+    assert f"environment unreadable: {message}" in shown.out and message in shown.err
+    for value in ("private-key", "new-key"):
+        assert value not in shown.out + shown.err
+    assert "private-key" in path.read_text()
+
+
+@pytest.mark.parametrize(
+    ("server", "value", "reason"),
+    [
+        ('command = ["notes"]', "", "non-empty string"),
+        ('command = ["notes"]\npass_env = ["KEY"]', "private-value", "pass_env"),
+        ('url = "https://example.org/mcp"', "private-value", "an HTTP server has no environment"),
+    ],
+)
+def test_secret_set_checks_the_effective_server_before_writing(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    server: str,
+    value: str,
+    reason: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    overlay = tmp_path / "mcp.toml"
+    overlay.write_text(f"[mcp.servers.notes]\n{server}\n")
+    assert (
+        _run(
+            [
+                "--config",
+                str(overlay),
+                "config",
+                "set",
+                "--secret",
+                "mcp.servers.notes.env.KEY",
+                value,
+            ]
+        )
+        == 2
+    )
+    shown = capsys.readouterr()
+    assert "mcp.servers.notes.env" in shown.err and reason in shown.err
+    assert "private-value" not in shown.out + shown.err
+    assert not paths.secrets_path().exists()
 
 
 # The digit-only value is longer than any counter pytest puts in the temporary path it prints.

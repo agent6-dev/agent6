@@ -37,7 +37,7 @@ agent6 model all openrouter/moonshotai/kimi-k2.6   # write the default and every
 `agent6 model` writes to the global config; `--repo` selects the repository layer.
 The roles and what uses each: [`[models.<role>]`](config.md#modelsrole).
 
-Sign in to a `url` MCP server: [MCP](mcp.md#sign-in-to-a-server).
+Set a stdio server's keys or sign in to a `url` server: [MCP](mcp.md#sign-in-to-a-server).
 `providers.<name>.web_search = true` offers the provider's own hosted web search on the worker's run and ask turns.
 
 ### Model call actors

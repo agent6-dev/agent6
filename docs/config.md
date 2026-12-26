@@ -207,7 +207,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 ## `[mcp]` and `[mcp.servers.<name>]` (optional)
 
-[MCP](mcp.md) covers adding a server, signing in, confining it and serving agent6 over MCP.
+[MCP](mcp.md) covers adding a server, [setting credentials](mcp.md#sign-in-to-a-server), confining it and serving agent6 over MCP.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -220,7 +220,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `servers.<name>.token_env` | `""` | The environment variable holding a `url` server's bearer token, never logged; over plain `http://` off this machine the token is readable, so `mcp add` asks and each run warns |
 | `servers.<name>.oauth_client_id` | `""` | client id registered by hand at a `url` server's sign-in service; `oauth_client_id = ""`: agent6 registers its own client |
 | `servers.<name>.enabled` | `true` | `false` withholds this server's tools from the model without deleting the entry. |
-| `servers.<name>.pass_env` | `[]` | Environment variables a spawned server needs, by name; everything else is agent6's curated base environment; provider `api_key_env` names and `AGENT6_WEB_SECRET` are refused. |
+| `servers.<name>.pass_env` | `[]` | Variables passed from your environment to a spawned server by name; excludes provider `api_key_env` names, `AGENT6_WEB_SECRET` and names set for this server in `secrets.toml`. |
 | `servers.<name>.sandbox` | none | extra grants for a spawned server beyond a jailed command's sandbox; unset: exactly that sandbox; `url` server: operator's process, confinement at its launch site |
 | `servers.<name>.approve` | `"ask"` | Whether this server's tool calls ask first; `--auto-approve` makes it `allow` for the run; to withhold the tools, set `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |
 | `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |

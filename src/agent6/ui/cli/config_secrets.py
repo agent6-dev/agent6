@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The config secret target accepts telemetry header keys and never displays their values."""
+"""Edit telemetry headers and stdio MCP credentials without displaying values."""
 
 from __future__ import annotations
 
@@ -9,16 +9,17 @@ import pathlib
 import pydantic
 
 from agent6 import json_shape
-from agent6.config import io, layer, secret_store, surface_config, validation
+from agent6.config import io, layer, mcp_env, secret_store, surface_config, validation
 from agent6.ui.cli import common
 
 
-def write_value(key: str, value: str | None) -> int:
-    """Set or unset a telemetry header in the private secrets file.
+def write_value(key: str, value: str | None, config_paths: tuple[pathlib.Path, ...]) -> int:
+    """Set or unset one entry in the private secrets file.
 
     Args:
-        key: A `telemetry.headers.<name>` dotted key.
-        value: The literal header value; None removes it.
+        key: A telemetry header or MCP environment key.
+        value: The literal value; None removes it.
+        config_paths: The explicit config layers in command-line order.
 
     Returns:
         Zero on success, 2 for a refused key, value or secrets file.
@@ -27,20 +28,20 @@ def write_value(key: str, value: str | None) -> int:
         parts: list[str] = io.split_key(key)
     except validation.ConfigError:
         parts = []
-    valid = len(parts) == 3 and parts[:2] == ["telemetry", "headers"]
-    if valid:
-        try:
-            surface_config.TelemetryConfig(headers=(parts[2],))
-        except pydantic.ValidationError:
-            valid = False
-    if not valid:
-        common.error(
-            "--secret accepts only telemetry.headers.<name> with a header name telemetry accepts"
-        )
-        return 2
     try:
-        target = secret_store.write_telemetry_header(parts[2], value)
-    except secret_store.SecretsError as exc:
+        match parts:
+            case ["telemetry", "headers", header] if _valid_header(header):
+                target = secret_store.write_telemetry_header(header, value)
+            case ["mcp", "servers", name, "env", variable]:
+                cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
+                target = mcp_env.write(cfg, name, variable, value)
+            case _:
+                common.error(
+                    "--secret accepts only telemetry.headers.<name> with a valid telemetry header"
+                    " name or mcp.servers.<name>.env.<VARIABLE>"
+                )
+                return 2
+    except (secret_store.SecretsError, validation.ConfigError) as exc:
         common.error(str(exc))
         return 2
     verb = "Set" if value is not None else "Unset"
@@ -48,28 +49,42 @@ def write_value(key: str, value: str | None) -> int:
     return 0
 
 
+def _valid_header(name: str) -> bool:
+    try:
+        surface_config.TelemetryConfig(headers=(name,))
+    except pydantic.ValidationError:
+        return False
+    return True
+
+
 def keys(config_paths: tuple[pathlib.Path, ...]) -> list[str]:
-    """Return configured and saved telemetry header keys, never their values.
+    """Return configured and saved secret keys, never their values.
 
     Args:
         config_paths: The explicit config layers already typed on the command line.
 
     Returns:
-        The sorted dotted keys, with non-bare header names quoted.
+        The sorted dotted keys, with non-bare names quoted.
     """
+    data = secret_store.load_secrets()
+    accepted: list[str] = []
     try:
-        names = set(layer.load_effective(pathlib.Path.cwd(), config_paths).config.telemetry.headers)
+        cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
     except validation.ConfigError:
         names: set[str] = set()
-    telemetry = secret_store.load_secrets().get("telemetry")
+    else:
+        names = set(cfg.telemetry.headers)
+        for server in cfg.mcp.servers:
+            try:
+                env = mcp_env.load(cfg, server, secrets=data)
+            except secret_store.SecretsError:
+                continue
+            accepted.extend(io.render_key(("mcp", "servers", server, "env", key)) for key in env)
+    telemetry = data.get("telemetry")
     headers = telemetry.get("headers") if json_shape.is_object(telemetry) else None
     if json_shape.is_object(headers):
         names.update(headers)
-    accepted: list[str] = []
     for name in names:
-        try:
-            surface_config.TelemetryConfig(headers=(name,))
-        except pydantic.ValidationError:
-            continue
-        accepted.append(io.render_key(("telemetry", "headers", name)))
+        if _valid_header(name):
+            accepted.append(io.render_key(("telemetry", "headers", name)))
     return sorted(accepted)

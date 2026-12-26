@@ -317,7 +317,7 @@ def _prove(
     """
     try:
         spec = session_setup.mcp_server_spec(
-            cfg, pathlib.Path.cwd(), isolation, name, entry, readonly=True
+            cfg, pathlib.Path.cwd(), isolation, name, entry, readonly=True, adding=True
         )
     except jail_launcher.JailUnavailableError as exc:
         common.error(f"{exc}")
@@ -431,7 +431,7 @@ def cmd_mcp_remove(
         common.error(f"no {name!r} in the {target} config ({elsewhere}).")
         return 2
     try:
-        signed_out = connect_mcp.sign_out(name)
+        signed_out = connect_mcp.sign_out(name, remove_server=True)
     except mcp_sign_in_flow.RefusedError as exc:
         common.error(f"{exc}; {name} stays in the {target} config.")
         return 1
@@ -459,7 +459,7 @@ def cmd_mcp_remove(
 def cmd_mcp_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     """Print the configured servers and how each is reached.
 
-    Reads config and the stored sign-ins only: it never starts or dials anything, so it says
+    Reads config and stored credentials only: it never starts or dials anything, so it says
     nothing about whether a server currently works (`agent6 check mcp` does that).
 
     Args:
@@ -491,7 +491,7 @@ def cmd_mcp_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         print(f"  {name:<16} {how}{off}")
         if srv.token_env:
             print(f"  {'':<16} token from ${srv.token_env}")
-        if state := connect_mcp.stored_state(name, srv):
+        if state := connect_mcp.stored_state(cfg, name):
             print(f"  {'':<16} {state}")
         if srv.pass_env:
             print(f"  {'':<16} env {' '.join(srv.pass_env)}")

@@ -9,7 +9,7 @@ requests: `ping` gets `{}` and other requests get -32601. Notifications are drop
 
 Threat model: a server is a jailed child by default (its own `[mcp.servers.<name>.sandbox]`
 policy; `unconfined = true` opts out) under a curated env that never carries the provider API
-keys; `pass_env` adds named vars, and config refuses one naming a provider key. The execution
+keys; `pass_env` adds named vars and `secrets.toml` supplies this server's keys. The execution
 roster supplies the argv. The LLM influences only the arguments of `tools/call`, which
 the server validates and agent6 forwards verbatim. A crashing, hanging, malformed or oversized
 server never takes the agent down: every call has a timeout and surfaces an `MCPError`, which
@@ -50,6 +50,8 @@ def _spawn_server(
     policy: kinds.JailPolicy | None,
     pass_env: tuple[str, ...],
     session_net: jail_network.SessionNetwork | None = None,
+    *,
+    env: tuple[tuple[str, str], ...] = (),
 ) -> jail.JailedProcess:
     """Start one stdio server through the jail, or at the `none` level when opted out.
 
@@ -63,6 +65,7 @@ def _spawn_server(
         policy: The sandbox policy, or None for a `url` or `unconfined` server.
         pass_env: The env vars an unconfined server keeps by name.
         session_net: The run's session network, for a policy that joins it.
+        env: The literal values to add when there is no policy.
 
     Returns:
         The running process.
@@ -81,11 +84,12 @@ def _spawn_server(
         )
     # The opt-out is the same spawner's `none` level: its own session, tied to the agent by
     # PDEATHSIG, registered so a sibling's sweep spares it. A curated env keeps provider keys out.
+    child = child_env.curated_env(passthrough=pass_env, extra=dict(env), desktop=True)
     unconfined = kinds.JailPolicy(
         cwd=pathlib.Path.cwd(),
         argv=command,
         isolation="none",
-        env=tuple(sorted(child_env.curated_env(passthrough=pass_env, desktop=True).items())),
+        env=tuple(sorted(child.items())),
     )
     return jail.spawn_in_jail(
         unconfined, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
@@ -107,7 +111,8 @@ class MCPServerSpec:
         startup_timeout_s: The handshake's timeout.
         call_timeout_s: Each tool call's timeout.
         pass_env: The env vars the server needs by name; naming each keeps a provider key out.
-        env_values: The editor's literal environment values to strip from diagnostics.
+        env: Literal entries from the editor or this server's `secrets.toml` table.
+        refusal: Why the server cannot start, empty when its settings are usable.
         http: The transport for a server the operator runs, in place of `command`.
         policy: The sandbox policy, built by the caller from the same `jail_policy` a command
             uses; None for a `url` server or `[mcp.servers.<n>.sandbox].unconfined`.
@@ -123,7 +128,8 @@ class MCPServerSpec:
     protocol_version: str = "auto"
     origin: MCPOrigin = "config"
     approve: Literal["ask", "allow"] = "ask"
-    env_values: tuple[str, ...] = ()
+    env: tuple[tuple[str, str], ...] = ()
+    refusal: str = ""
 
     def __post_init__(self) -> None:
         if problem := names.server_name_problem(self.name):
@@ -172,6 +178,8 @@ class _MCPServer:
     logger: Callable[[str], None] | None = None
     probe_notice: str = ""
     private: redaction.Redactor = redaction.EMPTY
+    env: tuple[tuple[str, str], ...] = ()
+    stdio_credentials: redaction.Redactor = redaction.EMPTY
     # Set once `notifications/initialized` is sent; a handshake revision takes requests only then.
     handshake_finished: bool = False
     proc: jail.JailedProcess | None = None
@@ -204,8 +212,8 @@ class _MCPServer:
 
     @property
     def credentials(self) -> redaction.Redactor:
-        """Only HTTP sends known credentials. Stdio inputs can also be ordinary paths."""
-        return self.http.credentials if self.http is not None else redaction.EMPTY
+        """Filter known credentials even on success, but keep ordinary inputs like paths."""
+        return self.http.credentials if self.http is not None else self.stdio_credentials
 
     @property
     def redactor(self) -> redaction.Redactor:
@@ -250,7 +258,7 @@ class _MCPServer:
             self.private = self.private.including(env.get(key, "") for key in self.pass_env)
         try:
             self.proc = _spawn_server(
-                self.command, self.policy, self.pass_env, session_net=self.session_net
+                self.command, self.policy, self.pass_env, session_net=self.session_net, env=self.env
             )
         except (OSError, jail_launcher.JailUnavailableError) as exc:
             # OSError quotes the filename, so filter it before a newline becomes two characters.
@@ -488,6 +496,7 @@ class MCPManager:
             name = spec.name
             if name in mgr._servers:
                 raise mcp_rpc.MCPError(f"duplicate MCP server name {name!r}")
+            private = redaction.EMPTY.including(value for _, value in spec.env)
             srv = _MCPServer(
                 name=name,
                 command=spec.command,
@@ -500,13 +509,15 @@ class MCPManager:
                 logger=logger,
                 version_setting=spec.protocol_version,
                 origin=spec.origin,
-                private=redaction.EMPTY.including(
-                    (*spec.env_values, *redaction.arguments(spec.command[1:]))
-                )
+                env=spec.env,
+                stdio_credentials=private if spec.origin == "config" else redaction.EMPTY,
+                private=private.including(redaction.arguments(spec.command[1:]))
                 if spec.origin == "editor"
-                else redaction.EMPTY,
+                else private,
             )
             try:
+                if spec.refusal:
+                    raise mcp_rpc.MCPError(spec.refusal)
                 srv.start()
             except mcp_rpc.MCPError as exc:
                 # Recorded and skipped; the caller turns the record into a journal event.

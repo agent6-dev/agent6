@@ -143,7 +143,8 @@ def _add_config_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
                 "--secret",
                 action="store_true",
                 help=(
-                    "Write only telemetry.headers.<name> in the private global secrets.toml;"
+                    "Write telemetry.headers.<name> or mcp.servers.<name>.env.<VARIABLE>"
+                    " in the private global secrets.toml;"
                     " never display its value. Values on the command line may remain in shell"
                     " history and the process list."
                 ),

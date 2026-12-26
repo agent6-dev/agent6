@@ -9,7 +9,7 @@ import pathlib
 import time
 
 from agent6.app.session import setup as session_setup
-from agent6.config import layer, mcp_sign_in, sandbox_config, secret_store, validation
+from agent6.config import io, layer, mcp_env, mcp_sign_in, sandbox_config, secret_store, validation
 from agent6.config import model as config_model
 from agent6.mcp import credential, redaction
 from agent6.providers import oauth_guard, oauth_protocol
@@ -80,17 +80,24 @@ def sign_in_state(sign_in: mcp_sign_in.SignIn | None, *, now: float) -> str:
     return f"signed in (expired {format.duration_words(-remaining)} ago{refreshes})"
 
 
-def stored_state(name: str, srv: sandbox_config.MCPServerEntry) -> str:
-    """Return the state of the server's stored sign-in, read now.
+def stored_state(cfg: config_model.Config, name: str) -> str:
+    """Return the server's stored variable names or sign-in state.
 
     Args:
+        cfg: The effective config.
         name: The server's name under `mcp.servers`.
-        srv: The server's entry.
 
     Returns:
-        `sign_in_state`'s words; "" for a server with no sign-in or one that takes none
-        (`command`, `token_env`); why, when the sign-in cannot be read.
+        The state, empty if none, or the reason it cannot be read.
     """
+    srv = cfg.mcp.servers[name]
+    try:
+        env = mcp_env.load(cfg, name)
+    except secret_store.SecretsError as exc:
+        what = "sign-in" if srv.url and not srv.token_env else "environment"
+        return f"{what} unreadable: {mcp_sign_in_flow.shown(str(exc))}"
+    if env:
+        return "env from secrets.toml: " + " ".join(io.toml_key(k) for k in sorted(env))
     if not srv.url or srv.token_env:
         return ""
     try:
@@ -114,7 +121,7 @@ def status_rows(cfg: config_model.Config) -> list[tuple[str, str, str, str, str,
     """
     rows: list[tuple[str, str, str, str, str, str]] = []
     for name, srv in cfg.mcp.servers.items():
-        if state := stored_state(name, srv):
+        if srv.url and not srv.token_env and (state := stored_state(cfg, name)):
             listed, said = tool_listing(cfg, name, srv)
             live = "verified" if listed else f"failed: {said}"
             rows.append((f"mcp.{name}", "mcp", "sign-in", state, live, ""))
@@ -194,9 +201,11 @@ def _server(
     """
     try:
         cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
-    except validation.ConfigError as exc:
+        srv = cfg.mcp.servers.get(name)
+        if srv and srv.url:
+            mcp_env.load(cfg, name)
+    except (validation.ConfigError, secret_store.SecretsError) as exc:
         return str(exc)
-    srv = cfg.mcp.servers.get(name)
     if srv is None:
         urls = sorted(n for n, s in cfg.mcp.servers.items() if s.url)
         listed = (
@@ -208,7 +217,8 @@ def _server(
     if not srv.url:
         return (
             f"MCP server {name!r} runs as a command and takes credentials from its environment"
-            f" (mcp.servers.{name}.pass_env), not a sign-in"
+            f" (mcp.servers.{name}.env in secrets.toml or mcp.servers.{name}.pass_env),"
+            " not a sign-in"
         )
     if srv.token_env:
         return (
@@ -352,11 +362,12 @@ def _logout(name: str) -> int:
     return 0
 
 
-def sign_out(name: str) -> str:
+def sign_out(name: str, *, remove_server: bool = False) -> str:
     """Revoke a server's sign-in at its service when it can be told, then delete it.
 
     Args:
         name: The server's name under `mcp.servers`.
+        remove_server: Also delete any stored stdio environment.
 
     Returns:
         The line that says so, naming why the service was not told; "" when none is stored.
@@ -368,13 +379,16 @@ def sign_out(name: str) -> str:
         stored = mcp_sign_in.load(name)
     except (secret_store.SecretsError, OSError) as exc:
         raise mcp_sign_in_flow.RefusedError(str(exc)) from exc
+    if stored is None and not remove_server:
+        return ""
+    problem = revoke(stored) if stored is not None else ""
+    try:
+        mcp_sign_in.delete(name, remove_server=remove_server)
+    except (secret_store.SecretsError, OSError) as exc:
+        what = "server credentials" if remove_server else "sign-in"
+        raise mcp_sign_in_flow.RefusedError(f"the {what} could not be deleted: {exc}") from exc
     if stored is None:
         return ""
-    problem = revoke(stored)
-    try:
-        mcp_sign_in.delete(name)
-    except (secret_store.SecretsError, OSError) as exc:
-        raise mcp_sign_in_flow.RefusedError(f"the sign-in could not be deleted: {exc}") from exc
     told = f"; the sign-in service was not told: {problem}" if problem else ""
     return f"Signed out of MCP server {name!r}{told}."
 

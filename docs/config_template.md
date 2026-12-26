@@ -124,7 +124,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 ## `[mcp]` and `[mcp.servers.<name>]` (optional)
 
-[MCP](mcp.md) covers adding a server, signing in, confining it and serving agent6 over MCP.
+[MCP](mcp.md) covers adding a server, [setting credentials](mcp.md#sign-in-to-a-server), confining it and serving agent6 over MCP.
 
 <!-- config-table: mcp mcp.servers.<name> -->
 

@@ -26,6 +26,7 @@ from agent6.config import (
     io,
     layer,
     layer_data,
+    mcp_env,
     provider_config,
     sandbox_config,
     secret_store,
@@ -593,7 +594,7 @@ def mcp_server_policy(
         root: The workspace.
         isolation: The isolation level.
         srv: The server's config block.
-        env: The editor's literal values for this process.
+        env: Literal values for this process only.
         readonly: Bind the workspace read-only, for a probe that must not write it.
 
     Returns:
@@ -633,6 +634,7 @@ def mcp_server_spec(
     env: tuple[tuple[str, str], ...] = (),
     headers: tuple[tuple[str, str], ...] = (),
     readonly: bool = False,
+    adding: bool = False,
 ) -> mcp_client.MCPServerSpec:
     """Return what starting the server takes; every surface spawns it the same way.
 
@@ -642,15 +644,22 @@ def mcp_server_spec(
         isolation: The isolation level.
         name: The server's name.
         srv: The server's config block.
-        origin: Only a configured server can use the operator's sign-in.
+        origin: Only a configured server can use the operator's credentials.
         env: The editor's literal values for this process.
         headers: The editor's HTTP fields for this endpoint.
         readonly: Bind the workspace read-only, for the `check mcp` and `mcp add` probes.
+        adding: Never give an `mcp add` candidate the configured command's keys.
 
     Returns:
         The spec the manager starts the server from. A configured `url` server carries the
         operator's sign-in, unless it has `token_env` or is plain http off this machine.
     """
+    refusal = ""
+    if origin == "config" and not adding:
+        try:
+            env = tuple(mcp_env.load(cfg, name).items())
+        except secret_store.SecretsError as exc:
+            refusal = str(exc)
     http = None
     if srv.url and origin == "editor":
         http = mcp_http.HttpTransport(name=name, url=srv.url, editor_headers=headers)
@@ -667,6 +676,13 @@ def mcp_server_spec(
                 oauth_mcp.OAuthCredential(name, srv.url, srv.oauth_client_id) if signs_in else None
             ),
         )
+    policy = mcp_server_policy(cfg, root, isolation, srv, env=env, readonly=readonly)
+    if policy is not None and env and origin == "config":
+        actual = dict(policy.env)
+        for key, value in env:
+            if actual.get(key) != value:
+                refusal = f"[mcp.servers.{name}.env] in secrets.toml: the sandbox sets {key!r}"
+                break
     return mcp_client.MCPServerSpec(
         name=name,
         origin=origin,
@@ -676,8 +692,9 @@ def mcp_server_spec(
         startup_timeout_s=srv.startup_timeout_s,
         call_timeout_s=srv.call_timeout_s,
         pass_env=srv.pass_env,
-        env_values=tuple(value for _, value in env),
-        policy=mcp_server_policy(cfg, root, isolation, srv, env=env, readonly=readonly),
+        env=env,
+        refusal=refusal,
+        policy=policy,
         http=http,
     )
 

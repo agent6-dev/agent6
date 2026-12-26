@@ -176,7 +176,7 @@ def _dispatch_config(args: argparse.Namespace) -> int:  # noqa: PLR0911
 
     if args.config_command in ("set", "unset") and args.secret:
         return config_secrets.write_value(
-            args.key, args.value if args.config_command == "set" else None
+            args.key, args.value if args.config_command == "set" else None, args.config
         )
     if args.config_command == "show":
         return config_cmds._cmd_config_show(

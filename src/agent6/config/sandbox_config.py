@@ -516,9 +516,9 @@ class MCPServerEntry(pydantic.BaseModel):
     pass_env: validation.PassEnv = pydantic.Field(
         default=(),
         description=(
-            "Environment variables a spawned server needs, by name; everything else is agent6's "
-            "curated base environment; provider `api_key_env` names and "
-            "`AGENT6_WEB_SECRET` are refused."
+            "Variables passed from your environment to a spawned server by name; excludes "
+            "provider `api_key_env` names, `AGENT6_WEB_SECRET` and names set for this server "
+            "in `secrets.toml`."
         ),
     )
     sandbox: MCPSandbox | None = pydantic.Field(

@@ -1260,8 +1260,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
     - For a matching bound grant, agent6 first tries a `POST` to the configured `revocation_endpoint` if set, or to the fixed ChatGPT revocation endpoint for a ChatGPT grant.
     - `agent6 acp` follows no redirect and executes nothing in the reply.
       Revocation can succeed even if the local rewrite fails.
-- `config set --secret telemetry.headers.<name> <value>` and `config unset --secret telemetry.headers.<name>` use the same locked, atomic secrets writer for `[telemetry.headers]`.
-  They accept no other keys or write targets and never print header values; `config show` lists only the configured names.
+- `config set --secret` and `config unset --secret` edit only `telemetry.headers.<name>` and [stdio MCP keys](mcp.md#sign-in-to-a-server) in `secrets.toml`, without printing values.
   **Command-line exposure:** a value passed to `config set --secret` can remain in shell history and the process list.
 - Bound `StoredGrant` records may carry an `account_id`; records without it remain readable.
   Raw id tokens and plan labels are not stored.
@@ -1295,6 +1294,8 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
       A credential you pass is readable by the model.
       Passing a path grants no access to it.
     - at every isolation level config load refuses `[sandbox].pass_env`, `[mcp.servers.*].pass_env` or `[machine].pass_env` naming a provider's `api_key_env` or `AGENT6_WEB_SECRET`
+    - `[mcp.servers.<name>.env]` in `secrets.toml` sets non-empty strings only for the configured stdio server of that name, not an editor server or an `mcp add` probe.
+      A different command configured under the same name gets the same keys.
     - the execution roster takes an editor stdio server's `env` values literally, without looking up those names on the host
       Only that server's policy carries the values, including on restart.
       The roster refuses desktop addresses, empty names, `=` in names and NUL in either field.
@@ -1350,7 +1351,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
 - **The checks:** the metadata's `resource` must be on the `url`'s origin and equal to it or a parent path (the MCP SDKs' rule, looser than RFC 9728's "identical"); the service's metadata must name the issuer the server named and list PKCE `S256`; the callback must carry the `state` sent, and an `iss` equal to the issuer (required when the service promises it); `resource` rides on the authorization, the code exchange and every refresh.
 - **Registration:** `mcp.servers.<name>.oauth_client_id` when set (agent6 asks for its secret with hidden input when the service offers no method `none`); else agent6's client metadata document when the service fetches one; else dynamic registration as a native public client.
   The client metadata document holds no secret.
-- **The tokens** (access, refresh, and a client secret) live in `secrets.toml` under `[mcp.servers.<name>]`, with the rules of provider keys: `0600`, owner-only, written under the file's lock, hidden from the `full` jail, out of `config show`, carried by `agent6 pack`.
+- **HTTP sign-in tokens** (access, refresh, and a client secret) live in `secrets.toml` under `[mcp.servers.<name>]`, with the rules of provider keys: `0600`, owner-only, written under the file's lock, hidden from the `full` jail, out of `config show`, carried by `agent6 pack`.
   The record is bound to the server's `url` and `oauth_client_id`: a changed entry reads as no sign-in.
 - **Where the token goes:** to the configured `url` only, in the `Authorization` header.
   A `url` server with `token_env`, or a plain `http://` `url` off this machine, gets no sign-in.
@@ -1363,14 +1364,14 @@ These two commands are the only place agent6 discovers a host: a run never signs
 
 ### MCP replies
 
-- In successful replies, agent6 replaces that server's credentials with `<REDACTED>`: [sign-in secrets](#mcp-sign-in), `token_env`, editor header values, bearer headers and every token sent.
+- In successful replies, agent6 replaces that server's credentials with `<REDACTED>`: stdio keys from `secrets.toml`, [sign-in secrets](#mcp-sign-in), `token_env`, editor header values, bearer headers and every token sent.
 - Errors and skip notices also hide `pass_env` values, editor environment values and arguments (including values after `=`), and URL queries and their raw and decoded values.
 - `config show` and `config get` mask an MCP URL with a query; server notices hide the query.
 - Matches are literal, nonempty and longest first in strings, exact in a JSON number's original spelling.
 - agent6 skips a tool with a credential in its name or input schema and never changes arguments.
 - agent6 withholds the whole result if a JSON key contains a credential.
 - Clipped stderr shows only complete lines, or no text if a private value spans lines.
-- A server can encode a secret or return an environment, query or argument value in a successful reply.
+- A server can encode a secret or return a `pass_env`, editor environment, query or argument value in a successful reply.
 - Likewise, jailed command output can include `sandbox.pass_env` values.
 
 ### 9. State and locks

@@ -223,7 +223,7 @@ def _mcp_rows(
                 mcp_catalog.tool_count(len(tools)) if ok else "started but exposed no usable tools"
             )
             # Read after the probe: the probe refreshes a stale token as a run does.
-            state = connect_mcp.stored_state(name, cfg.mcp.servers[name])
+            state = connect_mcp.stored_state(cfg, name)
             detail = (
                 f"{count}, protocol {manager.protocol_version(name)},"
                 f" network: {manager.networks[name]},"

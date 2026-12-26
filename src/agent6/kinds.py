@@ -483,7 +483,7 @@ class JailPolicy:
     cwd: pathlib.Path
     argv: tuple[str, ...]
     isolation: IsolationLevel = "full"
-    env: tuple[tuple[str, str], ...] = ()
+    env: tuple[tuple[str, str], ...] = dataclasses.field(default=(), repr=False)
     network: NetworkMode = "none"
     extra_ro_paths: tuple[pathlib.Path, ...] = ()
     extra_rw_paths: tuple[pathlib.Path, ...] = ()

@@ -83,6 +83,17 @@ def test_a_server_without_a_sign_in_loads_none(gcfg: pathlib.Path) -> None:
     assert mcp_sign_in.load("tracker") is None
 
 
+def test_sign_in_updates_and_logout_leave_a_stdio_environment_alone(gcfg: pathlib.Path) -> None:
+    """A sign-in update must not discard stored keys when a server changes transport."""
+    path = secret_store.save_secret("anthropic", "sk-1")
+    path.write_text(path.read_text() + '[mcp.servers.tracker.env]\nKEY = "keep"\n')
+    mcp_sign_in.save("tracker", _sign_in())
+    assert mcp_sign_in.load("tracker") == _sign_in()
+    assert mcp_sign_in.delete("tracker")
+    assert mcp_sign_in.load("tracker") is None
+    assert secret_store.load_secrets()["mcp"]["servers"] == {"tracker": {"env": {"KEY": "keep"}}}
+
+
 def test_a_sign_in_never_shows_its_tokens_or_secret() -> None:
     """The record's text form leaves out the tokens and the client secret."""
     shown = repr(_sign_in())

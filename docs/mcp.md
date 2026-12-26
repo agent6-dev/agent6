@@ -14,9 +14,12 @@ agent6 mcp list
 agent6 mcp remove files
 ```
 
-`agent6 mcp remove <name>` signs out of the server, then drops the entry from the global config (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
+`agent6 mcp remove <name>` deletes the server's stored environment or signs out, then drops the global config entry (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
 
 ## Sign in to a server
+
+For a configured stdio server, `agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE` sets one [private environment variable](security.md#mcp-replies); `agent6 config unset --secret mcp.servers.NAME.env.VARIABLE` removes it.
+`agent6 mcp list` and a successful `agent6 check mcp` show the variable names only.
 
 A `url` MCP server that answers `401` takes a sign-in in place of `token_env`:
 

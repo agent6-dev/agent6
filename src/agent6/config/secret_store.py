@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Store provider credentials, MCP sign-ins and telemetry headers in `secrets.toml`.
+"""Store provider keys, MCP sign-ins and environments, and telemetry headers in `secrets.toml`.
 
 The file sits beside the config and is treated like an SSH private key: a
 regular file owned by the operator, `0600` or refused, written atomically at
 `0600` and chowned back to the real user under `sudo`. A provider's key comes
 from its `api_key_env` variable first, then `secrets.toml`, else nothing.
-Secrets never reach transcripts, `config show` or the jail.
+The file stays out of transcripts, `config show` and the `full` jail.
 """
 
 from __future__ import annotations
@@ -428,22 +428,20 @@ def load_oauth_grant(
         return None
 
 
-def _table(header: str, entry: dict[str, object]) -> list[str]:
-    """Return one TOML table: its header, then its string and boolean fields in key order."""
+def _table(header: str, entry: dict[str, object], *, keep_types: bool = False) -> list[str]:
+    """Return one TOML table, keeping even invalid environment entries for validation."""
     lines = [header]
-    for field in sorted(entry):
-        value = entry[field]
-        if isinstance(value, bool):
-            lines.append(f"{io.toml_key(field)} = {'true' if value else 'false'}")
-        elif isinstance(value, str):
-            lines.append(f"{io.toml_key(field)} = {portable.toml_basic_string(value)}")
+    for field, value in sorted(entry.items()):
+        if keep_types or isinstance(value, (bool, str)):
+            lines.append(f"{io.toml_key(field)} = {io.format_toml_value(value, dates=True)}")
     return [*lines, ""]
 
 
 def _render_secrets_toml(data: dict[str, object]) -> str:
-    """Return provider entries, MCP sign-ins and telemetry headers as TOML tables."""
+    """Return provider entries, MCP credentials and telemetry headers as TOML tables."""
     lines = [
         "# agent6 secrets. Written by `agent6 connect` and `agent6 config set --secret`.",
+        "# [mcp.servers.<name>.env] sets credentials for that stdio server only.",
         "# Keep this file private: it is enforced 0600 and owner-only.",
         "",
     ]
@@ -455,7 +453,14 @@ def _render_secrets_toml(data: dict[str, object]) -> str:
     servers = mcp.get("servers") if json_shape.is_object(mcp) else None
     for name, entry in sorted(servers.items()) if json_shape.is_object(servers) else ():
         if json_shape.is_object(entry):
-            lines += _table(f"[mcp.servers.{io.toml_key(name)}]", entry)
+            key = f"mcp.servers.{io.toml_key(name)}"
+            env = entry.get("env")
+            if json_shape.is_object(env):
+                if entry.keys() != {"env"}:
+                    lines += _table(f"[{key}]", entry)
+                lines += _table(f"[{key}.env]", env, keep_types=True)
+            else:
+                lines += _table(f"[{key}]", entry, keep_types="env" in entry)
     telemetry = data.get("telemetry")
     headers = telemetry.get("headers") if json_shape.is_object(telemetry) else None
     if json_shape.is_object(headers) and headers:
