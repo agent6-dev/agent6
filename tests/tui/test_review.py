@@ -56,11 +56,12 @@ def test_no_review_hint_requires_readable_evidence(tmp_path: pathlib.Path) -> No
             summary = screen.query_one("#review-summary", widgets.Static)
             detail = screen.query_one("#finding-detail", widgets.Static)
             assert _shown(summary) == "Open: 0 block, 0 warn, 0 nit. Review: no panel ran."
-            assert _shown(detail) == "No review ran. Use /review <branch> to review a branch."
+            hint = "No review panel ran. `review.when` in the config sets when one runs."
+            assert _shown(detail) == hint
             saved.logs_path.write_text('{"type":"review.panel","panel_id":"broken"}\n')
             screen.action_refresh()
             assert "no panel ran" not in _shown(summary)
-            assert "No review ran" not in _shown(detail)
+            assert hint not in _shown(detail)
             result = _shown(screen.query_one("#review-result", widgets.Static))
             assert "cannot read review evidence" in result
 
