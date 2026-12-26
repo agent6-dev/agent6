@@ -9,6 +9,7 @@ click, so an accidental click cannot answer it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import ClassVar, override
 
@@ -407,7 +408,8 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
     Each question has an answer field its option buttons fill, filled from the set's draft.
     A change saves the draft after a short pause; Esc saves it at once and closes, leaving
     the set pending. Send returns the answers aligned to the questions; a Send with every
-    field empty asks first, and Enter with every field empty does nothing.
+    field empty asks first, and Enter with every field empty does nothing. Once another surface
+    answers, Esc and Send close the dialog and nothing else does.
     """
 
     DEFAULT_CSS = """
@@ -436,8 +438,10 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
     #question-box #question-submit:focus { background: $primary; color: $text; text-style: bold; }
     #question-hint { margin-top: 1; color: $text-muted; }
     #question-closed { display: none; }
-    QuestionModal.-answered #question-box > * { display: none; }
-    QuestionModal.-answered #question-box > #question-closed { display: block; }
+    QuestionModal.-answered #question-hint { display: none; }
+    QuestionModal.-answered #question-box > #question-closed { display: block; dock: bottom; }
+    QuestionModal.-answered.-empty #question-box > * { display: none; }
+    QuestionModal.-answered.-empty #question-box > #question-closed { display: block; dock: none; }
     """
 
     BINDINGS: ClassVar = [
@@ -490,11 +494,22 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         self._answered_elsewhere = False
 
     def mark_answered_elsewhere(self) -> None:
-        """Withdraw the form without sending the next keystroke to the screen beneath it."""
+        """Close the form: typed text stays, read-only, and an empty form shows only the notice.
+
+        The dialog stays open, so the next keystroke never reaches the screen beneath it.
+        """
         self._stop_draft_timer()
         self._save_draft = None
         self._answered_elsewhere = True
+        self.set_class(not any(self._fields()), "-empty")
         self.add_class("-answered")
+        for field in self.query(widgets.Input):
+            # Every edit of an Input passes `restrict`; an empty pattern would allow them all.
+            field.restrict = f"(?:{re.escape(field.value)})"
+        focused = self.focused.id or "" if self.focused else ""
+        if focused.startswith("opt-"):  # disabling the focused button drops the focus
+            self.query_one(f"#ans-{focused.split('-')[1]}", widgets.Input).focus()
+        self.query(".q-opts Button").set(disabled=True)
 
     @override
     def compose(self) -> app.ComposeResult:
@@ -625,7 +640,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         if idx + 1 < len(self.questions):
             self.query_one(f"#ans-{idx + 1}", widgets.Input).focus(scroll_visible=False)
             self.query(".q-text")[idx + 1].scroll_visible(animate=False, top=True)
-        elif any(field.strip() for field in self._fields()):
+        elif not self._answered_elsewhere and any(field.strip() for field in self._fields()):
             self.action_submit()
 
     def action_submit(self) -> None:

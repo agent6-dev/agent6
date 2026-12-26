@@ -4,7 +4,7 @@
 
 Announce each question once and open it on request. Approvals dock as a row.
 A question modal opens with the set's draft and saves it as the operator
-types. A question answered elsewhere leaves a notice until the operator closes it.
+types. A question answered elsewhere leaves its closed dialog until the operator closes it.
 Shared by the run views, the machine watch view and the Questions screen.
 """
 
@@ -69,7 +69,7 @@ class PromptDispatcher:
     def dispatch(self, session_dir: pathlib.Path, state: state_types.SessionState) -> None:
         """Announce waiting and queued questions without taking focus.
 
-        A question answered elsewhere withdraws its form, whether or not the run has read the
+        A question answered elsewhere closes its form, whether or not the run has read the
         answer. A question a dead run left waiting is a queued one: its answer waits for the
         resume.
 
@@ -184,7 +184,7 @@ class PromptDispatcher:
         return f"{question_id} answer saved; the resume delivers it"
 
     def mark_gone(self, session_dir: pathlib.Path, still_open: Collection[str]) -> None:
-        """Withdraw the forms for sets another surface answered.
+        """Close the forms for sets another surface answered.
 
         Args:
             session_dir: The session.
@@ -202,7 +202,9 @@ class PromptDispatcher:
         """Push a question's modal, filled from its draft and saving to it."""
 
         def save(draft: tuple[str, ...]) -> None:
-            ipc_questions.write_question_draft(session_dir, qp.id, draft)
+            # An answer from elsewhere can land between two refreshes, before the form closes.
+            if not self.answered(session_dir, qp):
+                ipc_questions.write_question_draft(session_dir, qp.id, draft)
 
         modal = modals.QuestionModal(
             qp.id,

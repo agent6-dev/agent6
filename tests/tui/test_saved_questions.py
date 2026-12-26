@@ -238,6 +238,70 @@ def test_an_open_dialog_closes_when_an_ended_runs_question_is_answered_elsewhere
     asyncio.run(scenario())
 
 
+def _drawn(app: _App) -> str:
+    return "\n".join(line.text for line in app.screen._compositor.render_strips())
+
+
+@pytest.mark.parametrize("size", [(80, 24), (140, 40)], ids=["80", "140"])
+@pytest.mark.parametrize("typed", ["keys", "option"])
+def test_a_typed_answer_stays_in_its_dialog_when_another_surface_answers(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, size: tuple[int, int], typed: str
+) -> None:
+    """The notice took the place of the questions and of the answer half typed under them.
+
+    The closed fields hold their text and the focus, take no edit and save no draft.
+    """
+    monkeypatch.chdir(tmp_path)
+    saved = _question(tmp_path, alive=True)
+    ask = [{"question": "Which DB?", "options": ["pg", "sqlite"]}, {"question": "Which port?"}]
+    row = {"type": "question.prompt", "id": "question-2", "questions": ask}
+    with (saved / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(row) + "\n")
+
+    async def scenario() -> None:
+        app = _App(saved)
+        async with app.run_test(size=size) as pilot:
+            await waits.wait_for(pilot, lambda: len(app.state.questions) == 2, "question fold")
+            asked = app.state.questions[1]
+            assert app._prompts.open_set(saved, asked, live=True)
+            modal = await waits.mounted(pilot, modals.QuestionModal)
+            first, second = modal.query(widgets.Input)
+            if typed == "keys":
+                await pilot.press(*"mine")
+            else:
+                modal.query_one("#opt-0-1", widgets.Button).focus()
+                await pilot.press("enter")
+            text = "mine" if typed == "keys" else "sqlite"
+            await waits.wait_for(pilot, lambda: first.value == text, "the typed answer")
+            assert ipc_questions.write_question_answers(saved, "question-2", ["pg", "1"])
+            modal._keep_draft()  # a save due before the next refresh closes the form
+            assert not (saved / "questions" / "question-2.draft").exists()
+            await waits.wait_for(pilot, lambda: modal.has_class("-answered"), "the closed form")
+            await pilot.pause()
+            assert modal.focused is first
+            shown = _drawn(app)
+            for words in (ipc.ANSWERED_ELSEWHERE, "Which DB?", "Which port?", text):
+                assert words in shown
+            assert "Esc keep as draft" not in shown
+
+            await pilot.press("home", "x", "delete", "end", "backspace", "ctrl+u")
+            app.copy_to_clipboard("")
+            await pilot.press("ctrl+shift+a", "ctrl+c")
+            assert (first.value, app.clipboard) == (text, text)
+            await pilot.click("#opt-0-0")
+            second.focus()
+            await pilot.press("8", "enter")  # Enter sends an open form from its last field
+            assert (first.value, second.value, app.screen) == (text, "", modal)
+            await pilot.pause(modal.DRAFT_PAUSE_S + 0.2)
+            assert not (saved / "questions" / "question-2.draft").exists()
+            await pilot.press("escape" if typed == "keys" else "ctrl+s")
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the dialog to close")
+            assert ipc_questions.peek_question_answers(saved, "question-2") == ("pg", "1")
+            assert not (saved / "questions" / "question-2.draft").exists()
+
+    asyncio.run(scenario())
+
+
 def test_stop_modal_names_group_wait_and_conditional_resume(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

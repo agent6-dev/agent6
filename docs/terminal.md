@@ -63,7 +63,7 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
   An answer the run reads later shows there until then.
   **Run > Answer a question…** also opens queued questions.
   While watching a machine, use **Machine > Answer a question…**.
-  If someone answers elsewhere, Esc closes the notice.
+  If someone answers elsewhere, what you typed stays read-only until you close the dialog.
 - Pick an option or type an answer.
   The dialog saves a [draft](usage.md#answer-questions-and-approvals) after 500 milliseconds without input.
   Esc keeps the draft and closes the dialog.
