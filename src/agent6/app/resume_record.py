@@ -9,7 +9,7 @@ import dataclasses
 import json
 import pathlib
 
-from agent6 import directive, errors, json_shape, kinds
+from agent6 import __version__, directive, errors, json_shape, kinds
 from agent6.app import (
     fork_worktrees,
     preflight,
@@ -447,6 +447,27 @@ def queue_resume_steer(
         raise preflight.SessionRefusedError(2)
 
 
+def _older_shape(target: ResumeTarget, what: str, fields: str) -> str:
+    """Return the refusal of a saved file that another agent6 version wrote, or "".
+
+    Args:
+        target: The session, whose manifest names the agent6 that wrote its files.
+        what: What the file is.
+        fields: The fields that this agent6 does not read; "" when the file failed otherwise.
+
+    Returns:
+        The refusal; "" for a file of this version, which is damaged, and for one whose manifest
+        names no version.
+    """
+    writer = target.manifest.agent6_version
+    if not fields or writer in ("", __version__):
+        return ""
+    return (
+        f"{target.layout.session_id} cannot be resumed: its {what} was written by agent6"
+        f" {writer} in a shape this agent6 does not read ({fields}). Start a new run."
+    )
+
+
 def read_snapshot(
     target: ResumeTarget, *, reporter: app_reporter.Reporter
 ) -> loop_snapshot.SessionSnapshot:
@@ -480,23 +501,19 @@ def read_snapshot(
     try:
         snapshot = loop_snapshot.load_session_snapshot(target.snapshot_path)
     except (ValueError, OSError) as exc:
-        reporter.error(str(exc))
+        fields = exc.fields if isinstance(exc, loop_snapshot.SnapshotShapeError) else ()
+        said = _older_shape(target, "run-state snapshot", ", ".join(fields))
+        reporter.error(said or str(exc))
         raise preflight.SessionRefusedError(1) from exc
     # The loop settles children from these records at every turn boundary.
     try:
         child_dispatch.read_records(layout.session_dir)
     except child_dispatch.DispatchRecordError as exc:
-        writer = target.manifest.agent6_version
-        if exc.field and writer:
-            reporter.error(
-                f"{session_id} cannot be resumed: its dispatch record was written by agent6"
-                f" {writer} in a shape this agent6 does not read ({exc.field}). Start a new run."
-            )
-        else:
-            reporter.error(
-                f"{session_id} cannot be resumed: a dispatch record is unreadable."
-                f" Start a new run.\n{exc}"
-            )
+        reporter.error(
+            _older_shape(target, "dispatch record", exc.field)
+            or f"{session_id} cannot be resumed: a dispatch record is unreadable."
+            f" Start a new run.\n{exc}"
+        )
         raise preflight.SessionRefusedError(1) from exc
     return snapshot
 

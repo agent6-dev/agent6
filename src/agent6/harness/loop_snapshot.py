@@ -308,6 +308,18 @@ def write_checkpoint(path: pathlib.Path, snapshot: SessionSnapshot) -> None:
     portable.atomic_write(path, json.dumps(record, separators=(",", ":")))
 
 
+class SnapshotShapeError(ValueError):
+    """A snapshot of this version whose fields `SessionSnapshot` refuses.
+
+    Attributes:
+        fields: The top-level fields that failed, sorted.
+    """
+
+    def __init__(self, message: str, fields: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.fields = fields
+
+
 def load_session_snapshot(path: pathlib.Path) -> SessionSnapshot:
     """Load a snapshot, `loop_state.json` or a checkpoint.
 
@@ -318,8 +330,9 @@ def load_session_snapshot(path: pathlib.Path) -> SessionSnapshot:
         The snapshot.
 
     Raises:
-        ValueError: When the snapshot predates `SNAPSHOT_VERSION` or has a bad shape; resume
-            and fork turn it into a refusal.
+        ValueError: When the snapshot predates `SNAPSHOT_VERSION`; resume and fork turn it into
+            a refusal.
+        SnapshotShapeError: When it has a bad shape; a `ValueError` that names the fields.
     """
     raw = _load_state_object(path, "run-state snapshot")
     session_dir = path.parent.parent if path.parent.name == "checkpoints" else path.parent
@@ -334,7 +347,10 @@ def load_session_snapshot(path: pathlib.Path) -> SessionSnapshot:
         return SessionSnapshot.model_validate(raw)
     except pydantic.ValidationError as exc:
         words = errors.validation_words(exc)
-        raise ValueError(f"malformed run-state snapshot at {path}: {words}") from exc
+        failed = {str(error["loc"][0]) for error in exc.errors() if error["loc"]}
+        raise SnapshotShapeError(
+            f"malformed run-state snapshot at {path}: {words}", tuple(sorted(failed))
+        ) from exc
 
 
 # Written before a turn's tools dispatch, rewritten as each call returns, and deleted once the

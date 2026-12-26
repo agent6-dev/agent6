@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import kinds, operator_input, paths
+from agent6 import __version__, kinds, operator_input, paths
 from agent6.app import confine, execution, preflight, resume_record, role_providers, run
 from agent6.app import reporter as app_reporter
 from agent6.app import resume as resume_mod
@@ -1632,22 +1632,14 @@ def test_the_resume_reads_the_journals_questions(tmp_path: pathlib.Path) -> None
     assert [(a.id, a.answers) for a in carried.late_answers] == [("question-1", ("late one",))]
 
 
-@pytest.mark.parametrize("writer", ["", "0.0.46"])
-def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
+def _old_session(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    sid: str,
     writer: str,
-) -> None:
-    """An unreadable dispatch record refuses the resume before a model call.
-
-    Recovery noted the record and went on; the next turn boundary raised on the same record
-    after one paid call. A record of another shape names the agent6 that wrote it.
-    """
-    from unittest import mock
-
-    from agent6.sessions import child_dispatch
-
+    **snapshot: object,
+) -> pathlib.Path:
+    """Write a session that an agent6 version left, enter its repository, return its folder."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git_repo(repo)
@@ -1656,7 +1648,6 @@ def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
     base = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.strip()
-    sid = "old-RECORD1"
     session_dir = paths.state_dir(repo) / "sessions" / "runs" / sid
     session_dir.mkdir(parents=True)
     (session_dir / "manifest.json").write_text(
@@ -1689,10 +1680,34 @@ def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
                 "root_task_id": None,
                 "original_task": "t",
                 "verify_command": [],
+                **snapshot,
             }
         ),
         encoding="utf-8",
     )
+    return session_dir
+
+
+@pytest.mark.parametrize("writer", ["", __version__, "0.0.46"])
+def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    writer: str,
+) -> None:
+    """An unreadable dispatch record refuses the resume before a model call.
+
+    Recovery noted the record and went on; the next turn boundary raised on the same record
+    after one paid call. A record of another shape names the agent6 that wrote it, unless that is
+    this one: the file is damaged then.
+    """
+    from unittest import mock
+
+    from agent6.sessions import child_dispatch
+
+    sid = "old-RECORD1"
+    session_dir = _old_session(tmp_path, monkeypatch, sid, writer)
+    base = str(json.loads((session_dir / "manifest.json").read_text())["base_sha"])
     record = child_dispatch.record_path(session_dir, f"{sid}-p1")
     record.parent.mkdir()
     # One failing field: pydantic orders several by its own version.
@@ -1713,7 +1728,7 @@ def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
 
     assert rc == 1
     err = capsys.readouterr().err
-    if writer:
+    if writer == "0.0.46":
         assert err.strip() == (
             f"ERROR: {sid} cannot be resumed: its dispatch record was written by agent6 0.0.46"
             " in a shape this agent6 does not read (join_policy). Start a new run."
@@ -1721,6 +1736,42 @@ def test_an_unreadable_dispatch_record_refuses_the_resume_before_a_model_call(
     else:
         assert f"{sid} cannot be resumed: a dispatch record is unreadable. Start a new run." in err
         assert str(record) in err
+    ran.assert_not_called()
+
+
+@pytest.mark.parametrize("writer", ["0.0.42", __version__, ""])
+def test_a_snapshot_of_another_agent6_refuses_the_resume_with_its_version(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    writer: str,
+) -> None:
+    """Sessions of 0.0.42 keep two fields that are gone, and the refusal named no version."""
+    from unittest import mock
+
+    sid = "old-SNAPSH1"
+    gone = {"memory_flip_nudged": False, "memory_written": 1}
+    session_dir = _old_session(tmp_path, monkeypatch, sid, writer, **gone)
+    _stub_load_effective(monkeypatch, _PLANNER_AND_WORKER, tmp_path)
+    ran = mock.MagicMock(side_effect=_finished_execution)
+    monkeypatch.setattr(execution, "run_execution", ran)
+
+    rc = resume_mod.resume_task(
+        (), sid, started_at=time.time(), frontend=mock.MagicMock(), force=False, steer="more"
+    )
+
+    assert rc == 1
+    err = capsys.readouterr().err
+    if writer == "0.0.42":
+        assert err == (
+            f"ERROR: {sid} cannot be resumed: its run-state snapshot was written by agent6 0.0.42"
+            " in a shape this agent6 does not read (memory_flip_nudged, memory_written)."
+            " Start a new run.\n"
+        )
+    else:
+        snapshot = session_dir / "loop_state.json"
+        assert err.startswith(f"ERROR: malformed run-state snapshot at {snapshot}: ")
+        assert "memory_flip_nudged: " in err and "memory_written: " in err
     ran.assert_not_called()
 
 
