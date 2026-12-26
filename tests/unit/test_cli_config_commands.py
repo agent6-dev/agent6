@@ -1063,6 +1063,33 @@ def test_a_preset_written_as_a_table_can_lack_what_another_layer_holds(
     assert _global_toml(iso) == {"presets": {"x": tomllib.loads(f"value = {body}")["value"]}}
 
 
+@pytest.mark.parametrize(
+    ("body", "held"),
+    [
+        (
+            "{ compaction = { drop_at_chars = 200000 } }",
+            "[compaction]\ndrop_at_chars = 100000\nsummarize_at_chars = 400000\n",
+        ),
+        ('{ web = { host = "0.0.0.0" } }', "[web]\nallow_non_loopback = true\n"),
+    ],
+)
+def test_a_preset_whose_rule_another_layer_completes_is_written(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], body: str, held: str
+) -> None:
+    """A rule over two keys refused the preset, which loads: the config holds the other key.
+
+    Where no layer holds it the preset does not load, and the key gets its own refusal.
+    """
+    assert _run(["config", "set", "presets.x", body]) == 2
+    (section,) = tomllib.loads(f"value = {body}")["value"]
+    assert capsys.readouterr().err.startswith(f"ERROR: {section}.")
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True, exist_ok=True)
+    gcfg.write_text(held, encoding="utf-8")
+    assert _run(["config", "set", "presets", f"{{ x = {body} }}"]) == 0
+    assert _run(["config", "set", "agent6.preset", "x"]) == 0
+
+
 def test_config_fix_reports_an_entry_it_cannot_auto_remove(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -392,6 +392,41 @@ def error_about(
     return f"{key}: {detail}"
 
 
+def _whole_presets_load(
+    repo_root: pathlib.Path,
+    key: str,
+    value: object,
+    candidate: layer_data.Candidate,
+    *,
+    allow_pack: bool,
+) -> bool:
+    """Return whether a write holds whole presets that load over the layers as they are.
+
+    A preset can lack the other key of a rule over two: another layer holds it.
+
+    Args:
+        repo_root: The repo.
+        key: The dotted key written.
+        value: The value written.
+        candidate: The file with the edit applied.
+        allow_pack: Allow config reads while replacing a workspace pack.
+
+    Returns:
+        Whether each preset loads once it is selected; False for a write to a key in a preset, or
+        to any other table.
+    """
+    parts = io.split_key(key)
+    if parts[0] != "presets" or len(parts) > 2:
+        return False
+    names = parts[1:] or (list(value) if json_shape.is_object(value) else [])
+    try:
+        for name in names:
+            layer.load_effective(repo_root, preset=name, allow_pack=allow_pack, candidate=candidate)
+    except validation.ConfigError:
+        return False
+    return True
+
+
 def write_validated(
     repo_root: pathlib.Path,
     target: pathlib.Path,
@@ -427,6 +462,7 @@ def write_validated(
         doc = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         return f"{target}: invalid TOML: {exc}"
+    candidate = layer_data.Candidate(target, doc)
     for wkey, wvalue in written:
         value_err = written_value_error(
             wkey,
@@ -438,12 +474,13 @@ def write_validated(
         )
         # A section rule can fire over a sibling that was already wrong; the value alone
         # settles whose fault it is, and the merged check below keeps a pre-broken config.
-        if value_err is not None and (
-            written_value_error(wkey, wvalue, repo_root=repo_root, allow_pack=allow_pack)
+        if (
+            value_err is not None
+            and written_value_error(wkey, wvalue, repo_root=repo_root, allow_pack=allow_pack)
             is not None
+            and not _whole_presets_load(repo_root, wkey, wvalue, candidate, allow_pack=allow_pack)
         ):
             return for_target(value_err, to_repo=to_repo)
-    candidate = layer_data.Candidate(target, doc)
     files_load = True
     for explicit in dict.fromkeys(((), explicit_paths)):
         try:
