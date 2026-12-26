@@ -949,7 +949,7 @@ def test_the_waiting_hook_fires_once_from_the_session_that_asks_the_operator(
         called = json.dumps([m for m in body["messages"] if m["role"] == "assistant"])
         if f"child {child} asked question-1 and " in told and "answer_child" not in called:
             return [("answer_child", {"id": child, "question": "question-1", "answers": ["80"]})]
-        return [("read_background", {"wait_s": 60})]
+        return [("read_background", {"wait_s": 10})]
 
     hook = (
         'test "$AGENT6_NOTIFY_EVENT" = session.waiting || exit 0;'
@@ -964,6 +964,7 @@ def test_the_waiting_hook_fires_once_from_the_session_that_asks_the_operator(
                 "sandbox": {"isolation": "none", "run_commands": "ask"},
                 "notify": {"on_event": ["sh", "-c", hook, str(fired)]},
                 "harness": {
+                    "max_turns": 30,  # a prompt nobody answers ends the run, not the suite
                     "verify": {"command": []},
                     "parallel": {"parent_answers": parent_answers},
                 },

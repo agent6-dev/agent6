@@ -60,8 +60,14 @@ def test_only_a_childs_approval_prompts_in_its_parents_view(
     )
     watch = child_watch.ChildWatch(prompts, parent, emit=emit)
 
-    def poll() -> None:
-        watch(child, f"attempt 1 {CHILD}", "waiting", parent_answers=True)
+    def poll() -> threading.Thread:
+        """Poll once, on a thread: a watch that relays a prompt holds it until the answer."""
+        args = (child, f"attempt 1 {CHILD}", "waiting")
+        thread = threading.Thread(
+            target=watch, args=args, kwargs={"parent_answers": True}, daemon=True
+        )
+        thread.start()
+        return thread
 
     async def scenario() -> None:
         app = test_saved_questions._App(parent)
@@ -69,7 +75,8 @@ def test_only_a_childs_approval_prompts_in_its_parents_view(
             bar = await test_waiting_question._opened(app, pilot)
             await pilot.press("h", "i")
             test_waiting_question._append(child, test_waiting_question.ASKED, QUEUED)
-            poll()
+            asks = poll()
+            await waits.wait_for(pilot, lambda: not asks.is_alive(), "a poll that relays nothing")
             rows = [
                 f"── child {CHILD} asked: question-1 ──",
                 f"── child {CHILD} asked: question-2 ──",
@@ -94,8 +101,7 @@ def test_only_a_childs_approval_prompts_in_its_parents_view(
                 {"type": "question.answer", "id": "question-1", "answers": ["pg"]},
                 {"type": "approval.prompt", **approval, "answers": ["yes", "no"]},
             )
-            relay = threading.Thread(target=poll, daemon=True)
-            relay.start()
+            relay = poll()
             asked = f"? [attempt 1 {CHILD}] Allow run_command: approval needed\n    ls"
             await waits.wait_for(
                 pilot, lambda: test_waiting_question._row(app) == asked, "the approval's row"
