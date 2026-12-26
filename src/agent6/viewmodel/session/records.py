@@ -558,6 +558,7 @@ class SessionState:
         undone_text: The message /undo took back, for the composer to refill.
         finish_summary: The finish tool's summary, the agent's closing statement.
         commits: The run's per-turn commits, oldest first.
+        merged_children: The children whose work the run's chain took, oldest merge first.
         steer_requests: The monotonic count of mid-run steer requests; the TUI
             compares it with its own count to react once per press.
         compact_elided: The elision markers in the current context.
@@ -607,6 +608,7 @@ class SessionState:
     undone_text: str = ""
     finish_summary: str = ""
     commits: tuple[RunCommit, ...] = ()
+    merged_children: tuple[str, ...] = ()
     steer_requests: int = 0
     compact_elided: int = 0
     compact_gists_live: int = 0

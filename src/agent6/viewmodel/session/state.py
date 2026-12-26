@@ -113,6 +113,10 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
         new_log = _push_bounded(state.log_tail, entry, MAX_LOG_TAIL)
         state = dataclasses.replace(state, log_tail=new_log, log_count=state.log_count + 1)
 
+    if merged := events.merged_children(event):
+        taken = tuple(dict.fromkeys((*state.merged_children, *merged)))
+        state = dataclasses.replace(state, merged_children=taken)
+
     record = events.parse_event(event)
     # The lifecycle and the usage fold once, under both folds; the view mirrors them.
     core = session_core.apply(state.core, record, event)

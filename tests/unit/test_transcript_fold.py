@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import pathlib
 from typing import Any
 
+from agent6 import child_records
 from agent6.sessions import event_log, journal_operator, journal_tools
 from agent6.tools import result_format, results
 from agent6.ui.acp import model as acp_model
@@ -924,6 +926,48 @@ _DONE_LABELS = {
     "setup_command_failed": "failed · setup command failed",
     "sandbox_unavailable": "failed · sandbox unavailable",
 }
+
+
+def _merge_row(child: str, status: str = "merged") -> dict[str, Any]:
+    """Return the journal row of a requested merge of `child`."""
+    row = journal_operator.ParallelChildMerged(
+        group="g", child=child, status=status, ref=f"refs/agent6/{child}", sha="a" * 40
+    )
+    return {"type": "parallel.child_merged", **row.model_dump(mode="json")}
+
+
+def _return_row(*children: tuple[str, child_records.MergeStatus]) -> dict[str, Any]:
+    """Return the journal row of a dispatch whose children ended with these merges."""
+    end = child_records.ChildEnd("finished", ref="refs/agent6/kid", commits=3)
+    row = journal_operator.ParallelReturned(
+        group="g",
+        children=[
+            dataclasses.asdict(
+                child_records.ReturnedChild(child, end, child_records.ChildMerge(status))
+            )
+            for child, status in children
+        ],
+    )
+    return {"type": "parallel.returned", **row.model_dump(mode="json")}
+
+
+def test_the_end_line_counts_the_children_merged_into_the_branch() -> None:
+    """A run whose branch held a child's work ended on `0 commits`."""
+    start = {"type": "session.start", "mode": "run", "user_task": "t"}
+    commit = {"type": "diff.updated", "patch": "x", "sha": "b" * 40}
+    stop = {"type": "session.stop", "reason": "finish_session"}
+    # A requested merge counts, a second merge of one child and one that conflicted do not.
+    merges = [_merge_row("kid"), _merge_row("kid"), _merge_row("clash", "conflict")]
+    returned = _return_row(("other", "merged"), ("kid", "merged"), ("clash", "conflict"))
+    cases: list[tuple[list[dict[str, Any]], str]] = [
+        ([], "0 commits"),
+        ([_merge_row("kid")], "0 commits + 1 merged child"),
+        ([commit, *merges, returned], "1 commit + 2 merged children"),
+        ([returned, {"type": "session.resume", "mode": "run"}, commit], "1 commit"),
+    ]
+    for rows, words in cases:
+        done = transcript.fold_transcript([start, *rows, stop])[-1]
+        assert done.detail.rpartition(" · ")[2] == words
 
 
 def test_every_stop_reason_has_a_done_line_label() -> None:

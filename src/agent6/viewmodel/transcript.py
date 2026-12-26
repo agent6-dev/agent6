@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from agent6 import budget_usage, evidence, json_shape, kinds
+from agent6 import budget_usage, evidence, grammar, json_shape, kinds
 from agent6.sessions import journal_model, journal_types
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, log_line, review, transcript_items, transcript_text
@@ -121,6 +121,7 @@ class TranscriptFold:
         self._provider_error = ""
         self._tools = 0
         self._commits = 0
+        self._merged: set[str] = set()  # the children merged into the run's chain
         self._mode = ""
         self._panel = review.ReviewView()
         self._review_reason: str | None = None
@@ -160,6 +161,7 @@ class TranscriptFold:
             self._first_ep = ep
             self._tools = 0
             self._commits = 0
+            self._merged.clear()
             self._budget = _NOTHING_SPENT
             self._gate = None
             self._stranded = False
@@ -168,6 +170,7 @@ class TranscriptFold:
             self._provider_error = ""
             self._panel = review.ReviewView()
             self._review_reason = None
+        self._merged.update(viewmodel_events.merged_children(event))
         if etype in {"review.start", "review.verdict", "review.panel"}:
             self._fold_review(event, etype)
         if notices := review.notices(event, reason=self._review_reason):
@@ -233,8 +236,12 @@ class TranscriptFold:
         parts = [f"{points:g}pt + {dollars}"]
         if self._first_ep is not None and self._last_ep is not None:
             parts.append(f"{max(0, round(self._last_ep - self._first_ep))}s")
-        parts.append(f"{self._tools} tool call{'' if self._tools == 1 else 's'}")
-        parts.append(f"{self._commits} commit{'' if self._commits == 1 else 's'}")
+        parts.append(grammar.plural(self._tools, "tool call"))
+        commits = grammar.plural(self._commits, "commit")
+        if merged := len(self._merged):
+            # The row of a requested merge holds no count of the child's commits.
+            commits += f" + {grammar.plural(merged, 'merged child', 'merged children')}"
+        parts.append(commits)
         if self._review_reason:
             parts.append(f"last review panel: {self._review_reason}")
         return " · ".join(parts)

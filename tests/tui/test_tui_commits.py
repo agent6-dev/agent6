@@ -172,6 +172,37 @@ def test_latest_failed_diff_shows_the_reason(
     asyncio.run(scenario())
 
 
+def test_the_diff_pane_names_the_children_merged_when_the_run_committed_nothing(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`(no diffs yet)` denied the child's work that the run's branch held."""
+    run = tmp_path / "s4"
+    run.mkdir()
+    merged: dict[str, object] = {
+        "type": "parallel.child_merged",
+        "child": "kid",
+        "status": "merged",
+        "sha": "a" * 40,
+    }
+    rows: list[dict[str, object]] = [{"type": "session.start", "user_task": "t", "mode": "run"}]
+
+    async def shown(*more: dict[str, object]) -> str:
+        rows.extend(more)
+        (run / "logs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            app._dash.render_state()
+            return str(app._dash.diff.query_one("#diff-body", widgets.Static).render())
+
+    assert asyncio.run(shown()) == "(no diffs yet)"
+    body = asyncio.run(shown(merged))
+    assert "no diffs yet" not in body and "kid" in body and "sessions diff" in body
+    # The run's own diff is its latest change to show, and a resume keeps the merge.
+    assert "kid" in asyncio.run(shown({"type": "session.resume", "mode": "run"}))
+    assert "+own" in asyncio.run(shown({"type": "diff.updated", "patch": "+own", "sha": "b" * 40}))
+
+
 def test_the_picker_reads_the_child_record_until_import(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

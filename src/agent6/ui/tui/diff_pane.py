@@ -179,7 +179,14 @@ class DiffPane(forms.ScrollPane):
             filt: The border title's suffix for the filter.
         """
         self.sync_nav(s)
-        key = (sel, s.recent_diffs, s.last_verify, self.commit_sel, self.cumulative)
+        key = (
+            sel,
+            s.recent_diffs,
+            s.merged_children,
+            s.last_verify,
+            self.commit_sel,
+            self.cumulative,
+        )
         if self._rendered is not None and all(
             a is b for a, b in zip(self._rendered, key, strict=True)
         ):
@@ -254,6 +261,9 @@ class DiffPane(forms.ScrollPane):
             _append_preview(dt, s.recent_diffs[-1], empty="(no diff)")
         elif verify is not None:
             dt.append(f"verify passed ({verify.duration_s:.1f}s)", style="bold green")
+        elif merged := s.merged_children:
+            who = f"{'child' if len(merged) == 1 else 'children'} {', '.join(merged)}"
+            dt.append(f"(merged {who}; `sessions diff` shows the changes)", style="dim")
         else:
             dt.append("(no diffs yet)", style="dim")
         return dt

@@ -8,7 +8,7 @@ import pathlib
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6 import errors, json_shape
+from agent6 import errors
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -21,6 +21,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
 from agent6.vcs.git import tree_read
+from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import tail
 from agent6.viewmodel.session import state as session_state
 
@@ -196,9 +197,6 @@ def model_squash_message(
     return msg or None
 
 
-_CHILD_RETURNS = frozenset({"parallel.child_merged", "parallel.returned"})
-
-
 def finish_summaries(layout: sessions_layout.SessionLayout) -> tuple[str, ...]:
     """Return the worker's closing statements, in journal order.
 
@@ -221,31 +219,12 @@ def _closing_statements(session_dir: pathlib.Path, taken: set[str]) -> tuple[str
     summaries: list[str] = []
     for event in tail.tail_events(session_dir / sessions_layout.LOGS_NAME, follow=False):
         state = session_state.apply_event(state, event)
+        for sid in viewmodel_events.merged_children(event):
+            if sid not in taken and sessions_layout.is_safe_session_id(sid):
+                taken.add(sid)
+                summaries.extend(_closing_statements(session_dir.with_name(sid), taken))
         kind: object = event.get("type")
-        if kind in _CHILD_RETURNS:
-            # A requested merge reports its status at the top level; a return, per child.
-            children = event.get("children")
-            if kind == "parallel.child_merged":
-                children = (
-                    {"session_id": event.get("child"), "merge": {"status": event.get("status")}},
-                )
-            elif not json_shape.is_array(children):
-                continue
-            for child in children:
-                if not json_shape.is_object(child):
-                    continue
-                sid = child.get("session_id")
-                merge = child.get("merge")
-                if (
-                    isinstance(sid, str)
-                    and json_shape.is_object(merge)
-                    and merge.get("status") == "merged"
-                    and sid not in taken
-                    and sessions_layout.is_safe_session_id(sid)
-                ):
-                    taken.add(sid)
-                    summaries.extend(_closing_statements(session_dir.with_name(sid), taken))
-        elif kind == "session.stop" and state.stop_reason == "finish_session":
+        if kind == "session.stop" and state.stop_reason == "finish_session":
             summaries.append(state.finish_summary)
         elif kind == "session.stop" and state.stop_reason == "silent_finish":
             answer = str(event.get("summary") or "")
