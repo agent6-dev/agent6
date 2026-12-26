@@ -132,7 +132,7 @@ def clearing(
     Returns:
         The ids of the results this request clears and the edit, or None with none to clear.
     """
-    # The endpoint leaves operator answers whole and out of its count.
+    # The endpoint leaves the answers to `ask_user` whole and out of its count.
     clearable: list[tuple[str, int]] = []
     kept = unread = 0
     for message in conversation.messages:
@@ -242,8 +242,7 @@ def compact_old_tool_results(
     candidates = [
         c
         for c in older
-        if c[0] != undelivered_message
-        and not _is_operator_answer(_result_at(conversation, c[0], c[1]))
+        if c[0] != undelivered_message and not _is_answer(_result_at(conversation, c[0], c[1]))
     ]
     if edited:
         hot = [
@@ -275,11 +274,11 @@ def compact_old_tool_results(
     )
 
 
-def _is_operator_answer(item: loop_conversation.ToolResultItem) -> bool:
-    """Return whether the result is the operator's answer to an `ask_user`.
+def _is_answer(item: loop_conversation.ToolResultItem) -> bool:
+    """Return whether the result is the answer to an `ask_user`, the operator's or the parent's.
 
-    An answer is exempt from elision and dedup: it is a binding ruling that
-    exists nowhere else in the context, and a re-run would re-ask the operator.
+    An answer is exempt from elision and dedup: it exists nowhere else in the
+    context, and a re-run would ask again. The operator's is a binding ruling.
 
     Args:
         item: The result.
@@ -353,7 +352,7 @@ def _dedupe_identical_results(
     cache-invalidation points. The placeholder points at no other block, since
     the elision pass can take the newest copy in the same call. The undelivered
     final batch, the newest `keep_recent` results, already-elided placeholders,
-    operator answers and results under `_DEDUP_MIN_CHARS` are never rewritten.
+    `ask_user` answers and results under `_DEDUP_MIN_CHARS` are never rewritten.
 
     Args:
         conversation: The loop's history, rewritten in place.
@@ -376,7 +375,7 @@ def _dedupe_identical_results(
         if (
             item.content.startswith((compaction_elision.ELISION_PREFIX, '{"repeated":'))
             or len(item.content) < _DEDUP_MIN_CHARS
-            or _is_operator_answer(item)
+            or _is_answer(item)
             or _protected_read(item, protect_paths)
             or item.attachment is not None
         ):

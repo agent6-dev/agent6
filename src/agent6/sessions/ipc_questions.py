@@ -71,6 +71,31 @@ def write_question_answers(
     return published
 
 
+def write_parent_answers(
+    session_dir: pathlib.Path, question_id: str, answers: Sequence[str]
+) -> bool:
+    """Write the answers the model of the asker's parent gave to a question prompt.
+
+    The file's form names the parent, so the asker never reads them as the operator's. Only
+    the answer file is written: the operator's draft stays until the set closes.
+
+    Args:
+        session_dir: The asking session's directory.
+        question_id: The question id.
+        answers: One per question of the prompt, in order.
+
+    Returns:
+        False when another surface answered first; that answer stands.
+
+    Raises:
+        ValueError: The question id is not a plain file name.
+    """
+    reply = {ANSWERS: unicode_text.valid_unicode(list(answers)), ANSWERED_BY: PARENT}
+    return ipc.publish_answer(
+        ipc.answer_path(questions_dir(session_dir), question_id), json.dumps(reply)
+    )
+
+
 def write_question_unanswered(session_dir: pathlib.Path, question_id: str, note: str) -> bool:
     """Write that nobody will answer a question prompt, from the session that dispatched the asker.
 
@@ -103,13 +128,20 @@ class QuestionReply:
     Attributes:
         answers: One per question; a bare non-JSON file is one answer.
         unanswered: Why nobody will answer (`write_question_unanswered`); "" when answered.
+        answered_by: `parent` for the answers of the parent's model (`write_parent_answers`);
+            "" for the operator's.
     """
 
     answers: tuple[str, ...]
     unanswered: str = ""
+    answered_by: str = ""
 
 
 UNANSWERED = "unanswered"
+ANSWERS = "answers"
+ANSWERED_BY = "answered_by"
+# The one answerer an answer file names: the model of the session that dispatched the asker.
+PARENT = "parent"
 
 
 def question_reply(raw: str) -> QuestionReply:
@@ -122,6 +154,14 @@ def question_reply(raw: str) -> QuestionReply:
         fields: dict[str, object] = data
         if fields.keys() == {UNANSWERED}:
             return QuestionReply((), unanswered=str(fields[UNANSWERED]))
+        given = fields.get(ANSWERS)
+        if (
+            fields.keys() == {ANSWERS, ANSWERED_BY}
+            and fields[ANSWERED_BY] == PARENT
+            and isinstance(given, list)
+        ):
+            parents: list[object] = given
+            return QuestionReply(tuple(str(answer) for answer in parents), answered_by=PARENT)
     if isinstance(data, list):
         answers: list[object] = data
         return QuestionReply(tuple(str(answer) for answer in answers))
@@ -140,6 +180,25 @@ def saved_question_answers(session_dir: pathlib.Path) -> tuple[str, ...]:
     return tuple(sorted(p.stem for p in (session_dir / QUESTION_DIR_NAME).glob("*.answer")))
 
 
+def peek_question_reply(session_dir: pathlib.Path, question_id: str) -> QuestionReply | None:
+    """Return the reply on disk for a question, consuming nothing; None when absent.
+
+    Args:
+        session_dir: The session directory.
+        question_id: The question id.
+
+    Returns:
+        The answers, one per question, and who gave them.
+    """
+    try:
+        raw = ipc.answer_path(session_dir / QUESTION_DIR_NAME, question_id).read_text(
+            encoding="utf-8"
+        )
+    except OSError:
+        return None
+    return question_reply(raw)
+
+
 def peek_question_answers(session_dir: pathlib.Path, question_id: str) -> tuple[str, ...] | None:
     """Return the answers on disk for a question, consuming nothing; None when absent.
 
@@ -150,13 +209,8 @@ def peek_question_answers(session_dir: pathlib.Path, question_id: str) -> tuple[
     Returns:
         The answers, one per question; a bare non-JSON file is one answer.
     """
-    try:
-        raw = ipc.answer_path(session_dir / QUESTION_DIR_NAME, question_id).read_text(
-            encoding="utf-8"
-        )
-    except OSError:
-        return None
-    return question_reply(raw).answers
+    reply = peek_question_reply(session_dir, question_id)
+    return None if reply is None else reply.answers
 
 
 def question_answers_written(session_dir: pathlib.Path, question_id: str) -> bool:

@@ -555,6 +555,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 answers=_strings(raw.get("answers", ()) or ()),
                 unseen=raw.get("unseen") is True,
                 source=_text(raw, "source"),
+                answered_by=raw["answered_by"] if isinstance(raw.get("answered_by"), str) else None,
             )
         case "pin.added":
             return journal_context.PinAdded(

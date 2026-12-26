@@ -30,7 +30,8 @@ from agent6.tools import schema, waits
 # grant ("session"), a machine state with nobody to ask ("headless"), an editor over ACP ("acp"),
 # nobody within the editor's wait, which denies ("timeout"), a queued question nobody has
 # answered yet ("queued"), its answer taken at a later execution boundary ("late"), or the
-# session that dispatched this one handing down that its own operator gave no answer ("parent").
+# session that dispatched this one ("parent"): it gave its model's answer, or handed down
+# that its own operator gave none.
 Source = Literal[
     "stdin",
     "frontend",
@@ -123,6 +124,8 @@ class QuestionAnswer:
         note: The state of the world the model reads when the status is not `answered`: the
             front-end claim, the away mode, whether the questions are queued.
         id: The prompt's id, set by the gate.
+        answered_by: `parent` when the model of the session that dispatched this one gave the
+            answers; "" for the operator's.
     """
 
     answers: tuple[str, ...]
@@ -130,15 +133,24 @@ class QuestionAnswer:
     status: QuestionStatus = "answered"
     note: str = ""
     id: str = ""
+    answered_by: str = ""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class LateAnswer:
-    """The answers to a queued question, taken at an execution boundary."""
+    """The answers to a queued question, taken at an execution boundary.
+
+    Attributes:
+        id: The prompt's id.
+        questions: The questions put.
+        answers: One per question.
+        answered_by: `parent` for the answers of the parent's model; "" for the operator's.
+    """
 
     id: str
     questions: tuple[schema.UserQuestion, ...]
     answers: tuple[str, ...]
+    answered_by: str = ""
 
 
 class Approver(Protocol):
@@ -460,6 +472,7 @@ class OperatorPrompts:
                 answers=list(answers),
                 source=answer.source,
                 unseen=answer.status == "unanswered",
+                **_answerer(answer.answered_by),
             )
         )
         if self._session_dir is not None:
@@ -501,10 +514,10 @@ class OperatorPrompts:
         if self._session_dir is None:
             return tuple(taken)
         for request in list(self._pending.values()):
-            answers = ipc_questions.peek_question_answers(self._session_dir, request.id)
-            if answers is None:
+            reply = ipc_questions.peek_question_reply(self._session_dir, request.id)
+            if reply is None:
                 continue
-            aligned = (answers + ("",) * len(request.questions))[: len(request.questions)]
+            aligned = (reply.answers + ("",) * len(request.questions))[: len(request.questions)]
             # The journal row first: a crash after it leaves a file the next sweep drops.
             self._journal(
                 journal_operator.QuestionAnswer(
@@ -512,9 +525,18 @@ class OperatorPrompts:
                     answers=list(aligned),
                     source="late",
                     unseen=False,
+                    **_answerer(reply.answered_by),
                 )
             )
             ipc_questions.clear_question_answers(self._session_dir, request.id)
             del self._pending[request.id]
-            taken.append(LateAnswer(request.id, request.questions, aligned))
+            taken.append(LateAnswer(request.id, request.questions, aligned, reply.answered_by))
         return tuple(taken)
+
+
+def _answerer(answered_by: str) -> dict[str, str]:
+    """Return the `question.answer` field that names who answered; none for the operator.
+
+    The journal leaves out a field its writer never set.
+    """
+    return {"answered_by": answered_by} if answered_by else {}

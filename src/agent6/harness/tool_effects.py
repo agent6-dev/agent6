@@ -68,6 +68,8 @@ def bounded_result(
         and isinstance(result, results.AnswersResult)
         and result.status == "answered"
         and result.answers
+        # A parent's answer is its model's text: no restart reserves it as the operator's.
+        and not result.answered_by
     ):
         answer = "\n".join(result.answers)
     return loop_conversation.ToolResultItem(call.id, payload, call, attachment, answer, refs)
@@ -183,6 +185,8 @@ def note(
         name == "ask_user"
         and isinstance(result, results.AnswersResult)
         and result.answers is not None
+        # Only the operator rules: a parent's answer records no decision.
+        and not result.answered_by
     ):
         # The result carries the questions the dispatcher accepted; the input is not reparsed.
         for question, answer in zip(result.asked, result.answers, strict=False):

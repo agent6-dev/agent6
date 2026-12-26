@@ -51,7 +51,7 @@ def finish_planning(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.F
 
 
 def ask_user(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.AnswersResult:
-    """Return the operator's answers to the model's questions."""
+    """Return the answers to the model's questions, and the parent when its model gave them."""
     args = schema.AskUserInput.model_validate(raw)
     answer = ctx.prompts.ask(args.questions, call_id=ctx.call_id, wait=args.wait)
     return results.AnswersResult(
@@ -60,4 +60,5 @@ def ask_user(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.AnswersR
         status=answer.status,
         note=answer.note,
         asked=tuple(q.question for q in args.questions),
+        answered_by=answer.answered_by,
     )

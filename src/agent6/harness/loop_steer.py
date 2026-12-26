@@ -317,22 +317,32 @@ def operator_state(
     late = prompts.collect_answers()
     if not late:
         return False
-    for item in late:
+    operators = [item for item in late if not item.answered_by]
+    for item in operators:
         for question, answer in zip(item.questions, item.answers, strict=False):
             harness.steering.record_decision(state, question.question, answer)
-        state.delivered_questions.append(item.id)
-    conversation.notice(
-        answers_notice(late),
-        origin="operator",
-        operator_words=tuple("\n".join(item.answers) for item in late),
-    )
+    state.delivered_questions.extend(item.id for item in late)
+    if operators:
+        conversation.notice(
+            answers_notice(OPERATOR_ANSWERS, operators),
+            origin="operator",
+            operator_words=tuple("\n".join(item.answers) for item in operators),
+        )
+    if parents := [item for item in late if item.answered_by]:
+        # The parent's model wrote these: a notice as its steer is, with no ruling recorded.
+        conversation.notice(answers_notice(PARENT_ANSWERS, parents))
     harness.emit(journal_operator.QuestionDelivered(ids=[item.id for item in late]))
     return True
 
 
-def answers_notice(late: Sequence[operator_prompts.LateAnswer]) -> str:
+OPERATOR_ANSWERS = "OPERATOR ANSWERS (to questions asked earlier):"
+# The heading of the answers a child's parent gave with `answer_child` to queued questions.
+PARENT_ANSWERS = "PARENT ANSWERS (to questions asked earlier):"
+
+
+def answers_notice(heading: str, late: Sequence[operator_prompts.LateAnswer]) -> str:
     """Return the notice carrying queued questions' answers: each id, its questions, the answers."""
-    lines = ["OPERATOR ANSWERS (to questions asked earlier):"]
+    lines = [heading]
     for item in late:
         lines.append(item.id)
         for question, answer in zip(item.questions, item.answers, strict=False):

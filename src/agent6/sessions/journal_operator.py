@@ -235,7 +235,7 @@ class ParallelReturned(journal.Event):
 
 
 class QuestionAnswer(journal.Event):
-    """The operator answered questions or nobody could answer."""
+    """The operator or the session's parent answered questions, or nobody could answer."""
 
     TYPE: ClassVar[str] = "question.answer"
     id: str = pydantic.Field(description="Question prompt identifier.")
@@ -245,6 +245,13 @@ class QuestionAnswer(journal.Event):
     source: str = pydantic.Field(description="Where the request or result came from.")
     unseen: bool = pydantic.Field(
         description="Whether nobody could answer and no question remains queued.",
+    )
+    answered_by: str | None = pydantic.Field(
+        default=None,
+        description=(
+            "`parent` when the model of the session that dispatched this one gave the answers;"
+            " absent for the operator's."
+        ),
     )
 
 

@@ -991,13 +991,14 @@ Shared fields: `attempt`, `error`.
 
 ### question.answer
 
-The operator answered questions or nobody could answer.
+The operator or the session's parent answered questions, or nobody could answer.
 
 Shared fields: `source`.
 
 - `id` (`str`): Question prompt identifier.
 - `answers` (`list`): Answers aligned with the requested questions.
 - `unseen` (`bool`): Whether nobody could answer and no question remains queued.
+- `answered_by` (`str, optional`): `parent` when the model of the session that dispatched this one gave the answers; absent for the operator's.
 
 ### question.delivered
 

@@ -255,14 +255,15 @@ def build_approver(
 def _bridged(
     request: operator_prompts.QuestionRequest, reply: ipc_questions.QuestionReply
 ) -> operator_prompts.QuestionAnswer:
-    """Return the outcome the bridge held: a front-end's answers, or a parent's "no answer".
+    """Return the outcome the bridge held: a front-end's answers, or the parent's own outcome.
 
     Args:
         request: The question prompt.
         reply: What its answer file held.
 
     Returns:
-        The answers, or an unanswered outcome carrying the dispatching session's note.
+        The answers and who gave them, or an unanswered outcome carrying the dispatching
+        session's note.
     """
     if reply.unanswered:
         return operator_prompts.QuestionAnswer(
@@ -270,6 +271,10 @@ def _bridged(
             "parent",
             status="unanswered",
             note=reply.unanswered,
+        )
+    if reply.answered_by:
+        return operator_prompts.QuestionAnswer(
+            reply.answers, "parent", answered_by=reply.answered_by
         )
     return operator_prompts.QuestionAnswer(reply.answers, "frontend")
 

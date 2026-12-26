@@ -7,7 +7,10 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import re
+from collections.abc import Iterator
+from typing import Any
 
+from agent6.sessions import journal_operator
 from agent6.tools import operator_prompts, schema
 from agent6.viewmodel import tail
 from agent6.viewmodel.session import records as state_types
@@ -41,7 +44,17 @@ def carried_questions(logs_path: pathlib.Path) -> CarriedQuestions:
     Returns:
         The carried questions.
     """
-    state = viewmodel_state.fold_session(tail.tail_events(logs_path, follow=False))
+    # The fold keeps the answers; the journal's own rows say which the parent's model gave.
+    answered_by: dict[str, str] = {}
+
+    def rows() -> Iterator[dict[str, Any]]:
+        for row in tail.tail_events(logs_path, follow=False):
+            who = row.get("answered_by")
+            if row.get("type") == journal_operator.QuestionAnswer.TYPE and isinstance(who, str):
+                answered_by[str(row.get("id"))] = who
+            yield row
+
+    state = viewmodel_state.fold_session(rows())
     asked = [q for q in state.questions if not q.from_harness]
     numbers = [
         int(match.group(1)) for q in asked if (match := re.fullmatch(r"question-(\d+)", q.id))
@@ -60,7 +73,7 @@ def carried_questions(logs_path: pathlib.Path) -> CarriedQuestions:
             if not q.answered
         ),
         late_answers=tuple(
-            operator_prompts.LateAnswer(q.id, questions(q), q.answers)
+            operator_prompts.LateAnswer(q.id, questions(q), q.answers, answered_by.get(q.id, ""))
             for q in asked
             if q.answered and q.source == "late"
         ),

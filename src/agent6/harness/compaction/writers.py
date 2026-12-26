@@ -30,7 +30,7 @@ class Summary:
 def _transcript_lines(
     messages: Sequence[loop_conversation.Message], *, include_answers: bool
 ) -> list[str]:
-    """Render the helper's transcript without tool output, except operator answers.
+    """Render the helper's transcript without tool output, except the answers to `ask_user`.
 
     Args:
         messages: The history being replaced.
@@ -59,6 +59,9 @@ def _transcript_lines(
                 elif include_answers:
                     parts.extend(
                         f"[operator answer] {answer}" for answer in retention.operator_words(item)
+                    )
+                    parts.extend(
+                        f"[parent answer] {answer}" for answer in retention.parent_words(item)
                     )
     return parts
 

@@ -589,6 +589,8 @@ class AnswersResult(ToolResult):
         status: `answered`, `pending` (queued, the answers arrive later) or `unanswered`.
         note: The state the call met, when it was not answered.
         asked: The questions' texts, index-aligned; off the wire, the loop's decision record.
+        answered_by: `parent` when the parent's model answered; "", and off the wire, for the
+            operator's answers.
     """
 
     id: str
@@ -596,6 +598,7 @@ class AnswersResult(ToolResult):
     status: operator_prompts.QuestionStatus = "answered"
     note: str = ""
     asked: tuple[str, ...] = ()
+    answered_by: str = ""
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""
@@ -606,6 +609,8 @@ class AnswersResult(ToolResult):
         }
         if self.note:
             wire["note"] = self.note
+        if self.answered_by:
+            wire["answered_by"] = self.answered_by
         return wire
 
     @override
@@ -616,7 +621,8 @@ class AnswersResult(ToolResult):
         if self.status == "unanswered":
             return "unanswered"
         answered = sum(1 for a in self.answers if a.strip())
-        return f"{answered}/{len(self.answers)} answered"
+        by = f" by {self.answered_by}" if self.answered_by else ""
+        return f"{answered}/{len(self.answers)} answered{by}"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

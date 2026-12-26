@@ -35,7 +35,7 @@ def inputs(message: history.UserMessage) -> Iterator[history.ToolResultItem | hi
 
 
 def operator_words(item: history.Notice | history.ToolResultItem) -> tuple[str, ...]:
-    """Read the verbatim input of a notice or an answered question result.
+    """Read the verbatim input of a notice or of a question result the operator answered.
 
     Args:
         item: A user message block.
@@ -45,13 +45,34 @@ def operator_words(item: history.Notice | history.ToolResultItem) -> tuple[str, 
     """
     if isinstance(item, history.Notice):
         return item.operator_words or ((item.text,) if item.origin == "operator" else ())
+    return _answer(item, by_parent=False)
+
+
+def parent_words(item: history.Notice | history.ToolResultItem) -> tuple[str, ...]:
+    """Read the answer the parent's model gave to a question result.
+
+    Args:
+        item: A user message block.
+
+    Returns:
+        The answers as one message; none for a notice or for the operator's answer.
+    """
+    return () if isinstance(item, history.Notice) else _answer(item, by_parent=True)
+
+
+def _answer(item: history.ToolResultItem, *, by_parent: bool) -> tuple[str, ...]:
+    """Return an answered `ask_user` result's answers as one message, for the one who gave them."""
     if item.for_call.name != "ask_user":
         return ()
     try:
         value: object = json.loads(item.content)
     except (ValueError, RecursionError):
         return ()
-    if json_shape.is_object(value) and value.get("status") == "answered":
+    if (
+        json_shape.is_object(value)
+        and value.get("status") == "answered"
+        and ("answered_by" in value) is by_parent
+    ):
         answers = history.saved_words(value.get("answers"))
         if answers:
             return ("\n".join(answers),)
