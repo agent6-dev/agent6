@@ -8,6 +8,8 @@ import json
 import pathlib
 from typing import Any
 
+import pytest
+
 from agent6.viewmodel import telemetry, telemetry_records
 
 
@@ -103,6 +105,29 @@ def test_a_machine_state_has_a_status_only_when_it_failed() -> None:
             event["status"] = "failed"
         spans.extend(fold.feed(event).spans)
     assert [s.status for s in spans] == ["error", "unset", "unset", "error", "error"]
+
+
+@pytest.mark.parametrize(
+    ("code", "timed_out", "error_type"),
+    [(0, False, None), (1, False, "1"), (124, True, "124")],
+    ids=["exit 0", "exit 1", "timed out"],
+)
+def test_a_machines_command_carries_its_exit_code(
+    code: int, timed_out: bool, error_type: str | None
+) -> None:
+    """A tool state that exited 1 was an error with neither the code nor a type."""
+    rows = journal()
+    rows[1]["fact"].update(exit_code=code, timed_out=timed_out)
+    fold = telemetry.TelemetryFold("demo", journal_id="test-journal")
+    (span,) = (span for row in rows[:2] for span in fold.feed(row).spans)
+    fields = dict(span.attributes)
+    assert span.status == ("error" if error_type else "unset")
+    assert (fields["process.exit.code"], fields.get("error.type")) == (code, error_type)
+    outcome = "error" if error_type else "ok"
+    assert fold.metrics().counters == {
+        ("agent6_sessions_total", ()): 1,
+        ("agent6_tool_calls_total", (("outcome", outcome), ("tool", "run_command"))): 1,
+    }
 
 
 def test_a_pruned_worker_does_not_turn_a_mixed_machine_total_into_call_cost() -> None:

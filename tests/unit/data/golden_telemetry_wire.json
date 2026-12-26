@@ -587,6 +587,12 @@
                       "value": {
                         "stringValue": "branch"
                       }
+                    },
+                    {
+                      "key": "process.exit.code",
+                      "value": {
+                        "intValue": "0"
+                      }
                     }
                   ],
                   "endTimeUnixNano": "1784160001000000000",

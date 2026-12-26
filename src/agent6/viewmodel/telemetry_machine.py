@@ -47,7 +47,7 @@ class MachineFold:
         if kind not in ("step", "machine.end"):
             return telemetry_records.Emitted()
         context = state_parent(self.session_id, self.journal_id, seq)
-        fields: dict[str, telemetry_records.AttributeValue] = {
+        fields: dict[str, telemetry_records.AttributeValue | None] = {
             "agent6.session.id": self.session_id,
             "agent6.machine.state": str(event.get("state", "")),
             "agent6.machine.seq": seq,
@@ -63,8 +63,11 @@ class MachineFold:
             fields["agent6.machine.label"] = str(event.get("label", ""))
             fields["agent6.machine.goto"] = str(event.get("goto", ""))
         if fact_kind == "tool":
-            ok = fact.get("exit_code") == 0 and fact.get("timed_out") is not True
+            code = telemetry_records.as_int(fact.get("exit_code"))
+            ok = code == 0 and fact.get("timed_out") is not True
             status = "unset" if ok else "error"
+            fields["process.exit.code"] = code
+            fields["error.type"] = str(code) if code else None
             self.meter.count(
                 "agent6_tool_calls_total", tool="run_command", outcome="ok" if ok else "error"
             )
