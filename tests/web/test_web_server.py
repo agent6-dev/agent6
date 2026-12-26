@@ -3150,28 +3150,35 @@ def test_a_stream_header_error_does_not_start_an_orphaned_tailer(
     assert not started
 
 
-def test_an_error_after_the_sse_headers_is_a_frame_not_a_second_status_line(
+@pytest.mark.parametrize("streams", [False, True], ids=["before", "after"])
+def test_an_error_is_a_status_before_a_streams_first_frame_and_a_frame_after_it(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    streams: bool,
 ) -> None:
-    """A stream that raises after `_begin_sse` reports its reason in the event body, not a 500."""
+    """The event body never holds a second status line, and each error keeps its reason."""
+    from agent6.ui.web import sse
 
-    def boom(*_a: object, **_k: object) -> object:
-        raise RuntimeError("header exploded")
+    read = wire.manifest_header
+    reads: list[pathlib.Path] = []
 
+    def boom(session_dir: pathlib.Path, **known: Any) -> dict[str, Any]:
+        reads.append(session_dir)
+        if len(reads) > streams:
+            raise RuntimeError("header exploded")
+        return read(session_dir, **known)
+
+    monkeypatch.setattr(sse, "SESSION_POLL_S", 0.05)
     monkeypatch.setattr(wire, "manifest_header", boom)
     _srv, port = server
     _make_run(tmp_path, "sse-err", [{"type": "session.start", "user_task": "t"}])
-    conn = signin.SignedIn(port, timeout=10)
-    try:
-        conn.request("GET", "/api/session/sse-err/events")
-        resp = conn.getresponse()
-        assert resp.status == 200
-        body = resp.read()
-    finally:
-        conn.close()
-    assert b"HTTP/1.1 500" not in body, body
+    status, body, kind = _get(port, "/api/session/sse-err/events")
+    assert (status, kind.partition(";")[0]) == (
+        (200, "text/event-stream") if streams else (500, "application/json")
+    )
+    assert b"HTTP/1.1" not in body, body
     assert b'"error": "header exploded"' in body, body
 
 

@@ -148,6 +148,20 @@ def _display_host(host: str) -> str:
     return f"[{host}]" if _is_ipv6_literal(host) else host
 
 
+def _error_status(exc: Exception) -> int:
+    """Return the status for an error that no route answered.
+
+    agent6's git without its jail is a refusal, as on the command line; any other is a fault.
+
+    Args:
+        exc: The error.
+
+    Returns:
+        The status code.
+    """
+    return 422 if isinstance(exc, errors.GitJailUnavailableError) else 500
+
+
 def _create_web_server(
     host: str,
     port: int,
@@ -265,7 +279,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 # The status line went out; a second one would land inside the event body.
                 self._sse_send({"type": "error", "error": str(exc)})
             else:
-                self.send_json({"error": str(exc)}, status=500)
+                self.send_json({"error": str(exc)}, status=_error_status(exc))
 
     def do_POST(self) -> None:
         """Route a POST; the method name is the stdlib's dispatch contract.
@@ -313,7 +327,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         except Exception as exc:  # one bad request never takes the server down
             # The body may be unread; a keep-alive reuse would parse it as the next request.
             self.close_connection = True
-            self.send_json({"error": str(exc)}, status=500)
+            self.send_json({"error": str(exc)}, status=_error_status(exc))
 
     def _signed_in(self) -> bool:
         """Return whether the request carries the token a sign-in with the secret answered.
@@ -421,7 +435,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def _sse_send(self, obj: Any) -> bool:
-        """Write one data frame.
+        """Write one data frame; the first starts the stream, so an error before it has a status.
 
         Args:
             obj: The frame's payload, written as JSON.
@@ -430,6 +444,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             False once the client has gone.
         """
         try:
+            if not self._streaming:
+                self._begin_sse()
             self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
             self.wfile.flush()
         except OSError:
@@ -451,7 +467,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def sse_session(self, session_dir: pathlib.Path) -> None:
         """Stream a run, registered as its answer front-end while connected."""
-        self._begin_sse()
         self.server.claim_session(session_dir)
         try:
             sse.stream_session(self._channel(), session_dir, repo=self.cwd)
@@ -467,7 +482,6 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         Args:
             machine_dir: The machine instance's directory.
         """
-        self._begin_sse()
         self.server.claim_session(machine_dir)
         try:
             sse.stream_machine(self._channel(), machine_dir)

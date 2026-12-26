@@ -12,8 +12,17 @@ from typing import TYPE_CHECKING, override
 
 import pytest
 
+from agent6.app.session import setup as session_setup
+from agent6.config import model as config_model
 from tests import browser_env
-from tests.web import signin, test_hub_browser, test_web_browser
+from tests.unit import test_cli_sessions_list
+from tests.web import (
+    session_logs,
+    signin,
+    test_children_browser,
+    test_hub_browser,
+    test_web_browser,
+)
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Locator, Page, Playwright
@@ -383,6 +392,57 @@ def test_a_stream_refused_with_no_reason_phrase_names_its_status_code(
         re.compile(r"^HTTP 502 · not updated since \d\d:\d\d · retrying every 1\.5s$")
     )
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+def test_a_stream_without_agent6s_git_says_why_and_goes_on_once_it_runs(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stream answered 200 and then its error, which stopped the page until a reload."""
+    from playwright.sync_api import expect
+
+    session = session_logs.write_run(tmp_path, "alpha-AAAAAA", [], live=True)
+    test_hub_browser._manifest(tmp_path, "alpha-AAAAAA", run_branch="agent6/alpha-AAAAAA")
+    page, errors = open_page(port)
+    stale = _open_run_stream(page, port)
+    page.evaluate("dropStream()")
+    record = test_cli_sessions_list._close_git_jail(tmp_path, tmp_path, monkeypatch)
+    expect(stale).to_contain_text("agent6's git cannot run in the jail of ")
+    expect(stale).to_contain_text("· retrying every 1.5s")
+    expect(page.locator("#toasts .toast")).to_have_count(0)
+    record.unlink()
+    expect(stale).to_have_text("", timeout=5000)
+    test_children_browser.append(session, test_hub_browser.STOP)
+    expect(page.locator("#crumb .pill")).to_have_text("passed")
+    assert [e for e in errors if not e.startswith("Failed to load resource")] == []
+
+
+@pytest.mark.parametrize("where", ["session/alpha-AAAAAA", "config"])
+def test_a_page_without_agent6s_git_says_why_and_opens_once_it_runs(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    port: int,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    where: str,
+) -> None:
+    """The page shows the refusal the command line prints, in place of what it could not load."""
+    from playwright.sync_api import expect
+
+    test_hub_browser._run(tmp_path, "alpha-AAAAAA", "Alpha task", test_hub_browser.STOP)
+    test_hub_browser._manifest(tmp_path, "alpha-AAAAAA", run_branch="agent6/alpha-AAAAAA")
+    record = test_cli_sessions_list._close_git_jail(tmp_path, tmp_path, monkeypatch)
+    session_setup.apply_git_ops_policy(config_model.Config())
+    page, _errors = open_page(port)
+    with page.expect_response(f"**/api/{where}") as refused:
+        page.goto(f"http://127.0.0.1:{port}/#/{where}")
+    assert refused.value.status == 422
+    expect(page.locator(".problem .err")).to_contain_text("agent6's git cannot run in the jail of ")
+    record.unlink()
+    page.get_by_role("button", name="Try again", exact=True).click()
+    expect(page.locator(".problem")).to_have_count(0)
+    expect(page.locator(".cfg-bar, .card-conv")).to_be_visible()
 
 
 @pytest.mark.parametrize("engine", ["browser", "firefox"])

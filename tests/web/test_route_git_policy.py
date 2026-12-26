@@ -36,6 +36,7 @@ from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
 from tests import review_helpers
+from tests.unit import test_cli_sessions_list
 from tests.unit import test_cli_sessions_merge as merge_tests
 from tests.web import signin, test_web_server
 
@@ -426,3 +427,44 @@ def test_every_route_runs_its_git_under_the_config_its_request_loads(
         if _keys(policy) != wanted and not route.partition(" ")[2].startswith(SERVER_CONFIG)
     }
     assert wrong == set()
+
+
+@pytest.mark.usefixtures("git_starts")  # it keeps the POSTs from starting an agent6
+def test_a_closed_git_jail_is_a_refusal_with_its_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A session, its events and merge, the config and a file's text answered 500 without the jail.
+
+    The command line prints the reason. A view that needs no git answers as before.
+    """
+    config = tmp_path / "web.toml"
+    config.write_text("[web]\nmetrics_route = true\n", encoding="utf-8")
+    root, sha, draft_sha = _repository(tmp_path, config)
+    started = layer.load_effective(root, (config,)).config
+    git_policy.set_policy(session_setup.git_ops_policy(started))
+    test_cli_sessions_list._close_git_jail(root, tmp_path, monkeypatch)
+    srv = web_server.WebServer(("127.0.0.1", 0), root, "", (config,), secret=signin.SECRET)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    signed = {"Authorization": signin.bearer(srv.server_port)}
+    try:
+        answered = {
+            f"{method} {parse.urlsplit(path).path}": _send(
+                srv.server_port, method, path, body, **signed
+            )
+            for method, path, body in _requests(sha, draft_sha)
+        }
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    reason = f"agent6's git cannot run in the jail of {root}: "
+    refused = {route: r[0] for route, r in answered.items() if reason in r[1].decode("utf-8")}
+    assert {route: status for route, status in refused.items() if status != 422} == {}
+    session, text = f"/api/session/{RUN}", "/api/files/text"
+    assert set(refused) >= {
+        *(f"GET {session}{sub}" for sub in ("", "/events", "/merge", "/diff")),
+        *("GET /api/config", f"GET {text}", f"POST {text}", f"POST {session}/merge"),
+    }
+    needs_none = ("/conversation", "/findings", "/restate", "/draft", "/resume_defaults")
+    works = {*(f"GET {session}{sub}" for sub in needs_none), "GET /api/hub", "GET /api/questions"}
+    assert {answered[route][0] for route in works} == {200}
+    assert {route: r[1] for route, r in answered.items() if r[0] == 500} == {}
