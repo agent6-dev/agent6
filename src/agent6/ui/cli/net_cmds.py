@@ -134,7 +134,8 @@ def forward(
 
     One forked child per connection: it joins the run's network and connects there, then
     shuttles bytes over the socket it inherited. A child cannot come back out of a namespace,
-    and the parent must stay outside to keep accepting, so the fork is the bridge.
+    and the parent must stay outside to keep accepting, so the fork is the bridge. The calling
+    process runs one thread: a lock another thread held would stay locked in the child.
 
     Args:
         layout: The run.

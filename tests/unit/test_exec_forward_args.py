@@ -536,72 +536,65 @@ def test_exec_refuses_when_the_netns_holder_dies_mid_flight(
         holder.wait()
 
 
-def test_forward_leaves_no_connect_timeout_on_the_bridge(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_forward_leaves_no_connect_timeout_on_the_bridge(tmp_path: pathlib.Path) -> None:
     """The forwarded socket's connect timeout is cleared before the pump reads it.
 
     `create_connection(timeout=10)` leaves the timeout on the socket, so a slow dev server made
     `sendall` raise and the pump drop the connection. The bound is the connect's, not the bridge's.
+    The forwarder is a process of its own here, as the CLI is: Python warns of a fork beside
+    another thread, whose lock can stay held in the child, and pytest's process holds many.
     """
-    import io
+    import re
     import socket
     import subprocess
-    import sys
 
-    from agent6.ui.cli import net_cmds
-
-    monkeypatch.setattr(net_cmds, "_HOLDER_POLL_S", 0.05)
-
-    inside_server = socket.socket()
-    inside_server.bind(("127.0.0.1", 0))
-    inside_server.listen(4)
-    remote_port = inside_server.getsockname()[1]
-    free = socket.socket()
-    free.bind(("127.0.0.1", 0))
-    local_port = free.getsockname()[1]
-    free.close()
-    layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="busy-run", subdir="runs")
+    layout = sessions_layout.SessionLayout(
+        state_dir=paths.state_dir(tmp_path), session_id="busy-run-AAAA11", subdir="runs"
+    )
     layout.session_dir.mkdir(parents=True)
+    layout.logs_path.write_text(
+        json.dumps({"type": "session.start", "mode": "run", "user_task": "t"}) + "\n",
+        encoding="utf-8",
+    )
     # a live holder: us
     process.write_session_netns_pid(layout.session_dir, os.getpid())
-    # The client ends the run once connected, so the next accept timeout returns the loop.
-    client_script = (
-        "import os, socket, time\n"
-        "for _ in range(40):\n"
-        "    try:\n"
-        f"        sock = socket.create_connection(('127.0.0.1', {local_port}))\n"
-        "        break\n"
-        "    except OSError:\n"
-        "        time.sleep(0.25)\n"
-        f"os.unlink({str(layout.session_dir / 'netns.pid')!r})\n"
-        "time.sleep(5)\n"
-    )
+    with socket.create_server(("127.0.0.1", 0)) as inside_server:
+        # The netns join needs a live run; the bridge socket does not.
+        script = (
+            "import sys\n"
+            "from agent6.ui.cli import entry, net_cmds\n"
+            "net_cmds._HOLDER_POLL_S = 0.05\n"
+            "net_cmds.join_session_network = lambda _dir: None\n"
+            "net_cmds._pump = lambda _local, inside: print(inside.gettimeout(), flush=True)\n"
+            "sys.exit(entry.main(['forward', *sys.argv[1:], '--local-port', '0']))\n"
+        )
+        port = str(inside_server.getsockname()[1])
+        forwarder = subprocess.Popen(
+            [
+                *(sys.executable, "-W", "always:This process:DeprecationWarning"),
+                *("-c", script, layout.session_id, port),
+            ],
+            cwd=tmp_path,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert forwarder.stderr is not None
+            status = forwarder.stderr.readline()
+            bound = re.search(r"http://127\.0\.0\.1:(\d+)", status)
+            assert bound is not None, status
+            with socket.create_connection(("127.0.0.1", int(bound[1])), timeout=30) as client:
+                assert client.recv(1) == b""  # the bridge has come and gone
+            process.clear_session_netns_pid(layout.session_dir)  # the run ends, and forward with it
+            handed, notes = forwarder.communicate(timeout=30)
+        finally:
+            forwarder.kill()
+            forwarder.wait(timeout=10)
 
-    read_fd, write_fd = os.pipe()
-
-    def _joined(_dir: pathlib.Path) -> None:
-        return None  # the netns join needs a live run; the bridge socket does not
-
-    def _record(_local: socket.socket, inside: socket.socket) -> None:
-        os.write(write_fd, f"{inside.gettimeout()}\n".encode())
-
-    monkeypatch.setattr(net_cmds, "join_session_network", _joined)
-    monkeypatch.setattr(net_cmds, "_pump", _record)
-
-    client = subprocess.Popen([sys.executable, "-c", client_script])
-    try:
-        out = io.StringIO()
-        assert net_cmds.forward(layout, remote_port, local_port, out=out) == 0
-        os.close(write_fd)
-        with os.fdopen(read_fd, encoding="utf-8") as pipe:
-            handed = pipe.readline().strip()
-    finally:
-        client.kill()
-        client.wait(timeout=10)
-        inside_server.close()
-
-    assert handed == "None", f"the bridge carries the connect's {handed}s timeout"
+    assert forwarder.returncode == 0, notes
+    assert handed.strip() == "None", f"the bridge carries the connect's {handed}s timeout"
+    assert "multi-threaded" not in notes, notes
 
 
 def test_forward_drops_a_connection_it_cannot_fork_for(
