@@ -162,17 +162,23 @@ pub fn mask_places(hidden: &[PathBuf], binds: &[Shown]) -> Vec<PathBuf> {
     let mut places = Vec::new();
     for bind in binds {
         for path in hidden {
-            let Ok(rest) = path.strip_prefix(&bind.source) else {
+            let Some(place) = place_under(bind, path) else {
                 continue;
             };
-            // Joining an empty rest would append a slash to the name of a file.
-            let place = bind.name.iter().chain(rest).collect();
             if !places.contains(&place) {
                 places.push(place);
             }
         }
     }
     places
+}
+
+fn place_under(bind: &Shown, path: &Path) -> Option<PathBuf> {
+    let Ok(rest) = path.strip_prefix(&bind.source) else {
+        return None;
+    };
+    // Joining an empty rest would append a slash to the name of a file.
+    Some(bind.name.iter().chain(rest).collect())
 }
 
 pub fn under_root(root: &Path, path: &Path) -> PathBuf {
