@@ -133,7 +133,8 @@ def _tool_rows(mounts: tuple[tool_paths.ToolMount, ...] | None = None) -> list[R
             notes.append(f"{first.source} links into {mount.path}{through}{more}")
         if mount.root_refusal:
             notes.append(f"install root not widened: {mount.root_refusal}")
-        rows.append(Row("ro", mount.path, "; ".join(notes), "tool"))
+        # No mode: the launcher binds nothing there, so the other rows say what commands see.
+        rows.append(Row("ro" if mount.bound else "", mount.path, "; ".join(notes), "tool"))
     return rows
 
 
@@ -341,7 +342,7 @@ def _command_rules(
         Row("rw", pathlib.Path(p), "sandbox.extra_device_paths", "sys")
         for p in cfg.sandbox.extra_device_paths
     ]
-    rules = [r for r in rows if r.mode != "--"]
+    rules = [r for r in rows if r.mode not in ("", "--")]
     git = ws.root / ".git"
     if selected == "full" and cfg.protects_git and git.resolve().is_relative_to(ws.root):
         rules.append(Row("ro", git.resolve()))
@@ -372,7 +373,8 @@ def _command_rules(
             return matching[-1] if matching else "--"
         return "rw" if "rw" in matching else "ro" if "ro" in matching else "--"
 
-    return rows, masked, access
+    # Judged by what lies in it: the jail's own /dev/shm is not the host's folder.
+    return [r for r in rows if r.mode or access(r.path / "*") != "--"], masked, access
 
 
 def command_rows(

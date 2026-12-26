@@ -67,7 +67,7 @@ class ToolLink:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ToolMount:
-    """A real dir the jail mounts read+exec for operator tools.
+    """A real dir of operator tools, which the jail mounts read+exec outside the system roots.
 
     Attributes:
         path: The dir, at its real location.
@@ -80,6 +80,11 @@ class ToolMount:
     on_path: bool = False
     links: tuple[ToolLink, ...] = ()
     root_refusal: str = ""
+
+    @property
+    def bound(self) -> bool:
+        """Return whether the launcher binds the dir, which it does outside the system roots."""
+        return not _under_system_root(self.path)
 
 
 def _first_linked_directory(entry: pathlib.Path) -> pathlib.Path | None:
@@ -140,7 +145,7 @@ def _linked_tool_mount(
 
 
 def operator_tool_mounts() -> tuple[ToolMount, ...]:
-    """Return the dirs the jail mounts read+exec, each with its reason, sorted by path.
+    """Return the dirs of operator tools, each with its reason, sorted by path.
 
     Recomputed per call, so a tool just installed is picked up. A shim through a
     directory link grants that link's parent if safe. Otherwise, a target in
@@ -193,9 +198,7 @@ def operator_tool_paths() -> tuple[str, tuple[pathlib.Path, ...]]:
     Returns:
         The PATH string and the sorted mount dirs.
     """
-    return _fixed_path(), tuple(
-        m.path for m in _tool_mounts(set()) if not _under_system_root(m.path)
-    )
+    return _fixed_path(), tuple(m.path for m in _tool_mounts(set()) if m.bound)
 
 
 def _tool_bin_dirs() -> tuple[pathlib.Path, ...]:

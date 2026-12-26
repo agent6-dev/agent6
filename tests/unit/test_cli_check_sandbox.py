@@ -1511,7 +1511,8 @@ def test_linked_tool_keeps_bin_when_the_install_root_is_unsafe(
     note = "on the jail's PATH; " if root_kind == "filesystem" else ""
     assert rows == [
         sandbox_paths.Row(
-            "ro",
+            # /bin is a system root: its own row, not a mount of the launcher, opens it.
+            "" if root_kind == "filesystem" else "ro",
             target.parent,
             f"{note}{link} links into {target.parent}; install root not widened: {root}",
             "tool",
