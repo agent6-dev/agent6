@@ -102,7 +102,7 @@ def _show_assignments(config_paths: tuple[pathlib.Path, ...]) -> int:
     """
     eff = layer.load_effective(pathlib.Path.cwd(), config_paths)
     print("Role assignments (unset fields inherit models.default):\n")
-    show_roles: tuple[kinds.RoleName, ...] = kinds.MODEL_ROLES
+    show_roles: tuple[kinds.BuiltinRole, ...] = kinds.BUILTIN_ROLES
     for r in show_roles:
         rm = eff.config.models.resolve(r)
         leaf = f"models.{r}.model"
@@ -316,8 +316,8 @@ def _cmd_model(
     fields: dict[str, io.ConfigLeafValue] = {"model": f"{provider}/{model}"}
     if effort:
         fields["effort"] = effort
-    roles: tuple[kinds.RoleName, ...] = (
-        kinds.MODEL_ROLES if role == "all" else (cast(kinds.RoleName, role),)
+    roles: tuple[kinds.BuiltinRole, ...] = (
+        kinds.BUILTIN_ROLES if role == "all" else (cast(kinds.BuiltinRole, role),)
     )
     # The shared edit path validates before it writes, so a bad route never reaches config.toml.
     for r in roles:

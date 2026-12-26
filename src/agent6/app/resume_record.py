@@ -155,7 +155,7 @@ class ResumeTarget:
     budget: session_setup.BudgetOverrides
 
     @property
-    def role(self) -> kinds.RoleName:
+    def role(self) -> kinds.BuiltinRole:
         """The role that drives the session's mode."""
         return kinds.session_kind(self.mode).role
 

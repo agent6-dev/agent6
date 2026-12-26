@@ -560,7 +560,7 @@ def test_the_model_flag_reaches_the_reviewer(
         return types.SimpleNamespace(config=cfg)
 
     def build(
-        cfg_used: config_model.Config, role: kinds.RoleName, *, actor: str = "", **_k: object
+        cfg_used: config_model.Config, role: kinds.BuiltinRole, *, actor: str = "", **_k: object
     ) -> _FakeProvider:
         assert (role, actor) == ("reviewer", "reviewer:recap")
         route = cfg_used.models.resolve(role)

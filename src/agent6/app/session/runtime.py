@@ -89,7 +89,7 @@ def resolve_isolation_or_refuse(
         raise preflight.SessionRefusedError(2) from exc
 
 
-def tool_result_cap_bytes(cfg: config_model.Config, role: kinds.RoleName) -> int:
+def tool_result_cap_bytes(cfg: config_model.Config, role: kinds.BuiltinRole) -> int:
     """Return the byte bound on one tool result entering the conversation of the role's provider.
 
     Args:
@@ -261,7 +261,7 @@ class SessionProviders:
 def build_session_providers(
     cfg: config_model.Config,
     *,
-    role: kinds.RoleName,
+    role: kinds.BuiltinRole,
     actor: str = "",
     events: event_log.EventSink,
     transcript_sink: provider_types.TranscriptSink,

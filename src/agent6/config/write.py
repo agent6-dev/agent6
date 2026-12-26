@@ -184,7 +184,7 @@ def set_config_value(
         OperatorError: The target cannot be written.
     """
     parsed = io.parse_cli_value(raw_value)
-    if refusal := write_validation.provider_key_refusal(dotted_key, parsed):
+    if refusal := write_validation.set_key_refusal(dotted_key, parsed):
         return refusal
     target = _prepare_write_target(repo_root, to_repo=to_repo)
     with writing_config(target):
@@ -256,7 +256,7 @@ def _write_fields(
     Returns:
         The error when the edit would leave an invalid config, else None.
     """
-    if refusal := write_validation.provider_key_refusal(table, fields):
+    if refusal := write_validation.set_key_refusal(table, fields):
         return refusal
     target = _prepare_write_target(repo_root, to_repo=to_repo)
     with writing_config(target):

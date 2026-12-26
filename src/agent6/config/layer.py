@@ -386,7 +386,7 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
 
     Each layer prefix is validated so a repo override cannot hide a stale value in the
     global preset. A partial table may be completed by the next layer or the selecting
-    config, so only an unknown table counts among the whole-table errors.
+    config, so only an unknown table and a refused role name count among the whole-table errors.
 
     Args:
         repo_root: The repo.
@@ -427,7 +427,11 @@ def _diagnose_presets(repo_root: pathlib.Path) -> ConfigDiagnosis:
                 tuple(
                     _in_preset(name, entry)
                     for entry in entries
-                    if (not entry.is_table or entry.error_type == "extra_forbidden")
+                    if (
+                        not entry.is_table
+                        or entry.error_type == "extra_forbidden"
+                        or layer_data.is_refused_role(entry.leaf)
+                    )
                     and _masked_or_last(entry, layers[end:])
                 )
                 for entries in (diagnosis.removable, diagnosis.held)
@@ -563,7 +567,7 @@ def _emit_table[K](path: str, data: dict[K, object], lines: list[str]) -> None:
     in_body = len(parts) >= 3 and parts[0] == "providers" and parts[2] == "extra_body"
     for key, value in data.items():
         if validation.is_input_dict(value):
-            if value:
+            if value or path == "models":  # an added role's empty table is a role
                 subtables[key] = value
             elif in_body:
                 # An empty JSON object is a request value, not an unused config section.

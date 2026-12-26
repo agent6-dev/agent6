@@ -60,7 +60,7 @@ def test_four_explicit_routes_without_default_are_not_runnable(
         {
             "providers": {"p": {"backend": "openai", "base_url": "http://localhost:1/v1"}},
             "models": {
-                role: {"model": f"p/{role}"} for role in kinds.MODEL_ROLES if role != "default"
+                role: {"model": f"p/{role}"} for role in kinds.BUILTIN_ROLES if role != "default"
             },
         }
     )
@@ -213,7 +213,7 @@ def test_only_internal_snapshot_discards_global_model_contributions(
     path = child.worktree.parent / "child-1-config.toml"
     path.write_text(
         '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
-        + "".join(f'[models.{r}]\nmodel = "p/base"\n' for r in kinds.MODEL_ROLES)
+        + "".join(f'[models.{r}]\nmodel = "p/base"\n' for r in kinds.BUILTIN_ROLES)
         + '[sandbox]\nprotect_git = "on"\n[budget]\nmax_usd = 3.5\n'
     )
     monkeypatch.setenv("AGENT6_CHILD", "1")
@@ -381,7 +381,7 @@ def test_marked_snapshot_refuses_mismatch_or_malformed_models(
             '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
             '[models.default]\nmodel = "p/base"\neffort = "max"\n'
             + "".join(
-                f'[models.{r}]\nmodel = "p/base"\n' for r in kinds.MODEL_ROLES if r != "default"
+                f'[models.{r}]\nmodel = "p/base"\n' for r in kinds.BUILTIN_ROLES if r != "default"
             )
         )
     with pytest.raises(validation.ConfigError, match=refusal):

@@ -637,7 +637,7 @@ def headless_parking_note(
 
 def route_preflight(
     cfg: config_model.Config,
-    role: kinds.RoleName,
+    role: kinds.BuiltinRole,
     *,
     reporter: app_reporter.Reporter,
     model_flag: str = "",

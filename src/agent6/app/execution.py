@@ -108,7 +108,7 @@ class ExecutionInputs:
 
     session_id: str
     mode: kinds.LoopMode
-    role: kinds.RoleName
+    role: kinds.BuiltinRole
     explicit_leaves: frozenset[str]
     isolation: kinds.IsolationLevel
     tui_enabled: bool

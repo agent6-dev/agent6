@@ -95,7 +95,7 @@ def configured_judges(cfg: config_model.Config, *, log: Callable[[str], None]) -
     """
     # A judge inherits the configured worker's sampling, not a child driver's.
     cfg = cfg.model_copy(update={"models": cfg.models.baseline})
-    unrouted = {role for role in kinds.MODEL_ROLES if cfg.models.resolve(role) is None}
+    unrouted = {role for role in kinds.BUILTIN_ROLES if cfg.models.resolve(role) is None}
     judges: list[Judge] = []
     for selector, count in cfg.harness.parallel.judge_counts():
         if selector in unrouted:

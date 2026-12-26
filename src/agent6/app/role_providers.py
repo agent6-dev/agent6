@@ -173,7 +173,7 @@ def input_capabilities(
 
 def build_role_provider(
     cfg: config_model.Config,
-    role: kinds.RoleName,
+    role: kinds.BuiltinRole,
     *,
     transcript_sink: provider_types.TranscriptSink | None,
     budget: agent6_budget.BudgetTracker,
@@ -427,13 +427,13 @@ def close_provider(provider: provider_calls.Provider) -> None:
         close()
 
 
-def role_temperature(cfg: config_model.Config, role: kinds.RoleName) -> float | None:
+def role_temperature(cfg: config_model.Config, role: kinds.BuiltinRole) -> float | None:
     """Return the configured sampling temperature for a role, or None."""
     rm = cfg.models.resolve(role)
     return rm.temperature if rm is not None else None
 
 
-def _call_settings(cfg: config_model.Config, role: kinds.RoleName) -> provider_call.CallSettings:
+def _call_settings(cfg: config_model.Config, role: kinds.BuiltinRole) -> provider_call.CallSettings:
     """Return worker call settings for a session or a machine state."""
     return provider_call.CallSettings(temperature=role_temperature(cfg, role))
 
@@ -778,7 +778,7 @@ def side_actor_provider(
     cfg: config_model.Config,
     actor: str,
     *,
-    role: kinds.RoleName = "helper",
+    role: kinds.BuiltinRole = "helper",
     transcript_sink: provider_types.TranscriptSink,
     budget: agent6_budget.BudgetTracker,
     events: event_log.EventSink | None,

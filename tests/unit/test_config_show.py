@@ -703,7 +703,7 @@ def test_config_surfaces_share_toml(
     assert shown in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("role", kinds.MODEL_ROLES)
+@pytest.mark.parametrize("role", kinds.BUILTIN_ROLES)
 def test_every_role_opens_the_model_picker_from_both_key_shapes(role: str) -> None:
     """`models.default` and `models.helper` lacked the picker: two UIs named three roles by hand."""
     assert models_choices.model_picker_role(f"models.{role}") == role

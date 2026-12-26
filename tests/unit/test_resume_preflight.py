@@ -1447,7 +1447,7 @@ def test_resume_model_flag_is_recorded_and_replayed(
     routes: list[tuple[str, str]] = []
 
     def _route(
-        cfg: config_model.Config, role: kinds.RoleName, *, reporter: object, model_flag: str = ""
+        cfg: config_model.Config, role: kinds.BuiltinRole, *, reporter: object, model_flag: str = ""
     ) -> bool:
         planner = cfg.models.resolve(role)
         assert planner is not None

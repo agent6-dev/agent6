@@ -21,7 +21,7 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> str:
         The snapshot's TOML text.
     """
     roles: dict[str, harness_config.RoleModel] = {}
-    for role in kinds.MODEL_ROLES:
+    for role in cfg.models.baseline.roles:
         resolved = cfg.models.baseline.resolve(role)
         if resolved is None:
             continue
@@ -76,7 +76,7 @@ def load(
     models = layers[-1].data.get("models")
     if (
         not json_shape.is_object(models)
-        or set(models) != set(kinds.MODEL_ROLES)
+        or not models.keys() >= set(kinds.BUILTIN_ROLES)
         or any(
             not json_shape.is_object(entry)
             or not entry.get("model")

@@ -191,7 +191,7 @@ def test_a_refused_flag_route_names_the_flag_not_the_config(
     def _keys_ok(_cfg: object, extra: object = ()) -> None:
         return None
 
-    def _refused(cfg: config_model.Config, role: kinds.RoleName) -> validate.ModelValidation:
+    def _refused(cfg: config_model.Config, role: kinds.BuiltinRole) -> validate.ModelValidation:
         route = cfg.models.resolve(role)
         assert route is not None
         model = route.model

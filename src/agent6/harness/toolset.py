@@ -128,7 +128,7 @@ def parallel_description(cfg: config_model.Config) -> str:
         limits, and that a child edits like any run.
     """
     roles: list[str] = []
-    for role in kinds.MODEL_ROLES:
+    for role in kinds.BUILTIN_ROLES:
         resolved = cfg.models.resolve(role)
         if resolved is None:
             continue

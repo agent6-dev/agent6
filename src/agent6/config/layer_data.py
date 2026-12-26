@@ -13,8 +13,8 @@ from typing import Any, Literal, TypeIs
 
 import pydantic
 
-from agent6 import json_shape, kinds, paths
-from agent6.config import io, validation
+from agent6 import json_shape, paths
+from agent6.config import io, provider_config, validation
 from agent6.config import model as config_model
 
 LayerName = Literal["default", "preset", "global", "repo", "flag", "machine", "state"]
@@ -346,8 +346,10 @@ def config_leaves(config: config_model.Config) -> dict[str, object]:
 
     def walk(model: pydantic.BaseModel, prefix: tuple[str, ...]) -> None:
         serialized: dict[str, object] = model.model_dump()
+        added = model.model_extra or {}
         for name, dumped in serialized.items():
-            value: object = getattr(model, name)
+            # An added role can have a method's name, such as `copy`.
+            value: object = added[name] if name in added else getattr(model, name)
             parts = (*prefix, name)
             path = io.render_key(parts)
             if isinstance(value, pydantic.BaseModel):
@@ -369,7 +371,7 @@ def config_leaves(config: config_model.Config) -> dict[str, object]:
                 out[path] = dumped
 
     walk(config, ())
-    for role in kinds.MODEL_ROLES:
+    for role in config.models.roles:
         if (resolved := config.models.resolve(role)) is not None:
             prefix = f"models.{role}"
             out.pop(prefix, None)
@@ -388,7 +390,7 @@ def source_key(config: config_model.Config, leaf: str) -> str:
         The key to change for this leaf's value; the leaf itself unless it is inherited.
     """
     parts = io.split_key(leaf)
-    if len(parts) == 3 and parts[0] == "models" and parts[1] in kinds.MODEL_ROLES:
+    if len(parts) == 3 and parts[0] == "models" and parts[1] in config.models.roles:
         return io.render_key(("models", config.models.source_role(parts[1], parts[2]), parts[2]))
     return leaf
 
@@ -423,6 +425,23 @@ def in_providers(leaf: str) -> bool:
     return io.split_key(leaf)[:1] == ["providers"]
 
 
+def is_refused_role(leaf: str) -> bool:
+    """Return whether a dotted leaf is a role whose name is refused, whatever its value.
+
+    Args:
+        leaf: The dotted leaf, within a layer or a preset's body.
+
+    Returns:
+        True for `models.<name>` with a name `role_name_refusal` refuses.
+    """
+    parts = io.split_key(leaf)
+    return (
+        parts[0] == "models"
+        and len(parts) == 2
+        and bool(provider_config.role_name_refusal(parts[1]))
+    )
+
+
 def provider_unset_hint(leaf: str, layer: LayerName) -> str | None:
     """Return the manual unset command for a renamed provider key in a writable layer."""
     if layer not in ("global", "repo"):
@@ -446,9 +465,9 @@ def leaf_fix_hint(
     Returns:
         A function from (dotted leaf, pydantic error type) to a line naming the layer that
         set it or the list around it, with the file and the fix command when the layer has one
-        (an unknown key points at `agent6 config fix`, or at the file inside a provider entry
-        or a list, where that command drops no key); None for a built-in default or an
-        unsaved edit.
+        (an unknown key and a refused role name point at `agent6 config fix`, or at the file
+        inside a provider entry or a list, where that command drops no key); None for a
+        built-in default or an unsaved edit.
     """
     by_name = {layer.source: layer for layer in layers}
 
@@ -466,7 +485,7 @@ def leaf_fix_hint(
             fix = unset
         elif layer.name == "flag":
             fix = f"edit {layer.path}"
-        elif error_type == "extra_forbidden":
+        elif error_type == "extra_forbidden" or is_refused_role(key):
             by_hand = key != leaf or in_providers(key)
             fix = f"edit {layer.path}" if by_hand else "agent6 config fix"
         elif layer.name == "repo":

@@ -27,7 +27,7 @@ from tests.unit import test_harness, test_machine_cli, test_machine_model, test_
 
 
 @pytest.mark.parametrize("role", ["worker", "planner", "reviewer", "helper"])
-def test_roles_inherit_each_unset_leaf_only_from_default(role: kinds.RoleName) -> None:
+def test_roles_inherit_each_unset_leaf_only_from_default(role: kinds.BuiltinRole) -> None:
     """A route override keeps default sampling settings, even beside a worker override."""
     cfg = model.Config.model_validate(
         {
@@ -73,7 +73,7 @@ def test_effort_only_override_keeps_default_route_through_copies() -> None:
 
 
 @pytest.mark.parametrize("role", ["worker", "planner", "reviewer", "helper"])
-def test_a_role_cannot_replace_the_required_default(role: kinds.RoleName) -> None:
+def test_a_role_cannot_replace_the_required_default(role: kinds.BuiltinRole) -> None:
     """A complete role override cannot make a config without a default runnable."""
     cfg = model.Config.model_validate(
         {"providers": {"p": {"backend": "openai"}}, "models": {"worker": {"model": "p/m"}}}
@@ -201,8 +201,8 @@ def test_machine_legacy_key_remedy_names_default(tmp_path: pathlib.Path, key: st
         semantics.load_machine(path)
 
 
-@pytest.mark.parametrize("role", kinds.MODEL_ROLES)
-def test_machine_state_overlays_each_role(tmp_path: pathlib.Path, role: kinds.RoleName) -> None:
+@pytest.mark.parametrize("role", kinds.BUILTIN_ROLES)
+def test_machine_state_overlays_each_role(tmp_path: pathlib.Path, role: kinds.BuiltinRole) -> None:
     """A state's partial role table inherits the operator's default route."""
     path = tmp_path / "m.asm.toml"
     path.write_text(
@@ -255,7 +255,7 @@ def test_helper_jobs_do_not_use_the_reviewer_route(
         cache_write_tokens=0,
     )
 
-    def build(config: model.Config, role: kinds.RoleName, **kwargs: Any) -> Any:
+    def build(config: model.Config, role: kinds.BuiltinRole, **kwargs: Any) -> Any:
         route = config.models.resolve(role)
         assert route is not None
         built.append((role, route.model))

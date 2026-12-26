@@ -80,7 +80,7 @@ def _models_brief(
 ) -> manifest.ModelsBrief:
     """Return the execution's roles and reviewers with each effort's config origin."""
 
-    def role_source(role: kinds.RoleName, leaf: str = "") -> str:
+    def role_source(role: kinds.BuiltinRole, leaf: str = "") -> str:
         key = layer_data.source_key(cfg, f"models.{role}.effort")
         return layer_data.source_text(
             leaf or f"models.{role}.effort", key, sources.get(key, "configured")

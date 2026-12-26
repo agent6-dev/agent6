@@ -164,7 +164,7 @@ def _complete_parallel_models(prefix: str, **kw: object) -> list[str]:
     """Return the selectors for `run --parallel`, completing the entry after the last comma."""
     _, frag = directive.split_selector(prefix.rpartition(",")[2].lstrip())
     lead = prefix.removesuffix(frag)
-    roles = [lead + role for role in kinds.MODEL_ROLES if role.startswith(frag)]
+    roles = [lead + role for role in kinds.BUILTIN_ROLES if role.startswith(frag)]
     return roles + [lead + r for r in _complete_model_routes(frag, **kw)]
 
 

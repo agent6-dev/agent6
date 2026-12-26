@@ -25,8 +25,9 @@ ColdStart = Literal["resend", "drop", "summarize", "truncate"]
 # `none` runs commands as plain subprocesses: a host with no confinement, or an operator opt-out.
 IsolationLevel = Literal["full", "partial", "none"]
 NetworkMode = Literal["host", "session", "listed", "none"]
-RoleName = Literal["default", "helper", "planner", "reviewer", "worker"]
-MODEL_ROLES: tuple[RoleName, ...] = ("default", "helper", "planner", "reviewer", "worker")
+# The roles every config has; `ModelsConfig.roles` adds the operator's own.
+BuiltinRole = Literal["default", "helper", "planner", "reviewer", "worker"]
+BUILTIN_ROLES: tuple[BuiltinRole, ...] = ("default", "helper", "planner", "reviewer", "worker")
 # The provider's reasoning setting; its meaning depends on the backend.
 EffortLevel = Literal["off", "low", "medium", "high", "xhigh", "max"]
 # A written effort: a level, or `auto` for the level each backend works out for the model.
@@ -189,7 +190,7 @@ class SessionKind:
     """
 
     name: str
-    role: RoleName
+    role: BuiltinRole
     edits: bool
     runs_commands: bool
     clamps_commands: bool

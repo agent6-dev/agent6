@@ -15,7 +15,7 @@ from typing import Any
 from agent6 import kinds
 from agent6.config import io, layer, layer_data, layer_presets, secret_store, validation
 from agent6.config import model as config_model
-from agent6.models import cache, validate
+from agent6.models import cache
 from agent6.sessions import manifest as sessions_manifest
 
 
@@ -37,7 +37,7 @@ def provider_model_choices(
         The ids, sorted.
     """
     out: set[str] = set()
-    for role in validate.ROLES:
+    for role in cfg.models.roles:
         rm = cfg.models.resolve(role)
         if rm is not None and rm.provider == provider:
             out.add(rm.model)
@@ -71,7 +71,7 @@ def route_choices(cfg: config_model.Config) -> list[str]:
     out: set[str] = set()
     for name in cfg.providers:
         out.update(f"{name}/{m}" for m in cache.cached_models(name))
-    for role in validate.ROLES:
+    for role in cfg.models.roles:
         rm = cfg.models.resolve(role)
         if rm is not None and rm.provider in cfg.providers:
             out.add(f"{rm.provider}/{rm.model}")
@@ -251,7 +251,7 @@ def resume_defaults(
     )
 
 
-def model_picker_role(key: str) -> kinds.RoleName | None:
+def model_picker_role(key: str) -> kinds.BuiltinRole | None:
     """Return the role whose model a config key sets, or None for any other key.
 
     The one rule every config editor reads: `models.<role>` (a role not yet configured is
@@ -264,7 +264,7 @@ def model_picker_role(key: str) -> kinds.RoleName | None:
         The role, or None.
     """
     parts = io.split_key(key)
-    if len(parts) not in (2, 3) or parts[0] != "models" or parts[1] not in validate.ROLES:
+    if len(parts) not in (2, 3) or parts[0] != "models" or parts[1] not in kinds.BUILTIN_ROLES:
         return None
     if len(parts) == 3 and parts[2] != "model":
         return None

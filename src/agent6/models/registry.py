@@ -231,7 +231,7 @@ def resolved_adaptive_values(cfg: config_model.Config) -> dict[str, object]:
         Each role's resolved effort by leaf; empty when nothing resolves.
     """
     out: dict[str, object] = {}
-    for role in kinds.MODEL_ROLES:
+    for role in kinds.BUILTIN_ROLES:
         role_model = cfg.models.resolve(role)
         if role_model is None or role_model.level is not None:
             continue

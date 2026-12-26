@@ -294,7 +294,7 @@ class Config(pydantic.BaseModel):
                 raise ValueError(unknown(f"review.reviewers.{index}.model", rm))
         try:
             for selector, _ in self.harness.parallel.judge_counts():
-                if selector not in kinds.MODEL_ROLES:
+                if selector not in kinds.BUILTIN_ROLES:
                     self.model_route(selector)  # refuses an effort prefix child_settings takes
                     # Ranking resolves the judge as a child, with the worker's temperature.
                     self.child_settings(selector)
@@ -314,9 +314,9 @@ class Config(pydantic.BaseModel):
             The model unchanged.
         """
         refusals: list[validation.Refusal] = []
-        for role in kinds.MODEL_ROLES:
+        for role, entry in self.models.roles.items():
             rm = self.models.resolve(role)
-            if rm is None or getattr(self.models, role) is None:
+            if rm is None or entry is None:
                 continue
             source = self.models.source_role(role, "temperature")
             if refusal := self._temperature_refusal(
@@ -522,7 +522,7 @@ class Config(pydantic.BaseModel):
             )
         return route
 
-    def role_settings(self, role: kinds.RoleName) -> kinds.ModelSettings:
+    def role_settings(self, role: kinds.BuiltinRole) -> kinds.ModelSettings:
         """Return a role's resolved route, effort and temperature together.
 
         Args:
@@ -576,7 +576,7 @@ class Config(pydantic.BaseModel):
                 f"{text!r}: use EFFORT:role or EFFORT:provider/model, not a prefixed count."
                 f" EFFORT: {', '.join(_EFFORTS)}"
             )
-        if name in kinds.MODEL_ROLES:
+        if name in kinds.BUILTIN_ROLES:
             settings = self.role_settings(name)
             source = self.models.source_role(name, "temperature")
         else:
@@ -597,7 +597,7 @@ class Config(pydantic.BaseModel):
         return settings
 
     def with_model_settings(
-        self, role: kinds.RoleName, settings: kinds.ModelSettings | None
+        self, role: kinds.BuiltinRole, settings: kinds.ModelSettings | None
     ) -> Config:
         """Return a copy whose role runs the settings as selected, inheriting nothing.
 
@@ -626,7 +626,7 @@ class Config(pydantic.BaseModel):
         data["models"] = self.models.baseline
         return Config.model_validate(data).model_copy(update={"models": self.models})
 
-    def with_model_route(self, role: kinds.RoleName, route: kinds.ModelRoute) -> Config:
+    def with_model_route(self, role: kinds.BuiltinRole, route: kinds.ModelRoute) -> Config:
         """Return a copy whose role runs a route, keeping the role's effort and temperature.
 
         Args:
@@ -641,7 +641,7 @@ class Config(pydantic.BaseModel):
         """
         return self._with_role_leaf(role, "model", f"{route.provider}/{route.model}")
 
-    def with_model_effort(self, role: kinds.RoleName, effort: kinds.EffortSetting) -> Config:
+    def with_model_effort(self, role: kinds.BuiltinRole, effort: kinds.EffortSetting) -> Config:
         """Return a copy whose role runs at an effort, keeping the role's route and temperature.
 
         Args:
@@ -656,7 +656,7 @@ class Config(pydantic.BaseModel):
         """
         return self._with_role_leaf(role, "effort", effort)
 
-    def _with_role_leaf(self, role: kinds.RoleName, leaf: str, value: str) -> Config:
+    def _with_role_leaf(self, role: kinds.BuiltinRole, leaf: str, value: str) -> Config:
         """Return a copy with one leaf of a role's entry set; its unset leaves still inherit."""
         base = getattr(self.models, role)
         entry = base.model_dump(mode="python", exclude_unset=True) if base is not None else {}
@@ -809,7 +809,7 @@ class Config(pydantic.BaseModel):
         data["harness"]["prompt"]["decompose"] = value
         return self._validated_copy(data)
 
-    def require_runnable(self, role: kinds.RoleName = "worker") -> None:
+    def require_runnable(self, role: kinds.BuiltinRole = "worker") -> None:
         """Refuse unless the role can run: a provider exists and the role resolves onto one.
 
         Each message names the command that fixes the gap. A verify command is not

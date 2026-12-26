@@ -2227,8 +2227,8 @@ def test_config_payload_names_the_model_picker_role_for_every_role(
     st, body, _ = _get(port, "/api/config")
     assert st == 200
     payload = json.loads(body)
-    assert {payload[f"models.{role}"]["model_role"] for role in kinds.MODEL_ROLES} == set(
-        kinds.MODEL_ROLES
+    assert {payload[f"models.{role}"]["model_role"] for role in kinds.BUILTIN_ROLES} == set(
+        kinds.BUILTIN_ROLES
     )
     assert payload["sandbox.isolation"]["model_role"] == ""
 

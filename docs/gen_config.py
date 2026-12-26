@@ -26,7 +26,7 @@ from typing import Any, cast
 import pydantic
 import pydantic_core
 
-from agent6.config import io, layer_presets, provider_templates
+from agent6.config import io, layer_presets, model_roles, provider_templates
 from agent6.config import model as config_model
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -63,13 +63,17 @@ def leaves() -> dict[str, tuple[str, str]]:
     """Return each schema field's rendered default and description in model order.
 
     Described model fields keep their own row before their children.
-    A `dict[str, Section]` field has one section spelled `<name>`, documented once.
+    A `dict[str, Section]` field has one section spelled `<name>`, documented once, and so
+    have the roles an operator adds to `[models]`.
     Other mappings keep one field row with their empty default, not runtime entry rows.
     """
     out: dict[str, tuple[str, str]] = {}
 
     def walk(model: type[pydantic.BaseModel], prefix: str) -> None:
-        for name, field in model.model_fields.items():
+        fields = dict(model.model_fields)
+        if model is model_roles.ModelsConfig:
+            fields["<name>"] = model_roles.ADDED_ROLE
+        for name, field in fields.items():
             if field.exclude:
                 continue
             path = f"{prefix}{name}"

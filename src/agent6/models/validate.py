@@ -25,8 +25,6 @@ from agent6.config import model as config_model
 from agent6.models import cache as models_cache
 from agent6.models import registry
 
-ROLES: tuple[kinds.RoleName, ...] = kinds.MODEL_ROLES
-
 __all__ = [
     "ModelValidation",
     "configured_model_refusal",
@@ -44,7 +42,7 @@ def _known_models(cfg: config_model.Config, provider: str) -> set[str]:
     """Return the ids the provider is known to serve: the roles' models plus its cache."""
     named = {
         rm.model
-        for role in ROLES
+        for role in cfg.models.roles
         if (rm := cfg.models.resolve(role)) is not None and rm.provider == provider
     }
     return named | set(models_cache.cached_models(provider))
@@ -184,7 +182,7 @@ def validate_spec_models(
     return ModelValidation(unknown=(), suggestions={}, can_validate=True)
 
 
-def validate_configured_model(cfg: config_model.Config, role: kinds.RoleName) -> ModelValidation:
+def validate_configured_model(cfg: config_model.Config, role: kinds.BuiltinRole) -> ModelValidation:
     """Check the configured model of a role against its provider's listing.
 
     The pool excludes the model itself, which `_known_models` would list trivially. A miss
@@ -238,7 +236,7 @@ def configured_model_refusal(v: ModelValidation, role: str) -> str:
 
 
 def flag_model_refusal(
-    v: ModelValidation, cfg: config_model.Config, role: kinds.RoleName, spec: str
+    v: ModelValidation, cfg: config_model.Config, role: kinds.BuiltinRole, spec: str
 ) -> str:
     """Return the refusal for a `--model` value its provider does not list.
 

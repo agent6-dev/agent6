@@ -18,7 +18,7 @@ import pydantic
 import pydantic_core
 
 from agent6 import json_shape, kinds
-from agent6.config import io, layer_data, layer_presets
+from agent6.config import io, layer_data, layer_presets, model_roles
 from agent6.config import model as config_model
 from agent6.models import choices as models_choices
 from agent6.models import registry
@@ -238,8 +238,7 @@ def field_schema(model_cls: type[pydantic.BaseModel], parts: list[str]) -> Field
     Returns:
         The field's schema, or None when the path cannot be resolved.
     """
-    name = parts[0]
-    fi = getattr(model_cls, "model_fields", {}).get(name)
+    fi = model_roles.schema_field(model_cls, parts[0])
     if fi is None or fi.exclude:
         return None
     ann: object = fi.annotation
@@ -250,9 +249,9 @@ def field_schema(model_cls: type[pydantic.BaseModel], parts: list[str]) -> Field
     choice_meanings = {str(k): str(v) for k, v in meanings.items()}
     safe = metadata.get("display_safe") is True
     if len(parts) == 1:
-        default = fi.default
+        default = fi.get_default(call_default_factory=True)
         if default is pydantic_core.PydanticUndefined:
-            default = fi.default_factory() if fi.default_factory is not None else None
+            default = None
         return FieldSchema(
             _type_label(ann),
             _literal_choices(ann),
@@ -509,7 +508,7 @@ def display_mapping(value: object, *, display_safe: bool = False) -> object:
 def _replacements(cfg: config_model.Config) -> dict[str, registry.Replacement]:
     """Return each role setting a provider's `extra_body` replaces, by the role's leaf."""
     out: dict[str, registry.Replacement] = {}
-    for role in kinds.MODEL_ROLES:
+    for role in kinds.BUILTIN_ROLES:
         rm = cfg.models.resolve(role)
         for setting in ("effort", "temperature"):
             if (found := registry.replacement(cfg, rm, setting)) is not None:

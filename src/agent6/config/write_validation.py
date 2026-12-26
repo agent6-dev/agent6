@@ -14,7 +14,7 @@ import pydantic
 import pydantic_core
 
 from agent6 import json_shape, portable
-from agent6.config import io, layer, layer_data, provider_config, validation
+from agent6.config import io, layer, layer_data, model_roles, provider_config, validation
 from agent6.config import model as config_model
 
 
@@ -151,20 +151,38 @@ def section_leaves(doc: dict[str, object], key: str) -> dict[str, object]:
     return {k: v for k, v in cur.items() if not json_shape.is_object(v)}
 
 
-def provider_key_refusal(key: str, value: object = None) -> str | None:
-    """Return a provider-name refusal before a dotted-key write loses name boundaries."""
+def _names_written(table: str, key: str, value: object) -> list[str]:
+    """Return the entry names of a table a dotted key and its value set, in a preset or not."""
     parts = io.split_key(key)
     if parts[0] == "presets":
         parts = parts[2:]
-    if not parts or parts[0] != "providers":
-        return None
-    if len(parts) >= 2:
-        return provider_config.provider_name_refusal(parts[1]) or None
-    if json_shape.is_object(value):
-        for name in value:
-            if refusal := provider_config.provider_name_refusal(name):
-                return refusal
-    return None
+    if parts[:1] != [table]:
+        return []
+    return parts[1:2] or (list(value) if json_shape.is_object(value) else [])
+
+
+def provider_key_refusal(key: str, value: object = None) -> str | None:
+    """Return a provider-name refusal before a dotted-key write loses name boundaries."""
+    names = _names_written("providers", key, value)
+    return next((why for n in names if (why := provider_config.provider_name_refusal(n))), None)
+
+
+def set_key_refusal(key: str, value: object = None) -> str | None:
+    """Return the refusal of a provider's or a role's name a write sets.
+
+    An unset takes a badly named role away, so only a set asks here.
+
+    Args:
+        key: The dotted key.
+        value: The value; its keys are the names when the key is the table itself.
+
+    Returns:
+        The refusal alone, or None.
+    """
+    names = _names_written("models", key, value)
+    return provider_key_refusal(key, value) or next(
+        (why for n in names if (why := provider_config.role_name_refusal(n))), None
+    )
 
 
 def written_value_error(
@@ -395,8 +413,8 @@ def models_at(
     """Return the models a field resolves to under a model.
 
     A name-keyed table (`providers`, `mcp.servers`) resolves through its value type; an
-    optional section (`models.worker`) is a section, since written as a leaf it would
-    collide with its own `[table]`.
+    optional section (`models.worker`, an added role) is a section, since written as a leaf
+    it would collide with its own `[table]`.
 
     Args:
         model: The parent model.
@@ -405,7 +423,7 @@ def models_at(
     Returns:
         The member models, or None when the field is a leaf or unknown.
     """
-    field = model.model_fields.get(part)
+    field = model_roles.schema_field(model, part)
     if field is None:
         return None
     annotation = field.annotation

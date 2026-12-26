@@ -40,6 +40,18 @@ _WEB_SEARCH_DESCRIPTION = (
 )
 
 
+def _bare_key_refusal(kind: str, name: str) -> str:
+    """Return why a provider's or a role's name cannot be one dotted-key component, or ""."""
+    if not name:
+        return f"{kind} name is required"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        return (
+            f"{kind} name {name!r} is not a valid TOML bare key"
+            " (use only ASCII letters, digits, '-', '_')."
+        )
+    return ""
+
+
 def provider_name_refusal(name: str) -> str:
     """Return why a provider name cannot be one dotted-key component, or "".
 
@@ -49,12 +61,29 @@ def provider_name_refusal(name: str) -> str:
     Returns:
         The refusal, or "" for a non-empty TOML bare key.
     """
-    if not name:
-        return "provider name is required"
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+    return _bare_key_refusal("provider", name)
+
+
+def role_name_refusal(name: str) -> str:
+    """Return why no role can have a name, or "".
+
+    Args:
+        name: The role in `[models.<name>]`.
+
+    Returns:
+        The refusal, or "" for a name a role can have, the built-in ones included.
+    """
+    if refusal := _bare_key_refusal("role", name):
+        return refusal
+    if name.isdecimal():
         return (
-            f"provider name {name!r} is not a valid TOML bare key"
-            " (use only ASCII letters, digits, '-', '_')."
+            f"role name {name!r} is all digits, which a parallel spec reads as a count"
+            " (add a letter)."
+        )
+    if name == "all":
+        return (
+            f"role name {name!r} is reserved: `agent6 model all` writes the built-in roles"
+            " (use another name)."
         )
     return ""
 
