@@ -711,6 +711,8 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
             "provider_tool_call_id": "call_abc",
         },
         {"type": "tool.result", "ts": _ts(4), "name": "read_file", "call_id": 1, "ok": True},
+        {"type": "tool.call", "ts": _ts(4), "name": "apply_edit", "call_id": 2},
+        {"type": "tool.result", "ts": _ts(5), "name": "apply_edit", "call_id": 2, "ok": False},
         {
             "type": "model.call",
             "ts": _ts(5),
@@ -731,6 +733,7 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
     _fold, spans, logs = _run(rows)
     ok_call, failed_call = (s for s in spans if s.name == "chat m")
     (tool,) = (s for s in spans if s.name == "execute_tool read_file")
+    (failed_tool,) = (s for s in spans if s.name == "execute_tool apply_edit")
     assert (ok_call.kind, tool.kind) == ("client", "internal")
     assert dict(ok_call.attributes) == {
         "gen_ai.operation.name": "chat",
@@ -751,6 +754,7 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
         "gen_ai.tool.call.id": "call_abc",
         "agent6.ok": True,
     }
+    assert (failed_tool.status, _attr(failed_tool, "error.type")) == ("error", "_OTHER")
     assert _attr(failed_call, "error.type") == "_OTHER"
     assert _attr(failed_call, "gen_ai.usage.input_tokens") is None
     (failure,) = (log for log in logs if log.body == "model call failed")

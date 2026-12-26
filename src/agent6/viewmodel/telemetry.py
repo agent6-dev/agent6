@@ -39,6 +39,8 @@ _USAGE_ATTRIBUTES = (
     ("cache_write_tokens", "gen_ai.usage.cache_write.input_tokens"),
 )
 _PROMPT_FIELDS = ("input_tokens", "cache_read_tokens", "cache_write_tokens")
+# The convention's fallback `error.type`: the journal keeps a failure's text, not its class.
+_ERROR_TYPE = "_OTHER"
 _FINDING_ACTIONS = ("review.finding.resolved", "review.finding.reopened")
 # What still folds once an execution has ended: the settled budget, the stranded notice and
 # the review dispositions; everything else belongs to the next execution.
@@ -322,8 +324,7 @@ class TelemetryFold:
         if event.get("stop_reason"):
             span.attributes["gen_ai.response.finish_reasons"] = (str(event["stop_reason"]),)
         if not ok:
-            # The journal keeps the failure's text, not its class.
-            span.attributes["error.type"] = "_OTHER"
+            span.attributes["error.type"] = _ERROR_TYPE
         if not ok and self.capture == "content" and event.get("error"):
             span.attributes["agent6.model.error"] = telemetry_records.excerpt(event["error"])
         step.spans.append(execution.end(span, step.now, "ok" if ok else "error"))
@@ -370,6 +371,8 @@ class TelemetryFold:
         span.attributes["agent6.ok"] = ok
         if (code := telemetry_records.as_int(event.get("exit_code"))) is not None:
             span.attributes["agent6.tool.exit_code"] = code
+        if not ok:
+            span.attributes["error.type"] = _ERROR_TYPE
         step.spans.append(execution.end(span, step.now, "ok" if ok else "error"))
 
     # --- verification ------------------------------------------------------------
