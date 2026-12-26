@@ -776,7 +776,8 @@ def workspace_isolation(
     isolation = host_isolation(config)
     floors = [f for f in (_ran_under(ran_under), _recorded(root)) if f[0] in _LEVELS]
     floor, said = max(floors, key=lambda f: _LEVELS.index(f[0]), default=("none", ""))
-    if _LEVELS.index(isolation) < _LEVELS.index(floor):
+    enough = _LEVELS[_LEVELS.index(floor) :]
+    if isolation not in enough:
         remedy = (
             "unset AGENT6_DISABLE_SANDBOX"
             if detect.sandbox_disabled_by_env()
@@ -785,6 +786,8 @@ def workspace_isolation(
         raise jail_launcher.JailUnavailableError(
             f"{said} and this command resolves {isolation!r}, which would read what they"
             f" wrote with more reach than they had. Run it again under {floor!r}: {remedy}."
+            " agent6's record of that level does not expire: while it stands, the checkout needs"
+            f" {' or '.join(map(repr, enough))}."
         )
     return isolation
 

@@ -206,20 +206,29 @@ _UNCONFINED = {"sandbox": {"isolation": "none"}}
 
 
 @pytest.mark.parametrize(
-    ("recorded", "refusal"),
+    ("recorded", "refusal", "enough"),
     [
-        ("partial\n", r"ran under sandbox\.isolation = 'partial' and this command resolves 'none'"),
-        ("full\n", r"ran under sandbox\.isolation = 'full' and this command resolves 'none'"),
-        ("2026-11-30T10:00:00+00:00\n", r"its record does not name, counted as 'full',"),
+        (
+            "partial\n",
+            r"ran under sandbox\.isolation = 'partial' and this command resolves 'none'",
+            "'partial' or 'full'",
+        ),
+        (
+            "full\n",
+            r"ran under sandbox\.isolation = 'full' and this command resolves 'none'",
+            "'full'",
+        ),
+        ("2026-11-30T10:00:00+00:00\n", r"its record does not name, counted as 'full',", "'full'"),
     ],
 )
 def test_a_weaker_level_than_the_record_names_is_refused(
-    tmp_path: pathlib.Path, recorded: str, refusal: str
+    tmp_path: pathlib.Path, recorded: str, refusal: str, enough: str
 ) -> None:
     """A reader of a recorded checkout took its level from its own config alone.
 
     Under a weaker one it read what the checkout's commands wrote with more reach than they
-    had. A record an older agent6 wrote names no level, and counts as the strongest.
+    had. A record an older agent6 wrote names no level, and counts as the strongest. The
+    refusal says that the record stays, and each level that is strong enough.
     """
     checkout = tmp_path / "repo"
     (checkout / ".git").mkdir(parents=True)
@@ -227,10 +236,13 @@ def test_a_weaker_level_than_the_record_names_is_refused(
     record.parent.mkdir(parents=True)
     record.write_text(recorded, encoding="utf-8")
 
-    with pytest.raises(jail_launcher.JailUnavailableError, match=refusal):
+    with pytest.raises(jail_launcher.JailUnavailableError, match=refusal) as refused:
         tools_policy.workspace_jail(
             checkout, config_model.Config.model_validate(_UNCONFINED), ran_under=""
         )
+    assert str(refused.value).endswith(
+        f"does not expire: while it stands, the checkout needs {enough}."
+    )
 
 
 @pytest.mark.parametrize("recorded", ["none\n", "container\n", None])
