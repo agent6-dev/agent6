@@ -421,7 +421,7 @@ class JailSession:
 
         Raises:
             jail_launcher.JailUnavailableError: The launcher is gone, answered without
-                a handle, or a process the command left behind could not be killed.
+                a handle, or could not confirm that the command's processes ended.
         """
         start = time.monotonic()
         if self.target is not None and self.target.environment.inherit:
@@ -442,6 +442,12 @@ class JailSession:
         if listed:
             raise jail_launcher.JailUnavailableError(
                 f"command cleanup failed; surviving pids: {listed}"
+            )
+        if error := answer.get("error"):
+            code = answer.get("returncode")
+            shown = "unknown" if code is None else code
+            raise jail_launcher.JailUnavailableError(
+                f"command cleanup unconfirmed (exit code {shown}): {error}"
             )
         elapsed = time.monotonic() - start
         if answer.get("backgrounded"):
