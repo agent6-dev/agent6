@@ -170,7 +170,7 @@ def test_the_bootstrap_runs_the_launch_file_and_nothing_from_the_clone(
         ("symlink", "symlink"),
         ("snapshot_elsewhere", "not beside it"),
         ("snapshot_readable", "lets others read it"),
-        ("malformed", "validation error"),
+        ("malformed", "invalid child launch"),
         ("unset", "is unset"),
     ],
 )

@@ -102,7 +102,7 @@ def test_read_refuses_an_exposed_or_malformed_file(tmp_path: pathlib.Path, break
         why = "symlink"
     elif break_it == "malformed":
         child_launch.write_private(path, '{"number": 0}')
-        why = "validation error"
+        why = "invalid child launch"
     elif break_it == "not_json":
         child_launch.write_private(path, "not json")
     else:
@@ -118,7 +118,7 @@ def test_read_names_the_notes_key_an_older_launch_file_holds(tmp_path: pathlib.P
     path = child_launch.write(tmp_path / "launch", _launch(tmp_path))
     older = json.loads(path.read_text(encoding="utf-8")) | {"notes": []}
     child_launch.write_private(path, json.dumps(older))
-    with pytest.raises(validation.ConfigError, match=r"(?s)child launch .*\nnotes\n  Extra inputs"):
+    with pytest.raises(validation.ConfigError, match=r"child launch .*: notes: Extra inputs"):
         child_launch.read_file(path)
 
 
