@@ -11,7 +11,7 @@ from typing import Any
 from agent6 import budget as agent6_budget
 from agent6 import kinds, media
 from agent6.app import conversation_state
-from agent6.config import harness_config, provider_config, secret_store
+from agent6.config import harness_config, io, provider_config, secret_store
 from agent6.config import model as config_model
 from agent6.harness import provider_call
 from agent6.harness.compaction import window
@@ -151,6 +151,28 @@ def endpoint_compaction(
     if isinstance(entry, provider_config.ResponsesProviderEntry):
         return responses.ENDPOINT_COMPACTION
     return openai.ENDPOINT_COMPACTION
+
+
+def output_cap_setting(cfg: config_model.Config, rm: harness_config.RoleModel | None) -> str:
+    """Return the config key that sets the output cap of the driving route.
+
+    Args:
+        cfg: The effective configuration.
+        rm: The driving model, if configured.
+
+    Returns:
+        The key with the entry's name, or "" for a route without one.
+    """
+    entry = cfg.providers.get(rm.provider) if rm is not None else None
+    if rm is None or entry is None:
+        return ""
+    if isinstance(entry, provider_config.AnthropicProviderEntry):
+        key = anthropic.OUTPUT_CAP_KEY
+    elif isinstance(entry, provider_config.OpenAIProviderEntry):
+        key = openai.OUTPUT_CAP_KEY
+    else:
+        return ""
+    return io.render_key(("providers", rm.provider, "extra_body", key))
 
 
 def input_capabilities(
@@ -439,7 +461,10 @@ def role_temperature(cfg: config_model.Config, role: kinds.BuiltinRole) -> float
 
 def _call_settings(cfg: config_model.Config, role: kinds.BuiltinRole) -> provider_call.CallSettings:
     """Return worker call settings for a session or a machine state."""
-    return provider_call.CallSettings(temperature=role_temperature(cfg, role))
+    return provider_call.CallSettings(
+        temperature=role_temperature(cfg, role),
+        output_cap_setting=output_cap_setting(cfg, cfg.models.resolve(role)),
+    )
 
 
 def _usage_fields(usage: provider_types.ProviderUsage | None) -> dict[str, Any]:

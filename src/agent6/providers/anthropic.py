@@ -35,6 +35,8 @@ ANTHROPIC_VERSION = "2023-06-01"
 # Vertex carries the protocol version in the body, under its own value.
 ANTHROPIC_VERTEX_VERSION = "vertex-2023-10-16"
 DEFAULT_MAX_TOKENS = 8192
+# The `extra_body` key that sets the output cap of an entry's requests.
+OUTPUT_CAP_KEY = "max_tokens"
 # The maximum without a model list: every Claude model on every platform accepts it.
 UNLISTED_MAX_OUTPUT_TOKENS = 32_000
 # One search per response: the budget check between calls then bounds the fee.

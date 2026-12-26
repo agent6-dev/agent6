@@ -345,6 +345,7 @@ class CallSettings:
             reasoning plus a tool call.
         metric_task_max_tokens: The output cap on a metric run, whose single-turn edits are large,
             where the model list gives none.
+        output_cap_setting: The config key that sets the route's output cap; "" without one.
     """
 
     retry_count: int = 30
@@ -353,6 +354,7 @@ class CallSettings:
     temperature: float | None = None
     per_call_max_tokens: int = 16384
     metric_task_max_tokens: int = 65536
+    output_cap_setting: str = ""
 
 
 @dataclasses.dataclass(slots=True)

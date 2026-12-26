@@ -269,13 +269,11 @@ def handle_went_quiet(
     reasoning_chars = provider_call.reasoning_starvation(resp)
     starved = reasoning_chars > 0
     if starved:
+        setting = wf.parts.call.output_cap_setting
         wf.log(
-            f"LOOP: reasoning_starvation at turn {turn}"
-            f" - stop_reason=length, reasoning_chars={reasoning_chars},"
-            f" output_tokens={resp.output_tokens}; the model spent"
-            f" its entire output budget on reasoning_content."
-            f" Add this model to _REASONING_MODEL_HINTS in"
-            f" providers/openai.py if it isn't already."
+            f"LOOP: reasoning_starvation at turn {turn}: the reply ended on the output cap after"
+            f" {resp.output_tokens} output tokens, with no text and no tool call."
+            + (f" {setting} sets the cap." if setting else "")
         )
         wf.emit(
             journal_model.ModelReasoningStarvation(

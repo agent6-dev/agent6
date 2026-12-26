@@ -11,7 +11,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from agent6 import budget
+from agent6 import budget, kinds
 from agent6.app import conversation_state, role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.config import harness_config, provider_config, secret_store
@@ -21,8 +21,10 @@ from agent6.harness.review import panel as review_panel
 from agent6.models import cache as models_cache
 from agent6.models import listing_store
 from agent6.providers import (
+    anthropic,
     oauth,
     oauth_protocol,
+    openai,
     provider_calls,
     provider_types,
     stream_lifecycle,
@@ -293,3 +295,36 @@ def test_a_session_on_another_backend_says_no_maximum(
     cfg = _entry("mine", entry)
     _list("mine", cfg)
     assert provider_calls.max_output_tokens(_session(tmp_path, cfg).provider) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "entry", "setting"),
+    [
+        ("anthropic", {"backend": "anthropic"}, "providers.anthropic.extra_body.max_tokens"),
+        (
+            "gateway",
+            {"backend": "openai", "base_url": "https://models.example/v1"},
+            "providers.gateway.extra_body.max_tokens",
+        ),
+        ("api", {"backend": "responses", "base_url": "https://models.example/v1"}, ""),
+        ("chatgpt", {"backend": "chatgpt"}, ""),
+        ("claude", {"backend": "claude_code"}, ""),
+    ],
+    ids=lambda value: value["backend"] if isinstance(value, dict) else "",
+)
+def test_a_route_names_the_key_that_sets_its_output_cap(
+    name: str, entry: dict[str, Any], setting: str
+) -> None:
+    """A route without such a key names none: another key would do nothing, or not load."""
+    cfg = _entry(name, entry)
+    assert role_providers.output_cap_setting(cfg, cfg.models.resolve("worker")) == setting
+    assert role_providers._call_settings(cfg, "worker").output_cap_setting == setting
+    assert role_providers.output_cap_setting(cfg, None) == ""
+    if setting:  # the config loads with the key: agent6 owns the cap of `responses`
+        _entry(name, {**entry, "extra_body": {setting.rpartition(".")[2]: 9000}})
+
+
+def test_each_output_cap_key_is_a_request_path_of_its_backend() -> None:
+    """A key off the paths would be sent beside the cap that agent6 writes."""
+    for backend, module in (("anthropic", anthropic), ("openai", openai)):
+        assert module.OUTPUT_CAP_KEY in kinds.SETTING_WIRE_PATHS[backend]["output_cap"]

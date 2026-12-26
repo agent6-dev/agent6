@@ -37,6 +37,8 @@ ENDPOINT_COMPACTION = provider_types.EndpointCompaction()
 
 OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MAX_TOKENS = 8192
+# The `extra_body` key that sets the output cap; `_adapt_body_for_400` renames it where asked.
+OUTPUT_CAP_KEY = "max_tokens"
 
 # Reasoning tokens count against `max_tokens`; below this floor they starve the answer.
 REASONING_MODEL_MIN_MAX_TOKENS = 32768

@@ -20,6 +20,8 @@ import types
 from typing import Any
 from unittest import mock
 
+import pytest
+
 from agent6 import kinds
 from agent6.harness import driver_parts, loop, operator_bridge, provider_call, run_chain
 from agent6.providers import provider_types
@@ -104,7 +106,9 @@ def _knobs(wf: loop.Harness, **knobs: Any) -> loop.Harness:
     return wf
 
 
-def _build_wf(repo: pathlib.Path, provider: mock.MagicMock, **kwargs: Any) -> loop.Harness:
+def _build_wf(
+    repo: pathlib.Path, provider: mock.MagicMock, *, output_cap_setting: str = "", **kwargs: Any
+) -> loop.Harness:
     dispatcher = mock.MagicMock(
         last_verification=None, verify_withheld=False, execution_id="test-execution"
     )
@@ -124,7 +128,9 @@ def _build_wf(repo: pathlib.Path, provider: mock.MagicMock, **kwargs: Any) -> lo
                 ),
             ),
             provider=provider,
-            call=provider_call.CallSettings(retry_count=0, retry_delay_s=0.0),
+            call=provider_call.CallSettings(
+                retry_count=0, retry_delay_s=0.0, output_cap_setting=output_cap_setting
+            ),
         ),
         dispatcher=dispatcher,
         logger=_silent,
@@ -203,6 +209,35 @@ def test_starvation_injects_nudge_without_suppressing_reasoning(tmp_path: pathli
     final_messages: list[dict[str, Any]] = last_args.kwargs.get("messages") or last_args.args[1]
     nudges = _nudge_blocks(final_messages)
     assert any("whole output budget" in n for n in nudges)
+
+
+@pytest.mark.parametrize(
+    ("setting", "end"),
+    [
+        (
+            "providers.mine.extra_body.max_tokens",
+            " providers.mine.extra_body.max_tokens sets the cap.",
+        ),
+        ("", ""),
+    ],
+)
+def test_the_line_of_a_starved_turn_names_the_setting_of_its_cap(
+    tmp_path: pathlib.Path, setting: str, end: str
+) -> None:
+    """The line told an operator to add the model to a tuple in agent6's source."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    provider = mock.MagicMock()
+    provider.call.side_effect = [_starved_resp(), *[_resp_text("done")] * 3]
+    wf = _knobs(_build_wf(repo, provider, output_cap_setting=setting), went_quiet_max_nudges=2)
+    lines: list[str] = []
+    wf.logger = lines.append
+    wf.run("do something")
+    (line,) = [line for line in lines if "reasoning_starvation" in line]
+    assert line == (
+        "[agent6] LOOP: reasoning_starvation at turn 1: the reply ended on the output cap after"
+        f" 32768 output tokens, with no text and no tool call.{end}"
+    )
 
 
 def test_went_quiet_drops_empty_assistant_message(tmp_path: pathlib.Path) -> None:
