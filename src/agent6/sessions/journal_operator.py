@@ -416,11 +416,11 @@ class DriverSet(journal.Event):
     was: DriverBrief = pydantic.Field(description="The driver before the change.")
 
 
-class TaskRequestRefused(journal.Event):
-    """An operator task-graph request could not be applied."""
+class DirectiveRefused(journal.Event):
+    """The loop refused an operator's directive."""
 
-    TYPE: ClassVar[str] = "task.request_refused"
-    kind: str = pydantic.Field(description="The request or authentication operation kind.")
+    TYPE: ClassVar[str] = "directive.refused"
+    kind: str = pydantic.Field(description="The directive's name.")
     text: str = pydantic.Field(description="The event's text.")
     error: str = pydantic.Field(description="The failure diagnostic.")
 

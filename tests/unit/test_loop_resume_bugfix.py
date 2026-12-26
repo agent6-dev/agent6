@@ -1117,8 +1117,12 @@ def test_initial_pins_honor_the_cap_and_skip_empties() -> None:
     )
     restored = [e for e in ev.events if e["type"] == "pin.restored"]
     assert restored and restored[0]["pins"] == ["keep this"]  # only the fitting one
-    refused = [e for e in ev.events if e["type"] == "pin.refused"]
+    refused = [e for e in ev.events if e["type"] == "directive.refused"]
     assert len(refused) == 3  # the empty, the over-cap, and the blank
+    cap = operator_bridge.PINS_MAX_CHARS
+    assert {(e["kind"], e["error"]) for e in refused} == {
+        ("pin", f"empty, or over the {cap}-char pin cap")
+    }
 
 
 def test_a_gate_swapped_between_executions_is_announced_to_the_worker(

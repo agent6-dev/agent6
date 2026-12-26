@@ -83,7 +83,8 @@ class ExecutionInputs:
         base_sha: The base the review panel and an unborn chain start from; "" without a head.
         untracked_at_start: The operator's untracked files, left out of every commit.
         resume_state_path: Where the snapshot is written.
-        undo_forker: Forks back before the last message and rewinds the checkout.
+        undo_forker: Forks back before the last message and rewinds the checkout, or returns
+            the reason it refused.
         prompts: The one gate to the operator, so a question asked before the loop and the
             dispatcher's approvals share one journal and one id sequence.
         ask_transcript_task: The question an ask records its answer under.
@@ -124,7 +125,7 @@ class ExecutionInputs:
     base_sha: str
     untracked_at_start: frozenset[str]
     resume_state_path: pathlib.Path
-    undo_forker: Callable[[], tuple[str, str] | None]
+    undo_forker: Callable[[], tuple[str, str] | str]
     prompts: operator_prompts.OperatorPrompts
     ask_transcript_task: str
     resolved_skills: skills.ResolvedSkills | None = None

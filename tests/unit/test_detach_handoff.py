@@ -315,9 +315,7 @@ def _stub_execution_internals(
         def __init__(self, **kw: Any) -> None:
             if built is not None:
                 built.update(kw)
-            self._undo_forker: Callable[[], tuple[str, str] | None] | None = kw[
-                "bridge"
-            ].undo_forker
+            self._undo_forker: Callable[[], tuple[str, str] | str] | None = kw["bridge"].undo_forker
 
         def run(
             self, _task: str, *, operator_task: str | None = None
@@ -401,7 +399,7 @@ def test_a_loop_crash_prints_the_end_that_it_journals(
                 base_sha="",
                 untracked_at_start=frozenset(),
                 resume_state_path=layout.session_dir / "loop_state.json",
-                undo_forker=lambda: None,
+                undo_forker=lambda: "nothing to undo",
                 prompts=operator_prompts.OperatorPrompts(session_dir=layout.session_dir),
                 ask_transcript_task="",
             ),
@@ -475,7 +473,7 @@ def test_a_detached_ask_execution_hands_the_run_over_instead_of_answering_with_i
             base_sha="",
             untracked_at_start=frozenset(),
             resume_state_path=layout.session_dir / "loop_state.json",
-            undo_forker=lambda: None,
+            undo_forker=lambda: "nothing to undo",
             prompts=operator_prompts.OperatorPrompts(session_dir=layout.session_dir),
             ask_transcript_task="what does this repo do?",
         ),
@@ -627,7 +625,7 @@ def test_an_answer_streamed_to_the_terminal_is_not_printed_on_it_again(
             base_sha="",
             untracked_at_start=frozenset(),
             resume_state_path=layout.session_dir / "loop_state.json",
-            undo_forker=lambda: None,
+            undo_forker=lambda: "nothing to undo",
             prompts=operator_prompts.OperatorPrompts(session_dir=layout.session_dir),
             ask_transcript_task="name the class",
         ),

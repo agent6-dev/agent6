@@ -82,7 +82,6 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `images[].byte_size` (`int`): The size of the stored image in bytes.
 - `images[].media_type` (`Literal['image/gif', 'image/jpeg', 'image/png', 'image/webp']`): The image's media type.
 - `images[].sha256` (`str`): The SHA-256 of the stored bytes, in hex.
-- `kind` (`str`): The request or authentication operation kind.
 - `level` (`int`): The warning's escalation level.
 - `messages` (`int`): Number of conversation messages.
 - `mode` (`str`): The execution mode.
@@ -421,6 +420,14 @@ Shared fields: `sha`.
 - `patch` (`str`): The commit's patch, capped at 8000 characters.
 - `truncated` (`bool, optional`): Whether the patch was cut. Older records omit this field.
 - `error` (`str, optional`): Why git could not read the patch, empty on success or in older records.
+
+### directive.refused
+
+The loop refused an operator's directive.
+
+Shared fields: `text`, `error`.
+
+- `kind` (`str`): The directive's name.
 
 ### driver.set
 
@@ -931,14 +938,6 @@ Shared fields: `text`, `chars`.
 
 - `count` (`int`): Total pinned instructions.
 
-### pin.refused
-
-An instruction exceeded the pinned-context limit.
-
-Shared fields: `chars`.
-
-- `limit` (`int`): Pinned instruction character limit.
-
 ### pin.restored
 
 A resumed or forked execution restored pinned instructions.
@@ -974,7 +973,9 @@ Shared fields: `path`, `bytes`.
 
 A provider credential refresh, exchange or recovery finished.
 
-Shared fields: `provider`, `kind`, `outcome`.
+Shared fields: `provider`, `outcome`.
+
+- `kind` (`str`): The request or authentication operation kind.
 
 ### provider.empty_tool_call_retry
 
@@ -1322,12 +1323,6 @@ The operator's steer requested an undo fork.
 The operator queued a task.
 
 Shared fields: `task_id`, `title`.
-
-### task.request_refused
-
-An operator task-graph request could not be applied.
-
-Shared fields: `kind`, `text`, `error`.
 
 ### task.retired
 

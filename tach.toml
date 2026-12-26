@@ -492,6 +492,7 @@ depends_on = [
   "agent6.directive",
   "agent6.graph.order",  # the order a task listing reads in
   "agent6.graph.storage",  # `/retire` names a task from the run's own graph
+  "agent6.kinds",
   "agent6.models.validate",  # a `/parallel` spec the run would refuse is not queued
   "agent6.sessions.id",
   "agent6.sessions.ipc",

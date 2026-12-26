@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable, Sequence
 
 from agent6 import directive as agent6_directive
-from agent6 import task_text
+from agent6 import kinds, task_text
 from agent6.app import stop
 from agent6.graph import order, storage
 from agent6.models import validate
@@ -80,8 +80,10 @@ def _metric(
     session_dir: pathlib.Path, text: str, _config_paths: tuple[pathlib.Path, ...]
 ) -> tuple[bool, str]:
     """Return the applied metric or confirmation of a queued change."""
-    if session_dir.parent.name != "runs":
-        return False, "/metric needs a live session"
+    if (bucket := session_dir.parent.name) != "runs":
+        mode = next((m for m in kinds.SESSION_KINDS if kinds.session_bucket(m) == bucket), "")
+        # A bucket of no mode is no live session.
+        return False, agent6_directive.no_metric(mode) if mode else "/metric needs a live session"
     if not text:
         record = session_log.read_metric(session_dir / layout.LOGS_NAME)
         return True, f"metric: {record.spec if record and record.spec else 'off'}"

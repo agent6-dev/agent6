@@ -8,7 +8,7 @@ import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
-from agent6 import child_records, directive, kinds, terminal
+from agent6 import child_records, directive, kinds, task_text, terminal
 from agent6.harness import (
     driver_parts,
     loop_finish,
@@ -132,14 +132,22 @@ def take_pick(
     if pick is None:
         return
     kind = "model" if pick.model else "effort"
-    if fixed := _driver_fixed(harness):
-        harness.log(f"LOOP: refused {kind}: {fixed}")
-        return
-    assert harness.bridge.change_driver is not None
-    try:
-        parts = harness.bridge.change_driver(harness, pick)
-    except driver_parts.PickRefusedError as exc:
-        harness.log(f"LOOP: refused {kind}: {exc}")
+    reason = _driver_fixed(harness)
+    parts = None
+    if not reason:
+        assert harness.bridge.change_driver is not None
+        try:
+            parts = harness.bridge.change_driver(harness, pick)
+        except driver_parts.PickRefusedError as exc:
+            reason = str(exc)
+    if reason:
+        harness.log(f"LOOP: refused {kind}: {reason}")
+        typed = ", effort ".join(filter(None, (pick.model, pick.effort)))
+        harness.emit(
+            journal_operator.DirectiveRefused(
+                kind=kind, text=task_text.clip_title(typed), error=reason
+            )
+        )
         return
     if parts is None:
         harness.log(f"driver unchanged: {driver_words(harness)}")
@@ -190,12 +198,20 @@ def take_requests(
         if request.kind != "metric":
             graph_changed |= harness.operator_tasks.apply_request(state.root_task_id, request)
             continue
-        if harness.mode != "run":
-            continue
-        try:
-            spec = None if request.text == "off" else directive.parse_metric_spec(request.text)
-        except directive.DirectiveError as exc:
-            harness.log(f"LOOP: refused metric: {exc}")
+        refusal = directive.no_metric(harness.mode) if harness.mode != "run" else ""
+        spec = None
+        if not refusal and request.text != "off":
+            try:
+                spec = directive.parse_metric_spec(request.text)
+            except directive.DirectiveError as exc:
+                harness.log(f"LOOP: refused metric: {exc}")
+                refusal = str(exc)
+        if refusal:
+            harness.emit(
+                journal_operator.DirectiveRefused(
+                    kind="metric", text=task_text.clip_title(request.text), error=refusal
+                )
+            )
             continue
         harness.metrics.change(spec)
         state.metric = metric_rules.MetricGuard(denied=state.metric.denied)
@@ -699,10 +715,12 @@ def steer_outcome(
             turn=turn,
         )
     if steer_result == "undo":
-        forked = harness.bridge.undo_forker() if harness.bridge.undo_forker is not None else None
-        if forked is None:
-            # The forker printed why, or none is wired.
+        forked = harness.bridge.undo_forker() if harness.bridge.undo_forker is not None else ""
+        if isinstance(forked, str):
             harness.log("  /undo: nothing to undo; continuing")
+            if forked:
+                # No forker is wired where no reason came back.
+                harness.emit(journal_operator.DirectiveRefused(kind="undo", text="", error=forked))
             return None
         new_id, undone_text = forked
         harness.emit(journal.SessionUndone(new_session_id=new_id, undone_text=undone_text))

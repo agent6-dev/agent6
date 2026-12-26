@@ -252,7 +252,7 @@ def resumed(
         base_sha=subprocess.check_output(("git", "rev-parse", "HEAD"), text=True).strip(),
         untracked_at_start=frozenset(),
         resume_state_path=saved.session_dir / "loop_state.json",
-        undo_forker=lambda: None,
+        undo_forker=lambda: "nothing to undo",
         prompts=operator_prompts.OperatorPrompts(session_dir=saved.session_dir),
         ask_transcript_task="",
         worktree_git_dir=origin / ".git",

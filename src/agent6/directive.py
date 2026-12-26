@@ -865,3 +865,9 @@ _STRAY = re.compile(
     + r")(?=\s|\Z)",
     re.IGNORECASE,
 )
+
+
+def no_metric(mode: str) -> str:
+    """Return why a session of a mode that measures nothing refuses `/metric`."""
+    article = "an" if mode[:1] in "aeiou" else "a"
+    return f"{article} {mode} session has no metric"

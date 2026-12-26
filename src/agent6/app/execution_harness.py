@@ -62,6 +62,7 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
         "agents_md.loaded",
         "compact.refused",
         "compact.too_long",
+        "directive.refused",
         "driver.set",
         "jail.degraded",
         "pack.quarantined",
@@ -431,14 +432,14 @@ def build_harness(
     """
     mode, role = inputs.mode, inputs.role
 
-    def undo_forker() -> tuple[str, str] | None:
+    def undo_forker() -> tuple[str, str] | str:
         """Return the `/undo` fork's outcome, kept for the end block.
 
         Returns:
-            The fork's id and the text taken back, or None with the reason printed.
+            The fork's id and the text taken back, or the reason it refused.
         """
         got = inputs.undo_forker()
-        if got is not None:
+        if not isinstance(got, str):
             undo_outcome.append(got)
         return got
 

@@ -456,7 +456,7 @@ def test_run_execution_prepares_before_inference_and_reuses_the_session(
         base_sha="",
         untracked_at_start=frozenset(),
         resume_state_path=session_layout.session_dir / "loop_state.json",
-        undo_forker=lambda: None,
+        undo_forker=lambda: "nothing to undo",
         prompts=prompts,
         ask_transcript_task="",
     )

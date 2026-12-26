@@ -5023,8 +5023,11 @@ def test_steer_pin_over_cap_delivers_as_ordinary_steer() -> None:
     assert "OPERATOR STEERING" in text and "y" * 100 in text
     assert f"not pinned: it would pass the {operator_bridge.PINS_MAX_CHARS}-char pin cap" in text
     assert "PINNED" not in text
-    refused = [e for e in ev.events if e["type"] == "pin.refused"]
-    assert refused and refused[-1]["limit"] == operator_bridge.PINS_MAX_CHARS
+    refused = [e for e in ev.events if e["type"] == "directive.refused"]
+    assert refused and (refused[-1]["kind"], refused[-1]["error"]) == (
+        "pin",
+        f"over the {operator_bridge.PINS_MAX_CHARS}-char pin cap; sent as an ordinary instruction",
+    )
 
 
 def test_steer_bare_pin_answers_with_feedback() -> None:
@@ -9583,8 +9586,9 @@ def test_a_parked_run_stays_parked_after_a_declined_undo(
     steers = ["/undo"]
     declined: list[str] = []
 
-    def decline() -> None:
+    def decline() -> str:
         declined.append("undo")
+        return "nothing to undo"
 
     wf = _wf(
         prompts=prompts,

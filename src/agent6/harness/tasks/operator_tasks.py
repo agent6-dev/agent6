@@ -58,6 +58,14 @@ class OperatorTasks:
     ) -> bool:
         """Return whether the request changed the graph, journaling a refusal."""
         if self.curator is None or root_task_id is None:
+            # The graph's first write failed, or the run keeps none.
+            self.emit(
+                journal_operator.DirectiveRefused(
+                    kind=request.kind,
+                    text=task_text.clip_title(request.text),
+                    error="this session has no task graph",
+                )
+            )
             return False
         try:
             if request.kind == "task":
@@ -70,7 +78,7 @@ class OperatorTasks:
         except (graph_curator.CuratorError, OSError, pydantic.ValidationError) as exc:
             self.log(f"LOOP: {request.kind} request refused: {exc}")
             self.emit(
-                journal_operator.TaskRequestRefused(
+                journal_operator.DirectiveRefused(
                     kind=request.kind, text=task_text.clip_title(request.text), error=str(exc)
                 )
             )

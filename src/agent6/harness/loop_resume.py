@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
-from agent6 import budget, errors, kinds, portable
+from agent6 import budget, errors, kinds, portable, task_text
 from agent6.harness import (
     loop_conversation,
     loop_opening,
@@ -21,7 +21,7 @@ from agent6.harness.compaction import rules as compaction_rules
 from agent6.prompts import compaction as prompts_compaction
 from agent6.prompts import notices
 from agent6.providers import provider_types
-from agent6.sessions import journal_context
+from agent6.sessions import journal_context, journal_operator
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -133,7 +133,11 @@ def seed_carryover(
                     f"  --pin refused (empty or over the {operator_bridge.PINS_MAX_CHARS}-char cap)"
                 )
                 harness.emit(
-                    journal_context.PinRefused(chars=len(pin), limit=operator_bridge.PINS_MAX_CHARS)
+                    journal_operator.DirectiveRefused(
+                        kind="pin",
+                        text=task_text.clip_title(pin),
+                        error=f"empty, or over the {operator_bridge.PINS_MAX_CHARS}-char pin cap",
+                    )
                 )
         harness.emit(journal_context.PinRestored(pins=list(state.pins), count=len(state.pins)))
         if state.pins:

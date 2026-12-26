@@ -351,7 +351,7 @@ def test_a_container_run_copies_out_of_its_clone_in_the_hosts_jail(
         base_sha="",
         untracked_at_start=frozenset(),
         resume_state_path=session.session_dir / "loop_state.json",
-        undo_forker=lambda: None,
+        undo_forker=lambda: "nothing to undo",
         prompts=mock.MagicMock(),
         ask_transcript_task="",
     )

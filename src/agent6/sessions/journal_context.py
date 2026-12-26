@@ -319,14 +319,6 @@ class PinAdded(journal.Event):
     count: int = pydantic.Field(description="Total pinned instructions.")
 
 
-class PinRefused(journal.Event):
-    """An instruction exceeded the pinned-context limit."""
-
-    TYPE: ClassVar[str] = "pin.refused"
-    chars: int = pydantic.Field(description="Text length in characters.")
-    limit: int = pydantic.Field(description="Pinned instruction character limit.")
-
-
 class PinRestored(journal.Event):
     """A resumed or forked execution restored pinned instructions."""
 

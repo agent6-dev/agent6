@@ -447,11 +447,12 @@ def compact_done_body(event: dict[str, Any]) -> str:
     return f"context compacted: {chars:,}-char summary, {kept} recent messages kept verbatim"
 
 
-def request_refused_body(event: dict[str, Any]) -> str:
-    """Return the line for a refused operator request, which takes the composer's word back."""
+def directive_refused_body(event: dict[str, Any]) -> str:
+    """Return the line for a directive the loop refused, which takes the composer's word back."""
     kind, text = str(event.get("kind", "")), str(event.get("text", "")).strip()
     error = str(event.get("error", "")).strip()
-    return f"{kind} request refused ({text[:60]}): {error}"
+    named = f" ({text[:60]})" if text else ""
+    return f"{kind} request refused{named}: {error}"
 
 
 def compact_failed_body(event: dict[str, Any]) -> str:
@@ -578,7 +579,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "task.queued": task_queued_body,
     "task.retired": task_retired_body,
     "standing.set": standing_set_body,
-    "task.request_refused": request_refused_body,
+    "directive.refused": directive_refused_body,
     "compact.requested": compact_requested_body,
     "compact.cleared": compact_cleared_body,
     "compact.cold_start": lambda e: str(e.get("message", "")),

@@ -13,7 +13,7 @@ import pathlib
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from agent6 import child_records, grammar, kinds, operator_input
+from agent6 import child_records, grammar, kinds, operator_input, task_text
 from agent6 import directive as agent6_directive
 from agent6.context import skills
 from agent6.harness import loop_conversation
@@ -145,7 +145,7 @@ class OperatorBridge:
             ends the loop as interactive_stop, "undo" takes the `/undo` path, "continue" runs on.
         undo_forker: `/undo`: commits the tree onto the session's ref, forks the session before
             its last operator message and restores that tree; returns the new session id and
-            the undone text, or None with the reason printed. Injected: harness never imports app.
+            the undone text, or the reason it refused. Injected: harness never imports app.
         review_preparer: Builds a review message for this checkout, or returns operator feedback.
             Injected by app, which owns range resolution and checkout selection.
         child_authority: Work and harness-panel permissions, resolved from trusted launch data.
@@ -182,7 +182,7 @@ class OperatorBridge:
     after_auto_commit: Callable[[int, str], kinds.AutoCommitDirective] = dataclasses.field(
         default=lambda _i, _sha: "continue"
     )
-    undo_forker: Callable[[], tuple[str, str] | None] | None = None
+    undo_forker: Callable[[], tuple[str, str] | str] | None = None
     child_authority: child_records.DispatchAuthority = dataclasses.field(
         default_factory=child_records.DispatchAuthority
     )
@@ -495,13 +495,21 @@ class Steering:
         except agent6_directive.DirectiveError as exc:
             conversation.notice(notices.render(notices.Topic.PIN, f"nothing pinned: {exc}"))
             self.log(f"  /pin refused: {exc}")
+            self.emit(journal_operator.DirectiveRefused(kind="pin", text="", error=str(exc)))
             return True
         if instruction is None:
             return False
         if not try_pin(state.pins, instruction):
             # parse_pin rejects an empty directive, so a refusal here is always the cap.
             self.log(f"  /pin over cap (> {PINS_MAX_CHARS}); delivered as an ordinary steer")
-            self.emit(journal_context.PinRefused(chars=len(instruction), limit=PINS_MAX_CHARS))
+            self.emit(
+                journal_operator.DirectiveRefused(
+                    kind="pin",
+                    text=task_text.clip_title(instruction),
+                    error=f"over the {PINS_MAX_CHARS}-char pin cap;"
+                    " sent as an ordinary instruction",
+                )
+            )
             conversation.notice(
                 f"OPERATOR STEERING (not pinned: it would pass the {PINS_MAX_CHARS}-char pin cap,"
                 " so this instruction is an ordinary steer):\n"

@@ -243,8 +243,9 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = diff_summary(event)
         case "task.queued" | "task.retired" | "standing.set":
             salient = str(event.get("title", ""))
-        case "task.request_refused":
-            salient = f"{event.get('kind', '')} {event.get('text', '')}: {event.get('error', '')}"
+        case "directive.refused":
+            named = " ".join(filter(None, (str(event.get("kind", "")), str(event.get("text", "")))))
+            salient = f"{named}: {event.get('error', '')}"
         case "checkpoint.committed":
             salient = f"{str(event.get('sha', ''))[:12]} {event.get('subject', '')}".strip()
         case "tool.call":
@@ -276,8 +277,6 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = f"{attempt}: {_cut(error, 160)}{transcript_text.next_attempt(event)}"
         case "pin.added":
             salient = f"pinned ({event.get('chars')} chars): {_cut(str(event.get('text', '')), 80)}"
-        case "pin.refused":
-            salient = f"pin refused: over the {event.get('limit')}-char cap"
         case "pin.restored":
             pins = [str(p) for p in _as_list(event.get("pins"))]
             salient = (

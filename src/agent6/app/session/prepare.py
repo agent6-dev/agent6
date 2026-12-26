@@ -430,7 +430,7 @@ def undo_forker(
     *,
     cwd: pathlib.Path,
     reporter: app_reporter.Reporter,
-) -> Callable[[], tuple[str, str] | None]:
+) -> Callable[[], tuple[str, str] | str]:
     """Return the `/undo` step: fork back before the last message and rewind the checkout.
 
     Args:
@@ -440,14 +440,33 @@ def undo_forker(
         reporter: Receives the fork's notes.
 
     Returns:
-        The step; it returns the fork's id and the text taken back, or None.
+        The step; it returns the fork's id and the text taken back, or the reason it refused.
     """
 
-    def fork_back() -> tuple[str, str] | None:
+    def fork_back() -> tuple[str, str] | str:
         # Lazy: app.undo imports app.fork, which imports app.resume, which imports app.run.
         from agent6.app import undo  # noqa: PLC0415
 
-        return undo.undo_fork(config_paths, session_id, cwd=cwd, reporter=reporter)
+        # The loop's row says a refusal: the reporter does not say it a second time.
+        said: list[str] = []
+        forked = undo.undo_fork(
+            config_paths,
+            session_id,
+            cwd=cwd,
+            reporter=dataclasses.replace(reporter, err=said.append),
+        )
+        if forked is not None:
+            for line in said:
+                reporter.err(line)
+            return forked
+        reason = " ".join(
+            line.strip()
+            .removeprefix("[agent6] ")
+            .removeprefix("ERROR: ")
+            .removeprefix("REFUSING: ")
+            for line in said
+        )
+        return reason or "nothing to undo"
 
     return fork_back
 
