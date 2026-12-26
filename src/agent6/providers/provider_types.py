@@ -887,6 +887,8 @@ class ProviderResponse:
         output_tokens: Completion tokens billed.
         cache_read_tokens: Prompt tokens served from the cache.
         cache_write_tokens: Prompt tokens written to the cache.
+        last_prompt_tokens: The whole prompt of the call's last model request, fresh and
+            cached, when the counts above add up two requests; 0 when they are one's.
         cost_usd: The gateway-reported cost of this call (OpenRouter's `usage.cost`);
             None means unreported, so the price table estimates instead; zero means a free call.
         raw: The response body as received, its text valid Unicode.
@@ -908,6 +910,7 @@ class ProviderResponse:
     output_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
+    last_prompt_tokens: int = 0
     cost_usd: float | None = None
     raw: dict[str, Any] = dataclasses.field(default_factory=dict)
     refused: dict[str, str] = dataclasses.field(default_factory=dict)

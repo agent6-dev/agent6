@@ -65,6 +65,10 @@ def continue_session(
 ) -> None:
     """Send the continuing call: each pending result as its answer, the texts in one user line.
 
+    The line goes just before the turn's last answer, or alone once the last turn has ended.
+    After a round the CLI refused whole, its next round already runs. A line written then waits
+    inside the CLI, where agent6 cannot see it delivered, so the texts stay held.
+
     Args:
         s: The live session.
         tail: The results and texts the new history adds.
@@ -74,6 +78,7 @@ def continue_session(
         ProviderError: A result is over the CLI's persist threshold (fatal), or the child
             moved on.
     """
+    s.held = s.held.then(tail.said)
     answered = [i for i in s.pending if i not in s.refused]
     for tool_use_id in s.pending:
         if tool_use_id in s.refused:
@@ -95,16 +100,22 @@ def continue_session(
                 " result cap for this provider is that threshold.",
                 fatal=True,
             )
-        if tail.texts and tool_use_id == answered[-1]:
+        if tool_use_id == answered[-1]:
             # Before the last answer, so that the CLI holds the texts when the round completes.
-            claude_code_session.write(s, tail.user_line())
+            send_held(s)
         claude_code_session.write(
             s, claude_code_wire.mcp_answer(call.request_id, call.rpc_id, {"content": content})
         )
-    if tail.texts and not answered:
-        # The CLI waits for a message, or it refused every call and already runs its next round.
-        claude_code_session.write(s, tail.user_line())
+    if not s.pending:
+        send_held(s)
     s.pending = ()
+
+
+def send_held(s: claude_code_session.Session) -> None:
+    """Write the held texts, if any, as one user line."""
+    if s.held.texts:
+        claude_code_session.write(s, s.held.user_line())
+        s.held = claude_code_session.Said()
 
 
 def await_call(

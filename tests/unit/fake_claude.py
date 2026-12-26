@@ -32,6 +32,9 @@ Scenario keys (all optional):
   When a turn's rounds run out after a tool round, a `DONE` round follows.
   A user line received while a `tools/call` awaits its answer starts no turn:
   the CLI (2.1.355) gives it to the model in the next round.
+  One that arrives in an open turn while no call awaits its answer waits: the
+  model reads it after the turn's next round of calls, answered or refused, or
+  it starts a turn after the `result`. Its capture line carries `"waits": true`.
 - `delta_chars`: split every text and thinking delta into pieces of this
   many characters (default: one delta per block).
 - `result`: `{"subtype", "is_error", "text", "api_error_status"}` for the
@@ -50,6 +53,9 @@ Scenario keys (all optional):
 - `while_hanging`: `ping` emits stream `ping` events during that sleep,
   `rate_limit` emits `rate_limit_event` lines.
 - `tick_s`: seconds between the lines below (default: 0.1).
+- A round's `before_s`: seconds before its `message_start`, as its API request runs.
+- A round's `answers`: its text is `answers ` and the user lines the model has read since its
+  last prose, joined by ` + `; the process's first line is left out.
 - A round's `after_start_s`: seconds of pings after `message_start`.
 - A round's `thinking_s`: seconds to wait before the thinking signature.
 - `while_thinking`: `lines` (default) sends an empty `thinking_delta` and
@@ -74,6 +80,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import select
 import signal
 import stat
 import sys
@@ -106,17 +113,40 @@ class _Fake:
         self.tools_listed: list[dict[str, Any]] = []
         self.init_tools: set[str] = set()
         self.rate_limit_sent = False
+        self.unread = bytearray()
+        self.waiting: list[dict[str, Any]] = []
+        self.heard: list[str] = []
 
-    def read_line(self, *, hold_on_eof: bool = False) -> dict[str, Any]:
-        raw = sys.stdin.buffer.readline()
-        if not raw:
+    def line_arrives(self, timeout_s: float | None = None) -> bool:
+        """Wait for a whole stdin line; False at the timeout or at EOF."""
+        while b"\n" not in self.unread:
+            ready, _, _ = select.select([0], (), (), timeout_s)
+            if not ready or not (piece := os.read(0, 1 << 20)):
+                return False
+            self.unread += piece
+        return True
+
+    def read_line(self, *, hold_on_eof: bool = False, **noted: bool) -> dict[str, Any]:
+        if not self.line_arrives():
             # The CLI stays up on EOF while a tools/call awaits its answer.
             while hold_on_eof:
                 time.sleep(0.05)
             sys.exit(int(self.scenario.get("exit_code", 0)))
+        raw, _, self.unread = self.unread.partition(b"\n")
         obj = json.loads(raw)
-        _capture({"stdin": obj})
+        _capture({"stdin": obj, **noted})
         return obj
+
+    def keep_waiting(self, seconds: float = 0.0) -> None:
+        """Keep the user lines that arrive in this open turn while no call awaits its answer."""
+        deadline = time.monotonic() + seconds
+        while self.line_arrives(max(0.0, deadline - time.monotonic())):
+            self.waiting.append(self.read_line(waits=True))
+
+    def hear(self, *lines: dict[str, Any]) -> None:
+        """Give user lines to the model, which reads them in its next round."""
+        for line in lines:
+            self.heard.append("".join(b.get("text", "") for b in line["message"]["content"]))
 
     def request(self, message: dict[str, Any]) -> str:
         rid = f"req-{self.rpc_id}"
@@ -133,6 +163,8 @@ class _Fake:
     def wait_response(self, rid: str, *, hold_on_eof: bool = False) -> dict[str, Any]:
         while True:
             obj = self.read_line(hold_on_eof=hold_on_eof)
+            if obj.get("type") == "user":
+                self.hear(obj)
             if obj.get("type") == "control_response" and obj["response"].get("request_id") == rid:
                 return obj
 
@@ -392,9 +424,21 @@ class _Fake:
         self._wait(rnd.get("between_s", 0))
         return 1
 
+    def prose(self, rnd: dict[str, Any]) -> list[str]:
+        """Return the round's texts; the model has then answered every line it had read."""
+        texts = [rnd["text"]] if rnd.get("text") else []
+        texts += rnd.get("texts", [])
+        if rnd.get("answers"):
+            texts.append(f"answers {' + '.join(self.heard)}")
+        if texts:
+            self.heard.clear()
+        return texts
+
     def play_round(self, rnd: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         """Stream one API round; return the tool calls it left pending."""
         self.round_no += 1
+        prose = self.prose(rnd)
+        self.keep_waiting(rnd.get("before_s", 0.0))
         self._wait(
             float(self.scenario.get("hang_s", 0)), self.scenario.get("while_hanging"), tick_s=0.05
         )
@@ -481,7 +525,7 @@ class _Fake:
             pending.append((tool_use_id, tool_use))
             if len(pending) == 1 and not tool_use.get("refused_late"):
                 first_rid = self.tools_call(tool_use_id, tool_use)  # before message_delta
-        for piece in ([rnd["text"]] if rnd.get("text") else []) + list(rnd.get("texts", [])):
+        for piece in prose:
             self.stream(
                 {
                     "type": "content_block_start",
@@ -589,11 +633,13 @@ class _Fake:
         turns: list[list[dict[str, Any]]] = self.scenario.get("turns", [])
         turn_index = 0
         while True:
-            msg = self.read_line()
+            msg = self.waiting.pop(0) if self.waiting else self.read_line()
             if msg.get("type") != "user":
                 continue
             if turn_index == 0:
                 self.first_turn_setup()
+            else:
+                self.hear(msg)
             self.system_init()
             synthetic = self.scenario.get("synthetic_error")
             if synthetic:
@@ -618,11 +664,15 @@ class _Fake:
             pending: list[tuple[str, dict[str, Any]]] = []
             for rnd in rounds:
                 pending = self.play_round(rnd)
+                if rnd.get("tool_uses"):
+                    self.hear(*self.waiting)
+                    self.waiting.clear()
                 last_text = rnd.get("text", "")
                 last_stop = rnd.get("stop_reason") or ("tool_use" if pending else "end_turn")
             if pending:
                 self.play_round({"text": "DONE"})
                 last_text, last_stop = "DONE", "end_turn"
+            self.keep_waiting()
             self.result_line(last_text, last_stop)
 
 

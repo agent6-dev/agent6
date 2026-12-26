@@ -375,7 +375,8 @@ def turn_provider_call(  # noqa: PLR0911
         if harness.bridge.stop_now():
             return loop_steer.finish_stop(harness, turn, state, call="discarded")
         tokens = (
-            response.input_tokens + response.cache_read_tokens + response.cache_write_tokens
+            response.last_prompt_tokens
+            or response.input_tokens + response.cache_read_tokens + response.cache_write_tokens
             if harness.parts.context_window
             else 0
         )

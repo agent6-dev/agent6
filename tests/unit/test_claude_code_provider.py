@@ -11,6 +11,7 @@ failure mapped to ProviderError.
 from __future__ import annotations
 
 import base64
+import contextlib
 import copy
 import dataclasses
 import io
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Generator
 from typing import IO, Any, get_args
 from unittest import mock
 
@@ -152,9 +154,8 @@ def _budget() -> agent6_budget.BudgetTracker:
 
 
 def _provider(binary: str, **kw: Any) -> claude_code.ClaudeCodeProvider:
-    return claude_code.ClaudeCodeProvider(
-        model="claude-haiku-4-5", binary=binary, budget=_budget(), **kw
-    )
+    options: dict[str, Any] = {"budget": _budget(), **kw}
+    return claude_code.ClaudeCodeProvider(model="claude-haiku-4-5", binary=binary, **options)
 
 
 def _round(**kw: Any) -> dict[str, Any]:
@@ -640,7 +641,7 @@ def test_every_text_the_operator_or_the_parent_did_not_write_is_marked() -> None
         conv.notice(text, origin=origin)
         tail = claude_code_session.continuation(session, conv.to_wire(origins=True))
         assert tail is not None
-        return "isSynthetic" in tail.user_line()
+        return "isSynthetic" in tail.said.user_line()
 
     origins = [o for part in get_args(loop_conversation.NoticeOrigin) for o in get_args(part)]
     assert {o for o in origins if not marked("said", o)} == {"operator", "parent"}
@@ -1897,66 +1898,274 @@ def test_the_result_cap_follows_the_role_that_drives_the_session() -> None:
     assert session_runtime.tool_result_cap_bytes(cfg, "worker") == result_fit.TOOL_RESULT_CAP_BYTES
 
 
+_Q0, _Q1 = loop_conversation.Notice("Q0"), loop_conversation.Notice("Q1")
+_IMAGE_STEER = dataclasses.replace(_STEER, images=(_IMAGE,))
+_ANSWERS = {"answers": True}
+
+
+def _calls(call_id: str, **use: Any) -> dict[str, Any]:
+    """A round that calls `read_file` once."""
+    return _round(tool_uses=[{"id": call_id, "name": "read_file", "input": {}, **use}])
+
+
+def _refused(call_id: str) -> dict[str, Any]:
+    """A round whose one call the CLI refuses itself; its next round starts at once."""
+    return _calls(call_id, refused="<tool_use_error>InputValidationError: bad json")
+
+
+def _running(rnd: dict[str, Any]) -> dict[str, Any]:
+    """The round with a request long enough for a line written meanwhile to arrive."""
+    return {**rnd, "before_s": 0.3}
+
+
+@dataclasses.dataclass
+class _Talk:
+    """A run's calls on the fake."""
+
+    provider: claude_code.ClaudeCodeProvider
+    cap: pathlib.Path
+    conv: loop_conversation.Conversation
+    reply: provider_types.ProviderResponse
+
+    def call(
+        self, *said: loop_conversation.Notice, **options: Any
+    ) -> provider_types.ProviderResponse:
+        """Answer the last reply's calls, add the notices and make the next call."""
+        uses = self.conv.assistant(self.reply.raw["content"]).tool_uses
+        if uses:
+            self.conv.results(
+                [loop_conversation.ToolResultItem(use.id, f"R-{use.id}", use) for use in uses]
+            )
+        for notice in said:
+            self.conv.notice(notice.text, origin=notice.origin, images=notice.images)
+        history = self.conv.to_wire(origins=True)
+        self.reply = self.provider.call(system="s", messages=history, tools=TOOLS, **options)
+        return self.reply
+
+    def sent(self) -> list[Any]:
+        """What the process read after the task: a user line whole, and each tool answer's text."""
+        lines = _stdin(self.cap)
+        task = next(n for n, line in enumerate(lines) if line["type"] == "user")
+        out: list[Any] = []
+        for line in lines[task + 1 :]:
+            rpc = ((line.get("response") or {}).get("response") or {}).get("mcp_response") or {}
+            if line["type"] == "user":
+                out.append(line)
+            elif "content" in (result := rpc.get("result") or {}):
+                out.append(result["content"][0]["text"])
+        return out
+
+
+@contextlib.contextmanager
+def _talk(tmp_path: pathlib.Path, *turns: list[dict[str, Any]], **kw: Any) -> Generator[_Talk]:
+    """Yield a run after its first call; at the end, no user line went alone into an open turn."""
+    binary, cap = _install(tmp_path, {"turns": list(turns)})
+    provider = _provider(binary, **kw)
+    try:
+        first = provider.call(system="s", messages=USER0, tools=TOOLS)
+        yield _Talk(provider, cap, loop_conversation.Conversation.from_wire(USER0), first)
+        assert [line["stdin"] for line in _captured(cap) if "waits" in line] == []
+    finally:
+        provider.close()
+
+
+def _joined(*said: loop_conversation.Notice) -> str:
+    """The text of the one line that sends the notices."""
+    return "\n\n".join(notice.text for notice in said)
+
+
+def _line_of(*said: loop_conversation.Notice, marked: bool) -> dict[str, Any]:
+    """The one user line that sends the notices."""
+    images = [loop_conversation.image_block(image) for notice in said for image in notice.images]
+    content = [{"type": "text", "text": _joined(*said)}, *images]
+    line = {"type": "user", "message": {"role": "user", "content": content}}
+    return {**line, "isSynthetic": True} if marked else line
+
+
 @pytest.mark.parametrize(
     ("said", "marked"),
-    [([_NOTICE], True), ([_STEER], False), ([_NOTICE, _STEER], False)],
-    ids=["notice", "steer", "notice-steer"],
+    [([_NOTICE], True), ([_STEER], False), ([_NOTICE, _IMAGE_STEER], False)],
+    ids=["notice", "steer", "notice-image-steer"],
 )
 def test_the_turns_texts_survive_a_turn_the_cli_refused_whole(
+    tmp_path: pathlib.Path, said: list[loop_conversation.Notice], marked: bool
+) -> None:
+    """The texts of a turn the CLI refused whole start its next turn, in the same call.
+
+    Its next round already runs, and a line written into it would wait for a later call.
+    """
+    rounds = [_refused("t1"), _running(_round(text="P1"))]
+    with _talk(tmp_path, rounds, [_ANSWERS]) as talk:
+        assert talk.reply.refused
+        assert talk.call(*said).text == f"P1\n\nanswers {_joined(*said)}"
+        assert talk.sent() == [_line_of(*said, marked=marked)]
+
+
+def test_each_reply_answers_its_own_message_after_a_refused_round(tmp_path: pathlib.Path) -> None:
+    """After a refused round with a notice, each later reply answered the message before its own."""
+    rounds = [_refused("t1"), _running(_round(text="P1"))]
+    with _talk(tmp_path, rounds, *([_ANSWERS] for _ in range(3))) as talk:
+        assert talk.call(_Q0).text == "P1\n\nanswers Q0"
+        assert talk.call(_Q1).text == "answers Q1"
+        assert talk.call(_STEER).text == f"answers {_STEER.text}"
+        assert len(_spawns(talk.cap)) == 1
+
+
+def test_a_refused_round_without_texts_costs_no_second_turn(tmp_path: pathlib.Path) -> None:
+    rounds = [_refused("t1"), _running(_round(text="P1"))]
+    with _talk(tmp_path, rounds, [_ANSWERS]) as talk:
+        assert talk.call().text == "P1"
+        assert talk.sent() == []
+        assert talk.call(_Q0).text == "answers Q0"
+
+
+@pytest.mark.parametrize(
+    ("held", "later", "marked"),
+    [(_Q0, _Q1, True), (_Q0, _IMAGE_STEER, False), (_STEER, _Q1, False)],
+    ids=["notices", "notice-image-steer", "steer-notice"],
+)
+def test_texts_held_after_a_refused_round_go_with_the_next_tool_answer(
     tmp_path: pathlib.Path,
-    request: pytest.FixtureRequest,
-    said: list[loop_conversation.Notice],
+    held: loop_conversation.Notice,
+    later: loop_conversation.Notice,
     marked: bool,
 ) -> None:
-    """The turn's texts reach the CLI when it refused every call, marked as in any other turn.
+    """When the round after a refused one calls a tool, one line brings both turns' texts."""
+    rounds = [_refused("t1"), _running(_calls("t2")), _ANSWERS]
+    with _talk(tmp_path, rounds) as talk:
+        assert [use["id"] for use in talk.call(held).tool_uses] == ["t2"]
+        assert talk.sent() == []
+        assert talk.call(later).text == f"answers {_joined(held, later)}"
+        assert talk.sent() == [_line_of(held, later, marked=marked), "R-t2"]
 
-    Its next round already runs and no answer is owed, so the user line goes alone.
-    """
-    refusal = "<tool_use_error>InputValidationError: bad json"
-    binary, cap = _install(
-        tmp_path,
-        {
-            "turns": [
-                [
-                    _round(
-                        tool_uses=[
-                            {"id": "toolu_1", "name": "read_file", "input": {}, "refused": refusal}
-                        ]
-                    ),
-                    _round(text="again"),
-                ]
-            ]
-        },
-    )
-    provider = _provider(binary)
-    request.addfinalizer(provider.close)
-    first = provider.call(system="s", messages=USER0, tools=TOOLS)
-    assert first.refused
-    conv = loop_conversation.Conversation.from_wire(
-        [
-            *USER0,
-            {"role": "assistant", "content": first.raw["content"]},
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": "toolu_1",
-                        "content": '{"error": "InputValidationError"}',
-                    }
-                ],
-            },
+
+@pytest.mark.parametrize(
+    ("held", "later", "marked"),
+    [(_Q0, _Q1, True), (_Q0, _IMAGE_STEER, False), (_STEER, _Q1, False)],
+    ids=["notices", "notice-image-steer", "steer-notice"],
+)
+def test_texts_held_over_two_refused_rounds_go_in_one_line(
+    tmp_path: pathlib.Path,
+    held: loop_conversation.Notice,
+    later: loop_conversation.Notice,
+    marked: bool,
+) -> None:
+    rounds = [_refused("t1"), _running(_refused("t2")), _running(_round(text="P1"))]
+    with _talk(tmp_path, rounds, [_ANSWERS], [_ANSWERS]) as talk:
+        assert set(talk.call(held).refused) == {"t2"}
+        assert talk.sent() == []
+        assert talk.call(later).text == f"P1\n\nanswers {_joined(held, later)}"
+        assert talk.sent() == [_line_of(held, later, marked=marked)]
+        assert talk.call(_Q0).text == "answers Q0"
+
+
+def test_the_turn_that_held_texts_start_can_call_a_tool(tmp_path: pathlib.Path) -> None:
+    """The reply holds the prose before the texts and the call after them, whose answer is taken."""
+    rounds = [_refused("t1"), _running({"thinking": "T1", "text": "P1"})]
+    with _talk(tmp_path, rounds, [{"text": "P2", **_calls("t2")}, _ANSWERS]) as talk:
+        reply = talk.call(_Q0)
+        assert [(b["type"], b.get("text") or b.get("id")) for b in reply.raw["content"]] == [
+            ("thinking", None),
+            ("text", "P1"),
+            ("tool_use", "t2"),
+            ("text", "P2"),
         ]
+        assert (reply.text, reply.stop_reason) == ("P1\n\nP2", "tool_use")
+        assert talk.call(_Q1).text == "answers Q1"
+        assert talk.sent() == [_line_of(_Q0, marked=True), _line_of(_Q1, marked=True), "R-t2"]
+
+
+def test_each_round_of_a_call_is_metered_and_the_last_one_is_the_live_context(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The counts of a call's two rounds are the spend; their sum is not the prompt's size."""
+    first = _round(
+        text="P1", usage=_usage(5000, 50, read=300, create=20), rate_limit={"five_hour": 0.4}
     )
-    before = len(_stdin(cap))
-    assert _deliver(provider, conv, said).text == "again"
-    # The fake reads the line after it has ended the round it was already in.
-    deadline = time.monotonic() + 5
-    while len(_stdin(cap)) == before and time.monotonic() < deadline:
-        time.sleep(0.02)
-    (sent,) = _stdin(cap)[before:]
-    assert _user_texts(cap)[-1] == "\n\n".join(notice.text for notice in said)
-    assert sent.get("isSynthetic") is (True if marked else None)
+    second = _round(text="P2", usage=_usage(1000, 7, read=30), rate_limit={"five_hour": 0.5})
+    turns = [_refused("t1"), _running(first)], [second], [_ANSWERS]
+    record = agent6_budget.BudgetTracker.record
+    with _talk(tmp_path, *turns, context_tokens=20_000) as talk:  # over 3,616 the session restarts
+        with mock.patch.object(
+            agent6_budget.BudgetTracker, "record", autospec=True, side_effect=record
+        ) as recorded:
+            reply = talk.call(_Q0)
+        spent = [call.kwargs for call in recorded.call_args_list]
+        assert [(row["input_tokens"], row["output_tokens"]) for row in spent] == [
+            (5000, 50),
+            (1000, 7),
+        ]
+        assert [row["plan_usage"].windows[0].used_percent for row in spent] == [40.0, 50.0]
+        counts = (reply.input_tokens, reply.output_tokens)
+        assert (*counts, reply.cache_read_tokens, reply.cache_write_tokens) == (6000, 57, 330, 20)
+        assert (reply.raw["id"], reply.raw["usage"]) == ("msg_3", second["usage"])
+        assert reply.last_prompt_tokens == 1030
+        assert talk.call(_Q1).text == "answers Q1"
+        assert len(_spawns(talk.cap)) == 1
+
+
+def test_held_texts_start_no_turn_once_a_cap_is_crossed(tmp_path: pathlib.Path) -> None:
+    """No request goes out over a cap, so the prose is the whole reply and the next call ends it."""
+    capped = agent6_budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=5)
+    spent = _round(text="P1", rate_limit={"five_hour": 0.4})  # 8 points over the first reading
+    rounds = [_refused("t1"), _running(spent)]
+    with _talk(tmp_path, rounds, [_ANSWERS], budget=capped) as talk:
+        assert talk.call(_Q0).text == "P1"
+        assert talk.sent() == []
+        with pytest.raises(agent6_budget.BudgetExceededError):
+            talk.call(_Q1)
+
+
+def test_a_restart_sends_the_held_texts_once_in_the_replay(tmp_path: pathlib.Path) -> None:
+    """The new process reads the whole history, so what the old one was still owed is dropped."""
+    with _talk(tmp_path, [_refused("t1"), _running(_calls("t2"))]) as talk:
+        talk.call(_Q0)
+        _rescenario(tmp_path, {"turns": [[_round(text="P1")], [_ANSWERS]]})
+        session = talk.provider._cell[0]
+        assert session is not None
+        session.restart_next = True
+        assert talk.call(_Q1).text == "P1"
+        assert len(_spawns(talk.cap)) == 2
+        replay = _user_texts(talk.cap)[-1]
+        assert (replay.count("Q0"), replay.count("Q1")) == (1, 1)
+        assert talk.call(_STEER).text == f"answers {_STEER.text}"
+
+
+@pytest.mark.parametrize(
+    ("asked", "ended"),
+    [
+        ("should_abort", provider_types.ProviderAborted),
+        ("should_interrupt", provider_types.ProviderInterrupted),
+    ],
+)
+def test_a_stop_or_a_steer_ends_the_round_that_held_texts_start(
+    tmp_path: pathlib.Path, asked: str, ended: type[provider_types.ProviderError]
+) -> None:
+    rounds = [_refused("t1"), _running(_round(text="P1"))]
+    with _talk(tmp_path, rounds, [{"text": "P2", "before_s": 30}]) as talk:
+        started = time.monotonic()
+        with pytest.raises(ended):
+            talk.call(_Q0, **{asked: lambda: _user_texts(talk.cap)[-1] == "Q0"})
+        assert time.monotonic() - started < 10
+        assert not _alive(_spawns(talk.cap)[0]["pid"])
+
+
+def test_the_transcript_lists_a_held_line_in_the_call_that_writes_it(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A call of two rounds is one record and tells once that its reply has begun."""
+    sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
+    begun = mock.Mock()
+    rounds = [_refused("t1"), _running(_refused("t2")), _running(_round(text="P1"))]
+    with _talk(tmp_path, rounds, [_ANSWERS], transcript_sink=sink) as talk:
+        talk.call(_Q0)
+        talk.call(_Q1, on_reply=begun)
+    begun.assert_called_once_with()
+    *_, refused, last = transcript_render.load_transcripts(tmp_path / "transcripts")
+    assert refused["request"]["body"]["stdin"] == []
+    assert last["request"]["body"]["stdin"] == [_line_of(_Q0, _Q1, marked=True)]
+    assert [b["text"] for b in last["response"]["body"]["content"]] == ["P1", "answers Q0\n\nQ1"]
+    assert last["usage"]["input_tokens"] == 2000
 
 
 def test_two_text_blocks_in_a_round_stay_separated(tmp_path: pathlib.Path) -> None:

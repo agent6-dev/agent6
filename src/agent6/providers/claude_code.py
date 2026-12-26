@@ -7,7 +7,9 @@ agent6 is its only tool source: it serves the sdk-type MCP server `agent6` on th
 same pipes and answers each `tools/call` with the result the loop dispatched. A
 tool round returns while the CLI is blocked on its first `tools/call`; the next
 call answers every pending request in order, with later notice text in a user line
-before the last answer. A call that passes no tools is one process per call.
+before the last answer. When the CLI refused the whole round, that text waits for a
+later answer or for the turn's end, where it starts a turn whose first round joins
+the reply. A call that passes no tools is one process per call.
 
 The process continues only when the new history extends what this session
 produced; anything else (resume, fork, a compaction restart, a retried or
@@ -164,6 +166,30 @@ def _int(value: object) -> int:
         return 0
 
 
+def _joined(
+    first: provider_types.ProviderResponse, last: provider_types.ProviderResponse
+) -> provider_types.ProviderResponse:
+    """Return the replies of a call's two rounds as one.
+
+    Args:
+        first: The prose reply before the held texts.
+        last: The reply to them.
+
+    Returns:
+        Every block in order and the token counts added up; the rest is the last round's.
+    """
+    return dataclasses.replace(
+        last,
+        text="\n\n".join(filter(None, (first.text, last.text))),
+        input_tokens=first.input_tokens + last.input_tokens,
+        output_tokens=first.output_tokens + last.output_tokens,
+        cache_read_tokens=first.cache_read_tokens + last.cache_read_tokens,
+        cache_write_tokens=first.cache_write_tokens + last.cache_write_tokens,
+        last_prompt_tokens=last.input_tokens + last.cache_read_tokens + last.cache_write_tokens,
+        raw={**last.raw, "content": [*first.raw["content"], *last.raw["content"]]},
+    )
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class ClaudeCodeProvider:
     """The worker on the operator's Claude Code login.
@@ -256,17 +282,16 @@ class ClaudeCodeProvider:
                 # The worker's session, blocked on its tools/call, is untouched.
                 s = self._spawn(system, [], messages, watch)
             s.consumed = claude_code_wire.history_skeleton(messages)
-            r = claude_code_stream.Round(
-                serving=kinds.Serving(model=s.resolved_model or None), on_reply=on_reply
-            )
+            serving = kinds.Serving(model=s.resolved_model or None)
+            rounds = [claude_code_stream.Round(serving=serving, on_reply=on_reply)]
             transcript = self._open_transcript(s, system, messages, context)
             with transcript.capture():
                 try:
-                    resp = self._read_round(
-                        s, r, watch, text_delta_callback, thinking_delta_callback
+                    resp = self._read_reply(
+                        s, rounds, watch, text_delta_callback, thinking_delta_callback
                     )
                 finally:
-                    transcript.serving = r.serving
+                    transcript.serving = rounds[-1].serving
                     transcript.request_body["stdin"] = list(s.stdin_log)
                     s.stdin_log.clear()
                 transcript.response_status = 200
@@ -430,7 +455,37 @@ class ClaudeCodeProvider:
             s.reap()
             raise
 
-    # ---- one API round --------------------------------------------------------
+    # ---- one call's API rounds ------------------------------------------------
+
+    def _read_reply(
+        self,
+        s: claude_code_session.Session,
+        rounds: list[claude_code_stream.Round],
+        watch: claude_code_session.Watch,
+        text_cb: Callable[[str], None] | None,
+        thinking_cb: Callable[[str], None] | None,
+    ) -> provider_types.ProviderResponse:
+        """Read the call's round, and after a prose round the one its held texts start.
+
+        Args:
+            s: The session.
+            rounds: The state of the first round; a second round's is appended.
+            watch: The wait loop's checks.
+            text_cb: Receives visible text as it streams.
+            thinking_cb: Receives reasoning text as it streams.
+
+        Returns:
+            The reply. A prose reply has read every text the call sent, unless the first
+            round crossed a budget cap: no request follows it then.
+        """
+        first = rounds[0]
+        reply = self._read_round(s, first, watch, text_cb, thinking_cb)
+        over = self.budget is not None and self.budget.is_exhausted()
+        if s.pending or not s.held.texts or over:
+            return reply
+        claude_code_protocol.send_held(s)
+        rounds.append(claude_code_stream.Round(serving=first.serving, on_reply=first.on_reply))
+        return _joined(reply, self._read_round(s, rounds[-1], watch, text_cb, thinking_cb))
 
     def _read_round(
         self,
@@ -500,8 +555,10 @@ class ClaudeCodeProvider:
         output_tokens = _int(r.usage.get("output_tokens"))
         self._record(s, input_tokens, output_tokens, cache_read, cache_write, r.serving)
         live_context = input_tokens + cache_read + cache_write
-        if self.context_tokens and live_context > self.context_tokens - _CONTEXT_RESERVE_TOKENS:
-            s.restart_next = True  # the next call replays the compacted mirror
+        # Near the window the next call replays the compacted mirror; a call's last round decides.
+        s.restart_next = bool(
+            self.context_tokens and live_context > self.context_tokens - _CONTEXT_RESERVE_TOKENS
+        )
         return provider_types.ProviderResponse(
             text="\n\n".join(str(b.get("text", "")) for b in r.blocks if b.get("type") == "text"),
             tool_uses=tuple(

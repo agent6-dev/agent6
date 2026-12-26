@@ -115,6 +115,35 @@ class ToolCall:
     rpc_id: Any
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Said:
+    """The texts one user line sends.
+
+    Attributes:
+        texts: The text blocks (notices, nudges, steer text), in order.
+        images: The image blocks an operator sent with those texts.
+        synthetic: No text is the operator's or the parent run's.
+    """
+
+    texts: tuple[str, ...] = ()
+    images: tuple[dict[str, Any], ...] = ()
+    synthetic: bool = True
+
+    def then(self, later: Said) -> Said:
+        """Return these texts with the later ones after them."""
+        return Said(
+            self.texts + later.texts,
+            self.images + later.images,
+            self.synthetic and later.synthetic,
+        )
+
+    def user_line(self) -> dict[str, Any]:
+        """Return the texts as one user line, with the images after them."""
+        # Two lines would lose their order: CLI 2.1.355 gives most models the marked one last.
+        text = {"type": "text", "text": "\n\n".join(self.texts)}
+        return claude_code_wire.user_line([text, *self.images], synthetic=self.synthetic)
+
+
 @dataclasses.dataclass(slots=True, weakref_slot=True)
 class Session:
     """One spawned child and everything the continuation rule needs.
@@ -136,6 +165,7 @@ class Session:
         pending: The tool_use ids the last round produced, answered in order by the next call.
         calls: The `tools/call` requests received, by tool_use id.
         refused: The CLI's own error per tool_use id it refused to forward.
+        held: The texts not written yet, since the CLI refused every call of their turn.
         plan: The latest plan reading.
         resolved_model: The model the CLI reported at init.
         session_id: The CLI's session id.
@@ -161,6 +191,7 @@ class Session:
     pending: tuple[str, ...] = ()
     calls: dict[str, ToolCall] = dataclasses.field(default_factory=dict)
     refused: dict[str, str] = dataclasses.field(default_factory=dict)
+    held: Said = Said()
     plan: budget_usage.PlanUsage | None = None
     resolved_model: str = ""
     session_id: str = ""
@@ -178,21 +209,11 @@ class Tail:
 
     Attributes:
         results: The pending tool results by tool_use id.
-        texts: The text blocks that follow them (notices, nudges, steer text).
-        images: The image blocks an operator sent with those texts.
-        synthetic: No text is the operator's or the parent run's.
+        said: The texts that follow them.
     """
 
     results: dict[str, list[dict[str, Any]]]
-    texts: tuple[str, ...]
-    images: tuple[dict[str, Any], ...]
-    synthetic: bool
-
-    def user_line(self) -> dict[str, Any]:
-        """Return the texts as one user line, with the images after them."""
-        # Two lines would lose their order: CLI 2.1.355 gives most models the marked one last.
-        text = {"type": "text", "text": "\n\n".join(self.texts)}
-        return claude_code_wire.user_line([text, *self.images], synthetic=self.synthetic)
+    said: Said
 
 
 def continuation(s: Session, messages: Sequence[Mapping[str, Any]]) -> Tail | None:
@@ -232,10 +253,12 @@ def continuation(s: Session, messages: Sequence[Mapping[str, Any]]) -> Tail | No
         tail = tail[1:]
     if any(claude_code_wire.tool_results(m) for m in tail):
         return None
-    texts = tuple(text for m in carried for text in claude_code_wire.message_texts(m))
-    images = tuple(image for m in carried for image in claude_code_wire.message_images(m))
-    synthetic = not any(claude_code_wire.from_user(m) for m in carried)
-    return Tail(results, texts, images, synthetic) if results or texts else None
+    said = Said(
+        texts=tuple(text for m in carried for text in claude_code_wire.message_texts(m)),
+        images=tuple(image for m in carried for image in claude_code_wire.message_images(m)),
+        synthetic=not any(claude_code_wire.from_user(m) for m in carried),
+    )
+    return Tail(results, said) if results or said.texts else None
 
 
 def serve_inline(s: Session, msg: dict[str, Any]) -> bool:

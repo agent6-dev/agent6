@@ -291,6 +291,20 @@ def test_context_counts_the_last_whole_input_only_for_a_known_window(
     assert known.lines[2][:-1] == known.lines[1]
 
 
+def test_context_counts_the_last_of_a_replys_two_requests(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reply's counts add up its requests, but the window holds the last request's input alone."""
+    call = _PlanMeteredWorker.call
+
+    def two_requests(self: _PlanMeteredWorker, **kwargs: Any) -> provider_types.ProviderResponse:
+        return dataclasses.replace(call(self, **kwargs), last_prompt_tokens=42_000)
+
+    monkeypatch.setattr(_PlanMeteredWorker, "call", two_requests)
+    worker = _drive(tmp_path, _tracker(), [18], media_input=_KNOWN)
+    assert worker.lines[1][-1] == _line(2, "last worker request input tokens=42000/200000 (21%)")
+
+
 def test_context_without_a_report_is_an_estimate(tmp_path: pathlib.Path) -> None:
     """The first call counts the system and tools too, not just the nine-character task."""
     worker = _drive(tmp_path, _tracker(), [], max_turns=7, media_input=_KNOWN)
