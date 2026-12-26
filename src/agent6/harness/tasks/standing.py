@@ -41,13 +41,20 @@ class Standing:
     log: Callable[[str], None]
     emit: Callable[..., None]
 
-    def task(self) -> tuple[str, str] | None:
-        """Return the ready standing task's (id, title), or None when the run has none."""
+    def task(self, *, opening: str | None = None) -> tuple[str, str] | None:
+        """Return the standing task eligible for re-entry, if any."""
         if self.curator is None:
             return None
         nodes = self.curator.nodes()
         for nid, node in nodes.items():
-            if node.standing and order.ready_subtask(nodes, node):
+            if not node.standing:
+                continue
+            # The opening job gates focus, not re-entry. A soft stop cannot pass the root.
+            candidate = node
+            if opening and node.parent_id == opening and opening in node.depends_on:
+                deps = tuple(dep for dep in node.depends_on if dep != opening)
+                candidate = node.model_copy(update={"depends_on": deps})
+            if order.ready_subtask(nodes, candidate):
                 return nid, task_text.clip_title(node.title, 120)
         return None
 
@@ -67,7 +74,8 @@ class Standing:
             The nudge that re-enters the task, or None when the run ends: no ready standing
             task, a spent budget, or the patience used up.
         """
-        st = self.task()
+        finish = reason in ("finish_session", "silent_finish")
+        st = self.task(opening=None if finish else state.root_task_id)
         if st is None:
             return None
         remaining = self.budget_remaining()

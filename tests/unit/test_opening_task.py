@@ -13,10 +13,19 @@ import pytest
 
 from agent6.config import model as config_model
 from agent6.graph import curator
-from agent6.harness import loop, loop_snapshot, operator_bridge, provider_call, run_chain
+from agent6.harness import (
+    loop,
+    loop_conversation,
+    loop_snapshot,
+    loop_state,
+    operator_bridge,
+    provider_call,
+    run_chain,
+)
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc, ipc_requests, layout
 from agent6.tools import dispatch, results
+from tests.unit import test_harness
 from tests.unit import test_operator_bridges_in_a_turn as bridges
 
 _OPENING = "Implement parse_csv_row in csvrow.py: split one CSV line on commas."
@@ -280,6 +289,29 @@ def test_handover_keeps_the_full_finish_patience_for_the_queue(tmp_path: pathlib
         "0001 passed. 2 tasks queued by the operator are pending:\n"
         f"- 0002: Write tests\n- 0003: {_QUEUED}"
     ) in run.calls[1]
+
+
+def test_standing_absorbs_silence_before_handover(tmp_path: pathlib.Path) -> None:
+    """An empty turn is neither a finish nor a reason to lose the standing goal."""
+    run = _Run(tmp_path, went_quiet_max_nudges=0)
+    run.worker.standing_goal = "Keep testing"
+    run.play(dataclasses.replace(_prose(), text="", raw={"content": []}), _read(2))
+    assert len(run.calls) == 2 and "Keep testing" in run.calls[1]
+    assert run.graph.get("0001").status == "in_progress"
+    assert run.graph.get("0002").depends_on == ("0001",)
+    assert [row["reason"] for row in run.events("standing.resumed")] == ["went_quiet"]
+
+
+def test_standing_absorbs_plateau_before_handover(tmp_path: pathlib.Path) -> None:
+    run = _Run(tmp_path)
+    run.worker.standing_goal = "Keep testing"
+    run.play(_read(1))
+    state = loop_state.LoopState(original_task=_OPENING, root_task_id="0001", tool_calls=1)
+    turn = test_harness._turn(stops=[test_harness._plateau_stop()])
+    conv = loop_conversation.Conversation()
+    run.worker.standing.absorb_soft_stop(state, turn, conv)
+    assert not turn.stops and "Keep testing" in str(conv.to_wire())
+    assert run.graph.get("0001").status == "in_progress"
 
 
 def test_standing_starts_after_the_opening_then_reenters(tmp_path: pathlib.Path) -> None:
