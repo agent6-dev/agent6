@@ -539,22 +539,20 @@ def export(
     if follow and not session_id:
         raise ExportError("--follow needs a session id; the one-shot export reads every session")
     state_dir = paths.state_dir(cwd)
+    dirs = _session_dirs(cwd, session_id)
     repo = hashlib.sha256(paths.repo_id(paths.project_root(cwd)).encode("utf-8")).hexdigest()
     resource: telemetry_records.Attributes = (
         ("service.name", "agent6"),
         ("service.version", __version__),
         ("agent6.repo", repo[:16]),
         # A single session and the whole repository are different cumulative series.
-        ("agent6.export.scope", session_id or "repository"),
+        ("agent6.export.scope", dirs[0].name if session_id else "repository"),
     )
     destination = (
         _Destination(config.endpoint, headers or {}, post, sleep, on_note) if config.otlp else None
     )
     sink = _MetricsSink(config, destination, resource)
-    sessions = [
-        _Session(d, config, destination, state_dir, resource)
-        for d in _session_dirs(cwd, session_id)
-    ]
+    sessions = [_Session(d, config, destination, state_dir, resource) for d in dirs]
     heard = False  # a follow read a journal event since it last posted
     posted_at = time.monotonic()
     while True:

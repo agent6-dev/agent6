@@ -1256,6 +1256,34 @@ def test_an_export_takes_an_id_as_the_other_commands_do(
     assert [d.name for d in export._session_dirs(repo, query)] == [picked]
 
 
+@pytest.mark.usefixtures("named")
+@pytest.mark.parametrize(
+    ("query", "scope"),
+    [
+        ("calm-fox-A", "calm-fox-A"),
+        ("calm-f", "calm-fox-A"),
+        ("bos", "boss-C"),
+        ("nightly", "nightly"),
+        ("night", "nightly"),
+        ("", "repository"),
+    ],
+)
+def test_a_prefix_and_the_full_id_export_one_series(
+    repo: pathlib.Path, query: str, scope: str
+) -> None:
+    """The scope was the id as typed, so one session's metrics were two cumulative series."""
+    collector = _Collector()
+    export.export(repo, _config(), session_id=query, post=collector.post, sleep=collector.sleep)
+    assert {"traces", "metrics"} <= set(collector.paths())
+    assert {
+        attribute["value"]["stringValue"]
+        for _url, _headers, body in collector.requests
+        for (signal_body,) in body.values()
+        for attribute in signal_body["resource"]["attributes"]
+        if attribute["key"] == "agent6.export.scope"
+    } == {scope}
+
+
 @pytest.mark.parametrize(
     ("query", "said"),
     [
