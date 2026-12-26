@@ -46,7 +46,7 @@ def dispatch_panel(  # noqa: PLR0911  # one return per refusal
         The reviewer outcomes, or a refusal before launch.
     """
     if not dispatcher.authority.panels or dispatcher.child_spawner is None:
-        return refusal(dispatcher, "harness panel scheduling is unavailable in this execution.")
+        return refusal(dispatcher, "harness panel scheduling is unavailable in this session.")
     if (
         dispatcher.session_dir is None
         or not at

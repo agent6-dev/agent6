@@ -57,7 +57,7 @@ class BudgetTurn(journal.Event):
     """A turn's usage heartbeat before its model call."""
 
     TYPE: ClassVar[str] = "budget.turn"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     input_tokens: int = pydantic.Field(description="Input tokens consumed so far.")
     output_tokens: int = pydantic.Field(description="Output token count.")
     cache_read_tokens: int = pydantic.Field(description="Cached input tokens consumed so far.")
@@ -261,7 +261,7 @@ class ModelReasoningStarvation(journal.Event):
     """Reasoning consumed a response without usable output."""
 
     TYPE: ClassVar[str] = "model.reasoning_starvation"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     reasoning_chars: int = pydantic.Field(description="Reasoning output length in characters.")
     output_tokens: int = pydantic.Field(description="Output token count.")
     stop_reason: str | None = pydantic.Field(

@@ -290,7 +290,7 @@ def steer_problem(text: str, surface: directive.Surface = "start", mode: str = "
     """Return a steer refusal with the terminal's remedy, or None for valid text."""
     problem = directive.steer_problem(text, surface, mode)
     if problem is not None and "composer command" in problem:
-        return f"{problem}; start this execution, then type it in the composer"
+        return f"{problem}; start this session, then type it in the composer"
     return problem
 
 

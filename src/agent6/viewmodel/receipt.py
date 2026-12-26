@@ -148,7 +148,7 @@ class ReceiptView:
         setups: Every recorded setup result.
         jobs: Job-settlement observations.
         environments: Environment lifecycle observations.
-        acquisitions: The container leases the run's executions acquired.
+        acquisitions: The container leases the session acquired.
         children: The session's children, from its dispatch records or its children's lineage.
         cache_usage: Session-wide worker cache use and post-compaction input.
         model_tokens: Session-wide fresh input and output, split by parent and children.
@@ -542,7 +542,7 @@ def render(view: ReceiptView, *, include_output: bool = True) -> str:
         f"Source tip: {view.source_tip or 'unknown'}",
         environment_summary(view),
         *settings_lines(view.settings),
-        "Model tokens (all executions):",
+        "Model tokens (whole session):",
         *view.model_tokens.lines(
             unknown=sum(
                 1

@@ -14,7 +14,7 @@ class FinishRefusedChildren(journal.Event):
     """The run could not finish while a child task was pending."""
 
     TYPE: ClassVar[str] = "finish.refused.children"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     children: tuple[str, ...] = pydantic.Field(
         description="The session ids of the children whose task was pending.",
     )
@@ -25,7 +25,7 @@ class FinishRefusedContract(journal.Event):
     """The finish payload did not satisfy the machine's result contract."""
 
     TYPE: ClassVar[str] = "finish.refused.contract"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     problems: tuple[str, ...] = pydantic.Field(
         description="Violations of the machine's finish contract.",
     )
@@ -35,7 +35,7 @@ class FinishRefusedMetric(journal.Event):
     """A metric run's early finish was returned to the model."""
 
     TYPE: ClassVar[str] = "finish.refused.metric"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     nudges_used: int = pydantic.Field(description="Number of notices issued for this condition.")
     budget_remaining: float | None = pydantic.Field(
         default=None,
@@ -51,7 +51,7 @@ class FinishRefusedReview(journal.Event):
     """The review panel rejected the declared finish."""
 
     TYPE: ClassVar[str] = "finish.refused.review"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     ending: str = pydantic.Field(description="The declared finish being reviewed.")
 
 
@@ -59,7 +59,7 @@ class FinishRefusedTasks(journal.Event):
     """A finish with open subtasks was returned to the model."""
 
     TYPE: ClassVar[str] = "finish.refused.tasks"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     nudges_used: int = pydantic.Field(description="Number of notices issued for this condition.")
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
 
@@ -68,7 +68,7 @@ class FinishRefusedVerify(journal.Event):
     """A finish without green verification was returned to the model."""
 
     TYPE: ClassVar[str] = "finish.refused.verify"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     nudges_used: int = pydantic.Field(description="Number of notices issued for this condition.")
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
 
@@ -77,7 +77,7 @@ class MetricAutoCall(journal.Event):
     """An automatic metric sample started."""
 
     TYPE: ClassVar[str] = "metric.auto_call"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     sha: str = pydantic.Field(description="The commit identifier, possibly abbreviated.")
 
 
@@ -85,7 +85,7 @@ class MetricAutoFailed(journal.Event):
     """An automatic metric sample failed."""
 
     TYPE: ClassVar[str] = "metric.auto_failed"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     error: str = pydantic.Field(description="The failure diagnostic.")
 
 
@@ -93,7 +93,7 @@ class MetricCeilingReached(journal.Event):
     """A plateau at or past the metric target triggered a stop."""
 
     TYPE: ClassVar[str] = "metric.ceiling_reached"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
 
 
 class MetricEnd(journal.Event):
@@ -126,7 +126,7 @@ class MetricSample(journal.Event):
     """A metric sample was recorded."""
 
     TYPE: ClassVar[str] = "metric.sample"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     label: str = pydantic.Field(description="Metric sample label.")
     score: float | None = pydantic.Field(
         default=None,
@@ -206,7 +206,7 @@ class ReviewFixRequested(journal.Event):
 
 
 class ReviewFixSubmitted(journal.Event):
-    """A finding's fix request reached an execution."""
+    """A finding's fix request reached a session."""
 
     TYPE: ClassVar[str] = "review.fix.submitted"
     finding_id: str = pydantic.Field(description="Finding identifier.")
@@ -228,7 +228,7 @@ class ReviewRejectionCapReached(journal.Event):
     """The review gate reached its rejection limit."""
 
     TYPE: ClassVar[str] = "review.rejection_cap_reached"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     rejections: int = pydantic.Field(description="Number of review rejections.")
 
 
@@ -238,7 +238,7 @@ class ReviewReused(journal.Event):
     TYPE: ClassVar[str] = "review.reused"
     panel_id: str = pydantic.Field(description="Review panel identifier.")
     execution_id: str = pydantic.Field(description="Execution identifier.")
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
     reused_panel_id: str = pydantic.Field(description="The complete panel whose verdict stood in.")
     target: review_records.ReviewTarget = pydantic.Field(
@@ -253,7 +253,7 @@ class ReviewSkipped(journal.Event):
     TYPE: ClassVar[str] = "review.skipped"
     panel_id: str = pydantic.Field(description="Review panel identifier.")
     execution_id: str = pydantic.Field(description="Execution identifier.")
-    turn: int | None = pydantic.Field(default=None, description="The execution's turn number.")
+    turn: int | None = pydantic.Field(default=None, description="The session's turn number.")
     trigger: str | None = pydantic.Field(
         default=None,
         description="The action that triggered the gate or panel.",
@@ -269,7 +269,7 @@ class ReviewStart(journal.Event):
     TYPE: ClassVar[str] = "review.start"
     panel_id: str = pydantic.Field(description="Review panel identifier.")
     execution_id: str = pydantic.Field(description="Execution identifier.")
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     trigger: str = pydantic.Field(description="The action that triggered the gate or panel.")
     target: review_records.ReviewTarget = pydantic.Field(
         description="The immutable trees and path coverage the panel reviews.",
@@ -293,7 +293,7 @@ class ReviewVerdict(journal.Event):
     TYPE: ClassVar[str] = "review.verdict"
     panel_id: str = pydantic.Field(description="Review panel identifier.")
     execution_id: str = pydantic.Field(description="Execution identifier.")
-    turn: int | None = pydantic.Field(default=None, description="The execution's turn number.")
+    turn: int | None = pydantic.Field(default=None, description="The session's turn number.")
     trigger: str | None = pydantic.Field(
         default=None,
         description="The action that triggered the gate or panel.",
@@ -316,7 +316,7 @@ class VerifyBaseline(journal.Event):
 
     TYPE: ClassVar[str] = "verify.baseline"
     ok: bool = pydantic.Field(description="Whether the operation succeeded.")
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     verify_id: str | None = pydantic.Field(
         default=None,
         description="Verification attempt identifier.",
@@ -395,7 +395,7 @@ class VerifyRequested(journal.Event):
 
     TYPE: ClassVar[str] = "verify.requested"
     reason: str = pydantic.Field(description="Why the harness requested verification.")
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
 
 
 class VerifyScoped(journal.Event):
@@ -403,7 +403,7 @@ class VerifyScoped(journal.Event):
 
     TYPE: ClassVar[str] = "verify.scoped"
     paths: tuple[str, ...] = pydantic.Field(description="Affected repository-relative paths.")
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
 
 
 class VerifyStart(journal.Event):
@@ -453,5 +453,5 @@ class VerifyTestOnlyGreen(journal.Event):
     """Verification passed after changes confined to tests."""
 
     TYPE: ClassVar[str] = "verify.test_only_green"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     paths: tuple[str, ...] = pydantic.Field(description="Affected repository-relative paths.")

@@ -207,7 +207,7 @@ def _install_status_signal(
 
     def _handler(_signum: int, _frame: Any) -> None:
         """Print the status and cancel a pause whose menu has not opened."""
-        line = _status_suffix(session_facts).strip() or "no live facts for this execution"
+        line = _status_suffix(session_facts).strip() or "no live facts for this session"
         # An open menu stands on stage 1: its action is the next boundary's answer.
         if state["stage"] == 1 and not state["prompting"]:
             state["stage"] = 0

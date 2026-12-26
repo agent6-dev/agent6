@@ -205,7 +205,7 @@ class NudgeLoopGuard(journal.Event):
     """Repeated identical tool calls triggered a warning."""
 
     TYPE: ClassVar[str] = "nudge.loop_guard"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     tool: str = pydantic.Field(description="The repeated tool's name.")
     streak: int = pydantic.Field(description="Number of consecutive matching turns or calls.")
 
@@ -214,7 +214,7 @@ class NudgeMetricPlateau(journal.Event):
     """A metric plateau prompted another attempt."""
 
     TYPE: ClassVar[str] = "nudge.metric_plateau"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     nudges_used: int = pydantic.Field(description="Number of notices issued for this condition.")
     budget_remaining: float | None = pydantic.Field(
         default=None,
@@ -226,7 +226,7 @@ class NudgeNoProgress(journal.Event):
     """Repeated turns without progress prompted a warning."""
 
     TYPE: ClassVar[str] = "nudge.no_progress"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     streak: int = pydantic.Field(description="Number of consecutive matching turns or calls.")
     level: int = pydantic.Field(description="The warning's escalation level.")
 
@@ -235,7 +235,7 @@ class NudgePlanFinish(journal.Event):
     """The model was asked to finish its plan within the remaining budget."""
 
     TYPE: ClassVar[str] = "nudge.plan_finish"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     budget_remaining: float | None = pydantic.Field(
         default=None,
         description="Remaining budget fraction; null without a finite cap.",
@@ -246,14 +246,14 @@ class NudgeQuestion(journal.Event):
     """A silent finish ended on a question and was returned to the model."""
 
     TYPE: ClassVar[str] = "nudge.question"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
 
 
 class NudgeSilentNoWork(journal.Event):
     """A silent finish without work was returned to the model."""
 
     TYPE: ClassVar[str] = "nudge.silent_no_work"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     nudges_used: int = pydantic.Field(description="Number of notices issued for this condition.")
 
 
@@ -261,7 +261,7 @@ class NudgeStagnation(journal.Event):
     """Elapsed time without edits or verification prompted a warning."""
 
     TYPE: ClassVar[str] = "nudge.stagnation"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     elapsed_s: int = pydantic.Field(description="Elapsed seconds without edits or verification.")
 
 
@@ -278,7 +278,7 @@ class NudgeToolError(journal.Event):
     """Repeated tool errors prompted a warning."""
 
     TYPE: ClassVar[str] = "nudge.tool_error"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     streak: int = pydantic.Field(description="Number of consecutive matching turns or calls.")
     level: int = pydantic.Field(description="The warning's escalation level.")
 
@@ -287,14 +287,14 @@ class NudgeVerifyBroken(journal.Event):
     """An unusable verify command prompted a correction request."""
 
     TYPE: ClassVar[str] = "nudge.verify_broken"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
 
 
 class NudgeVerifySettled(journal.Event):
     """Repeated green verification without edits prompted a finish request."""
 
     TYPE: ClassVar[str] = "nudge.verify_settled"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     idle: int = pydantic.Field(description="Consecutive settled turns.")
 
 
@@ -302,7 +302,7 @@ class NudgeWentQuiet(journal.Event):
     """A response without tool calls prompted the model to continue."""
 
     TYPE: ClassVar[str] = "nudge.went_quiet"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     nudges_used: int = pydantic.Field(description="Number of notices issued for this condition.")
     nudges_max: int = pydantic.Field(description="Maximum notices allowed for this condition.")
     output_tokens: int = pydantic.Field(description="Output token count.")
@@ -318,7 +318,7 @@ class PinAdded(journal.Event):
 
 
 class PinRestored(journal.Event):
-    """A resumed or forked execution restored pinned instructions."""
+    """A resumed or forked session restored pinned instructions."""
 
     TYPE: ClassVar[str] = "pin.restored"
     pins: tuple[str, ...] = pydantic.Field(description="The full list of pinned instructions.")

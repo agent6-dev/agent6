@@ -77,7 +77,7 @@ class PolicyStamp(pydantic.BaseModel):
         isolation: `[sandbox].isolation` at launch.
         network: The network the run's commands join, `session` or `host`; "" when the stamp
             names no level. A manifest an older agent6 wrote holds the configured word.
-        commit_per_turn: `[git].commit_per_turn` for the live execution; False means a dirty
+        commit_per_turn: `[git].commit_per_turn` for the live session; False means a dirty
             tree at the end is the deliverable, never a stranded commit.
     """
 

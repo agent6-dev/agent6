@@ -114,7 +114,7 @@ uv run ruff check && uv run ruff format --check && \
 - Secrets (provider API keys, `$XDG_CONFIG_HOME/agent6/secrets.toml`) stay `0600`: out of `config show`, out of transcripts, out of the `full` jail.
   `pack` carries a private copy in the workspace's hidden, gitignored `.agent6/`; `unpack` recreates it as the importing user.
 - The LLM tool surface is the fixed set in `src/agent6/tools/schema.py`, plus configured MCP tools when `mcp.enabled` is set and the provider's hosted web search when `providers.<name>.web_search` is set (both default off).
-  Only ACP executions take editor stdio servers, with `mcp.enabled` and `mcp.acp_stdio_servers` both on (default off).
+  Only ACP sessions take editor stdio servers, with `mcp.enabled` and `mcp.acp_stdio_servers` both on (default off).
   Their programs start before tool approval under the run's isolation, unconfined at `none` and skipped at `container`.
   Editor HTTP servers require `mcp.enabled` and `mcp.acp_http_servers` (default off) at launch, session setup and execution.
   Discovery contacts the editor's endpoint from the host before tool approval, without the operator's credentials, environment proxies or redirects.

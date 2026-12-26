@@ -111,7 +111,7 @@ The run reads the instruction at its next turn boundary, if it takes another tur
 While a steer waits on disk, `sessions show`, the TUI header and the web session status show `steer queued, not yet delivered` with its text and the count waiting behind it.
 `abort` requests an immediate stop without taking a steer slot.
 
-A session's usage covers every execution, in dollars or in plan points, and in both for a run that spent both (`1pt + $0.03`); `sessions list`, `sessions show` and a ranking's table print the same figure.
+A session's usage covers the whole session, in dollars or in plan points, and in both for a run that spent both (`1pt + $0.03`); `sessions list`, `sessions show` and a ranking's table print the same figure.
 
 `/undo` takes back the last message and creates an unstarted fork in the same checkout.
 Continue with `agent6 resume <fork> --steer "<the message, edited>"`.
@@ -127,8 +127,8 @@ A new model reads the history without a cache, after the step that compaction.co
 To answer an approval or a question, use [agent6 answer](cli.md#answer-questions-and-approvals) or the prompt in your front end.
 An approval also takes its offered label, for example "allow all".
 Questions stay pending until answered or closed.
-A waiting question pauses the execution that asked it.
-A message to that execution waits behind the question and never answers it.
+A waiting question pauses the session that asked it.
+A message to that session waits behind the question and never answers it.
 A queued question or one from an earlier execution does not pause the run.
 An answer to a queued question reaches the run at its next turn.
 With [`harness.parallel.parent_answers = true`](config.md#harnessparallel), a question a child asks goes to its parent's model, which answers with `answer_child`; you can still answer first, and an approval always comes to you.

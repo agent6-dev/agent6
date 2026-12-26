@@ -122,7 +122,7 @@ agent6 sessions remove ID     # delete one run's history; asks [y/N] on a contro
 `sessions prune` keeps a worktree that holds work no commit has, or a commit or stash the repository lacks, and one that a child's clone still needs.
 `sessions remove ID` deletes the session's review snapshot refs, its children's records and its reviewers' records with its record; `sessions remove --asks --yes` does the same for the removed asks, while `sessions prune` leaves review snapshots alone.
 
-`sessions prune --history --older-than DAYS` removes `transcripts/`, `checkpoints/`, `objects/` and `outputs/` together from finished sessions whose last execution ended more than DAYS ago.
+`sessions prune --history --older-than DAYS` removes `transcripts/`, `checkpoints/`, `objects/` and `outputs/` together from finished sessions that ended more than DAYS ago.
 The manifest, logs, receipt, recovery state and graph store stay.
 Nothing is deleted automatically, and there is no retention setting.
 

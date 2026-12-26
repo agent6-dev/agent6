@@ -302,7 +302,7 @@ class StandingResumed(journal.Event):
     TYPE: ClassVar[str] = "standing.resumed"
     reason: str = pydantic.Field(description="The reason for the outcome.")
     task_id: str = pydantic.Field(description="Task identifier.")
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
 
 
 class StandingSet(journal.Event):
@@ -358,7 +358,7 @@ class SteerRequested(journal.Event):
     """The loop reached an operator steer request."""
 
     TYPE: ClassVar[str] = "steer.requested"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
 
 
 class SteerSignalled(journal.Event):

@@ -365,7 +365,7 @@ def test_cli_composer_refusal_keeps_its_remedy(
     assert rc == 2
     expected = "ERROR: " + ("--steer: " if followup else "")
     expected += "/compact is a composer command, not an instruction;"
-    expected += " start this execution, then type it in the composer"
+    expected += " start this session, then type it in the composer"
     assert expected in capsys.readouterr().err
 
 

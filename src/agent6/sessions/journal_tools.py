@@ -24,7 +24,7 @@ class CheckpointCommitted(journal.Event):
     """The turn produced a checkpoint commit."""
 
     TYPE: ClassVar[str] = "checkpoint.committed"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     sha: str = pydantic.Field(description="The commit identifier, possibly abbreviated.")
     subject: str = pydantic.Field(description="The checkpoint commit's subject.")
     task_id: str | None = pydantic.Field(default=None, description="Task identifier.")
@@ -34,7 +34,7 @@ class CheckpointFailed(journal.Event):
     """The checkpoint commit, or a worktree read, failed."""
 
     TYPE: ClassVar[str] = "checkpoint.failed"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     error: str = pydantic.Field(description="The failure diagnostic.")
     worktree_status: str = pydantic.Field(description="Git status when the commit failed.")
     commit_subject: str = pydantic.Field(
@@ -46,7 +46,7 @@ class CheckpointLeftOut(journal.Event):
     """A checkpoint left ignored or untracked edits outside its commit."""
 
     TYPE: ClassVar[str] = "checkpoint.left_out"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     ignored: tuple[str, ...] = pydantic.Field(
         description="Ignored edits left outside the checkpoint.",
     )
@@ -226,7 +226,7 @@ class ToolCall(journal.Event):
     )
     turn: int | None = pydantic.Field(
         default=None,
-        description="The execution's turn number; null for a harness-run tool.",
+        description="The session's turn number; null for a harness-run tool.",
     )
 
 
@@ -265,7 +265,7 @@ class ToolResult(journal.Event):
     )
     turn: int | None = pydantic.Field(
         default=None,
-        description="The execution's turn number; null for a harness-run tool.",
+        description="The session's turn number; null for a harness-run tool.",
     )
     exit_code: int | None = pydantic.Field(
         default=None,

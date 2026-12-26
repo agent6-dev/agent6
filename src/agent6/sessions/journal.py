@@ -111,7 +111,7 @@ class LoopParked(Event):
     """A standing run parked at a turn boundary."""
 
     TYPE: ClassVar[str] = "loop.parked"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     reason: str = pydantic.Field(description="The reason for the outcome.")
 
 
@@ -119,7 +119,7 @@ class LoopParkedResumed(Event):
     """A parked run received work or an operator request."""
 
     TYPE: ClassVar[str] = "loop.parked.resumed"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
 
 
 class PackQuarantined(Event):
@@ -151,7 +151,7 @@ class SessionReplaced(Event):
 
 
 class SessionResume(Event):
-    """Emitted at the start of every resumed execution."""
+    """Emitted each time a session resumes."""
 
     TYPE: ClassVar[str] = "session.resume"
     worker_pid: int | None = pydantic.Field(
@@ -160,8 +160,8 @@ class SessionResume(Event):
     session_id: str = pydantic.Field(description="Session identifier.")
     user_task: str = pydantic.Field(description="The displayed task text.")
     steer: str = pydantic.Field(description="The instruction supplied when resuming.")
-    mode: str = pydantic.Field(description="The execution mode.")
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    mode: str = pydantic.Field(description="The session mode.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     messages: int = pydantic.Field(description="Number of conversation messages.")
     execution_id: str = pydantic.Field(description="Execution identifier.")
     ancestors: tuple[ExecutionRef, ...] = pydantic.Field(
@@ -175,7 +175,7 @@ class SessionResumeInterrupted(Event):
     """Resume found tool calls that never returned and will not be rerun."""
 
     TYPE: ClassVar[str] = "session.resume.interrupted"
-    turn: int = pydantic.Field(description="The execution's turn number.")
+    turn: int = pydantic.Field(description="The session's turn number.")
     tools: tuple[str, ...] = pydantic.Field(
         description="Interrupted tool calls that will not be rerun.",
     )
@@ -191,7 +191,7 @@ class SessionStart(Event):
     task_source: str = pydantic.Field(default="", description="Who supplied the task, when known.")
     session_id: str | None = pydantic.Field(default=None, description="Session identifier.")
     user_task: str = pydantic.Field(description="The displayed task text.")
-    mode: str = pydantic.Field(description="The execution mode.")
+    mode: str = pydantic.Field(description="The session mode.")
     execution_id: str = pydantic.Field(description="Execution identifier.")
     images: tuple[operator_input.ImageRef, ...] = pydantic.Field(
         default=(), description="The images the operator sent with the task."

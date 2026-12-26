@@ -137,7 +137,7 @@ class SessionSummary:
         parent: The session that dispatched this child, the row it nests under.
         queued: The reservations without a session of their own.
         number: The child number within its group.
-        plan_observed_points: The plan movement observed across executions, in points.
+        plan_observed_points: The plan movement observed over the session, in points.
         plan_cap: The plan's points cap, `[budget].max_plan_points`.
         plan_used_percent: The account's reading; 0 unless a plan provider answered.
         model: The manifest's provider/model route for this execution.
@@ -528,9 +528,9 @@ def summary_row(
         status_level: The status presentation level.
         last_activity: The last activity time in epoch seconds.
         when: The rendered last activity time.
-        cost_usd: Cumulative spend in USD across executions.
+        cost_usd: The session's cumulative spend in USD.
         usd_partial: Whether unpriced usage makes spend a lower bound.
-        plan_observed_points: The plan movement observed across executions, in points.
+        plan_observed_points: The plan movement observed over the session, in points.
         plan_cap: The subscription points cap.
         usage: The rendered usage cell: plan points, dollars, or both.
         model: The resolved provider/model route.

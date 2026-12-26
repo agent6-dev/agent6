@@ -195,14 +195,14 @@ class TrackerUsage:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SessionUsage:
-    """The session's usage across every execution, what the listings' usage cell shows.
+    """The whole session's usage, what the listings' usage cell shows.
 
     Attributes:
-        usd: The USD cap readings banked across executions.
+        usd: The USD cap readings banked over the session.
         usd_observed_credits: The account balance declines inside those readings.
-        usd_partial: Some execution's call had no price, so `usd` is a lower bound.
-        plan_observed_points: The plan movement observed across every execution, in points.
-        unmetered_tokens: Fallback tokens across every execution, including settled descendants.
+        usd_partial: Some call of the session had no price, so `usd` is a lower bound.
+        plan_observed_points: The plan movement observed over the session, in points.
+        unmetered_tokens: Fallback tokens over the whole session, including settled descendants.
         settled_children: Child sessions whose spend is durably included in the journal.
     """
 
@@ -246,7 +246,7 @@ class BudgetView:
     """The run's usage as every surface shows it, each amount with one lifetime.
 
     Attributes:
-        session: The usage across every execution.
+        session: The usage of the whole session.
         tracker: The current budget tracker's usage beside its caps.
         account: The latest subscription account reading; None before a plan call runs.
         prior_model_tokens: Counts banked when a resume starts a fresh tracker.
@@ -304,13 +304,13 @@ class Lifecycle:
     """Where a session stands, as every fold reads it.
 
     Attributes:
-        started: An execution has begun; a parked or created run has none.
+        started: The session has begun; a parked or created run has none.
         finished: A session.stop was folded and no later execution began.
         mode: The session's mode, "" until a start names it.
         execution_id: The current execution's id, "" until its start is read.
         executions: One plus the resumed executions.
         task_label: The first task and the latest resume steer.
-        stop_reason: The session.stop reason word, "" while an execution runs.
+        stop_reason: The session.stop reason word, "" while the session runs.
         stopped_by: The cause recorded by a stopped child, empty for a direct stop.
         verification: The final verification word, or None when unknown.
         verify_scoped: The judging gate ran scoped.
@@ -557,7 +557,7 @@ class SessionState:
         tool_count: The calls this execution dispatched, a finish tool apart, as the
             conversation's end line counts them; `len(tool_calls)` is a bounded window.
         recent_diffs: The bounded auto-commit diffs, latest last, for task filtering.
-        started: An execution has begun; a parked or created run has none.
+        started: The session has begun; a parked or created run has none.
         finished: A session.stop was folded and no later execution began.
         verification: The final verification word, or None when unknown.
         verify_scoped: The judging gate ran scoped.

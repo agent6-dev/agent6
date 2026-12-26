@@ -58,9 +58,9 @@ Return one listing row as JSON, the shape `sessions list --json` and `/api/hub` 
 - `status_level` (`str`): The status presentation level.
 - `last_activity` (`float`): The last activity time in epoch seconds.
 - `when` (`str`): The rendered last activity time.
-- `cost_usd` (`float | None`): Cumulative spend in USD across executions.
+- `cost_usd` (`float | None`): The session's cumulative spend in USD.
 - `usd_partial` (`bool`): Whether unpriced usage makes spend a lower bound.
-- `plan_observed_points` (`float`): The plan movement observed across executions, in points.
+- `plan_observed_points` (`float`): The plan movement observed over the session, in points.
 - `plan_cap` (`float`): The subscription points cap.
 - `usage` (`str`): The rendered usage cell: plan points, dollars, or both.
 - `model` (`str`): The resolved provider/model route.
@@ -251,7 +251,7 @@ Each approval has `head` and `payload` fields and each commit has a `label`.
 - `log_count` (`int`): The monotonic count of log lines ever; a live viewer diffs on it, since `len(log_tail)` freezes once the window saturates.
 - `tool_count` (`int`): The calls this execution dispatched, a finish tool apart, as the conversation's end line counts them; `len(tool_calls)` is a bounded window.
 - `recent_diffs` (`tuple[DiffView, ...]`): The bounded auto-commit diffs, latest last, for task filtering.
-- `started` (`bool`): An execution has begun; a parked or created run has none.
+- `started` (`bool`): The session has begun; a parked or created run has none.
 - `finished` (`bool`): A session.stop was folded and no later execution began.
 - `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final verification word, or None when unknown.
 - `verify_scoped` (`bool`): The judging gate ran scoped.
@@ -416,7 +416,7 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `images[].sha256` (`str`): The SHA-256 of the stored bytes, in hex.
 - `level` (`int`): The warning's escalation level.
 - `messages` (`int`): Number of conversation messages.
-- `mode` (`str`): The execution mode.
+- `mode` (`str`): The session mode.
 - `model` (`str`): Model identifier.
 - `model_call_id` (`str`): Identifier pairing the model call with its result.
 - `name` (`str`): Tool or skill name.
@@ -470,7 +470,7 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `tool` (`str`): The repeated tool's name.
 - `tree_before` (`str`): Content identifier observed before verification.
 - `trigger` (`str`): The action that triggered the gate or panel.
-- `turn` (`int`): The execution's turn number.
+- `turn` (`int`): The session's turn number.
 - `user_task` (`str`): The displayed task text.
 - `verify_id` (`str`): Verification attempt identifier.
 - `version` (`int`): Review-state version after the action.
@@ -512,7 +512,7 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `provider.empty_tool_call_retry`: A provider response with empty tool calls was retried. Shared fields: `attempt`, `stop_reason`.
 - `review.finding.reopened`: An operator reopened a finding. Shared fields: `finding_id`, `request_id`, `source`, `version`, `reason`.
 - `review.fix.failed`: A finding's fix request could not be delivered. Shared fields: `finding_id`, `request_id`, `source`, `version`, `error`.
-- `review.fix.submitted`: A finding's fix request reached an execution. Shared fields: `finding_id`, `request_id`, `source`, `version`, `execution_id`.
+- `review.fix.submitted`: A finding's fix request reached a session. Shared fields: `finding_id`, `request_id`, `source`, `version`, `execution_id`.
 - `session.stranded`: A finished run left edits uncommitted and made no commit.
 - `standing.resumed`: A standing goal resumed after absorbing a soft stop. Shared fields: `reason`, `task_id`, `turn`.
 - `standing.set`: The operator set a standing goal. Shared fields: `task_id`, `title`.
@@ -758,7 +758,8 @@ Shared fields: `text`, `error`.
 ### driver.set
 A pick changed the role, the model or the effort that runs the session.
 
-- `mode` (`str`): The session mode.
+Shared fields: `mode`.
+
 - `role` (`str`): The role the session runs as.
 - `provider` (`str`): The provider entry's name.
 - `model` (`str`): The model id.
@@ -1116,7 +1117,7 @@ Shared fields: `text`, `chars`.
 - `count` (`int`): Total pinned instructions.
 
 ### pin.restored
-A resumed or forked execution restored pinned instructions.
+A resumed or forked session restored pinned instructions.
 
 - `pins` (`list`): The full list of pinned instructions.
 - `count` (`int`): Total pinned instructions.
@@ -1289,7 +1290,7 @@ This session left no resume point, so the editor's next prompt started another.
 - `new_session_id` (`str`): Identifier of the session that replaced this one.
 
 ### session.resume
-Emitted at the start of every resumed execution.
+Emitted each time a session resumes.
 
 Shared fields: `session_id`, `user_task`, `mode`, `turn`, `messages`, `execution_id`, `ancestors` (optional), `ancestors[].session_id`, `ancestors[].execution_id`.
 
@@ -1379,7 +1380,7 @@ Shared fields: `name`, `panel_id` (optional), `provider_tool_call_id` (optional)
 - `execution_id` (`str, optional`): The dispatching execution; null in a journal written before ids.
 - `model_call_id` (`str, optional`): The model call whose response made the call; null for a harness-run tool.
 - `reviewer_index` (`int, optional`): The reviewer's roster position; null outside a reviewer.
-- `turn` (`int, optional`): The execution's turn number; null for a harness-run tool.
+- `turn` (`int, optional`): The session's turn number; null for a harness-run tool.
 
 ### tool.result
 A dispatched tool returned its result or refusal.
@@ -1391,7 +1392,7 @@ Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id`
 - `execution_id` (`str, optional`): The dispatching execution; null in a journal written before ids.
 - `model_call_id` (`str, optional`): The model call whose response made the call; null for a harness-run tool.
 - `reviewer_index` (`int, optional`): The reviewer's roster position; null outside a reviewer.
-- `turn` (`int, optional`): The execution's turn number; null for a harness-run tool.
+- `turn` (`int, optional`): The session's turn number; null for a harness-run tool.
 - `exit_code` (`int, optional`): A command's exit code; null while it runs in the background or when unknown.
 - `duration_s` (`float, optional`): A command's wall-clock seconds until the result.
 - `timed_out` (`bool, optional`): Whether the runner ended the command at its deadline.
@@ -1527,7 +1528,7 @@ Keep a session's evidence derived from its journal and manifest.
 - `setups` (`tuple[SetupEvidence, ...]`): Every recorded setup result.
 - `jobs` (`tuple[JobsObservation, ...]`): Job-settlement observations.
 - `environments` (`tuple[EnvironmentObservation, ...]`): Environment lifecycle observations.
-- `acquisitions` (`tuple[AcquisitionObservation, ...]`): The container leases the run's executions acquired.
+- `acquisitions` (`tuple[AcquisitionObservation, ...]`): The container leases the session acquired.
 - `children` (`tuple[ChildView, ...]`): The session's children, from its dispatch records or its children's lineage.
 - `cache_usage` (`CacheUsage`): Session-wide worker cache use and post-compaction input.
 - `child_verification` (`ChildVerification | None`): The full pass a child recorded on the final tree, when used.
@@ -1710,7 +1711,7 @@ Fold immutable target history and its current execution binding.
 
 The run's usage as every surface shows it, each amount with one lifetime.
 
-- `session` (`SessionUsage`): The usage across every execution.
+- `session` (`SessionUsage`): The usage of the whole session.
 - `tracker` (`TrackerUsage`): The current budget tracker's usage beside its caps.
 - `account` (`AccountReading | None`): The latest subscription account reading; None before a plan call runs.
 - `prior_model_tokens` (`TokenBreakdown`): Counts banked when a resume starts a fresh tracker.
@@ -1945,13 +1946,13 @@ What the parent did with a child's work.
 
 Where a session stands, as every fold reads it.
 
-- `started` (`bool`): An execution has begun; a parked or created run has none.
+- `started` (`bool`): The session has begun; a parked or created run has none.
 - `finished` (`bool`): A session.stop was folded and no later execution began.
 - `mode` (`str`): The session's mode, "" until a start names it.
 - `execution_id` (`str`): The current execution's id, "" until its start is read.
 - `executions` (`int`): One plus the resumed executions.
 - `task_label` (`TaskLabel`): The first task and the latest resume steer.
-- `stop_reason` (`str`): The session.stop reason word, "" while an execution runs.
+- `stop_reason` (`str`): The session.stop reason word, "" while the session runs.
 - `stopped_by` (`Literal['', 'parent', 'deadline', 'budget', 'parent_exit']`): The cause recorded by a stopped child, empty for a direct stop.
 - `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final verification word, or None when unknown.
 - `verify_scoped` (`bool`): The judging gate ran scoped.
@@ -2029,13 +2030,13 @@ Identify the immutable trees and path coverage of a review.
 
 ### SessionUsage
 
-The session's usage across every execution, what the listings' usage cell shows.
+The whole session's usage, what the listings' usage cell shows.
 
 - `usd_observed_credits` (`float`): The account balance declines inside those readings.
-- `usd` (`float`): The USD cap readings banked across executions.
-- `usd_partial` (`bool`): Some execution's call had no price, so `usd` is a lower bound.
-- `plan_observed_points` (`float`): The plan movement observed across every execution, in points.
-- `unmetered_tokens` (`int`): Fallback tokens across every execution, including settled descendants.
+- `usd` (`float`): The USD cap readings banked over the session.
+- `usd_partial` (`bool`): Some call of the session had no price, so `usd` is a lower bound.
+- `plan_observed_points` (`float`): The plan movement observed over the session, in points.
+- `unmetered_tokens` (`int`): Fallback tokens over the whole session, including settled descendants.
 - `settled_children` (`tuple[str, ...]`): Child sessions whose spend is durably included in the journal.
 
 ### TrackerUsage
