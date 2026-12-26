@@ -18,6 +18,7 @@ from textual import widgets
 
 from agent6 import errors, paths
 from agent6.app import fork, reporter, undo
+from agent6.models import choices
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import process
 from agent6.ui import spawn
@@ -79,7 +80,7 @@ def test_a_live_undo_hands_both_resumes_to_the_fork_under_the_picks(
             assert app.continue_as == "fork-child-AAAAAA"
             assert bar.text == "name it better"
             assert "continue as fork-child-AAAAAA" in str(bar.border_title)
-            app.resume_picks = composer.ResumePicks(preset="no_review", model="o/m")
+            app.resume_picks = choices.Picks(preset="no_review", model="o/m")
             app.submit_instruction("name it much better")
             await app.workers.wait_for_complete()
             assert spawned == [("fork-child-AAAAAA", "name it much better", "no_review", "o/m")]

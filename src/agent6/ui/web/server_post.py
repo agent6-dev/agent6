@@ -7,8 +7,10 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING, Any
 
+from agent6 import directive
 from agent6.config import validation
-from agent6.ui import parallel_preview, spawn
+from agent6.models import choices
+from agent6.ui import parallel_preview, spawn, typed_picks
 from agent6.ui.web import actions, auth, model, review_routes, server_bodies, server_files
 
 if TYPE_CHECKING:
@@ -55,7 +57,7 @@ def route_post(handler: server._Handler, path: str) -> None:  # noqa: PLR0911
             functools.partial(server_files.route_git_post, handler, path.removeprefix("/api/git/")),
         )
         return
-    if path in ("/api/parallel_preview", "/api/session/new"):
+    if path in ("/api/parallel_preview", "/api/pick", "/api/session/new"):
         route_composer_post(handler, path)
         return
     if path in ("/api/sessions/prune", "/api/sessions/remove_asks"):
@@ -97,7 +99,7 @@ def route_post(handler: server._Handler, path: str) -> None:  # noqa: PLR0911
 
 
 def route_composer_post(handler: server._Handler, path: str) -> None:
-    """Preview a composer draft or start it as new work.
+    """Preview a composer draft, take a typed pick, or start new work.
 
     Attributes:
         session_id: The session created by new work.
@@ -107,6 +109,9 @@ def route_composer_post(handler: server._Handler, path: str) -> None:
         handler: The current request handler.
         path: The requested route path.
     """
+    if path == "/api/pick":
+        post_pick(handler)
+        return
     if path == "/api/parallel_preview":
         draft = server_bodies.ParallelPreviewBody.model_validate(handler.read_body())
         preview = parallel_preview.describe(
@@ -140,6 +145,39 @@ def route_composer_post(handler: server._Handler, path: str) -> None:
     if session_id and message:
         payload["message"] = message
     ok_or_err(handler, session_id is not None, payload, message)
+
+
+def post_pick(handler: server._Handler) -> None:
+    """Answer a `/model`, `/effort` or `/preset` line; the page sets the picker that it names.
+
+    Attributes:
+        picker: The picker: `model`, `effort` or `preset`.
+        value: The value it takes; empty on its row that adds no flag.
+        label: The text of that row.
+        text: The line to show: the pick, or the present value for a word alone.
+
+    Args:
+        handler: The current request handler.
+    """
+    body = server_bodies.PickBody.model_validate(handler.read_body())
+    session_dir = model.session_dir_for(handler.cwd, body.session_id) if body.session_id else None
+    if body.session_id and session_dir is None:
+        handler.send_json({"error": f"no session {body.session_id!r}"}, status=404)
+        return
+    if (typed := directive.parse_pick(body.text)) is None:
+        ok_or_err(handler, False, {}, f"{body.text!r} is no /model, /effort or /preset line")
+        return
+    outcome = typed_picks.next_pick(
+        *typed,
+        choices.Picks(body.preset, body.model, body.effort),
+        cwd=handler.cwd,
+        config_paths=handler.config_paths,
+        mode=body.mode,
+        session_dir=session_dir,
+    )
+    name = typed[0]
+    row = {"picker": name, "value": getattr(outcome.picks, name), "label": outcome.label}
+    ok_or_err(handler, outcome.did, {**row, "text": outcome.said}, outcome.said)
 
 
 def route_findings_post(handler: server._Handler, session_id: str, rest: list[str]) -> None:

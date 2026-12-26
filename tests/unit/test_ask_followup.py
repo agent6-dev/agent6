@@ -354,14 +354,16 @@ def test_a_follow_up_takes_what_the_command_page_lists_for_ask(
     rows = [row for row in directive.COMMANDS if "ask -i" in row.accepts]
     refused = [row.name for row in directive.COMMANDS if "ask -i" in row.refuses]
     typed = {
+        "/model": "/model",
+        "/effort": "/effort",
+        "/preset": "/preset",
         "/pin": "/pin keep it short",
         "/review": "/review HEAD",
         "/<skill>": "/tidy the notes",
         "/undo": "/undo",
     }
     at_the_prompt = ["/cost", "/reset", "/exit", "/quit"]
-    picks = ["/effort", "/model", "/preset"]
-    assert sorted(row.name for row in rows) == sorted([*typed, *at_the_prompt, *picks])
+    assert sorted(row.name for row in rows) == sorted([*typed, *at_the_prompt])
     assert set(refused) == {
         row.name for row in directive.COMMANDS if {"next", "plan/ask"} & row.refuses
     } - {"/pin", "/undo"}
@@ -389,6 +391,8 @@ def test_a_follow_up_takes_what_the_command_page_lists_for_ask(
     acted = _types(asks / "root", "pin.added", "steer.skill", "session.undone")
     assert acted == ["pin.added", "steer.skill", "session.undone"], shown
     assert "Review: /review HEAD" in json.dumps([call["messages"] for call in calls]), shown
+    # Each word alone shows its value and starts nothing.
+    assert all(f"[agent6] {name}: " in shown for name in ("model", "effort", "preset")), shown
     assert "Token + cost summary:" in shown and "the next question starts a new session" in shown
 
 

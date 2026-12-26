@@ -186,25 +186,10 @@ class SteerCompletions(widgets.Static):
 _INPUT_MAX_ROWS = 6  # the steer bar grows to this many rows, then scrolls internally
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class ResumePicks:
-    """What the resume row's picks give the next message's flags; "" adds no flag.
-
-    Attributes:
-        preset: The preset.
-        model: The role or the `provider/model`.
-        effort: The reasoning effort.
-    """
-
-    preset: str = ""
-    model: str = ""
-    effort: str = ""
-
-
 class ResumeHost(Protocol):
     """What a resume row reads and writes on its host app."""
 
-    resume_picks: ResumePicks
+    resume_picks: choices.Picks
 
     def resume_rows(self) -> dict[str, list[choices.Row]]:
         """Return each picker's rows under the picks, by the pick's name."""
@@ -232,7 +217,7 @@ class ResumeOptions(containers.Vertical):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._rows: dict[str, list[choices.Row]] = {}
-        self._read_for: ResumePicks | None = None  # the picks the rows follow; None when stale
+        self._read_for: choices.Picks | None = None  # the picks the rows follow; None when stale
 
     @override
     def compose(self) -> app.ComposeResult:

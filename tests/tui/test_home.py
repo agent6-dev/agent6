@@ -498,7 +498,7 @@ def test_new_task_view_starts_the_chosen_mode_and_preset(
             app.screen.query_one("#draft-preset", widgets.Select).value = "review"
             bar.focus()
             await pilot.pause()
-            assert composer.complete_steer("/p", mode=bar.mode) is None
+            assert composer.complete_steer("/pa", mode=bar.mode) is None
             assert composer.complete_steer("/r", mode=bar.mode) == "/review "
             await pilot.press("a", "ctrl+j", "b", "enter")
             deadline = time.monotonic() + 10
@@ -1747,9 +1747,10 @@ def test_new_task_view_model_box_follows_the_mode_and_preset(
         *,
         mode: str = "run",
         preset: str = "",
+        picked: str = "",
         session_dir: pathlib.Path | None = None,
     ) -> list[choices.Row]:
-        del session_dir
+        del picked, session_dir
         first = choices.default_label(resolved.get((mode, preset), ""))
         return [choices.Row("", first), choices.Row("o/a", "o/a"), choices.Row("o/b", "o/b")]
 
@@ -1840,9 +1841,10 @@ def test_new_task_view_model_box_says_none_when_no_route_resolves(
         *,
         mode: str = "run",
         preset: str = "",
+        picked: str = "",
         session_dir: pathlib.Path | None = None,
     ) -> list[choices.Row]:
-        del session_dir
+        del picked, session_dir
         first = choices.default_label(resolved.get((mode, preset), ""))
         return [choices.Row("", first), choices.Row("o/a", "o/a"), choices.Row("o/b", "o/b")]
 

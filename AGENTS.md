@@ -100,7 +100,7 @@ uv run ruff check && uv run ruff format --check && \
 ### Architecture
 
 - **Layering** is `ui -> app -> harness -> tools -> sandbox`; a layer imports only below itself.
-  `ui/` is the presentation layer and composition root: the four front-ends (`ui/cli`, `ui/tui`, `ui/web`, `ui/acp`) plus the shared helpers `ui/spawn.py`, `ui/notify.py`, `ui/steer.py`, `ui/directive_actions.py`, `ui/directive_completion.py`, `ui/path_completion.py`, `ui/operator_images.py`, `ui/parallel_preview.py`, `ui/btw.py`, `ui/keymap.py` and `ui/mcp_server.py` and the `ui/telemetry` exporter, over the shared headless read-model fold (`viewmodel`).
+  `ui/` is the presentation layer and composition root: the four front-ends (`ui/cli`, `ui/tui`, `ui/web`, `ui/acp`) plus the shared helpers `ui/spawn.py`, `ui/notify.py`, `ui/steer.py`, `ui/directive_actions.py`, `ui/directive_completion.py`, `ui/path_completion.py`, `ui/operator_images.py`, `ui/parallel_preview.py`, `ui/btw.py`, `ui/keymap.py`, `ui/mcp_server.py` and `ui/typed_picks.py` and the `ui/telemetry` exporter, over the shared headless read-model fold (`viewmodel`).
 - **tach maps the design.** Write the code the design wants and let tach and strict pyrefly follow it.
 
 ## Security invariants

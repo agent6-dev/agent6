@@ -17,6 +17,7 @@ from textual import widgets
 from textual.widgets._select import SelectCurrent
 
 from agent6 import paths
+from agent6.models import choices
 from agent6.ui import spawn
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, home, new_work
@@ -219,7 +220,7 @@ def test_a_pick_in_the_resume_row_goes_out_with_one_message(
                 "the row to show the record",
             )
             assert _shown(_picker(row, "effort")) == "high (as recorded)"
-            assert app.resume_picks == composer.ResumePicks()
+            assert app.resume_picks == choices.Picks()
             await _send(app, pilot, "and the tests")
             assert flags[-1] == []
 
@@ -320,13 +321,13 @@ def test_a_role_only_the_picked_preset_has_leaves_with_it(repo: pathlib.Path) ->
             )
             _picker(row, "model").value = "tiny"
             await pilot.pause()
-            assert app.resume_picks == composer.ResumePicks(preset="cheap", model="tiny")
+            assert app.resume_picks == choices.Picks(preset="cheap", model="tiny")
             _picker(row, "preset").value = "none"
             await waits.wait_for(
                 pilot, lambda: "tiny" not in _values(_picker(row, "model")), "the config's roles"
             )
             assert _shown(_picker(row, "model")) == "chatgpt/gpt-6.3-astra (as recorded)"
-            assert app.resume_picks == composer.ResumePicks(preset="none")
+            assert app.resume_picks == choices.Picks(preset="none")
 
     asyncio.run(scenario())
 

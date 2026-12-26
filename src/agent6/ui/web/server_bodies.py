@@ -103,6 +103,26 @@ class ParallelPreviewBody(Body):
     session_id: str = ""
 
 
+class PickBody(Body):
+    """A `/model`, `/effort` or `/preset` line, typed where a message starts an execution.
+
+    Attributes:
+        text: The line.
+        mode: The mode of new work; a resume keeps the recorded one.
+        preset: The value of the preset picker beside the composer.
+        model: The value of the model picker.
+        effort: The value of the effort picker.
+        session_id: The run to resume. An empty id starts new work.
+    """
+
+    text: str
+    mode: kinds.ResumableMode = "run"
+    preset: str = ""
+    model: str = ""
+    effort: kinds.EffortSetting | Literal[""] = ""
+    session_id: str = ""
+
+
 class SteerBody(Body):
     """A steer body.
 

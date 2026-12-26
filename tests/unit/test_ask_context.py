@@ -426,7 +426,8 @@ def test_the_ask_prompt_starts_a_session_then_resumes_it(
     assert second[:2] == ("start", "another") and second[3] == ""
     assert second[2] not in ("", "X")
     shown = capsys.readouterr().err
-    note = "type a question, or /review /exit /cost /quit /reset (Ctrl-D exits)."
+    takes = "/review /model /effort /preset /exit /cost /quit /reset"
+    note = f"type a question, or {takes} (Ctrl-D exits)."
     assert f"{note} A follow-up also takes /pin and /undo." in shown
     after_first, after_follow_up, after_reset = shown.split("Token + cost summary:")[1:]
     assert "calls=1 $0.01" in after_first

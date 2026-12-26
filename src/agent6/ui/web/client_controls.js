@@ -116,6 +116,20 @@ function fillRows(select, rows, pick = select.value) {
   select.replaceChildren(...rows.map(r => new Option(r.label, r.value)));
   select.value = rows.some(r => r.value === pick) ? pick : '';
 }
+// The pattern matches directive.parse_pick.
+const PICK_LINE = /^\s*(?:\/now\s+)?\/(?:effort|model|preset)(?!\S)/i;
+// Set the picker that a line names, for the next message to take, and return its name, or '' for a value only shown.
+async function typePick(text, picks, place) {
+  const { preset, model, effort } = picks;
+  const d = await postJSON('/api/pick', { text, preset: preset.value, model: model.value, effort: effort.value, ...place });
+  toast(d.text);
+  const select = picks[d.picker];
+  if (select.value === d.value) return '';
+  if (![...select.options].some(o => o.value === d.value)) select.append(new Option(d.label, d.value));
+  select.value = d.value;
+  select.dispatchEvent(new Event('input', { bubbles: true }));
+  return d.picker;
+}
 const pickedName = (select) => (select.selectedOptions[0]?.text || '').replace(/ \((config default|as recorded)\)$/, '');
 // A role's row holds its model in brackets: the role is the pick.
 const pickedModel = (select) => {

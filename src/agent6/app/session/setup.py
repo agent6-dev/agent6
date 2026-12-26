@@ -339,6 +339,7 @@ def load_session_config(
     sandbox_overrides: SandboxOverrides | None = None,
     model: str | kinds.SessionDriver | None = None,
     effort: kinds.EffortPick | None = None,
+    sets_git_policy: bool = True,
 ) -> layer_data.EffectiveConfig:
     """Load the config a session starts or resumes under, the same way at every entry point.
 
@@ -354,6 +355,8 @@ def load_session_config(
         model: A typed `--model` selector, parsed once here, or a record's driver applied as is.
         effort: The reasoning effort this execution runs at; `inherit` takes the role's from the
             config, and None keeps the one of the record, of the picked role or of the config.
+        sets_git_policy: Whether this process's git operations run under the config from here on;
+            False for a check of the flags alone.
 
     Returns:
         The effective config, checked runnable for the mode's role.
@@ -378,7 +381,8 @@ def load_session_config(
         if isinstance(preset, kinds.RankedPreset):
             sources["agent6.preset"] = "execution"
     cfg = effective.config
-    apply_git_ops_policy(cfg)
+    if sets_git_policy:
+        apply_git_ops_policy(cfg)
     if budget_overrides is not None:
         cfg = budget_overrides.apply(cfg)
         sources.update(

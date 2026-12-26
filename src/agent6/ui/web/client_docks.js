@@ -47,7 +47,7 @@ function newWorkDock(presets, presetDefault, sessions) {
   const effort = el('select', 'field');
   fillRows(effort, [{ value: '', label: '…' }]);
   const restore = (select, value) => { if (value && [...select.options].some(o => o.value === value)) select.value = value; };
-  const modelRows = () => getJSON('/api/model_routes?mode=' + encodeURIComponent(mode.value) + '&preset=' + encodeURIComponent(preset.value) + '&model=' + encodeURIComponent(model.value));
+  const modelRows = () => getJSON('/api/model_routes?mode=' + encodeURIComponent(mode.value) + '&preset=' + encodeURIComponent(preset.value) + '&model=' + encodeURIComponent(model.value || draft.model || ''));
   const followModel = async () => {
     const request = routeRequest, asked = model.value;
     try {
@@ -60,8 +60,9 @@ function newWorkDock(presets, presetDefault, sessions) {
     effort.dispatchEvent(new Event('input', { bubbles: true }));
   };
   let routeRequest = 0;
-  const fillRoutes = async () => {
+  const fillRoutes = async (keep = '') => {
     const request = ++routeRequest;
+    if (keep) draft.model = keep;
     cap.placeholder = '…';
     cap.dispatchEvent(new Event('input', { bubbles: true }));
     model.value = '';
@@ -90,7 +91,7 @@ function newWorkDock(presets, presetDefault, sessions) {
   restore(mode, draft.mode); restore(preset, draft.preset); restore(seed, pending.seed_from || draft.seed);
   worktree.checked = !!draft.worktree; cap.value = draft.cap || '';
   fold(!!(seed.value || cap.value));
-  mode.onchange = () => { followMode(); fillRoutes(); }; preset.onchange = fillRoutes; model.onchange = followModel; fillRoutes(); followMode();
+  mode.onchange = () => { followMode(); fillRoutes(); }; preset.onchange = () => fillRoutes(); model.onchange = followModel; fillRoutes(); followMode();
   const go = el('button', 'primary', 'Start');
   const attached = attachImages(task, root, () => go.sync());
   let started = false;
@@ -99,6 +100,15 @@ function newWorkDock(presets, presetDefault, sessions) {
     if (task.value.trim() === '/help') {
       task.value = ''; task.dispatchEvent(new Event('input', { bubbles: true }));
       return openCommandHelp(commandRows());
+    }
+    if (PICK_LINE.test(task.value)) {
+      try {
+        const name = await typePick(task.value, { preset, model, effort }, { mode: mode.value });
+        if (name === 'preset') fillRoutes(model.value); // a preset picked in its list resets the model
+        if (name === 'model') followModel();
+        task.value = ''; task.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (e) { toast(e.message, true); }
+      return;
     }
     task.readOnly = true;
     try {

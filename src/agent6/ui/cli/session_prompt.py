@@ -4,14 +4,18 @@
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import os
 import pathlib
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 
 from agent6 import budget, budget_summary, directive, errors, kinds, paths
 from agent6.app.session import setup as session_setup
+from agent6.models import choices
 from agent6.sessions import id, layout
+from agent6.ui import typed_picks
 from agent6.ui.cli import common, resume, run, steer_tty
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
@@ -56,6 +60,78 @@ def follow_up_on_offer(session_dir: pathlib.Path) -> bool:
     return ended and not listing.resume_blocker(session_dir)
 
 
+@dataclasses.dataclass(slots=True)
+class _TypedPicks:
+    """The picks typed at a prompt, which hold until an execution has started with them.
+
+    Attributes:
+        config_paths: The invocation's `--config`.
+        mode: The mode of a session that the prompt starts.
+        picks: The picks.
+    """
+
+    config_paths: tuple[pathlib.Path, ...]
+    mode: str = "run"
+    picks: choices.Picks = dataclasses.field(default_factory=choices.Picks)
+
+    def take(
+        self, line: str, session_dir: pathlib.Path | None, flags: choices.Picks | None = None
+    ) -> bool:
+        """Act on a line that is a pick and say what it did.
+
+        Args:
+            line: The typed line.
+            session_dir: The session that the next line resumes; None for a new one.
+            flags: What the next execution would take now; None for the picks alone.
+
+        Returns:
+            Whether the line was one.
+        """
+        if (typed := directive.parse_pick(line)) is None:
+            return False
+        name, value = typed
+        outcome = typed_picks.next_pick(
+            name,
+            value,
+            flags or self.picks,
+            cwd=pathlib.Path.cwd(),
+            config_paths=self.config_paths,
+            mode=self.mode,
+            session_dir=session_dir,
+        )
+        if not outcome.did:
+            common.error(outcome.said)
+        else:
+            common.note(outcome.said)
+            if value:
+                self.picks = dataclasses.replace(self.picks, **{name: value})
+        return True
+
+    @contextlib.contextmanager
+    def sent(self, session_dir: pathlib.Path | None) -> Generator[None]:
+        """Drop the picks when the block started an execution, whose session has recorded them.
+
+        Args:
+            session_dir: The session that the block starts or resumes.
+
+        Yields:
+            Nothing.
+        """
+        before = _last_execution(session_dir)
+        try:
+            yield
+        finally:
+            if _last_execution(session_dir) != before:
+                self.picks = choices.Picks()
+
+
+def _last_execution(session_dir: pathlib.Path | None) -> str:
+    """Return the last execution that a session's journal holds, "" for none."""
+    if session_dir is None:
+        return ""
+    return session_log.scan_session_log(session_dir / layout.LOGS_NAME).execution_id or ""
+
+
 def end_of_session_prompt(
     *,
     rc: int,
@@ -70,7 +146,8 @@ def end_of_session_prompt(
 
     Each answer runs one resume execution carrying that text as the operator's
     instruction, under the invocation's own overrides and the session's recorded role and
-    model. `/exit` or EOF prints the line that picks the session back up; nothing is sealed.
+    model. A typed `/model`, `/effort` or `/preset` goes out as its flag with the next answer that
+    starts one. `/exit` or EOF prints the line that picks the session back up; nothing is sealed.
 
     Args:
         rc: The exit code of the execution that just ended.
@@ -85,6 +162,7 @@ def end_of_session_prompt(
         The last execution's exit code. A refusal (exit 2) ends the asking; a failure or a
         declined `/undo` does not.
     """
+    typed = _TypedPicks(config_paths)
     while True:
         try:
             answer = ask(_NEXT_PROMPT).strip()
@@ -95,6 +173,8 @@ def end_of_session_prompt(
             return rc
         if not answer:
             continue
+        if typed.take(answer, session_dir):
+            continue
         if (problem := common.steer_problem(answer, "next")) is not None:
             print(f"[agent6] {problem}", file=sys.stderr)
             continue
@@ -102,21 +182,25 @@ def end_of_session_prompt(
             # A lone slash word is a composer command or a typo; sent, it would cost a model call.
             print(
                 f"[agent6] {answer!r} is not sent as a task: this prompt takes a"
-                " follow-up instruction (a new execution), /undo, or /exit; slash"
-                " commands work in the pause menu and the TUI/web composers.",
+                " follow-up instruction (a new execution), /model, /effort, /preset, /undo, or"
+                " /exit; slash commands work in the pause menu and the TUI/web composers.",
                 file=sys.stderr,
             )
             continue
         try:
-            code = resume._cmd_resume(
-                config_paths,
-                session_id,
-                force=False,
-                from_next_prompt=True,
-                steer=answer,
-                budget_overrides=budget_overrides,
-                sandbox_overrides=sandbox_overrides,
-            )
+            with typed.sent(session_dir):
+                code = resume._cmd_resume(
+                    config_paths,
+                    session_id,
+                    force=False,
+                    from_next_prompt=True,
+                    steer=answer,
+                    budget_overrides=budget_overrides,
+                    sandbox_overrides=sandbox_overrides,
+                    preset=typed.picks.preset,
+                    model=typed.picks.model,
+                    effort=typed.picks.effort_flag,
+                )
         except KeyboardInterrupt:
             # Ctrl-C outside the loop leaves as an exception.
             code = session_status.EXIT_OPERATOR_STOP
@@ -141,6 +225,29 @@ def _read_question() -> str | None:
         return None
 
 
+def _continued(state: pathlib.Path, bucket: str, session_id: str) -> str:
+    """Return the session that goes on for one, "" for none: the fork of the last `/undo`."""
+    while session_id and (
+        fork := session_log.scan_session_log(
+            layout.SessionLayout(state, session_id, subdir=bucket).logs_path
+        ).undone_to
+    ):
+        session_id = fork
+    return session_id
+
+
+def _ask_banner() -> str:
+    """Return the line that opens the `ask>` prompt: what it takes, from the command table."""
+    rows = directive.commands_for("ask -i")
+    # These act on the session a first question starts.
+    later = [c.name for c in rows if "resume" in c.accepts and "plan/ask" not in c.accepts]
+    commands = " ".join(c.name for c in rows if c.name not in later)
+    return (
+        f"ask REPL: type a question, or {commands} (Ctrl-D exits)."
+        f" A follow-up also takes {' and '.join(later)}."
+    )
+
+
 def ask_prompt(
     config_paths: tuple[pathlib.Path, ...],
     question: str | None,
@@ -159,7 +266,8 @@ def ask_prompt(
 
     The first question starts a session, and each later one resumes it with the question as
     its steer, under the invocation's own overrides. A session `/undo` took back is resumed as
-    its fork. The prompt stays after every end and every refusal.
+    its fork. A typed `/model`, `/effort` or `/preset` goes out as its flag with the next question
+    that starts an execution. The prompt stays after every end and every refusal.
 
     Args:
         config_paths: The invocation's `--config`.
@@ -177,14 +285,7 @@ def ask_prompt(
     Returns:
         The last question's exit code; 0 when none was asked.
     """
-    rows = directive.commands_for("ask -i")
-    # These act on the session a first question starts.
-    later = [c.name for c in rows if "resume" in c.accepts and "plan/ask" not in c.accepts]
-    commands = " ".join(c.name for c in rows if c.name not in later)
-    common.note(
-        f"ask REPL: type a question, or {commands} (Ctrl-D exits)."
-        f" A follow-up also takes {' and '.join(later)}."
-    )
+    common.note(_ask_banner())
     state = paths.state_dir(pathlib.Path.cwd())
     bucket = kinds.session_bucket("ask")
     rc = 0
@@ -192,12 +293,15 @@ def ask_prompt(
     named = layout.SessionLayout(state, session_id, subdir=bucket).manifest_path
     taken = named.exists()  # by an earlier command: each start under the id is refused
     cost = ["[agent6] no question has run yet."]  # what /cost prints: the latest summary
+    typed = _TypedPicks(config_paths, mode="ask")
+    command = choices.Picks(preset, model, effort or "")
 
     def keep_summary(tracker: budget.BudgetTracker) -> None:
         cost[0] = budget_summary.format_summary(tracker)
 
     while True:
         # An image alone is a first question: its text is "".
+        at_prompt = question is None
         asked, question = _read_question() if question is None else question, None
         if asked in (None, "/quit", "/q", "/exit"):
             return rc
@@ -208,54 +312,60 @@ def ask_prompt(
             resumes = ""
             common.note("the next question starts a new session.")
             continue
+        resumes = _continued(state, bucket, resumes)
+        if not (resumes or taken) and named.exists():
+            session_id = ""  # the start under it died before it ran, and left its record
+        current = resumes or session_id or id.unused_session_id(state, bucket)
+        session_dir = layout.SessionLayout(state, current, subdir=bucket).session_dir
+        # A new session takes the command's flags where nothing was typed.
+        flags = typed.picks if resumes else typed.picks.over(command)
+        if at_prompt and typed.take(asked, session_dir if resumes else None, flags):
+            continue
         try:
             if not resumes:
-                if not taken and named.exists():
-                    session_id = ""  # the start under it died before it ran, and left its record
-                started = session_id or id.unused_session_id(state, bucket)
-                session_dir = layout.SessionLayout(state, started, subdir=bucket).session_dir
                 snapshot = session_dir / "loop_state.json"
                 new = not snapshot.exists()
-                rc = run._cmd_run(
-                    config_paths,
-                    asked,
-                    mode="ask",
-                    session_id=started,
-                    context=context,
-                    interactive=True,
-                    source_session_id=source_session_id,
-                    budget_overrides=budget_overrides,
-                    sandbox_overrides=sandbox_overrides,
-                    preset=preset,
-                    model=model,
-                    effort=effort,
-                    images=images,
-                    budget_settled=keep_summary,
-                )
+                with typed.sent(session_dir):
+                    rc = run._cmd_run(
+                        config_paths,
+                        asked,
+                        mode="ask",
+                        session_id=current,
+                        context=context,
+                        interactive=True,
+                        source_session_id=source_session_id,
+                        budget_overrides=budget_overrides,
+                        sandbox_overrides=sandbox_overrides,
+                        preset=flags.preset,
+                        model=flags.model,
+                        effort=flags.effort_flag,
+                        images=images,
+                        budget_settled=keep_summary,
+                    )
                 # A follow-up resumes from the snapshot this start wrote; without one nothing ran.
                 if new and snapshot.is_file():
                     # This session took the command line's id, context and images.
-                    resumes, session_id, context, source_session_id = started, "", "", ""
+                    resumes, session_id, context, source_session_id = current, "", "", ""
                     images = ()
             elif (problem := common.steer_problem(asked, "ask -i")) is not None:
                 common.error(problem)
                 rc = 2
             else:
-                while fork := session_log.scan_session_log(
-                    layout.SessionLayout(state, resumes, subdir=bucket).logs_path
-                ).undone_to:
-                    resumes = fork
-                rc = resume._cmd_resume(
-                    config_paths,
-                    resumes,
-                    force=False,
-                    from_next_prompt=True,
-                    steer=asked,
-                    interactive=True,
-                    budget_overrides=budget_overrides,
-                    sandbox_overrides=sandbox_overrides,
-                    budget_settled=keep_summary,
-                )
+                with typed.sent(session_dir):
+                    rc = resume._cmd_resume(
+                        config_paths,
+                        current,
+                        force=False,
+                        from_next_prompt=True,
+                        steer=asked,
+                        interactive=True,
+                        budget_overrides=budget_overrides,
+                        sandbox_overrides=sandbox_overrides,
+                        preset=flags.preset,
+                        model=flags.model,
+                        effort=flags.effort_flag,
+                        budget_settled=keep_summary,
+                    )
         except errors.OperatorError as exc:
             # Printed as `entry.run_guarded` prints it, which ends any other command at exit 2.
             common.error(str(exc))

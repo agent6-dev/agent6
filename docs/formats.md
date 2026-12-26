@@ -1968,7 +1968,7 @@ Source: `ui.web.server_post.route_post`.
 
 ### Composer POST result fields
 
-Preview a composer draft or start it as new work.
+Preview a composer draft, take a typed pick, or start new work.
 
 Source: `ui.web.server_post.route_composer_post`.
 
@@ -2937,6 +2937,19 @@ Source: `ui.web.server_bodies.ParallelPreviewBody`.
 - `text` (`str`): The unsent text.
 - `preset` (`str`): The selected preset override.
 - `session_id` (`str`): The run to steer or resume. An empty id starts new work.
+
+### PickBody
+
+A `/model`, `/effort` or `/preset` line, typed where a message starts an execution.
+
+Source: `ui.web.server_bodies.PickBody`.
+
+- `text` (`str`): The line.
+- `mode` (`Literal['run', 'plan', 'ask']`): The mode of new work; a resume keeps the recorded one.
+- `preset` (`str`): The value of the preset picker beside the composer.
+- `model` (`str`): The value of the model picker.
+- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | Literal['']`): The value of the effort picker.
+- `session_id` (`str`): The run to resume. An empty id starts new work.
 
 ### SteerBody
 

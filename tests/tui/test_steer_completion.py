@@ -15,6 +15,7 @@ import pytest
 from textual import widgets
 
 from agent6 import directive, paths
+from agent6.models import choices
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, home, menubar, new_work
 from tests.tui import waits
@@ -357,7 +358,7 @@ def test_a_live_run_completes_the_roles_of_its_own_preset(tmp_path: pathlib.Path
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(run, config_paths=(config,))
-        app.resume_picks = composer.ResumePicks(preset="none")
+        app.resume_picks = choices.Picks(preset="none")
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             app.screen.query_one("#conv-input", composer.SteerInput).insert("/parallel te")

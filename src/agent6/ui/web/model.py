@@ -313,12 +313,13 @@ def model_routes_payload(
         config_paths: The `--config` files in command-line order.
         mode: The session mode the rows are for.
         preset: The preset the rows and the cap are read under.
-        model: The picked role or provider/model, which the first effort row follows.
+        model: The picked role or provider/model, which joins the model rows that lack it and which
+            the first effort row follows.
 
     Returns:
         The rows and the cap's label.
     """
-    models = choices.model_rows(cwd, config_paths, mode=mode, preset=preset)
+    models = choices.model_rows(cwd, config_paths, mode=mode, preset=preset, picked=model)
     efforts = choices.effort_rows(cwd, config_paths, mode=mode, preset=preset, model=model)
     return {
         "model_rows": [{"value": row.value, "label": row.label} for row in models],
@@ -353,12 +354,15 @@ def resume_defaults_payload(
         config_paths: Config overlays in command-line order.
         session_dir: The session directory.
         preset: The selected preset override.
-        model: The selected role or provider/model override, which the first effort row follows.
+        model: The selected role or provider/model override, which joins the model rows that lack it
+            and which the first effort row follows.
 
     Returns:
         The label and the rows.
     """
-    models = choices.model_rows(cwd, config_paths, preset=preset, session_dir=session_dir)
+    models = choices.model_rows(
+        cwd, config_paths, preset=preset, picked=model, session_dir=session_dir
+    )
     efforts = choices.effort_rows(
         cwd, config_paths, preset=preset, model=model, session_dir=session_dir
     )

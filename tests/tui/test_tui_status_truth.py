@@ -727,9 +727,14 @@ def test_a_resume_from_the_composer_carries_the_picked_preset(
         return ["no_review", "review"]
 
     def _rows(
-        _cwd: pathlib.Path, _cp: object, *, preset: str = "", session_dir: pathlib.Path
+        _cwd: pathlib.Path,
+        _cp: object,
+        *,
+        preset: str = "",
+        picked: str = "",
+        session_dir: pathlib.Path | None = None,
     ) -> list[choices.Row]:
-        del session_dir
+        del picked, session_dir
         first = f"o/{preset or 'a'} (config default)"
         return [choices.Row("", first), choices.Row("o/a", "o/a"), choices.Row("o/b", "o/b")]
 
@@ -757,7 +762,7 @@ def test_a_resume_from_the_composer_carries_the_picked_preset(
             row.query_one("#resume-preset", widgets.Select).value = "no_review"
             row.query_one("#resume-model", widgets.Select).value = "o/b"
             await pilot.pause()
-            assert app.resume_picks == composer.ResumePicks("no_review", "o/b")
+            assert app.resume_picks == choices.Picks("no_review", "o/b")
             app.submit_instruction("go ahead")
             await app.workers.wait_for_complete()
             await pilot.pause()
@@ -840,9 +845,14 @@ def test_the_resume_rows_name_what_a_bare_resume_runs_under(
         return "fast (as recorded)"
 
     def _rows(
-        _cwd: pathlib.Path, _cp: object, *, preset: str = "", session_dir: pathlib.Path
+        _cwd: pathlib.Path,
+        _cp: object,
+        *,
+        preset: str = "",
+        picked: str = "",
+        session_dir: pathlib.Path | None = None,
     ) -> list[choices.Row]:
-        del session_dir
+        del picked, session_dir
         first = f"o/{preset or 'a'} (config default)"
         return [choices.Row("", first), choices.Row("o/a", "o/a"), choices.Row("o/b", "o/b")]
 
@@ -872,7 +882,7 @@ def test_the_resume_rows_name_what_a_bare_resume_runs_under(
             await pilot.pause()
             await pilot.pause()
             assert labels(row) == ("fast (as recorded)", "o/no_review (config default)")
-            assert app.resume_picks == composer.ResumePicks("no_review", "o/b")
+            assert app.resume_picks == choices.Picks("no_review", "o/b")
             assert row.query_one("#resume-model", widgets.Select).value == "o/b"
             await _open_dash(app, pilot)
             dash_row = app._dash.query_one("#dash-resume", composer.ResumeOptions)

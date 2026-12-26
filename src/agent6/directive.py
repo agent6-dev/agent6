@@ -712,7 +712,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "show or set the session's model: a role or provider/model",
         "sets state",
         _PICK,
-        "agent6.ui.directive_actions.live_pick",
+        "agent6.ui.typed_picks.live_pick",
         _at("child"),
     ),
     SlashCommand(
@@ -720,7 +720,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "show or set the session's reasoning effort",
         "sets state",
         _PICK,
-        "agent6.ui.directive_actions.live_pick",
+        "agent6.ui.typed_picks.live_pick",
         _at("child"),
     ),
     SlashCommand(
@@ -728,7 +728,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "show or set the preset of the next start",
         "sets state",
         _NEXT,
-        "agent6.ui.directive_actions.live_pick",
+        "agent6.ui.typed_picks.live_pick",
         _PICK - _NEXT | _at("child"),
     ),
     SlashCommand(

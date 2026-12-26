@@ -41,7 +41,7 @@ from agent6.app import fork, reporter, stop, undo
 from agent6.models import choices
 from agent6.sessions import ipc, ipc_questions, ipc_steer, journal_types, layout, process, shells
 from agent6.sessions import manifest as sessions_manifest
-from agent6.ui import directive_actions, keymap, spawn
+from agent6.ui import directive_actions, keymap, spawn, typed_picks
 from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, prompts, theme
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import ref_read
@@ -85,7 +85,7 @@ class _SentPicks:
         before: The last execution of that session at the send, "" for none.
     """
 
-    picks: composer.ResumePicks
+    picks: choices.Picks
     session: pathlib.Path
     before: str
 
@@ -167,7 +167,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.spin = 0
         self._presets: list[str] = []
         # What a composer resume continues under; a pick stays until an execution started with it.
-        self.resume_picks = composer.ResumePicks()
+        self.resume_picks = choices.Picks()
         self._sent_picks: _SentPicks | None = None
         # The journal prefix folded at open; the reader starts after it.
         self._seed_log_count = 0
@@ -229,10 +229,16 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """Return the rows of the resume row's pickers under the picks, by the pick's name."""
         cwd, record, picks = pathlib.Path.cwd(), self._resumed_dir, self.resume_picks
         label = choices.resume_preset_label(cwd, self.config_paths, record)
+        # A typed preset can be newer than the list that the view read when it opened.
+        presets = sorted({*self._presets, picks.preset} - {""})
         return {
-            "preset": [choices.Row("", label), *(choices.Row(p, p) for p in self._presets)],
+            "preset": [choices.Row("", label), *(choices.Row(p, p) for p in presets)],
             "model": choices.model_rows(
-                cwd, self.config_paths, preset=picks.preset, session_dir=record
+                cwd,
+                self.config_paths,
+                preset=picks.preset,
+                picked=picks.model,
+                session_dir=record,
             ),
             "effort": choices.effort_rows(
                 cwd, self.config_paths, preset=picks.preset, model=picks.model, session_dir=record
@@ -708,7 +714,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """Resume this run, or the fork it continues as, with the text as its first steer.
 
         The text rides `agent6 resume --steer`, which seeds the steer files after its
-        stale-state clear; a pre-seed here would be wiped.
+        stale-state clear; a pre-seed here would be wiped. A `/model`, `/effort` or `/preset`
+        line sets the picker of its name instead, for the next message to take.
 
         Args:
             text: The instruction the new session injects at its first boundary.
@@ -718,7 +725,22 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self.notify(f"cannot resume {self.session_dir.name}: {refusal}", severity="warning")
             _restore_refused(bar, text)
             return
-        self._spawn_resume(self._sent_now(), steer=text, bar=bar)
+        if (typed := directive.parse_pick(text)) is None:
+            self._spawn_resume(self._sent_now(), steer=text, bar=bar)
+            return
+        outcome = typed_picks.next_pick(
+            *typed,
+            self.resume_picks,
+            cwd=pathlib.Path.cwd(),
+            config_paths=self.config_paths,
+            session_dir=self._resumed_dir,
+        )
+        self.notify(outcome.said, severity="information" if outcome.did else "warning")
+        if outcome.did:
+            self.resume_picks = outcome.picks
+            self._reread_resume_rows()
+        else:
+            _restore_refused(bar, text)
 
     def _resume_under(self) -> str:
         """Return the row's picks for a notice: " under preset P, model M, effort E", or ""."""
@@ -744,7 +766,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             return
         self._sent_picks = None
         if self.resume_picks == sent.picks:
-            self.resume_picks = composer.ResumePicks()
+            self.resume_picks = choices.Picks()
         self._reread_resume_rows()
 
     def _reread_resume_rows(self) -> None:

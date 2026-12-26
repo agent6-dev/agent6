@@ -41,6 +41,33 @@ class Row:
     label: str
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Picks:
+    """What the pickers of one place give the next execution's flags; "" adds no flag.
+
+    Attributes:
+        preset: The preset.
+        model: The role or the `provider/model`.
+        effort: The reasoning effort.
+    """
+
+    preset: str = ""
+    model: str = ""
+    effort: str = ""
+
+    @property
+    def effort_flag(self) -> kinds.EffortSetting | None:
+        """The effort as `--effort` hands it on; None for no pick."""
+        levels: tuple[kinds.EffortSetting, ...] = get_args(kinds.EffortSetting)
+        return next((level for level in levels if level == self.effort), None)
+
+    def over(self, other: Picks) -> Picks:
+        """Return these picks, with the other ones where these hold none."""
+        return Picks(
+            self.preset or other.preset, self.model or other.model, self.effort or other.effort
+        )
+
+
 def provider_model_choices(
     cfg: config_model.Config, provider: str, *, on_error: Callable[[str], None] | None = None
 ) -> list[str]:
@@ -212,16 +239,16 @@ def _next_config(
 
 
 def resume_preset_label(
-    cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], session_dir: pathlib.Path
+    cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], session_dir: pathlib.Path | None
 ) -> str:
-    """Return the label of a resume row's no-flag preset entry.
+    """Return the label of the preset entry that adds no flag.
 
     The recorded preset is replayed; an unreadable manifest names the config's choice.
 
     Args:
         cwd: The hub's directory.
         config_paths: The `--config` files in command-line order.
-        session_dir: The session to resume.
+        session_dir: The session to resume; None for a new one.
 
     Returns:
         The label.
@@ -237,6 +264,7 @@ def model_rows(
     *,
     mode: str = "run",
     preset: str = "",
+    picked: str = "",
     session_dir: pathlib.Path | None = None,
 ) -> list[Row]:
     """Return the `model` picker's rows for a new session or a resume.
@@ -246,6 +274,8 @@ def model_rows(
         config_paths: The `--config` files in command-line order.
         mode: The mode of a new session; a resume keeps the recorded one.
         preset: The picked preset; "" for the recorded one, else the config's.
+        picked: The picked role or `provider/model`. One that the config can run joins the rows
+            that lack it: a built-in role, or a model that no listing names.
         session_dir: The session to resume; None for a new one.
 
     Returns:
@@ -257,10 +287,15 @@ def model_rows(
     first = Row("", _model_default(cfg, record, mode))
     if cfg is None:
         return [first]
+    roles, routes = added_roles(cfg), set(route_choices(cfg))
+    if picked in cfg.models.roles:
+        roles[picked] = role_route(cfg, picked)
+    elif "/" in picked and picked.partition("/")[0] in cfg.providers:
+        routes.add(picked)
     return [
         first,
-        *(Row(role, f"{role} ({route or 'none'})") for role, route in added_roles(cfg).items()),
-        *(Row(route, route) for route in route_choices(cfg)),
+        *(Row(role, f"{role} ({route or 'none'})") for role, route in sorted(roles.items())),
+        *(Row(route, route) for route in sorted(routes)),
     ]
 
 

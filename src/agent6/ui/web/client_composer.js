@@ -241,6 +241,11 @@ function makeComposer(id) {
         })
         .catch(err => toast(err.message, true));
     }
+    if (finished && PICK_LINE.test(text)) {
+      return typePick(text, picks, { session_id: id })
+        .then(name => { if (name && name !== 'effort') readRows(); clearDraft(); })
+        .catch(err => toast(err.message, true));
+    }
     if (!finished || /^\/stop\s/i.test(text)) {
       return postJSON('/api/session/' + encodeURIComponent(id) + '/steer', attached.into({ text }))
         .then(r => { toast((r && r.message) || 'steer sent'); clearDraft(); attached.clear(); })

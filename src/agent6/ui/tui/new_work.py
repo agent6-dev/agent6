@@ -12,6 +12,7 @@ will be, and the typed text stays in the composer to fix and resend.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import pathlib
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, ClassVar, cast, override
@@ -22,9 +23,9 @@ from textual import app as textual_app
 from textual import containers, screen, widgets
 from textual.css import query
 
-from agent6 import kinds
+from agent6 import directive, kinds
 from agent6.models import choices
-from agent6.ui import parallel_preview, path_completion, spawn
+from agent6.ui import parallel_preview, path_completion, spawn, typed_picks
 from agent6.ui.tui import composer, forms, menubar, screen_chrome
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import status as session_status
@@ -184,21 +185,23 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 id="draft-checkout",
             )
             yield widgets.Static("preset", classes="picker-label")
-            preset = choices.default_preset(self.repo_cwd, self.config_paths)
             yield forms.Picker(
-                [(choices.default_label(preset), ""), *((p, p) for p in self._presets)],
-                value="",
-                allow_blank=False,
-                id="draft-preset",
+                self._preset_options(), value="", allow_blank=False, id="draft-preset"
             )
             yield widgets.Static("model", classes="picker-label")
             yield forms.Picker(
-                self._model_options("run", ""), value="", allow_blank=False, id="draft-model"
+                self._model_options("run", choices.Picks()),
+                value="",
+                allow_blank=False,
+                id="draft-model",
             )
         with forms.PickerRow(id="draft-advanced"):
             yield widgets.Static("effort", classes="picker-label")
             yield forms.Picker(
-                self._effort_options("run", "", ""), value="", allow_blank=False, id="draft-effort"
+                self._effort_options("run", choices.Picks()),
+                value="",
+                allow_blank=False,
+                id="draft-effort",
             )
             yield widgets.Static("from plan", classes="picker-label")
             yield forms.Picker(
@@ -237,47 +240,69 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         bar = self.query_one("#draft-input", composer.SteerInput)
         bar.allow_empty = bool(self.query_one("#draft-seed", widgets.Select).value)
 
-    def _model_options(self, mode: str, preset: str) -> list[tuple[str, str]]:
-        """Return the model picker's rows for a mode and a preset."""
+    def _picks(self) -> choices.Picks:
+        """Return what the preset, the model and the effort pickers hold."""
+        preset, model, effort = (
+            str(self.query_one(f"#draft-{name}", widgets.Select).value)
+            for name in ("preset", "model", "effort")
+        )
+        return choices.Picks(preset, model, effort)
+
+    def _preset_options(self) -> list[tuple[str, str]]:
+        """Return the preset picker's rows."""
+        preset = choices.default_preset(self.repo_cwd, self.config_paths)
+        return [(choices.default_label(preset), ""), *((p, p) for p in self._presets)]
+
+    def _model_options(self, mode: str, picks: choices.Picks) -> list[tuple[str, str]]:
+        """Return the model picker's rows for a mode, a preset and the picked model."""
         return forms.row_options(
-            choices.model_rows(self.repo_cwd, self.config_paths, mode=mode, preset=preset)
+            choices.model_rows(
+                self.repo_cwd,
+                self.config_paths,
+                mode=mode,
+                preset=picks.preset,
+                picked=picks.model,
+            )
         )
 
-    def _effort_options(self, mode: str, preset: str, model: str) -> list[tuple[str, str]]:
+    def _effort_options(self, mode: str, picks: choices.Picks) -> list[tuple[str, str]]:
         """Return the effort picker's rows for a mode, a preset and a model."""
         return forms.row_options(
             choices.effort_rows(
-                self.repo_cwd, self.config_paths, mode=mode, preset=preset, model=model
+                self.repo_cwd, self.config_paths, mode=mode, preset=picks.preset, model=picks.model
             )
         )
+
+    def _refill(self, name: str, options: list[tuple[str, str]], pick: str) -> None:
+        """Show a picker's new rows, on the pick while they hold it."""
+        picker = self.query_one(f"#draft-{name}", widgets.Select)
+        picker.set_options(options)
+        if any(value == pick for _label, value in options):
+            picker.value = pick
 
     @textual.on(widgets.Select.Changed, "#draft-model")
     def _follow_model(self) -> None:
         """Read the effort's rows for the model, which a mode or a preset resets; its pick stays."""
-        mode, preset, model = (
-            str(self.query_one(f"#draft-{name}", widgets.Select).value)
-            for name in ("mode", "preset", "model")
-        )
-        picker = self.query_one("#draft-effort", widgets.Select)
-        pick, options = picker.value, self._effort_options(mode, preset, model)
-        picker.set_options(options)
-        if any(value == pick for _label, value in options):
-            picker.value = pick
+        mode, picks = str(self.query_one("#draft-mode", widgets.Select).value), self._picks()
+        self._refill("effort", self._effort_options(mode, picks), picks.effort)
 
     @textual.on(widgets.Select.Changed, "#draft-mode")
     @textual.on(widgets.Select.Changed, "#draft-preset")
     def _follow_route(self) -> None:
         """Refresh the model's rows and the cap placeholder for the mode and preset."""
+        self._show_route()
+
+    def _show_route(self, model: str = "") -> None:
+        """Show the rows of the picked mode and preset, on a model or on the one they run."""
         mode = str(self.query_one("#draft-mode", widgets.Select).value)
-        preset = str(self.query_one("#draft-preset", widgets.Select).value)
+        picks = dataclasses.replace(self._picks(), model=model)
         self.query_one("#draft-input", composer.SteerInput).set_mode(
             mode="start" if mode == "run" else "plan/ask"
         )
-        self.query_one("#draft-model", widgets.Select).set_options(
-            self._model_options(mode, preset)
-        )
+        self._refill("model", self._model_options(mode, picks), model)
+        self._follow_model()
         self.query_one("#draft-max-usd", widgets.Input).placeholder = choices.cap_label(
-            self.repo_cwd, self.config_paths, preset
+            self.repo_cwd, self.config_paths, picks.preset
         )
         self._on_task_changed()
 
@@ -315,14 +340,14 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         self.query_one("#draft-completions", composer.SteerCompletions).show_text(hint)
 
     def on_steer_input_submitted(self, message: composer.SteerInput.Submitted) -> None:
-        """Start the session with the picked mode, checkout, preset, model, effort, plan and cap."""
+        """Start the session under what the pickers hold, or set the picker that a line names."""
         if self._starting:
             self.query_one("#draft-input", composer.SteerInput).insert(message.text)
             return
         mode = str(self.query_one("#draft-mode", widgets.Select).value)
-        preset = str(self.query_one("#draft-preset", widgets.Select).value)
-        model = str(self.query_one("#draft-model", widgets.Select).value)
-        effort = str(self.query_one("#draft-effort", widgets.Select).value)
+        if (typed := directive.parse_pick(message.text)) is not None:
+            self._type_pick(typed, mode, message.text)
+            return
         cap = self.query_one("#draft-max-usd", widgets.Input).value.strip()
         try:
             max_usd = float(cap) if cap else None
@@ -343,7 +368,34 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             bar.set_mode(mode="steer")
             bar.allow_empty = False
         self._notice(f"starting the {mode}…", "bold cyan")
-        self._start(self.app, mode, message.text, preset, model, effort, options)
+        self._start(self.app, mode, message.text, self._picks(), options)
+
+    def _type_pick(self, typed: tuple[str, str], mode: str, line: str) -> None:
+        """Set the picker that a typed line names, or keep a refused line in the composer.
+
+        Args:
+            typed: The word and its value, as `directive.parse_pick` returns them.
+            mode: The picked mode.
+            line: The line.
+        """
+        name, value = typed
+        outcome = typed_picks.next_pick(
+            name, value, self._picks(), cwd=self.repo_cwd, config_paths=self.config_paths, mode=mode
+        )
+        self._notice(outcome.said, "bold cyan" if outcome.did else "bold red")
+        if not outcome.did:
+            bar = self.query_one("#draft-input", composer.SteerInput)
+            bar.load_text(line)
+            bar.move_cursor(bar.document.end)
+        elif value and name == "preset":
+            self._presets = sorted({*self._presets, value})
+            with self.prevent(widgets.Select.Changed):  # which would reset a typed model
+                self._refill(name, self._preset_options(), value)
+            self._show_route(outcome.picks.model)
+        elif value and name == "model":
+            self._refill(name, self._model_options(mode, outcome.picks), value)
+        elif value:
+            self.query_one("#draft-effort", widgets.Select).value = value
 
     @textual.work(thread=True, exclusive=True)
     def _start(
@@ -351,9 +403,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         app: textual_app.App[object],
         mode: str,
         task: str,
-        preset: str,
-        model: str,
-        effort: str,
+        picks: choices.Picks,
         options: spawn.RunOptions,
     ) -> None:
         """Spawn the session detached and locate it, off the UI thread.
@@ -364,18 +414,16 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             app: The hub app; a screen dismissed mid-spawn has no parent to reach it through.
             mode: The picked mode, such as run or ask.
             task: The typed text; a refusal loads it back into the composer.
-            preset: The picked preset, "" for the config's own.
-            model: The picked role or route, "" for the config's own.
-            effort: The picked effort, "" for the one of the config or of the picked model.
+            picks: The picked preset, model and effort; "" for the config's own.
             options: The picked checkout, plan and spend cap.
         """
         session_dir, message = spawn.spawn_new_work(
             self.repo_cwd,
             mode,
             task,
-            preset=preset,
-            model=model,
-            effort=effort,
+            preset=picks.preset,
+            model=picks.model,
+            effort=picks.effort,
             options=options,
             config_paths=self.config_paths,
         )

@@ -431,6 +431,7 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
     - signed-in `POST /api/files/preview/remote` accepts only `{key}` and permits the snapshot's remote image origins in `img-src` and video/audio origins in `media-src` until close; it accepts no host list
     - other resource types gain no remote permission; scheme-relative image addresses use HTTPS
 - composer preview: `POST` `/api/parallel_preview` reads the draft and returns its tasks and attempt counts without starting a run
+- typed picks: `POST` `/api/pick` answers a `/model`, `/effort` or `/preset` line for a message that starts an execution
 - Git writes (`POST`): `/api/git/{stage,unstage,discard,commit,branch,switch}` (409 while a session is live in the checkout, 422 for git's own refusal), `/api/git/fetch`
 - new work (`POST`): `/api/session/new` starts fixed argv with the task after `--`; `/api/machine/{create,run}` drafts a machine or starts one from the list of authored files
 - session writes (`POST`): `/api/session/<id>/{steer,approve,answer,draft,merge,undo,fork,resume,review,stop,stop_child,compact,clear,remove}`

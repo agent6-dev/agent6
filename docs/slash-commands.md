@@ -17,8 +17,8 @@ The pause menu and an editor's prompt refuse such a lone word, unless it names a
 - **child**: the task in a child's launch file.
 - **run -i**: the commit prompt, which takes only commands.
 - **ask -i**: a follow-up at the `ask>` prompt.
-  The first question there is **plan/ask**, and also takes `/cost`, `/exit`, `/quit` and `/reset`.
-- **next**: the end-of-session prompt, which refuses a lone slash word except `/undo` and `/exit`.
+  The first question there is **plan/ask**, and also takes `/cost`, `/effort`, `/exit`, `/model`, `/preset`, `/quit` and `/reset`.
+- **next**: the end-of-session prompt, which refuses a lone slash word except `/effort`, `/exit`, `/model`, `/preset` and `/undo`.
 
 A valid opening `/parallel` is text in a plan, an ask or a child's task.
 A later one there dispatches nothing.

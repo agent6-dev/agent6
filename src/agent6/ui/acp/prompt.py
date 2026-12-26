@@ -25,7 +25,7 @@ from agent6.context import skills
 from agent6.models import validate
 from agent6.sessions import ipc_steer, manifest
 from agent6.tools import skill_tools
-from agent6.ui import directive_actions, operator_images
+from agent6.ui import operator_images, typed_picks
 from agent6.ui.acp import model, rpc, updates
 from agent6.vcs.git import policy as git_policy
 
@@ -403,7 +403,7 @@ def pick(
         return False
     _require_steerable(session)
     session_dir = session.layout(state_dir).session_dir
-    did, said = directive_actions.live_pick(
+    did, said = typed_picks.live_pick(
         session_dir, name, value, cwd=session.cwd, config_paths=config_paths
     )
     if not did:
