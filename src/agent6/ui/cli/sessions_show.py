@@ -389,6 +389,9 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
         if layout.logs_path.is_file()
         else session_log.LogScan()
     )
+    # The journal's mode stands in for a missing manifest's.
+    journal_mode = scan.mode if scan.mode != "?" else None
+    mode_display = loaded.mode if loaded is not None else journal_mode
 
     pid = process.read_worker_pid(target)
     alive = process.worker_is_alive(target)
@@ -411,7 +414,6 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     repo = pathlib.Path.cwd()
     tips = ref_read.run_ref_tips(repo)
     summary = listing.summarize_session_dir(target, branch_tips=tips, repo=repo)
-    mode_display = summary.mode if summary.mode != "?" else None
     children = sessions_children.read_children(target, tips=tips)
     status, status_cell, status_detail = _status_state(summary, scan, last_age=last_age)
     state = f"{status_cell} ({status_detail})" if status_detail else status_cell

@@ -11,7 +11,7 @@ import dataclasses
 import pathlib
 from typing import Any
 
-from agent6 import budget_usage, kinds
+from agent6 import budget_usage
 from agent6.machine import journal as machine_journal
 from agent6.machine import semantics
 from agent6.sessions import layout, process
@@ -206,7 +206,8 @@ def manifest_header(
         header["dispatches"] = [dataclasses.asdict(view) for view in dispatches]
     # A reviewer's record and a machine draft's are read, never acted on.
     header["session_actions"] = dict.fromkeys(
-        ("clear", "compact", "fork", "merge", "resume", "review"), m.mode in kinds.OPERATOR_MODES
+        ("clear", "compact", "fork", "merge", "resume", "review"),
+        m.mode not in ("machine", "reviewer"),
     )
     if m.parallel is not None:
         header["session_actions"].update(clear=False, compact=False)
