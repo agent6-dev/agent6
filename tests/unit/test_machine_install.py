@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import pathlib
 import subprocess
@@ -15,6 +16,7 @@ from agent6 import errors, installs, paths
 from agent6.app.machine import listing
 from agent6.config import layer_data
 from agent6.machine import installed
+from agent6.sandbox import detect
 from agent6.sessions import process
 from agent6.ui.cli import completers, entry, machine_install
 
@@ -533,7 +535,13 @@ def test_a_machine_whose_config_a_start_refuses_lists_with_an_issue(
 def test_a_machine_wider_than_the_operators_config_lists_with_an_issue(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The listing read `valid` for a state network wider than the operator's; a start refused."""
+    """The listing read `valid` for a state network wider than the operator's; a start refused.
+
+    The operator's `auto` network is the session's own only under `full`; under `partial` it is
+    the host's, which no state can widen.
+    """
+    full = dataclasses.replace(detect.probed_environment(), userns_supported=True)
+    monkeypatch.setattr(detect, "probed_environment", lambda: full)
     _bundle(_repo(tmp_path, monkeypatch))
     assert entry.main(["machine"]) == 0
     (row,) = [line for line in capsys.readouterr().out.splitlines() if " say " in line]
