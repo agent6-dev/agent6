@@ -325,12 +325,17 @@ def run_merge(
     plan = plan_merge(
         cwd, layout, manifest, into, method, config_paths=config_paths, reporter=reporter
     )
-    if not isinstance(plan, int) and not tree_read.list_run_commits(
-        cwd, plan.base, plan.run_branch
-    ):
-        # A success line here would be indistinguishable from a real merge.
-        reporter.out(f"[agent6] nothing to merge: run branch {plan.run_branch} has no commits.")
-        plan = 0
+    if not isinstance(plan, int):
+        if message is not None and plan.method == "ff_only":
+            reporter.refuse(
+                "merge method ff_only makes no commit, so -m has nothing to set; drop -m, or pass"
+                " --method merge, squash or tasks."
+            )
+            plan = 2
+        elif not tree_read.list_run_commits(cwd, plan.base, plan.run_branch):
+            # A success line here would be indistinguishable from a real merge.
+            reporter.out(f"[agent6] nothing to merge: run branch {plan.run_branch} has no commits.")
+            plan = 0
     if isinstance(plan, int):
         if plan == 0 and (refusal := merge.titles_refusal(titles, 0)):
             reporter.error(refusal)

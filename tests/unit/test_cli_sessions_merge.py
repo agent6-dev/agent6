@@ -317,16 +317,44 @@ def test_runs_merge_method_merge_keeps_history(
     assert "agent6 turn 1: add a" in log  # --no-ff keeps the per-turn commit reachable
 
 
-def test_runs_merge_squash_honors_message(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("method", ["merge", "squash", "tasks"])
+def test_runs_merge_honors_message(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, method: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
     _setup_run(tmp_path, "run-MSG111", commits=[("a.txt", "a\n", "agent6 turn 1: add a")])
-    rc = entry.main(
-        ["sessions", "merge", "run-MSG111", "--method", "squash", "-m", "custom subject"]
-    )
+    rc = entry.main(["sessions", "merge", "run-MSG111", "--method", method, "-m", "custom subject"])
     assert rc == 0
     assert _git(tmp_path, "log", "-1", "--format=%s", "main") == "custom subject"
+
+
+@pytest.mark.parametrize("flag", [True, False], ids=["flag", "config"])
+def test_a_message_is_refused_with_the_method_that_makes_no_commit(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flag: bool,
+) -> None:
+    """`ff_only` dropped the message in silence, and the merge went through without it."""
+    monkeypatch.chdir(tmp_path)
+    base = _setup_run(tmp_path, "run-MSG222", commits=[("a.txt", "a\n", "agent6 turn 1: add a")])
+    if not flag:
+        config = paths.state_dir(tmp_path) / "config.toml"
+        config.write_text('[git]\nmerge_method = "ff_only"\n', encoding="utf-8")
+    argv = ["sessions", "merge", "run-MSG222", *(["--method", "ff_only"] if flag else [])]
+
+    assert entry.main([*argv, "-m", "custom subject"]) == 2
+    assert capsys.readouterr() == (
+        "",
+        "REFUSING: merge method ff_only makes no commit, so -m has nothing to set; drop -m, or"
+        " pass --method merge, squash or tasks.\n",
+    )
+    assert _git(tmp_path, "rev-parse", "main") == base
+    session_dir = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-MSG222"
+    assert "merged" not in json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
+
+    assert entry.main(argv) == 0
+    assert _git(tmp_path, "rev-parse", "main") == _git(tmp_path, "rev-parse", "agent6/run-MSG222")
 
 
 def test_runs_merge_refuses_when_no_branch_recorded(

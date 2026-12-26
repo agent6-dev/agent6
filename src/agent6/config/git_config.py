@@ -252,7 +252,8 @@ class GitConfig(pydantic.BaseModel):
         default="tasks",
         description=(
             "How `agent6 sessions merge` merges a run into its base; the run's per-turn commits "
-            "stay on its chain either way; `sessions merge -m` makes one commit with that message"
+            "stay on its chain either way; `sessions merge -m` makes one commit with that message, "
+            "and refuses with `ff_only`"
         ),
     )
     # With auto_stash_pop the merge happens first, then the stash goes back on top.
