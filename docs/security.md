@@ -1017,7 +1017,7 @@ There is no auto-update or remote control plane.
     - A substituted pack index can point a blob ID at another blob in the pack, so the file view shows the other blob's bytes.
     - A symlink in place of a loose object can make git show the contents of another object it can read.
 - Host-side git calls use `vcs.git.policy.git_environment` to remove configured `api_key_env` names, so credential helpers and content drivers never inherit them.
-    - Of the shell's `GIT_*` variables, only `GIT_ASKPASS`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, `GIT_EDITOR`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT` and `GIT_TRACE*` pass through; agent6 can still supply explicit settings such as `GIT_INDEX_FILE`.
+    - Of the shell's `GIT_*` variables, only `GIT_ASKPASS`, `GIT_AUTHOR_DATE`, `GIT_COMMITTER_*`, `GIT_EDITOR`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT` and `GIT_TRACE*` pass through; agent6 can still supply explicit settings such as `GIT_INDEX_FILE`.
     - Other PATH, SSH, proxy and credential-helper variables stay.
 
 **Receipt evidence**

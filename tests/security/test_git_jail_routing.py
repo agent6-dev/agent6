@@ -221,23 +221,26 @@ def test_a_record_for_the_whole_filesystem_fails_git_loudly(tmp_path: pathlib.Pa
     ]
 
 
-def test_a_jailed_git_inherits_only_the_identity_from_this_process(
+def test_a_jailed_git_inherits_only_the_committer_from_this_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The jail's policy sets git's environment; this process adds its identity alone."""
+    """The jail's policy sets git's environment; this process adds the committer and a date."""
     monkeypatch.setenv("SSH_AUTH_SOCK", "/run/agent.sock")
     monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i key")
-    monkeypatch.setenv("GIT_AUTHOR_NAME", "Op")
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "Author")
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "@1 +0000")
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "Op")
 
     host = git_policy.git_environment({"GIT_INDEX_FILE": "/i"})
     jailed = git_policy.git_environment({"GIT_INDEX_FILE": "/i"}, in_jail=True)
 
     fixed = {"GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH", "GIT_NO_REPLACE_OBJECTS"}
     fixed |= {"GIT_GRAFT_FILE", "GIT_PAGER", "LC_ALL", git_policy.BLANK_ENV, "GIT_INDEX_FILE"}
-    identity = {name for name in host if name.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
+    committer = {name for name in host if name.startswith("GIT_COMMITTER_")}
     assert {"SSH_AUTH_SOCK", "GIT_SSH_COMMAND", "HOME"} <= host.keys()
-    assert jailed.keys() == fixed | identity
-    assert jailed["GIT_AUTHOR_NAME"] == "Op"
+    assert "GIT_AUTHOR_NAME" not in host
+    assert jailed.keys() == fixed | committer | {"GIT_AUTHOR_DATE"}
+    assert jailed["GIT_COMMITTER_NAME"] == "Op"
     assert {name: jailed[name] for name in fixed} == {name: host[name] for name in fixed}
 
 

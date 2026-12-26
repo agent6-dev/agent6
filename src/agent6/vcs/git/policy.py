@@ -682,20 +682,22 @@ def git_environment(
     Returns:
         The inherited environment with Git overrides and provider keys removed, the
         operator's pager set, replace refs and graft files off and `BLANK_ENV` empty.
-        In a jail, only the author and committer variables are inherited.
+        In a jail, only `GIT_AUTHOR_DATE` and the committer variables are inherited.
     """
-    # Inherit only GIT_{ASKPASS,AUTHOR_*,COMMITTER_*,EDITOR,SSH,SSH_COMMAND,SSH_VARIANT,TRACE*}.
-    allowed = {"GIT_ASKPASS", "GIT_EDITOR", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT"}
+    # Inherit only GIT_{ASKPASS,AUTHOR_DATE,COMMITTER_*,EDITOR,SSH,SSH_COMMAND,SSH_VARIANT,TRACE*}.
+    # git prefers GIT_AUTHOR_{NAME,EMAIL} to its config: `identity_env` alone sets them.
+    allowed = {"GIT_ASKPASS", "GIT_AUTHOR_DATE", "GIT_EDITOR"}
+    allowed |= {"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT"}
     inherited = {
         name: value
         for name, value in os.environ.items()
         if not name.startswith("GIT_")
         or name in allowed
-        or name.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_", "GIT_TRACE"))
+        or name.startswith(("GIT_COMMITTER_", "GIT_TRACE"))
     }
     if in_jail:
-        identity = ("GIT_AUTHOR_", "GIT_COMMITTER_")
-        inherited = {name: value for name, value in inherited.items() if name.startswith(identity)}
+        kept = ("GIT_AUTHOR_DATE", "GIT_COMMITTER_")
+        inherited = {name: value for name, value in inherited.items() if name.startswith(kept)}
     # The operator's pager, never the repository's: GIT_PAGER outranks `core.pager` and
     # `pager.<cmd>`, which a jailed command can write into .git/config under `partial`.
     pager = os.environ.get("GIT_PAGER") or os.environ.get("PAGER") or "less"
@@ -731,6 +733,12 @@ def identity_env(identity: git_read.CommitIdentity | None) -> dict[str, str] | N
 
     Per field, the override, else `GIT_COMMITTER_*`, names both: git reads the author from
     `GIT_AUTHOR_*` and its config alone.
+
+    Args:
+        identity: The run's commit overrides; None has none.
+
+    Returns:
+        The variables of each field found; None when git's config names both fields.
     """
     env: dict[str, str] = {}
     for field, override in (
