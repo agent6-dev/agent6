@@ -238,7 +238,7 @@ def unignored(path: pathlib.Path, candidates: tuple[str, ...]) -> tuple[str, ...
 
     Args:
         path: The repository.
-        candidates: Repo-relative paths.
+        candidates: Repo-relative paths, none in a submodule: git fails the whole check on one.
 
     Returns:
         The candidates not matched by an ignore rule, in their given order.

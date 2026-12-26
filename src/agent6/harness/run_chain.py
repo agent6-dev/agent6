@@ -147,26 +147,33 @@ class RunChain:
                 sender=self.mirror_into.sender,
             )
 
-    def left_out(self, paths: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    def left_out(
+        self, paths: tuple[str, ...]
+    ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
         """Return the given paths the chain's commits leave out, by reason.
+
+        A commit holds which commit a submodule is at, never the submodule's files.
 
         Args:
             paths: Repo-relative paths the run wrote.
 
         Returns:
-            The paths git ignores, then the paths untracked when the run started; both
-            empty when the run never commits.
+            The paths git ignores, the paths untracked when the run started, then the paths
+            in a submodule; all empty when the run never commits.
 
         Raises:
             GitError: git could not check the ignore rules.
             OSError: The repository could not be read.
         """
         if self.ref is None or not self.per_turn:
-            return (), ()
+            return (), (), ()
         untracked = tuple(p for p in paths if p in self.untracked_at_start)
         rest = tuple(p for p in paths if p not in self.untracked_at_start)
+        links = git_read.gitlinks(self.root) if rest else ()
+        nested = tuple(p for p in rest if git_read.excluded(p, links))
+        rest = tuple(p for p in rest if p not in nested)
         kept = git_read.unignored(self.root, rest)
-        return tuple(p for p in rest if p not in kept), untracked
+        return tuple(p for p in rest if p not in kept), untracked, nested
 
     def tip(self) -> str:
         """Return the chain's tip.

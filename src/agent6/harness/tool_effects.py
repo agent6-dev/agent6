@@ -101,23 +101,24 @@ def left_out_note(wf: loop.Harness, turn: loop_state.TurnState, result: results.
     # A write under a grant or the memory store has an absolute path, none of the repository's.
     rels = tuple(p for p in written if not pathlib.PurePath(p).is_absolute())
     try:
-        ignored, untracked = wf.chain.left_out(rels)
+        ignored, untracked, nested = wf.chain.left_out(rels)
     except (errors.GitError, OSError) as exc:
         wf.checkpoints.report_failure(exc, "", turn=turn.number, label="ignore check")
-        ignored, untracked = (), tuple(p for p in rels if p in wf.chain.untracked_at_start)
-    if not (ignored or untracked):
-        return ""
-    wf.emit(
-        journal_tools.CheckpointLeftOut(
-            turn=turn.number,
-            ignored=list(ignored),
-            untracked=list(untracked),
+        ignored, nested = (), ()
+        untracked = tuple(p for p in rels if p in wf.chain.untracked_at_start)
+    if ignored or untracked:
+        wf.emit(
+            journal_tools.CheckpointLeftOut(
+                turn=turn.number,
+                ignored=list(ignored),
+                untracked=list(untracked),
+            )
         )
-    )
     tail = ": the edit is on disk, and this run's commits leave it out."
     return " ".join(
         [f"{p} is ignored by git{tail}" for p in ignored]
         + [f"{p} was untracked when the run started{tail}" for p in untracked]
+        + [f"{p} is in a submodule{tail}" for p in nested]
     )
 
 

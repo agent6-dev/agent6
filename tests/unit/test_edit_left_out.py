@@ -76,9 +76,9 @@ def test_run_chain_left_out_names_ignored_and_start_untracked_paths(
         repo, ref="refs/agent6/t/head", untracked_at_start=frozenset({"notes.txt"})
     )
     paths = ("data/rates.json", "data/units.json", "notes.txt", "new.py")
-    assert chain.left_out(paths) == (("data/rates.json",), ("notes.txt",))
+    assert chain.left_out(paths) == (("data/rates.json",), ("notes.txt",), ())
     # A run that never commits leaves nothing out of its commits.
-    assert run_chain.RunChain(repo).left_out(paths) == ((), ())
+    assert run_chain.RunChain(repo).left_out(paths) == ((), (), ())
 
 
 def _dispatch_edit(
@@ -259,6 +259,42 @@ def test_an_edit_the_commits_hold_carries_no_note(tmp_path: pathlib.Path) -> Non
         wire, events = _dispatch_edit(repo, results.EditResult(applied=("replace",), path=rel))
         assert wire == {"applied": ["replace"], "path": rel}
         assert not [e for e in events if e["type"] == "checkpoint.left_out"]
+
+
+def test_an_edit_in_a_submodule_says_so_and_the_turns_other_paths_are_checked(
+    tmp_path: pathlib.Path,
+) -> None:
+    """One path in a submodule failed the ignore check of every path, with git's own error.
+
+    The parent repository commits which commit a submodule is at, never the submodule's files.
+    """
+    repo = _repo(tmp_path)
+    nested = repo / "vendor" / "lib"
+    nested.mkdir(parents=True)
+    _git(nested, "init", "-q", "-b", "main")
+    _git(nested, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x", "--allow-empty")
+    _git(repo, "add", "vendor/lib")
+    _git(repo, "commit", "-qm", "vendor")
+    written = ("vendor/lib/lib.py", "data/rates.json", "new.py")
+    for rel in written:
+        (repo / rel).write_text("x\n", encoding="utf-8")
+    patched = results.PatchResult(
+        path=written[0], bytes_written=6, files=tuple((rel, 2) for rel in written)
+    )
+
+    wire, events = _dispatch_edit(repo, patched)
+
+    tail = ": the edit is on disk, and this run's commits leave it out."
+    assert wire["note"] == (
+        f"data/rates.json is ignored by git{tail} vendor/lib/lib.py is in a submodule{tail}"
+    )
+    assert [e["type"] for e in events] == ["checkpoint.left_out"], "no failed check is logged"
+    assert (events[0]["ignored"], events[0]["untracked"]) == (["data/rates.json"], [])
+    # The journal's event has no field for the submodule's path, so it records none alone.
+    alone = results.EditResult(applied=("replace",), path="vendor/lib/lib.py")
+    wire, events = _dispatch_edit(repo, alone)
+    assert wire["note"] == f"vendor/lib/lib.py is in a submodule{tail}"
+    assert events == []
 
 
 def _end_footer(
