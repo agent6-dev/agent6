@@ -13,7 +13,7 @@ import pytest
 
 from agent6 import paths
 from tests import review_helpers
-from tests.unit import test_git_history, test_sessions_show_group
+from tests.unit import test_git_history, test_sessions_show_group, test_viewmodel_children
 from tests.web import test_web_actions, test_web_browser
 
 if TYPE_CHECKING:
@@ -1181,6 +1181,36 @@ def test_a_missing_worktree_is_named_once_in_its_row(
     row = page.locator(".item")
     expect(row).to_contain_text("not found; resume needs it")
     assert row.inner_text().count(str(gone)) == 1
+    assert not errors
+
+
+def test_the_switcher_opens_a_queued_child_at_its_parent(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """Ctrl+K opened a queued child's own id: a 404 when new, its last run when continued."""
+    from playwright.sync_api import expect
+
+    from agent6.sessions import child_dispatch
+
+    state = paths.state_dir(tmp_path)
+    parent = test_viewmodel_children._session(state, "root", finished=False)
+    test_viewmodel_children._session(state, "root-p1-l1", parent="root", number=1)
+    record = test_viewmodel_children._record(
+        "root-p1", [("root-p1-l1", None, None), ("root-p1-l2", None, None)]
+    ).advanced("running")
+    for child in record.children:
+        record = record.with_child(child.model_copy(update={"queue_order": child.number}))
+    child_dispatch.write_record(parent, record, now=1)
+    page, errors = open_page(port)
+    for child in ("root-p1-l1", "root-p1-l2"):
+        page.goto(f"http://127.0.0.1:{port}/#/")
+        page.locator(".dock textarea").wait_for()
+        page.keyboard.press("Control+K")
+        dialog = page.get_by_role("dialog", name="Switch session")
+        dialog.get_by_role("combobox").fill(child)
+        expect(dialog.get_by_role("row")).to_have_count(1)
+        page.keyboard.press("Enter")
+        expect(page).to_have_url(re.compile(r"#/session/root$"))
     assert not errors
 
 

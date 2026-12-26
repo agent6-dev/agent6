@@ -142,11 +142,14 @@ function subLine(parts) {
 function statusOnly(r) {
   return r.status_label.startsWith(r.mode + ' · ') ? r.status_label.slice(r.mode.length + 3) : r.status_label;
 }
+// A queued child has no session of its own yet, or only its last run's: it opens its parent.
+function sessionHash(r) {
+  return '#/session/' + encodeURIComponent(r.status === 'queued' ? r.parent : r.session_id);
+}
 function paintSession(r, depth, regroup) {
   return itemRow((it, g) => {
     if (depth) { it.classList.add('child'); it.style.setProperty('--depth', depth); }
-    const target = r.status === 'queued' ? r.parent : r.session_id;
-    taskTitle(g, r.task_line || firstLine(r.task, 200) || '(no task)', '#/session/' + encodeURIComponent(target));
+    taskTitle(g, r.task_line || firstLine(r.task, 200) || '(no task)', sessionHash(r));
     const status = [statusOnly(r), r.merge_note].filter(Boolean).join(' · ');
     const cell = esc(r.id_cell || r.session_id), cut = cell.indexOf(' (', r.session_id.length);
     // A click on the row opens the session, so the id copies from a button of its own.

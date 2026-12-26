@@ -83,7 +83,7 @@ function openSwitcher() {
     empty: '(no sessions yet)',
     prefixes: { '>': openPalette, '/': openFilePicker },
     haystack: (r) => [r.session_id, r.mode, r.status_label, r.task_line || r.task || '', r.branch || '', r.worktree || ''].join(' ').toLowerCase(),
-    pick: (r) => { location.hash = '#/session/' + encodeURIComponent(r.session_id); },
+    pick: (r) => { location.hash = sessionHash(r); },
     paint: (r, o) => {
       const head = el('div', 'row');
       head.appendChild(el('span', 'grow', r.session_id + ' · ' + r.mode + ' · ' + (r.task_line || r.task || '').split('\n')[0]));
