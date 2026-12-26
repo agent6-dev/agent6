@@ -7,11 +7,12 @@ from __future__ import annotations
 import os
 import pathlib
 import tomllib
+from collections.abc import Iterator
 
 import pytest
 
-from agent6 import paths
-from agent6.config import io
+from agent6 import json_shape, paths
+from agent6.config import io, write_validation
 from agent6.config import layer as config_layer
 
 
@@ -978,6 +979,17 @@ _ROLE_NAME = (
 _NO_SELECTOR = "presets.x.agent6.preset: a preset cannot name another preset"
 
 
+def _at_each_depth(key: str, value: str) -> Iterator[tuple[str, str]]:
+    """Yield a write, then the same write at the key of each table that its table holds alone."""
+    yield key, value
+    held = io.parse_cli_value(value)
+    while json_shape.is_object(held) and len(held) == 1:
+        ((name, held),) = held.items()
+        key = io.render_key((*io.split_key(key), name))
+        if json_shape.is_object(held):
+            yield key, io.format_toml_value(held)
+
+
 @pytest.mark.parametrize(
     ("key", "value", "said"),
     [
@@ -1021,8 +1033,30 @@ _NO_SELECTOR = "presets.x.agent6.preset: a preset cannot name another preset"
         ),
         (
             "presets.x",
+            '{ providers = { acme = { backend = "nope" } } }',
+            write_validation.provider_field_error("providers.acme.backend", "backend", "nope"),
+        ),
+        (
+            "presets.x",
             '{ mcp = { servers = { s = { command = ["a"], url = "https://h.example/x" } } } }',
             "mcp.servers.s: set exactly one of `command` (spawn) or `url` (connect)",
+        ),
+        # A key of an entry, where the value of that key is a table.
+        (
+            "presets.x",
+            '{ mcp = { servers = { s = { url = "https://h.example", sandbox = {} } } } }',
+            "mcp.servers.s.sandbox: a [sandbox] block confines a server agent6 spawns; a `url` one"
+            " is your own process, so confine it where you start it",
+        ),
+        (
+            "presets.x",
+            '{ providers = { acme = { backend = "openai", base_url = { a = 1 } } } }',
+            "providers.acme: Input should be a valid string",
+        ),
+        (
+            "presets.x",
+            '{ providers = { acme = { extra_headers = { "a b" = "c" } } } }',
+            "providers.acme.extra_headers: extra_headers: 'a b' is not a valid header name",
         ),
         (
             "presets.x",
@@ -1035,14 +1069,18 @@ _NO_SELECTOR = "presets.x.agent6.preset: a preset cannot name another preset"
 def test_a_preset_written_as_a_table_is_refused_as_its_key_alone_is(
     iso: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str, value: str, said: str
 ) -> None:
-    """Each was written with exit 0, and selecting the preset then failed."""
+    """Each was written with exit 0, and selecting the preset then failed.
+
+    A provider written one table deeper got the validation library's text on a discriminator.
+    """
     gcfg = iso / "g" / "agent6" / "config.toml"
     gcfg.parent.mkdir(parents=True)
     before = "# mine\n[presets.kept.review]\nconcurrency = 2\n"
     gcfg.write_text(before, encoding="utf-8")
-    assert _run(["config", "set", key, value]) == 2
-    assert capsys.readouterr() == ("", f"ERROR: {said}\n")
-    assert gcfg.read_text(encoding="utf-8") == before
+    for at, table in _at_each_depth(key, value):
+        assert _run(["config", "set", at, table]) == 2, at
+        assert capsys.readouterr() == ("", f"ERROR: {said}\n"), at
+        assert gcfg.read_text(encoding="utf-8") == before
 
 
 @pytest.mark.parametrize(
@@ -1061,8 +1099,11 @@ def test_a_preset_written_as_a_table_is_refused_as_its_key_alone_is(
 def test_a_preset_written_as_a_table_can_lack_what_another_layer_holds(
     iso: pathlib.Path, body: str
 ) -> None:
-    assert _run(["config", "set", "presets.x", body]) == 0
-    assert _global_toml(iso) == {"presets": {"x": tomllib.loads(f"value = {body}")["value"]}}
+    """The provider and the MCP server were refused where they were written one table deeper."""
+    for key, table in _at_each_depth("presets.x", body):
+        (iso / "g" / "agent6" / "config.toml").unlink(missing_ok=True)
+        assert _run(["config", "set", key, table]) == 0, key
+        assert _global_toml(iso) == {"presets": {"x": tomllib.loads(f"value = {body}")["value"]}}
 
 
 @pytest.mark.parametrize(
@@ -1082,14 +1123,46 @@ def test_a_preset_whose_rule_another_layer_completes_is_written(
 
     Where no layer holds it the preset does not load, and the key gets its own refusal.
     """
-    assert _run(["config", "set", "presets.x", body]) == 2
+    writes = list(_at_each_depth("presets", f"{{ x = {body} }}"))
     (section,) = tomllib.loads(f"value = {body}")["value"]
-    assert capsys.readouterr().err.startswith(f"ERROR: {section}.")
+    assert [key for key, _ in writes] == ["presets", "presets.x", f"presets.x.{section}"]
+    for key, table in writes:
+        assert _run(["config", "set", key, table]) == 2, key
+        assert capsys.readouterr().err.startswith(f"ERROR: {section}."), key
     gcfg = iso / "g" / "agent6" / "config.toml"
     gcfg.parent.mkdir(parents=True, exist_ok=True)
+    for key, table in writes:
+        gcfg.write_text(held, encoding="utf-8")
+        assert _run(["config", "set", key, table]) == 0, key
+        assert _run(["config", "set", "agent6.preset", "x"]) == 0, key
+
+
+def test_the_repo_preset_completes_a_table_of_the_global_one_and_hides_no_refusal(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The repo's body of a preset hid a refused key of the global one, which was then written."""
+    rcfg = paths.repo_config_path(iso)
+    rcfg.parent.mkdir(parents=True, exist_ok=True)
+    rcfg.write_text('[presets.x.sandbox]\nnetwork = "host"\n', encoding="utf-8")
+    for key, table in _at_each_depth("presets", '{ x = { sandbox = { network = "banana" } } }'):
+        assert _run(["config", "set", key, table]) == 2, key
+        assert capsys.readouterr() == ("", f"ERROR: {_NO_NETWORK}\n"), key
+    rcfg.write_text("[presets.x.web]\nallow_non_loopback = true\n", encoding="utf-8")
+    for key, table in _at_each_depth("presets", '{ x = { web = { host = "0.0.0.0" } } }'):
+        (iso / "g" / "agent6" / "config.toml").unlink(missing_ok=True)
+        assert _run(["config", "set", key, table]) == 0, key
+
+
+def test_a_single_key_of_a_preset_is_refused_whatever_the_config_holds(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gcfg = iso / "g" / "agent6" / "config.toml"
+    gcfg.parent.mkdir(parents=True)
+    held = "[web]\nallow_non_loopback = true\n"
     gcfg.write_text(held, encoding="utf-8")
-    assert _run(["config", "set", "presets", f"{{ x = {body} }}"]) == 0
-    assert _run(["config", "set", "agent6.preset", "x"]) == 0
+    assert _run(["config", "set", "presets.x.web.host", "0.0.0.0"]) == 2
+    assert capsys.readouterr().err.startswith("ERROR: web.host: [web].host = '0.0.0.0' is not")
+    assert gcfg.read_text(encoding="utf-8") == held
 
 
 def test_config_fix_reports_an_entry_it_cannot_auto_remove(

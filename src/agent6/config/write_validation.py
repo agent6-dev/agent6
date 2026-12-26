@@ -230,7 +230,7 @@ def _preset_error(parts: list[str], value: object, check: Callable[..., str | No
         return f"{selector}: a preset cannot name another preset"
     # The schema forbids the table itself; a preset's key validates as the Config key.
     if len(parts) > 2:
-        return check(io.render_key(parts[2:]), value)
+        return check(io.render_key(parts[2:]), value, whole_preset=json_shape.is_object(value))
     return _keys_error(parts, body, functools.partial(check, section=None, whole_preset=True))
 
 
@@ -275,12 +275,17 @@ def _partial_entry(
             table = table[part]
         elif part not in get_args(provider_config.Backend):  # the branch of the union: no key
             return None
-    if not json_shape.is_object(table) or err["type"] == "extra_forbidden":
+    if not json_shape.is_object(table):
         return None
-    unstarted = at[:2] == ["mcp", "servers"] and not table.keys() & {"command", "url"}
-    if at[:1] != ["providers"] and not unstarted:
+    unstarted = at[:-1] == ["mcp", "servers"] and not table.keys() & {"command", "url"}
+    if at[:-1] != ["providers"] and not unstarted:
         return None
-    return at, {k: v for k, v in table.items() if not json_shape.is_object(v)}
+    # Another layer can complete a section of the entry, such as `oauth`, as well.
+    return at, {
+        k: v
+        for k, v in table.items()
+        if not (json_shape.is_object(v) and names_a_section(io.render_key((*at, k))))
+    }
 
 
 def written_value_error(
@@ -305,7 +310,7 @@ def written_value_error(
         section: The section's sibling leaves, so a rule spanning two keys sees them.
         to_repo: The write targets the repo layer, so a command in the error keeps `--repo`.
         allow_pack: Allow config reads while replacing a workspace pack.
-        whole_preset: The value is in a preset written as a table. Another layer can complete a
+        whole_preset: The value is a table of a preset, or in one. Another layer can complete a
             provider or an MCP server in it, so one refused as a whole is judged by its leaves.
 
     Returns:
@@ -319,8 +324,7 @@ def written_value_error(
         written_value_error, repo_root=repo_root, to_repo=to_repo, allow_pack=allow_pack
     )
     if parts[0] == "presets":
-        in_preset = functools.partial(check, section=section, whole_preset=whole_preset)
-        return _preset_error(parts, value, in_preset)
+        return _preset_error(parts, value, functools.partial(check, section=section))
     if parts[0] == "providers" and len(parts) == 3:
         return provider_key_refusal(key) or provider_field_error(key, parts[2], value)
     nested = _nested(parts, value, section)
@@ -398,7 +402,7 @@ def _whole_presets_load(
     *,
     allow_pack: bool,
 ) -> bool:
-    """Return whether a write holds whole presets that load over the layers as they are.
+    """Return whether each preset that a written table holds, or is in, loads over the layers.
 
     A preset can lack the other key of a rule over two: another layer holds it.
 
@@ -410,15 +414,20 @@ def _whole_presets_load(
         allow_pack: Allow config reads while replacing a workspace pack.
 
     Returns:
-        Whether each preset loads once it is selected; False for a write to a key in a preset, for
-        a value that is no table, or for a write to any other table.
+        Whether each preset loads once it is selected; False for a single key in a preset, for a
+        value that is no table, or for a write to any other table.
     """
     parts = io.split_key(key)
-    if parts[0] != "presets" or len(parts) > 2 or not json_shape.is_object(value):
+    if parts[0] != "presets" or not json_shape.is_object(value):
         return False
     try:
-        for name in parts[1:] or value:
-            layer.load_effective(repo_root, preset=name, allow_pack=allow_pack, candidate=candidate)
+        layers = layer_data.discover_layers(
+            repo_root, (), allow_pack=allow_pack, candidate=candidate
+        )
+        # The file's presets again, on top: a higher file's body would hide a refused key.
+        own = layer_data.Layer("flag", candidate.path, {"presets": candidate.data["presets"]})
+        for name in parts[1:2] or value:
+            layer.resolve_layers([*layers, own], preset=name)
     except validation.ConfigError:
         return False
     return True
