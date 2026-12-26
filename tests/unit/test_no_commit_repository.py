@@ -16,11 +16,14 @@ from typing import Any
 import pytest
 
 from agent6 import paths
+from agent6.app import merge_plan
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.sessions import manifest
 from agent6.ui import spawn
 from agent6.ui.cli import entry
+from agent6.ui.tui import home
+from agent6.ui.web import actions
 from agent6.vcs.gitoxide import helper
 from agent6.viewmodel import receipt
 from tests import launch_env
@@ -241,6 +244,12 @@ def test_a_merge_commit_is_refused_where_the_branch_has_no_commit(
     assert repo.agent6("sessions", "merge", session, *flags) == 1
 
     assert capfd.readouterr().err == f"ERROR: {NO_MERGE_COMMIT}\n"
+    if not flagged:
+        # What the terminal UI and the web show once their dialog's Merge is pressed.
+        refused = (merge_plan.MergeEnd(1), NO_MERGE_COMMIT)
+        configs = (repo.config,)
+        assert home._merge_run(repo.root, repo.session_dir(session), configs) == refused
+        assert actions.merge_run(repo.root, session, config_paths=configs) == refused
     assert _git(repo.root, "for-each-ref", "refs/heads/main") == ""
     assert repo.record(session).merged is None
 

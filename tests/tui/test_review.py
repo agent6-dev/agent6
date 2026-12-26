@@ -597,7 +597,7 @@ def test_merge_refusal_keeps_the_finding_ids_visible(
         async with app.run_test(size=(120, 40)) as pilot:
             await waits.mounted(pilot, home.HomeScreen)
             await pilot.press("m")
-            await waits.mounted(pilot, modals.ConfirmModal)
+            await waits.mounted(pilot, modals.MergeModal)
             await pilot.press("left", "enter")
             await pilot.pause()
             assert refusal in notices
