@@ -193,8 +193,8 @@ def open_run(
     dirty = read_dirty_tree(start, frontend=frontend, reporter=reporter)
     channels = session_prepare.operator_channels(layout, frontend)
     session_prepare.workspace_notices(start.cwd, cfg, reporter=reporter)
-    # Written before the gates of `settle_run_tree`, which park rather than refuse; the
-    # rewrite keeps the park, which the execution's start clears.
+    # Written before the gates of `settle_run_tree`, which park rather than refuse; the session
+    # stays parked, with what this start was given, until the execution's start clears it.
     parked = stamps.parked_stamp(layout.session_dir)
     # A child's config carries the gate its parent resolved, origin and all.
     child_gate_source = stamps.child_gate_source()
@@ -246,13 +246,11 @@ def open_run(
             )
         )
     if parked is not None:
-        stamps.stamp_parked(
-            layout.session_dir, task=parked[0], reason=parked[1], operator_task=parked[2]
-        )
+        stamps.stamp_parked(layout.session_dir, start.parked(parked.reason))
     return Opened(
         channels=channels,
         dirty=dirty,
-        parked_reason=parked[1] if parked is not None else None,
+        parked_reason=parked.reason if parked is not None else None,
         child_gate_source=child_gate_source,
     )
 
@@ -268,7 +266,7 @@ def park(
     """Save the submission as a parked run, and refuse the start.
 
     Args:
-        start: The start whose task is saved.
+        start: The start whose submission is saved.
         reason: The short cause listings show.
         detail: The sentence read now.
         hint: Further ways to run the task, printed under the resume line.
@@ -278,12 +276,7 @@ def park(
         preflight.SessionRefusedError: Always, with exit 2.
     """
     session_id = start.layout.session_id
-    stamps.stamp_parked(
-        start.layout.session_dir,
-        task=start.operator_task if start.review_world is not None else start.task,
-        reason=reason,
-        operator_task=start.operator_task,
-    )
+    stamps.stamp_parked(start.layout.session_dir, start.parked(reason))
     # No loop read the steer this start was given: it waits with the task, in the inbox.
     ipc_steer.demote_steer(start.layout.session_dir)
     reporter.err(

@@ -254,38 +254,26 @@ def parallel_lineage() -> manifest.ParallelLineage | None:
     )
 
 
-def stamp_parked(
-    session_dir: pathlib.Path, *, task: str, reason: str, operator_task: str | None = None
-) -> None:
-    """Record that the run was submitted and never started; `unpark` replaces the stamp.
+def stamp_parked(session_dir: pathlib.Path, parked: manifest.ParkedStamp) -> None:
+    """Record that the run was submitted and never started; `unpark` clears the stamp.
 
     Args:
         session_dir: The run.
-        task: The verbatim task a resume starts fresh.
-        operator_task: The words before composition, when available.
-        reason: Why the run waits.
+        parked: What a resume starts the run with, and why it waits.
     """
     m = manifest.read_manifest(session_dir)
     write_manifest(
         session_dir / manifest.MANIFEST_NAME,
-        m.model_copy(
-            update={
-                "parked_task": task,
-                "parked_operator_task": operator_task,
-                "parked_reason": reason,
-                "run_branch": None,
-            }
-        ),
+        m.model_copy(update={"parked": parked, "run_branch": None}),
     )
 
 
-def parked_stamp(session_dir: pathlib.Path) -> tuple[str, str, str | None] | None:
-    """Return a parked submission's (task, reason, operator_task), or None without a park."""
+def parked_stamp(session_dir: pathlib.Path) -> manifest.ParkedStamp | None:
+    """Return a parked submission, or None without a park or a readable manifest."""
     try:
-        m = manifest.read_manifest(session_dir)
+        return manifest.read_manifest(session_dir).parked
     except manifest.ManifestError:
         return None
-    return (m.parked_task, m.parked_reason, m.parked_operator_task) if m.parked_task else None
 
 
 def unpark(session_dir: pathlib.Path, *, run_branch: str | None) -> None:
@@ -301,18 +289,11 @@ def unpark(session_dir: pathlib.Path, *, run_branch: str | None) -> None:
         m = manifest.read_manifest(session_dir)
     except manifest.ManifestError:
         return
-    if not m.parked_task:
+    if m.parked is None:
         return
     write_manifest(
         session_dir / manifest.MANIFEST_NAME,
-        m.model_copy(
-            update={
-                "parked_task": "",
-                "parked_operator_task": None,
-                "parked_reason": "",
-                "run_branch": run_branch,
-            }
-        ),
+        m.model_copy(update={"parked": None, "run_branch": run_branch}),
     )
 
 

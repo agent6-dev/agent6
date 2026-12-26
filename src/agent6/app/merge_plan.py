@@ -100,7 +100,7 @@ def commits_ref(cwd: pathlib.Path, manifest: sessions_manifest.SessionManifest) 
         ref = manifest.run_branch
     if ref:
         return CommitsRef(ref, reason="", base=manifest.base_sha or tree_read.empty_tree(cwd))
-    if manifest.parked_task:
+    if manifest.parked is not None:
         # A parked run never started, so `base..HEAD` is the run it was parked behind.
         return CommitsRef(
             head_ref="", reason="this session was parked before it started, so it made no commits"

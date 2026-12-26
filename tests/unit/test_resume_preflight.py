@@ -66,7 +66,7 @@ def test_parked_resume_does_not_replay_a_config_selected_profile_as_a_flag(
                 "session_id": "parked-AAAA11",
                 "mode": "run",
                 "user_task": "queued work",
-                "parked_task": "queued work",
+                "parked": {"task": "queued work"},
                 "harness": {"preset": "t", "preset_from_flag": False},
             }
         ),
@@ -110,7 +110,7 @@ def _park_manifest(session_dir: pathlib.Path, *, preset: str, from_flag: bool) -
                 "session_id": session_dir.name,
                 "mode": "run",
                 "user_task": "queued work",
-                "parked_task": "queued work",
+                "parked": {"task": "queued work"},
                 "harness": {"preset": preset, "preset_from_flag": from_flag},
             }
         ),
@@ -594,7 +594,9 @@ def _finished_execution(*_a: object, **_k: object) -> object:
     return execution.ExecutionEnd(0)
 
 
-def _session_record(repo: pathlib.Path, session_id: str, mode: str, **fields: str) -> pathlib.Path:
+def _session_record(
+    repo: pathlib.Path, session_id: str, mode: str, **fields: object
+) -> pathlib.Path:
     """Write a session of the mode in its own bucket, at HEAD, with the snapshot a resume reads."""
     base = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
@@ -603,7 +605,12 @@ def _session_record(repo: pathlib.Path, session_id: str, mode: str, **fields: st
         sessions_layout.bucket_dir(paths.state_dir(repo), kinds.session_bucket(mode)) / session_id
     )
     session_dir.mkdir(parents=True)
-    manifest = {"version": 0, "session_id": session_id, "mode": mode, "user_task": "t"}
+    manifest: dict[str, object] = {
+        "version": 0,
+        "session_id": session_id,
+        "mode": mode,
+        "user_task": "t",
+    }
     if mode == "run":
         manifest |= {"base_sha": base, "base_branch": "main", "run_branch": f"agent6/{session_id}"}
     (session_dir / "manifest.json").write_text(json.dumps(manifest | fields), encoding="utf-8")
@@ -654,14 +661,14 @@ def test_a_task_steer_on_resume_queues_a_task_for_a_finished_run(
 
 
 @pytest.mark.parametrize(
-    ("mode", "fields"), [("ask", {}), ("run", {"parked_task": "t"})], ids=["ask", "parked"]
+    ("mode", "fields"), [("ask", {}), ("run", {"parked": {"task": "t"}})], ids=["ask", "parked"]
 )
 def test_a_task_steer_on_resume_is_refused_where_no_task_graph_takes_it(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     mode: str,
-    fields: dict[str, str],
+    fields: dict[str, object],
 ) -> None:
     """An ask session or a parked run refuses `/task` on resume and queues nothing.
 
@@ -1389,7 +1396,8 @@ def test_a_parked_resume_with_no_provider_key_refuses_and_stays_parked(
     err = capsys.readouterr().err
     assert "agent6 connect" in err
     assert "starting it now" not in err  # it did not
-    assert sessions_manifest.read_manifest(session_dir).parked_task == "queued work"
+    parked = sessions_manifest.read_manifest(session_dir).parked
+    assert parked is not None and parked.task == "queued work"
 
 
 def test_a_parked_resume_says_it_is_starting_once_it_starts(

@@ -18,6 +18,7 @@ from agent6.config import layer
 from agent6.machine import installed
 from agent6.models import cache as models_cache
 from agent6.sessions import layout as sessions_layout
+from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
 from agent6.ui.web import model
 from agent6.viewmodel import config_view, wire
@@ -282,7 +283,7 @@ def test_run_snapshot_resolves_the_task_from_the_manifest(tmp_path: pathlib.Path
     d = _bucket(tmp_path, "runs") / "parked1"
     d.mkdir(parents=True)
     (d / "manifest.json").write_text(
-        json.dumps({"mode": "run", "user_task": "queued work", "parked_task": "queued work"}),
+        json.dumps({"mode": "run", "user_task": "queued work", "parked": {"task": "queued work"}}),
         encoding="utf-8",
     )
     snap = wire.session_snapshot(d)
@@ -814,8 +815,7 @@ def test_run_snapshot_labels_a_parked_submission(tmp_path: pathlib.Path) -> None
         json.dumps(
             {
                 "session_id": "parked1",
-                "parked_task": "do the thing",
-                "parked_reason": "checkout busy",
+                "parked": {"task": "do the thing", "reason": "checkout busy"},
             }
         ),
         encoding="utf-8",
@@ -852,7 +852,8 @@ def test_a_parked_runs_policy_names_the_configured_gates_origin(tmp_path: pathli
             }
         ),
     )
-    stamps.stamp_parked(layout.session_dir, task="t", reason="checkout busy")
+    parked = sessions_manifest.ParkedStamp(task="t", reason="checkout busy")
+    stamps.stamp_parked(layout.session_dir, parked)
     snap = wire.session_snapshot(layout.session_dir)
     assert snap["status_label"] == "parked · checkout busy"
     assert snap["policy"].endswith("· gate python3 -m pytest (configured, pending)")
@@ -941,7 +942,7 @@ def test_run_snapshot_marks_a_parked_run_not_live(tmp_path: pathlib.Path) -> Non
     parked = _bucket(tmp_path, "runs") / "parked2"
     parked.mkdir(parents=True)
     (parked / "manifest.json").write_text(
-        json.dumps({"session_id": "parked2", "parked_task": "do the thing"}), encoding="utf-8"
+        json.dumps({"session_id": "parked2", "parked": {"task": "do the thing"}}), encoding="utf-8"
     )
     assert wire.session_snapshot(parked)["live"] is False
 
@@ -982,7 +983,7 @@ def test_the_states_that_offer_resume_are_not_live(tmp_path: pathlib.Path) -> No
     parked = _bucket(tmp_path, "runs") / "parked-live"
     parked.mkdir(parents=True)
     (parked / "manifest.json").write_text(
-        json.dumps({"session_id": "parked-live", "parked_task": "t"}), encoding="utf-8"
+        json.dumps({"session_id": "parked-live", "parked": {"task": "t"}}), encoding="utf-8"
     )
     dead = _run(tmp_path, "dead-live", [{"type": "session.start", "mode": "run", "user_task": "t"}])
     (dead / "worker.pid").write_text("999999 12345678", encoding="utf-8")  # dead pid

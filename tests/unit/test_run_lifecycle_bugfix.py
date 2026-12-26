@@ -205,7 +205,7 @@ def test_a_failed_first_start_keeps_the_parked_task(
     """A failed first start keeps the parked task.
 
     The park survives until the execution has started; a manifest rewrite that un-parks the run
-    first leaves a crash during the first start with no parked_task and no snapshot, so the
+    first leaves a crash during the first start with no park and no snapshot, so the
     operator's saved words are unreachable.
     """
     repo = _setup(tmp_path, monkeypatch)
@@ -218,8 +218,7 @@ def test_a_failed_first_start_keeps_the_parked_task(
                 "session_id": "pin-PARK01",
                 "mode": "run",
                 "user_task": "the operator's queued words",
-                "parked_task": "the operator's queued words",
-                "parked_reason": "checkout busy",
+                "parked": {"task": "the operator's queued words", "reason": "checkout busy"},
                 "base_branch": "main",
             }
         ),
@@ -232,7 +231,7 @@ def test_a_failed_first_start_keeps_the_parked_task(
     monkeypatch.setattr(role_providers, "build_role_provider", _interrupt)
     assert cli_entry.cli_main(["resume", "pin-PARK01"]) == 130
     capsys.readouterr()
-    assert json.loads((sd / "manifest.json").read_text())["parked_task"] == (
+    assert json.loads((sd / "manifest.json").read_text())["parked"]["task"] == (
         "the operator's queued words"
     )
     # The run still reads "parked", not "crashed": nothing ran.
@@ -243,7 +242,7 @@ def test_a_failed_first_start_keeps_the_parked_task(
     monkeypatch.setattr(role_providers, "build_role_provider", _use(prov))
     assert cli_entry.cli_main(["resume", "pin-PARK01"]) == 0
     assert (repo / "z.txt").exists()
-    assert not json.loads((sd / "manifest.json").read_text())["parked_task"]
+    assert json.loads((sd / "manifest.json").read_text())["parked"] is None
 
 
 def test_a_parked_resume_with_no_provider_key_refuses_cleanly(
@@ -274,8 +273,7 @@ def test_a_parked_resume_with_no_provider_key_refuses_cleanly(
                 "session_id": "pin-PARK02",
                 "mode": "run",
                 "user_task": "queued",
-                "parked_task": "queued",
-                "parked_reason": "checkout busy",
+                "parked": {"task": "queued", "reason": "checkout busy"},
                 "base_branch": "main",
             }
         ),

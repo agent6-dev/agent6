@@ -256,11 +256,12 @@ def resume_task(
             scan = resume_record.reopen_record(
                 target, steer=steer, merge_from=merge_from, reporter=reporter
             )
-            if target.manifest.parked_task:
+            if target.manifest.parked is not None:
                 # Before the bridge reset: a steer seeded here would stay beside run_task's own.
                 held.in_session = True
                 return resume_setup.start_parked(
                     target,
+                    target.manifest.parked,
                     held,
                     config_paths=config_paths,
                     frontend=frontend,

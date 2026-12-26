@@ -481,7 +481,7 @@ def test_a_parked_run_says_it_has_not_started(
     rd = _session_dir(tmp_path, "parked-run-DDD444")
     (rd / "manifest.json").write_text(
         '{"version": 0, "session_id": "parked-run-DDD444", "mode": "run",'
-        ' "parked_task": "wait for the checkout"}',
+        ' "parked": {"task": "wait for the checkout"}}',
         encoding="utf-8",
     )
     assert entry.main(["stop", "parked-run-DDD444"]) == 0

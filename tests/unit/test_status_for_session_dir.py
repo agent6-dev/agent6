@@ -43,8 +43,7 @@ def _mk(
     d.mkdir()
     manifest: dict[str, object] = {"mode": "run", "session_id": name, "user_task": "t"}
     if parked:
-        manifest["parked_task"] = parked
-        manifest["parked_reason"] = "checkout busy"
+        manifest["parked"] = {"task": parked, "reason": "checkout busy"}
     (d / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     if events is not None:
         (d / "logs.jsonl").write_text(
@@ -73,14 +72,14 @@ def _end(reason: str, verification: kinds.Verification | None = "unverified") ->
     return {"type": "session.stop", "reason": reason, "verification": verification}
 
 
-# (name, events (None = no logs.jsonl), parked_task, pid, expected word, expected reason)
+# (name, events (None = no logs.jsonl), parked task, pid, expected word, expected reason)
 MATRIX: list[
     tuple[str, list[dict[str, object]] | None, str, int | None, str, format.StatusReason]
 ] = [
     ("created", None, "", None, "created", ""),
     ("parked", None, "fix it", None, "parked", "checkout busy"),
     # A parked run being resumed: a live worker in its pre-session.start preflight
-    # window reads "starting" even while the manifest still carries parked_task
+    # window reads "starting" even while the manifest still carries the park
     # (resume clears it only once under way).
     ("parked-resuming", None, "fix it", LIVE, "starting", ""),
     ("starting", [], "", LIVE, "starting", ""),
@@ -216,7 +215,7 @@ def test_parked_detail_is_not_a_stop_code(tmp_path: pathlib.Path, detail: str) -
     d = tmp_path / "parked"
     d.mkdir()
     (d / "manifest.json").write_text(
-        json.dumps({"mode": "run", "parked_task": "work", "parked_reason": detail})
+        json.dumps({"mode": "run", "parked": {"task": "work", "reason": detail}})
     )
     row = listing.summary_row(listing.summarize_session_dir(d))
     assert row["status_detail"] == detail

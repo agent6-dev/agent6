@@ -524,8 +524,8 @@ def unstarted_status(session_dir: pathlib.Path) -> tuple[str, str]:
             manifest = sessions_manifest.read_manifest(session_dir)
         except sessions_manifest.ManifestError as exc:
             return "unreadable", format.clip_cell(str(exc), 60)
-        if manifest.parked_task:
-            return PARKED_WORD, manifest.parked_reason
+        if manifest.parked is not None:
+            return PARKED_WORD, manifest.parked.reason
     if process.read_worker_pid(session_dir) is not None:
         return "dead", "died launching"
     return "created", ""

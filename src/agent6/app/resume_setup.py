@@ -120,6 +120,7 @@ def note_changed_driver(
 
 def start_parked(
     target: resume_record.ResumeTarget,
+    parked: sessions_manifest.ParkedStamp,
     held: session_prepare.Held,
     *,
     config_paths: tuple[pathlib.Path, ...],
@@ -135,6 +136,7 @@ def start_parked(
 
     Args:
         target: The session.
+        parked: What the session's first command gave it.
         held: The teardown record; the writer lock goes before `run_task` takes its own.
         config_paths: The `--config` files.
         frontend: The surface's seam.
@@ -167,8 +169,13 @@ def start_parked(
     held.handed_off = True
     return run.run_task(
         effective.config,
-        manifest.parked_task,
-        operator_task=manifest.parked_operator_task,
+        parked.task,
+        operator_task=parked.operator_task,
+        pins=parked.pins,
+        standing_goal=parked.standing or "",
+        opening=tuple(
+            directive.Segment(spec=entry.spec, task=entry.task) for entry in parked.parallel
+        ),
         frontend=frontend,
         cwd=target.repo,
         started_at=started_at,

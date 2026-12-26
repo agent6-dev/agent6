@@ -32,6 +32,8 @@ from agent6.sessions import layout as sessions_layout
 from agent6.sessions import lock, manifest
 from agent6.vcs.git import merge_ops, ref_read, status_read
 
+_PARKED = manifest.ParkedStamp(task="do the saved thing", reason="checkout busy")
+
 
 def test_repo_writer_second_acquire_refused_and_holder_named(tmp_path: pathlib.Path) -> None:
     fd = lock.acquire_repo_writer(tmp_path, tmp_path, "run-A")
@@ -193,7 +195,8 @@ def test_second_run_parks_with_the_verbatim_task(repo: pathlib.Path) -> None:
     assert (
         metric := session_log.read_metric(layout.logs_path)
     ) and metric.spec == "maximize -- score"
-    assert m.parked_task == long_task  # verbatim, not the truncated display twin
+    assert m.parked is not None
+    assert m.parked.task == long_task  # verbatim, not the truncated display twin
     assert m.run_branch is None
     # No branch was cut and the tree is untouched.
     branches = subprocess.run(
@@ -265,7 +268,7 @@ def test_resume_starts_a_parked_run_with_the_saved_task(
         cfg=_load_cfg(),
         mode="run",
     )
-    stamps.stamp_parked(layout.session_dir, task="do the saved thing", reason="checkout busy")
+    stamps.stamp_parked(layout.session_dir, _PARKED)
     called: dict[str, Any] = {}
 
     def fake_run_task(cfg: config_model.Config, task: str, **kw: Any) -> int:
@@ -512,7 +515,7 @@ def test_parked_resume_passes_the_steer_through_to_run_task(
         cfg=_load_cfg(),
         mode="run",
     )
-    stamps.stamp_parked(layout.session_dir, task="do the saved thing", reason="checkout busy")
+    stamps.stamp_parked(layout.session_dir, _PARKED)
     called: dict[str, Any] = {}
 
     def fake_run_task(cfg: config_model.Config, task: str, **kw: Any) -> int:
@@ -547,7 +550,7 @@ def _parked_run(repo: pathlib.Path, session_id: str) -> sessions_layout.SessionL
         cfg=_load_cfg(),
         mode="run",
     )
-    stamps.stamp_parked(layout.session_dir, task="do the saved thing", reason="checkout busy")
+    stamps.stamp_parked(layout.session_dir, _PARKED)
     return layout
 
 
@@ -714,7 +717,8 @@ def test_a_steer_survives_a_resume_that_parks_again(
         assert resume("and the changelog", later=60.0) == 2
     finally:
         lock.release_single_writer(holder_fd)
-    assert manifest.read_manifest(layout.session_dir).parked_reason == "checkout busy"
+    parked = stamps.parked_stamp(layout.session_dir)
+    assert parked is not None and parked.reason == "checkout busy"
 
     assert resume("", later=120.0) == 0
     assert [queued.text for queued in ipc_steer.queued_steers(layout.session_dir)] == [
@@ -965,7 +969,7 @@ def test_a_start_refused_by_a_live_sessions_lock_leaves_that_workers_pid(
         cfg=_load_cfg(),
         mode="run",
     )
-    stamps.stamp_parked(layout.session_dir, task="do the saved thing", reason="checkout busy")
+    stamps.stamp_parked(layout.session_dir, _PARKED)
     # The live worker: it holds the session's writer lock and has written its pid.
     live_fd = lock.acquire_single_writer(layout.session_dir)
     assert live_fd is not None

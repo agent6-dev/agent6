@@ -245,7 +245,7 @@ def test_a_rows_status_leads_its_sub_line_and_its_text_keeps_the_width(
     git("commit", "-q", "--allow-empty", "-m", "base")
     git("branch", "agent6/review-BBBBBB")
     reason = "the checkout has uncommitted changes"
-    _manifest(tmp_path, "parked-AAAAAA", parked_task="Bump textual", parked_reason=reason)
+    _manifest(tmp_path, "parked-AAAAAA", parked={"task": "Bump textual", "reason": reason})
     _manifest(tmp_path, "review-BBBBBB", run_branch="agent6/review-BBBBBB")
     _run(tmp_path, "review-BBBBBB", "Review me", STOP)
     _run(tmp_path, "short-CCCCCC", "Short", STOP)

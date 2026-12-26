@@ -177,6 +177,43 @@ class ReviewStamp(pydantic.BaseModel):
     refs: tuple[tuple[str, str], ...] = ()
 
 
+class ParkedParallel(pydantic.BaseModel):
+    """One task a parked start hands to children in place of its first model call.
+
+    Attributes:
+        spec: The child spec; "" is one default child.
+        task: The task text its children work on.
+    """
+
+    model_config = _MODEL_CONFIG
+
+    spec: str = ""
+    task: str = ""
+
+
+class ParkedStamp(pydantic.BaseModel):
+    """What the operator gave a run that was submitted but never started.
+
+    Attributes:
+        task: The verbatim task.
+        operator_task: The task before composition, or null when not recorded.
+        reason: Why it was parked: the checkout was busy, or the tree was dirty and the
+            operator chose to wait.
+        pins: The `--pin` instructions, in order.
+        standing: The `--standing` goal, or null.
+        parallel: The tasks of `--parallel` or `/parallel`, in order.
+    """
+
+    model_config = _MODEL_CONFIG
+
+    task: str = ""
+    operator_task: str | None = None
+    reason: str = ""
+    pins: tuple[str, ...] = ()
+    standing: str | None = None
+    parallel: tuple[ParkedParallel, ...] = ()
+
+
 # The `sha` of a merge that added no commit; the target's own tip is not the run's.
 NO_MERGE_COMMIT = "0" * 40
 
@@ -332,11 +369,8 @@ class SessionManifest(pydantic.BaseModel):
         policy: The policy the run launched under.
         execution_targets: Recorded target facts by reference, empty in historical manifests.
         budget: The caps the run's or a resume's budget flags set (`--max-usd` and its siblings).
-        parked_task: The verbatim task of a run submitted but never started; `agent6 resume`
-            starts it fresh and its manifest rewrite clears this.
-        parked_operator_task: The parked task before composition, when recorded.
-        parked_reason: Why it was parked: the checkout was busy, or the tree was dirty and
-            the operator chose to wait.
+        parked: What a run that was submitted but never started was given, None for any other
+            session; `agent6 resume` starts it fresh and its manifest rewrite clears this.
         source_session_id: The `run --from` source, which contributes context but not this
             session's mode, checkout or history.
         parent_session_id: The fork parent, or None.
@@ -378,9 +412,7 @@ class SessionManifest(pydantic.BaseModel):
     policy: PolicyStamp = PolicyStamp()
     execution_targets: dict[str, kinds.ExecutionTargetStamp] = pydantic.Field(default_factory=dict)
     budget: BudgetStamp = BudgetStamp()
-    parked_task: str = ""
-    parked_operator_task: str | None = None
-    parked_reason: str = ""
+    parked: ParkedStamp | None = None
     source_session_id: str | None = None
     parent_session_id: str | None = None
     forked_from_turn: int | None = None

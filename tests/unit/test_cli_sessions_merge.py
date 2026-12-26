@@ -887,7 +887,7 @@ def test_a_parked_run_does_not_claim_the_run_it_was_parked_behind(
         state_dir=paths.state_dir(tmp_path), session_id="run-PARK01"
     )
     m = json.loads(layout.manifest_path.read_text(encoding="utf-8"))
-    m["mode"], m["parked_task"] = "run", "do the thing"
+    m["mode"], m["parked"] = "run", {"task": "do the thing"}
     layout.manifest_path.write_text(json.dumps(m) + "\n", encoding="utf-8")
 
     assert entry.main(["sessions", "diff", "run-PARK01", "--stat"]) == 0

@@ -152,7 +152,7 @@ def test_resume_composer_keeps_the_recorded_model(
             {
                 "session_id": session.name,
                 "mode": "run",
-                "parked_task": "continue",
+                "parked": {"task": "continue"},
                 "models": {"driver": {"provider": "o", "model": "recorded"}},
             }
         ),

@@ -420,7 +420,7 @@ def test_a_parked_start_is_not_followed_by_the_prompt(
                 "session_id": layout.session_id,
                 "mode": "run",
                 "user_task": "t",
-                "parked_task": "t",
+                "parked": {"task": "t"},
             }
         ),
         encoding="utf-8",

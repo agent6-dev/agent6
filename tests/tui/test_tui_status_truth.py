@@ -49,8 +49,7 @@ def _mk_parked(d: pathlib.Path) -> None:
                 "session_id": d.name,
                 "mode": "run",
                 "user_task": "fix the flaky test",
-                "parked_task": "fix the flaky test",
-                "parked_reason": "checkout busy",
+                "parked": {"task": "fix the flaky test", "reason": "checkout busy"},
             }
         ),
         encoding="utf-8",

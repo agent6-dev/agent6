@@ -385,7 +385,7 @@ def test_attach_names_a_parked_run_instead_of_a_filesystem_error(
                 "session_id": "parked-run-77",
                 "mode": "run",
                 "user_task": "t",
-                "parked_task": "finish the parser",
+                "parked": {"task": "finish the parser"},
             }
         ),
         encoding="utf-8",

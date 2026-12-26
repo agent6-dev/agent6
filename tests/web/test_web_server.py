@@ -1701,7 +1701,7 @@ def test_sse_run_parked_keeps_streaming(
     session_dir.mkdir(parents=True)
     (session_dir / "logs.jsonl").write_text("", encoding="utf-8")
     (session_dir / "manifest.json").write_text(
-        json.dumps({"mode": "run", "user_task": "queued", "parked_task": "queued"}),
+        json.dumps({"mode": "run", "user_task": "queued", "parked": {"task": "queued"}}),
         encoding="utf-8",
     )
     _srv, port = server

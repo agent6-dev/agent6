@@ -866,7 +866,7 @@ def test_run_is_live_unstarted_dirs(tmp_path: pathlib.Path) -> None:
     rd = tmp_path / "sessions" / "runs" / "parked"
     rd.mkdir(parents=True)
     (rd / "manifest.json").write_text(
-        json.dumps({"version": 0, "parked_task": "queued work"}), encoding="utf-8"
+        json.dumps({"version": 0, "parked": {"task": "queued work"}}), encoding="utf-8"
     )
     assert listing.session_is_live(rd) is False
     live = _write_run(tmp_path, "runs", "launching", [])

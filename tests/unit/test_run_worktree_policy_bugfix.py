@@ -171,7 +171,7 @@ def test_untracked_files_are_not_dirt_and_are_recorded(
     assert (repo / "notes.txt").read_text(encoding="utf-8") == "mine\n"
     (session_dir,) = _session_dirs(paths.state_dir(repo))
     assert layout.read_untracked_at_start(session_dir) == {"notes.txt"}
-    assert not sessions_manifest.read_manifest(session_dir).parked_task
+    assert sessions_manifest.read_manifest(session_dir).parked is None
 
 
 def test_modified_tracked_files_refuse_when_nobody_can_answer(
@@ -290,9 +290,9 @@ def test_answer_cancel_parks_the_run_with_its_task(
     assert "PARKED: the working tree has uncommitted changes to tracked files" in err
     (session_dir,) = _session_dirs(paths.state_dir(repo))
     assert f"agent6 resume {session_dir.name}" in err
-    manifest = sessions_manifest.read_manifest(session_dir)
-    assert manifest.parked_task == "do a thing"
-    assert manifest.parked_reason == "uncommitted changes"
+    parked = sessions_manifest.read_manifest(session_dir).parked
+    assert parked is not None
+    assert (parked.task, parked.reason) == ("do a thing", "uncommitted changes")
     assert (repo / "seed.txt").read_text(encoding="utf-8") == "edited\n"
 
 

@@ -45,9 +45,21 @@
     "max_tokens_fallback": null,
     "max_plan_points": null
   },
-  "parked_task": "",
-  "parked_operator_task": null,
-  "parked_reason": "",
+  "parked": {
+    "task": "Apply the skill below.\n\nchild",
+    "operator_task": "child",
+    "reason": "checkout busy",
+    "pins": [
+      "Keep the API."
+    ],
+    "standing": "Hunt for defects",
+    "parallel": [
+      {
+        "spec": "2",
+        "task": "Apply the skill below.\n\nchild"
+      }
+    ]
+  },
   "source_session_id": null,
   "parent_session_id": "r-parent",
   "forked_from_turn": 7,

@@ -228,7 +228,11 @@ def find_resume(
         reporter.error(exc.remedy)
         raise preflight.SessionRefusedError(2) from exc
     # A parked run has not started yet. Only a run with an opening job can take a task.
-    if allow_task and (mode != "run" or manifest.parked_task) and directive.parse_task(steer):
+    if (
+        allow_task
+        and (mode != "run" or manifest.parked is not None)
+        and directive.parse_task(steer)
+    ):
         reporter.error("/task is a composer command, not an instruction")
         raise preflight.SessionRefusedError(2)
     owned_child = child_resume.authorized(launch, manifest, session_id=layout.session_id, root=repo)

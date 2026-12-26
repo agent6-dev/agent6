@@ -8,7 +8,7 @@ import dataclasses
 import os
 import pathlib
 
-from agent6 import directive, errors, kinds, paths
+from agent6 import directive, errors, kinds, paths, unicode_text
 from agent6.app import (
     fork_worktrees,
     preflight,
@@ -52,6 +52,9 @@ class RunStart:
         base_branch: The branch the run starts from.
         state: The state directory the execution runs with.
         layout: The session's directory layout.
+        pins: The pinned instructions.
+        standing_goal: The standing goal, "" for none.
+        opening: The tasks the run dispatches in place of its first model call.
     """
 
     cfg: config_model.Config
@@ -68,6 +71,9 @@ class RunStart:
     base_branch: str
     state: pathlib.Path
     layout: sessions_layout.SessionLayout
+    pins: tuple[str, ...]
+    standing_goal: str
+    opening: tuple[directive.Segment, ...]
 
     @property
     def run_branch(self) -> str | None:
@@ -76,6 +82,20 @@ class RunStart:
         if cfg.git.branch_per_run and self.mode == "run" and cfg.git.control != "model":
             return ref_read.run_branch_for(self.layout.session_id)
         return None
+
+    def parked(self, reason: str) -> sessions_manifest.ParkedStamp:
+        """Return the submission a park saves, a `/review` as typed: its start composes it."""
+        return sessions_manifest.ParkedStamp(
+            task=self.operator_task if self.review_world is not None else self.task,
+            operator_task=self.operator_task,
+            reason=reason,
+            pins=self.pins,
+            standing=self.standing_goal or None,
+            parallel=tuple(
+                sessions_manifest.ParkedParallel(spec=segment.spec, task=segment.task)
+                for segment in self.opening
+            ),
+        )
 
 
 def resolve_review(
@@ -213,9 +233,9 @@ def session_slot(
     if not session_id or not layout.manifest_path.exists():
         return layout
     try:
-        parked = sessions_manifest.read_manifest(layout.session_dir).parked_task
+        parked = sessions_manifest.read_manifest(layout.session_dir).parked
     except sessions_manifest.ManifestError:
-        parked = ""
+        parked = None
         resume = ""
     else:
         resume = (
@@ -223,7 +243,7 @@ def session_slot(
             if listing.finished_needs_new_work(layout.session_dir)
             else f"`agent6 resume {session_id}` to continue it"
         )
-    if parked:
+    if parked is not None:
         return layout
     next_step = (
         f" Use {resume}, or choose a different --session-id."
@@ -294,6 +314,8 @@ def check_run(
     sandbox_overrides: session_setup.SandboxOverrides | None,
     model: str | kinds.ModelRoute | None,
     worktree: bool,
+    pins: tuple[str, ...],
+    standing_goal: str,
     opening: directive.Segment | tuple[directive.Segment, ...] | None,
     surface: directive.Surface,
     reporter: app_reporter.Reporter,
@@ -313,6 +335,8 @@ def check_run(
         sandbox_overrides: The sandbox flags.
         model: The `--model` value that set the driving role.
         worktree: Whether `--worktree` was asked for.
+        pins: The pinned instructions.
+        standing_goal: The standing goal, "" for none.
         opening: The tasks the run dispatches in place of its first model call.
         surface: Where the task was sent.
         reporter: Receives the refusal.
@@ -399,6 +423,7 @@ def check_run(
         opening=opening,
         reporter=reporter,
     )
+    segments = (opening,) if isinstance(opening, directive.Segment) else opening or ()
     start = RunStart(
         cfg=cfg,
         task=task,
@@ -414,6 +439,17 @@ def check_run(
         base_branch=base_branch,
         state=state,
         layout=layout,
+        pins=pins,
+        standing_goal=standing_goal,
+        # Valid Unicode, as `run_task` made the task: a record holds no lone surrogate.
+        opening=tuple(
+            dataclasses.replace(
+                segment,
+                spec=unicode_text.valid_unicode(segment.spec),
+                task=unicode_text.valid_unicode(segment.task),
+            )
+            for segment in segments
+        ),
     )
     return start, selection
 

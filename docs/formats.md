@@ -2682,9 +2682,7 @@ Source: `sessions.manifest.SessionManifest`.
 - `policy` (`PolicyStamp`): The policy the run launched under.
 - `execution_targets` (`dict[str, ExecutionTargetStamp]`): Recorded target facts by reference, empty in historical manifests.
 - `budget` (`BudgetStamp`): The caps the run's or a resume's budget flags set (`--max-usd` and its siblings).
-- `parked_task` (`str`): The verbatim task of a run submitted but never started; `agent6 resume` starts it fresh and its manifest rewrite clears this.
-- `parked_operator_task` (`str | None`): The parked task before composition, when recorded.
-- `parked_reason` (`str`): Why it was parked: the checkout was busy, or the tree was dirty and the operator chose to wait.
+- `parked` (`ParkedStamp | None`): What a run that was submitted but never started was given, None for any other session; `agent6 resume` starts it fresh and its manifest rewrite clears this.
 - `source_session_id` (`str | None`): The `run --from` source, which contributes context but not this session's mode, checkout or history.
 - `parent_session_id` (`str | None`): The fork parent, or None.
 - `forked_from_turn` (`int | None`): The turn the fork rolled back to, or None.
@@ -3343,6 +3341,19 @@ Source: `sessions.manifest.BudgetStamp`.
 - `max_tokens_fallback` (`int | None`): `--max-tokens-fallback`, None when no flag set it.
 - `max_plan_points` (`float | None`): `--max-plan-points`, None when no flag set it.
 
+### ParkedStamp
+
+**Support: durable but private.** What the operator gave a run that was submitted but never started.
+
+Source: `sessions.manifest.ParkedStamp`.
+
+- `task` (`str`): The verbatim task.
+- `operator_task` (`str | None`): The task before composition, or null when not recorded.
+- `reason` (`str`): Why it was parked: the checkout was busy, or the tree was dirty and the operator chose to wait.
+- `pins` (`tuple[str, ...]`): The `--pin` instructions, in order.
+- `standing` (`str | None`): The `--standing` goal, or null.
+- `parallel` (`tuple[ParkedParallel, ...]`): The tasks of `--parallel` or `/parallel`, in order.
+
 ### MergeStamp
 
 The record of the run branch's merge.
@@ -3905,6 +3916,15 @@ Source: `kinds.EffectiveControl`.
 - `owner` (`Literal['agent6', 'container', 'host file tools', 'unsupported']`): What enforces the control, or unsupported when it is not enforced.
 - `probe` (`Literal['not probed', 'resolved', 'prepared']`): How far target preparation confirmed the control.
 - `reason` (`str`): The refusal or warning reason, if any.
+
+### ParkedParallel
+
+**Support: durable but private.** One task a parked start hands to children in place of its first model call.
+
+Source: `sessions.manifest.ParkedParallel`.
+
+- `spec` (`str`): The child spec; "" is one default child.
+- `task` (`str`): The task text its children work on.
 
 ### Lifecycle
 

@@ -92,16 +92,13 @@ def run_inputs(
     opened: run_open.Opened,
     *,
     interactive: bool,
-    standing_goal: str,
     budget_overrides: session_setup.BudgetOverrides | None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
-    pins: Sequence[str],
     explicit_leaves: frozenset[str],
     config_paths: tuple[pathlib.Path, ...],
     effective: layer_data.EffectiveConfig | None,
     reporter: app_reporter.Reporter,
     contract: kinds.ConversationContract | None,
-    opening: directive.Segment | tuple[directive.Segment, ...] | None,
 ) -> execution.ExecutionInputs:
     """Build what a fresh execution hands the body.
 
@@ -112,16 +109,13 @@ def run_inputs(
             the auto-merge shares.
         opened: The session's channels and its gate's origin.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
-        standing_goal: The standing goal, when set.
         budget_overrides: The budget flags a child inherits.
         sandbox_overrides: The sandbox flags a child inherits.
-        pins: The pinned paths.
         explicit_leaves: The config leaves the operator wrote.
         config_paths: The `--config` files an `/undo` fork is stamped under.
         effective: The config and its file origins before execution policy.
         reporter: Receives the gate's and the fork's notes.
         contract: The bounded conversation a `reviewer` session drives.
-        opening: The tasks the run dispatches in place of its first model call.
 
     Returns:
         The inputs.
@@ -145,7 +139,7 @@ def run_inputs(
             else no_gate
         ),
         contract=contract,
-        opening=(opening,) if isinstance(opening, directive.Segment) else opening or (),
+        opening=start.opening,
         chain_branch=start.run_branch,
         base_sha=start.base_sha,
         untracked_at_start=held.untracked_at_start,
@@ -158,8 +152,8 @@ def run_inputs(
         ask_transcript_task=start.task,
         budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
-        standing_goal=standing_goal,
-        pins=tuple(pins),
+        standing_goal=start.standing_goal,
+        pins=start.pins,
         worktree_git_dir=start.worktree_git_dir,
         mirror_into=fork_worktrees.mirror_origin(start.repo, start.cwd),
         worker_lock_fd=held.worker_lock_fd,
@@ -235,7 +229,7 @@ def run_task(
         initial_steer: An operator follow-up queued for the loop's first boundary,
             seeded after the stale-state clear so it survives it, with the images a
             front-end recorded for it.
-        pins: The pinned paths.
+        pins: The pinned instructions.
         preset_stamp: `(name, from_flag)` to stamp in place of deriving from `agent6.preset`,
             so a parked resume replays the original submission's precedence.
         model: The `--model` value that set the driving role.
@@ -262,7 +256,7 @@ def run_task(
     if (mode == "reviewer") != (contract is not None):
         raise ValueError("mode 'reviewer' is the one mode that drives a conversation contract")
     # The operator's words enter the session here; an argv byte not in UTF-8 is a lone surrogate.
-    task, standing_goal = unicode_text.valid_unicode((task, standing_goal))
+    task, standing_goal, pins = unicode_text.valid_unicode((task, standing_goal, tuple(pins)))
     operator_task = unicode_text.valid_unicode(task if operator_task is None else operator_task)
     try:
         start, selection = run_preflight.check_run(
@@ -278,6 +272,8 @@ def run_task(
             sandbox_overrides=sandbox_overrides,
             model=model,
             worktree=worktree,
+            pins=pins,
+            standing_goal=standing_goal,
             opening=opening,
             surface=surface,
             reporter=reporter,
@@ -322,16 +318,13 @@ def run_task(
                     held,
                     opened,
                     interactive=interactive,
-                    standing_goal=standing_goal,
                     budget_overrides=budget_overrides,
                     sandbox_overrides=sandbox_overrides,
-                    pins=pins,
                     explicit_leaves=explicit_leaves,
                     config_paths=config_paths,
                     effective=effective,
                     reporter=reporter,
                     contract=contract,
-                    opening=opening,
                 ),
                 execution_id=execution_id,
                 frontend=frontend,

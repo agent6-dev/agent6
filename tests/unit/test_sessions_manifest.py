@@ -200,6 +200,16 @@ def test_write_manifest_bytes_stamped_child(tmp_path: pathlib.Path) -> None:
             driver=sessions_manifest.ModelBrief(provider="openai", model="gpt-z")
         ),
         harness=sessions_manifest.HarnessStamp(review_when="on", preset="none"),
+        parked=sessions_manifest.ParkedStamp(
+            task="Apply the skill below.\n\nchild",
+            operator_task="child",
+            reason="checkout busy",
+            pins=("Keep the API.",),
+            standing="Hunt for defects",
+            parallel=(
+                sessions_manifest.ParkedParallel(spec="2", task="Apply the skill below.\n\nchild"),
+            ),
+        ),
         parent_session_id="r-parent",
         forked_from_turn=7,
         forked_from_sha="2" * 40,

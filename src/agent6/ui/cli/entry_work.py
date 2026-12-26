@@ -302,7 +302,7 @@ def prompt_for_the_next_input(  # noqa: PLR0911
     # A parked start never ran; its next step is the resume line already printed.
     with contextlib.suppress(sessions_manifest.ManifestError):
         manifest = sessions_manifest.read_manifest(layout.session_dir)
-        if manifest.parked_task or manifest.mode == "ask":
+        if manifest.parked is not None or manifest.mode == "ask":
             return rc
     if not session_prompt.follow_up_on_offer(layout.session_dir):
         return rc
