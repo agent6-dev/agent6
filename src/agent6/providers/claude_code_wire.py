@@ -126,7 +126,7 @@ def claude_argv(
     ]
     if effort:
         argv += ["--effort", effort]
-    if anthropic.summarize_thinking_display(model):
+    if anthropic.takes_adaptive_thinking(model):
         argv += ["--thinking-display", "summarized"]
     return tuple(argv)
 

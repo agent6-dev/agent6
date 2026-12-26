@@ -52,7 +52,11 @@ def _body(provider: Any) -> dict[str, Any]:
 
 def _anthropic(extra_body: dict[str, Any]) -> anthropic.AnthropicProvider:
     return anthropic.AnthropicProvider(
-        api_key="k", model="claude-test", prompt_caching=False, effort="high", extra_body=extra_body
+        api_key="k",
+        model="claude-sonnet-4-5",
+        prompt_caching=False,
+        effort="high",
+        extra_body=extra_body,
     )
 
 
@@ -136,14 +140,18 @@ def test_only_the_anthropic_cap_follows_the_thinking_block_sent(
 ) -> None:
     """A thinking block raised the output cap but also suppressed the set temperature."""
     provider = anthropic.AnthropicProvider(
-        api_key="k", model="claude-test", prompt_caching=False, effort=effort, extra_body=extra_body
+        api_key="k",
+        model="claude-sonnet-4-5",
+        prompt_caching=False,
+        effort=effort,
+        extra_body=extra_body,
     )
     assert _body(provider) == {
         "system": [{"type": "text", "text": "s"}],
         "messages": _MESSAGES,
         "max_tokens": budget + anthropic.DEFAULT_MAX_TOKENS,
         "temperature": 0.2,
-        "model": "claude-test",
+        "model": "claude-sonnet-4-5",
         "thinking": {"type": "enabled", "budget_tokens": budget},
     }
 

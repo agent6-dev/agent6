@@ -72,32 +72,30 @@ _THINKING_BUDGET_TOKENS: dict[str, int] = {
     "high": 16384,
 }
 
-# Models that reject `budget_tokens` (a 400) and take `thinking: {type: adaptive}` plus
-# `output_config.effort` instead.
-_ADAPTIVE_THINKING_MARKERS = (
-    "fable-5",
-    "haiku-5",
-    "mythos-5",
-    "mythos-preview",
-    "opus-4-6",
-    "opus-4-7",
-    "opus-4-8",
-    "opus-5",
-    "sonnet-4-6",
-    "sonnet-5",
+# agent6 uses budget rules for these Claude models and assumes adaptive thinking for the rest.
+_BUDGET_THINKING_MODELS = (
+    "3-5-haiku",
+    "3-5-sonnet",
+    "3-7-sonnet",
+    "3-haiku",
+    "3-opus",
+    "3-sonnet",
+    "haiku-4-5",
+    "opus-4",
+    "opus-4-0",
+    "opus-4-1",
+    "opus-4-5",
+    "sonnet-4",
+    "sonnet-4-0",
+    "sonnet-4-5",
 )
-# Of those, the models whose thinking display defaults to omitted; a summary streams progress.
-_SUMMARIZE_DISPLAY_MARKERS = (
-    "fable-5",
-    "haiku-5",
-    "mythos-5",
-    "mythos-preview",
-    "opus-4-7",
-    "opus-4-8",
-    "opus-5",
-    "sonnet-5",
+# A one or two digit number after a name is a later version; a longer one is a date.
+_BUDGET_THINKING = re.compile(
+    rf"(?<!\d)(?:{'|'.join(_BUDGET_THINKING_MODELS)})(?!\d)(?!-\d{{1,2}}(?!\d))"
 )
-
+# A gateway can write generation 4 with the version first: `claude-4.5-sonnet`.
+_VERSION_FIRST = re.compile(r"(?<!\d)(4(?:-\d{1,2})?)-(haiku|opus|sonnet)")
+_CLAUDE_WORDS = ("claude", "fable", "haiku", "mythos", "opus", "sonnet")
 
 _ENDPOINT_COMPACTION_MODELS = frozenset(
     {
@@ -216,14 +214,10 @@ def _refusal_reason(text: str) -> str:
     return reason if len(reason) <= _REASON_CHARS else f"{reason[:_REASON_CHARS]}…"
 
 
-def _is_adaptive_thinking(model: str) -> bool:
-    """Return whether the model takes adaptive thinking rather than a token budget."""
-    return any(m in model for m in _ADAPTIVE_THINKING_MARKERS)
-
-
-def summarize_thinking_display(model: str) -> bool:
-    """Return whether the model's thinking display defaults to omitted."""
-    return any(m in model for m in _SUMMARIZE_DISPLAY_MARKERS)
+def takes_adaptive_thinking(model: str) -> bool:
+    """Return whether the id, in any platform's spelling, names a Claude model without a budget."""
+    name = _VERSION_FIRST.sub(r"\2-\1", model.lower().replace(".", "-"))
+    return any(word in name for word in _CLAUDE_WORDS) and not _BUDGET_THINKING.search(name)
 
 
 def _effort_fields(model: str, level: str | None) -> dict[str, Any]:
@@ -245,9 +239,11 @@ def _effort_fields(model: str, level: str | None) -> dict[str, Any]:
         return {"thinking": {"type": "adaptive"}} if always else {}
     if level == "off":
         return {"thinking": {"type": "disabled"}}
-    if _is_adaptive_thinking(model):
-        display = {"display": "summarized"} if summarize_thinking_display(model) else {}
-        return {"thinking": {"type": "adaptive", **display}, "output_config": {"effort": level}}
+    if takes_adaptive_thinking(model):
+        return {
+            "thinking": {"type": "adaptive", "display": "summarized"},
+            "output_config": {"effort": level},
+        }
     if (budget := _THINKING_BUDGET_TOKENS.get(level)) is None:
         raise provider_types.ProviderError(
             f"{model} uses a thinking budget; effort accepts off, low, medium, high, not {level!r}",
