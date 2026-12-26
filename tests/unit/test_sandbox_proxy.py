@@ -238,6 +238,33 @@ def test_a_half_closed_tunnel_that_goes_quiet_is_closed(
         assert _rest(ender) == b""
 
 
+@pytest.mark.parametrize("half_closed", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_side_that_stops_reading_ends_the_tunnel(
+    monkeypatch: pytest.MonkeyPatch, *, reverse: bool, half_closed: bool
+) -> None:
+    """A send to a side that reads nothing held the serving thread and both sockets for good."""
+    monkeypatch.setattr(proxy, "SEND_S", 0.5)
+    client, a = socket.socketpair()
+    b, server = socket.socketpair()
+
+    def copy() -> None:
+        with a, b, contextlib.suppress(TimeoutError):
+            proxy._pump(a, b)
+
+    thread = threading.Thread(target=copy, daemon=True)
+    thread.start()
+    sender, stalled = (server, client) if reverse else (client, server)
+    with sender, stalled:
+        sender.settimeout(_DEADLINE_S)
+        if half_closed:
+            stalled.shutdown(socket.SHUT_WR)
+        with contextlib.suppress(OSError):
+            sender.sendall(bytes(1 << 24))  # more than the sockets between the two hold
+        thread.join(_DEADLINE_S)
+        assert not thread.is_alive()
+
+
 def test_a_listed_host_is_tunnelled_once_its_tls_name_matches(served: _Proxy) -> None:
     client = _client(served.port, _connect())
     assert _head(client) == b"HTTP/1.1 200 Connection established\r\n\r\n"

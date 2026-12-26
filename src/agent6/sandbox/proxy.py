@@ -47,8 +47,11 @@ HELLO_BYTES = 64 * 1024
 HELLO_S = 10.0
 # A dial to the checked address gives up after 10 s.
 DIAL_S = 10.0
-# Once one side of a tunnel stops sending, the tunnel closes after 30 s without a byte either way.
+# Once one side of a tunnel stops sending, 30 s without a byte from the other close the tunnel.
 HALF_CLOSED_S = 30.0
+# A send one side does not take within 300 s closes the tunnel. A shorter bound would cut a slow
+# reader off: measured on the loopback, it drains up to 1.8 MB before the next send moves.
+SEND_S = 300.0
 # Connections served at once, one thread each.
 CONNECTIONS = 64
 
@@ -214,9 +217,18 @@ def _tls_name(conn: socket.socket, read: bytes) -> tuple[str | None, bytes]:
 
 
 def _pump(a: socket.socket, b: socket.socket) -> None:
-    """Copy each direction until its own EOF; after one EOF, stop once `HALF_CLOSED_S` pass idle."""
-    a.settimeout(None)
-    b.settimeout(None)
+    """Copy each direction until its own EOF; after one EOF, stop once `HALF_CLOSED_S` pass idle.
+
+    Args:
+        a: One side.
+        b: The other side.
+
+    Raises:
+        TimeoutError: A side did not take a send within `SEND_S`.
+        OSError: A side's connection failed.
+    """
+    a.settimeout(SEND_S)
+    b.settimeout(SEND_S)
     quiet: float | None = None
     with selectors.DefaultSelector() as selector:
         selector.register(a, selectors.EVENT_READ, b)
