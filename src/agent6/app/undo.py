@@ -150,7 +150,7 @@ def _newest_checkpoint_below(
         if snap is not None and snap.last_steer[0] < delivery:
             return _Checkpoint(layout.session_id, at_turn, snap.next_turn)
     try:
-        parent = sessions_manifest.read_manifest(layout.session_dir).parent_session_id
+        parent = sessions_manifest.read_manifest(layout.session_dir).forked_from_session_id
     except sessions_manifest.ManifestError:
         return None
     if not parent or parent in seen:

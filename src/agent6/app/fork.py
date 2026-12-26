@@ -656,7 +656,7 @@ def _materialize_fork(
         effort_source=plan.effort_source,
         mode=plan.mode,
         preset=plan.preset,
-        parent_session_id=src.session_id,
+        forked_from_session_id=src.session_id,
         forked_from_turn=plan.forked_from_turn,
         forked_from_sha=plan.forked_from_sha,
         gate=plan.gate,

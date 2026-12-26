@@ -162,7 +162,7 @@ def test_repeated_undo_follows_the_fork_lineage(tmp_path: pathlib.Path) -> None:
         run_branch=None,
         cfg=config_model.Config(),
         mode="run",
-        parent_session_id="run-p",
+        forked_from_session_id="run-p",
     )
     target = undo.undo_target(child)
     assert target is not None
@@ -184,7 +184,7 @@ def test_a_cyclic_lineage_does_not_crash(tmp_path: pathlib.Path) -> None:
         run_branch=None,
         cfg=config_model.Config(),
         mode="run",
-        parent_session_id="cyclic-run",  # points at itself
+        forked_from_session_id="cyclic-run",  # points at itself
     )
     said: list[str] = []
     from agent6.app import reporter as app_reporter

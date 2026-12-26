@@ -62,7 +62,7 @@ def _print_lineage(manifest: sessions_manifest.SessionManifest, *, resume: str |
     if manifest.source_session_id:
         print(f"seeded from: {manifest.source_session_id}")
     lineage = format.format_lineage(
-        manifest.parent_session_id, manifest.forked_from_turn, manifest.forked_from_sha
+        manifest.forked_from_session_id, manifest.forked_from_turn, manifest.forked_from_sha
     )
     if lineage:
         print(f"forked from: {lineage}")
@@ -300,7 +300,7 @@ class StatusJSON(TypedDict):
     environment_evidence: dict[str, Any]
     settings: list[dict[str, Any]]
     source_session_id: str | None
-    parent_session_id: str | None
+    forked_from_session_id: str | None
     forked_from_turn: int | None
     forked_from_sha: str | None
     worktree: str | None
@@ -359,7 +359,7 @@ def _cmd_status(
         settings: The non-default settings recorded at each execution start.
         environment_evidence: Recorded targets, setup and lifecycle observations.
         source_session_id: The source session used by run --from, or null.
-        parent_session_id: The fork parent, or null.
+        forked_from_session_id: The session the fork was cut from, or null.
         forked_from_turn: The fork's source turn, or null.
         forked_from_sha: The fork's source commit, or null.
         worktree: The linked worktree path, or null.
@@ -468,7 +468,7 @@ def _cmd_status(
             "environment_evidence": receipt.environment_dict(scan),
             "settings": [r.model_dump(mode="json") for r in scan.settings],
             "source_session_id": manifest.source_session_id,
-            "parent_session_id": manifest.parent_session_id,
+            "forked_from_session_id": manifest.forked_from_session_id,
             "forked_from_turn": manifest.forked_from_turn,
             "forked_from_sha": manifest.forked_from_sha,
             "worktree": str(manifest.worktree) if manifest.worktree else None,

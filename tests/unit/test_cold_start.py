@@ -236,7 +236,7 @@ def test_a_fork_reads_the_last_request_of_its_source(tmp_path: pathlib.Path, for
     for n in range(forks):
         parent, session = session.name, tmp_path / f"fork-{n}"
         session.mkdir()
-        (session / "manifest.json").write_text(json.dumps({"parent_session_id": parent}))
+        (session / "manifest.json").write_text(json.dumps({"forked_from_session_id": parent}))
     sent, rows, _, _ = _resume(session, "truncate", [])
     assert "Old evidence." not in str(sent)
     (row,) = [r for r in rows if r["type"] == "compact.cold_start"]

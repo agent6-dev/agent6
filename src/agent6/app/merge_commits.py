@@ -57,11 +57,11 @@ def merged_base(
                 return fork_point
             break
         fork_point = node.forked_from_sha
-        if not node.parent_session_id:
+        if not node.forked_from_session_id:
             break
         try:
             node = sessions_manifest.read_manifest(
-                layout.session_dir.parent / node.parent_session_id
+                layout.session_dir.parent / node.forked_from_session_id
             )
         except (sessions_manifest.ManifestError, OSError):
             break

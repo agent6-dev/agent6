@@ -483,11 +483,11 @@ def stamp_resume(
     ):
         noun = "pick" if len(dropped.typed) == 1 else "picks"
         reporter.note(f"dropped the typed {noun}: {', '.join(dropped.typed)}")
-    if steer.strip() and manifest.parent_session_id:
+    if steer.strip() and manifest.forked_from_session_id:
         stamps.stamp_fork_task(
             layout.session_dir,
             steer.strip(),
-            source_dir=layout.session_dir.parent / manifest.parent_session_id,
+            source_dir=layout.session_dir.parent / manifest.forked_from_session_id,
         )
     else:
         stamps.stamp_continuation(layout.session_dir, steer.strip())

@@ -155,7 +155,7 @@ def write_session_manifest(
     preset: kinds.RankedPreset = kinds.NO_PRESET,
     gate: manifest.GateStamp | None = None,
     isolation: str = "",
-    parent_session_id: str | None = None,
+    forked_from_session_id: str | None = None,
     forked_from_turn: int | None = None,
     forked_from_sha: str | None = None,
     worktree: pathlib.Path | None = None,
@@ -182,7 +182,7 @@ def write_session_manifest(
         gate: A fork's pinned gate record from its source.
         isolation: The resolved isolation level.
         review: What a `/review` session compares, None for any other session.
-        parent_session_id: A fork's source run.
+        forked_from_session_id: A fork's source run.
         forked_from_turn: The turn a fork was cut at.
         forked_from_sha: The workspace sha at that turn.
         worktree: The session's own checkout, a fork's or a `run --worktree`'s.
@@ -219,7 +219,7 @@ def write_session_manifest(
         ),
         policy=_policy_stamp(cfg, isolation),
         source_session_id=source_session_id,
-        parent_session_id=parent_session_id,
+        forked_from_session_id=forked_from_session_id,
         forked_from_turn=forked_from_turn,
         forked_from_sha=forked_from_sha,
         worktree=worktree,

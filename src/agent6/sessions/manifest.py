@@ -358,7 +358,7 @@ class SessionManifest(pydantic.BaseModel):
             session; `agent6 resume` starts it fresh and its manifest rewrite clears this.
         source_session_id: The `run --from` source, which contributes context but not this
             session's mode, checkout or history.
-        parent_session_id: The fork parent, or None.
+        forked_from_session_id: The session the fork was cut from, or None.
         forked_from_turn: The turn the fork rolled back to, or None.
         forked_from_sha: The commit the fork started on, or None.
         worktree: The absolute path of the linked worktree `agent6 fork` or `run --worktree`
@@ -398,7 +398,7 @@ class SessionManifest(pydantic.BaseModel):
     execution_targets: dict[str, kinds.ExecutionTargetStamp] = pydantic.Field(default_factory=dict)
     parked: ParkedStamp | None = None
     source_session_id: str | None = None
-    parent_session_id: str | None = None
+    forked_from_session_id: str | None = None
     forked_from_turn: int | None = None
     forked_from_sha: str | None = None
     worktree: pathlib.Path | None = None

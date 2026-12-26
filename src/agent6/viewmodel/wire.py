@@ -215,7 +215,7 @@ def manifest_header(
         header["manifest_resume_blocker"] = blocker
     header["git_control"] = m.git_control
     header["base_sha"] = m.base_sha
-    lineage = format.format_lineage(m.parent_session_id, m.forked_from_turn, m.forked_from_sha)
+    lineage = format.format_lineage(m.forked_from_session_id, m.forked_from_turn, m.forked_from_sha)
     if lineage:
         header["forked_from"] = lineage
     if m.worktree is not None:

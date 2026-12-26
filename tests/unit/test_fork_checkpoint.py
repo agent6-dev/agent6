@@ -845,7 +845,7 @@ def test_fork_clones_state_writes_lineage_and_branch(
 
     # Lineage manifest fields.
     manifest = json.loads(dst.manifest_path.read_text(encoding="utf-8"))
-    assert manifest["parent_session_id"] == "sunny-otter-AAAA11"
+    assert manifest["forked_from_session_id"] == "sunny-otter-AAAA11"
     assert manifest["forked_from_turn"] == 3
     assert manifest["forked_from_sha"] == head
     assert manifest["base_sha"] == head
@@ -1102,7 +1102,7 @@ def test_fork_without_id_forks_most_recent_run(
     assert rc == 0
     dst = sessions_layout.SessionLayout(state_dir=state, session_id="child-BBBB22")
     manifest = json.loads(dst.manifest_path.read_text(encoding="utf-8"))
-    assert manifest["parent_session_id"] == "only-run-AAAA11"  # the only/most-recent run
+    assert manifest["forked_from_session_id"] == "only-run-AAAA11"  # the only/most-recent run
 
 
 def test_fork_continue_resumes_without_force(
@@ -1896,7 +1896,9 @@ def test_a_steered_fork_takes_the_steer_as_its_own_task(
 
     manifest = json.loads(dst.manifest_path.read_text(encoding="utf-8"))
     assert manifest["user_task"] == "create README.md only"
-    assert manifest["parent_session_id"] == "sunny-otter-AAAA11", "lineage still names the source"
+    assert manifest["forked_from_session_id"] == "sunny-otter-AAAA11", (
+        "lineage still names the source"
+    )
     from agent6.viewmodel import listing
     from agent6.viewmodel.session import state as viewmodel_state
 

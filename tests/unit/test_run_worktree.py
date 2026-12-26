@@ -610,7 +610,7 @@ def test_a_budget_stopped_child_continues_with_the_fork_command_its_record_names
     command = ["fork", "capped-fan-l1", "--session-id", "continued"]
     assert cli_entry.cli_main([*command, "--max-tokens-fallback", "100"]) == 0
     manifest = sessions_manifest.read_manifest(_run_dir(repo, "continued"))
-    assert manifest.parent_session_id == "capped-fan-l1"
+    assert manifest.forked_from_session_id == "capped-fan-l1"
     assert manifest.worktree is not None and manifest.worktree.is_dir()
     assert listing.summarize_session_dir(_run_dir(repo, "continued")).status == "finished"
 

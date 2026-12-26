@@ -118,7 +118,7 @@ Print a one-shot liveness and progress summary for a run.
 - `environment_evidence` (`dict[str, Any]`): Recorded targets, setup and lifecycle observations.
 - `settings` (`list[dict[str, Any]]`): The non-default settings recorded at each execution start.
 - `source_session_id` (`str | None`): The source session used by run --from, or null.
-- `parent_session_id` (`str | None`): The fork parent, or null.
+- `forked_from_session_id` (`str | None`): The session the fork was cut from, or null.
 - `forked_from_turn` (`int | None`): The fork's source turn, or null.
 - `forked_from_sha` (`str | None`): The fork's source commit, or null.
 - `worktree` (`str | None`): The linked worktree path, or null.

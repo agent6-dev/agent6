@@ -56,7 +56,7 @@
     ]
   },
   "source_session_id": null,
-  "parent_session_id": "r-parent",
+  "forked_from_session_id": "r-parent",
   "forked_from_turn": 7,
   "forked_from_sha": "2222222222222222222222222222222222222222",
   "worktree": null,

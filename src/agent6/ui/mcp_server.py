@@ -385,8 +385,8 @@ class MCPServer:
                 description=(
                     "Enumerate sessions under the per-repo state dir (most-recent first): the"
                     " listing row every hub shares (status, status_label, status_level,"
-                    " status_detail, mode, task, usage) plus the manifest (lineage: parent,"
-                    " branch, worktree, base_sha)."
+                    " status_detail, mode, task, usage) plus the manifest (lineage:"
+                    " forked_from_session_id, branch, worktree, base_sha)."
                 ),
                 input_schema={
                     "type": "object",

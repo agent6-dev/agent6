@@ -21,7 +21,7 @@ def fork_source(session_dir: pathlib.Path) -> pathlib.Path | None:
         The source's directory, or None when the manifest names no fork source.
     """
     try:
-        parent = manifest.read_manifest(session_dir).parent_session_id
+        parent = manifest.read_manifest(session_dir).forked_from_session_id
     except manifest.ManifestError:
         return None
     return session_dir.parent / parent if parent else None

@@ -261,7 +261,7 @@ def test_manifest_header_carries_the_fork_lineage_in_one_wording(tmp_path: pathl
         json.dumps(
             {
                 "mode": "run",
-                "parent_session_id": "orig-run-AAAAAA",
+                "forked_from_session_id": "orig-run-AAAAAA",
                 "forked_from_turn": 3,
                 "forked_from_sha": "b" * 40,
             }

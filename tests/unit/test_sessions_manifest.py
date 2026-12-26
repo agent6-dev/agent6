@@ -214,7 +214,7 @@ def test_write_manifest_bytes_stamped_child(tmp_path: pathlib.Path) -> None:
                 sessions_manifest.ParkedParallel(spec="2", task="Apply the skill below.\n\nchild"),
             ),
         ),
-        parent_session_id="r-parent",
+        forked_from_session_id="r-parent",
         forked_from_turn=7,
         forked_from_sha="2" * 40,
         merged=sessions_manifest.MergeStamp(

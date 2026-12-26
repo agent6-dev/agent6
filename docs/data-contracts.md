@@ -165,7 +165,7 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 | `execution_targets` | `dict[str, kinds.ExecutionTargetStamp]` | `factory` |
 | `parked` | `ParkedStamp | None` | `None` |
 | `source_session_id` | `str | None` | `None` |
-| `parent_session_id` | `str | None` | `None` |
+| `forked_from_session_id` | `str | None` | `None` |
 | `forked_from_turn` | `int | None` | `None` |
 | `forked_from_sha` | `str | None` | `None` |
 | `worktree` | `pathlib.Path | None` | `None` |

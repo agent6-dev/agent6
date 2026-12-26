@@ -46,7 +46,7 @@
     "commit_per_turn": true
   },
   "source_session_id": null,
-  "parent_session_id": null,
+  "forked_from_session_id": null,
   "forked_from_turn": null,
   "forked_from_sha": null,
   "worktree": null,

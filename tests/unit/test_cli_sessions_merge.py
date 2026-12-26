@@ -175,7 +175,7 @@ def test_a_fork_of_a_squash_merged_run_merges_only_its_own_work(
                 "base_branch": "main",
                 "run_branch": "agent6/fork-run1",
                 "user_task": "add the docstring",
-                "parent_session_id": "parent-run1",
+                "forked_from_session_id": "parent-run1",
                 "forked_from_turn": 3,
                 "forked_from_sha": parent_tip,
             }

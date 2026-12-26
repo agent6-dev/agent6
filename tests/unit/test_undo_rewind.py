@@ -787,7 +787,7 @@ def test_undo_names_the_turn_every_other_surface_names(
                 "base_sha": c1,
                 "base_branch": "main",
                 "run_branch": "agent6/fork-BBBB22",
-                "parent_session_id": "src-AAAA11",
+                "forked_from_session_id": "src-AAAA11",
                 "forked_from_turn": 3,
                 "forked_from_sha": c1,
             }
@@ -865,7 +865,7 @@ def test_an_undo_resolved_in_an_ancestor_keeps_the_undone_sessions_checkout(
         run_branch="agent6/fork-BBBB22",
         cfg=config_model.Config(),
         mode="run",
-        parent_session_id="parent-AAAA11",
+        forked_from_session_id="parent-AAAA11",
         forked_from_turn=2,
         forked_from_sha=c2,
         worktree=worktree,
@@ -884,7 +884,7 @@ def test_an_undo_resolved_in_an_ancestor_keeps_the_undone_sessions_checkout(
             encoding="utf-8"
         )
     )
-    assert child_manifest["parent_session_id"] == "parent-AAAA11"
+    assert child_manifest["forked_from_session_id"] == "parent-AAAA11"
     assert child_manifest["worktree"] == str(worktree)
     # The child stays in the fork's worktree, so a resume must not run the setup command again.
     assert child_manifest["worktree_set_up"] is True
