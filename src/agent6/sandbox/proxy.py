@@ -47,6 +47,8 @@ HELLO_BYTES = 64 * 1024
 HELLO_S = 10.0
 # A dial to the checked address gives up after 10 s.
 DIAL_S = 10.0
+# Once one side of a tunnel stops sending, the tunnel closes after 30 s without a byte either way.
+HALF_CLOSED_S = 30.0
 # Connections served at once, one thread each.
 CONNECTIONS = 64
 
@@ -212,14 +214,15 @@ def _tls_name(conn: socket.socket, read: bytes) -> tuple[str | None, bytes]:
 
 
 def _pump(a: socket.socket, b: socket.socket) -> None:
-    """Copy each direction until its own EOF."""
+    """Copy each direction until its own EOF; after one EOF, stop once `HALF_CLOSED_S` pass idle."""
     a.settimeout(None)
     b.settimeout(None)
+    quiet: float | None = None
     with selectors.DefaultSelector() as selector:
         selector.register(a, selectors.EVENT_READ, b)
         selector.register(b, selectors.EVENT_READ, a)
-        while selector.get_map():
-            for key, _ in selector.select():
+        while selector.get_map() and (ready := selector.select(quiet)):
+            for key, _ in ready:
                 source, sink = key.fileobj, key.data
                 assert isinstance(source, socket.socket)
                 if chunk := source.recv(65536):
@@ -227,6 +230,7 @@ def _pump(a: socket.socket, b: socket.socket) -> None:
                 else:
                     selector.unregister(source)
                     sink.shutdown(socket.SHUT_WR)
+                    quiet = HALF_CLOSED_S
 
 
 def _refuse(conn: socket.socket, refused: _RefusedError) -> None:

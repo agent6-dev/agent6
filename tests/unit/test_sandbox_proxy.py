@@ -212,6 +212,32 @@ def test_a_tunnel_half_close_still_carries_the_reply(*, reverse: bool) -> None:
     assert not thread.is_alive()
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_half_closed_tunnel_that_goes_quiet_is_closed(
+    monkeypatch: pytest.MonkeyPatch, *, reverse: bool
+) -> None:
+    """A peer that ignored the other's EOF held the serving thread and both sockets for good."""
+    monkeypatch.setattr(proxy, "HALF_CLOSED_S", 0.5)
+    client, a = socket.socketpair()
+    b, server = socket.socketpair()
+
+    def copy() -> None:
+        with a, b:
+            proxy._pump(a, b)
+
+    thread = threading.Thread(target=copy, daemon=True)
+    thread.start()
+    ender, ignorer = (server, client) if reverse else (client, server)
+    with ender, ignorer:
+        ender.settimeout(_DEADLINE_S)
+        ignorer.settimeout(_DEADLINE_S)
+        ender.shutdown(socket.SHUT_WR)
+        assert _rest(ignorer) == b""
+        thread.join(_DEADLINE_S)
+        assert not thread.is_alive()
+        assert _rest(ender) == b""
+
+
 def test_a_listed_host_is_tunnelled_once_its_tls_name_matches(served: _Proxy) -> None:
     client = _client(served.port, _connect())
     assert _head(client) == b"HTTP/1.1 200 Connection established\r\n\r\n"
