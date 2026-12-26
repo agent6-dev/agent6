@@ -148,7 +148,7 @@ def test_build_system_prompt_plan_mode_mentions_plan(tmp_path: pathlib.Path) -> 
     assert "PLAN mode" in text or "plan mode" in text.lower()
     command = "run --from"
     assert parser.build_parser().parse_args([*command.split(), "plan-id"]).seed_from == "plan-id"
-    assert f"`agent6 {command} <run-id>` gives that file to the new run as its task" in " ".join(
+    assert f"`agent6 {command} ID` gives that file to the new run as its task" in " ".join(
         text.split()
     )
 

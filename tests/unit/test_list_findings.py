@@ -143,9 +143,9 @@ def test_the_run_lifecycle_wires_the_session_journal_to_the_tool(tmp_path: pathl
         " `agent6 sessions resolve` or `agent6 sessions reopen`, and asks for a fix with"
     )
     cli = parser.build_parser()
-    steer = f"steer {listed.session_id} --finding <id>"
+    steer = f"steer {listed.session_id} --finding FINDING_ID"
     assert description == f"{prefix} `agent6 {steer}`."
-    assert cli.parse_args(steer.replace("<id>", "f1").split()).finding == ["f1"]
+    assert cli.parse_args(steer.replace("FINDING_ID", "f1").split()).finding == ["f1"]
     for verb, extra in (("resolve", ("--as", "fixed")), ("reopen", ())):
         command = f"sessions {verb}"
         assert f"`agent6 {command}`" in description
@@ -155,7 +155,7 @@ def test_the_run_lifecycle_wires_the_session_journal_to_the_tool(tmp_path: pathl
     bare = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())
     bare_definitions = {tool.name: tool for tool in toolset.tool_definitions(bare)}
     assert bare_definitions["list_findings"].description == (
-        f"{prefix} `agent6 steer <session_id> --finding <id>`."
+        f"{prefix} `agent6 steer ID --finding FINDING_ID`."
     )
     for name, tool in definitions.items():
         if name in bare_definitions and name != "list_findings":

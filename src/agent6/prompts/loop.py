@@ -161,7 +161,7 @@ __PLAN_VERIFY_RULE____READONLY_COMMAND_RULE__- The task DAG is a scratchpad here
 
 <plan-output>
 The markdown passed to `finish_planning(plan_markdown=...)` is written to
-`<session-dir>/plan.md`, and `agent6 run --from <run-id>` gives that
+`<session-dir>/plan.md`, and `agent6 run --from ID` gives that
 file to the new run as its task. The skeleton that pass reads:
 
 ```
@@ -190,7 +190,7 @@ file to the new run as its task. The skeleton that pass reads:
 
 `## Open questions` holds the ambiguities the operator resolves before
 execution; the blank `**A:**` lines are theirs, filled via
-`agent6 plan edit <run-id>`.
+`agent6 plan edit ID`.
 
 `finish_planning` ends the pass; tool calls after it are not executed.
 </plan-output>

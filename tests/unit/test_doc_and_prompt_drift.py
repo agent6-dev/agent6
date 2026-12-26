@@ -242,6 +242,17 @@ def test_every_tool_mention_in_the_prompts_is_a_registered_tool() -> None:
             )
 
 
+def test_the_commands_the_model_reads_spell_an_id_as_the_cli_does() -> None:
+    """Four of them spelled `ID` and `FINDING_ID` as `<run-id>`, `<session_id>` and `<id>`."""
+    surfaces = [tool_schema.mode_tools(mode) for mode in kinds.SESSION_KINDS]
+    tools = {tool for surface in surfaces for tool in (*surface.base, *surface.extras)}
+    texts = (*_PROMPT_CONSTANTS, *(tool.TOOL_DESCRIPTION for tool in tools))
+    commands = {c for text in texts for c in re.findall(r"`(agent6 [^`]+)`", text)}
+    assert {"agent6 run --from ID", "agent6 plan edit ID"} <= commands
+    assert "agent6 steer ID --finding FINDING_ID" in commands
+    assert not [command for command in commands if "<" in command]
+
+
 def test_slash_command_page_matches_the_registry() -> None:
     docs = REPO / "docs"
     generate = runpy.run_path(str(docs / "gen_slash_commands.py"))["build_markdown"]

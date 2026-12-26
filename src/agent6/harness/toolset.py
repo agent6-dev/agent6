@@ -80,7 +80,7 @@ def tool_definitions(
             f"`harness.command_checkin_s` ({dispatcher.config.harness.command_checkin_s:g}s)",
         )
         if cls is tools_schema.ListFindingsInput and dispatcher.session_id:
-            description = description.replace("<session_id>", dispatcher.session_id)
+            description = description.replace("steer ID", f"steer {dispatcher.session_id}")
         if cls is tools_schema.ParallelInput:
             description = parallel_description(dispatcher.config)
         if (

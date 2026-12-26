@@ -418,7 +418,7 @@ class ListFindingsInput(_ToolInput):
         " disposition, and `session_id` names this session. Read-only: the operator"
         " resolves or reopens a finding with `agent6 sessions resolve` or"
         " `agent6 sessions reopen`, and asks for a fix with `agent6 steer"
-        " <session_id> --finding <id>`."
+        " ID --finding FINDING_ID`."
     )
 
     all: bool = False
@@ -512,7 +512,7 @@ class FinishPlanningInput(_ToolInput):
     TOOL_DESCRIPTION: ClassVar[str] = (
         "End the planning pass. `plan_markdown` is the plan document, in the"
         " skeleton the system prompt gives, written to the session directory as"
-        " plan.md for `agent6 run --from <run-id>`; `summary` is a paragraph"
+        " plan.md for `agent6 run --from ID`; `summary` is a paragraph"
         " for the operator. Tool calls after it are not executed."
     )
 

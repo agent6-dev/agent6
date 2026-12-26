@@ -1587,11 +1587,11 @@ def test_a_forks_findings_description_names_the_child_session(
     )
     definitions = {tool.name: tool for tool in toolset.tool_definitions(tools.dispatcher)}
     description = definitions["list_findings"].description
-    assert "`agent6 steer child-BBBB22 --finding <id>`" in description
+    assert "`agent6 steer child-BBBB22 --finding FINDING_ID`" in description
     assert "`agent6 sessions resolve`" in description
     assert "`agent6 sessions reopen`" in description
     assert "src-AAAA11" not in description
-    assert "<session_id>" not in description
+    assert "steer ID" not in description
 
 
 def test_a_fork_from_a_turn_before_the_base_moved_starts_at_the_turn(
