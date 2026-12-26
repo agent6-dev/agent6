@@ -363,10 +363,14 @@ def _send_worker_request(
                 harness.parts.compactor, strategy.TooLongStrategy
             ):
                 raise
-            harness.emit(journal_context.CompactTooLong(error=str(exc), compacted=compacted))
+            context = loop_prepare.compaction_context(harness, conversation, state, tools)
+            harness.emit(
+                journal_context.CompactTooLong(
+                    error=str(exc), compacted=compacted, sizing=context.sizing()
+                )
+            )
             if compacted:
                 raise
-            context = loop_prepare.compaction_context(harness, conversation, state, tools)
             before = compaction_window.context_chars(conversation)
             compacted = harness.parts.compactor.too_long(context)
             if compacted:
@@ -414,8 +418,7 @@ def _measure_prompt(
         before = compaction_window.measured_prompt(conversation, state.last_prompt)
         ratio = before.ratio if before is not None else None
     else:
-        compactor = harness.parts.compactor
-        cleared = compactor.cleared if isinstance(compactor, strategy.ClearingStrategy) else ()
+        cleared = strategy.cleared_results(harness.parts.compactor)
         assert state.call_context is not None
         ratio = compaction_window.MeasuredRatio(
             chars=compaction_window.request_prefix_chars(state.system, tools)

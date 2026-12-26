@@ -114,6 +114,8 @@ SessionMode = Literal["run", "plan", "ask", "machine", "read_only", "reviewer"]
 AutoCommitDirective = Literal["continue", "stop", "undo", "exit"]
 # What set the compaction limits: the config, the model's context window or the fixed values.
 LimitsFrom = Literal["configured", "window", "default"]
+# What gave a model's context window: its provider's list, the bundled table or the price list.
+WindowSource = Literal["listing", "bundled", "price_list"]
 # What cut a model's reply off before the model ended it.
 ReplyCut = Literal["context_window", "output_cap"]
 REPLY_CUT_WORDS: dict[ReplyCut, str] = {

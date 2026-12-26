@@ -9,6 +9,7 @@ from typing import Protocol, runtime_checkable
 from agent6.graph import curator as graph_curator
 from agent6.harness import loop_conversation, result_fit
 from agent6.harness.compaction import window
+from agent6.models import registry
 from agent6.providers import provider_types
 from agent6.sessions import journal, journal_context
 from agent6.tools import waits
@@ -48,7 +49,7 @@ class Context:
 
     Attributes:
         conversation: The live history, with the current turn's notices and cache marks.
-        settings: The resolved compaction settings.
+        settings: The resolved compaction settings, with the limits in force.
         prefix_chars: The size of the system text and tool definitions.
         task: The composed task with its author, as the opening states it.
         pins: Operator instructions that survive a restart.
@@ -70,6 +71,8 @@ class Context:
         awaiting_reply: The reply to this request has not entered the conversation.
         clear_requested: Check for a clear before writing an idle summary.
         store: The session's saved outputs for local placeholders.
+        measured: The provider's count of the last prompt, while it applies.
+        cleared: The tool-use ids of the results that the endpoint already clears.
     """
 
     conversation: loop_conversation.Conversation
@@ -95,6 +98,33 @@ class Context:
     awaiting_reply: bool = False
     clear_requested: Callable[[], bool] = dataclasses.field(default=lambda: False)
     store: result_fit.OutputStore = result_fit.NO_SESSION
+    measured: window.MeasuredPrompt | None = None
+    cleared: tuple[str, ...] = ()
+
+    def sizing(self) -> journal_context.CompactSizing:
+        """Return the numbers that a decision on this history compares, for its journal row."""
+        settings, conversation, known = self.settings, self.conversation, self.settings.window
+        # Only limits that the window sizes use a ratio.
+        sized = settings.limits_from == "window"
+        ratio = self.measured.ratio if self.measured is not None and sized else None
+        return journal_context.CompactSizing(
+            request_chars=self.prefix_chars + window.context_chars(conversation),
+            tool_result_chars=window.tool_result_chars(conversation)
+            - window.tool_result_chars(conversation, self.cleared),
+            prompt_tokens=self.measured.tokens if self.measured is not None else None,
+            window_tokens=known.tokens if known is not None else None,
+            window_source=known.source if known is not None else "",
+            chars_per_token=(
+                ratio.chars_per_token if ratio is not None else registry.CHARS_PER_TOKEN
+            ),
+            ratio_call_id=ratio.model_call_id if ratio is not None else "",
+            ratio_chars=ratio.chars if ratio is not None else 0,
+            ratio_tokens=ratio.tokens if ratio is not None else 0,
+            limits=settings.limits_from,
+            drop_at_chars=settings.drop_at_chars,
+            summarize_at_chars=settings.summarize_at_chars,
+            keep_recent_chars=settings.keep_recent_chars,
+        )
 
 
 @runtime_checkable
@@ -145,6 +175,11 @@ class ClearingStrategy(Protocol):
             The edit, or None to send the history whole.
         """
         ...
+
+
+def cleared_results(compactor: Strategy | None) -> tuple[str, ...]:
+    """Return the tool-use ids of the results the endpoint clears, none for a local strategy."""
+    return compactor.cleared if isinstance(compactor, ClearingStrategy) else ()
 
 
 @runtime_checkable

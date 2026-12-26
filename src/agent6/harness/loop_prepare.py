@@ -512,6 +512,8 @@ def compaction_context(
         log=harness.log,
         emit=harness.emit,
         emit_graph_snapshot=functools.partial(loop_opening.emit_graph_snapshot, harness),
+        measured=measured,
+        cleared=strategy.cleared_results(harness.parts.compactor),
     )
 
 

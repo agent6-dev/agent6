@@ -117,7 +117,7 @@ class ContextWindow:
     """
 
     tokens: int
-    source: Literal["listing", "bundled", "price_list"]
+    source: kinds.WindowSource
 
 
 def known_window(

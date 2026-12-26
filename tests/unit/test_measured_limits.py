@@ -32,9 +32,11 @@ from agent6.harness import (
     run_chain,
 )
 from agent6.harness.compaction import driver, window
+from agent6.models import registry
 from agent6.providers import anthropic_parse, provider_types
-from agent6.sessions import event_log, ipc_requests
+from agent6.sessions import event_log, ipc_requests, journal_types
 from agent6.tools import results
+from agent6.viewmodel import events, log_line
 from tests import price_env
 from tests.unit import test_anthropic_compaction as captured
 from tests.unit import test_compaction_writers as writers
@@ -61,6 +63,7 @@ class _Worker:
     Attributes:
         ratio: The characters per token; None for an endpoint that reports no count.
         joined: The last prompt of a reply that joins two requests; 0 for a reply to one.
+        refused: The numbers of the requests that it refuses for their length.
         requests: The messages of each worker request.
         measured: The characters, tokens and model call id of each worker request.
         summaries: How many worker requests came before each endpoint summary.
@@ -70,6 +73,7 @@ class _Worker:
         self.conversation = conversation
         self.ratio = ratio
         self.joined = 0
+        self.refused: tuple[int, ...] = ()
         self.requests: list[list[dict[str, Any]]] = []
         self.measured: list[window.MeasuredRatio] = []
         self.summaries: list[int] = []
@@ -86,6 +90,8 @@ class _Worker:
         call_id = kw["context"].call_context.model_call_id
         self.measured.append(window.MeasuredRatio(chars, tokens, call_id))
         n = len(self.requests)
+        if n in self.refused:
+            raise provider_types.RequestTooLongError("Prompt is too long")
         reply = test_harness._tool_resp("grep", {"n": n}, tool_id=f"n{n}")
         return dataclasses.replace(reply, input_tokens=tokens, last_prompt_tokens=self.joined)
 
@@ -398,3 +404,167 @@ def test_a_ratio_holds_while_the_history_it_was_measured_on_stands(
         assert compactor.too_long(context)
     after = loop_prepare.compaction_context(wf, conv, state, []).settings.summarize_at_chars
     assert after == (context.settings.summarize_at_chars if change == "none" else 3_934_464)
+
+
+def _numbers(sizing: dict[str, Any], *names: str) -> tuple[Any, ...]:
+    return tuple(sizing[name] for name in names)
+
+
+_LIMITS = ("limits", "drop_at_chars", "summarize_at_chars", "keep_recent_chars")
+_RATIO = ("chars_per_token", "ratio_call_id", "ratio_chars", "ratio_tokens")
+_CONSTANT = (4, "", 0, 0)
+
+
+def _measured(ratio: window.MeasuredRatio) -> tuple[Any, ...]:
+    return ratio.chars / ratio.tokens, ratio.model_call_id, ratio.chars, ratio.tokens
+
+
+def test_a_size_summary_records_the_numbers_it_was_decided_on(tmp_path: pathlib.Path) -> None:
+    """No row told why a summary started, or why none did."""
+    conv = _talk(int((1_000_000 - _RESERVE) * 3.2))
+    worker = _Worker(conv, 2.5)
+    _, rows = _drive(_harness(tmp_path, _config("claude/claude-opus-5-6"), worker), conv)
+    call, _ = rows
+    sizing, first = call["sizing"], worker.measured[0]
+    limits = registry.compaction_thresholds(
+        1_000_000,
+        drop_override=None,
+        summarize_override=None,
+        chars_per_token=first.chars / first.tokens,
+    )
+    assert call["reason"] == "size"
+    assert _numbers(sizing, *_LIMITS) == ("window", *limits, 80_000)
+    assert _numbers(sizing, *_RATIO) == _measured(first)
+    assert _numbers(sizing, "window_tokens", "window_source") == (1_000_000, "bundled")
+    assert sizing["prompt_tokens"] == first.tokens
+    # The reply and its result came after the measured request.
+    assert first.chars < sizing["request_chars"] < first.chars + 1_000
+    assert sizing["request_chars"] > sizing["summarize_at_chars"]
+
+
+def test_a_drop_records_the_tool_results_it_was_decided_on(tmp_path: pathlib.Path) -> None:
+    """One pass can replace a repeated result and drop others: both rows have its numbers."""
+    conv = exchanges._reads(27, name="grep", size=10_000)
+    again = conv.assistant(
+        [{"type": "tool_use", "id": "again", "name": "grep", "input": {"n": 0}}]
+    ).tool_uses[0]
+    conv.results([loop_conversation.ToolResultItem(again.id, "r" * 10_000, again)])
+    worker = _Worker(conv, 2.5)
+    _, rows = _drive(_harness(tmp_path, _config("claude/claude-sonnet-4-5"), worker), conv)
+    assert [row["type"] for row in rows] == ["compact.deduped", "compact.dropped"]
+    sizing = rows[0]["sizing"]
+    assert rows[1]["sizing"] == sizing
+    newest = _result_sizes(worker.requests[1])[-1]
+    assert sizing["tool_result_chars"] == 28 * 10_000 + newest > sizing["drop_at_chars"]
+    assert _numbers(sizing, *_RATIO) == _measured(worker.measured[0])
+    assert _numbers(sizing, "window_tokens", "limits") == (200_000, "window")
+
+
+def test_a_clearing_step_records_the_results_not_yet_cleared(tmp_path: pathlib.Path) -> None:
+    """The first request has no count before it. The next step leaves out what is cleared."""
+    conv = exchanges._reads(40, name="grep", size=50_000)
+    worker = _Worker(conv, 2.5)
+    wf = _harness(tmp_path, _config("anthropic/claude-opus-5-6"), worker)
+    state = loop_state.LoopState("task", 0, system="s")
+    _turn(wf, conv, state)
+    exchanges._with_reads(conv, 6, name="grep", size=50_000)
+    _turn(wf, conv, state)
+    assert wf.events is not None
+    written = [json.loads(line) for line in wf.events.path.read_text().splitlines()]
+    one, two = (row for row in written if row["type"] == "compact.dropped")
+    assert one["count"] == 22 and one["sizing"]["tool_result_chars"] == 40 * 50_000
+    assert _numbers(one["sizing"], *_RATIO, "prompt_tokens") == (*_CONSTANT, None)
+    assert _numbers(one["sizing"], *_LIMITS) == ("window", 1_800_000, 3_934_464, 80_000)
+    kept = (40 - 22 + 6) * 50_000 + len("ok")
+    assert two["sizing"]["tool_result_chars"] == kept > two["sizing"]["drop_at_chars"]
+    assert _numbers(two["sizing"], *_RATIO) == _measured(worker.measured[0])
+    assert two["sizing"]["prompt_tokens"] == worker.measured[0].tokens
+
+
+def test_a_length_refusal_records_the_numbers_of_the_refused_request(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A second refusal has the numbers of the short history, which nothing has measured."""
+    conv = _talk(100_000, 100_000)
+    worker = _Worker(conv, 2.5)
+    worker.refused = (2, 3)
+    _, rows = _drive(_harness(tmp_path, _config("claude/claude-opus-5-6"), worker), conv)
+    one, call, _, two = rows
+    assert [row["type"] for row in (one, call, two)] == [
+        "compact.too_long",
+        "compact.summarize.call",
+        "compact.too_long",
+    ]
+    assert one["sizing"]["request_chars"] == worker.measured[1].chars
+    assert _numbers(one["sizing"], *_RATIO) == _measured(worker.measured[0])
+    assert one["sizing"]["prompt_tokens"] == worker.measured[0].tokens
+    # The summary replaces the history that was refused.
+    assert call["reason"] == "too_long" and call["sizing"] == one["sizing"]
+    assert two["sizing"]["request_chars"] == worker.measured[2].chars < 150_000
+    assert _numbers(two["sizing"], *_RATIO, "prompt_tokens") == (*_CONSTANT, None)
+
+
+def test_configured_limits_are_recorded_as_written(tmp_path: pathlib.Path) -> None:
+    """No ratio sized them, but the count of the last prompt still stands beside them."""
+    conv = _talk(150_000)
+    worker = _Worker(conv, 2.5)
+    cfg = _config("claude/claude-opus-5-6", drop_at_chars=100_000, summarize_at_chars=200_000)
+    wf = _harness(tmp_path, cfg, worker)
+    state = loop_state.LoopState("task", 0, system="s")
+    _turn(wf, conv, state)
+    conv.notice("x" * 60_000, origin="operator")
+    context = loop_prepare.compaction_context(wf, conv, state, [])
+    assert context.sizing().model_dump() == {
+        "request_chars": 1 + window.context_chars(conv),
+        "tool_result_chars": len("ok"),
+        "prompt_tokens": worker.measured[0].tokens,
+        "window_tokens": 1_000_000,
+        "window_source": "bundled",
+        "chars_per_token": 4,
+        "ratio_call_id": "",
+        "ratio_chars": 0,
+        "ratio_tokens": 0,
+        "limits": "configured",
+        "drop_at_chars": 100_000,
+        "summarize_at_chars": 200_000,
+        "keep_recent_chars": 80_000,
+    }
+
+
+def test_an_unknown_window_is_recorded_as_none(tmp_path: pathlib.Path) -> None:
+    conv = _talk(100)
+    wf = _harness(tmp_path, _config("gateway/unknown"), _Worker(conv, 2.5))
+    state = loop_state.LoopState("task", 0)
+    sizing = loop_prepare.compaction_context(wf, conv, state, []).sizing().model_dump()
+    assert _numbers(sizing, "window_tokens", "window_source") == (None, "")
+    assert _numbers(sizing, *_LIMITS) == ("default", 256_000, 768_000, 80_000)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"type": "compact.dropped", "count": 2, "calls": ["grep 'a'"]},
+        {"type": "compact.deduped", "count": 1, "calls": ["grep 'a'"]},
+        {"type": "compact.summarize.call", "writer": "helper", "messages": 9},
+        {"type": "compact.too_long", "error": "Prompt is too long", "compacted": False},
+    ],
+    ids=lambda row: row["type"],
+)
+def test_the_numbers_change_no_line_and_no_record_that_a_reader_shows(
+    tmp_path: pathlib.Path, row: dict[str, Any]
+) -> None:
+    """A row of an older journal has no numbers, and both rows read the same."""
+    conv = _talk(100)
+    wf = _harness(tmp_path, _config("claude/claude-opus-5-6"), _Worker(conv, 2.5))
+    context = loop_prepare.compaction_context(wf, conv, loop_state.LoopState("task", 0), [])
+    numbered = {**row, "sizing": context.sizing().model_dump()}
+    if row["type"] == "compact.summarize.call":
+        numbered["reason"] = "size"  # new on this row too
+    record = journal_types.EVENT_TYPES[row["type"]]
+    for written in (row, numbered):
+        record.model_validate({k: v for k, v in written.items() if k != "type"})
+    assert log_line.format_log_line(numbered) == log_line.format_log_line(row)
+    old, new = (events.parse_event(written) for written in (row, numbered))
+    assert type(old) is type(new)
+    if not isinstance(new, events.RawEvent):
+        assert old == new

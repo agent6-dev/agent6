@@ -301,6 +301,7 @@ class _Scheduled:
             writer=writer,
             open_tasks=open_tasks,
             focus=focus or "",
+            reason=reason,
         )
         if written is None or context.clear_requested():
             return False
@@ -452,7 +453,11 @@ class Endpoint(_Scheduled):
                 f"LOOP: compaction asks the endpoint to clear {len(added)} more old"
                 f" tool_result blocks ({len(self.cleared)} cleared on each request)"
             )
-            context.emit(journal_context.CompactDropped(count=len(added), calls=list(added)))
+            context.emit(
+                journal_context.CompactDropped(
+                    count=len(added), calls=list(added), sizing=context.sizing()
+                )
+            )
         return edit
 
 
@@ -512,6 +517,7 @@ class Tiered(_Scheduled):
     def drop(self, context: strategy.Context, *, cold: bool = False) -> None:
         """Apply the first tier in place without a restart."""
         conversation = context.conversation
+        sizing = context.sizing()
         stats = compaction_rules.compact_old_tool_results(
             conversation,
             store=context.store,
@@ -543,13 +549,17 @@ class Tiered(_Scheduled):
         if n_deduped:
             context.log(f"LOOP: compaction deduplicated {n_deduped} identical tool results")
             context.emit(
-                journal_context.CompactDeduped(count=n_deduped, calls=list(stats.deduped_calls))
+                journal_context.CompactDeduped(
+                    count=n_deduped, calls=list(stats.deduped_calls), sizing=sizing
+                )
             )
         if n_elided:
             detail = f", {n_gisted} kept as distilled gists" if n_gisted else ""
             context.log(f"LOOP: compaction elided {n_elided} old tool_result blocks{detail}")
             context.emit(
-                journal_context.CompactDropped(count=n_elided, calls=list(stats.elided_calls))
+                journal_context.CompactDropped(
+                    count=n_elided, calls=list(stats.elided_calls), sizing=sizing
+                )
             )
         if n_demoted:
             context.log(f"LOOP: compaction demoted {n_demoted} gists to bare placeholders")
@@ -601,6 +611,7 @@ def write_summary(
     writer: writers.Writer,
     open_tasks: list[tuple[str, str]],
     focus: str,
+    reason: journal_context.SummaryReason,
 ) -> writers.Summary | None:
     """Try the selected writer and at most one helper fallback.
 
@@ -610,6 +621,7 @@ def write_summary(
         writer: The first summary writer to try.
         open_tasks: The tasks eligible for check-off.
         focus: The operator's summary focus.
+        reason: What triggered the summary.
 
     Returns:
         Accepted prose and provenance, or None when both writers fail.
@@ -633,10 +645,12 @@ def write_summary(
         call_id = uuid.uuid4().hex
         context.emit(
             journal_context.CompactSummarizeCall(
+                reason=reason,
                 messages=sent_count if writer == "endpoint" else len(messages),
                 writer=writer,
                 fallback_reason=fallback_reason,
                 model_call_id=call_id,
+                sizing=context.sizing(),
             )
         )
         request = writers.instruction(

@@ -484,6 +484,20 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `server` (`str`): MCP server name or, for a rejected editor entry, its position in `mcpServers`.
 - `session_id` (`str`): Session identifier.
 - `sha` (`str`): The commit identifier, possibly abbreviated.
+- `sizing` (`object`): The numbers of the decision; null in older records.
+- `sizing.chars_per_token` (`float`): The ratio the automatic limits used.
+- `sizing.drop_at_chars` (`int`): The drop limit in force.
+- `sizing.keep_recent_chars` (`int`): The cap on kept turns in force.
+- `sizing.limits` (`Literal['configured', 'window', 'default']`): Where the limits came from: the config, the model's window, or the fixed values.
+- `sizing.prompt_tokens` (`int`): The provider's count of the last prompt; null without a count that still applies.
+- `sizing.ratio_call_id` (`str`): The model call the ratio was measured on; empty for the constant 4.
+- `sizing.ratio_chars` (`int`): Characters counted for that call's request, or zero.
+- `sizing.ratio_tokens` (`int`): Prompt tokens the provider counted for it, or zero.
+- `sizing.request_chars` (`int`): Characters agent6 counted: system prompt, tool definitions and the whole history.
+- `sizing.summarize_at_chars` (`int`): The summary limit in force.
+- `sizing.tool_result_chars` (`int`): Characters of tool results that count toward the drop limit.
+- `sizing.window_source` (`Literal['listing', 'bundled', 'price_list', '']`): Where the window came from: the provider's model list, agent6's table, or the list at `price_list_fallback`; empty when unknown.
+- `sizing.window_tokens` (`int`): The model's context window; null when unknown.
 - `source` (`str`): Where the request or result came from.
 - `stderr_tail` (`str`): Capped standard-error tail.
 - `stdout_tail` (`str`): Capped standard-output tail.
@@ -515,8 +529,8 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 
 ### Events without fields of their own
 
-- `compact.deduped`: Repeated tool results were removed from context. Shared fields: `count`, `calls`.
-- `compact.dropped`: Tool results were elided from context. Shared fields: `count`, `calls`.
+- `compact.deduped`: Repeated tool results were removed from context. Shared fields: `count`, `calls`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
+- `compact.dropped`: Tool results were elided from context. Shared fields: `count`, `calls`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
 - `compact.gist.failed`: The file-summary call failed. Shared fields: `error`.
 - `compact.refused`: The harness refused a requested restart. Shared fields: `reason`.
 - `compact.requested`: The operator requested a context restart. Shared fields: `focus`.
@@ -754,8 +768,9 @@ A resumed context restored its elision and summary counts.
 ### compact.summarize.call
 The model was asked to summarize the conversation.
 
-Shared fields: `writer` (optional), `fallback_reason` (optional), `messages`.
+Shared fields: `writer` (optional), `fallback_reason` (optional), `messages`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
 
+- `reason` (`Literal['size', 'requested', 'idle', 'cold_start', 'too_long', ''], optional`): What triggered the summary, empty when not recorded.
 - `model_call_id` (`str, optional`): The summary attempt identity.
 
 ### compact.summarize.done
@@ -770,6 +785,8 @@ Shared fields: `writer` (optional), `fallback_reason` (optional), `summary`.
 
 ### compact.too_long
 The provider refused the length of the worker's request.
+
+Shared fields: `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
 
 - `error` (`str`): The provider's diagnostic.
 - `compacted` (`bool`): The provider refused the shortened request.

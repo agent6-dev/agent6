@@ -35,12 +35,60 @@ class CompactCleared(journal.Event):
     kept_messages: int = pydantic.Field(description="Number of messages replayed after the notice.")
 
 
+class CompactSizing(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """The numbers of one compaction decision, as they stood before the history changed."""
+
+    request_chars: int = pydantic.Field(
+        description=(
+            "Characters agent6 counted: system prompt, tool definitions and the whole history."
+        )
+    )
+    tool_result_chars: int = pydantic.Field(
+        description="Characters of tool results that count toward the drop limit."
+    )
+    prompt_tokens: int | None = pydantic.Field(
+        description=(
+            "The provider's count of the last prompt; null without a count that still applies."
+        )
+    )
+    window_tokens: int | None = pydantic.Field(
+        description="The model's context window; null when unknown."
+    )
+    window_source: kinds.WindowSource | Literal[""] = pydantic.Field(
+        description=(
+            "Where the window came from: the provider's model list, agent6's table, or the list at"
+            " `price_list_fallback`; empty when unknown."
+        )
+    )
+    chars_per_token: float = pydantic.Field(description="The ratio the automatic limits used.")
+    ratio_call_id: str = pydantic.Field(
+        description="The model call the ratio was measured on; empty for the constant 4."
+    )
+    ratio_chars: int = pydantic.Field(
+        description="Characters counted for that call's request, or zero."
+    )
+    ratio_tokens: int = pydantic.Field(
+        description="Prompt tokens the provider counted for it, or zero."
+    )
+    limits: kinds.LimitsFrom = pydantic.Field(
+        description=(
+            "Where the limits came from: the config, the model's window, or the fixed values."
+        )
+    )
+    drop_at_chars: int = pydantic.Field(description="The drop limit in force.")
+    summarize_at_chars: int = pydantic.Field(description="The summary limit in force.")
+    keep_recent_chars: int = pydantic.Field(description="The cap on kept turns in force.")
+
+
 class CompactDeduped(journal.Event):
     """Repeated tool results were removed from context."""
 
     TYPE: ClassVar[str] = "compact.deduped"
     count: int = pydantic.Field(description="Number of affected entries or notices.")
     calls: tuple[str, ...] = pydantic.Field(description="The affected tool call identities.")
+    sizing: CompactSizing | None = pydantic.Field(
+        default=None, description="The numbers of the decision; null in older records."
+    )
 
 
 class CompactDropped(journal.Event):
@@ -49,6 +97,9 @@ class CompactDropped(journal.Event):
     TYPE: ClassVar[str] = "compact.dropped"
     count: int = pydantic.Field(description="Number of affected entries or notices.")
     calls: tuple[str, ...] = pydantic.Field(description="The affected tool call identities.")
+    sizing: CompactSizing | None = pydantic.Field(
+        default=None, description="The numbers of the decision; null in older records."
+    )
 
 
 class CompactGistCall(journal.Event):
@@ -101,10 +152,16 @@ class CompactRestored(journal.Event):
     gists: int = pydantic.Field(description="Number of restored file summaries.")
 
 
+SummaryReason = Literal["size", "requested", "idle", "cold_start", "too_long"]
+
+
 class CompactSummarizeCall(journal.Event):
     """The model was asked to summarize the conversation."""
 
     TYPE: ClassVar[str] = "compact.summarize.call"
+    reason: SummaryReason | Literal[""] = pydantic.Field(
+        default="", description="What triggered the summary, empty when not recorded."
+    )
     writer: Literal["worker", "helper", "endpoint"] = pydantic.Field(
         default="helper", description="The summary writer."
     )
@@ -113,9 +170,9 @@ class CompactSummarizeCall(journal.Event):
     )
     model_call_id: str = pydantic.Field(default="", description="The summary attempt identity.")
     messages: int = pydantic.Field(description="Number of conversation messages.")
-
-
-SummaryReason = Literal["size", "requested", "idle", "cold_start", "too_long"]
+    sizing: CompactSizing | None = pydantic.Field(
+        default=None, description="The numbers of the decision; null in older records."
+    )
 
 
 class CompactSummarizeDone(journal.Event):
@@ -191,6 +248,9 @@ class CompactTooLong(journal.Event):
     TYPE: ClassVar[str] = "compact.too_long"
     error: str = pydantic.Field(description="The provider's diagnostic.")
     compacted: bool = pydantic.Field(description="The provider refused the shortened request.")
+    sizing: CompactSizing | None = pydantic.Field(
+        default=None, description="The numbers of the decision; null in older records."
+    )
 
 
 class CompactThinkingDropped(journal.Event):

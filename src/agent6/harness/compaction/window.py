@@ -94,6 +94,11 @@ class MeasuredRatio:
     tokens: int
     model_call_id: str
 
+    @property
+    def chars_per_token(self) -> float:
+        """The characters that one token of the prompt held."""
+        return self.chars / self.tokens
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class MeasuredPrompt:
@@ -212,15 +217,26 @@ def _result_chars(item: loop_conversation.ToolResultItem) -> int:
     return len(item.content) + (media.MEDIA_CONTEXT_CHARS if item.attachment else 0)
 
 
-def tool_result_chars(conversation: loop_conversation.Conversation, ids: Collection[str]) -> int:
-    """Return what the tool results with these tool-use ids add to `context_chars`."""
-    wanted = frozenset(ids)
+def tool_result_chars(
+    conversation: loop_conversation.Conversation, ids: Collection[str] | None = None
+) -> int:
+    """Return what tool results add to `context_chars`.
+
+    Args:
+        conversation: The loop's history.
+        ids: The tool-use ids of the results to count; None counts every one.
+
+    Returns:
+        The sum over those results.
+    """
+    wanted = frozenset(ids) if ids is not None else None
     return sum(
         _result_chars(item)
         for message in conversation.messages
         if isinstance(message, loop_conversation.UserMessage)
         for item in message.items
-        if isinstance(item, loop_conversation.ToolResultItem) and item.tool_use_id in wanted
+        if isinstance(item, loop_conversation.ToolResultItem)
+        and (wanted is None or item.tool_use_id in wanted)
     )
 
 
@@ -312,7 +328,7 @@ class CompactionSettings:
                 drop_override=None,
                 summarize_override=None,
                 chars_per_token=(
-                    ratio.chars / ratio.tokens if ratio is not None else registry.CHARS_PER_TOKEN
+                    ratio.chars_per_token if ratio is not None else registry.CHARS_PER_TOKEN
                 ),
             )
         return dataclasses.replace(
