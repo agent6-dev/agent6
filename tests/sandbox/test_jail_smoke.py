@@ -54,7 +54,7 @@ def jail_bin() -> Iterator[pathlib.Path]:
             pytest.skip("cargo not available")
         manifest = str(jail_env.JAIL_CRATE / "Cargo.toml")
         subprocess.run(
-            [cargo, "build", "--release", "--manifest-path", manifest],
+            [cargo, "build", "--release", "--locked", "--manifest-path", manifest],
             check=True,
         )
         bin_path = _jail_binary()

@@ -55,7 +55,7 @@ def test_the_crate_tests_pass() -> None:
     On Linux it runs nowhere else; format and lints alone never execute the boundary binary's
     own tests.
     """
-    done = _cargo("test")
+    done = _cargo("test", "--locked")
     assert done.returncode == 0, done.stdout + done.stderr
 
 
