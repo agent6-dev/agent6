@@ -107,14 +107,17 @@ def test_from_plan_task_leads_with_the_plan_title() -> None:
     assert task_text.operator_task_text(task) == "Execute the prepared plan: Add a --count flag"
 
 
-def test_plan_show_omit_id_with_no_plans_errors(
+def test_plan_show_omit_id_with_no_plans_says_so(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """No plan yet is no fault for `show`; `edit` has nothing to open."""
     monkeypatch.chdir(tmp_path)
-    assert entry.main(["plan", "show"]) == 2
-    assert "no plans yet" in capsys.readouterr().err
+    assert entry.main(["plan", "show"]) == 0
+    assert capsys.readouterr() == ("no plans yet. Start one with `agent6 plan`.\n", "")
+    assert entry.main(["plan", "edit"]) == 2
+    assert capsys.readouterr() == ("", "ERROR: no plans yet (start one with `agent6 plan`).\n")
 
 
 def test_plan_show_missing_run_errors(
@@ -129,17 +132,21 @@ def test_plan_show_missing_run_errors(
     assert "ERROR" in capsys.readouterr().err
 
 
-def test_plan_show_no_plan_md_errors(
+def test_plan_show_no_plan_md_names_the_next_step(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (paths.state_dir(tmp_path) / "sessions" / "plans" / "happy-tree-abcd").mkdir(parents=True)
-    rc = entry.main(["plan", "show", "happy-tree-abcd"])
-    assert rc == 2
-    err = capsys.readouterr().err
-    assert "plan.md" in err
+    step = "`agent6 resume happy-tree-abcd` continues it"
+    assert entry.main(["plan", "show", "happy-tree-abcd"]) == 0
+    assert capsys.readouterr() == (f"no plan.md from happy-tree-abcd yet; {step}.\n", "")
+    assert entry.main(["plan", "edit", "happy-tree-abcd"]) == 2
+    assert capsys.readouterr() == (
+        "",
+        f"ERROR: happy-tree-abcd has not written its plan.md yet; {step}\n",
+    )
 
 
 def test_plan_requires_task_or_show(

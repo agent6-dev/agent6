@@ -742,7 +742,7 @@ def test_a_childs_set_says_that_its_parent_can_answer_and_takes_the_first_answer
     refused = f"REFUSING: {child.name}: already answered from another surface.\n"
     assert capsys.readouterr().err == refused
     assert cli_answer_cmd._cmd_answer_open(None) == 0
-    assert capsys.readouterr().out == "No question or approval is open.\n"
+    assert capsys.readouterr().out == "no open question or approval.\n"
 
 
 def test_answer_with_no_session_and_no_open_set_says_so(
@@ -755,7 +755,7 @@ def test_answer_with_no_session_and_no_open_set_says_so(
     monkeypatch.chdir(tmp_path)
 
     assert entry.main(["answer"]) == 0
-    assert capsys.readouterr().out == "No question or approval is open.\n"
+    assert capsys.readouterr().out == "no open question or approval.\n"
     assert entry.main(["answer", "--question", "question-1"]) == 2
     assert "--question needs a session" in capsys.readouterr().err
 

@@ -42,18 +42,13 @@ def _resolve_plan_session_id(session_id: str) -> str | None:
     """Resolve a plan id or prefix under the per-repo state dir.
 
     Args:
-        session_id: The id or prefix, or "" for the newest.
+        session_id: The id or prefix, or "" for the newest with a plan.md.
 
     Returns:
-        The id, or None after printing an error.
+        The id; "" when no plan holds a plan.md yet; None after printing an error.
     """
-    plans_dir = common._plans_dir(pathlib.Path.cwd())
     if not session_id:
-        latest = _most_recent_plan_session_id(plans_dir)
-        if latest is None:
-            common.error("no plans yet (start one with `agent6 plan`).")
-            return None
-        session_id = latest
+        return _most_recent_plan_session_id(common._plans_dir(pathlib.Path.cwd())) or ""
     state = paths.state_dir(pathlib.Path.cwd())
     try:
         resolved = id.resolve_session(state, session_id, buckets=("plans",)).session_id
@@ -71,10 +66,6 @@ def _resolve_plan_session_id(session_id: str) -> str | None:
                 return None
         common.error(f"{exc}")
         return None
-    plan = plans_dir / resolved / "plan.md"
-    if not plan.is_file():
-        common.error(f"{resolved} has not written its plan.md yet; {_plan_next(resolved)}")
-        return None
     return resolved
 
 
@@ -85,12 +76,20 @@ def _cmd_plan_show(session_id: str) -> int:
         session_id: The plan, or "" for the newest.
 
     Returns:
-        The exit code; 2 when the plan cannot be resolved.
+        The exit code: 0 when printed or when there is no plan.md yet, 2 when the id names no
+        plan.
     """
     resolved = _resolve_plan_session_id(session_id)
     if resolved is None:
         return 2
-    plan = errors.read_operator_file(common._plans_dir(pathlib.Path.cwd()) / resolved / "plan.md")
+    if not resolved:
+        print("no plans yet. Start one with `agent6 plan`.")
+        return 0
+    page = common._plans_dir(pathlib.Path.cwd()) / resolved / "plan.md"
+    if not page.is_file():
+        print(f"no plan.md from {resolved} yet; {_plan_next(resolved)}.")
+        return 0
+    plan = errors.read_operator_file(page)
     sys.stdout.write(plan if plan.endswith("\n") else plan + "\n")
     return 0
 
@@ -108,9 +107,14 @@ def _cmd_plan_edit(session_id: str) -> int:
         The exit code; 1 when the editor fails, 2 when the plan cannot be resolved.
     """
     resolved = _resolve_plan_session_id(session_id)
-    if resolved is None:
+    if not resolved:
+        if resolved is not None:
+            common.error("no plans yet (start one with `agent6 plan`).")
         return 2
     plan = common._plans_dir(pathlib.Path.cwd()) / resolved / "plan.md"
+    if not plan.is_file():
+        common.error(f"{resolved} has not written its plan.md yet; {_plan_next(resolved)}")
+        return 2
     argv = common.editor_argv()
     if argv is None:
         return 1

@@ -150,7 +150,7 @@ def _cmd_answer_open(question_id: str | None) -> int:
     approvals = questions.open_approvals(pathlib.Path.cwd())
     sets = questions.open_sets(pathlib.Path.cwd(), questions.Folds())
     if not sets and not approvals:
-        print("No question or approval is open.")
+        print("no open question or approval.")
         return 0
     for a in approvals:
         command = f"answer {a.session_id} OPTION" if a.session_id else f"attach --tui {a.machine}"

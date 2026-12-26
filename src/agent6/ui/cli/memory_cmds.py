@@ -67,7 +67,7 @@ def _cmd_memory_list(*, as_json: bool = False) -> int:
         print(json.dumps(records))
         return 0
     if not entries:
-        print(f"(no memories; files live under {memory.memory_dir(state)})")
+        print("no memories yet.")
     for name, first in entries:
         print(f"- {name}: {first}")
         print(f"    {format_use(use.get(name, memory.MemoryUse()))}")
@@ -151,13 +151,12 @@ def _cmd_memory_decisions() -> int:
     Returns:
         The exit code, 0.
     """
-    path = memory.decisions_path(_state())
     try:
-        text = path.read_text(encoding="utf-8")
+        text = memory.decisions_path(_state()).read_text(encoding="utf-8")
     except FileNotFoundError:
         text = ""
     if not text.strip():
-        print(f"(no rulings recorded; the harness writes them to {path})")
+        print("no rulings yet.")
         return 0
     print(text, end="")
     return 0

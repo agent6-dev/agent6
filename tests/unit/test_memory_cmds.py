@@ -29,11 +29,9 @@ def env(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path
     return tmp_path
 
 
-def test_list_empty_is_actionable(env: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_an_empty_list_says_so(env: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert memory_cmds._cmd_memory_list() == 0
-    out = capsys.readouterr().out
-    assert "no memories" in out
-    assert "memory" in out  # names the dir
+    assert capsys.readouterr().out == "no memories yet.\n"
 
 
 def test_add_list_show_remove_roundtrip(
@@ -47,7 +45,7 @@ def test_add_list_show_remove_roundtrip(
     assert memory_cmds._cmd_memory_remove("build-quirk") == 0
     capsys.readouterr()
     assert memory_cmds._cmd_memory_list() == 0
-    assert "no memories" in capsys.readouterr().out
+    assert capsys.readouterr().out == "no memories yet.\n"
 
 
 def test_list_names_the_store_files_that_are_not_facts(
@@ -88,7 +86,7 @@ def test_decisions_prints_the_rulings_or_says_none(
     env: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert memory_cmds._cmd_memory_decisions() == 0
-    assert "no rulings recorded" in capsys.readouterr().out
+    assert capsys.readouterr().out == "no rulings yet.\n"
     memory.record_decision(
         paths.state_dir(pathlib.Path.cwd()), question="Q?", answer="A", session="s", when=0
     )
@@ -127,7 +125,7 @@ def test_decisions_reads_an_empty_file_as_none_recorded(
     """The empty `decisions.md` a run start creates prints as no rulings, not as nothing."""
     memory.ensure_decisions_file(paths.state_dir(pathlib.Path.cwd()))
     assert memory_cmds._cmd_memory_decisions() == 0
-    assert "no rulings recorded" in capsys.readouterr().out
+    assert capsys.readouterr().out == "no rulings yet.\n"
 
 
 def test_list_shows_who_wrote_and_read_each_fact(
