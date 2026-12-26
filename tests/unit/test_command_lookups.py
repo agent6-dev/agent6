@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """The lookups made with no command running name the program a command's PATH finds.
 
-`partial` leaves a PATH folder it does not show off the commands' PATH. `exec --new`, `check
-verify`, the inference behind it and `machine check` searched the operator's whole PATH.
+`partial` and `full` leave a PATH folder they do not show off the commands' PATH. `exec --new`,
+`check verify`, the inference behind it and `machine check` searched the operator's whole PATH.
 """
 
 from __future__ import annotations
@@ -16,9 +16,11 @@ from typing import Any
 
 import pytest
 
+from agent6 import kinds
+from agent6.app import sandbox_paths
 from agent6.app.machine import check
 from agent6.config import model as config_model
-from agent6.sandbox import detect
+from agent6.sandbox import detect, tool_paths
 from agent6.tools import dispatch
 from agent6.ui.cli import check_cmds, exec_cmds
 from tests.unit import test_child_start as child_start
@@ -29,14 +31,19 @@ operator_disk = child_start.operator_disk
 host = test_exec_new.host
 
 _SYSTEM = "/usr/bin:/bin"
-_PARTIAL = config_model.Config.model_validate(
-    {"sandbox": {"isolation": "partial", "network": "host"}}
-)
+
+
+@pytest.fixture(params=["partial", "full"])
+def confined(request: pytest.FixtureRequest) -> config_model.Config:
+    """Give a config of each level whose commands do not see the operator's whole disk."""
+    return config_model.Config.model_validate(
+        {"sandbox": {"isolation": request.param, "network": "host"}}
+    )
 
 
 @pytest.fixture
 def checkout(operator_disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """Enter a checkout with a folder `partial` does not show first on PATH.
+    """Enter a checkout with a folder the sandbox does not show first on PATH.
 
     The folder holds an `sh` beside the system's, and a tool no other folder has.
     """
@@ -52,37 +59,70 @@ def checkout(operator_disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pa
     return root
 
 
+@pytest.mark.parametrize(
+    ("isolation", "grants", "shown"),
+    [
+        ("full", False, False),
+        ("full", True, True),
+        ("partial", False, False),
+        ("partial", True, True),
+        ("none", False, True),
+        ("container", False, True),
+    ],
+)
+@pytest.mark.parametrize("resolved", [True, False])
+def test_the_commands_path_holds_only_the_folders_a_command_sees(
+    checkout: pathlib.Path, isolation: str, grants: bool, shown: bool, resolved: bool
+) -> None:
+    """Under `full`, a lookup found a program in a folder the jail does not mount."""
+    folder = checkout.parent / "venv" / "bin"
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": isolation, "extra_read_paths": [str(folder)] if grants else []}}
+    )
+    levels: dict[str, kinds.IsolationLevel] = {"full": "full", "partial": "partial"}
+    level = levels.get(isolation, "none") if resolved else None
+    entries = tool_paths.jail_search_path().split(":")
+    assert entries[0] == str(folder)
+    search = sandbox_paths.command_search_path(cfg, checkout, selected=level)
+    assert search.split(":") == (entries if shown else entries[1:])
+
+
 def test_exec_new_opens_the_shell_a_command_finds(
-    checkout: pathlib.Path, host: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    checkout: pathlib.Path,
+    host: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    confined: config_model.Config,
 ) -> None:
     """The shell came from the folder the sandbox does not show."""
     monkeypatch.setenv("SHELL", "/operator/sh")
-    assert exec_cmds.exec_new(_PARTIAL, checkout, ()) == 5
+    assert exec_cmds.exec_new(confined, checkout, ()) == 5
     assert host["policy"].argv == (shutil.which("sh", path=_SYSTEM),)
     monkeypatch.setenv("SHELL", "/operator/unshown-tool")
-    assert exec_cmds.exec_new(_PARTIAL, checkout, ()) == 5
+    assert exec_cmds.exec_new(confined, checkout, ()) == 5
     assert host["policy"].argv == ("/bin/sh",)
 
 
 @pytest.mark.usefixtures("checkout")
-def test_check_verify_resolves_the_gate_as_a_command_does() -> None:
+def test_check_verify_resolves_the_gate_as_a_command_does(confined: config_model.Config) -> None:
     """The gate's first word resolved to a program its command cannot run."""
-    (found,) = check_cmds._doctor_check_verify(_PARTIAL.with_verify_command(("sh", "-c", "true")))
+    (found,) = check_cmds._doctor_check_verify(confined.with_verify_command(("sh", "-c", "true")))
     assert (found.status, found.detail) == (
         "PASS",
         f"resolves to {shutil.which('sh', path=_SYSTEM)}",
     )
-    (missing,) = check_cmds._doctor_check_verify(_PARTIAL.with_verify_command(("unshown-tool",)))
+    (missing,) = check_cmds._doctor_check_verify(confined.with_verify_command(("unshown-tool",)))
     assert (missing.status, missing.detail) == (
         "FAIL",
         "not found on the command PATH: 'unshown-tool'",
     )
 
 
-def test_an_inferred_gate_names_a_runner_a_command_finds(checkout: pathlib.Path) -> None:
+def test_an_inferred_gate_names_a_runner_a_command_finds(
+    checkout: pathlib.Path, confined: config_model.Config
+) -> None:
     """The inference with no session took a runner only the unshown folder has."""
     (checkout / "AGENTS.md").write_text("Verify: unshown-tool check\n", encoding="utf-8")
-    (row,) = check_cmds._doctor_check_verify(_PARTIAL)
+    (row,) = check_cmds._doctor_check_verify(confined)
     assert "a run here infers" not in row.detail
     assert "names `unshown-tool check`, and the sandbox has no `unshown-tool`" in row.detail
 
@@ -120,6 +160,7 @@ reason = "done"
 """
 
 
+@pytest.mark.parametrize("isolation", ["partial", "full"])
 @pytest.mark.parametrize(
     ("command", "called_from"),
     [
@@ -133,10 +174,14 @@ reason = "done"
     ids=["command", "script", "script-behind-a-shell"],
 )
 def test_machine_check_looks_a_tool_up_where_its_state_does(
-    checkout: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: list[str], called_from: str
+    checkout: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolation: str,
+    command: list[str],
+    called_from: str,
 ) -> None:
     """A tool only an unshown folder has passed the check, and its state exited 127."""
-    env = dataclasses.replace(detect.probed_environment(), landlock_abi=6)
+    env = dataclasses.replace(detect.probed_environment(), landlock_abi=6, userns_supported=True)
     monkeypatch.setattr(detect, "probed_environment", lambda: env)
     folder = json.dumps(str(checkout.parent / "venv"))
     text = _MACHINE.replace('"FOLDER"', folder)
@@ -152,16 +197,18 @@ def test_machine_check_looks_a_tool_up_where_its_state_does(
     machine = checkout / "lookups.asm.toml"
     machine.write_text(text)
     operator = checkout.parent / "operator.toml"
-    operator.write_text(f'[sandbox]\nisolation = "partial"\nextra_read_paths = [{folder}]\n')
+    operator.write_text(f'[sandbox]\nisolation = "{isolation}"\nextra_read_paths = [{folder}]\n')
     warnings = check.check_bundle(machine, checkout, config_paths=(operator,)).warnings
     assert [text.partition(" does not resolve")[0] for text in warnings] == [
         f"`unshown-tool` ({called_from})"
     ]
 
 
-def test_a_dispatcher_without_a_session_finds_no_program(checkout: pathlib.Path) -> None:
+def test_a_dispatcher_without_a_session_finds_no_program(
+    checkout: pathlib.Path, confined: config_model.Config
+) -> None:
     """A dispatcher that runs no command answered from the host's PATH and adopted a gate."""
-    bare = dispatch.ToolDispatcher(root=checkout, config=_PARTIAL, isolation="partial")
+    bare = dispatch.ToolDispatcher(root=checkout, config=confined, isolation="partial")
     assert not bare.executable_available("unshown-tool")
     assert not bare.adopt_verify_command(("unshown-tool", "check"))
     assert bare.config.harness.verify.command == "auto"

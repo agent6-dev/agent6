@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from agent6 import child_env, kinds
+from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, jail_launcher, jail_network, tool_paths
 from agent6.sessions import lock
@@ -258,9 +259,8 @@ def test_new_builds_the_policy_a_runs_command_gets(
     )
     argv = ("ls", "-la")
     assert exec_cmds.exec_new(cfg, tmp_path, argv) == 5
-    want = tools_policy.jail_policy(
-        tmp_path, cfg, "full", argv, timeout_s=0.0, search_path=tool_paths.jail_search_path()
-    )
+    search = sandbox_paths.command_search_path(cfg, tmp_path, selected="full")
+    want = tools_policy.jail_policy(tmp_path, cfg, "full", argv, timeout_s=0.0, search_path=search)
     assert host["policy"] == want
     assert (want.isolation, want.network, want.timeout_s) == ("full", "session", 0.0)
     assert want.hide_paths == (tmp_path / "private",)

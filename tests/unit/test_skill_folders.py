@@ -190,7 +190,9 @@ def test_exposure_regions_name_exactly_the_grants_for_a_served_skill(
                     reads = access.policy.extra_ro_paths
                 finally:
                     access.close()
-        served.assert_called_once_with(skill_tools.configured_skills(cfg), "run")
+        # Read for the grants, then for the PATH folders they show.
+        read = mock.call(skill_tools.configured_skills(cfg), "run")
+        assert served.call_args_list == [read, read]
     granted = [path for path in reads if path.is_relative_to(folder)]
     assert granted == [folder / "SKILL.md", folder / "scripts" / "x.py"]
     assert [r for r in regions if r[0].is_relative_to(folder)] == [

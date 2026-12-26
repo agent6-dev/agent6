@@ -511,10 +511,11 @@ def command_search_path(
     git_grant: pathlib.Path | None = None,
     resolved_skills: skills.ResolvedSkills | None = None,
 ) -> str:
-    """Return the PATH a command searches; under `partial`, without the folders it cannot see.
+    """Return the PATH a command searches, without the folders its sandbox does not show.
 
-    Landlock leaves a folder outside every grant searchable: a link there to a granted program
-    runs it, and a virtualenv's interpreter then cannot read the `pyvenv.cfg` beside it.
+    Under `full` such a folder is absent, so only a lookup from the host finds a program there.
+    Under `partial` Landlock leaves it searchable: a link there to a granted program runs it,
+    and a virtualenv's interpreter then cannot read the `pyvenv.cfg` beside it.
 
     Args:
         cfg: The config.
@@ -525,11 +526,12 @@ def command_search_path(
         resolved_skills: Skills discovered for this execution, if any.
 
     Returns:
-        `tool_paths.jail_search_path()`; under `partial`, less each folder `path_rows` marks
-        `--`.
+        `tool_paths.jail_search_path()`; under `full` and `partial`, less each folder
+        `path_rows` marks `--`.
     """
     search = tool_paths.jail_search_path()
-    if (selected or tools_policy.resolved_isolation(cfg.sandbox.isolation)) != "partial":
+    level = selected or tools_policy.resolved_isolation(cfg.sandbox.isolation)
+    if level not in ("full", "partial"):
         return search
     if grants is None:
         grants = tools_policy.resolve_grants(cfg, root)
@@ -538,7 +540,7 @@ def command_search_path(
         cfg,
         ws,
         grants,
-        "partial",
+        level,
         detect.probe_landlock_abi(),
         git_grant=git_grant,
         resolved_skills=resolved_skills,
