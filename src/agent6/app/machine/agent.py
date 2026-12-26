@@ -57,6 +57,7 @@ from agent6.sessions import (
     ipc,
     ipc_approvals,
     ipc_questions,
+    ipc_requests,
     ipc_steer,
     journal,
     process,
@@ -275,12 +276,14 @@ class _MachineBridges:
         steer_requested: Whether a steer request is pending.
         steer_clear: Clears the steer request and its answer.
         steer_prompt: Reads the steer answer, or None.
+        take_pick: Takes the picks of the model and the effort that wait in the state's queue.
     """
 
     prompts: operator_prompts.OperatorPrompts
     steer_requested: Callable[[], bool]
     steer_clear: Callable[[], None]
     steer_prompt: Callable[[], str | None]
+    take_pick: Callable[[], ipc_requests.DriverPick | None]
 
 
 def _first_question(instance_dir: pathlib.Path, log: pathlib.Path) -> int:
@@ -411,7 +414,13 @@ def _build_machine_bridges(
             ipc_steer.clear_steer_request(agent_state)
         return answer
 
-    return _MachineBridges(prompts, steer_requested, steer_clear, steer_prompt)
+    return _MachineBridges(
+        prompts,
+        steer_requested,
+        steer_clear,
+        steer_prompt,
+        functools.partial(ipc_requests.take_driver_pick, agent_state),
+    )
 
 
 def _build_agent_providers(
@@ -675,6 +684,14 @@ def _drive_state(
             steer_requested=bridges.steer_requested,
             steer_clear=bridges.steer_clear,
             steer_prompt=bridges.steer_prompt,
+            # A state hands the loop no way to change its driver: a pick is taken and refused.
+            take_pick=bridges.take_pick,
+            driver_fixed=(
+                "a machine state keeps the model and effort it was started with; set"
+                f" [states.{r.state_name}.config.models.default] for its next start"
+                if r.state_name
+                else ""
+            ),
         )
         if bridges is not None
         else operator_bridge.OperatorBridge(),

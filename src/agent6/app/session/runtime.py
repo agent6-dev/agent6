@@ -239,21 +239,72 @@ class SessionProviders:
         provider: The driving role's instrumented provider.
         summarizer_provider: The summarizer provider, when one is configured.
         reviewers: The in-loop review panel.
+        driver_client: Builds the driving role's provider for another config of the run.
+        changed: The driving role's providers that a change of driver built, oldest first.
     """
 
     budget: agent6_budget.BudgetTracker
     provider: provider_calls.Provider
     summarizer_provider: provider_calls.Provider | None
     reviewers: list[review_gate.Reviewer]
+    driver_client: Callable[[config_model.Config], provider_calls.Provider]
     repeat_provider: provider_calls.Provider | None = None
+    changed: list[provider_calls.Provider] = dataclasses.field(default_factory=list)
 
     def close(self) -> None:
         """Release every provider's held process (a `claude_code` session)."""
-        role_providers.close_provider(self.provider)
+        for driver in (self.provider, *self.changed):
+            provider_calls.close_provider(driver)
         if self.summarizer_provider is not None:
-            role_providers.close_provider(self.summarizer_provider)
+            provider_calls.close_provider(self.summarizer_provider)
         if self.repeat_provider is not None:
-            role_providers.close_provider(self.repeat_provider)
+            provider_calls.close_provider(self.repeat_provider)
+
+
+def driver_provider(
+    cfg: config_model.Config,
+    *,
+    role: kinds.BuiltinRole,
+    actor: str,
+    events: event_log.EventSink,
+    transcript_sink: provider_types.TranscriptSink,
+    stream_text: bool,
+    budget: agent6_budget.BudgetTracker,
+    conversations: conversation_state.Conversations,
+) -> provider_calls.Provider:
+    """Build the driving role's instrumented provider.
+
+    Args:
+        cfg: The resolved config.
+        role: The driving role.
+        actor: The actor to record.
+        events: The run's event sink.
+        transcript_sink: Where every provider call is transcribed.
+        stream_text: Whether the provider streams text into the sink.
+        budget: The run's tracker, which the provider bills.
+        conversations: The session's conversation state.
+
+    Returns:
+        The provider, with the role's effort as its default reasoning effort.
+
+    Raises:
+        ProviderError: The role has no model, or its provider entry lacks a credential.
+    """
+    inner = role_providers.build_role_provider(
+        cfg, role, actor=actor, transcript_sink=transcript_sink, budget=budget, events=events
+    )
+    rm_role = cfg.models.resolve(role)
+    assert rm_role is not None  # require_runnable validated this
+    return role_providers.InstrumentedProvider(
+        inner=inner,
+        actor=actor,
+        model=rm_role.model,
+        provider_name=rm_role.provider,
+        events=events,
+        budget=budget,
+        stream_text=stream_text,
+        conversations=conversations,
+    )
 
 
 def build_session_providers(
@@ -284,23 +335,18 @@ def build_session_providers(
     """
     conversations = conversations or conversation_state.Conversations()
     budget = session_setup.budget_tracker(cfg)
-    actor = actor or role
-    inner = role_providers.build_role_provider(
-        cfg, role, actor=actor, transcript_sink=transcript_sink, budget=budget, events=events
-    )
-    rm_role = cfg.models.resolve(role)
-    assert rm_role is not None  # require_runnable validated this
-    preflight.warn_if_prompt_override_incomplete(cfg, reporter=reporter)
-    provider: provider_calls.Provider = role_providers.InstrumentedProvider(
-        inner=inner,
-        actor=actor,
-        model=rm_role.model,
-        provider_name=rm_role.provider,
+    driver_client = functools.partial(
+        driver_provider,
+        role=role,
+        actor=actor or role,
         events=events,
-        budget=budget,
+        transcript_sink=transcript_sink,
         stream_text=stream_text,
+        budget=budget,
         conversations=conversations,
     )
+    provider = driver_client(cfg)
+    preflight.warn_if_prompt_override_incomplete(cfg, reporter=reporter)
     summarizer_provider = role_providers.side_actor_provider(
         cfg,
         "helper:summarizer",
@@ -316,6 +362,7 @@ def build_session_providers(
         provider=provider,
         summarizer_provider=summarizer_provider,
         reviewers=reviewers,
+        driver_client=driver_client,
         repeat_provider=role_providers.side_actor_provider(
             cfg,
             "reviewer:repeats",

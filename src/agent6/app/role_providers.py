@@ -428,13 +428,6 @@ def _provider_from_entry(
     )
 
 
-def close_provider(provider: provider_calls.Provider) -> None:
-    """Release what a provider holds; the HTTP providers hold nothing and have no `close`."""
-    close = getattr(provider, "close", None)
-    if callable(close):
-        close()
-
-
 def role_temperature(cfg: config_model.Config, role: kinds.BuiltinRole) -> float | None:
     """Return the configured sampling temperature for a role, or None."""
     rm = cfg.models.resolve(role)
@@ -779,7 +772,7 @@ class InstrumentedProvider:
 
     def close(self) -> None:
         """Release what the inner provider holds."""
-        close_provider(self.inner)
+        provider_calls.close_provider(self.inner)
 
     def _emit_budget(self) -> None:
         """Emit the cumulative spend after a call, whether it returned or raised.

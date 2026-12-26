@@ -65,6 +65,8 @@ class EffectiveConfig:
         applied_sources: Sources of runtime overrides for reporting, not permission checks.
         effort_source: What set the effort of the session's driver; "" for the key of its role.
         preset: The preset this load applied, with what named it.
+        undriven: The config of a session's load before its driver stood in the place of the
+            mode's own role; None for a load that placed no driver.
     """
 
     config: config_model.Config
@@ -74,6 +76,7 @@ class EffectiveConfig:
     applied_sources: dict[str, str] = dataclasses.field(default_factory=dict)
     effort_source: str = ""
     preset: kinds.RankedPreset = kinds.NO_PRESET
+    undriven: config_model.Config | None = None
 
     @property
     def roster_sources(self) -> dict[str, str]:

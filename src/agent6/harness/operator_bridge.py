@@ -31,7 +31,7 @@ from agent6.sessions import (
 )
 
 if TYPE_CHECKING:
-    from agent6.harness import loop_state
+    from agent6.harness import driver_parts, loop, loop_state
     from agent6.harness.parallel import dispatch as parallel_dispatch
     from agent6.tools import dispatch
 
@@ -131,6 +131,16 @@ class OperatorBridge:
             so the watchdog ends the turn and the loop reaches its steer boundary at once.
         take_requests: What the operator queued for the graph or metric
             since the last call, oldest first.
+        take_pick: The waiting picks of the model and the effort, joined into one and taken
+            from the queue; None when none waits.
+        change_driver: Builds the parts of a pick's driver for the harness, after the checks a
+            start runs on a pick; returns None for a pick that equals the present driver, and
+            raises `PickRefusedError` with the reason of a refusal. None where the front-end
+            hands the loop no way to change its driver.
+        record_driver: Records the driver the harness holds after a change, where a resume
+            reads it.
+        driver_fixed: Why this session keeps the driver it was started with, as the reason of
+            a refused pick; "" where a pick can change it.
         after_auto_commit: Called with the turn and sha of each auto-commit; "stop"
             ends the loop as interactive_stop, "undo" takes the `/undo` path, "continue" runs on.
         undo_forker: `/undo`: commits the tree onto the session's ref, forks the session before
@@ -161,6 +171,14 @@ class OperatorBridge:
     take_requests: Callable[[], list[ipc_requests.OperatorRequest]] = dataclasses.field(
         default=list
     )
+    take_pick: Callable[[], ipc_requests.DriverPick | None] = dataclasses.field(
+        default=lambda: None
+    )
+    change_driver: (
+        Callable[[loop.Harness, ipc_requests.DriverPick], driver_parts.DriverParts | None] | None
+    ) = None
+    record_driver: Callable[[loop.Harness], None] = dataclasses.field(default=lambda _harness: None)
+    driver_fixed: str = ""
     after_auto_commit: Callable[[int, str], kinds.AutoCommitDirective] = dataclasses.field(
         default=lambda _i, _sha: "continue"
     )

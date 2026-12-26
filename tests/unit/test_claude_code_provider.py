@@ -229,7 +229,7 @@ def test_the_prompt_file_tells_claude_codes_own_note_from_the_run(
     ]
     assert provider.call(system="WORKER PROMPT", messages=history, tools=TOOLS).text == "two"
     provider.call(system="SIDE PROMPT", messages=USER0, tools=None)
-    role_providers.close_provider(provider)
+    provider_calls.close_provider(provider)
 
     worker, side = _spawns(cap)  # the worker's second round continued its process
     paragraph = (

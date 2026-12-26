@@ -8,14 +8,16 @@ import dataclasses
 import functools
 import pathlib
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 from agent6 import kinds
 from agent6.app import frontend as app_frontend
-from agent6.app import reporter as app_reporter
 from agent6.app import (
+    preflight,
     role_providers,
+    stamps,
 )
+from agent6.app import reporter as app_reporter
 from agent6.app.parallel import child_results
 from agent6.app.parallel import children as app_children
 from agent6.app.parallel import launch as child_launch
@@ -23,11 +25,14 @@ from agent6.app.parallel import resume as child_resume
 from agent6.app.review import actions as review_actions
 from agent6.app.review import directive as review_directive
 from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
+from agent6.config import layer_data, validation
 from agent6.config import model as config_model
 from agent6.harness import driver_parts, loop, operator_bridge, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import gate as review_gate
-from agent6.providers import provider_calls
+from agent6.models import validate
+from agent6.providers import provider_calls, provider_types
 from agent6.sessions import (
     event_log,
     ipc,
@@ -38,6 +43,7 @@ from agent6.sessions import (
     journal_types,
 )
 from agent6.sessions import layout as sessions_layout
+from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
 from agent6.viewmodel import execution_settings, policy, transcript_text
 
@@ -167,6 +173,215 @@ def build_driver_parts(
     )
 
 
+@dataclasses.dataclass(slots=True)
+class DriverChange:
+    """Build the parts of a picked driver, as a stop and a resume with the pick as flags would.
+
+    Attributes:
+        session_dir: The session directory, whose manifest records the present driver.
+        mode: The session mode.
+        role: The role that drives the session's mode.
+        isolation: The resolved isolation level.
+        effective: The origins of the present config's values; a change replaces them.
+        session: The execution's providers.
+        chain: The execution's chain, without the identity its commits carry.
+        mcp_settings: The editor's MCP transports, without connection details.
+        spawner: The execution's child spawner, or None.
+        log: The loop's logger.
+        reporter: Receives the notes and warnings of the checks.
+    """
+
+    session_dir: pathlib.Path
+    mode: kinds.LoopMode
+    role: kinds.BuiltinRole
+    isolation: kinds.IsolationLevel
+    effective: layer_data.EffectiveConfig | None
+    session: session_runtime.SessionProviders
+    chain: run_chain.RunChain
+    mcp_settings: tuple[journal.SettingObservation, ...]
+    spawner: app_children.GroupSpawner | None
+    log: Callable[[str], None]
+    reporter: app_reporter.Reporter
+
+    def __call__(
+        self, wf: loop.Harness, pick: ipc_requests.DriverPick
+    ) -> driver_parts.DriverParts | None:
+        """Apply a pick to the config this execution loaded, check it and build its parts.
+
+        Args:
+            wf: The harness whose driver the pick changes.
+            pick: The model, the effort or both.
+
+        Returns:
+            The parts of the picked driver; None when it equals the present one.
+
+        Raises:
+            PickRefusedError: A check that a start runs on a pick refused, or the parts could
+                not be built; the reason is the start's.
+        """
+        own, cfg = self.role, wf.parts.config
+        picked = self._picked(cfg, pick)
+        if _driver(picked, own) == _driver(cfg, own):
+            return None
+        self._check(picked, pick)
+        effective = self.effective
+        if effective is not None:
+            kept = {
+                leaf: source
+                for leaf, source in effective.applied_sources.items()
+                if not leaf.startswith(f"models.{own}.")
+            }
+            effective = dataclasses.replace(
+                effective,
+                config=effective.config.model_copy(update={"models": picked.config.models}),
+                applied_sources=kept | picked.sources,
+                effort_source=picked.effort_source,
+            )
+        new = picked.config
+        try:
+            client = self.session.driver_client(new)
+        except provider_types.ProviderError as exc:
+            raise driver_parts.PickRefusedError(str(exc)) from exc
+        try:
+            parts = build_driver_parts(
+                wf,
+                cfg=new,
+                role=own,
+                provider=client,
+                helper=self.session.summarizer_provider,
+                chain=self.chain,
+                settings=execution_settings.observations(new, effective) + self.mcp_settings,
+                web_search=new.offers_web_search(self.mode),
+                spawner=self.spawner,
+                log=self.log,
+            )
+        except (provider_types.ProviderError, validation.ConfigError, OSError, ValueError) as exc:
+            provider_calls.close_provider(client)
+            raise driver_parts.PickRefusedError(str(exc)) from exc
+        # The teardown closes the client the harness holds then.
+        self.session.changed.append(client)
+        self.effective = effective
+        return parts
+
+    def record(self, wf: loop.Harness) -> None:
+        """Stamp the manifest with the driver the harness holds, as a resume stamps it.
+
+        Args:
+            wf: The harness, after a change of its driver.
+        """
+        effective = self.effective
+        stamps.stamp_execution(
+            self.session_dir,
+            wf.parts.config,
+            self.mode,
+            self.isolation,
+            config_sources=effective.roster_sources if effective is not None else None,
+            effort_source=effective.effort_source if effective is not None else "",
+        )
+
+    def _picked(self, cfg: config_model.Config, pick: ipc_requests.DriverPick) -> _Picked:
+        """Return the config a pick gives, by the function a resume applies its flags with.
+
+        Args:
+            cfg: The present config.
+            pick: The model, the effort or both.
+
+        Returns:
+            The config, and what set the keys of its driving role.
+
+        Raises:
+            PickRefusedError: The selector, the effort or the role's temperature is refused.
+        """
+        own, effective = self.role, self.effective
+        efforts: tuple[kinds.EffortPick, ...] = get_args(kinds.EffortPick)
+        effort = next((word for word in efforts if word == pick.effort), None)
+        if pick.effort and effort is None:
+            raise driver_parts.PickRefusedError(
+                f"{pick.effort!r}: not an effort (one of {', '.join(efforts)})"
+            )
+        loaded = effective.undriven if effective is not None else None
+        try:
+            # The record of the driver, which a resume without `--model` reads too.
+            present = sessions_manifest.read_manifest(self.session_dir).recorded_driver
+            driven, sources, effort_source = session_setup.with_driver(
+                cfg.model_copy(update={"models": (loaded or cfg).models}),
+                own,
+                child_launch.read(),
+                pick.model or present,
+                effort,
+            )
+            config = cfg.model_copy(update={"models": driven.models})
+            config.require_runnable(own)
+        except (validation.ConfigError, sessions_manifest.ManifestError) as exc:
+            raise driver_parts.PickRefusedError(str(exc)) from exc
+        flag = session_setup.route_text(pick.model or present)
+        return _Picked(config, sources, effort_source, flag)
+
+    def _check(self, picked: _Picked, pick: ipc_requests.DriverPick) -> None:
+        """Run the checks a start runs on its route, its model id and its budget.
+
+        Args:
+            picked: The config with the pick applied.
+            pick: The model, the effort or both.
+
+        Raises:
+            PickRefusedError: A provider lacks its key, the provider does not list the model or
+                refuses its id, or the budget does not admit it.
+        """
+        cfg, own = picked.config, self.role
+        if (missing := session_setup.check_provider_keys(cfg)) is not None:
+            raise driver_parts.PickRefusedError(missing)
+        verdict = validate.validate_configured_model(cfg, own)
+        if verdict.refused:
+            raise driver_parts.PickRefusedError(
+                validate.flag_model_refusal(verdict, cfg, own, picked.flag)
+                if picked.flag
+                else validate.configured_model_refusal(verdict, cfg, own)
+            )
+        if verdict.warned:
+            self.reporter.warn(validate.warning_message(verdict))
+        now = cfg.models.effective(own)
+        if (
+            "/" in pick.model
+            and pick.model not in cfg.models.roles
+            and (
+                refusal := role_providers.model_id_refusal(
+                    cfg, kinds.ModelRoute(now.provider, now.model)
+                )
+            )
+        ):
+            raise driver_parts.PickRefusedError(refusal)
+        if (unpaid := preflight.budget_preflight(cfg, reporter=self.reporter)) is not None:
+            raise driver_parts.PickRefusedError(unpaid)
+        preflight.note_unpriced_search(cfg, self.mode, reporter=self.reporter)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Picked:
+    """A config with a pick applied.
+
+    Attributes:
+        config: The config.
+        sources: What set each key of the driving role that its own layers did not.
+        effort_source: What set the driver's effort; "" for the key of its role.
+        flag: The `provider/model` that a refusal of the model names; "" for a role's own.
+    """
+
+    config: config_model.Config
+    sources: dict[str, str]
+    effort_source: str
+    flag: str
+
+
+def _driver(
+    picked: _Picked | config_model.Config, own: kinds.BuiltinRole
+) -> tuple[str, str, str, kinds.EffortLevel | None]:
+    """Return the role, the provider, the model and the effort that drive a config."""
+    cfg = picked.config if isinstance(picked, _Picked) else picked
+    now = cfg.models.effective(own)
+    return cfg.models.driver_role(own), now.provider, now.model, now.level
+
+
 def build_harness(
     cfg: config_model.Config,
     layout: sessions_layout.SessionLayout,
@@ -236,6 +451,19 @@ def build_harness(
 
     launch = child_launch.read()
     settings = execution_settings.observations(cfg, inputs.effective) + mcp_settings
+    change = DriverChange(
+        session_dir=layout.session_dir,
+        mode=mode,
+        role=role,
+        isolation=inputs.isolation,
+        effective=inputs.effective,
+        session=session,
+        chain=chain,
+        mcp_settings=mcp_settings,
+        spawner=spawner,
+        log=loop_log,
+        reporter=reporter,
+    )
     if not inputs.tui_enabled and not from_next_prompt:
         events.subscribe(
             functools.partial(
@@ -290,6 +518,9 @@ def build_harness(
             stop=tools.dispatcher.stop,
             should_interrupt=steer_state.interrupt,
             take_requests=lambda: ipc_requests.drain_requests(layout.session_dir),
+            take_pick=lambda: ipc_requests.take_driver_pick(layout.session_dir),
+            change_driver=change,
+            record_driver=change.record,
             after_auto_commit=after_auto_commit,
             undo_forker=undo_forker,
             review_preparer=functools.partial(

@@ -55,6 +55,7 @@ def test_initial_inference_uses_the_prepared_target_through_run_task(
         provider=mock.Mock(),
         summarizer_provider=None,
         reviewers=[],
+        driver_client=mock.Mock(),
     )
     monkeypatch.setattr(
         session_runtime, "build_session_providers", mock.Mock(return_value=providers)

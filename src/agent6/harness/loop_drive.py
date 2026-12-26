@@ -101,7 +101,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
             )
             if opened is not None:
                 return opened
-        loop_steer.take_requests(harness, state, conversation)
+        loop_steer.take_turn_requests(harness, state, conversation)
         # Rebuilt per turn: a gate adopted or a policy denied mid-run changes the tool list.
         tools = toolset.tool_definitions(harness.dispatcher, mode=harness.mode)
         ctx = loop_advice.turn_context(harness, state, turn=turn, execution_start=start_turn)

@@ -289,7 +289,7 @@ def session_driver(
     return dataclasses.replace(driver, effort=effort, effort_source="flag")
 
 
-def _with_driver(
+def with_driver(
     cfg: config_model.Config,
     role: kinds.BuiltinRole,
     launch: child_launch.ChildLaunch | None,
@@ -387,7 +387,8 @@ def load_session_config(
             if value is not None
         )
     role = kinds.session_kind(mode).role
-    cfg, driven, effort_source = _with_driver(cfg, role, envelope, model, effort)
+    undriven = cfg
+    cfg, driven, effort_source = with_driver(cfg, role, envelope, model, effort)
     sources.update(driven)
     clamped = session_config(cfg, mode)
     if clamped.sandbox.run_commands != cfg.sandbox.run_commands:
@@ -408,7 +409,11 @@ def load_session_config(
     runnable = cfg if cfg.models.resolve("default") else effective.config
     runnable.require_runnable(role)
     return dataclasses.replace(
-        effective, config=cfg, applied_sources=sources, effort_source=effort_source
+        effective,
+        config=cfg,
+        applied_sources=sources,
+        effort_source=effort_source,
+        undriven=undriven,
     )
 
 

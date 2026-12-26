@@ -8,12 +8,22 @@ import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
-from agent6 import child_records, directive, terminal
-from agent6.harness import loop_finish, loop_resume, loop_snapshot, loop_state, metric_rules
+from agent6 import child_records, directive, kinds, terminal
+from agent6.harness import (
+    driver_parts,
+    loop_finish,
+    loop_opening,
+    loop_resume,
+    loop_snapshot,
+    loop_state,
+    metric_rules,
+)
+from agent6.harness.compaction import cold_start
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.prompts import notices
+from agent6.providers import provider_calls
 from agent6.sessions import child_dispatch, ipc_steer, journal, journal_operator
 from agent6.tools import operator_prompts, tool_errors, waits
 from agent6.vcs.git import commit_data
@@ -59,6 +69,100 @@ def opening_steers(
         if (end := steer_outcome(harness, verb, turn, state)) is not None:
             return end
     return None
+
+
+def _driver_fixed(harness: loop.Harness) -> str:
+    """Return why this session keeps the driver it was started with, or "" when a pick applies."""
+    kept = "keeps the model and effort it was started with"
+    if harness.contract is not None:
+        if harness.contract.review_binding is not None:
+            return f"a reviewer {kept}; set review.reviewers or models.reviewer for the next one"
+        return f"a judge {kept}; set harness.parallel.judges or models.reviewer for the next one"
+    if harness.bridge.driver_fixed:
+        return harness.bridge.driver_fixed
+    if harness.bridge.change_driver is None:
+        return "this front-end gives a running session no way to change its model or effort"
+    return ""
+
+
+def driver_words(harness: loop.Harness) -> str:
+    """Return the present driver as `PROVIDER/MODEL (ROLE), effort LEVEL`.
+
+    Args:
+        harness: The execution's harness.
+
+    Returns:
+        The words; the role stands only when it is not the mode's own, and an effort that is
+        not sent reads `auto`.
+    """
+    own = kinds.session_kind(harness.mode).role
+    config, driver = harness.parts.config, harness.parts.driver
+    role = config.models.driver_role(own)
+    named = f"{driver.provider}/{driver.model}" + (f" ({role})" if role != own else "")
+    return f"{named}, effort {driver.level or 'auto'}"
+
+
+def take_pick(
+    harness: loop.Harness, state: loop_state.LoopState, conversation: loop_conversation.Conversation
+) -> None:
+    """Apply the waiting pick of the model or the effort, before the turn's tools and call.
+
+    The swap does what a stop and a resume with the pick as flags would: the execution's
+    children, commands, budget, turn count and clock go on. A refused pick, and a build of
+    the parts that fails, leave the execution as it was.
+
+    Args:
+        harness: The execution's harness.
+        state: The execution's state.
+        conversation: The conversation a changed verify fact enters.
+    """
+    pick = harness.bridge.take_pick()
+    if pick is None:
+        return
+    kind = "model" if pick.model else "effort"
+    if fixed := _driver_fixed(harness):
+        harness.log(f"LOOP: refused {kind}: {fixed}")
+        return
+    assert harness.bridge.change_driver is not None
+    try:
+        parts = harness.bridge.change_driver(harness, pick)
+    except driver_parts.PickRefusedError as exc:
+        harness.log(f"LOOP: refused {kind}: {exc}")
+        return
+    if parts is None:
+        harness.log(f"driver unchanged: {driver_words(harness)}")
+        return
+    fact = loop_opening.verify_fact(harness, state)
+    old, harness.parts = harness.parts, parts
+    if (children := harness.children) is not None:
+        # The dispatcher holds the running children, so it stays and takes what a new one reads.
+        children.chain, children.child_spawner = parts.chain, parts.child_spawner
+    provider_calls.close_provider(old.provider)
+    # The count was the old model's: the next reply measures the prompt anew.
+    state.last_prompt = None
+    route = parts.media_input.route
+    if route != old.media_input.route and harness.events is not None:
+        # Only a changed route counts here: the idle rule is the running strategy's.
+        trigger = cold_start.detect(
+            harness.events.path,
+            actor=kinds.session_kind(harness.mode).role,
+            route=route,
+            limit=-1,
+            now=time.time(),
+        )
+        if trigger is not None or (state.cold_start and state.cold_start.reason != "idle"):
+            state.cold_start = trigger
+    harness.bridge.record_driver(harness)
+    if (after := loop_opening.verify_fact(harness, state)) and after != fact:
+        conversation.notice(notices.render(notices.Topic.VERIFY, after))
+
+
+def take_turn_requests(
+    harness: loop.Harness, state: loop_state.LoopState, conversation: loop_conversation.Conversation
+) -> None:
+    """Apply what waits for the top of a turn: a pick of the driver, then the queued requests."""
+    take_pick(harness, state, conversation)
+    take_requests(harness, state, conversation)
 
 
 def take_requests(

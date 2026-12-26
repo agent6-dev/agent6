@@ -88,3 +88,10 @@ def call_for_text(provider: Provider, *, system: str, user: str, max_tokens: int
     except Exception as exc:
         raise provider_types.ProviderError(f"{type(exc).__name__}: {exc}") from exc
     return (resp.text or "").strip() or None
+
+
+def close_provider(provider: Provider) -> None:
+    """Release what a provider holds; the HTTP providers hold nothing and have no `close`."""
+    close = getattr(provider, "close", None)
+    if callable(close):
+        close()

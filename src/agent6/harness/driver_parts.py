@@ -23,6 +23,10 @@ if TYPE_CHECKING:
     from agent6.harness import loop
 
 
+class PickRefusedError(Exception):
+    """A pick of the model or the effort was refused: the execution keeps its driver."""
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class DriverParts:
     """Hold the parts of one execution that depend on its driver.

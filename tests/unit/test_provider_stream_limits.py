@@ -93,5 +93,5 @@ def test_stream_block_idle_timeout_s_ends_a_silent_tool_call(tmp_path: pathlib.P
                 tools=test_claude_code_provider.TOOLS,
             )
     finally:
-        role_providers.close_provider(provider)
+        provider_calls.close_provider(provider)
     assert 2.0 <= time.monotonic() - started < 4.0
