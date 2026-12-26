@@ -203,6 +203,7 @@ agent6 fork ID --at-turn 7 # a new run from turn 7; --steer seeds it, --no-run o
 ```
 
 State is snapshotted before each model call and checkpointed per turn.
+A resume starts with a fresh budget.
 
 - `fork` continues a copy of a run from a turn in its own git worktree ([worktrees](#worktrees)); the original run and your checkout stay as they are, and `sessions merge`, `prune` and `remove` treat it like any run ([session state](architecture.md#session-state-on-disk))
   A plan or ask fork uses the current checkout without edit tools or automatic commits; approved commands can still modify files.
@@ -341,6 +342,9 @@ This applies to the harness and to the model's `run_verify_command`, even with `
 - A `finish_session` that passes only the selected tests reads `passed · scoped gate`, unless uncommitted work takes precedence.
 
 ## Session findings
+
+A finding grounds on the path, side and lines it cites against the diff; an ungrounded finding is dropped.
+Findings injected in an earlier round or execution neither repeat nor count toward a later panel's gate while the blob they cite is unchanged.
 
 With `review.block_on = "none"`, a merge reports the open `block` count and proceeds.
 With any other value, resolve every open `block` with a reason before merging.

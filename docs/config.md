@@ -80,7 +80,6 @@ when = "finish"
 ## `[budget]`
 
 Reaching a cap stops the run (exit 3), but calls already in flight can take usage over the cap.
-A resume starts with a fresh budget.
 
 For all three caps, `-1` means unlimited, `0` refuses that kind of usage and a positive value sets the limit.
 
@@ -180,7 +179,6 @@ Children and machine states use clones.
 ### `[harness.parallel]`
 
 `max_children` limits simultaneous work, continuations, judges and review panel members together in one run.
-`--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -360,9 +358,7 @@ For a custom `anthropic`, `openai` or `responses` endpoint without a sign-in or 
 
 ## `[review]`
 
-A finding grounds on the path, side and lines it cites against the diff; an ungrounded finding is dropped.
 A reviewer blocks when it reports a new grounded `block` finding.
-Findings injected in an earlier round or execution neither repeat nor count toward a later panel's gate while the blob they cite is unchanged.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -416,13 +412,6 @@ For the controls each isolation level enforces, see [Sandbox](security.md#2-sand
 ## `[skills]`
 
 Operator-installed SKILL.md packs (the agentskills.io format, shared with Claude Code), under `$XDG_DATA_HOME/agent6/skills/<name>/`.
-
-- a password typed into the URL, and the user of an http(s) URL, serve that fetch and are not stored: `skills update` of such a source reads git's credential helper, or `skills install --force` takes the URL again
-- discovery skips a skill with a warning that names the line, and `skills install` refuses it, when its frontmatter block:
-    - is over 16,384 characters, is not YAML, or is not a map of keys
-    - repeats a key, or holds an anchor, an alias or a second document
-    - nests lists and maps more than 8 levels deep
-    - gives `name` or `description` a list, a map, or a control character other than a line feed or a tab
 
 | Field | Default | Meaning |
 |---|---|---|

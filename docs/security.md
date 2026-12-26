@@ -1713,10 +1713,16 @@ agent6 looks for the programs it starts by name on its own PATH without the entr
     - `skills install <url>` is an operator-initiated CLI fetch; what it installs enters the system prompt and tool results verbatim
     - an install copies the skill's folder without any `.git`, whose config holds the remote's address
     - the install record (`.origin/<name>.toml` beside the skill's folder) stores a URL without its password, and an http(s) URL without its user, as every line that names the source prints it, a refusal included: a credential typed into the address serves that one fetch
+    - a password typed into the URL, and the user of an http(s) URL, serve that fetch and are not stored: `skills update` of such a source reads git's credential helper, or `skills install --force` takes the URL again
     - a token in the address's query (`?token=…`) is part of the address: the record and those lines keep it
 - Nothing in a skill runs at install or load
     - its scripts run only through the jailed command path, subject to `run_commands`
-    - its frontmatter is read by PyYAML's pure-Python parser into text, lists and maps: a tag such as `!!python/object` constructs nothing, and the block's limits are in [config.md](config.md#skills)
+    - its frontmatter is read by PyYAML's pure-Python parser into text, lists and maps: a tag such as `!!python/object` constructs nothing
+    - discovery skips a skill with a warning that names the line, and `skills install` refuses it, when its frontmatter block:
+        - is over 16,384 characters, is not YAML, or is not a map of keys
+        - repeats a key, or holds an anchor, an alias or a second document
+        - nests lists and maps more than 8 levels deep
+        - gives `name` or `description` a list, a map, or a control character other than a line feed or a tab
 - `use_skill` is read-only and path-contained: the skill's own dir through a component-walked descriptor (any symlink hop or `..` inside it refused)
     - a file or folder inside the skill whose name starts with a dot is refused: a `.git`, an `.env`
     - a skill directory or `SKILL.md` that is itself a link is followed, and a read that lands under `sandbox.hide_paths` or an agent6 private directory is refused, as the workspace file tools refuse it

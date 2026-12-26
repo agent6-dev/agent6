@@ -23,6 +23,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--parallel SPEC`: start isolated attempts at one task, for example `--parallel 3` or `--parallel low:reviewer,max:provider/model-a`.
   See [selectors, ranking and merge rules](usage.md#parallel-directive).
   `sessions list --children` expands the attempts under the parent.
+  `--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
 - `--worktree`: from the repository's top level, the run works in its own git worktree at HEAD's commit, under `[git.worktree].base_dir`
     - your checkout and its uncommitted changes stay as they are and are not carried, and neither is anything git does not track ([worktrees](usage.md#worktrees)), so you can keep working there or start more runs
     - `sessions merge` merges the run's work into its target branch and `sessions prune` then removes the worktree, as it does for a run that committed nothing and left no edits
