@@ -385,3 +385,29 @@ def test_the_folds_agree_that_a_queued_question_blocks_nothing(tmp_path: pathlib
         )
         assert (viewer.operator_blocked, viewer.blocked_kind) == (blocked, scan.blocked_kind)
         assert scan.pending_questions == viewer.pending_questions == (2 if blocked else 1)
+
+
+def test_the_folds_agree_that_a_parents_answers_close_its_childs_questions(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A waiting and a queued question end with the parent's answer as with the operator's."""
+    ts = "2026-07-14T10:00:0{}+00:00"
+    asked: list[dict[str, Any]] = [
+        {"ts": ts.format(n), "type": "question.prompt", "id": f"question-{n}", "wait": n == 2}
+        for n in (1, 2)
+    ]
+    answered = [
+        {"ts": ts.format(n), "type": "question.answer", "id": question, "answers": ["a"]}
+        | {"source": source, "unseen": False, "answered_by": "parent"}
+        for n, question, source in ((3, "question-2", "parent"), (4, "question-1", "late"))
+    ]
+    for given, expected in ((0, (True, "question", 2)), (1, (False, "", 1)), (2, (False, "", 0))):
+        events = [_START, *asked, *answered[:given]]
+        log = tmp_path / "logs.jsonl"
+        log.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        for facts in (
+            session_log.scan_session_log(log).status_facts(),
+            state_view.status_facts(viewmodel_state.fold_session(events)),
+        ):
+            seen = (facts.operator_blocked, facts.blocked_kind, facts.pending_questions)
+            assert seen == expected

@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 from agent6 import json_shape, terminal
-from agent6.sessions import objects
+from agent6.sessions import ipc_questions, objects
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import log_line, transcript_text
 
@@ -206,7 +206,8 @@ class PendingItems:
             return [TranscriptItem("marker", body=body)]
         if etype == "question.answer" and event.get("source") == "late":
             given = ", ".join(str(a) for a in (event.get("answers") or []))
-            body = self._question_text(f"{event.get('id', '')} answered: {given}")
+            by = " by parent" if event.get("answered_by") == ipc_questions.PARENT else ""
+            body = self._question_text(f"{event.get('id', '')} answered{by}: {given}")
             return [TranscriptItem("marker", body=body)]
         if etype in ("approval.prompt", "question.prompt"):
             why = "awaiting approval" if etype == "approval.prompt" else "awaiting answer"
