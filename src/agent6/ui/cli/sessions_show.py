@@ -365,8 +365,8 @@ def _cmd_status(
         worktree: The linked worktree path, or null.
         placement: The child's rank and group id, or null outside a compared child.
         comparison: The group record on its parent, or null for other sessions.
-        parallel: The ParallelLineage, or null outside a child.
-        parked: The ParkedStamp of a session that waits for its start, or null.
+        parallel: The child's group, number and parent, or null outside a child.
+        parked: The record of a session that waits for its start, or null.
         children: ChildView rows in dispatch order. Lineage-only groups keep their listing fields.
         run_branch: The existing run branch, or null.
         base_branch: The base branch, or null when unknown.

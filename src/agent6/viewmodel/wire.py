@@ -166,7 +166,7 @@ def manifest_header(
         worktree: The linked worktree path when recorded.
         children: ChildView rows in dispatch order, including launch failures and reviewers.
         dispatches: The session's dispatch records, each with its children's outcomes.
-        placement: The child's PlacementStamp when recorded.
+        placement: The child's rank and group id when recorded.
         placement.line: The rendered comparison placement.
         comparison: The group record from the parent, directly or through the child's group.
 

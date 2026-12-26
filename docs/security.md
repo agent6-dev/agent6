@@ -1239,7 +1239,7 @@ Every `agent6` command applies it as it starts, with the same move and warning, 
 A run's preflight applies it to the packs it looks for.
 
 - A session is live while its `worker.pid` names a running process.
-  A stop checks the [execution id](formats.md#execution-stop) before writing `stop.request` in the session directory under the hidden state base.
+  A stop checks the execution id before writing `stop.request` in the session directory under the hidden state base.
   A `full` jail cannot write that file; a `partial` one can where the state base lies inside the workspace, `/tmp` or an extra write grant ([Masks and refusals](#masks-and-refusals)).
   If the worker record names no execution, the stop neither writes a request nor signals the worker.
   Before signalling, the fallback checks the worker record again and skips shared workers.

@@ -5,7 +5,6 @@ Pinned by tests/unit/test_formats_doc.py. -->
 
 # Formats
 
-A `Source:` line names the producer by its dotted path under `src/agent6/`.
 `JSON` means a dictionary builder has no narrower declared field type.
 Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
 Durations ending in `_s` use seconds and `window_minutes` counts minutes.
@@ -28,6 +27,333 @@ From 1.0, changes will be backwards compatible, and deprecations will carry a wa
 
 [Session state on disk](architecture.md#session-state-on-disk) lists the files each session keeps.
 
+## CLI JSON
+
+**Support: public.**
+
+`sessions list --json` emits row objects with group fields.
+`sessions show --json` emits one object.
+`ps --json` emits an array of [rows](#agent6-ps-json-row), including nested children.
+
+**Child dispatch rows:** `sessions list --json`, `sessions show --json`, `attach --json` and `sessions receipt --json` include [ChildView](#childview) rows.
+In `sessions list --json`, listing fields take precedence where a child also has a listing row.
+In these rows `children[].status` is the child's own state.
+Read `children[].end` for how the child ended and `children[].merge` for what its parent did with its work; each is null until the parent records it.
+A child that a dead parent never started has the `end` that the parent's next resume will record.
+Child rows in `ps --json` and `/api/hub` have no `end` or `merge` field.
+
+### `sessions list --json` row
+
+Return one listing row as JSON, the shape `sessions list --json` and `/api/hub` share.
+
+- `session_id` (`str`): The session identifier.
+- `mode` (`str`): The session mode.
+- `task` (`str`): The operator's words, whole.
+- `task_line` (`str`): The task clipped to 200 characters, then a newline and `continued: <steer>`, clipped the same way, when a resume steer exists.
+- `continued_task` (`str`): The latest resume steer, whole; empty without a continuation.
+- `status` (`str`): The lifecycle status word.
+- `status_detail` (`str`): The detail explaining the status.
+- `stop_reason` (`str`): The last journaled end reason, or an empty string while running.
+- `status_label` (`str`): The rendered status with mode and unmerged marks.
+- `status_level` (`str`): The status presentation level.
+- `last_activity` (`float`): The last activity time in epoch seconds.
+- `when` (`str`): The rendered last activity time.
+- `cost_usd` (`float | None`): Cumulative spend in USD across executions.
+- `usd_partial` (`bool`): Whether unpriced usage makes spend a lower bound.
+- `plan_observed_points` (`float`): The plan movement observed across executions, in points.
+- `plan_cap` (`float`): The subscription points cap.
+- `usage` (`str`): The rendered usage cell: plan points, dollars, or both.
+- `model` (`str`): The resolved provider/model route.
+- `role` (`str`): The role the session runs as, or an empty string when no driver was recorded.
+- `id_cell` (`str`): The session identifier with winner and worktree marks.
+- `unmerged` (`bool`): Whether the run has agent6-owned work outside its recorded merges.
+- `retained_ref` (`str | None`): The retained model-owned ref, or null without one.
+- `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The gate verdict, or null without a verdict.
+- `winner` (`bool`): Whether this child won its comparison.
+- `number` (`int | None`): The child number, or null outside a group.
+- `parent` (`str`): The session that dispatched this child.
+- `worktree` (`str | None`): The linked worktree path, or null in the operator's checkout.
+- `branch` (`str | None`): The run's branch while it exists, or null.
+- `open_findings` (`dict[str, int]`): The open grounded findings by severity: `block`, `warn`, `nit`.
+- `merge_note` (`str`): The rendered open findings; "" with none open.
+- `children` (`list[SummaryRow]`): Nested listing rows for this parent's children.
+
+### `sessions list --json` group fields
+
+Return a listing row and its nested children as JSON.
+
+- `when` (`str`): The rendered group activity time.
+- `group_last_activity` (`float`): The group's latest activity time in epoch seconds.
+
+### `sessions show --json`
+
+Print a one-shot liveness and progress summary for a run.
+
+- `session_id` (`str`): The session identifier.
+- `mode` (`str | None`): The session mode.
+- `task` (`str`): The operator's words, whole.
+- `continued_task` (`str`): The latest resume steer, whole; empty without a continuation.
+- `task_line` (`str`): The task clipped to 200 characters, then a newline and `continued: <steer>`, clipped the same way, when a resume steer exists.
+- `model` (`str`): The resolved provider/model route, or ? when unknown.
+- `role` (`str`): The role the session runs as, or an empty string when no driver was recorded.
+- `models` (`dict[str, Any]`): The recorded driver, reviewer, helper and reviewers, with effort and origin.
+- `preset` (`str | None`): The launch preset, or null when absent.
+- `status` (`str`): The lifecycle status word shared with listings.
+- `status_label` (`str`): The rendered status with mode and unmerged marks.
+- `status_detail` (`str`): The diagnostic or next action explaining the status; for `unreadable`, why the manifest cannot be read.
+- `end_summary` (`str | None`): The journaled closing sentence, or null when absent.
+- `alive` (`bool`): Whether the recorded worker identity is alive.
+- `pid` (`int | None`): The recorded worker process identifier, or null when unreadable.
+- `turn` (`int | None`): The latest turn number, or null before a turn.
+- `last_event` (`str | None`): The latest event name, or null without a log.
+- `last_event_age_s` (`float | None`): Seconds since the latest event, or null when unknown.
+- `elapsed_s` (`float | None`): Seconds from the first start to the last event or current time.
+- `stop_reason` (`str | None`): The journaled end reason, or null while unfinished.
+- `baseline_ok` (`bool | None`): Whether baseline verification passed, or null when unrecorded.
+- `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final gate word, or null when unrecorded.
+- `child_verification` (`dict[str, Any] | None`): The child attempt covering the final tree, or null.
+- `budget` (`dict[str, Any]`): The BudgetView with its rendered `usd_text` and `plan_text`, as `attach --json` carries it.
+- `unattended_questions` (`int`): This execution's questions that nobody answered.
+- `setup_output` (`str | None`): Retained setup output, or null when absent.
+- `environment_evidence` (`dict[str, Any]`): Recorded targets, setup and lifecycle observations.
+- `settings` (`list[dict[str, Any]]`): The non-default settings recorded at each execution start.
+- `source_session_id` (`str | None`): The source session used by run --from, or null.
+- `parent_session_id` (`str | None`): The fork parent, or null.
+- `forked_from_turn` (`int | None`): The fork's source turn, or null.
+- `forked_from_sha` (`str | None`): The fork's source commit, or null.
+- `worktree` (`str | None`): The linked worktree path, or null.
+- `placement` (`dict[str, Any] | None`): The child's rank and group id, or null outside a compared child.
+- `comparison` (`dict[str, Any] | None`): The group record on its parent, or null for other sessions.
+- `parallel` (`dict[str, Any] | None`): The child's group, number and parent, or null outside a child.
+- `parked` (`dict[str, Any] | None`): The record of a session that waits for its start, or null.
+- `children` (`list[dict[str, Any]]`): ChildView rows in dispatch order. Lineage-only groups keep their listing fields.
+- `run_branch` (`str | None`): The existing run branch, or null.
+- `base_branch` (`str | None`): The base branch, or null when unknown.
+- `merged_into_checkout` (`str | None`): The checkout branch, or null without a covering merge stamp.
+- `retained_ref` (`str | None`): The retained model-owned ref, or null without one.
+- `merged_into_parent` (`str | None`): The parent whose chain received this child, or null without a merge.
+- `parent_merge_sha` (`str | None`): The recorded parent-chain merge commit, or null.
+- `pins` (`list[str]`): The operator's active pinned instructions.
+
+### `sessions findings --json` review fields
+
+Return JSON-ready evidence, including nested boundary models and merge facts.
+
+- `summary` (`JSON`): The shared review label, distinguishing absent panels from unreadable evidence.
+- `merge_guard` (`JSON`): The open-block and unreadable-evidence merge facts.
+- `rule_sources` (`JSON`): The latest panel's recorded rule sources.
+- `rules_complete` (`JSON`): Whether all rule sources were supplied, or null when unrecorded.
+
+### `sessions findings --json` finding fields
+
+- `line_origin` (`JSON`): The latest observation's attribution evidence, added to each finding.
+
+### `sessions receipt --json`
+
+- `revert_request` (`JSON`): A proposed task for preparing a reversal, not a command to execute.
+- `revert_commands` (`JSON`): The `git revert` lines of `text`, in order.
+- `text` (`JSON`): The shared receipt rendering without retained output bodies.
+
+### `config show --json` setting
+
+Return one leaf's JSON view, shared by the full dump and the single-key path.
+
+- `value` (`JSON`): The value the layers hold, masked when secret.
+- `effective` (`JSON`): The value a run uses, masked when secret.
+- `default` (`JSON`): The value with no layer setting it, worked out for a named entry.
+- `source` (`JSON`): The layer that supplied the value.
+- `source_key` (`JSON`): The key that holds the value; another key on an inherited role field.
+- `source_label` (`JSON`): The source for display, with the name and defining file of a preset, after `source_key` when that is another key.
+- `replaced_by` (`JSON`): The provider `extra_body` key a role's calls send in place of the value.
+- `edit_layer` (`JSON`): The global or repo config an editor selects for Save.
+- `modified` (`JSON`): Whether a config layer set the value.
+- `type` (`JSON`): The config editor's type name.
+- `choices` (`JSON`): Allowed enum values, or null for open input.
+- `description` (`JSON`): The config model's field meaning.
+- `choice_meanings` (`JSON`): Short meanings keyed by fixed choice value.
+- `display` (`JSON`): The rendered value, then the value a run uses when it differs.
+- `uses` (`JSON`): The value a run uses, then the key or file it came from; "" when it is the written value.
+- `default_display` (`JSON`): The rendered default value.
+- `model_role` (`JSON`): The role whose model picker the leaf opens; "" for every other leaf.
+- `description_points` (`JSON`): The description's points, one per line in an editor.
+
+### `sessions transcript --json` record
+
+**Support: durable but private.**
+
+The command prints an array with one record per model attempt.
+
+- `ts` (`JSON`): The UTC start timestamp in `YYYYMMDDTHHMMSSffffffZ` form.
+- `seq` (`JSON`): The run-global sequence, starting at 1 and continuing across resumes.
+- `model_call_id` (`JSON`): The logical call id from `model.call`; null without a call context.
+- `request_id` (`JSON`): The HTTP attempt id from `provider.request`; empty for a local process.
+- `actor` (`JSON`): The calling role, optionally followed by a colon and detail.
+- `outcome` (`JSON`): `incomplete`, `completed`, `failed`, `interrupted` or `aborted`.
+- `request` (`JSON`): The request formed for the provider.
+- `request.url` (`JSON`): The URL dialled.
+- `request.headers` (`JSON`): The request headers, with secret-bearing values redacted.
+- `request.body` (`JSON`): The redacted body.
+- `response` (`JSON`): What the attempt received before it ended.
+- `response.status` (`JSON`): The HTTP status, or 0 when no response opened.
+- `response.headers` (`JSON`): The response headers, with secret-bearing values redacted.
+- `response.body` (`JSON`): The parsed response body or raw error text.
+- `usage` (`JSON`): The observed token counts and cost; null when the provider reported none.
+- `error` (`JSON`): The exception type and reason; empty when none was raised.
+- `usage.input_tokens` (`int`): Fresh input tokens billed.
+- `usage.output_tokens` (`int`): Completion tokens billed.
+- `usage.cache_read_tokens` (`int | None`): Prompt tokens served from cache; None when unreported.
+- `usage.cache_write_tokens` (`int | None`): Prompt tokens written to cache; None when unreported.
+- `usage.cost_usd` (`float | None`): The reported cost; None means unreported and zero means a free call.
+
+## CLI text
+
+### Token + cost summary
+
+The end-of-run summary groups usage by provider/model route.
+The journal's `budget.update` event carries the cumulative totals.
+The run-end block also prints session-wide worker cache use from `CacheUsage`, shared with the receipt; see [Session receipts](usage.md#review-and-findings).
+
+- `route` (`text`): Each usage line starts with the provider/model route, such as `chatgpt/gpt-6-astra`.
+- `in` (`text`): Fresh input tokens. The total includes the parent and its settled children, which print apart as `Parent` and `Children` when a child ran.
+- `out` (`text`): Output tokens over the same calls as `in`.
+- `cache_r` (`text`): Cache-read tokens for the route.
+- `cache_w` (`text`): Cache-write tokens for the route.
+- `calls` (`text`): Calls recorded for the route.
+- `searches` (`text`): Hosted web searches billed on the route; printed when above zero.
+- `cost` (`text`): USD spend, reported or estimated from that route's prices. The total includes the observed decline in account credits. `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls, search fees or a call a child's stop cut off; with nothing priced, those leave `$?`.
+- `of` (`text`): The USD cap when a route is USD-metered; `unlimited` means no cap.
+- `unmetered` (`text`): Tokens counted against the fallback cap, followed by that cap.
+- `plan` (`text`): One plan usage line per provider, with its binding window's used percent, observed window movement in points, optional cap, reset time and credit balance. Account-wide movement includes other consumers.
+- `STATUS` (`text`): The budget stop reason, when exhausted and requested by the caller.
+
+## Session snapshots
+
+**Support: public.**
+
+`attach --json`, `/api/session/<id>` and `/api/draft/<name>` read `SessionState` with the serializer's replacements and header fields below.
+The serializer removes `task_label` and renders `log_tail` as strings.
+Each approval has `head` and `payload` fields and each commit has a `label`.
+
+- `session_id` (`JSON`): The journaled session identifier with the directory name as fallback.
+- `mode` (`JSON`): The session mode with the manifest as fallback.
+- `execution_id` (`str`): The current execution's id, "" until its start is read.
+- `tasks` (`tuple[TaskNodeView, ...]`): The live task tree in DFS pre-order.
+- `cursor_task_id` (`str | None`): The task the worker is on.
+- `last_model_call` (`ModelCallView | None`): The last model call.
+- `tool_calls` (`tuple[ToolCallView, ...]`): The bounded tool-call history, most recent last.
+- `last_verify` (`VerifyView | None`): The last verify gate run.
+- `review` (`JSON`): The shared review evidence with computed merge facts.
+- `environment` (`EnvironmentView | None`): The container this execution holds, its start and its end; None outside one.
+- `budget` (`JSON`): The BudgetView with its rendered `usd_text` and `plan_text`.
+- `approvals` (`tuple[ApprovalPrompt, ...]`): Every approval asked this execution, answered or not.
+- `questions` (`tuple[QuestionPrompt, ...]`): Every question prompt asked this execution, answered or not.
+- `log_tail` (`JSON`): The retained log lines as plain strings rather than LogLine records.
+- `log_count` (`int`): The monotonic count of log lines ever; a live viewer diffs on it, since `len(log_tail)` freezes once the window saturates.
+- `tool_count` (`int`): The calls this execution dispatched, a finish tool apart, as the conversation's end line counts them; `len(tool_calls)` is a bounded window.
+- `recent_diffs` (`tuple[DiffView, ...]`): The bounded auto-commit diffs, latest last, for task filtering.
+- `started` (`bool`): An execution has begun; a parked or created run has none.
+- `finished` (`bool`): A session.stop was folded and no later execution began.
+- `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final verification word, or None when unknown.
+- `verify_scoped` (`bool`): The judging gate ran scoped.
+- `stop_reason` (`str`): The session.stop reason word.
+- `stranded` (`bool`): This execution finished with uncommitted edits and no commit.
+- `end_summary` (`str`): The end sentence the journal carries, "" when it carries none.
+- `unattended_questions` (`int`): This execution's questions that nobody answered.
+- `undone_to` (`str`): The child session /undo forked, which surfaces follow.
+- `undone_text` (`str`): The message /undo took back, for the composer to refill.
+- `finish_summary` (`str`): The finish tool's summary, the agent's closing statement.
+- `commits` (`tuple[RunCommit, ...]`): The run's per-turn commits, oldest first.
+- `steer_requests` (`int`): The monotonic count of mid-run steer requests; the TUI compares it with its own count to react once per press.
+- `compact_elided` (`int`): The elision markers in the current context.
+- `compact_gists_live` (`int`): The live gists in the current context; a demoted gist is back to a bare marker, and a tier-2 restart resets both.
+- `pins` (`tuple[str, ...]`): The operator's /pin instructions in force, most recent last.
+- `last_event_at` (`float | None`): The last folded event's own ts, the idle anchor every "working… Ns" timer measures from, so replayed history reads as its true age.
+- `context_used_percent` (`JSON`): The last model call's context fill percentage, or null when unknown.
+- `needs_new_work` (`JSON`): Whether a resume requires a new task rather than continuing work.
+- `open_approval` (`JSON`): The current approval identifier, or null when none is open.
+- `status` (`JSON`): The lifecycle status word.
+- `status_label` (`JSON`): The rendered status with mode and unmerged marks when available.
+- `status_level` (`JSON`): The status presentation level.
+- `task` (`JSON`): The operator's words, whole.
+- `continued_task` (`JSON`): The latest resume steer, whole; empty without a continuation.
+- `task_line` (`JSON`): The task clipped to 200 characters, then a newline and `continued: <steer>`, clipped the same way, when a resume steer exists.
+- `dead_state` (`JSON`): The explanation for a worker that died without an end, or an empty string.
+- `operator_blocked` (`JSON`): Whether an unanswered blocking prompt is open.
+- `live` (`JSON`): Whether steer or stop can reach the session, or null without a directory.
+- `policy` (`JSON`): The rendered launch policy when a session directory is supplied.
+- `ports` (`JSON`): The worker's listening ports when a session directory is supplied.
+- `shells` (`JSON`): The background shell roster when a session directory is supplied.
+- `plan_md` (`JSON`): A plan session's deliverable when readable.
+- `run_branch` (`JSON`): The run's branch when it still exists.
+- `base_branch` (`JSON`): The recorded base branch when known.
+- `worktree` (`JSON`): The linked worktree path when recorded.
+- `commits_ref` (`JSON`): The ref holding the run's commits when available.
+- `merged_into_checkout` (`JSON`): The merge destination while the stamp still covers the run.
+- `branch_line` (`JSON`): The rendered branch and merge facts.
+- `merged_into_parent` (`JSON`): The parent whose chain received this child, or null without a merge.
+- `parent_merge_sha` (`JSON`): The recorded parent-chain merge commit, or null.
+- `session_actions` (`JSON`): Whether each session action applies to this session kind.
+- `git_control` (`JSON`): The launch git-control policy.
+- `base_sha` (`JSON`): The run chain's base commit.
+- `unmerged` (`JSON`): Whether the run holds unmerged work, when a repository is supplied.
+- `children` (`JSON`): ChildView rows in dispatch order, including launch failures and reviewers.
+- `dispatches` (`JSON`): The session's dispatch records, each with its children's outcomes.
+- `manifest_resume_blocker` (`JSON`): Why the manifest refuses every resume (a child's record, a worktree that is gone), naming the `agent6 fork` command when one continues the run; absent when it refuses none.
+- `forked_from` (`JSON`): The rendered fork lineage when recorded.
+- `comparison` (`JSON`): The group record from the parent, directly or through the child's group.
+- `placement` (`JSON`): The child's rank and group id when recorded.
+- `placement.line` (`JSON`): The rendered comparison placement.
+- `unreadable` (`JSON`): Why the manifest cannot be read, which refuses resume, fork and merge; such a record carries no other header field.
+- `as_of` (`JSON`): The selected commit's turn and sha, or null for the current snapshot.
+- `as_of.turn` (`JSON`): The selected commit's turn number.
+- `as_of.sha` (`JSON`): The selected commit identifier.
+
+### `attach --json` approval and commit fields
+
+Return the wire form of a `SessionState`, what `attach --json` and the web serialize.
+
+- `head` (`JSON`): The question part added to each pending approval.
+- `payload` (`JSON`): The command part added to each pending approval.
+- `label` (`JSON`): The picker label added to each commit.
+- `policy_line` (`JSON`): The open approval's command isolation and network: a relayed child's own, else this execution's. Missing values read `unknown`.
+
+### `budget` rendered fields
+
+Return the wire form of a `BudgetView`, the one `attach --json` and `sessions show` share.
+
+- `usd_text` (`JSON`): The rendered session spend, then this execution's against its cap.
+- `plan_text` (`JSON`): The account's reading: the binding window's percent, its reset and when it was read; "" without a reading.
+
+## Machine snapshots
+
+**Support: public.**
+
+A machine's `attach --json` and `/api/machine/<name>` read `MachineState` with the computed fields below.
+
+- `machine` (`str`): The spec's declared name.
+- `version` (`int`): The spec's version.
+- `initial` (`str`): The initial state's name.
+- `current` (`str`): Where the machine is, or is about to run.
+- `states` (`tuple[MachineStateView, ...]`): Every state in spec order, position-flagged.
+- `transitions` (`tuple[TransitionView, ...]`): The path taken, in order.
+- `ended` (`MachineResult | None`): The end record, None while the machine has not ended.
+- `notifications` (`tuple[NotificationView, ...]`): The recent `machine.notify` events, oldest first.
+- `status` (`JSON`): The directory-aware machine status when a directory is supplied.
+- `status_label` (`JSON`): The rendered status, with its reason when it has one.
+- `status_level` (`JSON`): The status presentation level.
+- `refusals` (`JSON`): Reasons keyed by machine verb, with an empty reason for an allowed verb.
+- `wait_line` (`JSON`): Where a parked machine waits and when it wakes, while a wait is armed.
+- `worker_lost` (`JSON`): The missing-worker diagnostic for a stopped or dead machine.
+- `worker_lost.reason` (`JSON`): The reason the machine reads stopped or dead.
+- `worker_lost.state` (`JSON`): The state where the worker was lost.
+- `spend` (`JSON`): The machine's cumulative usage.
+- `spend.cost_usd` (`JSON`): Cumulative spend in USD.
+- `spend.usd_partial` (`JSON`): Whether unpriced usage makes spend a lower bound.
+- `spend.text` (`JSON`): The rendered spend.
+- `spend.input_tokens` (`JSON`): Recorded input tokens.
+- `spend.output_tokens` (`JSON`): Recorded output tokens.
+- `spend.in_flight_state` (`JSON`): The agent-state execution still in flight, or null.
+
 ## Journal
 
 **Support: public.**
@@ -42,13 +368,9 @@ In a [review target](#reviewtarget), `snapshot_ref` defaults to `""` on historic
 Without the ref, the compared trees may be unavailable.
 See [review retention](architecture.md#a-review) for the ref's lifetime.
 
-
-
 ### `logs.jsonl` event envelope
 
 Append one record under its envelope (`ENVELOPE_KEYS`), then notify the listeners.
-
-Source: `sessions.event_log.EventSink.emit`.
 
 - `ts` (`JSON`): The write time in UTC ISO 8601 with microseconds.
 - `type` (`JSON`): The record's `TYPE`.
@@ -149,8 +471,60 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `version` (`int`): Review-state version after the action.
 - `writer` (`Literal['worker', 'helper', 'endpoint']`): The summary writer.
 
-### agents_md.loaded
+### Events without fields of their own
 
+- `compact.deduped`: Repeated tool results were removed from context. Shared fields: `count`, `calls`.
+- `compact.dropped`: Tool results were elided from context. Shared fields: `count`, `calls`.
+- `compact.gist.failed`: The file-summary call failed. Shared fields: `error`.
+- `compact.refused`: The harness refused a requested restart. Shared fields: `reason`.
+- `compact.requested`: The operator requested a context restart. Shared fields: `focus`.
+- `compact.summarize.failed`: The conversation-summary call failed. Shared fields: `writer` (optional), `error`.
+- `compact.thinking_dropped`: Reasoning text was removed from context. Shared fields: `messages`, `chars`.
+- `finish.refused.metric`: A metric run's early finish was returned to the model. Shared fields: `turn`, `nudges_used`, `budget_remaining` (optional), `trigger` (optional).
+- `finish.refused.tasks`: A finish with open subtasks was returned to the model. Shared fields: `turn`, `nudges_used`, `trigger`.
+- `finish.refused.verify`: A finish without green verification was returned to the model. Shared fields: `turn`, `nudges_used`, `trigger`.
+- `loop.note`: A progress note in the session log. Shared fields: `text`.
+- `loop.parked`: A standing run parked at a turn boundary. Shared fields: `turn`, `reason`.
+- `loop.parked.resumed`: A parked run received work or an operator request. Shared fields: `turn`.
+- `mcp.server_unavailable`: An MCP server was rejected or failed to start. Shared fields: `server`, `error`.
+- `metric.auto_call`: An automatic metric sample started. Shared fields: `turn`, `sha`.
+- `metric.auto_failed`: An automatic metric sample failed. Shared fields: `turn`, `error`.
+- `metric.ceiling_reached`: A plateau at or past the metric target triggered a stop. Shared fields: `turn`.
+- `metric.end`: The metric command finished. Shared fields: `command`, `exit_code` (optional), `duration_s`, `stdout_tail`, `stderr_tail`, `score` (optional).
+- `metric.start`: The metric command started. Shared fields: `command`.
+- `nudge.loop_guard`: Repeated identical tool calls triggered a warning. Shared fields: `turn`, `tool`, `streak`.
+- `nudge.metric_plateau`: A metric plateau prompted another attempt. Shared fields: `turn`, `nudges_used`, `budget_remaining` (optional).
+- `nudge.no_progress`: Repeated turns without progress prompted a warning. Shared fields: `turn`, `streak`, `level`.
+- `nudge.plan_finish`: The model was asked to finish its plan within the remaining budget. Shared fields: `turn`, `budget_remaining` (optional).
+- `nudge.question`: A silent finish ended on a question and was returned to the model. Shared fields: `turn`.
+- `nudge.silent_no_work`: A silent finish without work was returned to the model. Shared fields: `turn`, `nudges_used`.
+- `nudge.task_stuck`: Time on one task prompted a change of approach. Shared fields: `task_id`, `turns`, `nudges_used`.
+- `nudge.tool_error`: Repeated tool errors prompted a warning. Shared fields: `turn`, `streak`, `level`.
+- `nudge.verify_broken`: An unusable verify command prompted a correction request. Shared fields: `turn`.
+- `plan.read_failed`: The plan could not be read. Shared fields: `path`, `error`.
+- `plan.reread`: The plan was read back into context. Shared fields: `path`, `bytes`.
+- `plan.write_failed`: The plan could not be written. Shared fields: `path`, `error`.
+- `plan.written`: The plan was written to disk. Shared fields: `path`, `bytes`.
+- `provider.empty_tool_call_retry`: A provider response with empty tool calls was retried. Shared fields: `attempt`, `stop_reason`.
+- `review.finding.reopened`: An operator reopened a finding. Shared fields: `finding_id`, `request_id`, `source`, `version`, `reason`.
+- `review.fix.failed`: A finding's fix request could not be delivered. Shared fields: `finding_id`, `request_id`, `source`, `version`, `error`.
+- `review.fix.submitted`: A finding's fix request reached an execution. Shared fields: `finding_id`, `request_id`, `source`, `version`, `execution_id`.
+- `session.stranded`: A finished run left edits uncommitted and made no commit.
+- `standing.resumed`: A standing goal resumed after absorbing a soft stop. Shared fields: `reason`, `task_id`, `turn`.
+- `standing.set`: The operator set a standing goal. Shared fields: `task_id`, `title`.
+- `steer.detached`: The operator's steer stopped the run for background resume.
+- `steer.exited`: The operator's steer ended the run and left the terminal.
+- `steer.requested`: The loop reached an operator steer request. Shared fields: `turn`.
+- `steer.signalled`: Ctrl-C requested an operator steer during the run. Shared fields: `source`.
+- `steer.undo`: The operator's steer requested an undo fork.
+- `task.queued`: The operator queued a task. Shared fields: `task_id`, `title`.
+- `task.retired`: The operator retired a task. Shared fields: `task_id`, `title`.
+- `task.surfaced`: A task became the current focus. Shared fields: `task_id`.
+- `verify.baseline`: The baseline verification attempt finished. Shared fields: `ok`, `turn`, `verify_id` (optional).
+- `verify.scoped`: Verification was narrowed to tests near the changed files. Shared fields: `paths`, `turn`.
+- `verify.test_only_green`: Verification passed after changes confined to tests. Shared fields: `turn`, `paths`.
+
+### agents_md.loaded
 A path tool's touch gave the run an AGENTS.md from below its start folder.
 
 - `path` (`str`): The AGENTS.md, relative to the git root.
@@ -158,7 +532,6 @@ A path tool's touch gave the run an AGENTS.md from below its start folder.
 - `whole` (`bool`): Whether its text rode the tool result; false when it did not fit under the tool-result cap and only its path and size did.
 
 ### approval.answer
-
 The operator answered an approval request.
 
 Shared fields: `id`, `source`.
@@ -168,7 +541,6 @@ Shared fields: `id`, `source`.
 - `call_id` (`int, optional`): The tool call the answer gates; null for a verify the harness runs.
 
 ### approval.prompt
-
 A command is waiting for the operator's approval.
 
 Shared fields: `id`, `call_id` (optional).
@@ -181,7 +553,6 @@ Shared fields: `id`, `call_id` (optional).
 - `sandbox.network` (`str`): The child's effective sandbox.network.
 
 ### btw.answered
-
 A side question received an answer.
 
 Shared fields: `btw_id`.
@@ -189,7 +560,6 @@ Shared fields: `btw_id`.
 - `block` (`str`): The rendered question and answer block.
 
 ### btw.opened
-
 The operator opened a side question.
 
 Shared fields: `btw_id`.
@@ -197,7 +567,6 @@ Shared fields: `btw_id`.
 - `question` (`str`): The question presented to the operator.
 
 ### budget.turn
-
 A turn's usage heartbeat before its model call.
 
 Shared fields: `turn`, `output_tokens`.
@@ -207,7 +576,6 @@ Shared fields: `turn`, `output_tokens`.
 - `cost_usd` (`float`): USD cap reading before this turn's call.
 
 ### budget.update
-
 The tracker's accounting, caps and account reading since the session's start or resume.
 
 - `settled_children` (`list, optional`): Child session IDs included in this tracker's cumulative spend.
@@ -250,7 +618,6 @@ The tracker's accounting, caps and account reading since the session's start or 
 - `web_searches` (`int, optional`): Hosted web searches the provider billed on this tracker's own calls.
 
 ### checkpoint.committed
-
 The turn produced a checkpoint commit.
 
 Shared fields: `turn`, `sha`, `task_id` (optional).
@@ -258,7 +625,6 @@ Shared fields: `turn`, `sha`, `task_id` (optional).
 - `subject` (`str`): The checkpoint commit's subject.
 
 ### checkpoint.failed
-
 The checkpoint commit, or a worktree read, failed.
 
 Shared fields: `turn`, `error`.
@@ -267,7 +633,6 @@ Shared fields: `turn`, `error`.
 - `commit_subject` (`str`): The attempted commit subject; empty when the worktree read failed.
 
 ### checkpoint.left_out
-
 A checkpoint left ignored or untracked edits outside its commit.
 
 Shared fields: `turn`.
@@ -276,7 +641,6 @@ Shared fields: `turn`.
 - `untracked` (`list`): Untracked edits left outside the checkpoint.
 
 ### command.backgrounded
-
 A command was handed back as a background job.
 
 Shared fields: `background_id`.
@@ -285,7 +649,6 @@ Shared fields: `background_id`.
 - `elapsed_s` (`float`): Elapsed command time in seconds at handback.
 
 ### command.ended
-
 agent6 first saw that a background job had ended.
 
 Shared fields: `background_id`.
@@ -296,7 +659,6 @@ Shared fields: `background_id`.
 - `detail` (`str`): Why its cleanup failed or its output is incomplete, else empty.
 
 ### compact.cleared
-
 The conversation restarted without a summary.
 
 - `reason` (`Literal['operator', 'task']`): What triggered the clear.
@@ -306,7 +668,6 @@ The conversation restarted without a summary.
 - `kept_messages` (`int`): Number of messages replayed after the notice.
 
 ### compact.cold_start
-
 The history decision before a cold resume's first worker call.
 
 - `reason` (`Literal['route_changed', 'idle']`): The rule that fired.
@@ -319,26 +680,12 @@ The history decision before a cold resume's first worker call.
 - `chars_not_sent` (`int`): Net conversation characters removed by the cold-start step, or zero.
 - `message` (`str`): The start line shown to the operator.
 
-### compact.deduped
-
-Repeated tool results were removed from context.
-
-Shared fields: `count`, `calls`.
-
-### compact.dropped
-
-Tool results were elided from context.
-
-Shared fields: `count`, `calls`.
-
 ### compact.gist.call
-
 The model was asked to summarize files for context.
 
 - `files` (`int`): Number of files to summarize.
 
 ### compact.gist.done
-
 File summaries were created or demoted during compaction.
 
 Shared fields: `paths`.
@@ -347,14 +694,7 @@ Shared fields: `paths`.
 - `demoted` (`int`): Number of summaries replaced by smaller placeholders.
 - `demoted_paths` (`list`): Paths whose summaries were demoted.
 
-### compact.gist.failed
-
-The file-summary call failed.
-
-Shared fields: `error`.
-
 ### compact.idle.cache_cold
-
 The worker read less than half its idle summary input from cache.
 
 - `setting` (`str`): The provider's idle limit key.
@@ -364,27 +704,13 @@ The worker read less than half its idle summary input from cache.
 - `cached_tokens` (`int`): Input tokens read from the cache.
 - `message` (`str`): The notice printed in the log and receipt.
 
-### compact.refused
-
-The harness refused a requested restart.
-
-Shared fields: `reason`.
-
-### compact.requested
-
-The operator requested a context restart.
-
-Shared fields: `focus`.
-
 ### compact.restored
-
 A resumed context restored its elision and summary counts.
 
 - `elided` (`int`): Number of restored elision markers.
 - `gists` (`int`): Number of restored file summaries.
 
 ### compact.summarize.call
-
 The model was asked to summarize the conversation.
 
 Shared fields: `writer` (optional), `fallback_reason` (optional), `messages`.
@@ -392,7 +718,6 @@ Shared fields: `writer` (optional), `fallback_reason` (optional), `messages`.
 - `model_call_id` (`str, optional`): The summary attempt identity.
 
 ### compact.summarize.done
-
 A summary replaced the conversation history.
 
 Shared fields: `writer` (optional), `fallback_reason` (optional), `summary`.
@@ -402,27 +727,13 @@ Shared fields: `writer` (optional), `fallback_reason` (optional), `summary`.
 - `summary_chars` (`int`): Length of the summary in characters.
 - `kept_messages` (`int`): Number of recent messages kept after the summary.
 
-### compact.summarize.failed
-
-The conversation-summary call failed.
-
-Shared fields: `writer` (optional), `error`.
-
-### compact.thinking_dropped
-
-Reasoning text was removed from context.
-
-Shared fields: `messages`, `chars`.
-
 ### compact.too_long
-
 The provider refused the length of the worker's request.
 
 - `error` (`str`): The provider's diagnostic.
 - `compacted` (`bool`): The provider refused the shortened request.
 
 ### diff.updated
-
 The chain gained a commit. Its patch is empty if git could not read it.
 
 Shared fields: `sha`.
@@ -434,7 +745,6 @@ Shared fields: `sha`.
 - `deletions` (`int, optional`): Lines the commit deletes, as git counts them; null when git could not count them. Older records omit this field.
 
 ### directive.refused
-
 The loop refused an operator's directive.
 
 Shared fields: `text`, `error`.
@@ -442,7 +752,6 @@ Shared fields: `text`, `error`.
 - `kind` (`str`): The directive's name.
 
 ### driver.set
-
 A pick changed the role, the model or the effort that runs the session.
 
 - `mode` (`str`): The session mode.
@@ -457,7 +766,6 @@ A pick changed the role, the model or the effort that runs the session.
 - `was.effort` (`str`): The reasoning effort; null where agent6 sends none.
 
 ### environment.acquired
-
 The run holds its container: as the owner whose start made it appear, or as a borrower.
 
 Shared fields: `execution_id` (optional).
@@ -469,7 +777,6 @@ Shared fields: `execution_id` (optional).
 - `start_s` (`float, optional`): How long the start command took in seconds; null when none ran.
 
 ### environment.starting
-
 The run's `[container].start` command is running; a container follows, or the run refuses.
 
 Shared fields: `execution_id` (optional).
@@ -477,7 +784,6 @@ Shared fields: `execution_id` (optional).
 - `command` (`list`): The start command's argv.
 
 ### execution.environment
-
 An environment lifecycle observation, independent of job settlement.
 
 Shared fields: `execution_id` (optional).
@@ -487,7 +793,6 @@ Shared fields: `execution_id` (optional).
 - `reason` (`str`): The observation's reason, not stop authority.
 
 ### execution.jobs
-
 The command owner observed job settlement or could not confirm it.
 
 Shared fields: `execution_id` (optional).
@@ -497,7 +802,6 @@ Shared fields: `execution_id` (optional).
 - `reason` (`str`): Why settlement is unknown, empty when confirmed.
 
 ### execution.settings
-
 Record the non-default settings of one execution.
 
 - `execution_id` (`str`): The execution whose settings were observed.
@@ -508,7 +812,6 @@ Record the non-default settings of one execution.
 - `settings[].file` (`str, optional`): The defining config file, if any.
 
 ### execution.target
-
 Immutable target facts recorded before workspace commands.
 
 Shared fields: `execution_id` (optional).
@@ -530,7 +833,6 @@ Shared fields: `execution_id` (optional).
 - `target.lifecycle_ref` (`str | None`): Recorded lifecycle ownership reference, or None when unknown.
 
 ### finish.refused.children
-
 The run could not finish while a child task was pending.
 
 Shared fields: `turn`, `trigger`.
@@ -538,48 +840,26 @@ Shared fields: `turn`, `trigger`.
 - `children` (`list`): The session ids of the children whose task was pending.
 
 ### finish.refused.contract
-
 The finish payload did not satisfy the machine's result contract.
 
 Shared fields: `turn`.
 
 - `problems` (`list`): Violations of the machine's finish contract.
 
-### finish.refused.metric
-
-A metric run's early finish was returned to the model.
-
-Shared fields: `turn`, `nudges_used`, `budget_remaining` (optional), `trigger` (optional).
-
 ### finish.refused.review
-
 The review panel rejected the declared finish.
 
 Shared fields: `turn`.
 
 - `ending` (`str`): The declared finish being reviewed.
 
-### finish.refused.tasks
-
-A finish with open subtasks was returned to the model.
-
-Shared fields: `turn`, `nudges_used`, `trigger`.
-
-### finish.refused.verify
-
-A finish without green verification was returned to the model.
-
-Shared fields: `turn`, `nudges_used`, `trigger`.
-
 ### git.errors
-
 A git command of agent6 exited 0 and printed errors.
 
 - `command` (`str`): The git command, such as "git add".
 - `errors` (`list`): Git's distinct error lines, without "error: ".
 
 ### graph.update
-
 The task graph and its current focus.
 
 - `nodes` (`object`): Task nodes keyed by identifier.
@@ -597,43 +877,16 @@ The task graph and its current focus.
 - `cursor` (`str, optional`): Current task identifier; null when none is selected.
 
 ### jail.degraded
-
 The sandbox started weaker than requested or left surviving processes.
 
 - `detail` (`str`): The sandbox degradation or surviving-process diagnostic.
 
 ### jail.tool_unreachable
-
 An executable found on the host failed to start twice in a row through `run_command`.
 
 - `binary` (`str`): The executable, as the commands named it.
 
-### loop.note
-
-A progress note in the session log.
-
-Shared fields: `text`.
-
-### loop.parked
-
-A standing run parked at a turn boundary.
-
-Shared fields: `turn`, `reason`.
-
-### loop.parked.resumed
-
-A parked run received work or an operator request.
-
-Shared fields: `turn`.
-
-### mcp.server_unavailable
-
-An MCP server was rejected or failed to start.
-
-Shared fields: `server`, `error`.
-
 ### mcp.tools_skipped
-
 A started MCP server listed tools that are not offered to the model.
 
 Shared fields: `server`.
@@ -644,7 +897,6 @@ Shared fields: `server`.
 - `tools[].reason` (`str`): Why the tool is not offered.
 
 ### media.refused
-
 An attachment was refused by its tool or model route.
 
 Shared fields: `reason`, `text` (optional), `attachment` (optional), `attachment.source_path`, `attachment.media_type`, `attachment.byte_size`, `attachment.sha256`, `attachment.payload_omitted`.
@@ -652,32 +904,7 @@ Shared fields: `reason`, `text` (optional), `attachment` (optional), `attachment
 - `provider_tool_call_id` (`str`): The provider's tool-use identifier; empty for an image the operator sent.
 - `route` (`str, optional`): The model route that refused the attachment.
 
-### metric.auto_call
-
-An automatic metric sample started.
-
-Shared fields: `turn`, `sha`.
-
-### metric.auto_failed
-
-An automatic metric sample failed.
-
-Shared fields: `turn`, `error`.
-
-### metric.ceiling_reached
-
-A plateau at or past the metric target triggered a stop.
-
-Shared fields: `turn`.
-
-### metric.end
-
-The metric command finished.
-
-Shared fields: `command`, `exit_code` (optional), `duration_s`, `stdout_tail`, `stderr_tail`, `score` (optional).
-
 ### metric.sample
-
 A metric sample was recorded.
 
 Shared fields: `turn`, `score` (optional), `sha`.
@@ -686,20 +913,12 @@ Shared fields: `turn`, `score` (optional), `sha`.
 - `exit_code` (`int, optional`): Command exit code; null when unavailable.
 
 ### metric.set
-
 The operator set, replaced or retired the run's metric.
 
 - `revision` (`int`): The metric revision a checkpoint refers to.
 - `spec` (`str`): The operator's metric spec, or null for off.
 
-### metric.start
-
-The metric command started.
-
-Shared fields: `command`.
-
 ### model.attempt
-
 One request attempt of a model call ended; the ending attempt's model.result follows.
 
 Shared fields: `panel_id` (optional), `actor`, `model`, `requested_service_tier` (optional), `served_service_tier` (optional), `served_model` (optional), `provider`, `reviewer_index` (optional), `cost_usd` (optional), `stop_reason` (optional), `error` (optional).
@@ -716,7 +935,6 @@ Shared fields: `panel_id` (optional), `actor`, `model`, `requested_service_tier`
 - `cache_write_tokens` (`int, optional`): Cache-write tokens the attempt used.
 
 ### model.call
-
 An actor started a model call.
 
 Shared fields: `panel_id` (optional), `actor`, `model`, `provider`, `model_call_id`, `reviewer_index` (optional).
@@ -724,7 +942,6 @@ Shared fields: `panel_id` (optional), `actor`, `model`, `provider`, `model_call_
 - `execution_id` (`str, optional`): The execution the call ran in; null for a call outside one.
 
 ### model.reasoning_starvation
-
 Reasoning consumed a response without usable output.
 
 Shared fields: `turn`, `output_tokens`, `stop_reason` (optional).
@@ -732,7 +949,6 @@ Shared fields: `turn`, `output_tokens`, `stop_reason` (optional).
 - `reasoning_chars` (`int`): Reasoning output length in characters.
 
 ### model.result
-
 A model call returned or failed, once per logical call, with its last attempt's usage.
 
 Shared fields: `panel_id` (optional), `actor`, `model`, `requested_service_tier` (optional), `served_service_tier` (optional), `served_model` (optional), `provider`, `model_call_id`, `reviewer_index` (optional), `ok`, `text` (optional), `cost_usd` (optional), `stop_reason` (optional), `error` (optional).
@@ -746,7 +962,6 @@ Shared fields: `panel_id` (optional), `actor`, `model`, `requested_service_tier`
 - `cache_write_tokens` (`int, optional`): Cache-write tokens used by this model call.
 
 ### model.text_delta
-
 A piece of assistant text streamed.
 
 Shared fields: `actor`, `text`, `panel_id` (optional).
@@ -756,7 +971,6 @@ Shared fields: `actor`, `text`, `panel_id` (optional).
 - `reviewer_index` (`int, optional`): The reviewer's roster position; null outside a reviewer.
 
 ### model.thinking_delta
-
 A piece of assistant reasoning streamed.
 
 Shared fields: `actor`, `text`, `panel_id` (optional).
@@ -766,7 +980,6 @@ Shared fields: `actor`, `text`, `panel_id` (optional).
 - `reviewer_index` (`int, optional`): The reviewer's roster position; null outside a reviewer.
 
 ### model.web_search
-
 The provider's hosted web search ran inside a model call.
 
 Shared fields: `panel_id` (optional), `actor`, `model`, `provider`, `reviewer_index` (optional).
@@ -778,70 +991,14 @@ Shared fields: `panel_id` (optional), `actor`, `model`, `provider`, `reviewer_in
 - `status` (`str`): `completed`, or the provider's word for another outcome; empty when unreported.
 - `urls` (`list, optional`): The result URLs on Messages; on Responses, the URLs the response cites after the search.
 
-### nudge.loop_guard
-
-Repeated identical tool calls triggered a warning.
-
-Shared fields: `turn`, `tool`, `streak`.
-
-### nudge.metric_plateau
-
-A metric plateau prompted another attempt.
-
-Shared fields: `turn`, `nudges_used`, `budget_remaining` (optional).
-
-### nudge.no_progress
-
-Repeated turns without progress prompted a warning.
-
-Shared fields: `turn`, `streak`, `level`.
-
-### nudge.plan_finish
-
-The model was asked to finish its plan within the remaining budget.
-
-Shared fields: `turn`, `budget_remaining` (optional).
-
-### nudge.question
-
-A silent finish ended on a question and was returned to the model.
-
-Shared fields: `turn`.
-
-### nudge.silent_no_work
-
-A silent finish without work was returned to the model.
-
-Shared fields: `turn`, `nudges_used`.
-
 ### nudge.stagnation
-
 Elapsed time without edits or verification prompted a warning.
 
 Shared fields: `turn`.
 
 - `elapsed_s` (`int`): Elapsed seconds without edits or verification.
 
-### nudge.task_stuck
-
-Time on one task prompted a change of approach.
-
-Shared fields: `task_id`, `turns`, `nudges_used`.
-
-### nudge.tool_error
-
-Repeated tool errors prompted a warning.
-
-Shared fields: `turn`, `streak`, `level`.
-
-### nudge.verify_broken
-
-An unusable verify command prompted a correction request.
-
-Shared fields: `turn`.
-
 ### nudge.verify_settled
-
 Repeated green verification without edits prompted a finish request.
 
 Shared fields: `turn`.
@@ -849,7 +1006,6 @@ Shared fields: `turn`.
 - `idle` (`int`): Consecutive settled turns.
 
 ### nudge.went_quiet
-
 A response without tool calls prompted the model to continue.
 
 Shared fields: `turn`, `nudges_used`, `output_tokens`.
@@ -857,13 +1013,11 @@ Shared fields: `turn`, `nudges_used`, `output_tokens`.
 - `nudges_max` (`int`): Maximum notices allowed for this condition.
 
 ### operator.presence
-
 The operator's observed attachment state changed.
 
 - `presence` (`str`): The observed operator attachment and away state.
 
 ### output.write_failed
-
 A tool result or verify notice could not save its output or its copy for commands.
 
 Shared fields: `error`.
@@ -872,7 +1026,6 @@ Shared fields: `error`.
 - `path` (`str`): The file agent6 tried to write: the saved output or its copy for commands; empty without a session folder.
 
 ### pack.quarantined
-
 An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write.
 
 - `path` (`str`): The `pack.json` found.
@@ -880,7 +1033,6 @@ An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write.
 - `warning` (`str`): The warning the operator was given.
 
 ### parallel.child_activity
-
 A child queued, started, ended, received a steer, asked a question or was answered.
 
 - `child` (`str`): The child's session id.
@@ -888,7 +1040,6 @@ A child queued, started, ended, received a steer, asked a question or was answer
 - `detail` (`str, optional`): The steer, summary or failure reason; for `asked` and `answered`, the id of the question (`question-3`).
 
 ### parallel.child_continued
-
 A parent started another execution of its child.
 
 - `group` (`str`): The child's dispatch group.
@@ -896,7 +1047,6 @@ A parent started another execution of its child.
 - `sequence` (`int`): The child's continuation number, starting at 1.
 
 ### parallel.child_merged
-
 An explicit request to merge a child completed.
 
 - `group` (`str`): The child's dispatch group.
@@ -908,7 +1058,6 @@ An explicit request to merge a child completed.
 - `error` (`str, optional`): Why the merge failed or was refused; empty otherwise.
 
 ### parallel.compared
-
 Parallel candidates were ranked.
 
 Shared fields: `group`.
@@ -924,7 +1073,6 @@ Shared fields: `group`.
 - `judge_cost_partial` (`bool`): Whether the judge spend is a lower bound.
 
 ### parallel.dispatched
-
 Parallel children were dispatched.
 
 Shared fields: `group`.
@@ -934,7 +1082,6 @@ Shared fields: `group`.
 - `source` (`str, optional`): Who dispatched: operator (a steer), model (the tool) or panel.
 
 ### parallel.failed
-
 Parallel child dispatch or execution failed.
 
 Shared fields: `group`, `error` (optional).
@@ -942,7 +1089,6 @@ Shared fields: `group`, `error` (optional).
 - `children` (`list, optional`): The `parallel.returned` rows of the children that never started or left no result, or whose merge conflicted or failed; absent when the dispatch itself failed.
 
 ### parallel.returned
-
 A dispatch ended, whether or not any child work merged.
 
 Shared fields: `group`.
@@ -951,7 +1097,6 @@ Shared fields: `group`.
 - `source` (`str, optional`): Who dispatched: operator (a steer), model (the tool) or panel.
 
 ### pin.added
-
 An operator instruction was pinned in context.
 
 Shared fields: `text`, `chars`.
@@ -959,52 +1104,19 @@ Shared fields: `text`, `chars`.
 - `count` (`int`): Total pinned instructions.
 
 ### pin.restored
-
 A resumed or forked execution restored pinned instructions.
 
 - `pins` (`list`): The full list of pinned instructions.
 - `count` (`int`): Total pinned instructions.
 
-### plan.read_failed
-
-The plan could not be read.
-
-Shared fields: `path`, `error`.
-
-### plan.reread
-
-The plan was read back into context.
-
-Shared fields: `path`, `bytes`.
-
-### plan.write_failed
-
-The plan could not be written.
-
-Shared fields: `path`, `error`.
-
-### plan.written
-
-The plan was written to disk.
-
-Shared fields: `path`, `bytes`.
-
 ### provider.auth
-
 A provider credential refresh, exchange or recovery finished.
 
 Shared fields: `provider`, `outcome`.
 
 - `kind` (`str`): The request or authentication operation kind.
 
-### provider.empty_tool_call_retry
-
-A provider response with empty tool calls was retried.
-
-Shared fields: `attempt`, `stop_reason`.
-
 ### provider.fatal
-
 A non-retryable provider error stopped the call.
 
 Shared fields: `error`.
@@ -1012,7 +1124,6 @@ Shared fields: `error`.
 - `status_code` (`int, optional`): HTTP status code when available.
 
 ### provider.request
-
 An HTTP attempt was made for a model call.
 
 Shared fields: `actor`, `provider`, `model`, `panel_id` (optional), `reviewer_index` (optional).
@@ -1023,7 +1134,6 @@ Shared fields: `actor`, `provider`, `model`, `panel_id` (optional), `reviewer_in
 - `target` (`str`): The provider request class: `inference` for a model call's request.
 
 ### provider.retry
-
 A provider error prompted another attempt.
 
 Shared fields: `attempt`, `error`.
@@ -1031,7 +1141,6 @@ Shared fields: `attempt`, `error`.
 - `delay_s` (`float`): Seconds agent6 waits before the next attempt; 0 when it retries at once.
 
 ### question.answer
-
 The operator or the session's parent answered questions, or nobody could answer.
 
 Shared fields: `source`.
@@ -1042,13 +1151,11 @@ Shared fields: `source`.
 - `answered_by` (`str, optional`): `parent` when the model of the session that dispatched this one gave the answers; absent for the operator's.
 
 ### question.delivered
-
 Queued answers were delivered to the model.
 
 - `ids` (`list`): Identifiers of the delivered questions.
 
 ### question.prompt
-
 Questions were presented to the operator.
 
 Shared fields: `call_id` (optional).
@@ -1057,14 +1164,7 @@ Shared fields: `call_id` (optional).
 - `questions` (`list`): The questions presented.
 - `wait` (`bool`): Whether the call waits for answers.
 
-### review.finding.reopened
-
-An operator reopened a finding.
-
-Shared fields: `finding_id`, `request_id`, `source`, `version`, `reason`.
-
 ### review.finding.resolved
-
 An operator recorded a finding's disposition.
 
 Shared fields: `finding_id`, `request_id`, `source`, `version`.
@@ -1076,14 +1176,7 @@ Shared fields: `finding_id`, `request_id`, `source`, `version`.
 - `resolution.commit` (`str, optional`): The associated correction commit, or null.
 - `resolution.verify_id` (`str, optional`): The associated verification attempt, or null.
 
-### review.fix.failed
-
-A finding's fix request could not be delivered.
-
-Shared fields: `finding_id`, `request_id`, `source`, `version`, `error`.
-
 ### review.fix.requested
-
 An operator requested a fix for a finding.
 
 Shared fields: `finding_id`, `request_id`, `source`, `version`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
@@ -1091,14 +1184,7 @@ Shared fields: `finding_id`, `request_id`, `source`, `version`, `target.base_com
 - `target` (`object`): The immutable trees and path coverage of the panel that last reported the finding.
 - `action` (`str`): Fix delivery action: live-steer or resume.
 
-### review.fix.submitted
-
-A finding's fix request reached an execution.
-
-Shared fields: `finding_id`, `request_id`, `source`, `version`, `execution_id`.
-
 ### review.panel
-
 A review panel completed and recorded its evidence and blocking decision.
 
 Shared fields: `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
@@ -1137,7 +1223,6 @@ Shared fields: `target.base_commit`, `target.base_tree`, `target.head_commit`, `
 - `completion` (`Literal['complete', 'inconclusive']`): Whether the panel completed conclusively.
 
 ### review.rejection_cap_reached
-
 The review gate reached its rejection limit.
 
 Shared fields: `turn`.
@@ -1145,7 +1230,6 @@ Shared fields: `turn`.
 - `rejections` (`int`): Number of review rejections.
 
 ### review.reused
-
 A complete panel over the same trees, paths, reviewers and rule stood in for a new one.
 
 Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
@@ -1155,7 +1239,6 @@ Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commi
 - `findings` (`int`): How many findings the reused panel recorded.
 
 ### review.skipped
-
 A review panel could not run.
 
 Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optional), `reason`, `error` (optional).
@@ -1163,7 +1246,6 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 - `remaining` (`float, optional`): Remaining budget fraction.
 
 ### review.start
-
 A review panel began over an immutable target.
 
 Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
@@ -1184,7 +1266,6 @@ Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commi
 - `reviewers[].max_turns` (`int, optional`): The reply limit in the reviewer's prompt.
 
 ### review.verdict
-
 A reviewer reported grounded findings or abstained with an error.
 
 Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optional), `reviewer_index`, `focus`, `summary`, `error` (optional).
@@ -1203,13 +1284,11 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 - `session_id` (`str, optional`): The reviewer's session, when assigned.
 
 ### session.replaced
-
 This session left no resume point, so the editor's next prompt started another.
 
 - `new_session_id` (`str`): Identifier of the session that replaced this one.
 
 ### session.resume
-
 Emitted at the start of every resumed execution.
 
 Shared fields: `session_id`, `user_task`, `mode`, `turn`, `messages`, `execution_id`, `ancestors` (optional), `ancestors[].session_id`, `ancestors[].execution_id`.
@@ -1218,7 +1297,6 @@ Shared fields: `session_id`, `user_task`, `mode`, `turn`, `messages`, `execution
 - `steer` (`str`): The instruction supplied when resuming.
 
 ### session.resume.interrupted
-
 Resume found tool calls that never returned and will not be rerun.
 
 Shared fields: `turn`.
@@ -1226,7 +1304,6 @@ Shared fields: `turn`.
 - `tools` (`list`): Interrupted tool calls that will not be rerun.
 
 ### session.start
-
 Emitted when the session is created.
 
 Shared fields: `session_id` (optional), `user_task`, `mode`, `execution_id`, `images[].media_type`, `images[].byte_size`, `images[].sha256`, `ancestors` (optional), `ancestors[].session_id`, `ancestors[].execution_id`.
@@ -1237,7 +1314,6 @@ Shared fields: `session_id` (optional), `user_task`, `mode`, `execution_id`, `im
 - `message_id` (`str, optional`): The id the front-end that took the task gave it, if any.
 
 ### session.stop
-
 The execution stopped, with its reason; the session stays resumable.
 
 Shared fields: `reason`, `turns`, `summary` (optional), `scoped` (optional), `tool` (optional), `streak` (optional).
@@ -1254,51 +1330,23 @@ Shared fields: `reason`, `turns`, `summary` (optional), `scoped` (optional), `to
 - `index_tree` (`str, optional`): The staged tree at a model-controlled stop, when available.
 - `tree` (`str, optional`): The final working-tree content identifier.
 
-### session.stranded
-
-A finished run left edits uncommitted and made no commit.
-
 ### session.undone
-
 Undo forked the run before its last operator message.
 
 - `new_session_id` (`str`): Identifier of the undo fork.
 - `undone_text` (`str`): The operator message taken back.
 
 ### skills.warning
-
 A skill declaration produced a warning.
 
 - `warning` (`str`): The skill diagnostic.
 
-### standing.resumed
-
-A standing goal resumed after absorbing a soft stop.
-
-Shared fields: `reason`, `task_id`, `turn`.
-
-### standing.set
-
-The operator set a standing goal.
-
-Shared fields: `task_id`, `title`.
-
-### steer.detached
-
-The operator's steer stopped the run for background resume.
-
-### steer.exited
-
-The operator's steer ended the run and left the terminal.
-
 ### steer.feedback
-
 A steer directive returned feedback without invoking the model.
 
 - `text` (`str`): The feedback for the operator.
 
 ### steer.injected
-
 An operator instruction was injected into context.
 
 Shared fields: `chars`, `text`, `images[].media_type`, `images[].byte_size`, `images[].sha256`.
@@ -1307,57 +1355,20 @@ Shared fields: `chars`, `text`, `images[].media_type`, `images[].byte_size`, `im
 - `message_id` (`str, optional`): The id the front-end that took the instruction gave it, if any.
 
 ### steer.parent
-
 An instruction the session's parent sent with `steer_child` was injected into context.
 
 Shared fields: `chars`.
 
 - `text` (`str`): The parent's instruction.
 
-### steer.requested
-
-The loop reached an operator steer request.
-
-Shared fields: `turn`.
-
-### steer.signalled
-
-Ctrl-C requested an operator steer during the run.
-
-Shared fields: `source`.
-
 ### steer.skill
-
 An operator steer invoked a skill.
 
 Shared fields: `name`.
 
 - `args` (`str`): Tool argument preview, or the skill invocation's argument text.
 
-### steer.undo
-
-The operator's steer requested an undo fork.
-
-### task.queued
-
-The operator queued a task.
-
-Shared fields: `task_id`, `title`.
-
-### task.retired
-
-The operator retired a task.
-
-Shared fields: `task_id`, `title`.
-
-### task.surfaced
-
-A task became the current focus.
-
-Shared fields: `task_id`.
-
 ### tool.call
-
 A tool was dispatched, including calls that a guard rejects.
 
 Shared fields: `name`, `panel_id` (optional), `provider_tool_call_id` (optional).
@@ -1370,7 +1381,6 @@ Shared fields: `name`, `panel_id` (optional), `provider_tool_call_id` (optional)
 - `turn` (`int, optional`): The execution's turn number; null for a harness-run tool.
 
 ### tool.result
-
 A dispatched tool returned its result or refusal.
 
 Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id` (optional), `paths` (optional), `stdout_tail` (optional), `stderr_tail` (optional), `attachment` (optional), `attachment.source_path`, `attachment.media_type`, `attachment.byte_size`, `attachment.sha256`, `attachment.payload_omitted`.
@@ -1394,14 +1404,7 @@ Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id`
 - `head_tail` (`str, optional`): A read preview or attachment summary.
 - `lines_total` (`int, optional`): Total lines in the file read.
 
-### verify.baseline
-
-The baseline verification attempt finished.
-
-Shared fields: `ok`, `turn`, `verify_id` (optional).
-
 ### verify.end
-
 A verification attempt finished with evidence about the observed tree.
 
 Shared fields: `verify_id` (optional), `execution_id` (optional), `target_id` (optional), `command`, `tree_before` (optional), `scoped`, `selected_paths`, `outcome`, `exit_code` (optional), `duration_s`, `timeout_s`, `stdout_tail`, `stderr_tail`, `reason`.
@@ -1412,7 +1415,6 @@ Shared fields: `verify_id` (optional), `execution_id` (optional), `target_id` (o
 - `baseline` (`bool`): Whether the attempt measured the baseline tree.
 
 ### verify.inferred
-
 The verify command was inferred, restored, adopted or disabled.
 
 Shared fields: `source`.
@@ -1423,21 +1425,13 @@ Shared fields: `source`.
 - `why` (`str, optional`): Why the gate was dropped.
 
 ### verify.requested
-
 The harness requested verification.
 
 Shared fields: `turn`.
 
 - `reason` (`str`): Why the harness requested verification.
 
-### verify.scoped
-
-Verification was narrowed to tests near the changed files.
-
-Shared fields: `paths`, `turn`.
-
 ### verify.start
-
 A verification attempt started.
 
 Shared fields: `verify_id` (optional), `execution_id` (optional), `target_id` (optional), `tree_before` (optional), `command`, `scoped`, `selected_paths`, `timeout_s`.
@@ -1446,379 +1440,21 @@ Shared fields: `verify_id` (optional), `execution_id` (optional), `target_id` (o
 - `call_id` (`int, optional`): The model tool call, absent for a harness gate.
 
 ### verify.swapped
-
 Resume replaced the saved verify command.
 
 - `was` (`list`): Saved verification argv.
 - `now` (`list`): Replacement verification argv.
 
-### verify.test_only_green
-
-Verification passed after changes confined to tests.
-
-Shared fields: `turn`, `paths`.
-
 ### worktree.setup
-
 The worktree's setup command finished.
 
 Shared fields: `execution_id` (optional), `target_id` (optional), `command`, `exit_code` (optional), `duration_s`, `stdout_tail`, `stderr_tail`.
 
 - `exec_failed` (`bool`): Whether the setup command could not be executed.
 
-## Execution stop
-
-**Support: durable but private.**
-
-The first line of `worker.pid` holds the pid and start time used to check liveness.
-The second line names the `execution_id` that a stop targets.
-A worker with only the first line takes no stop request.
-A third line `shared` rules out signalling a process that hosts other executions.
-`stop.request` is a [StopRequest](#stoprequest) JSON object.
-Only the execution named by `execution` honours it.
-`background-stop.request` is a JSON object with `execution` and `ids`, the array of background command and queued child ids awaiting a stop in that execution.
-The worker removes the file when no requests remain or the execution ends.
-
-
-## Provider transcripts
-
-**Support: durable but private.**
-
-`transcripts/<timestamp>-<seq>.json` holds one record per model attempt.
-The sequence is padded to six digits in the filename.
-The record is written with the redacted request before the send, with `outcome: "incomplete"`, and rewritten in place when the attempt ends: `completed`, `failed`, `interrupted` (a steer) or `aborted` (a stop or a cancellation).
-A record stays `incomplete` while the call runs, and after a process ended before the attempt did; it does not say whether the provider received or billed the request.
-`sessions transcript` marks every attempt that did not complete.
-`model_call_id` joins a transcript to its logical call; `request_id` joins it to its `provider.request` event.
-Retries share the call id and have separate request ids.
-Older transcripts may omit these ids and `outcome`.
-Secret-bearing request and response headers are redacted, and their credential values of at least eight characters are scrubbed wherever they appear in the record.
-[Attachment payloads are omitted](security.md#media-retention) and replaced with metadata, so these files cannot replay the attachment bytes.
-Each session keeps an `objects/` store: one file per distinct JSON value, named by the SHA-256 of its canonical JSON (`sort_keys=True`, compact separators) after redaction and media omission.
-A transcript's request holds a reference, `{"$object": "<sha256 hex>"}`, in place of each message (a Responses `input` item) and of its `system`, `instructions` and `tools` values; a numbered checkpoint references its messages the same way.
-A `tool.result` of an edit or a patch references each file's text before and after the call in `changes`.
-An object is written before any record that references it, the pre-send record included, so an unchanged retry writes nothing new.
-`loop_state.json` and `turn_in_flight.json` stay full: they are recovery state.
-Readers materialize references, accept older full records, and raise `ObjectStoreError` naming a missing object and its record; `sessions transcript --json` prints materialized records.
-
-### Artifact pruning
-
-`sessions prune --history --older-than DAYS` removes `transcripts/`, `checkpoints/`, `objects/` and `outputs/` together from finished sessions whose last execution ended more than DAYS ago.
-It writes `pruned.json` first so an interrupted prune cannot reuse a sequence.
-The manifest, journal, receipt, recovery state and graph store stay.
-After a prune the journal's `changes` name removed objects, so a reader shows no diff.
-`sessions transcript` reports the prune, a fork at a removed checkpoint refuses with the same notice, and a resumed session continues its transcript sequence above the saved one.
-Nothing is deleted automatically and nothing is compressed.
-
-- `pruned_at` (`pydantic.types.AwareDatetime`): The UTC time pruning began.
-- `counts` (`dict[Literal['transcripts', 'checkpoints', 'objects', 'outputs'], int]`): The file counts selected for removal in each directory.
-- `last_transcript_seq` (`int`): The highest removed sequence, including earlier prunes.
-
-### Attempt record
-
-Source: `providers.provider_types.TranscriptAttempt.write`.
-
-- `ts` (`JSON`): The UTC start timestamp in `YYYYMMDDTHHMMSSffffffZ` form.
-- `seq` (`JSON`): The run-global sequence, starting at 1 and continuing across resumes.
-- `model_call_id` (`JSON`): The logical call id from `model.call`; null without a call context.
-- `request_id` (`JSON`): The HTTP attempt id from `provider.request`; empty for a local process.
-- `actor` (`JSON`): The calling role, optionally followed by a colon and detail.
-- `outcome` (`JSON`): `incomplete`, `completed`, `failed`, `interrupted` or `aborted`.
-- `request` (`JSON`): The request formed for the provider.
-- `request.url` (`JSON`): The URL dialled.
-- `request.headers` (`JSON`): The request headers, with secret-bearing values redacted.
-- `request.body` (`JSON`): The redacted body, with message and prompt references into objects/.
-- `response` (`JSON`): What the attempt received before it ended.
-- `response.status` (`JSON`): The HTTP status, or 0 when no response opened.
-- `response.headers` (`JSON`): The response headers, with secret-bearing values redacted.
-- `response.body` (`JSON`): The parsed response body or raw error text.
-- `usage` (`JSON`): The observed token counts and cost; null when the provider reported none.
-- `error` (`JSON`): The exception type and reason; empty when none was raised.
-- `usage.input_tokens` (`int`): Fresh input tokens billed.
-- `usage.output_tokens` (`int`): Completion tokens billed.
-- `usage.cache_read_tokens` (`int | None`): Prompt tokens served from cache; None when unreported.
-- `usage.cache_write_tokens` (`int | None`): Prompt tokens written to cache; None when unreported.
-- `usage.cost_usd` (`float | None`): The reported cost; None means unreported and zero means a free call.
-
-## CLI JSON
-
-**Support: public.**
-
-`sessions list --json` emits `summary_row` objects with `row_json` additions.
-`sessions show --json` emits one `_cmd_status` object.
-`ps --json` emits an array of `_Row` records, including nested children.
-
-**Child dispatch rows:** `sessions list --json`, `sessions show --json`, `attach --json` and `sessions receipt --json` include [ChildView](#childview) rows.
-In `sessions list --json`, listing fields take precedence where a child also has a listing row.
-The web session snapshot (`/api/session/<id>`), its event stream and `/api/session/<id>/receipt` carry the same child fields.
-In these rows `children[].status` is the child's own state.
-Read `children[].end` for how the child ended and `children[].merge` for what its parent did with its work; each is null until the parent records it.
-A child that a dead parent never started has the `end` that the parent's next resume will record.
-Child rows in `ps --json` and `/api/hub` have no `end` or `merge` field.
-
-### `sessions list --json` row
-
-Return one listing row as JSON, the shape `sessions list --json` and `/api/hub` share.
-
-Source: `viewmodel.listing.summary_row`.
-
-- `session_id` (`str`): The session identifier.
-- `mode` (`str`): The session mode.
-- `task` (`str`): The operator's words, whole.
-- `task_line` (`str`): The task clipped to 200 characters, then a newline and `continued: <steer>`, clipped the same way, when a resume steer exists.
-- `continued_task` (`str`): The latest resume steer, whole; empty without a continuation.
-- `status` (`str`): The lifecycle status word.
-- `status_detail` (`str`): The detail explaining the status.
-- `stop_reason` (`str`): The last journaled end reason, or an empty string while running.
-- `status_label` (`str`): The rendered status with mode and unmerged marks.
-- `status_level` (`str`): The status presentation level.
-- `last_activity` (`float`): The last activity time in epoch seconds.
-- `when` (`str`): The rendered last activity time.
-- `cost_usd` (`float | None`): Cumulative spend in USD across executions.
-- `usd_partial` (`bool`): Whether unpriced usage makes spend a lower bound.
-- `plan_observed_points` (`float`): The plan movement observed across executions, in points.
-- `plan_cap` (`float`): The subscription points cap.
-- `usage` (`str`): The rendered usage cell: plan points, dollars, or both.
-- `model` (`str`): The resolved provider/model route.
-- `role` (`str`): The role the session runs as, or an empty string when no driver was recorded.
-- `id_cell` (`str`): The session identifier with winner and worktree marks.
-- `unmerged` (`bool`): Whether the run has agent6-owned work outside its recorded merges.
-- `retained_ref` (`str | None`): The retained model-owned ref, or null without one.
-- `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The gate verdict, or null without a verdict.
-- `winner` (`bool`): Whether this child won its comparison.
-- `number` (`int | None`): The child number, or null outside a group.
-- `parent` (`str`): The session that dispatched this child.
-- `worktree` (`str | None`): The linked worktree path, or null in the operator's checkout.
-- `branch` (`str | None`): The run's branch while it exists, or null.
-- `open_findings` (`dict[str, int]`): The open grounded findings by severity: `block`, `warn`, `nit`.
-- `merge_note` (`str`): The rendered open findings; "" with none open.
-- `children` (`list[SummaryRow]`): Nested listing rows for this parent's children.
-
-### `sessions list --json` group fields
-
-Return a listing row and its nested children as JSON.
-
-Source: `viewmodel.listing.row_json`.
-
-- `when` (`str`): The rendered group activity time.
-- `group_last_activity` (`float`): The group's latest activity time in epoch seconds.
-
-### `sessions show --json`
-
-Print a one-shot liveness and progress summary for a run.
-
-Source: `ui.cli.sessions_show._cmd_status`.
-
-- `session_id` (`str`): The session identifier.
-- `mode` (`str | None`): The session mode.
-- `task` (`str`): The operator's words, whole.
-- `continued_task` (`str`): The latest resume steer, whole; empty without a continuation.
-- `task_line` (`str`): The task clipped to 200 characters, then a newline and `continued: <steer>`, clipped the same way, when a resume steer exists.
-- `model` (`str`): The resolved provider/model route, or ? when unknown.
-- `role` (`str`): The role the session runs as, or an empty string when no driver was recorded.
-- `models` (`dict[str, Any]`): The recorded driver, reviewer, helper and reviewers, with effort and origin.
-- `preset` (`str | None`): The launch preset, or null when absent.
-- `status` (`str`): The lifecycle status word shared with listings.
-- `status_label` (`str`): The rendered status with mode and unmerged marks.
-- `status_detail` (`str`): The diagnostic or next action explaining the status; for `unreadable`, why the manifest cannot be read.
-- `end_summary` (`str | None`): The journaled closing sentence, or null when absent.
-- `alive` (`bool`): Whether the recorded worker identity is alive.
-- `pid` (`int | None`): The recorded worker process identifier, or null when unreadable.
-- `turn` (`int | None`): The latest turn number, or null before a turn.
-- `last_event` (`str | None`): The latest event name, or null without a log.
-- `last_event_age_s` (`float | None`): Seconds since the latest event, or null when unknown.
-- `elapsed_s` (`float | None`): Seconds from the first start to the last event or current time.
-- `stop_reason` (`str | None`): The journaled end reason, or null while unfinished.
-- `baseline_ok` (`bool | None`): Whether baseline verification passed, or null when unrecorded.
-- `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final gate word, or null when unrecorded.
-- `child_verification` (`dict[str, Any] | None`): The child attempt covering the final tree, or null.
-- `budget` (`dict[str, Any]`): The BudgetView with its rendered `usd_text` and `plan_text`, as `attach --json` carries it.
-- `unattended_questions` (`int`): This execution's questions that nobody answered.
-- `setup_output` (`str | None`): Retained setup output, or null when absent.
-- `environment_evidence` (`dict[str, Any]`): Recorded targets, setup and lifecycle observations.
-- `settings` (`list[dict[str, Any]]`): The non-default settings recorded at each execution start.
-- `source_session_id` (`str | None`): The source session used by run --from, or null.
-- `parent_session_id` (`str | None`): The fork parent, or null.
-- `forked_from_turn` (`int | None`): The fork's source turn, or null.
-- `forked_from_sha` (`str | None`): The fork's source commit, or null.
-- `worktree` (`str | None`): The linked worktree path, or null.
-- `placement` (`dict[str, Any] | None`): The child's rank and group id, or null outside a compared child.
-- `comparison` (`dict[str, Any] | None`): The group record on its parent, or null for other sessions.
-- `parallel` (`dict[str, Any] | None`): The ParallelLineage, or null outside a child.
-- `parked` (`dict[str, Any] | None`): The ParkedStamp of a session that waits for its start, or null.
-- `children` (`list[dict[str, Any]]`): ChildView rows in dispatch order. Lineage-only groups keep their listing fields.
-- `run_branch` (`str | None`): The existing run branch, or null.
-- `base_branch` (`str | None`): The base branch, or null when unknown.
-- `merged_into_checkout` (`str | None`): The checkout branch, or null without a covering merge stamp.
-- `retained_ref` (`str | None`): The retained model-owned ref, or null without one.
-- `merged_into_parent` (`str | None`): The parent whose chain received this child, or null without a merge.
-- `parent_merge_sha` (`str | None`): The recorded parent-chain merge commit, or null.
-- `pins` (`list[str]`): The operator's active pinned instructions.
-
-## CLI text
-
-### Token + cost summary
-
-The end-of-run summary groups usage by provider/model route.
-The journal's `budget.update` event carries the cumulative totals above.
-The run-end block also prints session-wide worker cache use from `CacheUsage`, shared with the receipt; see [Session receipts](usage.md#review-and-findings).
-
-Source: `budget_summary.format_summary`.
-
-- `route` (`text`): Each usage line starts with the provider/model route, such as `chatgpt/gpt-6-astra`.
-- `in` (`text`): Fresh input tokens. The total includes the parent and its settled children, which print apart as `Parent` and `Children` when a child ran.
-- `out` (`text`): Output tokens over the same calls as `in`.
-- `cache_r` (`text`): Cache-read tokens for the route.
-- `cache_w` (`text`): Cache-write tokens for the route.
-- `calls` (`text`): Calls recorded for the route.
-- `searches` (`text`): Hosted web searches billed on the route; printed when above zero.
-- `cost` (`text`): USD spend, reported or estimated from that route's prices. The total includes the observed decline in account credits. `=` marks an exact total, `~` an estimate or lower bound, and `+` unpriced calls, search fees or a call a child's stop cut off; with nothing priced, those leave `$?`.
-- `of` (`text`): The USD cap when a route is USD-metered; `unlimited` means no cap.
-- `unmetered` (`text`): Tokens counted against the fallback cap, followed by that cap.
-- `plan` (`text`): One plan usage line per provider, with its binding window's used percent, observed window movement in points, optional cap, reset time and credit balance. Account-wide movement includes other consumers.
-- `STATUS` (`text`): The budget stop reason, when exhausted and requested by the caller.
-
-## Session snapshots
-
-**Support: public.**
-
-`attach --json`, `/api/session/<id>` and `/api/draft/<name>` read `SessionState` with the serializer's replacements and header fields below.
-The serializer removes `task_label` and renders `log_tail` as strings.
-Each approval has `head` and `payload` fields and each commit has a `label`.
-
-- `session_id` (`JSON`): The journaled session identifier with the directory name as fallback.
-- `mode` (`JSON`): The session mode with the manifest as fallback.
-- `execution_id` (`str`): The current execution's id, "" until its start is read.
-- `tasks` (`tuple[TaskNodeView, ...]`): The live task tree in DFS pre-order.
-- `cursor_task_id` (`str | None`): The task the worker is on.
-- `last_model_call` (`ModelCallView | None`): The last model call.
-- `tool_calls` (`tuple[ToolCallView, ...]`): The bounded tool-call history, most recent last.
-- `last_verify` (`VerifyView | None`): The last verify gate run.
-- `review` (`JSON`): The shared review evidence with computed merge facts.
-- `environment` (`EnvironmentView | None`): The container this execution holds, its start and its end; None outside one.
-- `budget` (`JSON`): The BudgetView with its rendered `usd_text` and `plan_text`.
-- `approvals` (`tuple[ApprovalPrompt, ...]`): Every approval asked this execution, answered or not.
-- `questions` (`tuple[QuestionPrompt, ...]`): Every question prompt asked this execution, answered or not.
-- `log_tail` (`JSON`): The retained log lines as plain strings rather than LogLine records.
-- `log_count` (`int`): The monotonic count of log lines ever; a live viewer diffs on it, since `len(log_tail)` freezes once the window saturates.
-- `tool_count` (`int`): The calls this execution dispatched, a finish tool apart, as the conversation's end line counts them; `len(tool_calls)` is a bounded window.
-- `recent_diffs` (`tuple[DiffView, ...]`): The bounded auto-commit diffs, latest last, for task filtering.
-- `started` (`bool`): An execution has begun; a parked or created run has none.
-- `finished` (`bool`): A session.stop was folded and no later execution began.
-- `verification` (`Literal['passed', 'failed', 'unverified', 'not_applicable'] | None`): The final verification word, or None when unknown.
-- `verify_scoped` (`bool`): The judging gate ran scoped.
-- `stop_reason` (`str`): The session.stop reason word.
-- `stranded` (`bool`): This execution finished with uncommitted edits and no commit.
-- `end_summary` (`str`): The end sentence the journal carries, "" when it carries none.
-- `unattended_questions` (`int`): This execution's questions that nobody answered.
-- `undone_to` (`str`): The child session /undo forked, which surfaces follow.
-- `undone_text` (`str`): The message /undo took back, for the composer to refill.
-- `finish_summary` (`str`): The finish tool's summary, the agent's closing statement.
-- `commits` (`tuple[RunCommit, ...]`): The run's per-turn commits, oldest first.
-- `steer_requests` (`int`): The monotonic count of mid-run steer requests; the TUI compares it with its own count to react once per press.
-- `compact_elided` (`int`): The elision markers in the current context.
-- `compact_gists_live` (`int`): The live gists in the current context; a demoted gist is back to a bare marker, and a tier-2 restart resets both.
-- `pins` (`tuple[str, ...]`): The operator's /pin instructions in force, most recent last.
-- `last_event_at` (`float | None`): The last folded event's own ts, the idle anchor every "working… Ns" timer measures from, so replayed history reads as its true age.
-- `context_used_percent` (`JSON`): The last model call's context fill percentage, or null when unknown.
-- `needs_new_work` (`JSON`): Whether a resume requires a new task rather than continuing work.
-- `open_approval` (`JSON`): The current approval identifier, or null when none is open.
-- `status` (`JSON`): The lifecycle status word.
-- `status_label` (`JSON`): The rendered status with mode and unmerged marks when available.
-- `status_level` (`JSON`): The status presentation level.
-- `task` (`JSON`): The operator's words, whole.
-- `continued_task` (`JSON`): The latest resume steer, whole; empty without a continuation.
-- `task_line` (`JSON`): The task clipped to 200 characters, then a newline and `continued: <steer>`, clipped the same way, when a resume steer exists.
-- `dead_state` (`JSON`): The explanation for a worker that died without an end, or an empty string.
-- `operator_blocked` (`JSON`): Whether an unanswered blocking prompt is open.
-- `live` (`JSON`): Whether steer or stop can reach the session, or null without a directory.
-- `policy` (`JSON`): The rendered launch policy when a session directory is supplied.
-- `ports` (`JSON`): The worker's listening ports when a session directory is supplied.
-- `shells` (`JSON`): The background shell roster when a session directory is supplied.
-- `plan_md` (`JSON`): A plan session's deliverable when readable.
-- `run_branch` (`JSON`): The run's branch when it still exists.
-- `base_branch` (`JSON`): The recorded base branch when known.
-- `worktree` (`JSON`): The linked worktree path when recorded.
-- `commits_ref` (`JSON`): The ref holding the run's commits when available.
-- `merged_into_checkout` (`JSON`): The merge destination while the stamp still covers the run.
-- `branch_line` (`JSON`): The rendered branch and merge facts.
-- `merged_into_parent` (`JSON`): The parent whose chain received this child, or null without a merge.
-- `parent_merge_sha` (`JSON`): The recorded parent-chain merge commit, or null.
-- `session_actions` (`JSON`): Whether each session action applies to this session kind.
-- `git_control` (`JSON`): The launch git-control policy.
-- `base_sha` (`JSON`): The run chain's base commit.
-- `unmerged` (`JSON`): Whether the run holds unmerged work, when a repository is supplied.
-- `children` (`JSON`): ChildView rows in dispatch order, including launch failures and reviewers.
-- `dispatches` (`JSON`): The session's dispatch records, each with its children's outcomes.
-- `manifest_resume_blocker` (`JSON`): Why the manifest refuses every resume (a child's record, a worktree that is gone), naming the `agent6 fork` command when one continues the run; absent when it refuses none.
-- `forked_from` (`JSON`): The rendered fork lineage when recorded.
-- `comparison` (`JSON`): The group record from the parent, directly or through the child's group.
-- `placement` (`JSON`): The child's PlacementStamp when recorded.
-- `placement.line` (`JSON`): The rendered comparison placement.
-- `unreadable` (`JSON`): Why the manifest cannot be read, which refuses resume, fork and merge; such a record carries no other header field.
-- `as_of` (`JSON`): The selected commit's turn and sha, or null for the current snapshot.
-- `as_of.turn` (`JSON`): The selected commit's turn number.
-- `as_of.sha` (`JSON`): The selected commit identifier.
-
-Sources: `viewmodel.session.view.session_state_as_dict`, `viewmodel.wire.branch_facts`, `viewmodel.wire.manifest_header`, `viewmodel.wire.session_snapshot`.
-
-### `attach --json` approval and commit fields
-
-Return the wire form of a `SessionState`, what `attach --json` and the web serialize.
-
-Source: `viewmodel.session.view.session_state_as_dict`.
-
-- `head` (`JSON`): The question part added to each pending approval.
-- `payload` (`JSON`): The command part added to each pending approval.
-- `label` (`JSON`): The picker label added to each commit.
-- `policy_line` (`JSON`): The open approval's command isolation and network: a relayed child's own, else this execution's. Missing values read `unknown`.
-
-### `budget` rendered fields
-
-Return the wire form of a `BudgetView`, the one `attach --json` and `sessions show` share.
-
-Source: `viewmodel.session.view.budget_dict`.
-
-- `usd_text` (`JSON`): The rendered session spend, then this execution's against its cap.
-- `plan_text` (`JSON`): The account's reading: the binding window's percent, its reset and when it was read; "" without a reading.
-
-## Machine snapshots
-
-**Support: public.**
-
-A machine's `attach --json` and `/api/machine/<name>` read `MachineState` with the computed fields below.
-
-- `machine` (`str`): The spec's declared name.
-- `version` (`int`): The spec's version.
-- `initial` (`str`): The initial state's name.
-- `current` (`str`): Where the machine is, or is about to run.
-- `states` (`tuple[MachineStateView, ...]`): Every state in spec order, position-flagged.
-- `transitions` (`tuple[TransitionView, ...]`): The path taken, in order.
-- `ended` (`MachineResult | None`): The end record, None while the machine has not ended.
-- `notifications` (`tuple[NotificationView, ...]`): The recent `machine.notify` events, oldest first.
-- `status` (`JSON`): The directory-aware machine status when a directory is supplied.
-- `status_label` (`JSON`): The rendered status, with its reason when it has one.
-- `status_level` (`JSON`): The status presentation level.
-- `refusals` (`JSON`): Reasons keyed by machine verb, with an empty reason for an allowed verb.
-- `wait_line` (`JSON`): Where a parked machine waits and when it wakes, while a wait is armed.
-- `worker_lost` (`JSON`): The missing-worker diagnostic for a stopped or dead machine.
-- `worker_lost.reason` (`JSON`): The reason the machine reads stopped or dead.
-- `worker_lost.state` (`JSON`): The state where the worker was lost.
-- `spend` (`JSON`): The machine's cumulative usage.
-- `spend.cost_usd` (`JSON`): Cumulative spend in USD.
-- `spend.usd_partial` (`JSON`): Whether unpriced usage makes spend a lower bound.
-- `spend.text` (`JSON`): The rendered spend.
-- `spend.input_tokens` (`JSON`): Recorded input tokens.
-- `spend.output_tokens` (`JSON`): Recorded output tokens.
-- `spend.in_flight_state` (`JSON`): The agent-state execution still in flight, or null.
-
-Sources: `viewmodel.machine.state.machine_state_as_dict`, `viewmodel.wire.machine_snapshot`.
-
 ## Notify hook environment
 
 ### Every event
-
-Source: `app.notify_hook.fire`.
 
 - `AGENT6_NOTIFY_EVENT` (`str`): The event: `session.waiting` as a prompt opens, `session.stop`, `machine.notify` or `machine.end`.
 - `AGENT6_NOTIFY_MESSAGE` (`str`): The prompt's first line, the end reason or the machine's message.
@@ -1826,14 +1462,10 @@ Source: `app.notify_hook.fire`.
 
 ### `session.waiting`
 
-Source: `app.notify_hook.attention`.
-
 - `AGENT6_SESSION_ID` (`str`): The session id under the per-repo state dir.
 - `AGENT6_SESSION_DIR` (`str`): The absolute path of the session dir.
 
 ### `session.stop`
-
-Source: `app.notify_hook.session_end`.
 
 - `AGENT6_SESSION_ID` (`str`): The session id under the per-repo state dir.
 - `AGENT6_SESSION_OK` (`str`): `1` when the agent stopped deliberately, else `0`.
@@ -1843,906 +1475,19 @@ Source: `app.notify_hook.session_end`.
 
 ### `machine.notify` and `machine.end`
 
-Source: `app.machine.host_preflight.build_machine_notify_hook`.
-
 - `AGENT6_MACHINE_ID` (`str`): The declared machine name.
 - `AGENT6_MACHINE_DIR` (`str`): The absolute path of the instance dir.
 - `AGENT6_MACHINE_STATE` (`str`): The state that emitted the event.
 
-## Web API
+## Typed records
 
 **Support: public.**
 
-Conditional keys can be absent.
-Request bodies use the typed `Body` records below.
-Git blob responses carry bytes rather than JSON.
-
-### `/api/session/<id>/events` frame fields
-
-Send a session snapshot when its state changes.
-
-Source: `ui.web.sse.stream_session.send_frame`.
-
-- `stream_dead` (`JSON`): Whether the worker died without a journaled end.
-- `last_event_age_s` (`JSON`): Seconds since the last event at frame emission.
-
-### `/api/machine/<name>/events` snapshot frame
-
-Stream a machine, through an end and a restart, until a read fails or the client leaves.
-
-Source: `ui.web.sse.stream_machine`.
-
-- `machine` (`JSON`): The machine snapshot with its cumulative spend.
-- `reasoning` (`JSON`): The newest agent-state session snapshot, empty before an execution.
-
-### `/api/machine/<name>/events` frames
-
-Source: `ui.web.sse.stream_machine`.
-
-- `machine` (`JSON`): The machine snapshot with its cumulative spend.
-- `reasoning` (`JSON`): The newest agent-state session snapshot, empty before an execution.
-- `type` (`JSON`): The error frame kind when the machine cannot be read.
-- `error` (`JSON`): The machine-read failure diagnostic.
-
-### `/api/machine/<name>/events` reasoning age
-
-Fill the reasoning fold's idle age in from its epoch.
-
-Source: `ui.web.sse._with_idle_age`.
-
-- `last_event_age_s` (`JSON`): Seconds since the reasoning snapshot's last event at frame emission.
-
-### `/api/server_metadata` payload
-
-Source: `ui.web.server_get.route`.
-
-- `version` (`JSON`): The running agent6 version.
-- `target` (`JSON`): The target selected when the server started.
-- `target_kind` (`JSON`): Whether the target is a session, machine or draft.
-
-### `/api/config/entry_tables` payload
-
-Source: `ui.web.server_get.route`.
-
-- `tables` (`JSON`): The supported named config tables.
-- `tables[].path` (`JSON`): The table's dotted config path.
-- `tables[].label` (`JSON`): The table's display name.
-- `tables[].leaf` (`JSON`): Whether each entry is a scalar instead of a subtable.
-- `tables[].fields` (`JSON`): The editable fields of an entry.
-- `tables[].fields[].name` (`JSON`): The field name accepted by the config writer.
-- `tables[].fields[].choices` (`JSON`): Choices for the field.
-- `tables[].fields[].description` (`JSON`): The config model's field meaning.
-- `tables[].templates` (`JSON`): Provider templates, only on the providers table.
-
-### `/api/config/completion/<key>` payload
-
-Source: `ui.web.server_get.route`.
-
-- `values` (`JSON`): Completions for the requested config key.
-
-### `/api/login` result
-
-Answer a sign-in: the token for the server's secret, 403 for any other.
-
-Source: `ui.web.server_post.login`.
-
-- `ok` (`JSON`): Whether the secret was accepted.
-- `token` (`JSON`): The bearer token on a successful login.
-- `error` (`JSON`): The refusal reason on a failed login.
-
-### Web API sign-in refusal
-
-Send 401; `login` tells the page to show its sign-in form.
-
-Source: `ui.web.server._Handler._send_sign_in_required`.
-
-- `error` (`JSON`): The authentication refusal reason.
-- `login` (`JSON`): Whether the client must sign in.
-
-### Web POST result envelope
-
-Send the payload under `ok`, or the error as 422.
-
-Source: `ui.web.server_post.ok_or_err`.
-
-- `ok` (`JSON`): Whether the requested action succeeded.
-- `error` (`JSON`): The failure reason when the action failed.
-
-### `POST /api/session/<id>/merge` result
-
-Merge the run; a conflict the run can resolve is a 422 naming the branch to merge in.
-
-Source: `ui.web.server_post.post_merge`.
-
-- `ok` (`JSON`): Whether the merge succeeded or had nothing to merge.
-- `error` (`JSON`): What the merge said when it did not.
-- `resume_merge` (`JSON`): The branch a resume merges into the run's work to resolve a conflict; present only on a conflict in a run with its own worktree.
-- `message` (`JSON`): What the merge said when it did.
-
-### `POST /api/session/<id>/stop` result
-
-Stop the run; a stop that did not land is a 422.
-
-Source: `ui.web.server_post.post_stop`.
-
-- `ok` (`JSON`): Whether the stop landed.
-- `message` (`JSON`): What the stop did, when it landed.
-- `how` (`JSON`): `stopped`, `killed`, `requested`, `after_turn`, `dead` (no answer and nothing left to signal) or `children_stopped` (the run had ended, its live children were stopped) when it landed; `not_live` or `failed` when it did not.
-- `error` (`JSON`): Why it did not.
-
-### Web POST result fields
-
-Source: `ui.web.server_post.route_post`.
-
-- `draft` (`JSON`): The machine-authoring draft identifier.
-- `message` (`JSON`): The action's result text.
-
-### Composer POST result fields
-
-Preview a composer draft, take a typed pick, or start new work.
-
-Source: `ui.web.server_post.route_composer_post`.
-
-- `session_id` (`JSON`): The session created by new work.
-- `preview` (`JSON`): The requested tasks and attempts, or the reason the draft cannot start.
-
-### `/api/session/<id>/fork` result
-
-Fork a run at its latest checkpoint into a new, unstarted run.
-
-Source: `ui.web.actions.fork_run`.
-
-- `new_session_id` (`JSON`): The forked session identifier.
-
-### `/api/session/<id>/undo` result
-
-Fork a finished run at the state before its last operator message, unstarted.
-
-Source: `ui.web.actions.undo_session`.
-
-- `new_session_id` (`JSON`): The child session created by undo.
-- `undone_text` (`JSON`): The instruction removed by undo.
-- `notice` (`JSON`): The undo result message.
-
-### `/api/session/<id>/review` result
-
-Review a finished run's record through `agent6 sessions review`, a call of minutes.
-
-Source: `ui.web.actions.review_run`.
-
-- `review` (`JSON`): The completed run review as Markdown.
-
-### `/api/hub` payload
-
-Return the hub: sessions, machines, drafts, machine files, presets.
-
-Source: `ui.web.model.hub_payload`.
-
-- `sessions` (`JSON`): Session listing rows, newest activity first.
-- `machines` (`JSON`): Machine-instance listing rows.
-- `machine_files` (`JSON`): The repository's and the installed machine files available to run.
-- `drafts` (`JSON`): Machine-authoring session listing rows.
-- `presets` (`JSON`): Available preset names.
-- `preset_default_label` (`JSON`): The composer's no-flag preset label.
-
-### `/api/questions` payload
-
-Return the repository's open question sets, for the Questions page and its nav count.
-
-Source: `ui.web.question_sets.payload`.
-
-- `sets` (`JSON`): The open sets, those a run waits on first, then oldest first.
-- `none_open` (`JSON`): The line the page shows when no set is open.
-
-### `/api/questions` set
-
-Return one open set as the Questions page draws it.
-
-Source: `ui.web.question_sets._question_set`.
-
-- `session` (`JSON`): The run that asked; "" for a machine's agent state.
-- `machine` (`JSON`): The machine instance that asked; "" for a run.
-- `state` (`JSON`): The agent state's dir name; "" for a run.
-- `asker` (`JSON`): The run's id, or the machine and its agent state.
-- `title` (`JSON`): The run's task headline.
-- `status` (`JSON`): `ended`, or the prompt's word while its run lives (`waiting`, `queued`).
-- `note` (`JSON`): The line the set's form shows: when an ended run reads the answer, or that the run's parent can answer; "" otherwise.
-- `waits` (`JSON`): Whether the run is paused on the set now.
-- `age` (`JSON`): How long ago the set was asked (`12m`); "" when unknown.
-- `drafted` (`JSON`): Whether a draft is saved.
-- `id` (`JSON`): The set's id.
-- `questions` (`JSON`): The questions, in order.
-- `questions[].question` (`JSON`): The question.
-- `questions[].options` (`JSON`): The answers it offers; empty for a free answer.
-- `from_harness` (`JSON`): agent6 itself asked, outside the model's turns.
-
-### `/api/hub` machine row
-
-Source: `ui.web.model._machine_row`.
-
-- `name` (`JSON`): The machine instance name.
-- `mtime` (`JSON`): The latest activity time in epoch seconds.
-- `when` (`JSON`): The rendered latest activity time.
-- `status` (`JSON`): The machine's status word.
-- `status_label` (`JSON`): The rendered status, with its reason when it has one.
-- `status_level` (`JSON`): The status presentation level.
-- `machine` (`JSON`): The declared machine name, absent for unreadable instances.
-- `current` (`JSON`): The current state, absent for unreadable instances.
-
-### `/api/hub` machine-file rows
-
-Source: `ui.web.model.list_machine_files`.
-
-- `[].path` (`JSON`): The path accepted by machine run.
-- `[].name` (`JSON`): The machine's name, "-" for a file that does not parse.
-- `[].file` (`JSON`): The file column `agent6 machine` prints.
-- `[].actions` (`JSON`): The available start buttons, in display order.
-
-### `/api/model_routes` payload
-
-Return the new-work composer's model and effort rows and USD cap.
-
-Source: `ui.web.model.model_routes_payload`.
-
-- `model_rows` (`JSON`): The model picker's rows: the config's model, the roles the operator added, then every provider/model.
-- `model_rows[].value` (`JSON`): The role or provider/model a pick starts; empty on the first row.
-- `model_rows[].label` (`JSON`): The row's text.
-- `effort_rows` (`JSON`): The effort picker's rows: the one of the picked or configured model, then every level.
-- `effort_rows[].value` (`JSON`): The effort a pick runs at; empty on the first row.
-- `effort_rows[].label` (`JSON`): The row's text.
-- `cap_label` (`JSON`): The USD cap and its source under the selected preset, or `config error`.
-
-### `GET /api/session/<id>/merge` payload
-
-Return what a merge confirm states about a run before the click.
-
-Source: `ui.web.model.merge_preview_payload`.
-
-- `same_paths` (`JSON`): The line naming the unmerged runs that changed paths this run changed, or "" when there is none.
-- `titles` (`JSON`): The title of each commit the merge would write, in order, null where the model writes it at the merge; empty when the merge writes none.
-- `refusal` (`JSON`): Why the merge cannot happen, as the merge would say it, or null when it can.
-- `resume_merge` (`JSON`): The branch a resume merges into the run's work to resolve a conflict; present only on a conflict in a run with its own worktree.
-
-### `/api/session/<id>/resume_defaults` payload
-
-Return the resume row's no-flag preset label, and its model and effort rows for its picks.
-
-Source: `ui.web.model.resume_defaults_payload`.
-
-- `preset_label` (`JSON`): The resume's no-flag preset label.
-- `model_rows` (`JSON`): The model picker's rows: what the session recorded, the roles the operator added, then every provider/model.
-- `model_rows[].value` (`JSON`): The role or provider/model a pick continues as; empty on the first row.
-- `model_rows[].label` (`JSON`): The row's text.
-- `effort_rows` (`JSON`): The effort picker's rows: the recorded one or the picked model's, then every level.
-- `effort_rows[].value` (`JSON`): The effort a pick runs at; empty on the first row.
-- `effort_rows[].label` (`JSON`): The row's text.
-
-### `/api/session/<id>/conversation` payload
-
-Return a run's conversation and the operator's past inputs, from one read of the log.
-
-Source: `ui.web.model.conversation_payload`.
-
-- `items` (`JSON`): The folded conversation items.
-- `operator_inputs` (`JSON`): The operator's past inputs for composer history.
-
-### `/api/session/<id>/conversation?recent=1` payload
-
-Return a child's conversation tail, including the reply in progress.
-
-Source: `ui.web.model.recent_conversation`.
-
-- `live` (`JSON`): Whether the session is live.
-- `text` (`JSON`): The tail of the last six items and the reply in progress.
-
-### `/api/session/<id>/conversation` item
-
-Fold events into rendered conversation items.
-
-Source: `ui.web.model.conversation_items`.
-
-- `kind` (`JSON`): The transcript item kind.
-- `lines` (`JSON`): Collapsed lines of text/style span pairs.
-- `full` (`JSON`): Expanded lines of text/style span pairs, only when different from lines.
-- `sha` (`JSON`): A commit item's full hash, which its line shows cut; only on a commit.
-
-### `/api/session/<id>/restate` payload
-
-Return `/restate` for the web composer, over the session's whole journal.
-
-Source: `ui.web.model.restate_payload`.
-
-- `text` (`JSON`): The rendered restatement of the session.
-
-### `GET /api/session/<id>/draft` and `/api/machine/<name>/draft` payload
-
-Return the draft of a pending `ask_user` prompt, for its form.
-
-Source: `ui.web.actions.question_draft_payload`.
-
-- `draft` (`JSON`): One entry per question; null for no draft or a prompt no longer pending.
-
-### `/api/machine/<name>/conversation` payload
-
-Return the conversation of the machine's newest agent-state execution, or no items.
-
-Source: `ui.web.model.machine_conversation_payload`.
-
-- `items` (`JSON`): The newest agent-state conversation, empty before any execution.
-
-### `/api/machine/<name>/reasoning` fields
-
-Return the session state of the machine's newest agent-state execution.
-
-Source: `ui.web.model.machine_reasoning_snapshot`.
-
-- `state_dir` (`JSON`): The agent-state execution directory to echo when answering a prompt.
-
-### `/api/session/<id>/diff` payload
-
-Return one commit's patch, or the chain `base..sha` when cumulative.
-
-Source: `ui.web.model._diff_payload`.
-
-- `cumulative` (`JSON`): Whether the patch covers the chain rather than one commit.
-- `patch` (`JSON`): The unified patch for the selected commit or chain.
-- `old_spans` (`JSON`): Base paths to per-line [start, end, class] spans in UTF-16 units. Line 1 is index 0; undisplayed lines and unhighlighted sides are empty.
-- `new_spans` (`JSON`): Head paths to per-line [start, end, class] spans in UTF-16 units. Line 1 is index 0; undisplayed lines and unhighlighted sides are empty.
-
-### `/api/config` setting
-
-Return one leaf's JSON view, shared by the full dump and the single-key path.
-
-Source: `viewmodel.config_view._leaf_json`.
-
-- `value` (`JSON`): The value the layers hold, masked when secret.
-- `effective` (`JSON`): The value a run uses, masked when secret.
-- `default` (`JSON`): The value with no layer setting it, worked out for a named entry.
-- `source` (`JSON`): The layer that supplied the value.
-- `source_key` (`JSON`): The key that holds the value; another key on an inherited role field.
-- `source_label` (`JSON`): The source for display, with the name and defining file of a preset, after `source_key` when that is another key.
-- `replaced_by` (`JSON`): The provider `extra_body` key a role's calls send in place of the value.
-- `edit_layer` (`JSON`): The global or repo config an editor selects for Save.
-- `modified` (`JSON`): Whether a config layer set the value.
-- `type` (`JSON`): The config editor's type name.
-- `choices` (`JSON`): Allowed enum values, or null for open input.
-- `description` (`JSON`): The config model's field meaning.
-- `choice_meanings` (`JSON`): Short meanings keyed by fixed choice value.
-- `display` (`JSON`): The rendered value, then the value a run uses when it differs.
-- `uses` (`JSON`): The value a run uses, then the key or file it came from; "" when it is the written value.
-- `default_display` (`JSON`): The rendered default value.
-- `model_role` (`JSON`): The role whose model picker the leaf opens; "" for every other leaf.
-- `description_points` (`JSON`): The description's points, one per line in an editor.
-
-### `/api/config` editing fields
-
-Return the effective config per leaf, keyed by dotted key.
-
-Source: `ui.web.model.config_payload`.
-
-- `input` (`JSON`): The value formatted for round-trip editing.
-- `remove_layer` (`JSON`): On `agent6.preset` when selected, the layer for entry and reviewer removal.
-- `entry` (`JSON`): The named config entry, only for entry-table settings.
-- `entry.table` (`JSON`): The entry table's dotted path.
-- `entry.name` (`JSON`): The entry's name.
-- `entry.source` (`JSON`): The highest config layer holding the entry.
-
-### `/api/files/text` snapshot
-
-Source: `ui.web.files_edit._snapshot`.
-
-- `path` (`JSON`): The repository-relative file path.
-- `text` (`JSON`): The complete text with CRLF normalized to LF, or null if absent.
-- `digest` (`JSON`): SHA-256 of the exact bytes on disk, or null if absent.
-
-### `/api/files/preview` opened page
-
-Pin the revision and check the document through the Files blob reader.
-
-Source: `ui.web.files_preview.Store.open`.
-
-- `key` (`JSON`): The page's random read capability.
-- `url` (`JSON`): Its frame address.
-- `rev` (`JSON`): The resolved commit, or WORKTREE.
-- `kind` (`JSON`): The preview document kind.
-- `images` (`JSON`): The full remote image addresses in this markdown snapshot.
-- `media` (`JSON`): The full remote video and audio addresses in this markdown snapshot.
-
-### `/api/git/refs` ref row
-
-Return one Git ref for the picker.
-
-Source: `ui.web.git_model._ref_row`.
-
-- `name` (`JSON`): The ref's display name.
-- `full` (`JSON`): The fully qualified ref name.
-- `kind` (`JSON`): The ref group used by the picker.
-- `sha` (`JSON`): The ref's commit identifier.
-- `head` (`JSON`): Whether this ref is the current branch.
-
-### Git changed-file row
-
-Source: `ui.web.git_model._file_row`.
-
-- `status` (`JSON`): Git's change-status letter.
-- `path` (`JSON`): The file's path on the head side, or the base path for a deletion.
-- `old_path` (`JSON`): The base path of a renamed file, or an empty string.
-- `additions` (`JSON`): The number of added lines.
-- `deletions` (`JSON`): The number of deleted lines.
-- `binary` (`JSON`): Whether Git reports a binary change.
-- `staged` (`JSON`): Whether the index differs from HEAD for the file (working tree only).
-- `unstaged` (`JSON`): Whether the working tree differs from the index (working tree only).
-- `untracked` (`JSON`): Whether git does not track the file (working tree only).
-
-### `/api/git/graph` commit row
-
-Source: `ui.web.git_model._log_row`.
-
-- `sha` (`JSON`): The full commit identifier.
-- `short` (`JSON`): The seven-character commit identifier.
-- `parents` (`JSON`): The parent commit identifiers in order.
-- `author` (`JSON`): The commit author's name.
-- `date` (`JSON`): The author date from Git.
-- `when` (`JSON`): The rendered commit time; empty for a time git holds and the platform cannot show.
-- `subject` (`JSON`): The commit's first message line.
-- `is_merge` (`JSON`): Whether the commit has more than one parent.
-
-### `/api/git/graph` ref decoration
-
-Return the refs at each sha, in listing order.
-
-Source: `ui.web.git_model._decorations`.
-
-- `name` (`JSON`): The ref's display name.
-- `kind` (`JSON`): The ref's group.
-- `head` (`JSON`): Whether this ref is the current branch.
-
-### `/api/git/compare` endpoint
-
-Return one side of a compare: the rev as sent, the sha it names, and its subject.
-
-Source: `ui.web.git_model._endpoint`.
-
-- `rev` (`JSON`): The revision as requested.
-- `sha` (`JSON`): The resolved commit, empty tree or WORKTREE identifier.
-- `short` (`JSON`): The abbreviated identifier, or WORKTREE.
-- `subject` (`JSON`): The commit subject or working-tree label.
-
-### `/api/git/refs` payload
-
-Return every ref with its kind and tip, and HEAD's sha and branch.
-
-Source: `ui.web.git_model.refs_payload`.
-
-- `head` (`JSON`): The checkout's HEAD identity.
-- `head.sha` (`JSON`): The HEAD commit identifier.
-- `head.branch` (`JSON`): The current branch name.
-- `refs` (`JSON`): The selectable ref rows.
-- `remotes` (`JSON`): The remotes a fetch can name.
-- `remotes[].name` (`JSON`): The remote's name.
-- `remotes[].url` (`JSON`): Its URL, an http(s) URL's user and password left out.
-
-### `/api/git/graph` payload
-
-Return one page of the commit graph.
-
-Source: `ui.web.git_model.graph_payload`.
-
-- `commits` (`JSON`): Commit rows with their ref decorations.
-- `commits[].refs` (`JSON`): The ref decorations attached to this commit.
-- `tips` (`JSON`): The resolved commit tips to reuse for the next page.
-- `has_more` (`JSON`): Whether another commit page exists.
-- `skip` (`JSON`): The number of commits skipped.
-- `limit` (`JSON`): The effective page size.
-
-### `/api/git/commit/<rev>` payload
-
-Return a commit's header, message, refs and the files it changed from its first parent.
-
-Source: `ui.web.git_model.commit_payload`.
-
-- `sha` (`JSON`): The full commit identifier.
-- `short` (`JSON`): The seven-character commit identifier.
-- `parents` (`JSON`): The parent commit identifiers in order.
-- `author` (`JSON`): The commit author's identity and date.
-- `author.name` (`JSON`): The author's name.
-- `author.email` (`JSON`): The author's email address.
-- `author.date` (`JSON`): The author date from Git.
-- `committer` (`JSON`): The committer's identity and date.
-- `committer.name` (`JSON`): The committer's name.
-- `committer.email` (`JSON`): The committer's email address.
-- `committer.date` (`JSON`): The committer date from Git.
-- `subject` (`JSON`): The commit's first message line.
-- `body` (`JSON`): The commit's remaining message.
-- `refs` (`JSON`): The ref decorations at this commit.
-- `is_merge` (`JSON`): Whether the commit has more than one parent.
-- `base` (`JSON`): The first parent, or the empty tree for a root commit.
-- `files` (`JSON`): Changed-file rows against the base.
-- `total` (`JSON`): The number of files that changed, those past the cap included.
-- `truncated` (`JSON`): Whether the file list reached its cap.
-
-### `/api/git/compare` payload
-
-Return the files that differ between two revisions, as `git diff base head` lists them.
-
-Source: `ui.web.git_model.compare_payload`.
-
-- `base` (`JSON`): The base revision as an endpoint object.
-- `head` (`JSON`): The head revision as an endpoint object.
-- `commit_range` (`JSON`): The counted commits, or null when an endpoint has no commit.
-- `commit_range.base` (`JSON`): The resolved base commit.
-- `commit_range.head` (`JSON`): The resolved head commit. A working-tree head uses HEAD.
-- `commit_range.ahead` (`JSON`): Commits reachable only from the head.
-- `commit_range.behind` (`JSON`): Commits reachable only from the base.
-- `worktree_dirty` (`JSON`): True for a working-tree head with uncommitted changes against HEAD.
-- `files` (`JSON`): Changed-file rows between the endpoints.
-- `total` (`JSON`): The number of files that changed, those past the cap included.
-- `truncated` (`JSON`): Whether the file list reached its cap.
-
-### `/api/git/worktree` payload
-
-Return the working tree's uncommitted files, tracked changes first.
-
-Source: `ui.web.git_model.worktree_payload`.
-
-- `base` (`JSON`): HEAD's commit, or the empty tree on an unborn branch.
-- `files` (`JSON`): Changed-file rows, with tracked changes before untracked files.
-- `total` (`JSON`): The number of files that changed, those past the cap included.
-- `truncated` (`JSON`): Whether the file list reached its cap.
-
-### `/api/git/diff` payload
-
-Return one file's unified diff between two revisions.
-
-Source: `ui.web.git_model.diff_payload`.
-
-- `base` (`JSON`): The resolved base revision.
-- `head` (`JSON`): The resolved head revision, or WORKTREE.
-- `base_digest` (`JSON`): The base input's SHA-256 digest, or null when unavailable.
-- `head_digest` (`JSON`): The head input's SHA-256 digest, or null when unavailable.
-- `full_context` (`JSON`): Whether all unchanged lines were requested.
-- `context` (`JSON`): File text for a full-context change without text hunks, or null.
-- `path` (`JSON`): The file's head path, or its base path for a deletion.
-- `old_path` (`JSON`): The base path for a rename, or an empty string.
-- `patch` (`JSON`): The unified patch, subject to the byte cap.
-- `old_spans` (`JSON`): Base paths to per-line [start, end, class] spans in UTF-16 units. Line 1 is index 0; undisplayed lines and unhighlighted sides are empty.
-- `new_spans` (`JSON`): Head paths to per-line [start, end, class] spans in UTF-16 units. Line 1 is index 0; undisplayed lines and unhighlighted sides are empty.
-- `binary` (`JSON`): Whether Git reports a binary patch.
-- `truncated` (`JSON`): Whether the displayed content reached its cap.
-- `max_bytes` (`JSON`): The byte cap, or null when whole content was requested.
-
-### `/api/git/search` payload
-
-Return the refs whose name contains the text and the commits whose message or sha does.
-
-Source: `ui.web.git_model.search_payload`.
-
-- `refs` (`JSON`): Matching ref rows; empty with `regex=1`.
-- `commits` (`JSON`): Matching commit rows; with `regex=1`, by message alone.
-- `truncated` (`JSON`): Whether either result list reached its cap.
-
-### `/api/git/grep` payload
-
-Find the lines the operator's text or pattern matches at one revision.
-
-Source: `ui.web.git_model.grep_payload`.
-
-- `rev` (`JSON`): The resolved commit or WORKTREE.
-- `hits` (`JSON`): Matching lines as path, one-based line number and text. The text is the line, or `…` and the line from 26 characters before a match that starts further into it.
-- `truncated` (`JSON`): Whether the hit limit, the output byte limit or a git warning cut the results.
-
-### `/api/git/tree` payload
-
-Return the files at a revision or in the working tree.
-
-Source: `ui.web.git_model.tree_payload`.
-
-- `rev` (`JSON`): The resolved revision, or WORKTREE.
-- `files` (`JSON`): TreeFile records in the selected tree.
-- `ignored` (`JSON`): Whether the working-tree listing includes Git's ignored files.
-- `truncated` (`JSON`): Whether the file list reached its cap.
-
-### `/api/git/text` payload
-
-Return a file's text and highlight spans at a revision.
-
-Source: `ui.web.git_model.text_payload`.
-
-- `rev` (`JSON`): The resolved revision, or WORKTREE.
-- `path` (`JSON`): The repository-relative file path.
-- `digest` (`JSON`): The SHA-256 digest of the complete checked file bytes.
-- `text` (`JSON`): The file text, or an empty string for binary content.
-- `lines` (`JSON`): The number of displayed text lines.
-- `binary` (`JSON`): Whether the file is binary.
-- `truncated` (`JSON`): Whether the displayed text reached its cap.
-- `max_bytes` (`JSON`): The byte cap, or null when whole content was requested.
-- `language` (`JSON`): The tree-sitter language name, or an empty string when unknown.
-- `spans` (`JSON`): Per-line highlight spans as start, end and CSS class triples.
-
-### `/api/git/blame` payload
-
-Return per-line attribution with the text route's caps, refusals and digest.
-
-Source: `ui.web.git_model.blame_payload`.
-
-- `rev` (`JSON`): The resolved revision, or WORKTREE.
-- `path` (`JSON`): The repository-relative file path.
-- `digest` (`JSON`): The SHA-256 digest of the complete checked file bytes.
-- `lines` (`JSON`): BlameLine records for the displayed text lines.
-- `binary` (`JSON`): Whether the file is binary.
-- `truncated` (`JSON`): Whether the displayed text reached its cap.
-- `max_bytes` (`JSON`): The byte cap, or null when whole content was requested.
-
-### `/api/git/findings` payload
-
-Return findings with exact comparison matches and links to their recorded targets.
-
-Source: `ui.web.review_routes.comparison`.
-
-- `findings` (`JSON`): One comparison entry per recorded finding.
-- `read_failures` (`JSON`): Diagnostics for unreadable review evidence.
-
-### `/api/git/findings` finding
-
-Source: `ui.web.review_routes.comparison`.
-
-- `session_id` (`JSON`): The finding's session, empty for a saved standalone review.
-- `version` (`JSON`): The review version used for action concurrency checks.
-- `panel` (`JSON`): The panel containing the selected observation.
-- `finding` (`JSON`): The finding's shared history and status.
-- `observation` (`JSON`): The selected observation of the finding.
-- `matches` (`JSON`): Whether both displayed trees match the observation's target.
-
-### `/api/reviews/<panel_id>` payload
-
-Read a recorded comparison or file without consulting a mutable checkout.
-
-Source: `ui.web.review_routes.panel`.
-
-- `error` (`JSON`): The refusal diagnostic on an unsuccessful read.
-- `session_id` (`JSON`): The session owning the panel, or an empty string for a saved review.
-- `review` (`JSON`): The shared review evidence.
-- `panel` (`JSON`): The selected PanelView.
-- `files` (`JSON`): Changed-file records between the reviewed trees.
-- `total` (`JSON`): The number of files that changed, those past the cap included.
-- `truncated` (`JSON`): Whether the changed-file list reached its cap.
-
-### `/api/reviews/<panel_id>/diff` payload
-
-Return a file diff from the recorded review trees.
-
-Source: `ui.web.review_routes._diff`.
-
-- `base` (`JSON`): The recorded base tree.
-- `head` (`JSON`): The recorded head tree.
-- `path` (`JSON`): The head-side path, or the base path for a deletion.
-- `old_path` (`JSON`): The base path of a renamed file, or an empty string.
-- `base_digest` (`JSON`): The base input's SHA-256 digest, or null when unavailable.
-- `head_digest` (`JSON`): The head input's SHA-256 digest, or null when unavailable.
-- `patch` (`JSON`): The unified patch between the recorded trees.
-- `old_spans` (`JSON`): Base paths to per-line [start, end, class] spans in UTF-16 units. Line 1 is index 0; undisplayed lines and unhighlighted sides are empty.
-- `new_spans` (`JSON`): Head paths to per-line [start, end, class] spans in UTF-16 units. Line 1 is index 0; undisplayed lines and unhighlighted sides are empty.
-- `binary` (`JSON`): Whether Git reports a binary patch.
-- `truncated` (`JSON`): Whether the patch reached its byte cap.
-- `max_bytes` (`JSON`): The byte cap, or null when whole content was requested.
-- `error` (`JSON`): The refusal diagnostic on an unsuccessful read.
-
-### `/api/reviews/<panel_id>/file` payload
-
-Return a file from one recorded review tree.
-
-Source: `ui.web.review_routes._file`.
-
-- `rev` (`JSON`): The recorded tree on the requested side.
-- `path` (`JSON`): The repository-relative file path.
-- `text` (`JSON`): The displayed file text, empty for binary content.
-- `binary` (`JSON`): Whether the file is binary.
-- `truncated` (`JSON`): Whether the text reached its byte cap.
-- `max_bytes` (`JSON`): The byte cap, or null when whole content was requested.
-- `digest` (`JSON`): The SHA-256 digest of the complete file bytes.
-- `lines` (`JSON`): The number of displayed lines.
-- `language` (`JSON`): The tree-sitter language name, or an empty string when unknown.
-- `spans` (`JSON`): Per-line highlight spans as start, end and CSS class triples.
-- `error` (`JSON`): The refusal diagnostic on an unsuccessful read.
-
-### `/api/session/<id>/findings` review fields
-
-Return JSON-ready evidence, including nested boundary models and merge facts.
-
-Source: `viewmodel.review.as_dict`.
-
-- `summary` (`JSON`): The shared review label, distinguishing absent panels from unreadable evidence.
-- `merge_guard` (`JSON`): The open-block and unreadable-evidence merge facts.
-- `rule_sources` (`JSON`): The latest panel's recorded rule sources.
-- `rules_complete` (`JSON`): Whether all rule sources were supplied, or null when unrecorded.
-
-### `/api/session/<id>/findings` finding fields
-
-Source: `viewmodel.review.as_dict`.
-
-- `line_origin` (`JSON`): The latest observation's attribution evidence, added to each finding.
-
-### `/api/session/<id>/receipt` fields
-
-Source: `viewmodel.receipt.as_dict`.
-
-- `revert_request` (`JSON`): A proposed task for preparing a reversal, not a command to execute.
-- `revert_commands` (`JSON`): The `git revert` lines of `text`, in order.
-- `text` (`JSON`): The shared receipt rendering without retained output bodies.
-
-### Reviewer choices
-
-`/api/config/reviewer_choices` returns the enum choices from `config.write_entries.reviewer_choices`, keyed by reviewer field.
-
-- `effort` (`list[str]`): reasoning effort; when unset, the value of the role that `model` names, else the reviewer role's; `effort = "off"` an explicit override
-
-## Typed records
-
-**Support: public**, unless a record says otherwise.
-
-`SessionManifest` is the private, durable `manifest.json` record.
-`HarnessStamp.gate` separates the pinned command and source from execution availability.
-`ComparisonStamp` holds group facts on the parent.
-`PlacementStamp` links each child to it.
 Properties are absent unless a serializer adds them explicitly.
-
-### FileTextBody
-
-A working-tree save, conditional on the bytes the operator loaded.
-
-Source: `ui.web.files_edit.FileTextBody`.
-
-- `path` (`str`): The repository-relative file path.
-- `text` (`str`): Complete UTF-8 text to save, at most 20 MiB after encoding.
-- `digest` (`str | None`): SHA-256 of the loaded bytes; null creates a file only if absent.
-
-### OpenPreviewBody
-
-The signed-in UI opens a file at the revision its Files tree shows.
-
-Source: `ui.web.files_preview.OpenPreviewBody`.
-
-- `rev` (`str`): The Files revision, or WORKTREE.
-- `path` (`str`): The repository-relative file to preview.
-- `ignored` (`bool`): Include ignored working-tree files.
-- `digest` (`str`): The displayed digest, required for markdown.
-
-### PreviewKeyBody
-
-The signed-in UI renews, closes or grants permission to one preview.
-
-Source: `ui.web.files_preview.PreviewKeyBody`.
-
-- `key` (`str`): The key returned when this preview opened.
-
-### ChildLaunch
-
-**Support: durable but private.** What a child needs to start, and what it knows about itself that no config layer holds.
-
-Source: `app.parallel.launch.ChildLaunch`.
-
-- `worktree` (`pathlib.Path`): The child's clone, the run's cwd.
-- `clone` (`CloneReceipt | None`): The receipt for this checkout; an unbound launch cannot drive a checkout.
-- `record_state` (`pathlib.Path`): The state dir of the repository that dispatched the child, where the child's record lives from its first event.
-- `session_id` (`str`): The child's session id.
-- `task` (`str`): The task text, exactly as the child's manifest records it.
-- `task_source` (`Literal['operator', 'model', 'panel']`): Who supplied the task.
-- `sibling_notice` (`str`): The other children at launch, separate from the task and pins.
-- `saved_notice` (`str`): The commit the parent holds for a continued child, as the child's model reads it; empty when the parent holds none beyond the child's base.
-- `pins` (`tuple[str, ...]`): The parent's pins, out of band of the task.
-- `max_usd` (`float | None`): The parent's forwarded `--max-usd`; None keeps the config's.
-- `allowance` (`BudgetAllowance | None`): What the parent had left when the child started, which sets every cap; None for the config's caps.
-- `auto_approve` (`bool`): Whether the parent ran with `--auto-approve`.
-- `away` (`Literal['wait', 'deny', 'approve']`): The child's away mode: `wait` parks a question for `agent6 attach`, `deny` answers it empty.
-- `standing_dir` (`pathlib.Path | None`): The dir that holds the standing answers of the run that answers this child's prompts; None for a child nobody answers.
-- `config` (`pathlib.Path`): The child's config snapshot, beside this file; the child's sole `--config`.
-- `preset` (`str`): The preset the parent runs with, which the child applies in place of selecting one; "" in a file written before the key, where the child selects its own.
-- `settings` (`ModelSettings`): What the driving role runs with.
-- `driver_role` (`str`): The role that names those settings, which the child's manifest records.
-- `parent` (`str`): The session every listing nests the child under.
-- `ancestors` (`tuple[ExecutionRef, ...]`): The executions above the child's, the top one first and the one that launches it last; empty for a judge of `agent6 sessions compare`, which no execution launches.
-- `group` (`str`): The group the child belongs to.
-- `number` (`int`): The child's number, from 1.
-- `gate_source` (`Literal['', 'configured', 'inferred', 'adopted']`): Where the verify gate in the snapshot came from; "" for none.
-- `operator_task` (`str | None`): The task's words before composition; None when they are the task.
-- `limits` (`ChildLimits | None`): The turn cap and deadline the child runs under; None for the config's own.
-- `contract` (`ConversationContract | None`): The bounded conversation a `reviewer` child drives; None for a run child.
-- `continuation` (`str`): The next instruction for the same child; empty starts a new session.
-- `parent_answers` (`bool`): Whether the parent's model holds `answer_child`, so the child's `ask_user` questions go to it.
-
-### CompletionRecord
-
-**Support: durable but private.** What a bounded conversation delivered, written once at its end.
-
-Source: `sessions.completion.CompletionRecord`.
-
-- `text` (`str`): The last response's text, or the finish summary when the model finished.
-- `stop_reason` (`str`): The session's end reason, as the journal's `session.stop` carries it.
-- `output_tokens` (`int`): The output tokens of every attempt.
-- `calls` (`int`): The provider attempts made, retries included.
-- `diagnostics` (`tuple[str, ...]`): What the ceiling or the contract cut, one line each; empty when nothing was.
-- `session_id` (`str`): The reviewer session, empty in legacy records.
-- `review_binding` (`ReviewBinding | None`): The parent-assigned panel, reviewer and target, or null outside a panel.
-- `response_stop_reason` (`str`): The last provider response's stop reason.
-- `response_output_tokens` (`int`): The last response's output tokens.
-- `reasoning_chars` (`int`): The last response's reasoning character count.
-- `asked_for_tools` (`bool`): Whether the last response requested tools.
-
-### DispatchRecord
-
-**Support: durable but private.** The record of one dispatch: one task's children, or one panel's reviewers.
-
-Source: `sessions.child_dispatch.DispatchRecord`.
-
-- `version` (`int`): The record's shape; a newer one refuses the read.
-- `identity` (`str`): The dispatch's id, the group id `<parent>-p<n>`.
-- `source` (`Literal['operator', 'model', 'panel']`): Who asked.
-- `merge_policy` (`Literal['merge', 'record_only', 'rank']`): How the work merges: a task's one child merged, a panel's records imported and nothing merged, or the best-ranked of a task's attempts alone.
-- `ranking` (`RankRecord | None`): A rank merge's order; None before it ranked and under the other policies.
-- `owner` (`str`): The execution that made it.
-- `turn` (`int`): The turn it was dispatched after.
-- `base` (`str`): The chain tip the children were cut from.
-- `spec` (`str`): The task's child spec as given; "" for one default child and for a panel.
-- `parent_node` (`str | None`): The DAG node the task was dispatched under; None without a graph and for a panel.
-- `node_id` (`str | None`): The task held at acceptance, None without a task node.
-- `children` (`tuple[ChildRecord, ...]`): The children, in child order.
-- `state` (`Literal['prepared', 'running', 'settling', 'ranking', 'merging', 'complete']`): How far the dispatch got; `ranking` while a task's judges run.
-- `message` (`str`): The notice of what merged, "" until complete.
-- `delivered` (`bool`): Whether that notice reached the conversation.
-- `written_at` (`float`): When this version of the record was written, as epoch seconds.
-
-### SessionManifest
-
-**Support: durable but private.** The typed manifest.json a session starts with and later stamps.
-
-Source: `sessions.manifest.SessionManifest`.
-
-- `version` (`int`): The manifest shape, MANIFEST_VERSION.
-- `agent6_version` (`str`): The agent6 that wrote it.
-- `session_id` (`str`): The session id.
-- `mode` (`str`): The session mode. No default: it is the privilege gate's only input, and a manifest that lost the key must not read as the more-privileged `run`.
-- `start_ts` (`str`): When the session started.
-- `user_task` (`str`): A 4000-character fallback for listings whose journal is missing.
-- `continued_task` (`str`): The latest resume steer, clipped the same way; the fallback for the continuation line.
-- `base_sha` (`str`): The commit the run's unmerged work starts from: where it started, or the commit a resume continued from after its work merged.
-- `base_branch` (`str`): The branch that commit was on.
-- `review` (`ReviewStamp | None`): What a `/review` session compares, None for any other session.
-- `run_branch` (`str | None`): The run's own branch, or None.
-- `git_control` (`str`): `[git].control` at start; a `model` run has no per-turn chain or branch. The git surfaces refuse through `model_git_refusal`.
-- `models` (`ModelsBrief`): The models the run resolved.
-- `harness` (`HarnessStamp`): The strategy the run started with.
-- `policy` (`PolicyStamp`): The policy the run launched under.
-- `execution_targets` (`dict[str, ExecutionTargetStamp]`): Recorded target facts by reference, empty in historical manifests.
-- `parked` (`ParkedStamp | None`): What a run that was submitted but never started was given, None for any other session; `agent6 resume` starts it fresh and its manifest rewrite clears this.
-- `source_session_id` (`str | None`): The `run --from` source, which contributes context but not this session's mode, checkout or history.
-- `parent_session_id` (`str | None`): The fork parent, or None.
-- `forked_from_turn` (`int | None`): The turn the fork rolled back to, or None.
-- `forked_from_sha` (`str | None`): The commit the fork started on, or None.
-- `worktree` (`pathlib.Path | None`): The absolute path of the linked worktree `agent6 fork` or `run --worktree` added; None for a session in the operator's checkout. An `/undo` fork names its source's.
-- `worktree_git_dir` (`pathlib.Path | None`): The repository git dir granted to a linked checkout's jail, recorded before any model command, including for an operator-owned checkout. Resume and same-checkout forks inherit it; a writable `.git` pointer cannot replace it.
-- `worktree_set_up` (`bool`): Whether the setup command ran in the session's own worktree or clone; a resume runs it only while this is False. A fork's new worktree starts False, and an `/undo` fork carries its source's.
-- `merged` (`MergeStamp | None`): The merge record, None until the run branch is merged.
-- `includes` (`IncludedRun | None`): The unmerged run this run took in under `dirty_tree = "include"`, stamped merged when this run merges; None when it took none, or more than that run's tip.
-- `parallel` (`ParallelLineage | None`): A child's lineage, or None.
-- `placement` (`PlacementStamp | None`): A child's rank and group reference, or None.
-- `comparison` (`ComparisonStamp | None`): The group's ranking and judge spend on its parent, or None.
-
-### StopRequest
-
-**Support: durable but private.** Carry one stop across the worker boundary.
-
-Source: `sessions.ipc.StopRequest`.
-
-- `execution` (`str`): The execution this stop addresses.
-- `now` (`bool`): Interrupt the turn instead of waiting for its end.
-- `by` (`Literal['', 'parent', 'deadline', 'budget', 'parent_exit']`): What stopped a child, empty for a direct stop.
-- `live_children` (`tuple[str, ...] | None`): The descendants counted by the stop command, None for a local stop.
 
 ### `agent6 ps` JSON row
 
 One live session or machine instance.
-
-Source: `ui.cli.ps_cmd._Row`.
 
 - `directory` (`str | None`): The absolute checkout path, or None when the id does not lead back to one.
 - `repo_id` (`str`): The state dir's name for the repo.
@@ -2760,16 +1505,12 @@ Source: `ui.cli.ps_cmd._Row`.
 
 Report open grounded blocks and unreadable evidence without enforcing a merge.
 
-Source: `viewmodel.review.MergeReviewGuard`.
-
 - `open_block_ids` (`tuple[str, ...]`): The IDs of open grounded block findings.
 - `read_failure` (`str | None`): The evidence-read diagnostic that blocks a merge, or null.
 
 ### ReceiptView
 
 Keep a session's evidence derived from its journal and manifest.
-
-Source: `viewmodel.receipt.ReceiptView`.
 
 - `session_id` (`str`): The session identifier.
 - `execution_id` (`str | None`): The last execution identifier, or null when unrecorded.
@@ -2796,8 +1537,6 @@ Source: `viewmodel.receipt.ReceiptView`.
 
 Keep session-wide worker usage from logical model results.
 
-Source: `viewmodel.cache_usage.CacheUsage`.
-
 - `calls` (`int`): Worker results, including those without usage.
 - `reported_calls` (`int`): Worker results with input and cache-read counts.
 - `input_tokens` (`int`): Fresh input on reported calls.
@@ -2814,8 +1553,6 @@ Source: `viewmodel.cache_usage.CacheUsage`.
 
 Keep one summary writer's outcome and reported input.
 
-Source: `viewmodel.cache_usage.SummaryAttempt`.
-
 - `writer` (`str`): The writer selected for this attempt.
 - `model_call_id` (`str`): The matching logical model call.
 - `fallback_reason` (`str`): Why the helper took over, if it did.
@@ -2826,8 +1563,6 @@ Source: `viewmodel.cache_usage.SummaryAttempt`.
 ### ChildView
 
 One child of a session, as the surfaces show it.
-
-Source: `viewmodel.children.ChildView`.
 
 - `session_id` (`str`): The child's session id.
 - `number` (`int`): Its number in its group.
@@ -2860,8 +1595,6 @@ Source: `viewmodel.children.ChildView`.
 
 One dispatch record, as the surfaces show it.
 
-Source: `viewmodel.children.DispatchView`.
-
 - `identity` (`str`): The group id.
 - `source` (`str`): Who dispatched it.
 - `state` (`str`): The record's state, or `unreadable`.
@@ -2870,590 +1603,9 @@ Source: `viewmodel.children.DispatchView`.
 - `message` (`str`): The delivered result, or why the record could not be read.
 - `children` (`tuple[ChildView, ...]`): Its children, in child order.
 
-### FindingAction
-
-Validate an operator request against a known review-state version.
-
-Source: `review_records.FindingAction`.
-
-- `request_id` (`str`): The caller's identifier for idempotent action delivery.
-- `expected_version` (`int`): The review version the caller read.
-- `action` (`Literal['fix', 'resolve', 'reopen']`): The action kind supplied by the route rather than the HTTP body.
-- `resolution` (`FindingResolution | None`): The conclusion for a resolve action, or null.
-- `reason` (`str | None`): The explanation for a reopen action, or null.
-- `resume` (`bool`): Whether the operator approved resuming a stopped session to fix the finding.
-
-### ActionResult
-
-Return the recorded outcome, or an explicit pending delivery.
-
-Source: `app.review.actions.ActionResult`.
-
-- `request_id` (`str`): The caller's action identifier.
-- `finding_id` (`str`): The finding the action targets.
-- `version` (`int`): The review version after the action.
-- `status` (`Literal['resolved', 'reopened', 'submitted', 'failed', 'delivery_unknown', 'queued']`): The action's delivery or completion status.
-- `message` (`str`): The result or next-action explanation.
-
-### BlameLine
-
-One line's last commit; an empty sha marks uncommitted content.
-
-Source: `vcs.git.files.BlameLine`.
-
-- `line` (`int`): The one-based displayed line number.
-- `sha` (`str`): The attribution commit, empty for uncommitted lines.
-- `author` (`str`): The attribution author, or not committed for uncommitted lines.
-- `date` (`str`): The author date in ISO 8601 at the author's offset, empty for uncommitted lines.
-- `filename` (`str`): The file's historical path in the attribution commit.
-- `original_line` (`int`): The one-based historical line number.
-
-### TreeFile
-
-One entry of a tree listing.
-
-Source: `vcs.git.files.TreeFile`.
-
-- `path` (`str`): The repository-relative path.
-- `size` (`int`): The size in bytes; a symlink's is its target's length, a submodule's 0.
-- `kind` (`str`): "file", "symlink" or "submodule".
-- `state` (`str`): "tracked", "untracked", "modified" or "ignored" in the working tree, else "".
-- `target` (`str`): A symlink's target as git or the filesystem stores it, else "".
-
-### ImageBody
-
-One image sent with a message, inline.
-
-Source: `ui.web.server_bodies.ImageBody`.
-
-- `media_type` (`str`): The image's type as the browser read it.
-- `data` (`str`): The image's bytes in base64.
-
-### NewWorkBody
-
-The `/api/session/new` body: a session of `mode` on `task`, under a preset and a model.
-
-Source: `ui.web.server_bodies.NewWorkBody`.
-
-- `mode` (`str`): The session mode to start.
-- `task` (`str`): The operator's task text; empty only with `seed_from` or `images`.
-- `preset` (`str`): The preset override, empty for configured selection.
-- `model` (`str`): The role or provider/model override, empty for configured selection.
-- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | Literal['']`): The reasoning effort override, empty for the one of the picked or configured model.
-- `worktree` (`bool`): Work in a new git worktree (`run --worktree`); run mode only.
-- `seed_from` (`str`): The session whose context seeds the run (`run --from`); a plan becomes the task when `task` is empty.
-- `max_usd` (`float | None`): The metered spend ceiling (`--max-usd`), or null for the config's.
-- `images` (`list[ImageBody]`): The images sent with the task; a run's or a plan's task carries them.
-
-### ParallelPreviewBody
-
-A composer draft to parse without dispatching its tasks.
-
-Source: `ui.web.server_bodies.ParallelPreviewBody`.
-
-- `text` (`str`): The unsent text.
-- `preset` (`str`): The selected preset override.
-- `session_id` (`str`): The run to steer or resume. An empty id starts new work.
-
-### PickBody
-
-A `/model`, `/effort` or `/preset` line, typed where a message starts an execution.
-
-Source: `ui.web.server_bodies.PickBody`.
-
-- `text` (`str`): The line.
-- `mode` (`Literal['run', 'plan', 'ask']`): The mode of new work; a resume keeps the recorded one.
-- `preset` (`str`): The value of the preset picker beside the composer.
-- `model` (`str`): The value of the model picker.
-- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | Literal['']`): The value of the effort picker.
-- `session_id` (`str`): The run to resume. An empty id starts new work.
-
-### SteerBody
-
-Source: `ui.web.server_bodies.SteerBody`.
-
-- `text` (`str`): The instruction.
-- `state` (`str`): For a machine, the state dir the prompt was rendered from; "" is the newest.
-- `images` (`list[ImageBody]`): The images sent with the instruction; a session's ordinary steer carries them.
-
-### ApproveBody
-
-Source: `ui.web.server_bodies.ApproveBody`.
-
-- `id` (`str`): The prompt's id.
-- `answer` (`Literal['yes', 'no', 'session', 'session-deny', 'deny-unlisted']`): The operator's literal choice. The asking side decides what a session answer grants.
-- `state` (`str`): For a machine, the state dir the prompt was rendered from; "" is the newest.
-
-### AnswerBody
-
-An `ask_user` answer: one entry per question, by index.
-
-Source: `ui.web.server_bodies.AnswerBody`.
-
-- `id` (`str`): The question prompt identifier.
-- `answers` (`list[str]`): One answer per question in prompt order.
-- `state` (`str`): The machine execution directory, empty to select the newest.
-- `images` (`list[ImageBody]`): Refused when present: an answer is text.
-
-### DraftBody
-
-An `ask_user` draft: the operator's unsent answers, one entry per question, by index.
-
-Source: `ui.web.server_bodies.DraftBody`.
-
-- `id` (`str`): The question prompt identifier.
-- `draft` (`list[str]`): One entry per question in prompt order, "" for one not drafted.
-- `state` (`str`): The machine execution directory, empty to select the newest.
-
-### MergeBody
-
-Source: `ui.web.server_bodies.MergeBody`.
-
-- `method` (`str`): The merge method override, empty to use config.
-- `titles` (`list[str]`): The title of each commit the merge writes, in the preview's order; "" keeps a commit's own title, and an empty list keeps them all.
-
-### PruneBody
-
-A prune body; `delete_squashed` is the CLI's own opt-in flag.
-
-Source: `ui.web.server_bodies.PruneBody`.
-
-- `delete_squashed` (`bool`): Whether to delete branches confirmed squash-merged by their manifests.
-
-### StopBody
-
-A stop body; `after_turn` lets the current turn's results and auto-commit land.
-
-Source: `ui.web.server_bodies.StopBody`.
-
-- `after_turn` (`bool`): Whether to let the current turn finish before stopping.
-
-### StopChildBody
-
-A stop of one child, posted to the session that dispatched it.
-
-Source: `ui.web.server_bodies.StopChildBody`.
-
-- `child` (`str`): The child's session id.
-
-### ResumeBody
-
-A resume body; each empty field means as the run recorded.
-
-Source: `ui.web.server_bodies.ResumeBody`.
-
-- `text` (`str`): The continuation instruction, empty to continue without new work.
-- `preset` (`str`): The preset override, empty to use the recorded selection.
-- `model` (`str`): The role or provider/model override, empty to use the recorded selection.
-- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | Literal['']`): The reasoning effort override, empty for the recorded or the picked model's one.
-- `merge` (`str`): The branch to merge into the run's work before its first turn, empty for none.
-- `images` (`list[ImageBody]`): The images sent with the instruction.
-
-### MachineCreateBody
-
-Source: `ui.web.server_bodies.MachineCreateBody`.
-
-- `task` (`str`): The machine-authoring task.
-
-### MachineRunBody
-
-A `machine run` body naming a listed machine file.
-
-Source: `ui.web.server_bodies.MachineRunBody`.
-
-- `file` (`str`): The path of a listed machine definition.
-- `restart` (`bool`): Archive the stopped instance before the run.
-
-### MachinePokeBody
-
-A poke body; a JSON `data` payload wins over a `message` string.
-
-Source: `ui.web.server_bodies.MachinePokeBody`.
-
-- `message` (`str`): The text message, used when data is null.
-- `data` (`Any`): The JSON message payload, or null to use message.
-
-### EntryBody
-
-The add-entry form's table, name and string fields.
-
-Source: `ui.web.server_bodies.EntryBody`.
-
-- `table` (`str`): The named config table's dotted path.
-- `name` (`str`): The entry name.
-- `fields` (`dict[str, str]`): Entry field values as strings.
-- `repo` (`bool`): Whether to write repo config rather than global config.
-
-### EntryRemoveBody
-
-The entry, preset and layer named in the removal confirmation.
-
-Source: `ui.web.server_bodies.EntryRemoveBody`.
-
-- `table` (`str`): The named config table's dotted path.
-- `name` (`str`): The entry to remove.
-- `preset` (`str`): The confirmed preset name, or an empty string for no preset.
-- `repo` (`bool`): Whether to remove from repo config rather than global config.
-
-### ReviewerBody
-
-The add-reviewer form's fields and save target.
-
-Source: `ui.web.server_bodies.ReviewerBody`.
-
-- `focus` (`str`): The reviewer's required focus text.
-- `model` (`str`): A role's name or a provider/model route, empty to inherit the reviewer role.
-- `effort` (`str`): The reasoning effort override, empty for the default.
-- `repo` (`bool`): Whether to write repo config rather than global config.
-
-### RemoveReviewerBody
-
-Remove a reviewer only from the roster and destination the operator confirmed.
-
-Source: `ui.web.server_bodies.RemoveReviewerBody`.
-
-- `index` (`int`): The zero-based reviewer position to remove.
-- `repo` (`bool`): Whether to write repo config rather than global config.
-- `preset` (`str`): The selected preset, or an empty string for no preset.
-- `expected` (`ReviewerSnapshot`): The ordered reviewers and the source shown when confirming.
-
-### LoginBody
-
-Source: `ui.web.server_bodies.LoginBody`.
-
-- `secret` (`str`): The server secret as typed, normalized before comparison.
-
-### PresetBody
-
-A preset table to create or remove.
-
-Source: `ui.web.server_bodies.PresetBody`.
-
-- `name` (`str`): The preset name.
-- `repo` (`bool`): Whether to create it in the repo config rather than the global one.
-
-### FixManyBody
-
-A Fix of several findings, or of every open one without a queued Fix.
-
-Source: `ui.web.server_bodies.FixManyBody`.
-
-- `finding_ids` (`tuple[str, ...]`): The findings to fix, in order; empty with `all_open`.
-- `all_open` (`bool`): Fix every open finding without a queued Fix.
-- `request_id` (`str`): The caller's retry identity.
-- `resume` (`bool`): Whether the operator confirmed resuming an idle session to fix.
-
-### GitPathsBody
-
-Files for a Git page stage or unstage.
-
-Source: `ui.web.server_bodies.GitPathsBody`.
-
-- `paths` (`tuple[str, ...]`): The repo-relative paths, at least one.
-
-### GitPathBody
-
-One tracked file for a Git page discard.
-
-Source: `ui.web.server_bodies.GitPathBody`.
-
-- `path` (`str`): The repo-relative path.
-
-### GitCommitBody
-
-A Git page commit of the index.
-
-Source: `ui.web.server_bodies.GitCommitBody`.
-
-- `message` (`str`): The commit message.
-
-### GitBranchBody
-
-A Git page branch to create or switch to.
-
-Source: `ui.web.server_bodies.GitBranchBody`.
-
-- `name` (`str`): The branch name.
-- `start_point` (`str`): For a new branch, the revision to cut from; "" is HEAD.
-
-### GitFetchBody
-
-A Git page fetch from one remote.
-
-Source: `ui.web.server_bodies.GitFetchBody`.
-
-- `remote` (`str`): The remote's name.
-- `pull` (`int | None`): A pull request's number: its `refs/pull/<n>/head` lands at `<remote>/pr/<n>`. None fetches the remote's branches.
-
-### ConfigSetBody
-
-A config write; `unset` removes the key from the target layer instead.
-
-Source: `ui.web.server_bodies.ConfigSetBody`.
-
-- `key` (`str`): The dotted config key.
-- `value` (`str`): The string value parsed by the config writer.
-- `repo` (`bool`): Whether to write repo config rather than global config.
-- `unset` (`bool`): Whether to remove the setting instead of assigning value.
-
-### CloneReceipt
-
-**Support: durable but private.** The independent checkout and state the parent granted for this execution.
-
-Source: `app.parallel.launch.CloneReceipt`.
-
-- `state` (`pathlib.Path`): The clone's project state directory.
-- `directory` (`tuple[int, int]`): The device and inode of the checkout directory.
-- `git` (`tuple[int, int]`): The device and inode of the checkout's git directory.
-
-### BudgetAllowance
-
-**Support: durable but private.** One allowance in the three currencies, each with the cap's meaning.
-
-Source: `budget_usage.BudgetAllowance`.
-
-- `usd` (`float`): The USD cap: -1 unlimited, 0 refuse, > 0 the amount.
-- `tokens` (`int`): The fallback-token cap, the same way.
-- `plan_points` (`float`): The plan percentage-point cap, the same way.
-
-### ModelSettings
-
-**Support: durable but private.** What a role runs with, as a child's record carries it.
-
-Source: `kinds.ModelSettings`.
-
-- `route` (`ModelRoute`): The provider and model.
-- `effort` (`Literal['off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): The reasoning effort, None for the backend's default.
-- `temperature` (`float | None`): The sampling temperature, None for the provider's default.
-- `verify` (`Literal['finish', 'turn', 'never']`): When the harness runs the verify gate.
-- `decompose` (`Literal['off', 'on']`): Whether the run prompt asks for a plan of subtasks first.
-- `task_checkoff` (`bool`): Whether a summary can complete and add tasks.
-- `settled_notice_after_turns` (`int`): The idle turns before the reminder to finish; 0 for none.
-- `stagnation_notice_after_s` (`float`): The seconds with no edit or verify before the notice; 0 for none.
-- `task_finish_retries` (`int`): The finish requests returned for open model-created tasks.
-- `task_stuck_notice_after_turns` (`int`): The turns between reminders on one task; 0 for none.
-
-### ExecutionRef
-
-**Support: durable but private.** Name one execution of one session.
-
-Source: `sessions.journal.ExecutionRef`.
-
-- `session_id` (`str`): Session identifier.
-- `execution_id` (`str`): Execution identifier.
-
-### ChildLimits
-
-**Support: durable but private.** The ceiling a child runs under.
-
-Source: `child_records.ChildLimits`.
-
-- `max_turns` (`int | None`): The turn cap the child's `harness.max_turns` is clamped to; None keeps the config's value.
-- `deadline_at` (`float | None`): The wall-clock second (epoch) the child must have ended by; None for none. Wall-clock, since it crosses the process boundary into the child.
-
-### ConversationContract
-
-**Support: durable but private.** Bound one conversation the Harness drives in place of a worker's.
-
-Source: `kinds.ConversationContract`.
-
-- `system` (`str`): The system prompt, in place of the worker's assembled one.
-- `opening` (`str`): The first user message, in place of the task block.
-- `max_turns` (`int`): The turns allowed, each told which it is; a last turn that still asks for tools ends the conversation `max_turns` with its text kept and those tools not run.
-- `review_binding` (`ReviewBinding | None`): Parent-owned review provenance, or None for other conversations.
-- `allowed_tools` (`tuple[str, ...]`): The tools the parent hands down: the ones its own model is offered now, within the `reviewer` mode's surface.
-- `actor` (`str`): Who makes the calls. An empty label takes the driving role.
-
-### ReviewBinding
-
-**Support: durable but private.** Bind a completion to the parent-assigned panel, reviewer and immutable target.
-
-Source: `review_records.ReviewBinding`.
-
-- `panel_id` (`str`): The parent-assigned panel identity.
-- `reviewer_index` (`int`): The zero-based roster position.
-- `target` (`ReviewTarget`): The exact retained comparison.
-
-### RankRecord
-
-**Support: durable but private.** The ranking recorded before the first merge, so a resume never ranks twice.
-
-Source: `sessions.child_dispatch.RankRecord`.
-
-- `order` (`tuple[str, ...]`): The ranked children's session ids, best first; empty when no child had a result.
-- `ranked_by` (`Literal['judge', 'mechanical']`): `judge` or `mechanical`.
-- `rationale` (`str`): The judges' words; "" for the mechanical order.
-- `winner` (`str`): The child selected to merge; "" when the order crowns none.
-- `fallback` (`str`): Why the mechanical order ranked; "" when judges did.
-
-### ChildRecord
-
-**Support: durable but private.** One child of the dispatch.
-
-Source: `sessions.child_dispatch.ChildRecord`.
-
-- `session_id` (`str`): The child's session id, fixed before launch.
-- `number` (`int`): Its number in the group.
-- `task` (`str`): Its task text.
-- `queue_order` (`int`): Its place in the execution's submission order; zero on older records.
-- `submitted` (`bool`): Whether the parent handed this launch to the spawner.
-- `prior` (`ChildRecord | None`): The child a waiting continuation replaces if submitted.
-- `settings` (`ModelSettings | None`): The resolved selector, None for the worker's own settings.
-- `pins` (`tuple[str, ...]`): The instructions in force when work was accepted.
-- `model` (`str | None`): Its selector, None for the worker's own settings.
-- `limits` (`ChildLimits | None`): Its turn cap and deadline, None for the config's own.
-- `continuation` (`ContinuationRecord | None`): The latest continuation, or None for the initial execution.
-- `detached` (`bool`): Whether this child's follow-up leaves the dispatch's final task alone.
-- `end` (`ChildEnd | None`): How its latest execution ended, as the parent recorded it; None until it ended.
-- `import_error` (`str`): Why its work did not import, independent of how it ended.
-- `continue_error` (`str`): Why a resumed parent cannot continue it; empty when it can, or when no resume has looked.
-- `report` (`str`): What it said at its end, its finish summary; "" until its end was recorded or when it gave none.
-- `reported` (`bool`): Whether its parent's conversation holds the notice of its end.
-- `usage` (`UsageRecord | None`): What it used, None until settled with known usage.
-- `settled` (`bool`): Whether its usage was charged; False while it is unknown.
-- `merge` (`ChildMerge | None`): What the parent did with its work; None until the merge step handled it.
-- `merge_request` (`MergeRequest | None`): The explicit request to merge retained work; None before one.
-
-### ReviewStamp
-
-**Support: durable but private.** What a `/review` session compares, kept for its resume and its fork.
-
-Source: `sessions.manifest.ReviewStamp`.
-
-- `base_commit` (`str | None`): The base commit, or null for a comparison of trees only, as in `ReviewTarget`.
-- `base_tree` (`str`): The base's tree, whose AGENTS.md binds the review and its fork.
-- `refs` (`tuple[tuple[str, str], ...]`): The branches and tags the review's range names, with the object each pointed at; a clone made for the session or its fork sets them.
-
-### ModelsBrief
-
-**Support: durable but private.** The models the run resolved.
-
-Source: `sessions.manifest.ModelsBrief`.
-
-- `driver` (`ModelBrief | None`): The model that drove the run, the worker or a plan's planner; None unset.
-- `reviewer` (`ModelBrief | None`): The reviewer; None unset.
-- `helper` (`ModelBrief | None`): The helper; None unset.
-- `reviewers` (`dict[str, ModelBrief]`): Each reviewer's facts, in roster order, labelled by index and focus.
-- `driver_role` (`str`): The role whose keys the driver uses; empty in a record without one, which ran as the role of its mode.
-
-### HarnessStamp
-
-**Support: durable but private.** The in-loop strategy the run started with, so `resume` re-applies it.
-
-Source: `sessions.manifest.HarnessStamp`.
-
-- `review_when` (`str`): `[review].when` at launch.
-- `preset` (`str`): The preset in force at launch.
-- `gate` (`GateStamp`): The pinned gate, its source and this execution's availability.
-- `preset_source` (`Literal['default', 'global', 'repo', 'flag']`): The layer that named the preset, whose place among the config layers the preset keeps: `global`, `repo`, `flag` for `--preset`, or `default` for none of them.
-
-### PolicyStamp
-
-**Support: durable but private.** The policy the run launched under, so every surface and `agent6 exec` read one record.
-
-Source: `sessions.manifest.PolicyStamp`.
-
-- `run_commands` (`str`): `[sandbox].run_commands` at launch, its `auto` resolved to `allow` or `ask`; the configured word when the stamp names no level.
-- `isolation` (`str`): `[sandbox].isolation` at launch.
-- `network` (`str`): The network the run's commands join, `session` or `host`; "" when the stamp names no level. A manifest an older agent6 wrote holds the configured word.
-- `commit_per_turn` (`bool`): `[git].commit_per_turn` for the live execution; False means a dirty tree at the end is the deliverable, never a stranded commit.
-
-### ExecutionTargetStamp
-
-The persistence-safe projection of an ExecutionTarget, with unknown facts preserved.
-
-Source: `kinds.ExecutionTargetStamp`.
-
-- `transport` (`str`): The recorded command transport, distinct from local confinement.
-- `host_root` (`pathlib.Path`): The host workspace used by file tools.
-- `command_root` (`pathlib.Path`): The workspace used by commands.
-- `user` (`str | None`): The selected command user, or None when unobserved.
-- `home` (`str | None`): The command HOME, or None when unobserved.
-- `environment` (`ExecutionEnvironmentPolicy`): Inheritance policy and variable names, without values.
-- `controls` (`tuple[EffectiveControl, ...]`): Configured and effective controls with their enforcement owners.
-- `runtime_id` (`str | None`): Observed runtime identity, or None when unknown.
-- `container_id` (`str | None`): Observed container identity, or None when unknown.
-- `launcher_instance` (`str | None`): Supervisor-reported instance identity, or None when unknown.
-- `protocol_version` (`int | None`): Observed supervisor protocol version, or None without a handshake.
-- `launcher_digest` (`str | None`): The launcher binary's `sha256:<hex>` where it was transferred, or None when unobserved.
-- `lifecycle_ref` (`str | None`): Recorded lifecycle ownership reference, or None when unknown.
-
-### ParkedStamp
-
-**Support: durable but private.** What the operator gave a run that was submitted but never started.
-
-Source: `sessions.manifest.ParkedStamp`.
-
-- `task` (`str`): The verbatim task.
-- `operator_task` (`str | None`): The task before composition, or null when not recorded.
-- `reason` (`str`): Why it was parked: the checkout was busy, or the tree was dirty and the operator chose to wait.
-- `pins` (`tuple[str, ...]`): The `--pin` instructions, in order.
-- `standing` (`str | None`): The `--standing` goal, or null.
-- `parallel` (`tuple[ParkedParallel, ...]`): The tasks of `--parallel` or `/parallel`, in order.
-
-### MergeStamp
-
-The record of the run branch's merge.
-
-Source: `sessions.manifest.MergeStamp`.
-
-- `into` (`str`): The base branch.
-- `sha` (`str`): The merge commit in the base, or NO_MERGE_COMMIT.
-- `ts` (`str`): When it was merged.
-- `tip` (`str`): The run branch tip that was merged. `sessions prune --delete-squashed` deletes only while the branch still points here: a resumed run's later commits exist in no other ref.
-- `into_tip` (`str`): For a merge that added nothing, the base's own tip at the time, the commit that already held the run's content; the delete checks it as it checks `sha`.
-- `via` (`str`): The run whose merge included this one, when a later run took its work in under `dirty_tree = "include"`; "" for the run's own merge.
-- `method` (`Literal['ff_only', 'merge', 'squash', 'tasks'] | None`): The merge method, or null when unrecorded.
-- `target_before` (`str | None`): The target commit before the merge, "" for a target that had no commit, or null when unrecorded.
-
-### IncludedRun
-
-**Support: durable but private.** An unmerged run whose whole work this run's start tree held and its commits carry.
-
-Source: `sessions.manifest.IncludedRun`.
-
-- `session_id` (`str`): That run.
-- `tip` (`str`): Its chain tip at this run's start, the tree this run started on.
-
-### ParallelLineage
-
-**Support: durable but private.** A child's place.
-
-Source: `sessions.manifest.ParallelLineage`.
-
-- `group` (`str`): The group it was dispatched in: `<parent>-p1` for `run --parallel`, `<parent>-p<n>` for a `/parallel` group.
-- `number` (`int`): Its number in the group.
-- `parent` (`str`): The session that dispatched it, which every listing nests it under.
-
-### PlacementStamp
-
-**Support: durable but private.** A child's auto-compare placement.
-
-Source: `sessions.manifest.PlacementStamp`.
-
-- `rank` (`int`): The child's place, 1 first.
-- `of` (`int`): How many children were ranked.
-- `winner` (`bool`): The child ranked first.
-- `group` (`str`): The comparison group recorded on its parent.
-
-### ComparisonStamp
-
-**Support: durable but private.** A group's ranking and judge spend, owned by its parent.
-
-Source: `sessions.manifest.ComparisonStamp`.
-
-- `group` (`str`): The comparison group id.
-- `ranking` (`tuple[str, ...]`): The ranked child ids, best first.
-- `ranked_by` (`Literal['judge', 'mechanical']`): The ranking method, `judge` or `mechanical`.
-- `rationale` (`str`): The judge's reason, at most 2000 characters; empty for mechanical ranking.
-- `judge_cost_usd` (`float`): The group's judge spend in USD, zero when no judge call was made.
-- `judge_cost_partial` (`bool`): The cost is a lower bound because some judge usage was unpriced or unknown.
-
 ### SessionCore
 
 The facts both folds share: the lifecycle and the usage.
-
-Source: `viewmodel.session.records.SessionCore`.
 
 - `lifecycle` (`Lifecycle`): Where the session stands.
 - `budget` (`BudgetView`): Its usage, each amount with one lifetime.
@@ -3462,8 +1614,6 @@ Source: `viewmodel.session.records.SessionCore`.
 ### TaskNodeView
 
 One node of the live task tree, flattened in DFS pre-order with its depth.
-
-Source: `viewmodel.session.records.TaskNodeView`.
 
 - `id` (`str`): The graph's id for the task.
 - `title` (`str`): The task's title.
@@ -3481,8 +1631,6 @@ Source: `viewmodel.session.records.TaskNodeView`.
 
 The last model call and what it streamed.
 
-Source: `viewmodel.session.records.ModelCallView`.
-
 - `actor` (`str`): Who made the model call.
 - `model` (`str`): The model called.
 - `in_flight` (`bool`): The call has not returned.
@@ -3495,8 +1643,6 @@ Source: `viewmodel.session.records.ModelCallView`.
 ### ToolCallView
 
 One tool call in the bounded history.
-
-Source: `viewmodel.session.records.ToolCallView`.
 
 - `name` (`str`): The tool's name.
 - `args_preview` (`str`): The args rendered with each value truncated, for the inline table.
@@ -3515,8 +1661,6 @@ Source: `viewmodel.session.records.ToolCallView`.
 
 The last verify gate run.
 
-Source: `viewmodel.session.records.VerifyView`.
-
 - `command` (`tuple[str, ...]`): The gate's argv.
 - `exit_code` (`int | None`): The exit code, None when no exit was observed.
 - `duration_s` (`float`): How long it ran.
@@ -3529,8 +1673,6 @@ Source: `viewmodel.session.records.VerifyView`.
 ### ReviewView
 
 Fold durable review evidence in journal append order.
-
-Source: `viewmodel.review.ReviewView`.
 
 - `panels` (`tuple[PanelView, ...]`): Recorded review panels in append order.
 - `findings` (`tuple[FindingView, ...]`): Findings with their observations and action history.
@@ -3547,8 +1689,6 @@ Source: `viewmodel.review.ReviewView`.
 
 The run's container as the journal tells it: a start in progress, then the lease held.
 
-Source: `viewmodel.session.records.EnvironmentView`.
-
 - `execution_id` (`str | None`): The execution that started or acquired it; the lease rows precede `session.start`, so the start keeps a view bound to its own execution.
 - `starting` (`tuple[str, ...]`): The start command running, () when none runs.
 - `role` (`str`): owner or borrower; "" before the run holds the container.
@@ -3561,8 +1701,6 @@ Source: `viewmodel.session.records.EnvironmentView`.
 
 Fold immutable target history and its current execution binding.
 
-Source: `evidence.ExecutionTargets`.
-
 - `recorded` (`tuple[ExecutionTargetEvidence, ...]`): Valid target stamps in observation order.
 - `current` (`ExecutionTargetEvidence | None`): The prepared or started execution's target, None when unproved.
 - `error` (`str`): The latest target record's validation error, empty for a valid record.
@@ -3570,8 +1708,6 @@ Source: `evidence.ExecutionTargets`.
 ### BudgetView
 
 The run's usage as every surface shows it, each amount with one lifetime.
-
-Source: `viewmodel.session.records.BudgetView`.
 
 - `session` (`SessionUsage`): The usage across every execution.
 - `tracker` (`TrackerUsage`): The current budget tracker's usage beside its caps.
@@ -3581,8 +1717,6 @@ Source: `viewmodel.session.records.BudgetView`.
 ### ApprovalPrompt
 
 One approval the run asked for.
-
-Source: `viewmodel.session.records.ApprovalPrompt`.
 
 - `id` (`str`): The prompt's id.
 - `prompt` (`str`): The prompt's words.
@@ -3596,8 +1730,6 @@ Source: `viewmodel.session.records.ApprovalPrompt`.
 ### QuestionPrompt
 
 An `ask_user` prompt: related questions the operator answers together.
-
-Source: `viewmodel.session.records.QuestionPrompt`.
 
 - `id` (`str`): The prompt's id.
 - `questions` (`tuple[Question, ...]`): The questions asked.
@@ -3615,8 +1747,6 @@ Source: `viewmodel.session.records.QuestionPrompt`.
 
 One auto-commit diff plus the task in focus when it was made.
 
-Source: `viewmodel.session.records.DiffView`.
-
 - `patch` (`str`): The auto-commit's unified patch.
 - `task_id` (`str | None`): The task in focus when the commit was made, or null.
 - `sha` (`str`): The auto-commit identifier.
@@ -3627,8 +1757,6 @@ Source: `viewmodel.session.records.DiffView`.
 
 One per-turn commit of the run, which the dashboards select among.
 
-Source: `viewmodel.session.records.RunCommit`.
-
 - `turn` (`int`): The turn that produced the commit.
 - `sha` (`str`): The commit identifier.
 - `subject` (`str`): The commit's subject.
@@ -3636,8 +1764,6 @@ Source: `viewmodel.session.records.RunCommit`.
 ### MachineStateView
 
 One state in the overview: its name, kind and position.
-
-Source: `viewmodel.machine.state.MachineStateView`.
 
 - `name` (`str`): The state's name.
 - `kind` (`str`): The state's kind from the spec.
@@ -3648,8 +1774,6 @@ Source: `viewmodel.machine.state.MachineStateView`.
 ### TransitionView
 
 One journaled transition: state --label--> goto.
-
-Source: `viewmodel.machine.state.TransitionView`.
 
 - `seq` (`int`): The transition's sequence number.
 - `state` (`str`): The state left.
@@ -3662,8 +1786,6 @@ Source: `viewmodel.machine.state.TransitionView`.
 
 How a drive ended.
 
-Source: `machine.contracts.MachineResult`.
-
 - `status` (`Literal['ok', 'failed', 'incomplete', 'waiting', 'stopped']`): `ok` or `failed` from a journaled end; `incomplete` for a replay that ends before a terminal; `waiting` for an `--exit-on-wait` park; `stopped` for a stop.
 - `reason` (`str`): The terminal's reason, the failure, or where the machine parked.
 - `state` (`str`): The state the machine is in.
@@ -3673,8 +1795,6 @@ Source: `machine.contracts.MachineResult`.
 
 One journaled `machine.notify` (a state's `notify` message), in order.
 
-Source: `viewmodel.machine.state.NotificationView`.
-
 - `ts` (`str`): The journaled notification time.
 - `state` (`str`): The state that emitted the notification.
 - `message` (`str`): The notification text.
@@ -3683,8 +1803,6 @@ Source: `viewmodel.machine.state.NotificationView`.
 ### VerificationEvidence
 
 Record one verification attempt and the content it observed.
-
-Source: `evidence.VerificationEvidence`.
 
 - `verify_id` (`str | None`): The verification attempt identifier, or null when unrecorded.
 - `execution_id` (`str | None`): The execution that ran the attempt, or null when unrecorded.
@@ -3709,18 +1827,27 @@ Source: `evidence.VerificationEvidence`.
 
 Explain reversal from recorded git facts without executing it.
 
-Source: `viewmodel.receipt.RevertPlan`.
-
 - `kind` (`Literal['not_recorded', 'squash', 'tasks', 'merge', 'ff_only', 'manual']`): The reversal method supported by the recorded evidence.
 - `commits` (`tuple[str, ...]`): The commits to reverse in order.
 - `mainline` (`int | None`): The merge parent to keep, or null when not needed.
 - `explanation` (`str`): The evidence supporting the plan or requiring manual inspection.
 
+### MergeStamp
+
+The record of the run branch's merge.
+
+- `into` (`str`): The base branch.
+- `sha` (`str`): The merge commit in the base, or NO_MERGE_COMMIT.
+- `ts` (`str`): When it was merged.
+- `tip` (`str`): The run branch tip that was merged. `sessions prune --delete-squashed` deletes only while the branch still points here: a resumed run's later commits exist in no other ref.
+- `into_tip` (`str`): For a merge that added nothing, the base's own tip at the time, the commit that already held the run's content; the delete checks it as it checks `sha`.
+- `via` (`str`): The run whose merge included this one, when a later run took its work in under `dirty_tree = "include"`; "" for the run's own merge.
+- `method` (`Literal['ff_only', 'merge', 'squash', 'tasks'] | None`): The merge method, or null when unrecorded.
+- `target_before` (`str | None`): The target commit before the merge, "" for a target that had no commit, or null when unrecorded.
+
 ### ExecutionTargetEvidence
 
 Bind observed target facts to an execution, without inventing launcher identity.
-
-Source: `evidence.ExecutionTargetEvidence`.
 
 - `target_id` (`str`): A host-issued evidence reference, not a launcher instance identifier.
 - `execution_id` (`str | None`): The execution that selected the target, or None when unrecorded.
@@ -3729,8 +1856,6 @@ Source: `evidence.ExecutionTargetEvidence`.
 ### SetupEvidence
 
 Retain setup identity and output independently of later baseline attempts.
-
-Source: `evidence.SetupEvidence`.
 
 - `execution_id` (`str | None`): The execution that ran setup, or None when unrecorded.
 - `target_id` (`str | None`): The setup target reference, or None when unrecorded.
@@ -3745,8 +1870,6 @@ Source: `evidence.SetupEvidence`.
 
 Record whether the command owner confirmed job settlement, not environment shutdown.
 
-Source: `evidence.JobsObservation`.
-
 - `execution_id` (`str | None`): The execution whose jobs were observed, or None when unrecorded.
 - `target_id` (`str | None`): The observed target reference, or None when unrecorded.
 - `outcome` (`Literal['settled', 'unknown']`): Whether the command owner confirmed settlement.
@@ -3756,8 +1879,6 @@ Source: `evidence.JobsObservation`.
 
 Record an environment lifecycle observation without granting stop authority.
 
-Source: `evidence.EnvironmentObservation`.
-
 - `execution_id` (`str | None`): The execution observing the lifecycle, or None when unrecorded.
 - `target_id` (`str | None`): The observed target reference, or None when unrecorded.
 - `outcome` (`Literal['left_running', 'stopped', 'unknown', 'not_applicable']`): The observed lifecycle state; not_applicable means the host is not managed.
@@ -3766,8 +1887,6 @@ Source: `evidence.EnvironmentObservation`.
 ### AcquisitionObservation
 
 Record the container lease an execution acquired, as the lifecycle said it.
-
-Source: `evidence.AcquisitionObservation`.
 
 - `execution_id` (`str | None`): The acquiring execution, or None when unrecorded.
 - `lifecycle_ref` (`str`): The lease key, the target's `lifecycle_ref`.
@@ -3780,8 +1899,6 @@ Source: `evidence.AcquisitionObservation`.
 
 Identify the child's full gate pass covering the parent's final tree.
 
-Source: `sessions.journal.ChildVerification`.
-
 - `session_id` (`str`): The child that ran the gate.
 - `verify_id` (`str`): The attempt id in the child's journal.
 - `tree` (`str`): The git tree the child verified.
@@ -3791,8 +1908,6 @@ Source: `sessions.journal.ChildVerification`.
 
 Split a session's own calls from those charged through child settlement.
 
-Source: `token_usage.TokenBreakdown`.
-
 - `parent` (`TokenCounts`): Usage from the session's own provider calls.
 - `children` (`TokenCounts`): Usage charged through the settlement of attempts and reviewers.
 
@@ -3800,16 +1915,12 @@ Source: `token_usage.TokenBreakdown`.
 
 Record the non-default settings of one execution.
 
-Source: `sessions.journal.ExecutionSettings`.
-
 - `execution_id` (`str`): The execution whose settings were observed.
 - `settings` (`tuple[SettingObservation, ...]`): The observed settings.
 
 ### ChildEnd
 
 How one execution of a child ended, and what it left.
-
-Source: `child_records.ChildEnd`.
 
 - `status` (`Literal['never_started', 'finished', 'stopped', 'failed']`): `never_started` (its worker never reported a start; it used nothing), `finished` (it ended by itself and left a result), `stopped` (it was stopped and left a result up to the stop; agent6 never merges it by itself) or `failed` (it ended and the parent holds no result).
 - `stopped_by` (`Literal['', 'parent', 'deadline', 'budget', 'parent_exit']`): What stopped the child: its parent, its deadline, the run's budget or the end of the execution that started it. Empty for a direct stop or no stop.
@@ -3824,150 +1935,14 @@ Source: `child_records.ChildEnd`.
 
 What the parent did with a child's work.
 
-Source: `child_records.ChildMerge`.
-
 - `status` (`Literal['merged', 'no_changes', 'conflict', 'failed', 'retained']`): `merged` (the work is in the parent's chain), `no_changes` (the parent holds nothing to merge), `conflict` (the merge stopped on conflicts; the end's ref keeps the work), `failed` (the merge could not run or was refused) or `retained` (agent6 merged nothing, by rule; the end's ref holds the work).
 - `sha` (`str`): The merge commit; "" unless merged.
 - `conflicts` (`tuple[str, ...]`): The files in conflict; empty unless the git could name them.
 - `error` (`str`): Why the merge failed or was refused; "" otherwise.
 
-### FindingResolution
-
-Record the operator's conclusion without inferring verification success.
-
-Source: `review_records.FindingResolution`.
-
-- `disposition` (`Literal['fixed', 'false_positive', 'intentional', 'wont_fix', 'duplicate', 'pre_existing']`): The operator's conclusion about the finding.
-- `reason` (`str`): The operator's explanation.
-- `duplicate_of` (`str | None`): The other finding for a duplicate resolution, or null.
-- `commit` (`str | None`): The associated correction commit, or null.
-- `verify_id` (`str | None`): The associated verification attempt, or null.
-
-### ReviewerSnapshot
-
-The reviewer roster confirmed for removal.
-
-Source: `config.write_entries.ReviewerSnapshot`.
-
-- `roster` (`tuple[ReviewerConfig, ...]`): The ordered entries in the roster to edit.
-- `source` (`str`): The config source shown when confirming.
-
-### ModelRoute
-
-**Support: durable but private.** A provider and a model on it, the pair every model choice resolves to.
-
-Source: `kinds.ModelRoute`.
-
-- `provider` (`str`): The provider entry.
-- `model` (`str`): The model id.
-
-### ReviewTarget
-
-Identify the immutable trees and path coverage of a review.
-
-Source: `review_records.ReviewTarget`.
-
-- `base_commit` (`str | None`): The base commit, or null for a tree-only comparison.
-- `base_tree` (`str`): The immutable base tree identifier.
-- `head_commit` (`str | None`): The head commit, or null for a working-tree snapshot.
-- `head_tree` (`str`): The immutable head tree identifier.
-- `snapshot_commit` (`str`): The commit retaining the reviewed tree.
-- `paths` (`tuple[str, ...]`): The reviewed path scope, empty for all paths.
-- `source` (`Literal['revisions', 'worktree']`): Whether the comparison came from revisions or the working tree.
-- `hidden_paths` (`tuple[str, ...]`): Paths withheld from the review.
-- `snapshot_ref` (`str`): The session-owned hidden ref retaining the comparison; empty on old records.
-
-### ContinuationRecord
-
-**Support: durable but private.** The latest continuation's instruction and accounting baseline.
-
-Source: `sessions.child_dispatch.ContinuationRecord`.
-
-- `sequence` (`int`): The continuation number, starting at 1.
-- `owner` (`str`): The parent execution that started the continuation.
-- `instruction` (`str`): The parent's next instruction.
-- `usage_before` (`UsageRecord`): The cumulative child usage charged before this continuation.
-
-### UsageRecord
-
-**Support: durable but private.** What a child used, as settled against the parent.
-
-Source: `sessions.child_dispatch.UsageRecord`.
-
-- `usd` (`float`): The child's USD cap reading.
-- `usd_observed_credits` (`float`): Balance declines inside that reading.
-- `credit_readings` (`tuple[Reading, ...]`): Account balances folded into the parent's reading.
-- `usd_partial` (`bool`): Whether unpriced calls make it a lower bound.
-- `tokens` (`int`): Its fallback-ledger tokens.
-- `model_tokens` (`TokenCounts`): Its cumulative fresh input and output, including settled descendants.
-
-### MergeRequest
-
-**Support: durable but private.** A child's requested merge and its delivery state.
-
-Source: `sessions.child_dispatch.MergeRequest`.
-
-- `result` (`ChildMerge | None`): The merge outcome; None while the request awaits a turn boundary.
-- `delivered` (`bool`): Whether the parent's conversation holds the outcome.
-
-### ModelBrief
-
-**Support: durable but private.** The route and effective effort of a resolved role.
-
-Source: `sessions.manifest.ModelBrief`.
-
-- `provider` (`str`): The configured provider name.
-- `model` (`str`): The provider's model identifier.
-- `effort` (`str | None`): The effective effort; None sends no value.
-- `effort_source` (`str`): The origin, including inheritance; empty when not recorded.
-
-### GateStamp
-
-**Support: durable but private.** The pinned gate and its availability for this execution.
-
-Source: `sessions.manifest.GateStamp`.
-
-- `command` (`tuple[str, ...]`): The pinned argv.
-- `source` (`Literal['', 'configured', 'inferred', 'adopted']`): `configured` from operator config, `inferred` from repo signals, `adopted` mid-run, or "" for no gate.
-- `availability` (`Literal['ready', 'pending', 'withheld']`): `ready` after resolution, `pending` before resolution, or `withheld` when this execution cannot run the command.
-
-### ExecutionEnvironmentPolicy
-
-Persist environment policy and variable names, never their potentially secret values.
-
-Source: `kinds.ExecutionEnvironmentPolicy`.
-
-- `inherit` (`bool`): Whether commands inherit the target environment before applying variables.
-- `variable_names` (`tuple[str, ...]`): Names explicitly supplied to commands, sorted; values are omitted.
-
-### EffectiveControl
-
-One configured sandbox leaf and the enforcement actually selected for it.
-
-Source: `kinds.EffectiveControl`.
-
-- `leaf` (`str`): The sandbox configuration field.
-- `configured` (`str | int | tuple[str, ...]`): Its configured value before target resolution.
-- `effective` (`str | int | tuple[str, ...]`): Its resolved value for this target.
-- `behaviour` (`str`): The control's effective behaviour.
-- `owner` (`Literal['agent6', 'container', 'host file tools', 'unsupported']`): What enforces the control, or unsupported when it is not enforced.
-- `probe` (`Literal['not probed', 'resolved', 'prepared']`): How far target preparation confirmed the control.
-- `reason` (`str`): The refusal or warning reason, if any.
-
-### ParkedParallel
-
-**Support: durable but private.** One task a parked start hands to children in place of its first model call.
-
-Source: `sessions.manifest.ParkedParallel`.
-
-- `spec` (`str`): The child spec; "" is one default child.
-- `task` (`str`): The task text its children work on.
-
 ### Lifecycle
 
 Where a session stands, as every fold reads it.
-
-Source: `viewmodel.session.records.Lifecycle`.
 
 - `started` (`bool`): An execution has begun; a parked or created run has none.
 - `finished` (`bool`): A session.stop was folded and no later execution began.
@@ -3995,8 +1970,6 @@ Source: `viewmodel.session.records.Lifecycle`.
 
 A purchased-credit balance when it was observed, before any child settlement.
 
-Source: `credit_usage.Reading`.
-
 - `account` (`str`): A fingerprint of the account ID, or the provider entry if the ID is absent.
 - `observed_ns` (`int`): When the observer received the reading, in Unix nanoseconds.
 - `balance_usd` (`float`): The balance in dollars.
@@ -4004,8 +1977,6 @@ Source: `credit_usage.Reading`.
 ### PanelView
 
 Keep a panel's roster, grounded verdicts and completion evidence.
-
-Source: `viewmodel.review.PanelView`.
 
 - `panel_id` (`str`): The panel identifier.
 - `execution_id` (`str`): The execution that requested the panel.
@@ -4023,8 +1994,6 @@ Source: `viewmodel.review.PanelView`.
 
 Keep a finding's observations and operator history independently of panel verdicts.
 
-Source: `viewmodel.review.FindingView`.
-
 - `finding_id` (`str`): The durable finding identifier.
 - `observations` (`tuple[FindingObservation, ...]`): The finding's observations in journal order.
 - `status` (`Literal['open', 'resolved']`): Whether the finding is open or resolved.
@@ -4039,17 +2008,27 @@ Source: `viewmodel.review.FindingView`.
 
 Count open findings by their grounded severity.
 
-Source: `viewmodel.review.SeverityCounts`.
-
 - `block` (`int`): The number of open grounded block findings.
 - `warn` (`int`): The number of open grounded warning findings.
 - `nit` (`int`): The number of open grounded nit findings.
 
+### ReviewTarget
+
+Identify the immutable trees and path coverage of a review.
+
+- `base_commit` (`str | None`): The base commit, or null for a tree-only comparison.
+- `base_tree` (`str`): The immutable base tree identifier.
+- `head_commit` (`str | None`): The head commit, or null for a working-tree snapshot.
+- `head_tree` (`str`): The immutable head tree identifier.
+- `snapshot_commit` (`str`): The commit retaining the reviewed tree.
+- `paths` (`tuple[str, ...]`): The reviewed path scope, empty for all paths.
+- `source` (`Literal['revisions', 'worktree']`): Whether the comparison came from revisions or the working tree.
+- `hidden_paths` (`tuple[str, ...]`): Paths withheld from the review.
+- `snapshot_ref` (`str`): The session-owned hidden ref retaining the comparison; empty on old records.
+
 ### SessionUsage
 
 The session's usage across every execution, what the listings' usage cell shows.
-
-Source: `viewmodel.session.records.SessionUsage`.
 
 - `usd_observed_credits` (`float`): The account balance declines inside those readings.
 - `usd` (`float`): The USD cap readings banked across executions.
@@ -4061,8 +2040,6 @@ Source: `viewmodel.session.records.SessionUsage`.
 ### TrackerUsage
 
 The current budget tracker's usage beside the caps that bound it.
-
-Source: `viewmodel.session.records.TrackerUsage`.
 
 - `input_tokens` (`int | None`): Input tokens; None until a budget row carries the counters.
 - `output_tokens` (`int | None`): Output tokens; None until a budget row carries the counters.
@@ -4085,8 +2062,6 @@ Source: `viewmodel.session.records.TrackerUsage`.
 
 The latest reading of a subscription account: an observation of the account, not the run.
 
-Source: `viewmodel.session.records.AccountReading`.
-
 - `provider` (`str`): The provider entry whose account was read; "" in a journal written before the reading named it.
 - `used_percent` (`float`): The binding window's used percent.
 - `resets_at` (`float`): When the binding window resets, as epoch seconds; 0 when unknown.
@@ -4100,8 +2075,6 @@ Source: `viewmodel.session.records.AccountReading`.
 
 The command sandbox of the child whose approval its parent relays.
 
-Source: `kinds.ApprovalSandbox`.
-
 - `isolation` (`str`): The child's effective sandbox.isolation.
 - `network` (`str`): The child's effective sandbox.network.
 
@@ -4109,16 +2082,30 @@ Source: `kinds.ApprovalSandbox`.
 
 One question within an `ask_user` prompt.
 
-Source: `viewmodel.session.records.Question`.
-
 - `question` (`str`): The question's text.
 - `options` (`tuple[str, ...]`): Selectable presets; the operator may also type a free-text answer.
+
+### ExecutionTargetStamp
+
+The persistence-safe projection of an ExecutionTarget, with unknown facts preserved.
+
+- `transport` (`str`): The recorded command transport, distinct from local confinement.
+- `host_root` (`pathlib.Path`): The host workspace used by file tools.
+- `command_root` (`pathlib.Path`): The workspace used by commands.
+- `user` (`str | None`): The selected command user, or None when unobserved.
+- `home` (`str | None`): The command HOME, or None when unobserved.
+- `environment` (`ExecutionEnvironmentPolicy`): Inheritance policy and variable names, without values.
+- `controls` (`tuple[EffectiveControl, ...]`): Configured and effective controls with their enforcement owners.
+- `runtime_id` (`str | None`): Observed runtime identity, or None when unknown.
+- `container_id` (`str | None`): Observed container identity, or None when unknown.
+- `launcher_instance` (`str | None`): Supervisor-reported instance identity, or None when unknown.
+- `protocol_version` (`int | None`): Observed supervisor protocol version, or None without a handshake.
+- `launcher_digest` (`str | None`): The launcher binary's `sha256:<hex>` where it was transferred, or None when unobserved.
+- `lifecycle_ref` (`str | None`): Recorded lifecycle ownership reference, or None when unknown.
 
 ### TokenCounts
 
 Hold reported counts; a missing count stays unknown through a sum or a delta.
-
-Source: `token_usage.TokenCounts`.
 
 - `input_tokens` (`int | None`): Fresh input tokens, or null when unreported.
 - `output_tokens` (`int | None`): Output tokens, or null when unreported.
@@ -4126,8 +2113,6 @@ Source: `token_usage.TokenCounts`.
 ### SettingObservation
 
 Keep one non-default setting as evidence, never as config.
-
-Source: `sessions.journal.SettingObservation`.
 
 - `key` (`str`): The dotted config key.
 - `value` (`str | float | int | bool | None`): The value as `agent6 config show` prints it; *** where that masks it.
@@ -4138,26 +2123,12 @@ Source: `sessions.journal.SettingObservation`.
 
 The last measured conversation size and activity of a child.
 
-Source: `child_records.ChildContext`.
-
 - `tokens` (`int | None`): Full provider input at its last measured call; None when unknown.
 - `last_run_at` (`float | None`): Epoch of its last journal activity when it ended; None when unknown.
-
-### ReviewerConfig
-
-One reviewer's focus and optional model settings.
-
-Source: `config.harness_config.ReviewerConfig`.
-
-- `focus` (`str`): A short review stance.
-- `model` (`str | None`): A role's name or a provider/model route; inherits the reviewer role when unset.
-- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; when unset, the value of the role that `model` names, else the reviewer role's; `effort = "off"` an explicit override
 
 ### ReviewerAssignment
 
 Identify the resolved route and settings of one reviewer.
-
-Source: `review_records.ReviewerAssignment`.
 
 - `reviewer_index` (`int`): The reviewer's zero-based position in the roster.
 - `model_route` (`str`): The resolved provider/model route.
@@ -4170,8 +2141,6 @@ Source: `review_records.ReviewerAssignment`.
 
 Hold one reviewer's findings or the reason it abstained.
 
-Source: `review_records.ReviewVerdict`.
-
 - `reviewer_index` (`int`): The reviewer's zero-based position in the roster.
 - `focus` (`str`): The reviewer's assigned review focus.
 - `model_route` (`str`): The provider/model route that reviewed.
@@ -4183,8 +2152,6 @@ Source: `review_records.ReviewVerdict`.
 ### ReviewPanel
 
 Validate a completed panel's durable evidence, including its worker feedback.
-
-Source: `review_records.ReviewPanel`.
 
 - `panel_id` (`str`): The durable panel identifier.
 - `execution_id` (`str`): The execution that requested the panel.
@@ -4207,8 +2174,6 @@ Source: `review_records.ReviewPanel`.
 
 Identify one base-tree rule blob supplied whole to the reviewer.
 
-Source: `review_records.RuleSource`.
-
 - `path` (`str`): The rule file's path in the base tree.
 - `blob_id` (`str`): The immutable rule blob identifier.
 - `supplied_bytes` (`int`): The number of rule bytes supplied to reviewers.
@@ -4217,19 +2182,25 @@ Source: `review_records.RuleSource`.
 
 Associate a finding with its panel and the reviewers that reported it.
 
-Source: `review_records.FindingObservation`.
-
 - `finding_id` (`str`): The finding identifier shared across observations.
 - `panel_id` (`str`): The panel that recorded this observation.
 - `finding` (`Finding`): The grounded finding text and location.
 - `reviewer_indexes` (`tuple[int, ...]`): The zero-based reviewers that reported the finding.
 - `line_origin` (`LineOrigin`): The line-attribution evidence for this observation.
 
+### FindingResolution
+
+Record the operator's conclusion without inferring verification success.
+
+- `disposition` (`Literal['fixed', 'false_positive', 'intentional', 'wont_fix', 'duplicate', 'pre_existing']`): The operator's conclusion about the finding.
+- `reason` (`str`): The operator's explanation.
+- `duplicate_of` (`str | None`): The other finding for a duplicate resolution, or null.
+- `commit` (`str | None`): The associated correction commit, or null.
+- `verify_id` (`str | None`): The associated verification attempt, or null.
+
 ### ActionRecord
 
 Validate the journal fields retained in a finding's action history.
-
-Source: `viewmodel.review.ActionRecord`.
 
 - `type` (`str`): The journaled action event name.
 - `finding_id` (`str`): The target finding identifier.
@@ -4247,18 +2218,33 @@ Source: `viewmodel.review.ActionRecord`.
 
 One rate-limit window of a subscription plan.
 
-Source: `budget_usage.PlanWindow`.
-
 - `name` (`str`): The backend's label: `primary`, `secondary`, a per-model family.
 - `used_percent` (`float`): Percent of the included allowance used.
 - `window_minutes` (`int`): The window's length; 0 when the backend gave none.
 - `resets_at` (`float`): When the window resets, as a Unix time.
 
+### ExecutionEnvironmentPolicy
+
+Persist environment policy and variable names, never their potentially secret values.
+
+- `inherit` (`bool`): Whether commands inherit the target environment before applying variables.
+- `variable_names` (`tuple[str, ...]`): Names explicitly supplied to commands, sorted; values are omitted.
+
+### EffectiveControl
+
+One configured sandbox leaf and the enforcement actually selected for it.
+
+- `leaf` (`str`): The sandbox configuration field.
+- `configured` (`str | int | tuple[str, ...]`): Its configured value before target resolution.
+- `effective` (`str | int | tuple[str, ...]`): Its resolved value for this target.
+- `behaviour` (`str`): The control's effective behaviour.
+- `owner` (`Literal['agent6', 'container', 'host file tools', 'unsupported']`): What enforces the control, or unsupported when it is not enforced.
+- `probe` (`Literal['not probed', 'resolved', 'prepared']`): How far target preparation confirmed the control.
+- `reason` (`str`): The refusal or warning reason, if any.
+
 ### Finding
 
 Hold one review finding at a structured location.
-
-Source: `review_records.Finding`.
 
 - `severity` (`Literal['block', 'warn', 'nit']`): The grounded block, warn or nit severity.
 - `title` (`str`): The short finding title.
@@ -4270,16 +2256,12 @@ Source: `review_records.Finding`.
 
 Record one panel's grouping decision.
 
-Source: `review_records.RepeatMerge`.
-
 - `groups` (`tuple[RepeatGroup, ...]`): One group per kept finding, including singletons.
 - `skipped` (`str`): The reason the original findings stand, empty on success.
 
 ### LineOrigin
 
 Record byte-level evidence without dating a defect or changing its severity.
-
-Source: `review_records.LineOrigin`.
 
 - `kind` (`Literal['pre_existing', 'changed', 'unknown']`): Whether the lines are pre-existing, changed or of unknown origin.
 - `reason` (`str`): The explanation for the attribution result.
@@ -4290,8 +2272,6 @@ Source: `review_records.LineOrigin`.
 
 Name a repository-relative path on one side, with an optional inclusive line range.
 
-Source: `review_records.ReviewLocation`.
-
 - `path` (`str`): The repository-relative path.
 - `side` (`Literal['base', 'head']`): The base or head side of the comparison.
 - `start_line` (`int | None`): The inclusive one-based start line, or null for a file-level finding.
@@ -4300,8 +2280,6 @@ Source: `review_records.ReviewLocation`.
 ### RepeatGroup
 
 Group matching reports in a panel.
-
-Source: `review_records.RepeatGroup`.
 
 - `kept` (`str`): The finding ID the panel shows.
 - `folded` (`tuple[str, ...]`): The other IDs in the group.

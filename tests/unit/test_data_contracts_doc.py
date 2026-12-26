@@ -56,17 +56,17 @@ def test_every_contract_has_one_support_level() -> None:
 def test_cards_that_link_to_formats_hold_no_field_table() -> None:
     """A card whose fields Formats lists links to them instead of copying their table."""
     page = _load_generator().build_markdown()
-    linked_cards = [card for card in page.split("\n## ") if "[Formats](formats.md#" in card]
-    assert len(linked_cards) >= 9
-    assert all("| field | type | default |" not in card for card in linked_cards)
+    linked_cards = [card for card in page.split("\n## ") if "\nSerialized fields: " in card]
+    assert len(linked_cards) >= 7
+    assert all("| Field | Type | Default |" not in card for card in linked_cards)
 
 
 def test_the_html_cards_link_their_fields_without_calling_them_public() -> None:
-    """The HTML card of the private StopRequest linked its fields as a "Public format"."""
+    """An HTML card linked its fields as a "Public format", that of a private record too."""
     page: str = _load_generator().build_html()
     assert "Public format" not in page
-    link = '<p>Serialized fields: <a href="https://agent6.dev/formats/#stoprequest">Formats</a></p>'
-    assert link in page
+    link = "https://agent6.dev/formats/#agent6-ps-json-row"
+    assert f'<p>Serialized fields: <a href="{link}">Formats</a></p>' in page
 
 
 def test_function_only_module_has_no_class_kind() -> None:

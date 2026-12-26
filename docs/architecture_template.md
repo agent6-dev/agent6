@@ -395,7 +395,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 - `app/parallel/trees.py` checks the recorded trees and commit tips for both import cleanup and `sessions prune`.
 - `app/parallel/directories.py` opens the dispatcher's group directories before the watch threads start and releases them when every launch settles.
 - `app/parallel/preparation.py` owns one launch's new clone, state directory and two private files until the worker starts or is reaped.
-- `sessions/child_dispatch.py` writes the [dispatch record](formats.md#dispatchrecord) to `<session-dir>/dispatch/<group>.json` before any child launches.
+- `sessions/child_dispatch.py` writes the dispatch record to `<session-dir>/dispatch/<group>.json` before any child launches.
 - A dispatch reserves ids, not budget: each child starts under what the parent has left (`BudgetTracker.available`), and its settlement charges its final usage once (`budget_children.settle_child`).
 - A child cannot dispatch work: every child bootstrap sets `AGENT6_CHILD=1`, and `app.parallel.launch.dispatch_authority` separates work dispatch from panel scheduling.
 - Children end with the execution that started them (`ParallelDispatcher.close`).
@@ -421,7 +421,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 
 | File | Holds |
 |---|---|
-| `manifest.json` | the [session record and later stamps](formats.md#sessionmanifest) |
+| `manifest.json` | the session record and later stamps |
 | `graph.jsonl` | append-only journal of every task-graph mutation (curator-owned) |
 | `graph/**/*.md` | one markdown file per task node, nested under its parent, rewritten atomically (curator-owned) |
 | `cursor.json` | the curator's current task pointer |
@@ -435,14 +435,14 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 | `objects/<sha256 hex>.json` | distinct sanitized JSON values shared by transcripts and numbered checkpoints, and each file's text before and after an edit, referenced by its `tool.result` |
 | `outputs/<sha256>.txt` | [saved outputs](security.md#saved-outputs) named by the SHA-256 of their UTF-8 bytes |
 | `pruned.json` | explicit artifact pruning time, file counts and last transcript sequence |
-| `worker.pid` | the worker process and its [execution id](formats.md#execution-stop), if recorded |
+| `worker.pid` | the worker process and its execution id, if recorded |
 | `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` also a parent's `answer_child` and the operator's unsent `<id>.draft` ([drafts](usage.md#answer-questions-and-approvals)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
 | `frontends/` | one file per front-end registered to answer this run, named for its pid |
 | `review-actions/` | one request and one reply file per finding action (Fix, Resolve, Reopen) a surface put to the run |
 | `queue/` | the operator's queued tasks, standing goal and retirements (`/task`, `/standing`, `/retire`) and a pick of the model or the effort, read at the turn boundary |
 | `shells/` | the roster of background commands the run started |
-| `stop.request` | the last [execution stop](formats.md#execution-stop), inert on resume |
-| `background-stop.request` | pending background command and queued child ids for [one execution](formats.md#execution-stop) |
+| `stop.request` | the last execution stop, inert on resume |
+| `background-stop.request` | pending background command and queued child ids for one execution |
 | `steer.request`, `compact.request` | the operator's pending asks, which the loop reads at its turn boundary |
 | `steers/` | the instructions queued behind the steer in flight, one file each in the order sent, which the worker moves into the slot oldest first |
 | `untracked-at-start` | the files the run treats as the operator's (repo-root-relative, NUL-separated): those untracked when it started, plus those that appeared between executions and it cannot show it wrote |

@@ -28,6 +28,22 @@ def test_formats_page_is_not_stale() -> None:
     )
 
 
+def test_the_page_starts_with_the_command_output_and_holds_no_web_api() -> None:
+    """The page opened with the journal's events and listed the web API as a public format."""
+    page = _generator().build_markdown()
+    assert re.findall(r"^## (.+)$", page, re.MULTILINE) == [
+        "Support levels",
+        "CLI JSON",
+        "CLI text",
+        "Session snapshots",
+        "Machine snapshots",
+        "Journal",
+        "Notify hook environment",
+        "Typed records",
+    ]
+    assert not re.search(r"^### .*(/api/|Body$)|^Sources?: ", page, re.MULTILINE)
+
+
 def test_formats_defines_the_support_levels() -> None:
     """Formats linked to Data contracts for the levels, a page that left the site."""
     page = _generator().build_markdown()
@@ -46,41 +62,53 @@ def test_formats_defines_the_support_levels() -> None:
         ("`sessions list --json` row", "viewmodel.listing.summary_row"),
         ("`sessions list --json` group fields", "viewmodel.listing.row_json"),
         ("`sessions show --json`", "ui.cli.sessions_show._cmd_status"),
+        ("`sessions findings --json` review fields", "viewmodel.review.as_dict"),
+        ("`sessions findings --json` finding fields", "viewmodel.review.as_dict"),
+        ("`sessions receipt --json`", "viewmodel.receipt.as_dict"),
+        ("`config show --json` setting", "viewmodel.config_view._leaf_json"),
+        (
+            "`sessions transcript --json` record",
+            "providers.provider_types.TranscriptAttempt.write",
+        ),
         (
             "`attach --json` approval and commit fields",
             "viewmodel.session.view.session_state_as_dict",
         ),
-        ("`/api/server_metadata` payload", "ui.web.server_get.route"),
-        ("`/api/git/diff` payload", "ui.web.git_model.diff_payload"),
         ("`agent6 ps` JSON row", "ui.cli.ps_cmd._Row"),
         ("Token + cost summary", "budget_summary.format_summary"),
         ("`session.stop`", "app.notify_hook.session_end"),
     ),
 )
-def test_surface_headings_keep_the_producer_on_the_source_line(heading: str, producer: str) -> None:
-    """Readers find a surface heading with its producer's dotted path under `src/agent6/`."""
-    page = _generator().build_markdown()
-    marker = f"### {heading}\n\n"
-    assert marker in page
-    section = page.split(marker, 1)[1].split("\n##", 1)[0]
-    assert f"Source: `{producer}`.\n" in section
+def test_each_surface_has_one_heading_and_a_listed_producer(heading: str, producer: str) -> None:
+    """Readers find a surface under one heading, and the generator lists the code that writes it."""
+    generator = _generator()
+    singles = (generator.BUDGET, generator.ENVELOPE, generator.SUMMARY, generator.TRANSCRIPT)
+    producers = (*generator.CLI, *generator.MACHINE, *generator.NOTIFY, *generator.SESSION)
+    listed = {p.surface: f"{p.module}.{p.symbol}" for p in (*producers, *singles)}
+    listed |= {surface: record for record, surface in generator.RECORD_SURFACES.items()}
+    assert generator.build_markdown().count(f"\n### {heading}\n") == 1
+    assert listed[heading] == producer
 
 
-def test_manifest_records_read_durable_but_private() -> None:
-    """`manifest.json` and the records only it nests are not labelled public."""
-    page = _generator().build_markdown()
-    assert "## Typed records\n\n**Support: public**, unless a record says otherwise." in page
-    private = "\n\n**Support: durable but private.** "
-    assert f"### SessionManifest{private}" in page
-    assert f"### GateStamp{private}" in page
-    assert "### MergeStamp\n\nThe record" in page
+def test_no_private_record_prints() -> None:
+    """The page listed the records agent6 keeps for itself, `manifest.json` among them."""
+    import typing
 
+    from agent6.sessions import manifest
 
-def test_child_records_read_durable_but_private() -> None:
-    """The records agent6 keeps about its child sessions are not labelled public."""
-    page = _generator().build_markdown()
-    for name in ("ChildLaunch", "CompletionRecord", "DispatchRecord"):
-        assert f"### {name}\n\n**Support: durable but private.** " in page
+    generator = _generator()
+    page = generator.build_markdown()
+    records = page.split("\n## Typed records\n", 1)[1]
+    assert records.startswith("\n**Support: public.**\n")
+    names = set(re.findall(r"^### (\w+)$", records, re.MULTILINE))
+    assert not names & {"ChildLaunch", "CompletionRecord", "DispatchRecord", "GateStamp"}
+    assert not names & {"SessionManifest", "StopRequest"}
+    held = any(
+        manifest.MergeStamp in generator._types(hint)
+        for cls in generator._models()
+        for hint in typing.get_type_hints(cls).values()
+    )
+    assert ("MergeStamp" in names) == held
 
 
 def test_a_field_events_share_is_described_once(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -110,9 +138,10 @@ def test_a_field_events_share_is_described_once(monkeypatch: pytest.MonkeyPatch)
     page = _generator()._journal()
     assert page.count("A tally both events keep.") == 1
     assert "- `tally` (`int`): A tally both events keep." in page
-    assert "### first.event\n\nThe first event.\n\nShared fields: `tally`.\n\n" in page
-    assert "### second.event\n\nThe second event.\n\nShared fields: `tally` (optional)." in page
+    assert "### first.event\nThe first event.\n\nShared fields: `tally`.\n\n" in page
     assert "- `note` (`str`): The first event's own note." in page
+    assert "### second.event" not in page
+    assert "\n- `second.event`: The second event. Shared fields: `tally` (optional).\n" in page
 
 
 def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> None:
@@ -131,8 +160,7 @@ def test_transcript_reference_lists_the_written_keys(tmp_path: pathlib.Path) -> 
         request_id="attempt",
     )
     page = _generator().build_markdown()
-    assert "## Provider transcripts\n" in page
-    section = page.split("## Provider transcripts\n", 1)[1].split("\n## ", 1)[0]
+    section = page.split("### `sessions transcript --json` record\n", 1)[1].split("\n##", 1)[0]
     assert "**Support: durable but private.**" in section
     assert all(f"\n- `{key}` (" in section for key in json.loads(path.read_text()))
 
@@ -169,7 +197,7 @@ def test_event_meanings_come_from_the_records(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(journal_types, "EVENT_TYPES", {"example.event": ExampleEvent})
     page = _generator().build_markdown()
-    assert "### example.event\n\n" in page
+    assert "### example.event\nAn example event.\n" in page
     assert "An optional count." in page
     assert "optional" in page
 
@@ -189,14 +217,6 @@ def test_dictionary_keys_are_read_from_code(tmp_path: pathlib.Path) -> None:
     )
     fields = generator.dictionary_fields(source, "payload")
     assert [(f.name, f.meaning) for f in fields] == [("added", "A newly serialized value.")]
-
-
-def test_web_post_result_fields_include_the_success_payload() -> None:
-    """Reading the success flag instead of the payload drops both POST result fields."""
-    generator = _generator()
-    producer = next(p for p in generator.WEB if p.surface == "Web POST result fields")
-    fields = generator.dictionary_fields(producer.path, producer.symbol)
-    assert {field.name for field in fields} == {"draft", "message"}
 
 
 def test_local_nested_payload_excludes_unreturned_dicts(tmp_path: pathlib.Path) -> None:

@@ -56,7 +56,7 @@ class Contract:
         primary: The classes or aliases whose docstrings drive the invariant.
         writers: The src-relative modules that construct it.
         pins: The repo-relative test files and golden fixtures that guard it.
-        formats_anchor: The Formats anchor that lists its serialized fields, at any support level.
+        formats_anchor: The Formats anchor that lists its serialized fields.
     """
 
     title: str
@@ -98,7 +98,6 @@ CONTRACTS: tuple[Contract, ...] = (
         primary=("hub_payload", "conversation_payload", "config_payload"),
         writers=("ui/web/server_get.py",),
         pins=("tests/web/test_web_server.py",),
-        formats_anchor="web-api",
     ),
     Contract(
         title="Review read model",
@@ -159,7 +158,6 @@ CONTRACTS: tuple[Contract, ...] = (
     ),
     Contract(
         title="SessionManifest",
-        formats_anchor="sessionmanifest",
         module="agent6.sessions.manifest",
         primary=("SessionManifest",),
         writers=("app/stamps.py",),
@@ -167,7 +165,6 @@ CONTRACTS: tuple[Contract, ...] = (
     ),
     Contract(
         title="StopRequest",
-        formats_anchor="stoprequest",
         module="agent6.sessions.ipc",
         primary=("StopRequest",),
         writers=("sessions/ipc.py",),

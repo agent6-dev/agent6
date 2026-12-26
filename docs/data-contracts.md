@@ -71,8 +71,6 @@ Build the web UI's JSON payloads.
 
 **`config_payload`:** Return the effective config per leaf, keyed by dotted key.
 
-Serialized fields: [Formats](formats.md#web-api).
-
 - **Written by:** ui/web/server_get
 - **Other importers:** ui/cli/web_cmds, ui/web/{actions, server_post, sse}
 - **Guarded by:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py)
@@ -147,7 +145,37 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 
 **`SessionManifest`:** The typed manifest.json a session starts with and later stamps.
 
-Serialized fields: [Formats](formats.md#sessionmanifest).
+| Field | Type | Default |
+| --- | --- | --- |
+| `version` | `int` | `MANIFEST_VERSION` |
+| `agent6_version` | `str` | `''` |
+| `session_id` | `str` | `''` |
+| `mode` | `str` | `''` |
+| `start_ts` | `str` | `''` |
+| `user_task` | `str` | `''` |
+| `continued_task` | `str` | `''` |
+| `base_sha` | `str` | `''` |
+| `base_branch` | `str` | `''` |
+| `review` | `ReviewStamp | None` | `None` |
+| `run_branch` | `str | None` | `None` |
+| `git_control` | `str` | `'agent6'` |
+| `models` | `ModelsBrief` | `ModelsBrief()` |
+| `harness` | `HarnessStamp` | `HarnessStamp()` |
+| `policy` | `PolicyStamp` | `PolicyStamp()` |
+| `execution_targets` | `dict[str, kinds.ExecutionTargetStamp]` | `factory` |
+| `parked` | `ParkedStamp | None` | `None` |
+| `source_session_id` | `str | None` | `None` |
+| `parent_session_id` | `str | None` | `None` |
+| `forked_from_turn` | `int | None` | `None` |
+| `forked_from_sha` | `str | None` | `None` |
+| `worktree` | `pathlib.Path | None` | `None` |
+| `worktree_git_dir` | `pathlib.Path | None` | `None` |
+| `worktree_set_up` | `bool` | `False` |
+| `merged` | `MergeStamp | None` | `None` |
+| `includes` | `IncludedRun | None` | `None` |
+| `parallel` | `ParallelLineage | None` | `None` |
+| `placement` | `PlacementStamp | None` | `None` |
+| `comparison` | `ComparisonStamp | None` | `None` |
 
 - **Written by:** app/stamps
 - **Other importers:** pack, app/{compare, execution, execution_finish, execution_harness, finalize, fork, fork_worktrees, merge, merge_commits, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/prepare, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{directive_actions, directive_completion, mcp_server, parallel_preview, path_completion, spawn, typed_picks}, ui/acp/{history, prompt}, ui/cli/{ask, common, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
@@ -161,7 +189,12 @@ The file bridge between the harness process and a front-end.
 
 **`StopRequest`:** Carry one stop across the worker boundary.
 
-Serialized fields: [Formats](formats.md#stoprequest).
+| Field | Type | Default |
+| --- | --- | --- |
+| `execution` | `str` | required |
+| `now` | `bool` | `False` |
+| `by` | `child_records.StoppedBy` | `''` |
+| `live_children` | `tuple[str, ...] | None` | `None` |
 
 - **Written by:** sessions/ipc
 - **Other importers:** app/{execution_finish, execution_harness, resume_record, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, operator_bridge}, harness/parallel/admission, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{dispatch, operator_prompts, results}, ui/directive_actions, ui/cli/{answer_cmd, child_agent, entry, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, prompts}, ui/web/{actions, page}, viewmodel/session/status

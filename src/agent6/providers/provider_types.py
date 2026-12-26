@@ -488,6 +488,7 @@ def scrub_secret_values(text: str, headers: dict[str, str]) -> str:
     return text
 
 
+# `incomplete` does not say whether the provider received or billed the request.
 type TranscriptOutcome = Literal["incomplete", "completed", "failed", "interrupted", "aborted"]
 
 
@@ -541,7 +542,7 @@ class TranscriptAttempt:
             request: The request formed for the provider.
             request.url: The URL dialled.
             request.headers: The request headers, with secret-bearing values redacted.
-            request.body: The redacted body, with message and prompt references into objects/.
+            request.body: The redacted body.
             response: What the attempt received before it ended.
             response.service_tier: The processing tier that served the call, when reported.
             response.model: The model that served the call, when reported.

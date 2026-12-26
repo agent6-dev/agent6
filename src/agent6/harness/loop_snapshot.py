@@ -173,9 +173,10 @@ class SessionSnapshot(pydantic.BaseModel):
 
     The loop advances `loop_state.json` at every safe boundary (before each provider call and
     after each turn's tools land) and writes `checkpoints/<NNNN>.json` once per turn before the
-    call, so `fork --at-turn` has one meaning. The messages are anthropic-shaped, so an OpenAI
-    transcript cannot seed a resume. Every field added since version 1 has an additive default
-    that reads as "nothing observed".
+    call, so `fork --at-turn` has one meaning. `loop_state.json` and `turn_in_flight.json` stay
+    full, with no reference into `objects/`: they are recovery state. The messages are
+    anthropic-shaped, so an OpenAI transcript cannot seed a resume. Every field added since
+    version 1 has an additive default that reads as "nothing observed".
 
     Attributes:
         version: The snapshot format, refused when it is not `SNAPSHOT_VERSION`.
