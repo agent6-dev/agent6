@@ -219,11 +219,14 @@ def test_an_add_whose_git_never_answers_stops_at_git_s_time_limit(
 ) -> None:
     """The add in the jail ran to the jail policy's 600 s deadline, not git's 120 s limit.
 
-    The repository's alternates file is a FIFO nobody writes, so git never reads the commit.
+    The commit's object file is a FIFO nobody writes, so git never reads the commit.
     """
     repo = routing._repo(tmp_path / "repo")
     sha = _head(repo)
-    os.mkfifo(repo / ".git" / "objects" / "info" / "alternates")
+    # Only the add reads an object; git 2.56 and later read the alternates file in any command.
+    commit = repo / ".git" / "objects" / sha[:2] / sha[2:]
+    commit.unlink()
+    os.mkfifo(commit)
     routing._record(repo, isolation)
     dest = tmp_path / "fork"
     started = time.monotonic()
