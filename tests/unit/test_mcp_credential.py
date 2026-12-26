@@ -460,6 +460,26 @@ def test_wanted_scopes_without_a_stored_sign_in_write_nothing(service: _Service)
     assert not paths.secrets_path().exists()
 
 
+@pytest.mark.parametrize(
+    ("changes", "mode"),
+    [
+        (None, 0o600),  # no secrets file
+        ({"binding": "another server"}, 0o600),
+        ({"scope_wanted": "files:read files:write"}, 0o600),  # nothing new to store
+        ({}, 0o644),  # a file agent6 refuses to read
+        ({}, 0o600),
+    ],
+)
+def test_a_wanted_scope_names_the_command_stored_or_not(
+    service: _Service, changes: dict[str, Any] | None, mode: int
+) -> None:
+    """A run's text ends in the command also when the scopes could not be kept for it."""
+    if changes is not None:
+        _store(service, **changes)
+        paths.secrets_path().chmod(mode)
+    assert _credential().wants_scope("files:write") == "run agent6 connect mcp.tracker"
+
+
 # No secret leaves its place
 
 

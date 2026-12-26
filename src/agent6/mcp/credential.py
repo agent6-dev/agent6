@@ -30,6 +30,11 @@ class Bearer:
             raise ValueError("a bearer carries a token or a problem, never both")
 
 
+def sign_in_command(name: str) -> str:
+    """Return the words that end an error text with the command that signs in to a server."""
+    return f"run agent6 connect mcp.{name}"
+
+
 def needs_sign_in(name: str) -> str:
     """Return the text of a call that fails because the server wants a sign-in agent6 lacks.
 
@@ -39,7 +44,7 @@ def needs_sign_in(name: str) -> str:
     Returns:
         The text, naming the command that signs in.
     """
-    return f"server {name!r} needs a sign-in: run agent6 connect mcp.{name}"
+    return f"server {name!r} needs a sign-in: {sign_in_command(name)}"
 
 
 class Credential(Protocol):
@@ -61,8 +66,15 @@ class Credential(Protocol):
         """
         ...
 
-    def wants_scope(self, scopes: str) -> None:
-        """Record the scopes a 403 `insufficient_scope` named, for the next sign-in to ask for."""
+    def wants_scope(self, scopes: str) -> str:
+        """Record the scopes a 403 `insufficient_scope` named, for the next sign-in to ask for.
+
+        Args:
+            scopes: The scopes the server named, space-separated.
+
+        Returns:
+            The `sign_in_command` that asks for them; "" when there is none to name.
+        """
         ...
 
     def secrets(self) -> tuple[str, ...]:

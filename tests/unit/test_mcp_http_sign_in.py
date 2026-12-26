@@ -418,7 +418,7 @@ class _SameToken:
         self.asked.append(token)
         return credential.Bearer(token)
 
-    def wants_scope(self, scopes: str) -> None:
+    def wants_scope(self, scopes: str) -> str:
         raise AssertionError(scopes)
 
     def secrets(self) -> tuple[str, ...]:

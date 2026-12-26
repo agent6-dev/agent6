@@ -498,17 +498,15 @@ class HttpTransport:
             redact: Removes private values from the displayed scopes.
 
         Returns:
-            The error, naming the scopes printable and bounded.
+            The error, naming the scopes printable and bounded, and the credential's command.
         """
-        credential.wants_scope(scope)
+        command = credential.wants_scope(scope)
         shown = "".join(ch for ch in redact.text(scope) if ch.isprintable())
         if len(shown) > _MAX_SCOPES_SHOWN:
             shown = shown[:_MAX_SCOPES_SHOWN] + _TRUNCATED
         named = f" (scopes: {shown})" if shown else ""
-        return MCPHttpError(
-            f"server {self.name!r} wants more access{named}: run agent6 connect mcp.{self.name}",
-            status=403,
-        )
+        step = f": {command}" if command else ""
+        return MCPHttpError(f"server {self.name!r} wants more access{named}{step}", status=403)
 
 
 def _is_message_array(value: object) -> TypeIs[list[dict[str, object]]]:

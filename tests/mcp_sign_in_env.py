@@ -64,6 +64,9 @@ class Fakes:
     tokens: list[str] = dataclasses.field(default_factory=list)
     forms: list[dict[str, str]] = dataclasses.field(default_factory=list)
     valid: set[str] = dataclasses.field(default_factory=set)
+    # A request with a token gets the 401 all the same, or a 403 that names these scopes.
+    refuse_tokens: bool = False
+    wanted: str = ""
     status: int = 401
     scope: str = "files:read"
     metadata: dict[str, Any] = dataclasses.field(default_factory=dict)
@@ -136,7 +139,11 @@ class Fakes:
             return 400, {}, json.dumps(refused).encode()
         handshake = asked == "initialize" or asked.startswith("notifications/")
         passes = self.wire == LEGACY and handshake
-        if not passes and auth.removeprefix("Bearer ") not in self.valid and self.status == 401:
+        known = not self.refuse_tokens and auth.removeprefix("Bearer ") in self.valid
+        if known and self.wanted and not passes:
+            header = f'Bearer error="insufficient_scope", scope="{self.wanted}"'
+            return 403, {"www-authenticate": header}, b""
+        if not known and not passes and self.status == 401:
             prm = f"http://127.0.0.1:{self.mcp.server_port if self.mcp else 0}"
             prm += "/.well-known/oauth-protected-resource/mcp"
             params = {"resource_metadata": prm, "scope": self.scope, **self.challenge}

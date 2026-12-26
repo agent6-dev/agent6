@@ -12,6 +12,7 @@ import pytest
 from agent6 import paths
 from agent6.config import layer, mcp_sign_in
 from agent6.ui.cli import connect_oauth
+from tests import mcp_peer
 from tests import mcp_sign_in_env as env
 
 
@@ -91,6 +92,65 @@ def test_add_of_a_server_on_a_closed_port_says_so_and_writes_nothing(
         1,
         "",
         "ERROR: server 's' unreachable (ConnectError)\n       nothing was written to config.\n",
+    )
+    assert _entry(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    ("refuse", "wanted", "said"),
+    [
+        (True, "", "server 's' returned HTTP 401"),
+        (False, "files:write", "server 's' wants more access (scopes: files:write)"),
+    ],
+)
+def test_add_names_no_command_when_the_server_refuses_the_new_token(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    refuse: bool,
+    wanted: str,
+    said: str,
+) -> None:
+    """The text ended in `run agent6 connect mcp.s`, which finds no entry to sign in to."""
+    fakes.wire, fakes.refuse_tokens, fakes.wanted = env.LEGACY, refuse, wanted
+    code, out, err = _add(fakes, capsys, monkeypatch, answers=["y", env.paste])
+    assert code == 1
+    assert err == (
+        f"{env.PASTE}[agent6] connecting to {fakes.url} ...\n"
+        f"ERROR: s did not answer: {said}\n"
+        "       nothing was written to config.\n"
+    )
+    assert "agent6 connect" not in out + err
+    assert fakes.tokens[-1] == "Bearer at-1"
+    assert _entry(tmp_path) is None
+    assert env.stored() is None
+
+
+@pytest.mark.usefixtures("fakes")
+def test_add_names_no_command_for_a_401_that_comes_after_the_first_question(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The server asked for no sign-in at the first start and answered the second with 401."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+
+        def listed_once(_request: mcp_peer.Message) -> mcp_peer.Reply:
+            if peer.methods.count("tools/list") > 1:
+                return 401, b"the trial is over"
+            return 200, {"result": {"tools": []}}
+
+        peer.answers["tools/list"] = listed_once
+        assert peer.spec.http is not None
+        url = peer.spec.http.url
+        said = env.drive(capsys, monkeypatch, ["mcp", "add", env.NAME, "--url", url])
+    assert said == (
+        1,
+        "",
+        f"[agent6] connecting to {url} ...\n"
+        "ERROR: s did not answer: server 's' returned HTTP 401: the trial is over\n"
+        "       nothing was written to config.\n",
     )
     assert _entry(tmp_path) is None
 

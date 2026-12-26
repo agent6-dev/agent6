@@ -785,6 +785,23 @@ def test_status_sends_a_refused_token_once_and_never_refreshes_it(
     assert secrets_file.read_bytes() == before
 
 
+def test_status_names_the_command_when_the_stored_token_lacks_a_scope(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The config holds the server here, so `agent6 connect` can ask for the scope."""
+    env.store(fakes)
+    fakes.valid, fakes.wanted = {"stored-access"}, "files:write"
+    code, _out, err = env.connect(tmp_path, fakes, capsys, monkeypatch, "--status")
+    assert (code, err) == (
+        0,
+        "ERROR: listing the tools failed: server 's' wants more access (scopes: files:write):"
+        " run agent6 connect mcp.s\n",
+    )
+
+
 # Sign-out
 
 

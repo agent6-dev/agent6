@@ -25,30 +25,42 @@ class HeldSignIn:
     Attributes:
         name: The server's name under `mcp.servers`.
         sign_in: The sign-in, stored or still in memory.
+        configured: The config holds the server, so `agent6 connect` can sign in to it.
     """
 
     name: str
     sign_in: mcp_sign_in.SignIn
+    configured: bool
 
     def bearer(self) -> credential.Bearer:
         """Return the held token."""
         return credential.Bearer(self.sign_in.access_token)
 
     def rejected(self, token: str) -> credential.Bearer:
-        """Return the sign-in text: a held token is never renewed.
+        """Return the refusal's text: a held token is never renewed.
 
         Args:
             token: The token the refused request carried.
 
         Returns:
-            The problem.
+            The problem, naming the command that signs in only for a configured server.
         """
         del token
-        return credential.Bearer(problem=credential.needs_sign_in(self.name))
+        if self.configured:
+            return credential.Bearer(problem=credential.needs_sign_in(self.name))
+        return credential.Bearer(problem=f"server {self.name!r} returned HTTP 401")
 
-    def wants_scope(self, scopes: str) -> None:
-        """Record nothing: a held sign-in writes nothing."""
+    def wants_scope(self, scopes: str) -> str:
+        """Record nothing: a held sign-in writes nothing.
+
+        Args:
+            scopes: The scopes the server named.
+
+        Returns:
+            The command that signs in to a configured server; "" for one that is not.
+        """
         del scopes
+        return credential.sign_in_command(self.name) if self.configured else ""
 
     def secrets(self) -> tuple[str, ...]:
         """Return the held access token, refresh token and client secret that are not empty."""
@@ -243,20 +255,21 @@ def signed_in_line(name: str, sign_in: mcp_sign_in.SignIn) -> str:
 
 
 def holding(
-    spec: mcp_client.MCPServerSpec, sign_in: mcp_sign_in.SignIn
+    spec: mcp_client.MCPServerSpec, sign_in: mcp_sign_in.SignIn, *, configured: bool
 ) -> mcp_client.MCPServerSpec:
     """Return a `url` server's spec that sends `sign_in` as it is, never refreshed or stored.
 
     Args:
         spec: The server's spec, as `mcp_server_spec` built it.
         sign_in: The sign-in to send.
+        configured: The config holds the server.
 
     Returns:
         The spec; a spawned server's unchanged.
     """
     if spec.http is None:
         return spec
-    held = HeldSignIn(spec.name, sign_in)
+    held = HeldSignIn(spec.name, sign_in, configured)
     return dataclasses.replace(spec, http=dataclasses.replace(spec.http, credential=held))
 
 
@@ -280,7 +293,7 @@ def tool_listing(
     """
     spec = session_setup.mcp_server_spec(cfg, pathlib.Path.cwd(), "none", name, srv, readonly=True)
     if held is not None:
-        spec = holding(spec, held)
+        spec = holding(spec, held, configured=True)
     manager = mcp_client.MCPManager.start([spec])
     try:
         if manager.failures:

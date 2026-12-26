@@ -332,9 +332,11 @@ def _prove(
             common.error(f"{exc}")
             print("       nothing was written to config.", file=sys.stderr)
             return 1, None
-        if not isinstance(result, int):
+        if isinstance(result, int):
+            spec = mcp_sign_in_flow.without_sign_in(spec)
+        else:
             sign_in = result
-            spec = connect_mcp.holding(spec, sign_in)
+            spec = connect_mcp.holding(spec, sign_in, configured=False)
     print(f"[agent6] {_describe(spec)} ...", file=sys.stderr)
     tools, skipped, failure = _probe(spec)
     if failure:

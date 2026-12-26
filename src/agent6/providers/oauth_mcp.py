@@ -149,31 +149,36 @@ class OAuthCredential:
             except _UnusableError as exc:
                 return credential.Bearer(problem=str(exc))
 
-    def wants_scope(self, scopes: str) -> None:
+    def wants_scope(self, scopes: str) -> str:
         """Store the scopes a 403 `insufficient_scope` named with the granted and earlier ones.
 
         A sign-in that is missing or cannot be read or written stays as it is.
 
         Args:
             scopes: The scopes the server named, space-separated.
+
+        Returns:
+            The command that signs in anew, stored scopes or not.
         """
+        command = credential.sign_in_command(self._name)
         with self._lock:
             path = paths.secrets_path(self._user)
             if not path.exists():
-                return  # before the lock, whose parent walk would create the config dir
+                return command  # before the lock, whose parent walk would create the config dir
             try:
                 with portable.locked_file(path) as held:
                     stored = self._stored() if held else None
                     if stored is None:
-                        return
+                        return command
                     wanted = scope_union(stored.scope, stored.scope_wanted, scopes)
                     if wanted == stored.scope_wanted:
-                        return
+                        return command
                     renewed = dataclasses.replace(stored, scope_wanted=wanted)
                     mcp_sign_in.save(self._name, renewed, user=self._user)
                     self._held, self._read = renewed, True
             except (_UnusableError, secret_store.SecretsError, OSError):
-                return
+                return command
+        return command
 
     def secrets(self) -> tuple[str, ...]:
         """Return the held access token, refresh token and client secret that are not empty."""
