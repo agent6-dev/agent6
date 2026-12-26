@@ -273,6 +273,7 @@ Where a run state's commits go:
 - under the default `ask`, a session approval covers later agent states in the same machine until it stops or ends, including across `--exit-on-wait`
 - `AGENT6_DETACHED_AWAY=approve` grants [unanswered scopes](security.md#6-approvals), never hosts
 - a machine spawned from the web or TUI hub parks questions and approvals without a standing answer for the front-end (`AGENT6_DETACHED_AWAY=wait`)
+- once an instance has started under `AGENT6_DETACHED_AWAY=wait` or `deny`, it keeps that away mode, and `AGENT6_DETACHED_AWAY` at a later start has no effect
 - without a standing answer, a front-end or `wait`, the machine auto-denies the call (`machine run` warns up front)
 - grant per invocation with `--auto-approve` or `AGENT6_AUTO_APPROVE=1` (ask upgrades to allow; a configured `deny` stays deny), or set `sandbox.run_commands = "allow"` in the repo config
 - `--no-commands` or `AGENT6_NO_COMMANDS=1` withholds every command tool
