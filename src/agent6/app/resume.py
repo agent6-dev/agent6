@@ -382,10 +382,6 @@ def resume_task(
         cfg=start.cfg,
         layout=layout,
         cwd=repo,
-        flags=session_setup.override_flags(
-            budget_overrides,
-            sandbox_overrides,
-            session_setup.flag_route(start.cfg, target.mode, target.route),
-        ),
+        flags=session_setup.override_flags(budget_overrides, sandbox_overrides),
         reporter=reporter,
     )

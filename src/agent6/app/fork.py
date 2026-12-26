@@ -309,17 +309,10 @@ def _plan_fork(
     try:
         # The child's stamp derives from the same preset-resolved config resume replays.
         effective = layer.load_effective(cwd, config_paths, preset=sm.harness.replay_preset)
-        recorded = sm.models.replay_driver
-        route = (
-            kinds.ModelRoute(recorded.provider, recorded.model) if recorded is not None else None
+        driven = effective.config.with_session_driver(
+            kinds.session_kind(src_mode).role, sm.replay_driver
         )
-        cfg = session_setup.session_config(
-            effective.config.with_model_route(kinds.session_kind(src_mode).role, route)
-            if route
-            else effective.config,
-            src_mode,
-            sandbox_overrides,
-        )
+        cfg = session_setup.session_config(driven, src_mode, sandbox_overrides)
     except validation.ConfigError as exc:
         reporter.error(str(exc))
         raise _ForkRefusedError(2) from exc

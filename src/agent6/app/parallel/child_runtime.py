@@ -225,6 +225,7 @@ def bridge_spawner(
         of a child that never started when the clone or spawn failed.
     """
     private = sessions_layout.launch_dir(paths.state_dir(origin), group_id)
+    own = kinds.session_kind(spec.mode).role
     attempt = workspace.attempt
     with attempt.guard():
         child_dir = attempt.session
@@ -265,7 +266,10 @@ def bridge_spawner(
                     standing_dir=standing_dir,
                     config=config_path,
                     preset=cfg.agent6.preset,
-                    settings=spec.settings or cfg.role_settings(kinds.session_kind(spec.mode).role),
+                    settings=spec.settings or cfg.role_settings(own),
+                    driver_role=(
+                        workspace.driver_role or spec.driver_role or cfg.models.driver_role(own)
+                    ),
                     parent=parent,
                     ancestors=ancestors,
                     group=group_id,

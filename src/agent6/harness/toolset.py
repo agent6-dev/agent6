@@ -150,7 +150,7 @@ def parallel_description(cfg: config_model.Config, *, answer_child: bool = False
         inherited = [
             field
             for field in ("model", "effort", "temperature")
-            if role != "default" and cfg.models.source_role(role, field) != role
+            if role != "default" and cfg.models.source_role(role, field) == "default"
         ]
         if role != "default" and len(inherited) == 3:
             origin = " (as default)"

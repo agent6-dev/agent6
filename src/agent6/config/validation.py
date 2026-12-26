@@ -21,6 +21,10 @@ class ConfigError(errors.OperatorError):
     """The config file is missing, malformed or invalid: the operator's file, so a refusal."""
 
 
+class RecordedChoiceError(ConfigError):
+    """The config no longer holds what a session's record names; the caller names the session."""
+
+
 def check_command(config_paths: tuple[pathlib.Path, ...]) -> str:
     """Return the shell command that shows why a config does not load.
 

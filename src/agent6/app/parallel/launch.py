@@ -122,6 +122,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         preset: The preset the parent runs with, which the child applies in place of selecting
             one; "" in a file written before the key, where the child selects its own.
         settings: What the driving role runs with.
+        driver_role: The role that names those settings, which the child's manifest records.
         parent: The session every listing nests the child under.
         ancestors: The executions above the child's, the top one first and the one that launches
             it last; empty for a judge of `agent6 sessions compare`, which no execution launches.
@@ -153,6 +154,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     config: pathlib.Path
     preset: str = ""
     settings: kinds.ModelSettings
+    driver_role: str = pydantic.Field(min_length=1)
     parent: str = pydantic.Field(min_length=1)
     ancestors: tuple[journal.ExecutionRef, ...] = ()
     group: str = pydantic.Field(min_length=1)

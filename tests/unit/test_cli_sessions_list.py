@@ -130,6 +130,7 @@ def test_runs_list_json_carries_the_row_facts(
         "plan_observed_points",
         "plan_cap",
         "model",
+        "role",
         "model_from_flag",
         "last_activity",
         "when",

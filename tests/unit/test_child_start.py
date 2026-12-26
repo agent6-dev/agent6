@@ -680,6 +680,7 @@ def test_continuation_start_failure(
             standing_dir=None,
             config=config,
             settings=cfg.role_settings("worker"),
+            driver_role="worker",
             parent="co",
             group="co-p1",
             number=1,

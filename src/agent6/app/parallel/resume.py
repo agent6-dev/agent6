@@ -104,12 +104,14 @@ class Workspace:
         attempt: The owner of any new checkout.
         saved: The commit the parent holds for the child; empty when it holds none beyond the
             child's base, which a child that committed nothing leaves.
+        driver_role: The role a continued child's own manifest names; empty for a new child.
     """
 
     attempt: preparation.Attempt
     clone: child_launch.CloneReceipt | None = None
     notice: str = ""
     saved: str = ""
+    driver_role: str = ""
 
     def checked(self, root: pathlib.Path) -> child_launch.CloneReceipt:
         """Return the receipt for the prepared clone.
@@ -325,6 +327,7 @@ def prepare(
                 check_workspace(spec, private, parent=parent, record_state=record_state),
                 "its kept clone",
                 saved,
+                end.record.driver_role,
             )
         note = (
             "a fresh clone restored to its end tree"
@@ -385,4 +388,4 @@ def prepare(
             result = attempt.finish(None, 0, str(exc))
             assert isinstance(result, child_records.ChildResult)
             raise child_launch.LaunchError(result.end.error) from exc
-        return Workspace(attempt, clone, note, saved)
+        return Workspace(attempt, clone, note, saved, end.record.driver_role)

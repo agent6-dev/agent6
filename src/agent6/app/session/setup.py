@@ -132,25 +132,19 @@ class BudgetOverrides:
         return "; ".join(parts) or str(exc)
 
 
-def override_flags(
-    budget: BudgetOverrides | None, sandbox: SandboxOverrides | None, route: kinds.ModelRoute | None
-) -> list[str]:
-    """Return the flags a detached resume carries so it runs under this invocation's overrides."""
-    return [
-        *(budget.argv() if budget else []),
-        *(sandbox.argv() if sandbox else []),
-        *(["--model", route.spec] if route else []),
-    ]
+def override_flags(budget: BudgetOverrides | None, sandbox: SandboxOverrides | None) -> list[str]:
+    """Return a detached resume's flags; its role and its model come from the session's record."""
+    return [*(budget.argv() if budget else []), *(sandbox.argv() if sandbox else [])]
 
 
-def route_text(model: str | kinds.ModelRoute | None) -> str:
-    """Return a `--model` as typed, or a recorded pair as `provider/model`; "" for no flag."""
-    return model.spec if isinstance(model, kinds.ModelRoute) else (model or "")
+def route_text(model: str | kinds.SessionDriver | None) -> str:
+    """Return the `provider/model` a `--model` typed or a record holds; "" for a role's own."""
+    if isinstance(model, kinds.SessionDriver):
+        return model.route.spec if model.route is not None else ""
+    return model if model and "/" in model else ""
 
 
-def flag_route(
-    cfg: config_model.Config, mode: str, model: str | kinds.ModelRoute | None
-) -> kinds.ModelRoute | None:
+def flag_route(cfg: config_model.Config, mode: str, model: str) -> kinds.ModelRoute | None:
     """Return the pair the mode's role runs on when a `--model` set it, else None."""
     if not model:
         return None
@@ -271,6 +265,47 @@ def session_config(
     return clamped if overrides is None else overrides.apply(clamped)
 
 
+def _with_driver(
+    cfg: config_model.Config,
+    role: kinds.BuiltinRole,
+    launch: child_launch.ChildLaunch | None,
+    model: str | kinds.SessionDriver | None,
+    effort: kinds.EffortSetting | None,
+) -> tuple[config_model.Config, dict[str, str]]:
+    """Put what drives the session in the place of its mode's role.
+
+    Args:
+        cfg: The loaded config.
+        role: The role that drives the session's mode.
+        launch: A child's launch file, whose settings stand over the model and the effort.
+        model: A typed selector, or a record's driver.
+        effort: The reasoning effort in place of the driver's.
+
+    Returns:
+        The config, and what set each key of the role that its own layers did not.
+
+    Raises:
+        ConfigError: The selector or the driver cannot run.
+    """
+    leaves = [f"models.{role}.{leaf}" for leaf in cfg.models.effective(role).model_dump()]
+    if launch is not None:
+        cfg = cfg.with_model_settings(role, launch.settings, driver_role=launch.driver_role)
+        return cfg, dict.fromkeys(leaves, "launch")
+    picked, driver = "flag", kinds.SessionDriver(role)
+    if isinstance(model, kinds.SessionDriver):
+        picked, driver = "execution", model
+    elif model:
+        driver = cfg.session_driver(role, model)
+    sources: dict[str, str] = {}
+    if driver.role != role:
+        sources = dict.fromkeys(leaves, picked)
+    elif driver.route is not None:
+        sources[f"models.{role}.model"] = picked
+    if effort:
+        sources[f"models.{role}.effort"] = "flag"
+    return cfg.with_session_driver(role, driver, effort=effort), sources
+
+
 def load_session_config(
     cwd: pathlib.Path,
     config_paths: tuple[pathlib.Path, ...],
@@ -280,7 +315,7 @@ def load_session_config(
     preset: str = "",
     budget_overrides: BudgetOverrides | None = None,
     sandbox_overrides: SandboxOverrides | None = None,
-    model: str | kinds.ModelRoute | None = None,
+    model: str | kinds.SessionDriver | None = None,
     effort: kinds.EffortSetting | None = None,
 ) -> layer_data.EffectiveConfig:
     """Load the config a session starts or resumes under, the same way at every entry point.
@@ -293,7 +328,7 @@ def load_session_config(
         preset: The preset to apply; a child applies its launch file's instead.
         budget_overrides: The `--max-*` flags.
         sandbox_overrides: The sandbox and approval flags, landing last.
-        model: A typed `provider/model`, parsed once here, or a recorded pair applied as is.
+        model: A typed `--model` selector, parsed once here, or a record's driver applied as is.
         effort: The reasoning effort this execution's role runs at; None keeps the config's.
 
     Returns:
@@ -301,6 +336,7 @@ def load_session_config(
 
     Raises:
         ConfigError: The layers do not load, a flag fails validation, or the role cannot run.
+        RecordedChoiceError: The config has no role of the record's name.
     """
     envelope = child_launch.read()
     sources: dict[str, str] = {}
@@ -325,18 +361,8 @@ def load_session_config(
             if value is not None
         )
     role = kinds.session_kind(mode).role
-    if envelope is not None:
-        cfg = cfg.with_model_settings(role, envelope.settings)
-        sources.update(
-            (f"models.{role}.{leaf}", "launch") for leaf in cfg.models.effective(role).model_dump()
-        )
-    elif model:
-        route = cfg.model_route(model) if isinstance(model, str) else model
-        cfg = cfg.with_model_route(role, route)
-        sources[f"models.{role}.model"] = "flag" if isinstance(model, str) else "execution"
-    if effort and envelope is None:
-        cfg = cfg.with_model_effort(role, effort)
-        sources[f"models.{role}.effort"] = "flag"
+    cfg, driven = _with_driver(cfg, role, envelope, model, effort)
+    sources.update(driven)
     clamped = session_config(cfg, mode)
     if clamped.sandbox.run_commands != cfg.sandbox.run_commands:
         sources["sandbox.run_commands"] = "mode"
@@ -355,7 +381,12 @@ def load_session_config(
     # A missing default calls for advice about the file, not a worker created by --model.
     runnable = cfg if cfg.models.resolve("default") else effective.config
     runnable.require_runnable(role)
-    return dataclasses.replace(effective, config=cfg, applied_sources=sources)
+    return dataclasses.replace(
+        effective,
+        config=cfg,
+        applied_sources=sources,
+        effort_source="flag" if effort and envelope is None else "",
+    )
 
 
 def check_provider_keys(

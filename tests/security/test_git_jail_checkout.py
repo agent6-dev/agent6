@@ -122,6 +122,7 @@ def _earlier_child(cfg: config_model.Config, repo: pathlib.Path, sid: str) -> pa
             standing_dir=None,
             config=config,
             settings=cfg.role_settings("worker"),
+            driver_role="worker",
             parent="co",
             group="co-p1",
             number=1,

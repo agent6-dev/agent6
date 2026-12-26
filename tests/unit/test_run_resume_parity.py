@@ -78,20 +78,18 @@ def test_every_budget_override_survives_a_detach() -> None:
         assert f"--{field.replace('_', '-')}" in argv, field
 
 
-def test_the_model_flag_survives_a_detach() -> None:
-    """The model flag survives a detach.
+def test_a_detach_leaves_the_model_to_the_sessions_record() -> None:
+    """A `--model` on the detached resume would pick the role again and take its new model."""
+    import argparse
 
-    A `--model` route rides the detached execution's argv like the budget and sandbox flags, or the
-    detached execution re-reads the config's model.
-    """
-    from agent6 import kinds
     from agent6.app.session import setup as session_setup
 
-    assert session_setup.override_flags(None, None, kinds.ModelRoute("p", "m")) == [
-        "--model",
-        "p/m",
-    ]
-    assert session_setup.override_flags(None, None, None) == []
+    args = argparse.Namespace(max_usd=2.0, auto_approve=True, model="small")
+    flags = session_setup.override_flags(
+        session_setup.BudgetOverrides.from_args(args),
+        session_setup.SandboxOverrides.from_args(args),
+    )
+    assert flags == ["--max-usd", "2.0", "--auto-approve"]
 
 
 def test_both_lifecycles_share_the_preparation_steps() -> None:

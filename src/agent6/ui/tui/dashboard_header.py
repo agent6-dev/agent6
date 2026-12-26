@@ -69,7 +69,7 @@ class RunHeader(widgets.Static):
         self._branch_finished = False  # the run state the branch line was read under
         self._branch_recheck_at = 0.0  # when the cached branch line is read again
         self._lineage_line: str | None = None  # the fork lineage, which never changes
-        self._start_actor_line: str | None = None  # the manifest's driver, before any call
+        self._recorded: tuple[str, str, str] | None = None  # an execution, and its `_driver`
 
     @property
     def _tui(self) -> app.Agent6TUI:
@@ -99,7 +99,11 @@ class RunHeader(widgets.Static):
         if active and call is not None:
             spinner = format.spinner_frame(tui.spin)
             beat = f" {spinner} {tui.seconds_since_event()}s"
-        actor_line = f"{call.actor} / {call.model}{beat}" if call else self._start_actor()
+        actor_line, role = self._driver()
+        if call is not None:
+            side = kinds.is_side_actor(call.actor, mode=s.mode)
+            model = format.format_driver(call.model, "" if side else role)
+            actor_line = f"{call.actor} / {model}{beat}"
         # The cost is as of the selected commit.
         b = ds.budget
         cell = session_status.usage_cell(
@@ -190,25 +194,28 @@ class RunHeader(widgets.Static):
         self._compare_line = f"\ncompare: {headline}{rat}"
         return self._compare_line
 
-    def _start_actor(self) -> str:
-        """Return the actor line before the first model call, from the manifest's driver.
+    def _driver(self) -> tuple[str, str]:
+        """Return the actor line before a model call, and the role the session runs as.
 
-        A launching run has no manifest for a moment, so nothing is cached until it exists.
+        Read once per execution, since a resume can pick another role or model. A launching run
+        has no manifest for a moment, so nothing is cached until it exists.
 
         Returns:
-            The line as `actor / model`, or "(unknown)" without a manifest or a driver.
+            The line as `actor / model`, or "(unknown)" without a manifest or a driver; and the
+            role the session runs as, "" for its mode's own.
         """
-        if self._start_actor_line is None:
+        execution = self._tui.state.execution_id
+        if self._recorded is None or self._recorded[0] != execution:
             try:
                 m = manifest.read_manifest(self._tui.session_dir)
             except manifest.ManifestError:
-                return "(unknown)"
-            driver = m.models.driver
-            if driver is None or m.mode not in kinds.SESSION_KINDS:
-                self._start_actor_line = "(unknown)"
-            else:
-                self._start_actor_line = f"{kinds.SESSION_KINDS[m.mode].role} / {driver.model}"
-        return self._start_actor_line
+                return "(unknown)", ""
+            line, driver = "(unknown)", m.models.driver
+            if driver is not None and m.mode in kinds.SESSION_KINDS:
+                model = format.format_driver(driver.model, m.picked_role)
+                line = f"{kinds.SESSION_KINDS[m.mode].role} / {model}"
+            self._recorded = (execution, line, m.picked_role)
+        return self._recorded[1], self._recorded[2]
 
     def _lineage_top(self) -> str:
         """Return the fork lineage line, read once; the web header and `sessions show` share it."""

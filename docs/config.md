@@ -241,7 +241,7 @@ Every model call requires a `models.default.model` route.
 | `worker` | none | model for `agent6 run`, `agent6 ask`, their resumes, machine agent states and the model-written squash message; unset fields take `models.default` |
 | `reviewer` | none | model for in-loop reviewers without a route, the `sessions compare` and `--parallel` judge, and `sessions review`; unset fields take `models.default` |
 | `planner` | none | model for `agent6 plan` and plan resumes; unset fields take `models.default` |
-| `<name>` | none | model for a child or judge that names this role (`--parallel`, `/parallel`, the `parallel` tool, `harness.parallel.judges`); unset fields take `models.default` |
+| `<name>` | none | model for a session, child or judge that names this role (`--model`, the `parallel` tool, `harness.parallel.judges`); unset fields take `models.default` |
 
 | Field | Default | Meaning |
 |---|---|---|

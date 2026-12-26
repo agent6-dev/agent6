@@ -776,6 +776,19 @@ class ModelRoute:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class SessionDriver:
+    """What drives a session: a role by name, on the role's model or on another.
+
+    Attributes:
+        role: The role whose keys the mode's own role takes.
+        route: The provider and model in place of the role's; None for the role's.
+    """
+
+    role: str
+    route: ModelRoute | None = None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ModelSettings:
     """What a role runs with, as a child's record carries it.
 

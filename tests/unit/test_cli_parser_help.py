@@ -340,8 +340,11 @@ def test_run_family_help_explains_actions_in_user_terms() -> None:
         "Task for the agent, usually in quotes. On a terminal, omit it to choose whether to run "
         "the newest plan."
     )
-    assert (_option(run, "--model").help or "").startswith(
-        "Use this provider/model for the session"
+    assert _option(run, "--model").help == (
+        "Run the session as SELECTOR, over every config file. A role name takes that role's"
+        " model, effort, temperature and settings. PROVIDER/MODEL takes that model with the"
+        " settings of the mode's own role: worker, or planner for plan. The session keeps the"
+        " choice until another --model."
     )
     parallel = _option(run, "--parallel").help or ""
     assert parallel.startswith("Run the task in isolated children")
@@ -408,6 +411,7 @@ def test_sessions_help_matches_each_commands_target_scope() -> None:
         "plan_observed_points",
         "plan_cap",
         "model",
+        "role",
         "model_from_flag",
         "id_cell",
         "children",
@@ -476,9 +480,9 @@ def test_profile_flags_have_the_profiles_completer() -> None:
 
 
 def test_the_model_flag_rides_every_session_verb_with_its_completer() -> None:
-    """`--model PROVIDER/MODEL` rides run, resume, plan run and ask query.
+    """`--model SELECTOR` rides run, resume, plan run and ask query.
 
-    Completing the routes.
+    Completing the roles and the routes.
     """
     parser = cli_parser.build_parser()
     carriers = (
@@ -489,8 +493,8 @@ def test_the_model_flag_rides_every_session_verb_with_its_completer() -> None:
     )
     for sub in carriers:
         action = _option(sub, "--model")
-        assert action.metavar == "PROVIDER/MODEL"
-        assert getattr(action, "completer", None) is completers._complete_model_routes
+        assert action.metavar == "SELECTOR"
+        assert getattr(action, "completer", None) is completers._complete_selectors
     assert parser.parse_args(["run", "--model", "p/m", "t"]).model == "p/m"
     assert parser.parse_args(["resume", "--model", "m", "sid"]).model == "m"
 

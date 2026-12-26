@@ -442,6 +442,7 @@ class Harness:
             store=self.output_store,
             configured=() if verify.command == "auto" else tuple(verify.command),
             when=self.driver.verify,
+            role=self.config.models.driver_role(kinds.session_kind(self.mode).role),
             at_start=verify.at_start,
             retries=verify.retries,
             timeout_s=verify.timeout_s,

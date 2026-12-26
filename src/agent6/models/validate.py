@@ -224,7 +224,8 @@ def configured_model_refusal(
     Args:
         v: A refused `validate_configured_model` outcome.
         cfg: The effective config.
-        role: The role checked. The refusal names the entry that sets its model.
+        role: The role checked. The refusal names the entry that sets its model: for a session's
+            driver, that of the role the session runs as.
 
     Returns:
         One line naming the model, its closest known ids and the command that sets another.
@@ -293,7 +294,7 @@ def directive_model_refusal(
     config_paths: tuple[pathlib.Path, ...] = (),
     *,
     preset: str = "",
-    model: str = "",
+    model: str | kinds.SessionDriver = "",
 ) -> str | None:
     """Return the refusal for a `/parallel` directive naming an unlisted model, before any spawn.
 
@@ -302,7 +303,7 @@ def directive_model_refusal(
         segments: The directive's segments.
         config_paths: The `--config` files in command-line order.
         preset: The new run's preset override, so validation uses the child's worker route.
-        model: The new run's model override, likewise.
+        model: The new run's `--model` selector or the live run's recorded driver, likewise.
 
     Returns:
         The refusal, a malformed spec's grammar error, or None when every model checks out
@@ -311,7 +312,8 @@ def directive_model_refusal(
     try:
         cfg = layer.load_effective(cwd, config_paths, preset=preset).config
         if model:
-            cfg = cfg.with_model_route("worker", cfg.model_route(model))
+            driver = cfg.session_driver("worker", model) if isinstance(model, str) else model
+            cfg = cfg.with_session_driver("worker", driver)
     except validation.ConfigError:
         return None  # a broken config is its own error elsewhere
     try:

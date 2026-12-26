@@ -272,7 +272,7 @@ def prompt_for_the_next_input(  # noqa: PLR0911
     """Ask for the next input instead of ending, when someone is there to type.
 
     A run and a plan end this way, fresh, resumed or forked; an ask stays a one-shot. Every
-    follow-up runs under this invocation's flags.
+    follow-up runs under this invocation's budget and sandbox flags.
 
     Args:
         args: The parsed command line.
@@ -314,7 +314,6 @@ def prompt_for_the_next_input(  # noqa: PLR0911
         config_paths=args.config,
         budget_overrides=session_setup.BudgetOverrides.from_args(args),
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
-        model=getattr(args, "model", ""),
     )
 
 

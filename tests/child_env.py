@@ -217,6 +217,7 @@ def launch_worker(
         standing_dir=None,
         config=config,
         settings=cfg.role_settings("worker"),
+        driver_role="worker",
         parent="parent",
         ancestors=(journal.ExecutionRef(session_id="parent", execution_id="parent-execution"),),
         group="parent-p1",

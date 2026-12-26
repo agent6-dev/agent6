@@ -92,6 +92,7 @@ def _launch_files(
         standing_dir=None,
         config=config,
         settings=cfg.role_settings("worker"),
+        driver_role="worker",
         parent="hostile",
         group="hostile",
         number=1,

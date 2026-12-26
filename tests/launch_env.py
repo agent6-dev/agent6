@@ -173,6 +173,7 @@ def dispatched(
             standing_dir=session_dir.with_name(parent),
             config=private / f"child-{number}-config.toml",
             settings=kinds.ModelSettings(kinds.ModelRoute("p", "base")),
+            driver_role="worker",
             parent=parent,
             group=group,
             number=number,
@@ -204,6 +205,7 @@ def mark_child(
     where: pathlib.Path,
     *,
     settings: kinds.ModelSettings | None = None,
+    driver_role: str = "worker",
     config: pathlib.Path | None = None,
     parent: str = "co",
     group: str = "fan",
@@ -220,6 +222,7 @@ def mark_child(
         monkeypatch: The test's monkeypatch.
         where: A directory for the launch file.
         settings: The selected driver.
+        driver_role: The role that names those settings.
         config: The snapshot the launch names; a placeholder path when the test loads none.
         parent: The parent session id.
         group: The group id.
@@ -245,6 +248,7 @@ def mark_child(
             standing_dir=None,
             config=config if config is not None else where / f"child-{number}-config.toml",
             settings=settings or kinds.ModelSettings(kinds.ModelRoute("p", "base")),
+            driver_role=driver_role,
             parent=parent,
             group=group,
             number=number,

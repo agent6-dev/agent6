@@ -36,14 +36,19 @@ def _metric_arg(text: str) -> directive.MetricSpec:
 
 
 def _add_model_flag(parser: argparse.ArgumentParser) -> None:
-    """Add `--model` with route completion."""
+    """Add `--model` with completion of the roles and the models."""
     arg = parser.add_argument(
         "--model",
         default="",
-        metavar="PROVIDER/MODEL",
-        help="Use this provider/model for the session, over every config file.",
+        metavar="SELECTOR",
+        help=(
+            "Run the session as SELECTOR, over every config file. A role name takes that"
+            " role's model, effort, temperature and settings. PROVIDER/MODEL takes that"
+            " model with the settings of the mode's own role: worker, or planner for plan."
+            " The session keeps the choice until another --model."
+        ),
     )
-    common.bind_completer(arg, completers._complete_model_routes)
+    common.bind_completer(arg, completers._complete_selectors)
 
 
 def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

@@ -11,7 +11,6 @@ and `/review` are steers the loop parses itself; one it would refuse is not sent
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import pathlib
 import re
@@ -333,14 +332,17 @@ def steer_refusal(
         return str(exc)
     if segments is None:
         return None
-    preset = model = ""
-    with contextlib.suppress(manifest.ManifestError):
+    cwd = pathlib.Path.cwd()
+    try:
         recorded = manifest.read_manifest(session_dir)
-        preset = recorded.harness.replay_preset
-        if (driver := recorded.models.replay_driver) is not None:
-            model = f"{driver.provider}/{driver.model}"
+    except manifest.ManifestError:
+        return validate.directive_model_refusal(cwd, segments, config_paths)
     return validate.directive_model_refusal(
-        pathlib.Path.cwd(), segments, config_paths, preset=preset, model=model
+        cwd,
+        segments,
+        config_paths,
+        preset=recorded.harness.replay_preset,
+        model=recorded.replay_driver,
     )
 
 

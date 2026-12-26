@@ -170,6 +170,7 @@ def test_write_manifest_bytes_fresh(tmp_path: pathlib.Path) -> None:
         base_branch="master",
         run_branch="agent6/r-fresh01",
         models=sessions_manifest.ModelsBrief(
+            driver_role="worker",
             driver=sessions_manifest.ModelBrief(provider="anthropic", model="claude-x"),
             reviewer=sessions_manifest.ModelBrief(provider="anthropic", model="claude-y"),
         ),
@@ -198,7 +199,8 @@ def test_write_manifest_bytes_stamped_child(tmp_path: pathlib.Path) -> None:
         base_branch="master",
         run_branch="agent6/r-child02",
         models=sessions_manifest.ModelsBrief(
-            driver=sessions_manifest.ModelBrief(provider="openai", model="gpt-z")
+            driver_role="worker",
+            driver=sessions_manifest.ModelBrief(provider="openai", model="gpt-z"),
         ),
         harness=sessions_manifest.HarnessStamp(review_when="on", preset="none"),
         parked=sessions_manifest.ParkedStamp(

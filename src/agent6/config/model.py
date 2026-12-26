@@ -527,7 +527,7 @@ class Config(pydantic.BaseModel):
         return route
 
     def _selected_route(self, selector: str) -> kinds.ModelRoute:
-        """Resolve a child's or a judge's selector that is no role of this config.
+        """Resolve a session's, a child's or a judge's selector that is no role of this config.
 
         Args:
             selector: The selector without an effort: a word with a slash is a route.
@@ -605,29 +605,135 @@ class Config(pydantic.BaseModel):
             source = self.models.source_role("worker", "temperature")
             worker = self.models.effective("worker").settings
             settings = dataclasses.replace(worker, route=route)
+        return self._checked_settings(settings, effort, source, text)
+
+    def child_role(self, selector: str | None) -> str:
+        """Return the role whose keys `child_settings` reads for a selector.
+
+        Args:
+            selector: The child's selector; None or "" for the worker's own settings.
+
+        Returns:
+            The role it names, without an effort before the colon; for `worker`, a
+            `provider/model` and no selector, the role that drives this config's worker.
+        """
+        _, name = directive.split_selector((selector or "").strip())
+        return self.models.driver_role(name if name in self.models.roles else "worker")
+
+    def _checked_settings(
+        self,
+        settings: kinds.ModelSettings,
+        effort: kinds.EffortSetting | None,
+        source: str,
+        target: str,
+    ) -> kinds.ModelSettings:
+        """Return the settings at an effort, once their backend takes the temperature.
+
+        Args:
+            settings: The resolved settings.
+            effort: The effort in place of theirs; None keeps theirs.
+            source: The role that supplies the temperature.
+            target: What the refusal says the temperature reaches.
+
+        Returns:
+            The complete settings.
+
+        Raises:
+            ConfigError: The route cannot take the temperature.
+        """
         if effort is not None:
             settings = dataclasses.replace(settings, effort=None if effort == "auto" else effort)
+        route, temperature = settings.route, settings.temperature
         if refusal := self._temperature_refusal(
-            settings.route.provider, settings.temperature, settings.effort, ("models", source), text
+            route.provider, temperature, settings.effort, ("models", source), target
         ):
             raise validation.ConfigError(refusal[2])
         return settings
 
+    def session_driver(self, own: kinds.BuiltinRole, selector: str) -> kinds.SessionDriver:
+        """Resolve a `--model` selector to what drives the session.
+
+        Args:
+            own: The role that drives the session's mode.
+            selector: A role of this config, built in or added; or a word with a slash for a
+                `provider/model` that the own role runs. A model named like a role is written
+                `provider/reviewer`.
+
+        Returns:
+            The named role on its own model, or the own role on the route.
+
+        Raises:
+            ConfigError: An effort before a colon, a word that names no role, or an unusable
+                route.
+        """
+        name = selector.strip()
+        if directive.split_selector(name)[0] in _EFFORTS:
+            raise validation.ConfigError(
+                f"{selector!r}: --model takes a role or provider/model;"
+                " set the effort with --effort"
+            )
+        if name in self.models.roles:
+            return kinds.SessionDriver(name)
+        return kinds.SessionDriver(own, self._selected_route(name))
+
+    def with_session_driver(
+        self,
+        own: kinds.BuiltinRole,
+        driver: kinds.SessionDriver,
+        *,
+        effort: kinds.EffortSetting | None = None,
+    ) -> Config:
+        """Return a copy that a session's driver runs; its other roles stay as they are.
+
+        Args:
+            own: The role that drives the session's mode.
+            driver: The role whose ten keys it takes, and the model in place of the role's.
+            effort: The reasoning effort in place of the role's; None keeps it.
+
+        Returns:
+            The config with the own role's entry replaced.
+
+        Raises:
+            RecordedChoiceError: The config has no such role.
+            ConfigError: No route resolves, or the route cannot take the role's temperature.
+        """
+        if driver.role == own:
+            cfg = self.with_model_route(own, driver.route) if driver.route else self
+            return cfg.with_model_effort(own, effort) if effort else cfg
+        if driver.role not in self.models.roles:
+            raise validation.RecordedChoiceError(
+                f'the session runs as the role "{driver.role}", and the config has no such role'
+                f" (roles: {', '.join(self.models.roles)}). Pass --model SELECTOR, or add the"
+                f" role: agent6 model {driver.role} PROVIDER/MODEL"
+            )
+        settings = self.role_settings(driver.role)
+        if driver.route is not None:
+            settings = dataclasses.replace(settings, route=driver.route)
+        source = self.models.source_role(driver.role, "temperature")
+        settings = self._checked_settings(settings, effort, source, driver.role)
+        return self.with_model_settings(own, settings, driver_role=driver.role)
+
     def with_model_settings(
-        self, role: kinds.BuiltinRole, settings: kinds.ModelSettings | None
+        self,
+        role: kinds.BuiltinRole,
+        settings: kinds.ModelSettings | None,
+        *,
+        driver_role: str = "",
     ) -> Config:
         """Return a copy whose role runs the settings as selected, inheriting nothing.
 
         Args:
             role: The role.
             settings: The settings to run; None keeps the role as it is.
+            driver_role: The role that names those settings; "" for the role itself.
 
         Returns:
             The config with the role's entry replaced, or self for None.
         """
         if settings is None:
             return self
-        return self.model_copy(update={"models": self.models.with_driver(role, settings)})
+        models = self.models.with_driver(role, settings, driver_role=driver_role or role)
+        return self.model_copy(update={"models": models})
 
     def _validated_copy(self, data: dict[str, Any]) -> Config:
         """Validate non-model changes against the roster's defaults.
@@ -816,8 +922,8 @@ class Config(pydantic.BaseModel):
     def require_runnable(self, role: kinds.BuiltinRole = "worker") -> None:
         """Refuse unless the role can run: a provider exists and the role resolves onto one.
 
-        Each message names the command that fixes the gap. A verify command is not
-        required; `agent6.tools.verify_infer` infers one.
+        Each message names the command that fixes the gap, or the key of the role that runs. A
+        verify command is not required; `agent6.tools.verify_infer` infers one.
 
         Args:
             role: The role the command uses.
@@ -848,8 +954,8 @@ class Config(pydantic.BaseModel):
         if rm.provider not in self.providers:
             known = ", ".join(sorted(self.providers)) or "(none)"
             raise validation.ConfigError(
-                f"models.{role}.model = {f'{rm.provider}/{rm.model}'!r} but"
-                f" [providers.{rm.provider}]"
+                f"models.{self.models.driver_role(role)}.model ="
+                f" {f'{rm.provider}/{rm.model}'!r} but [providers.{rm.provider}]"
                 f" is not configured. Known providers: {known}."
             )
 

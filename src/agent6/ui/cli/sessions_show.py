@@ -270,6 +270,7 @@ class StatusJSON(TypedDict):
     continued_task: str
     task_line: str
     model: str
+    role: str
     models: dict[str, Any]
     model_from_flag: bool
     preset: str | None
@@ -325,6 +326,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
         task_line: The task clipped to 200 characters, then a newline and `continued: <steer>`,
             clipped the same way, when a resume steer exists.
         model: The resolved provider/model route, or ? when unknown.
+        role: The role the session runs as, or an empty string when no driver was recorded.
         models: The recorded driver, reviewer, helper and reviewers, with effort and origin.
         model_from_flag: Whether a model flag selected the route.
         preset: The launch preset, or null when absent.
@@ -435,6 +437,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
             "continued_task": summary.task_label.continued_task,
             "task_line": summary.task_label.line(),
             "model": model,
+            "role": summary.role,
             "models": manifest.models.model_dump(mode="json"),
             "model_from_flag": model_from_flag,
             "preset": manifest.harness.preset or None,
@@ -539,7 +542,8 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     )
     print(
         terminal.scrub_terminal_controls(
-            f"model:      {model}{' (from --model)' if model_from_flag else ''}"
+            f"model:      {format.format_driver(model, manifest.picked_role)}"
+            f"{' (from --model)' if model_from_flag else ''}"
             + (f"\npreset:     {manifest.harness.preset}" if manifest.harness.preset else "")
             + "\n"
             + receipt.environment_summary(scan, live=alive and not scan.finished)

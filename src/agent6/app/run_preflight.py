@@ -314,7 +314,7 @@ def check_run(
     tui: bool,
     mode: kinds.LoopMode,
     sandbox_overrides: session_setup.SandboxOverrides | None,
-    model: str | kinds.ModelRoute | None,
+    model: str | kinds.SessionDriver | None,
     worktree: bool,
     pins: tuple[str, ...],
     standing_goal: str,
@@ -336,7 +336,7 @@ def check_run(
         tui: Whether `--tui` was asked for.
         mode: The session mode.
         sandbox_overrides: The sandbox flags.
-        model: The `--model` value that set the driving role.
+        model: The `--model` value, or the driver a parked session's record holds.
         worktree: Whether `--worktree` was asked for.
         pins: The pinned instructions.
         standing_goal: The standing goal, "" for none.

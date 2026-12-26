@@ -165,6 +165,7 @@ class VerifyGate:
     Attributes:
         configured: The configured command, () when none.
         when: The driving role's `verify`.
+        role: The role the session runs as, which holds that key.
         at_start: `[harness.verify].at_start`: a fresh run's gate runs once before its first turn.
         retries: The red finishes allowed.
         timeout_s: The gate's budget.
@@ -180,6 +181,7 @@ class VerifyGate:
 
     configured: tuple[str, ...]
     when: kinds.VerifyWhen
+    role: str
     at_start: bool
     retries: int
     timeout_s: float
@@ -383,7 +385,7 @@ class VerifyGate:
                 notices.render(
                     notices.Topic.VERIFY,
                     f"A verify command was adopted: `{cmd}`. "
-                    f'`models.{kinds.session_kind(self.mode).role}.verify` is `"{self.when}"`.',
+                    f'`models.{self.role}.verify` is `"{self.when}"`.',
                 )
             )
         )

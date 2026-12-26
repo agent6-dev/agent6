@@ -407,6 +407,7 @@ def test_a_real_reviewer_never_edits_and_runs_only_the_commands_it_may(
                 standing_dir=None,
                 config=config,
                 settings=settings,
+                driver_role="reviewer",
                 parent="leaf",
                 group="leaf",
                 number=1,

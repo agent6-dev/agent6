@@ -2342,6 +2342,58 @@ def test_dashboard_names_the_manifests_driver_before_the_first_call(tmp_path: pa
     asyncio.run(scenario())
 
 
+def test_the_header_names_the_role_a_session_runs_as_beside_its_own_calls(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The actor stays the mode's role; a helper's call names none; a resume can pick another."""
+
+    def runs_as(role: str, model: str) -> None:
+        driver = {"provider": "p", "model": model}
+        models = {"driver": driver, "driver_role": role}
+        record = {"mode": "run", "session_id": tmp_path.name, "user_task": "t", "models": models}
+        (tmp_path / "manifest.json").write_text(json.dumps(record), encoding="utf-8")
+
+    runs_as("small", "gpt-6.1-terra")
+    (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
+    (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path)
+        async with app.run_test(size=(150, 40)) as pilot:
+            await _show_dashboard(pilot)
+
+            def actor_after(*events: dict[str, Any]) -> str:
+                for event in events:
+                    app._handle_event(event)
+                app._tick()
+                top = str(app._dash.query_one("#top", widgets.Static).render())
+                return top.partition("actor: ")[2].partition(" · ")[0]
+
+            def call(actor: str, model: str, execution: str) -> dict[str, Any]:
+                return _ev(
+                    type="model.call",
+                    actor=actor,
+                    model=model,
+                    provider="p",
+                    execution_id=execution,
+                )
+
+            assert actor_after() == "worker / gpt-6.1-terra (small)"
+            begun = _ev(type="session.start", user_task="t", mode="run", execution_id="one")
+            own = call("worker", "gpt-6.1-terra", "one")
+            assert actor_after(begun, own).startswith("worker / gpt-6.1-terra (small)")
+            side = call("helper:gist", "claude-base", "one")
+            assert "(small)" not in actor_after(side)
+            assert actor_after(own).startswith("worker / gpt-6.1-terra (small)")
+            runs_as("deep", "claude-opus-5-6")
+            again = _ev(type="session.resume", user_task="t", execution_id="two")
+            assert actor_after(again) == "worker / claude-opus-5-6 (deep)"
+            other = call("worker", "claude-opus-5-6", "two")
+            assert actor_after(other).startswith("worker / claude-opus-5-6 (deep)")
+
+    asyncio.run(scenario())
+
+
 def test_dashboard_does_not_call_a_dead_driverless_run_idle(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2371,8 +2423,7 @@ def test_dashboard_does_not_call_a_dead_driverless_run_idle(
             await _show_dashboard(pilot)
             before = len(reads)
             header = app._dash.query_one(dashboard_header.RunHeader)
-            lines = {header._start_actor() for _ in range(4)}
-            assert lines == {"(unknown)"}
+            assert {header._driver() for _ in range(4)} == {("(unknown)", "")}
             assert len(reads) - before <= 1
             top = str(app._dash.query_one("#top", widgets.Static).render())
             assert "dead" in top

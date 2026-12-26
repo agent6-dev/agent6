@@ -334,7 +334,7 @@ def test_a_parked_start_names_a_model_flag_only_where_one_was_given(
 ) -> None:
     """Every parked start read `(from --model)` after its resume, and its forks kept the model.
 
-    A start sent to the background hands the model on as a flag, which sets the mark again.
+    A start sent to the background hands no model on: the record has it.
     """
     left_out = journal.SessionStop(execution_id="e", reason="detached", turns=1)
     handed: list[list[str]] = []
@@ -351,7 +351,7 @@ def test_a_parked_start_names_a_model_flag_only_where_one_was_given(
         patched.setattr(execution, "run_execution", detached)
         patched.setattr(spawn, "spawn_detached_resume", hand_over)
         assert entry.main(["resume", "parked-AAAAAA", *again]) == 0
-    assert handed == [["--model", "p/other"] if mark else []]
+    assert handed == [[]]
 
     assert entry.main(["resume", "parked-AAAAAA", *again]) == 0
     assert [call["model"] for call in calls] == [model]

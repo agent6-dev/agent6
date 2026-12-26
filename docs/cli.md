@@ -18,9 +18,10 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--preset <name>`: a [strategy preset](config.md#presets) (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset), fixed for the execution.
   Flags, including budget caps, last one command, but even a parked session keeps the work you give it.
   A session keeps its model, and the preset a flag gave it; without a flag, each start reads the preset from the config.
-- `--model provider/model`: the model for the mode's role, over every config layer; a resume keeps the recorded route unless it sets its own
+- `--model SELECTOR`: a role's name runs the session with that role's model, effort, temperature and settings; `provider/model` runs that model with the settings of the mode's own role (`worker`, or `planner` for a plan).
+  A word without a slash is always a role, also when a model has the same name (`provider/small`).
   The web and TUI resume composers default to that route and offer the config's routes as choices.
-  A resume that changes the route prints both the chosen and recorded routes.
+  A resume that changes the role or the model prints both the chosen and the recorded one.
 - `--parallel SPEC`: start isolated attempts at one task, for example `--parallel 3` or `--parallel low:reviewer,max:provider/model-a`.
   See [selectors, ranking and merge rules](usage.md#worktrees-and-parallel-attempts).
   `sessions list --children` expands the attempts under the parent.

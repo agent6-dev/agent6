@@ -267,6 +267,7 @@ def test_a_child_fires_for_no_prompt_its_parent_takes(
         standing_dir=None if parent == "no watch" else tmp_path,
         config=tmp_path / "child-1-config.toml",
         settings=kinds.ModelSettings(kinds.ModelRoute("p", "m")),
+        driver_role="worker",
         parent="r1",
         group="r1-p1",
         number=1,

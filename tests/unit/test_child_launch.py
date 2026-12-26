@@ -35,6 +35,7 @@ def _launch(tmp_path: pathlib.Path, **over: Any) -> child_launch.ChildLaunch:
         "standing_dir": tmp_path / "state" / "sessions" / "runs" / "co",
         "config": tmp_path / "launch" / "child-1-config.toml",
         "settings": kinds.ModelSettings(kinds.ModelRoute("p", "base")),
+        "driver_role": "worker",
         "parent": "co",
         "group": "fan",
         "number": 1,

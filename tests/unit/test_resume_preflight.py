@@ -1548,7 +1548,7 @@ def test_resume_keeps_the_recorded_route_or_reports_its_replacement(
     assert cli_resume._cmd_resume((), session_id, force=False, model=model) == 0
     assert seen == ["claude-y" if model else "claude-recorded"]
     output = capsys.readouterr()
-    note = "resuming with anthropic/claude-y (recorded: anthropic/claude-recorded)"
+    note = "resuming with anthropic/claude-y; recorded: anthropic/claude-recorded"
     assert (note in output.out + output.err) == bool(model)
 
 

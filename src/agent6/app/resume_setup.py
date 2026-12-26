@@ -33,6 +33,7 @@ from agent6.sessions import ipc_approvals, journal, lock
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import merge_ops, ref_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
+from agent6.viewmodel import format
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -95,9 +96,12 @@ def load_config(
             _child_config=_child_config,
             budget_overrides=budget_overrides,
             sandbox_overrides=sandbox_overrides,
-            model=target.route,
+            model=target.driver,
             effort=effort,
         )
+    except validation.RecordedChoiceError as exc:
+        reporter.refuse(f"cannot resume {target.layout.session_id}: {exc}")
+        raise preflight.SessionRefusedError(2) from exc
     except validation.ConfigError as exc:
         reporter.error(str(exc))
         raise preflight.SessionRefusedError(2) from exc
@@ -106,18 +110,18 @@ def load_config(
 def note_changed_driver(
     cfg: config_model.Config, target: resume_record.ResumeTarget, *, reporter: app_reporter.Reporter
 ) -> None:
-    """Say which model drives this execution when it is not the recorded one."""
+    """Say what drives this execution when its role or its model is not the recorded one."""
     recorded = target.manifest.models.driver
     driver = cfg.models.resolve(target.role)
-    if (
-        recorded is not None
-        and driver is not None
-        and (driver.provider, driver.model) != (recorded.provider, recorded.model)
-    ):
-        reporter.note(
-            f"resuming with {driver.provider}/{driver.model}"
-            f" (recorded: {recorded.provider}/{recorded.model})"
-        )
+    role = cfg.models.driver_role(target.role)
+    if recorded is None or driver is None:
+        return
+    was = format.format_driver(f"{recorded.provider}/{recorded.model}", target.manifest.picked_role)
+    now = format.format_driver(
+        f"{driver.provider}/{driver.model}", role if role != target.role else ""
+    )
+    if now != was:
+        reporter.note(f"resuming with {now}; recorded: {was}")
 
 
 def start_parked(
@@ -199,7 +203,7 @@ def start_parked(
         budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
         preset=preset,
-        model=target.route,
+        model=target.driver,
         driver_from_flag=bool(model) or manifest.models.driver_from_flag,
         explicit_leaves=effective.explicit_leaves,
         effective=effective,
@@ -313,7 +317,7 @@ def resume_start(
         from_next_prompt=from_next_prompt,
     )
     if not preflight.route_preflight(
-        cfg, target.role, reporter=reporter, model_flag=session_setup.route_text(target.route)
+        cfg, target.role, reporter=reporter, model_flag=session_setup.route_text(target.driver)
     ):
         raise preflight.SessionRefusedError(2)
     if manifest.worktree is not None:
@@ -519,6 +523,7 @@ def stamp_resume(
         start.selection.isolation,
         # An effort this execution was started with reads as its own, not a layer's.
         config_sources={**start.effective.sources, **start.effective.applied_sources},
+        effort_source=start.effective.effort_source,
     )
     if tree.carried:
         carried = resume_tree.first_four(tree.carried)

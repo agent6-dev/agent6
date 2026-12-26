@@ -15,8 +15,8 @@ ADDED_ROLE = pydantic.fields.FieldInfo(
     annotation=harness_config.RoleModel,
     default=None,
     description=(
-        "model for a child or judge that names this role (`--parallel`, `/parallel`, the "
-        "`parallel` tool, `harness.parallel.judges`); unset fields take `models.default`"
+        "model for a session, child or judge that names this role (`--model`, the `parallel` "
+        "tool, `harness.parallel.judges`); unset fields take `models.default`"
     ),
 )
 
@@ -75,6 +75,8 @@ class ModelsConfig(pydantic.BaseModel):
     __pydantic_extra__: dict[str, _AddedRole] = pydantic.Field(init=False)  # pyrefly: ignore[bad-override-mutable-attribute]
 
     _baseline: ModelsConfig | None = pydantic.PrivateAttr(default=None)
+    # The role a launch or `--model` replaced, and the role whose settings stand there.
+    _driver: tuple[str, str] | None = pydantic.PrivateAttr(default=None)
 
     default: harness_config.RoleModel | None = pydantic.Field(
         default=None,
@@ -197,12 +199,19 @@ class ModelsConfig(pydantic.BaseModel):
         """The roles that rosters and snapshots inherit, before a launch selects its driver."""
         return self._baseline or self
 
-    def with_driver(self, role: kinds.BuiltinRole, settings: kinds.ModelSettings) -> ModelsConfig:
+    def driver_role(self, role: str) -> str:
+        """Return the role whose settings stand under a role: the driver's own name, or the role."""
+        return self._driver[1] if self._driver and self._driver[0] == role else role
+
+    def with_driver(
+        self, role: kinds.BuiltinRole, settings: kinds.ModelSettings, *, driver_role: str
+    ) -> ModelsConfig:
         """Apply the launch settings to one role without changing the roster's defaults.
 
         Args:
             role: The driving role.
             settings: The complete settings for this execution: the role inherits none.
+            driver_role: The role that names those settings.
 
         Returns:
             The roles with the selected driver.
@@ -222,6 +231,7 @@ class ModelsConfig(pydantic.BaseModel):
         )
         models = self.baseline.model_copy(update={role: entry})
         models._baseline = self.baseline
+        models._driver = (role, driver_role)
         return models
 
     def configured(self) -> dict[str, harness_config.RoleModel]:
@@ -261,10 +271,14 @@ class ModelsConfig(pydantic.BaseModel):
             field: The leaf name.
 
         Returns:
-            The role itself when the field is set, else `default`.
+            The role whose settings stand there when it sets the field, else `default`. A
+            launch's role that this config lacks set each of its fields.
         """
-        entry = self.roles[role]
-        return role if entry is not None and field in entry.model_fields_set else "default"
+        name, roles = self.driver_role(role), self.baseline.roles
+        if self._driver and name not in roles:
+            return name
+        entry = roles[name]
+        return name if entry is not None and field in entry.model_fields_set else "default"
 
 
 def schema_field(model: type[pydantic.BaseModel], name: str) -> pydantic.fields.FieldInfo | None:

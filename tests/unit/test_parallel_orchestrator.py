@@ -235,6 +235,7 @@ class _FakeSpawner:
                 standing_dir=None,
                 config=private / f"child-{spec.number}-config.toml",
                 settings=spec.settings or kinds.ModelSettings(kinds.ModelRoute("p", "base")),
+                driver_role="worker",
                 parent="parent",
                 group=group,
                 number=spec.number,

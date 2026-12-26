@@ -82,6 +82,11 @@ def setup_output(event: Mapping[str, object]) -> str:
     )
 
 
+def format_driver(model: str, role: str) -> str:
+    """Return a session's model with the role it runs as in parentheses, unless `role` is ""."""
+    return f"{model} ({role})" if role else model
+
+
 def format_model_route(driver: manifest.ModelBrief | None) -> str:
     """Return a manifest driver as provider/model, or its model alone, or ""."""
     if driver is None or not driver.model:

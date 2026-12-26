@@ -141,6 +141,7 @@ class SessionSummary:
         plan_cap: The plan's points cap, `[budget].max_plan_points`.
         plan_used_percent: The account's reading; 0 unless a plan provider answered.
         model: The manifest's provider/model route for this execution.
+        role: The role whose keys that model runs with; "" when no driver was recorded.
         model_from_flag: The route came from a `--model` flag rather than config.
         worktree: The linked worktree the run works in, "" for a run in the checkout.
         worktree_missing: The refusal when the recorded worktree is absent in this home.
@@ -171,6 +172,7 @@ class SessionSummary:
     plan_cap: float = 0.0
     plan_used_percent: float = 0.0
     model: str = ""
+    role: str = ""
     model_from_flag: bool = False
     worktree: str = ""
     worktree_missing: str = ""
@@ -452,6 +454,7 @@ class SummaryRow(TypedDict):
     plan_cap: float
     usage: str
     model: str
+    role: str
     model_from_flag: bool
     id_cell: str
     unmerged: bool
@@ -521,6 +524,7 @@ def summary_row(
         plan_cap: The subscription points cap.
         usage: The rendered usage cell: plan points, dollars, or both.
         model: The resolved provider/model route.
+        role: The role the session runs as, or an empty string when no driver was recorded.
         model_from_flag: Whether a model flag selected the route.
         id_cell: The session identifier with winner and worktree marks.
         unmerged: Whether the run has agent6-owned work outside its recorded merges.
@@ -564,6 +568,7 @@ def summary_row(
         "plan_cap": s.plan_cap,
         "usage": s.usage_cell,
         "model": s.model,
+        "role": s.role,
         "model_from_flag": s.model_from_flag,
         "id_cell": s.id_cell(winner=winner),
         "unmerged": s.unmerged,
@@ -857,6 +862,7 @@ def summarize_session_dir(
         plan_cap=scan.budget.tracker.plan_cap or 0.0,
         plan_used_percent=scan.budget.account.used_percent if scan.budget.account else 0.0,
         model=format.format_model_route(manifest.models.driver) if manifest is not None else "",
+        role=manifest.driver_role if manifest is not None and manifest.models.driver else "",
         model_from_flag=manifest.models.driver_from_flag if manifest is not None else False,
         worktree=""
         if pruned or manifest is None or not manifest.worktree

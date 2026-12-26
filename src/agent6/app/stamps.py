@@ -76,11 +76,15 @@ def _model_brief(
 
 
 def _models_brief(
-    cfg: config_model.Config, mode: str, driver_from_flag: bool, sources: Mapping[str, str]
+    cfg: config_model.Config,
+    mode: str,
+    driver_from_flag: bool,
+    sources: Mapping[str, str],
+    effort_source: str,
 ) -> manifest.ModelsBrief:
     """Return the execution's roles and reviewers with each effort's config origin."""
 
-    def role_source(role: kinds.BuiltinRole, leaf: str = "") -> str:
+    def role_source(role: str, leaf: str = "") -> str:
         key = layer_data.source_key(cfg, f"models.{role}.effort")
         return layer_data.source_text(
             leaf or f"models.{role}.effort", key, sources.get(key, "configured")
@@ -99,12 +103,16 @@ def _models_brief(
             brief = _model_brief(cfg, entry.resolve(reviewer), source, sources)
             if brief is not None:
                 reviewers[f"reviewer {index} ({entry.focus})"] = brief
-    role = kinds.session_kind(mode).role
+    own = kinds.session_kind(mode).role
+    role = cfg.models.driver_role(own)
     return manifest.ModelsBrief(
-        driver=_model_brief(cfg, cfg.models.resolve(role), role_source(role), sources),
+        driver=_model_brief(
+            cfg, cfg.models.resolve(own), effort_source or role_source(role), sources
+        ),
         reviewer=_model_brief(cfg, reviewer, role_source("reviewer"), sources),
         helper=_model_brief(cfg, cfg.models.resolve("helper"), role_source("helper"), sources),
         reviewers=reviewers,
+        driver_role=role,
         driver_from_flag=driver_from_flag,
     )
 
@@ -136,6 +144,7 @@ def write_session_manifest(
     run_branch: str | None,
     cfg: config_model.Config,
     config_sources: Mapping[str, str] | None = None,
+    effort_source: str = "",
     mode: str = "run",
     effective_preset: str = "none",
     preset_from_flag: bool = False,
@@ -163,6 +172,7 @@ def write_session_manifest(
         run_branch: The branch the start cut, when one was.
         cfg: The resolved config.
         config_sources: The layer that supplied each config leaf.
+        effort_source: What set the driver's effort; "" for the key of its role.
         mode: The session's mode, a `kinds.SESSION_KINDS` name.
         effective_preset: The preset the run uses.
         preset_from_flag: The preset came from `--preset`, so a resume replays it.
@@ -198,7 +208,7 @@ def write_session_manifest(
         base_branch=base_branch,
         run_branch=run_branch,
         git_control=cfg.git.control,
-        models=_models_brief(cfg, mode, driver_from_flag, config_sources or {}),
+        models=_models_brief(cfg, mode, driver_from_flag, config_sources or {}, effort_source),
         harness=manifest.HarnessStamp(
             review_when=cfg.review.when,
             preset=effective_preset,
@@ -301,6 +311,7 @@ def stamp_execution(
     isolation: str,
     *,
     config_sources: Mapping[str, str] | None = None,
+    effort_source: str = "",
 ) -> None:
     """Re-stamp what an execution owns: the models driving it and the policy it runs under.
 
@@ -313,6 +324,7 @@ def stamp_execution(
         mode: The session mode, which picks the driving role.
         isolation: The resolved isolation level.
         config_sources: The layer that supplied each config leaf.
+        effort_source: What set the driver's effort; "" for the key of its role.
     """
     m = manifest.read_manifest(session_dir)
     harness = m.harness
@@ -322,7 +334,9 @@ def stamp_execution(
         session_dir / manifest.MANIFEST_NAME,
         m.model_copy(
             update={
-                "models": _models_brief(cfg, mode, m.models.driver_from_flag, config_sources or {}),
+                "models": _models_brief(
+                    cfg, mode, m.models.driver_from_flag, config_sources or {}, effort_source
+                ),
                 "harness": harness,
                 "policy": _policy_stamp(cfg, isolation),
             }

@@ -1564,6 +1564,7 @@ Source: `viewmodel.listing.summary_row`.
 - `plan_cap` (`float`): The subscription points cap.
 - `usage` (`str`): The rendered usage cell: plan points, dollars, or both.
 - `model` (`str`): The resolved provider/model route.
+- `role` (`str`): The role the session runs as, or an empty string when no driver was recorded.
 - `model_from_flag` (`bool`): Whether a model flag selected the route.
 - `id_cell` (`str`): The session identifier with winner and worktree marks.
 - `unmerged` (`bool`): Whether the run has agent6-owned work outside its recorded merges.
@@ -1599,6 +1600,7 @@ Source: `ui.cli.sessions_show._cmd_status`.
 - `continued_task` (`str`): The latest resume steer, whole; empty without a continuation.
 - `task_line` (`str`): The task clipped to 200 characters, then a newline and `continued: <steer>`, clipped the same way, when a resume steer exists.
 - `model` (`str`): The resolved provider/model route, or ? when unknown.
+- `role` (`str`): The role the session runs as, or an empty string when no driver was recorded.
 - `models` (`dict[str, Any]`): The recorded driver, reviewer, helper and reviewers, with effort and origin.
 - `model_from_flag` (`bool`): Whether a model flag selected the route.
 - `preset` (`str | None`): The launch preset, or null when absent.
@@ -2608,6 +2610,7 @@ Source: `app.parallel.launch.ChildLaunch`.
 - `config` (`pathlib.Path`): The child's config snapshot, beside this file; the child's sole `--config`.
 - `preset` (`str`): The preset the parent runs with, which the child applies in place of selecting one; "" in a file written before the key, where the child selects its own.
 - `settings` (`ModelSettings`): What the driving role runs with.
+- `driver_role` (`str`): The role that names those settings, which the child's manifest records.
 - `parent` (`str`): The session every listing nests the child under.
 - `ancestors` (`tuple[ExecutionRef, ...]`): The executions above the child's, the top one first and the one that launches it last; empty for a judge of `agent6 sessions compare`, which no execution launches.
 - `group` (`str`): The group the child belongs to.
@@ -3287,6 +3290,7 @@ Source: `sessions.manifest.ModelsBrief`.
 - `reviewer` (`ModelBrief | None`): The reviewer; None unset.
 - `helper` (`ModelBrief | None`): The helper; None unset.
 - `reviewers` (`dict[str, ModelBrief]`): Each reviewer's facts, in roster order, labelled by index and focus.
+- `driver_role` (`str`): The role whose keys the driver uses; empty in a record without one, which ran as the role of its mode.
 - `driver_from_flag` (`bool`): The driver came from a `--model`, the run's or a resume's.
 
 ### HarnessStamp

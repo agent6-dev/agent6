@@ -55,6 +55,8 @@ class ModelsBrief(pydantic.BaseModel):
         reviewer: The reviewer; None unset.
         helper: The helper; None unset.
         reviewers: Each reviewer's facts, in roster order, labelled by index and focus.
+        driver_role: The role whose keys the driver uses; empty in a record without one, which
+            ran as the role of its mode.
         driver_from_flag: The driver came from a `--model`, the run's or a resume's.
     """
 
@@ -64,12 +66,8 @@ class ModelsBrief(pydantic.BaseModel):
     reviewer: ModelBrief | None = None
     helper: ModelBrief | None = None
     reviewers: dict[str, ModelBrief] = pydantic.Field(default_factory=dict)
+    driver_role: str = ""
     driver_from_flag: bool = False
-
-    @property
-    def replay_driver(self) -> ModelBrief | None:
-        """The flag-selected driver a fork without its own `--model` re-applies."""
-        return self.driver if self.driver_from_flag else None
 
 
 class PolicyStamp(pydantic.BaseModel):
@@ -413,6 +411,35 @@ class SessionManifest(pydantic.BaseModel):
     parallel: ParallelLineage | None = None
     placement: PlacementStamp | None = None
     comparison: ComparisonStamp | None = None
+
+    @property
+    def driver_role(self) -> str:
+        """The role the session runs as: the recorded one, else the role of its mode.
+
+        "" for a record without a role whose mode this agent6 does not know.
+        """
+        kind = kinds.SESSION_KINDS.get(self.mode)
+        return self.models.driver_role or (kind.role if kind is not None else "")
+
+    @property
+    def picked_role(self) -> str:
+        """The role the session runs as when it is not its mode's own, for a surface to name."""
+        kind = kinds.SESSION_KINDS.get(self.mode)
+        own = kind is not None and self.driver_role == kind.role
+        return "" if own else self.driver_role
+
+    @property
+    def recorded_driver(self) -> kinds.SessionDriver:
+        """What drove the session, which a resume without `--model` runs again."""
+        driver = self.models.driver
+        route = kinds.ModelRoute(driver.provider, driver.model) if driver is not None else None
+        return kinds.SessionDriver(self.driver_role, route)
+
+    @property
+    def replay_driver(self) -> kinds.SessionDriver:
+        """What a fork without its own `--model` runs: the model only where a pick set it."""
+        picked = self.models.driver_from_flag or self.picked_role
+        return self.recorded_driver if picked else kinds.SessionDriver(self.driver_role)
 
     def session_mode(self) -> kinds.ResumableMode:
         """Return the session's mode, refusing one this agent6 does not know.

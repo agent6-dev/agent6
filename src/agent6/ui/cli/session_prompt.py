@@ -65,13 +65,12 @@ def end_of_session_prompt(
     config_paths: tuple[pathlib.Path, ...] = (),
     budget_overrides: session_setup.BudgetOverrides | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
-    model: str = "",
 ) -> int:
     """Keep the session going from the terminal until `/exit`.
 
     Each answer runs one resume execution carrying that text as the operator's
-    instruction, under the invocation's own overrides. `/exit` or EOF prints the line
-    that picks the session back up; nothing is sealed.
+    instruction, under the invocation's own overrides and the session's recorded role and
+    model. `/exit` or EOF prints the line that picks the session back up; nothing is sealed.
 
     Args:
         rc: The exit code of the execution that just ended.
@@ -81,7 +80,6 @@ def end_of_session_prompt(
         config_paths: The invocation's `--config`.
         budget_overrides: The invocation's budget flags.
         sandbox_overrides: The invocation's sandbox flags.
-        model: The invocation's `--model`.
 
     Returns:
         The last execution's exit code. A refusal (exit 2) ends the asking; a failure or a
@@ -118,7 +116,6 @@ def end_of_session_prompt(
                 steer=answer,
                 budget_overrides=budget_overrides,
                 sandbox_overrides=sandbox_overrides,
-                model=model,
             )
         except KeyboardInterrupt:
             # Ctrl-C outside the loop leaves as an exception.
@@ -172,7 +169,7 @@ def ask_prompt(
         budget_overrides: The invocation's budget flags.
         sandbox_overrides: The invocation's sandbox flags.
         preset: The invocation's `--preset`.
-        model: The invocation's `--model`.
+        model: The invocation's `--model`, which each session that a question starts keeps.
         images: The `--image` files, sent with the first session's question.
 
     Returns:
@@ -254,7 +251,6 @@ def ask_prompt(
                     interactive=True,
                     budget_overrides=budget_overrides,
                     sandbox_overrides=sandbox_overrides,
-                    model=model,
                     budget_settled=keep_summary,
                 )
         except errors.OperatorError as exc:

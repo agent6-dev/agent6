@@ -166,7 +166,7 @@ def spawn_new_work(  # noqa: PLR0911
         return None, problem
     try:
         first_pick = (
-            model
+            "/" in model
             and "default"
             not in layer.load_effective(cwd, config_paths, preset=preset).config.models.configured()
         )
@@ -348,9 +348,9 @@ def _spawn_run(
     if preset:
         argv += ["--preset", preset]
     if model:
-        argv += ["--model", model]
+        argv.append(f"--model={model}")
     if spec:
-        argv += ["--parallel", spec]
+        argv.append(f"--parallel={spec}")
     argv += options.argv()
     state = paths.state_dir(cwd)
     reserved: pathlib.Path | None = None

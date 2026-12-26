@@ -63,6 +63,7 @@ class EffectiveConfig:
         layers: The layers that contributed, in precedence order.
         presets: The preset names this load knew, built-ins and `[presets.*]` tables, sorted.
         applied_sources: Sources of runtime overrides for reporting, not permission checks.
+        effort_source: What set the effort of the session's driver; "" for the key of its role.
     """
 
     config: config_model.Config
@@ -70,6 +71,7 @@ class EffectiveConfig:
     layers: tuple[Layer, ...]
     presets: tuple[str, ...] = ()
     applied_sources: dict[str, str] = dataclasses.field(default_factory=dict)
+    effort_source: str = ""
 
     def origin(self, leaf: str) -> Layer | None:
         """Return the layer that supplied the effective leaf, including a preset definition.

@@ -18,6 +18,7 @@
       "provider": "chatgpt",
       "model": "gpt-6-astra"
     },
+    "driver_role": "worker",
     "driver_from_flag": false
   },
   "harness": {

@@ -604,6 +604,7 @@ def test_mid_run_gate_adoption_uses_the_prepared_target(
         gate = verify_gate.VerifyGate(
             configured=(),
             when="finish",
+            role="worker",
             at_start=True,
             retries=0,
             timeout_s=10,

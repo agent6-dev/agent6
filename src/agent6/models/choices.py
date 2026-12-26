@@ -87,7 +87,7 @@ def route_choices(cfg: config_model.Config) -> list[str]:
 
 
 def selector_choices(cfg: config_model.Config) -> list[str]:
-    """Return what a child's selector can name: every role, then every route.
+    """Return what a session's or a child's selector can name: every role, then every route.
 
     Args:
         cfg: The effective config.

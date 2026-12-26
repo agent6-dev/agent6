@@ -135,7 +135,7 @@ def test_detached_env_streams_and_waits(
 def test_parallel_child_count(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     captured = _capture_locate(monkeypatch)
     spawn.spawn_new_work(tmp_path, "run", "/parallel 2 -- add a greeting")
-    assert captured[-1][1:] == ["run", "--parallel", "2", "--", "add a greeting"]
+    assert captured[-1][1:] == ["run", "--parallel=2", "--", "add a greeting"]
 
 
 def _configure_worker() -> None:
@@ -160,7 +160,7 @@ def test_parallel_model_list_with_preset(
         tmp_path, "run", "/parallel o/gpt-5,o/opus -- refactor", preset="no_review"
     )
     assert captured[-1][1:] == [
-        "run", "--preset", "no_review", "--parallel", "o/gpt-5,o/opus", "--", "refactor",
+        "run", "--preset", "no_review", "--parallel=o/gpt-5,o/opus", "--", "refactor",
     ]  # fmt: skip
 
 
@@ -263,10 +263,8 @@ def test_parallel_validation_uses_the_picked_model_provider(
     )
     assert captured[-1][1:] == [
         "run",
-        "--model",
-        "q/q-default",
-        "--parallel",
-        "q/q-child,q/q-child",
+        "--model=q/q-default",
+        "--parallel=q/q-child,q/q-child",
         "--",
         "fix it",
     ]
@@ -286,7 +284,7 @@ def test_parallel_unknown_model_no_cache_proceeds(
     monkeypatch.setattr(layer, "load_effective", _eff)
     captured = _capture_locate(monkeypatch)
     spawn.spawn_new_work(tmp_path, "run", "/parallel o/made-up/model -- fix it")
-    assert captured[-1][1:] == ["run", "--parallel", "o/made-up/model", "--", "fix it"]
+    assert captured[-1][1:] == ["run", "--parallel=o/made-up/model", "--", "fix it"]
 
 
 def test_parallel_only_for_run_mode(
@@ -305,7 +303,7 @@ def test_parallel_omitted_spec_is_one_child(
     # No spec -> one isolated child: --parallel 1 (a clone child, not an in-place run).
     captured = _capture_locate(monkeypatch)
     spawn.spawn_new_work(tmp_path, "run", "/parallel refactor the parser")
-    assert captured[-1][1:] == ["run", "--parallel", "1", "--", "refactor the parser"]
+    assert captured[-1][1:] == ["run", "--parallel=1", "--", "refactor the parser"]
 
 
 def test_parallel_multi_segment_spawns_one_group_per_segment(
@@ -317,8 +315,8 @@ def test_parallel_multi_segment_spawns_one_group_per_segment(
         tmp_path, "run", "/parallel 2 -- task A /parallel o/gpt-5,o/opus -- task B"
     )
     assert [c[1:] for c in captured] == [
-        ["run", "--parallel", "2", "--", "task A"],
-        ["run", "--parallel", "o/gpt-5,o/opus", "--", "task B"],
+        ["run", "--parallel=2", "--", "task A"],
+        ["run", "--parallel=o/gpt-5,o/opus", "--", "task B"],
     ]
 
 
@@ -447,9 +445,9 @@ def test_argv_carries_the_model_route(
     _connected(tmp_path, monkeypatch)
     captured = _capture_locate(monkeypatch)
     spawn.spawn_new_work(tmp_path, "plan", "t", preset="no_review", model="o/m")
-    assert captured[-1][1:] == ["plan", "--preset", "no_review", "--model", "o/m", "--", "t"]
+    assert captured[-1][1:] == ["plan", "--preset", "no_review", "--model=o/m", "--", "t"]
     spawn.spawn_new_work(tmp_path, "run", "/parallel 2 -- t", model="o/m")
-    assert captured[-1][1:] == ["run", "--model", "o/m", "--parallel", "2", "--", "t"]
+    assert captured[-1][1:] == ["run", "--model=o/m", "--parallel=2", "--", "t"]
 
 
 @pytest.mark.parametrize("mode", ["run", "plan", "ask"])

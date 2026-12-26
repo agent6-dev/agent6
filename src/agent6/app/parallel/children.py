@@ -341,6 +341,24 @@ def resolve(
     ]
 
 
+def driver_role(cfg: config_model.Config, child: child_records.ChildTask) -> str:
+    """Return the role whose keys a new child runs, which its manifest records.
+
+    Args:
+        cfg: The parent's config.
+        child: The child to start, with its selector as given.
+
+    Returns:
+        The role its selector reads. A judge reads the configured worker, never the parent's
+        driver, and a child whose task is a review runs the reviewer's keys.
+    """
+    if child.contract is None:
+        return cfg.child_role(child.model)
+    if child.contract.review_binding is not None or not child.model:
+        return "reviewer"
+    return cfg.model_copy(update={"models": cfg.models.baseline}).child_role(child.model)
+
+
 def _identified(
     cfg: config_model.Config, origin: pathlib.Path
 ) -> tuple[config_model.Config, git_policy.GitPolicy]:
@@ -443,6 +461,7 @@ def build_child_spawner(
                 session_id=f"{group_id}-l{i}",
                 worktree=worktree_root / f"child-{i}",
                 settings=child.settings,
+                driver_role=driver_role(cfg, child),
                 mode="reviewer" if child.contract is not None else "run",
                 task_source="panel" if child.contract is not None else child.task_source,
             )

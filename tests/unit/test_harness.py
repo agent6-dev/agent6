@@ -7075,13 +7075,21 @@ def test_drive_loop_repl_undo_takes_the_steer_undo_path(tmp_path: pathlib.Path) 
 
 
 @pytest.mark.parametrize(
-    ("when", "runs", "verification"),
-    [("never", 0, "unverified"), ("finish", 1, "passed"), ("turn", 1, "passed")],
+    ("role", "when", "runs", "verification"),
+    [
+        ("worker", "never", 0, "unverified"),
+        ("worker", "finish", 1, "passed"),
+        ("worker", "turn", 1, "passed"),
+        ("small", "finish", 1, "passed"),
+    ],
 )
 def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
-    tmp_path: pathlib.Path, when: str, runs: int, verification: str
+    tmp_path: pathlib.Path, role: str, when: str, runs: int, verification: str
 ) -> None:
-    """Adopting a command reports the run's verify setting even when no gate runs."""
+    """Adopting a command reports the run's verify setting even when no gate runs.
+
+    The key it names is that of the role the session runs as.
+    """
     manifest = '[project]\nname = "x"\n'
     provider = mock.MagicMock()
     provider.call.side_effect = [
@@ -7120,10 +7128,8 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
     wf = _wf(
         root=tmp_path,
         config=config_model.Config.model_validate(
-            {
-                "models": {"default": {"verify": when}},
-            }
-        ),
+            {"models": {"default": {"model": "p/m"}, role: {"verify": when}}}
+        ).with_session_driver("worker", kinds.SessionDriver(role)),
         mode="run",
         provider=provider,
         dispatcher=dispatcher,
@@ -7144,7 +7150,7 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
     assert (edit["type"], edit["tool_use_id"]) == ("tool_result", "e1")
     assert notice["text"] == (
         '<harness topic="verify">A verify command was adopted: `python3 -m pytest -q`. '
-        f'`models.worker.verify` is `"{when}"`.</harness>'
+        f'`models.{role}.verify` is `"{when}"`.</harness>'
     )
     assert result.completed is True
     assert dispatcher.gate_runs == runs

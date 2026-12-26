@@ -21,15 +21,16 @@ from agent6.viewmodel.session import records as state_types
 
 def model_lines(m: manifest.SessionManifest) -> tuple[str, ...]:
     """Return the recorded model lines, never consulting the current config."""
-    driver_role = kinds.SESSION_KINDS[m.mode].role if m.mode in kinds.SESSION_KINDS else "driver"
-    roles = {
-        driver_role: m.models.driver,
-        **({"reviewer": m.models.reviewer} if driver_role != "reviewer" else {}),
-        "helper": m.models.helper,
-        **m.models.reviewers,
-    }
+    briefs = [
+        (m.driver_role or "driver", m.models.driver),
+        ("reviewer", m.models.reviewer),
+        ("helper", m.models.helper),
+        *m.models.reviewers.items(),
+    ]
+    if m.mode == "reviewer":
+        del briefs[1]  # its driver runs as the reviewer
     lines: list[str] = []
-    for role, brief in roles.items():
+    for role, brief in briefs:
         if brief is None:
             continue
         effort = format.format_model_effort(brief) or "not recorded"

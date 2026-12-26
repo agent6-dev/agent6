@@ -207,6 +207,7 @@ class ChildSpec:
         worktree: The child's workspace clone.
         settings: What the child's role runs with, resolved from its selector; None for the
             worker's own, which the child's config carries unchanged.
+        driver_role: The role that names those settings; "" for the one of its mode.
         mode: The child's session mode, which names its bucket under the origin's state.
         task_source: Who supplied the task.
         sibling_notice: The parent's snapshot of the other children, empty for a sole child.
@@ -216,6 +217,7 @@ class ChildSpec:
     session_id: str
     worktree: pathlib.Path
     settings: kinds.ModelSettings | None
+    driver_role: str = ""
     mode: kinds.LoopMode = "run"
     task_source: DispatchSource = "operator"
     sibling_notice: str = ""

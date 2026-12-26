@@ -139,7 +139,7 @@ class ResumeTarget:
         layout: The session's directory layout.
         manifest: The session's manifest, as read before the resume touched anything.
         mode: The session mode.
-        route: The route this execution drives with: `--model`, else the recorded one.
+        driver: What drives this execution: the `--model` selector, else the recorded driver.
         cwd: The checkout: the session's worktree, else the repository.
     """
 
@@ -148,7 +148,7 @@ class ResumeTarget:
     layout: sessions_layout.SessionLayout
     manifest: sessions_manifest.SessionManifest
     mode: kinds.ResumableMode
-    route: str | kinds.ModelRoute | None
+    driver: str | kinds.SessionDriver
     cwd: pathlib.Path
 
     @property
@@ -205,11 +205,6 @@ def find_resume(
     # The manifest first: clearing state before it would clobber a session resume refuses.
     try:
         manifest = sessions_manifest.read_manifest(layout.session_dir)
-        # A resume keeps the recorded route unless it sets its own.
-        recorded = manifest.models.driver
-        route: str | kinds.ModelRoute | None = model or (
-            kinds.ModelRoute(recorded.provider, recorded.model) if recorded is not None else None
-        )
         mode = manifest.session_mode()
     except sessions_manifest.ManifestError as exc:
         reporter.error(f"cannot resume {layout.session_id}: {exc}")
@@ -243,7 +238,8 @@ def find_resume(
         layout=layout,
         manifest=manifest,
         mode=mode,
-        route=route,
+        # A resume keeps the recorded role and model unless it names its own.
+        driver=model or manifest.recorded_driver,
         cwd=cwd,
     )
 
