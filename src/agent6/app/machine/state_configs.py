@@ -126,8 +126,10 @@ def _covered(path: str, trees: Iterable[str]) -> bool:
     Returns:
         True when it is.
     """
-    real = pathlib.Path(os.path.realpath(path))
-    return any(real.is_relative_to(os.path.realpath(tree)) for tree in trees)
+    real = pathlib.Path(os.path.realpath(pathlib.Path(path).expanduser()))
+    return any(
+        real.is_relative_to(os.path.realpath(pathlib.Path(tree).expanduser())) for tree in trees
+    )
 
 
 def _spelled_under(path: str, trees: Iterable[str]) -> bool:
@@ -181,6 +183,10 @@ _WITHIN: dict[str, Callable[[_Side, _Side], bool]] = {
 _COVERS: dict[str, Callable[[sandbox_config.SandboxConfig, str], bool]] = {
     # Keep a suffix's leading dot so an exact host cannot cover it.
     "hosts": lambda sandbox, entry: net_safety.is_listed(entry, sandbox.hosts),
+    # A read or write grant lets commands run what it holds, as a tool folder does.
+    "tool_paths": lambda sandbox, path: _covered(
+        path, (*sandbox.tool_paths, *sandbox.extra_read_paths, *sandbox.extra_write_paths)
+    ),
     # Write implies read, so a read entry may sit under the write list.
     "extra_read_paths": lambda sandbox, path: _covered(
         path, (*sandbox.extra_read_paths, *sandbox.extra_write_paths)

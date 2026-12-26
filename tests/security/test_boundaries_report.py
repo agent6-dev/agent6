@@ -20,10 +20,10 @@ from agent6 import kinds, paths
 from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
-from agent6.sandbox import detect, jail, landlock, tool_paths
+from agent6.sandbox import detect, jail, landlock
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import check_sandbox
-from tests import link_env
+from tests import link_env, tool_env
 
 _LINUX = pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6" / "jail" / "src" / "linux"
 _ENV = detect.Environment(
@@ -123,11 +123,7 @@ def _force(monkeypatch: pytest.MonkeyPatch, isolation: str, reason: str | None =
     monkeypatch.setattr(detect, "degrade_reason", _reason)
     monkeypatch.setattr(landlock, "landlock_abi", lambda: 5)
     monkeypatch.setattr(jail, "run_in_jail", _run)
-    monkeypatch.setattr(
-        tool_paths,
-        "operator_tool_mounts",
-        lambda: (tool_paths.ToolMount(_TOOL_DIR, on_path=True),),
-    )
+    tool_env.tool_folders(monkeypatch, _TOOL_DIR)
 
 
 def _verdicts(checks: list[kinds.DoctorCheck]) -> list[tuple[str, str]]:
@@ -179,7 +175,7 @@ def test_boundaries_report_covers_every_actor(
     for p in sandbox_paths.FULL_SYSTEM_BINDS:
         assert f"    ro  system   {p}" in out
     assert "rw           /tmp/agent6-home  (HOME" in out
-    assert f"    ro  tool     {_TOOL_DIR}  (on the jail's PATH)" in out
+    assert f"    ro  tool     {_TOOL_DIR}  (sandbox.tool_paths)" in out
     assert "    --           /work/secrets  (hidden)" in out
     assert "  network:   session (sandbox.network = auto)" in out
     assert "  memory:    no cap (sandbox.memory_limit_mib = -1)" in out
@@ -516,7 +512,7 @@ def test_partial_metadata_row_requires_its_explicit_grant(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Metadata outside the workspace and system grants is read-only through its own grant."""
-    monkeypatch.setattr(tool_paths, "operator_tool_mounts", lambda: ())
+    tool_env.tool_folders(monkeypatch)
     cfg = config_model.Config(sandbox=sandbox_config.SandboxConfig(isolation="partial"))
     grants = tools_policy.resolve_grants(cfg, tmp_path)
     ws = tools_policy.workspace_for(cfg, tmp_path, grants=grants)
@@ -538,7 +534,7 @@ def test_a_skill_grant_is_a_row_of_the_command_table(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The report showed no row for a path the jail grants for a skill, nor why a skill got none."""
-    monkeypatch.setattr(tool_paths, "operator_tool_mounts", lambda: ())
+    tool_env.tool_folders(monkeypatch)
     workspace, elsewhere = tmp_path / "ws", tmp_path / "elsewhere"
     for folder in (tmp_path / "skills" / "demo", elsewhere / "linked", workspace / "own" / "local"):
         (folder / "scripts").mkdir(parents=True)

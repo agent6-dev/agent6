@@ -2,9 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Resolve operator tools inside the jail.
 
-The PATH a jailed command gets, the real tool dirs mounted read+exec for it, and
-the notes a surface prints about tools it cannot reach or mounts that expose
-more than a tool.
+The PATH a jailed command gets, the tool folders the launcher binds read+exec for it, and
+the links in the PATH's folders that lead out of the jail's sight. No link decides a grant.
 """
 
 from __future__ import annotations
@@ -13,13 +12,14 @@ import dataclasses
 import os
 import pathlib
 import shutil
+from collections.abc import Iterable
 
 from agent6 import host_path, kinds, paths
 from agent6.sandbox import ripgrep
 
-# The jail mounts only these system roots; a tool elsewhere needs a read+exec mount of its
-# real dir, or a jailed command dies 127. One owner, so dispatch, machine.engine and
-# `machine check` resolve tools identically.
+# The jail mounts only these system roots; a tool elsewhere needs its folder in
+# `sandbox.tool_paths`, or a jailed command dies 127. One owner, so dispatch, machine.engine
+# and `machine check` resolve tools identically.
 _JAIL_BASE_PATH_DIRS = ("/usr/bin", "/bin")
 # The roots a jail at every level runs programs from.
 _PROGRAM_ROOTS = (
@@ -38,10 +38,10 @@ def _under_system_root(p: pathlib.Path) -> bool:
 
 
 def _never_mounted(p: pathlib.Path) -> bool:
-    """Return whether a dir must never be a jail mount, however a tool symlink resolves.
+    """Return whether a dir is one that no text advises to grant.
 
     Args:
-        p: The dir a mount would bind.
+        p: The dir a grant would name.
 
     Returns:
         True for $HOME and its ancestors, and for a dir inside or above one of agent6's
@@ -57,152 +57,27 @@ def _never_mounted(p: pathlib.Path) -> bool:
     )
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class ToolLink:
-    """A tool shim and the directory link preserved by its grant."""
-
-    source: pathlib.Path
-    through: pathlib.Path | None = None
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class ToolMount:
-    """A real dir of operator tools, which the jail mounts read+exec outside the system roots.
-
-    Attributes:
-        path: The dir, at its real location.
-        on_path: The directory is on the jail's PATH.
-        links: Tool shims whose targets pass through this directory.
-        root_refusal: Refused widening, with the PATH reason when applicable.
-    """
-
-    path: pathlib.Path
-    on_path: bool = False
-    links: tuple[ToolLink, ...] = ()
-    root_refusal: str = ""
-
-    @property
-    def bound(self) -> bool:
-        """Return whether the launcher binds the dir, which it does outside the system roots."""
-        return not _under_system_root(self.path)
-
-
-def _first_linked_directory(entry: pathlib.Path) -> pathlib.Path | None:
-    """Find the first directory link in a shim's unresolved target chain.
+def bound(folders: Iterable[pathlib.Path]) -> tuple[pathlib.Path, ...]:
+    """Return the tool folders the launcher binds: those outside the roots a jail shows anyway.
 
     Args:
-        entry: The unresolved shim path.
+        folders: The `sandbox.tool_paths` folders in use.
 
     Returns:
-        The directory link, or None when the chain has none.
+        Those folders, then the folder of the wheel's `rg`, each once.
     """
-    # Match the kernel's limit so a changing chain cannot keep discovery running.
-    for _ in range(40):
-        if not entry.is_symlink():
-            break
-        entry = entry.parent / entry.readlink()
-        for parent in reversed(entry.parents):
-            if parent.is_symlink():
-                return parent
-    return None
+    candidates = dict.fromkeys((*folders, *_ripgrep_dirs()))
+    return tuple(d for d in candidates if not _under_system_root(d))
 
 
-def _root_refusal(root: pathlib.Path, path_dirs: tuple[pathlib.Path, ...]) -> str:
-    if _never_mounted(root):
-        return str(root)
-    if any(p.is_relative_to(root) for p in path_dirs):
-        return f"{root} holds a PATH directory"
-    return ""
-
-
-def _linked_tool_mount(
-    entry: pathlib.Path, path_dirs: tuple[pathlib.Path, ...]
-) -> ToolMount | None:
-    try:
-        real = entry.resolve()
-        directory = _first_linked_directory(entry)
-    except (OSError, RuntimeError):
-        return None
-    parent = real.parent
-    if not real.is_file() or _never_mounted(parent):
-        return None
-    refusal = ""
-    through = None
-    if directory is not None:
-        root = directory.parent.resolve()
-        refusal = _root_refusal(root, path_dirs)
-        if not refusal:
-            parent, through = root, directory
-    if through is None and parent.name == "bin":
-        root = parent.parent
-        if root_refusal := _root_refusal(root, path_dirs):
-            refusal = "; ".join(dict.fromkeys(r for r in (refusal, root_refusal) if r))
-        else:
-            parent = root
-    if _under_system_root(parent) and not refusal:
-        return None
-    return ToolMount(parent, links=(ToolLink(entry, through),), root_refusal=refusal)
-
-
-def operator_tool_mounts() -> tuple[ToolMount, ...]:
-    """Return the dirs of operator tools, each with its reason, sorted by path.
-
-    Recomputed per call, so a tool just installed is picked up. A shim through a
-    directory link grants that link's parent if safe. Otherwise, a target in
-    `<root>/bin` grants the root if safe; other targets grant their directory.
-
-    Returns:
-        The mounts, with every discovery source retained for each directory.
-    """
-    return _tool_mounts({pathlib.Path(p) for p in jail_search_path().split(os.pathsep)})
-
-
-def _tool_mounts(on_path: set[pathlib.Path]) -> tuple[ToolMount, ...]:
-    """Return the fixed folders' mounts. The commands' PATH only labels the result."""
-    bin_dirs = tuple(d for d in _tool_bin_dirs() if d.is_dir())
-    path_dirs = tuple(pathlib.Path(p) for p in _JAIL_BASE_PATH_DIRS) + bin_dirs
-    mounted = {
-        d
-        for d in (*bin_dirs, *_ripgrep_dirs())
-        if not _under_system_root(d) and not _never_mounted(d)
-    }
-    links: dict[pathlib.Path, list[ToolLink]] = {}
-    root_refusals: dict[pathlib.Path, str] = {}
-    for d in bin_dirs:
-        try:
-            entries = list(d.iterdir())
-        except OSError:
-            continue
-        for entry in sorted(entries):
-            if not entry.is_symlink():
-                continue
-            mount = _linked_tool_mount(entry, path_dirs)
-            if mount is not None:
-                links.setdefault(mount.path, []).extend(mount.links)
-                if mount.root_refusal:
-                    root_refusals[mount.path] = mount.root_refusal
-    return tuple(
-        ToolMount(path, path in on_path, tuple(links.get(path, ())), root_refusals.get(path, ""))
-        for path in sorted(mounted | links.keys())
-    )
-
-
-def _fixed_path() -> str:
+def fixed_path() -> str:
+    """Return the PATH agent6 and MCP servers search in a jail: the folders below that exist."""
     dirs = (*(d for d in _tool_bin_dirs() if d.is_dir()), *_ripgrep_dirs())
     return os.pathsep.join((*_JAIL_BASE_PATH_DIRS, *(str(d) for d in dirs)))
 
 
-def operator_tool_paths() -> tuple[str, tuple[pathlib.Path, ...]]:
-    """Return the fixed PATH and the real-location dirs to mount read+exec.
-
-    Returns:
-        The PATH string and the sorted mount dirs.
-    """
-    return _fixed_path(), tuple(m.path for m in _tool_mounts(set()) if m.bound)
-
-
 def _tool_bin_dirs() -> tuple[pathlib.Path, ...]:
-    """Return the bin dirs scanned for operator-installed tools."""
+    """Return the bin dirs of operator-installed tools: PATH folders, which grant nothing."""
     home = pathlib.Path.home()
     return (
         pathlib.Path("/usr/local/bin"),
@@ -216,7 +91,6 @@ def _tool_bin_dirs() -> tuple[pathlib.Path, ...]:
 
 def _ripgrep_dirs() -> tuple[pathlib.Path, ...]:
     """Return the folder of the wheel's `rg`, searched last, or nothing without a bundle."""
-    # Not a scanned bin dir: one inside agent6's install root makes `_root_refusal` refuse the root.
     return () if ripgrep.bundled() is None else (ripgrep.DIR,)
 
 
@@ -239,7 +113,7 @@ class HiddenTool:
 
 
 def linked_tools() -> tuple[pathlib.Path, ...]:
-    """Return each link to a program in the bin dirs scanned for operator tools, sorted."""
+    """Return each link to a program in the bin dirs of operator tools, sorted."""
     links: list[pathlib.Path] = []
     for d in _tool_bin_dirs():
         try:
@@ -278,7 +152,7 @@ def jail_search_path() -> str:
         The operator's PATH as spelled, then the fixed folders missing from it.
         An empty or unset PATH gets the fixed folders alone.
     """
-    fixed = _fixed_path()
+    fixed = fixed_path()
     start = host_path.operator_path()
     if not start:
         return fixed

@@ -210,6 +210,14 @@ def effective_controls(
             sb.memory_limit_mib,
             "per-process RLIMIT_DATA in MiB" if sb.memory_limit_mib > 0 else "no memory cap",
         )
+    row(
+        "tool_paths",
+        sb.tool_paths,
+        "read-only folders of programs for commands"
+        if confined
+        else "not used; commands are unconfined",
+        "agent6" if confined else "unsupported",
+    )
     for name in ("extra_read_paths", "extra_write_paths"):
         row(
             name,
@@ -325,6 +333,7 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
         else "no memory cap",
         "agent6",
     )
+    row("tool_paths", sb.tool_paths, "not used; commands see the container's mounts", "container")
     for name in ("extra_read_paths", "extra_write_paths"):
         row(
             name,

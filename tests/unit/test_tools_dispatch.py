@@ -34,6 +34,7 @@ from agent6.tools import (
     schema,
     tool_errors,
 )
+from agent6.tools import policy as tools_policy
 from agent6.tools import results as tools_results
 
 _VALID_TOML = """
@@ -2142,78 +2143,49 @@ def test_under_system_root_classifies_bin_dirs() -> None:
     assert not tool_paths._under_system_root(pathlib.Path("/home/x/.local/bin"))
 
 
-def test_operator_tool_paths_extends_path_and_mounts_are_nonsystem() -> None:
+def test_the_fixed_path_starts_at_the_baseline_and_no_system_folder_is_bound(
+    ripgrep_dir: pathlib.Path,
+) -> None:
     from agent6.sandbox import tool_paths
 
-    path, mounts = tool_paths.operator_tool_paths()
     # PATH always starts with the jail baseline, then any standard bin dirs.
-    assert path.startswith("/usr/bin:/bin")
-    # Mounts are only dirs OUTSIDE the system roots (those are already mounted via
-    # /usr); a system dir here would be a redundant/failing re-bind.
-    for m in mounts:
-        assert not tool_paths._under_system_root(m), m
-        assert m.is_dir()
+    assert tool_paths.fixed_path().startswith("/usr/bin:/bin")
+    # The launcher binds only folders OUTSIDE the system roots (those are already mounted
+    # via /usr); a system dir here would be a redundant/failing re-bind.
+    system, pipx, home = (
+        pathlib.Path(p) for p in ("/usr/local/bin", "/opt/pipx", "/home/x/.local/bin")
+    )
+    assert tool_paths.bound((system, pipx, home, pipx)) == (pipx, home)
+
+
+def _tool_paths_config(*folders: pathlib.Path) -> config_model.Config:
+    """Return a config whose tool folders are these; `full`, so a folder in /tmp is none of its."""
+    return config_model.Config.model_validate(
+        {"sandbox": {"isolation": "full", "tool_paths": [str(folder) for folder in folders]}}
+    )
 
 
 @pytest.mark.usefixtures("ripgrep_dir")
-def test_regular_path_tools_do_not_grant_the_install_root(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A regular PATH tool grants neither its install root nor sibling credentials."""
-    from agent6.sandbox import tool_paths
-
+def test_a_tool_folder_grants_itself_and_not_the_folder_above_it(tmp_path: pathlib.Path) -> None:
+    """A tool folder grants neither its install root nor sibling credentials."""
     root = tmp_path / "x"
     bins = root / "bin"
     bins.mkdir(parents=True)
     (bins / "tool").touch()
     (root / "credentials.toml").touch()
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
+    cfg = _tool_paths_config(bins, tmp_path / "absent")
 
-    _, mounts = tool_paths.operator_tool_paths()
-
-    assert mounts == (bins,)
-    assert tool_paths.operator_tool_mounts() == (tool_paths.ToolMount(bins, on_path=True),)
-
-
-@pytest.mark.usefixtures("ripgrep_dir")
-@pytest.mark.parametrize("path_subdir", [None, ".", "bin", "other/bin"])
-def test_linked_tool_widens_only_roots_without_path_directories(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path_subdir: str | None
-) -> None:
-    """A linked bin tool widens its grant only when its root contains no PATH directory."""
-    from agent6.sandbox import tool_paths
-
-    bins = tmp_path / "pathdir"
-    bins.mkdir()
-    root = tmp_path / "y"
-    target = root / "bin" / "py"
-    target.parent.mkdir(parents=True)
-    target.touch()
-    link = bins / "py"
-    link.symlink_to(target)
-    path_dirs = [bins]
-    if path_subdir is not None:
-        path_dir = root / path_subdir
-        path_dir.mkdir(parents=True, exist_ok=True)
-        path_dirs.append(path_dir)
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: tuple(path_dirs))
-
-    _, mounts = tool_paths.operator_tool_paths()
-
-    grant = root if path_subdir is None else target.parent
-    assert mounts == tuple(sorted({*path_dirs, grant}))
-    mount = next(m for m in tool_paths.operator_tool_mounts() if m.path == grant)
-    assert mount.links == (tool_paths.ToolLink(link),)
+    assert tools_policy.resolve_grants(cfg, tmp_path / "ws").tools == (bins,)
+    assert tools_policy.jail_policy(tmp_path / "ws", cfg, "full", ("true",)).tool_paths == (bins,)
 
 
 @pytest.mark.usefixtures("ripgrep_dir")
 @pytest.mark.parametrize("target_kind", ["plain", "directory-link", "shim-chain"])
-def test_linked_tool_keeps_directory_links_visible(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, target_kind: str
-) -> None:
-    """Keep the directory link in the grant without widening a plain install target."""
-    from agent6.sandbox import tool_paths
+def test_a_link_in_a_tool_folder_grants_no_folder(tmp_path: pathlib.Path, target_kind: str) -> None:
+    """Each link in a tool folder granted the folder it ended in, or that folder's root.
 
+    Whoever could change the link, or a link on its way, chose what every jail read.
+    """
     bins = tmp_path / "pathdir"
     bins.mkdir()
     pythons = tmp_path / "data" / "python"
@@ -2232,48 +2204,35 @@ def test_linked_tool_keeps_directory_links_visible(
         launcher = tmp_path / "data" / "launcher"
         launcher.symlink_to(f"python/{directory.name}/bin/py")
         shim.symlink_to("../data/launcher")
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
+    cfg = _tool_paths_config(bins)
 
-    path, mounts = tool_paths.operator_tool_paths()
+    built = tools_policy.jail_policy(tmp_path / "ws", cfg, "full", ("true",))
 
-    grant = root if target_kind == "plain" else pythons
-    assert mounts == tuple(sorted((bins, grant)))
-    assert str(grant) not in path.split(":")
+    assert built.tool_paths == (bins,)
+    assert not built.extra_ro_paths and not built.grant_sources
 
 
 @pytest.mark.usefixtures("ripgrep_dir")
 @pytest.mark.parametrize("linked", [False, True])
-def test_operator_tool_paths_grants_uv_python_only_through_a_shim(
+def test_the_default_grants_uvs_pythons_with_or_without_a_shim(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, linked: bool
 ) -> None:
-    """An interpreter needs a PATH shim, not a grant of every uv Python installation."""
-    from agent6.sandbox import tool_paths
-
+    """An interpreter in uv's store ran only where `~/.local/bin` held a shim that led to it."""
     home = tmp_path / "home"
     bins = home / ".local" / "bin"
     bins.mkdir(parents=True)
-    data = home / ".local" / "share"
-    pythons = data / "uv" / "python"
-    root = pythons / "cpython-3.12"
-    target = root / "bin" / "python3.12"
+    pythons = home / ".local" / "share" / "uv" / "python"
+    target = pythons / "cpython-3.12" / "bin" / "python3.12"
     target.parent.mkdir(parents=True)
     target.touch()
-    other = pythons / "cpython-3.13"
-    other.mkdir()
-    shim = bins / "python3.12"
     if linked:
-        shim.symlink_to(target)
+        (bins / "python3.12").symlink_to(target)
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("XDG_DATA_HOME", str(data))
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": "full"}})
 
-    path, mounts = tool_paths.operator_tool_paths()
+    tools = tools_policy.resolve_grants(cfg, tmp_path / "ws").tools
 
-    assert mounts == tuple(sorted((bins, root) if linked else (bins,)))
-    assert str(root) not in path.split(":")
-    if linked:
-        mount = next(m for m in tool_paths.operator_tool_mounts() if m.path == root)
-        assert mount.links == (tool_paths.ToolLink(shim),)
+    assert [folder for folder in tools if folder.is_relative_to(home)] == [bins, pythons]
 
 
 def test_tool_mounts_have_no_uv_specific_description() -> None:
@@ -2364,98 +2323,45 @@ def test_ask_prompts_before_the_verify_gate_runs(tmp_path: pathlib.Path) -> None
     assert asked and asked[0].startswith("Allow run_verify_command: true")
 
 
-def test_operator_tool_paths_never_mounts_agent6s_own_dirs(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.usefixtures("ripgrep_dir")
+@pytest.mark.parametrize(
+    "where", ["config", "state", "above config", "home", "above home", "ordinary"]
+)
+def test_no_link_in_a_tool_folder_brings_its_targets_folder_into_the_jail(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, where: str
 ) -> None:
-    """A tool symlink must not drag agent6's private dirs into the jail."""
-    from agent6.sandbox import tool_paths
+    """A link in `~/.local/bin` bound the folder it led to, unless a list of folders refused it.
 
-    home = tmp_path / "home"
-    bin_dir = home / ".local" / "bin"
-    bin_dir.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(home / ".local" / "state"))
-
-    private = {
-        "cfg": home / ".config" / "agent6",
-        "state": home / ".local" / "state" / "agent6" / "repo-1",
-        "ordinary": home / "tools" / "bin",
-    }
-    for name, d in private.items():
-        d.mkdir(parents=True)
-        exe = d / f"{name}-tool"
-        exe.write_text("#!/bin/sh\n", encoding="utf-8")
-        exe.chmod(0o755)
-        (bin_dir / f"link-{name}").symlink_to(exe)
-
-    _, mounts = tool_paths.operator_tool_paths()
-
-    assert private["cfg"] not in mounts, "a symlink mounted the dir holding secrets.toml"
-    assert private["state"] not in mounts, "a symlink mounted the per-repo state dir"
-    # The converse, so the fix cannot degrade into "mount nothing": an ordinary
-    # tool dir a symlink resolves into is still mounted.
-    assert home / "tools" in mounts, "a legitimate tool mount was dropped"
-
-
-def test_a_tool_mount_never_contains_a_private_dir(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The test above pins mounts INSIDE a private dir; containment fails the other way round too.
-
-    A symlink out to `<dir>/x.sh` mounts `<dir>` whole, and a `<dir>` holding the config dir
-    grants secrets.toml from above.
+    The list named $HOME, the folders above it and agent6's private dirs. A jail binds the
+    `sandbox.tool_paths` folders that exist, wherever a link in one leads.
     """
-    from agent6.sandbox import tool_paths
-
-    home = tmp_path / "home"
-    bin_dir = home / ".local" / "bin"
-    bin_dir.mkdir(parents=True)
+    home = tmp_path / "users" / "you"
+    bins = home / ".local" / "bin"
+    bins.mkdir(parents=True)
+    xdg = tmp_path / "xdg"
     monkeypatch.setenv("HOME", str(home))
-    holder = tmp_path / "xdg"  # not home and not an ancestor of it
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(holder / "agent6-config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(holder / "agent6-state"))
-    monkeypatch.setenv("XDG_DATA_HOME", str(holder / "agent6-data"))
-    monkeypatch.setenv("XDG_CACHE_HOME", str(holder / "agent6-cache"))
-    (holder / "agent6-config" / "agent6").mkdir(parents=True, exist_ok=True)
-
-    target = holder / "x.sh"
+    for name in ("config", "state", "data", "cache"):
+        monkeypatch.setenv(f"XDG_{name.upper()}_HOME", str(xdg / name))
+    folder = {
+        "config": xdg / "config" / "agent6",
+        "state": xdg / "state" / "agent6" / "repo-1",
+        "above config": xdg,
+        "home": home,
+        "above home": home.parent,
+        "ordinary": tmp_path / "tools" / "bin",
+    }[where]
+    folder.mkdir(parents=True, exist_ok=True)
+    (xdg / "config" / "agent6").mkdir(parents=True, exist_ok=True)
+    target = folder / "x.sh"
     target.write_text("#!/bin/sh\n", encoding="utf-8")
     target.chmod(0o755)
-    (bin_dir / "x").symlink_to(target)
+    (bins / "x").symlink_to(target)
+    cfg = _tool_paths_config(bins)
 
-    _, mounts = tool_paths.operator_tool_paths()
-    assert holder not in mounts, "a mount containing the config dir grants secrets.toml"
+    built = tools_policy.jail_policy(tmp_path / "ws", cfg, "full", ("true",))
 
-
-def test_home_and_its_ancestors_are_never_tool_mounts(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A symlink whose parent is $HOME or an ancestor of it is refused.
-
-    $HOME holds ~/.ssh and every credential the operator owns.
-    """
-    from agent6.sandbox import tool_paths
-
-    home = tmp_path / "home"
-    bin_dir = home / ".local" / "bin"
-    bin_dir.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
-    elsewhere = tmp_path / "elsewhere"
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(elsewhere / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(elsewhere / "state"))
-    monkeypatch.setenv("XDG_DATA_HOME", str(elsewhere / "data"))
-    monkeypatch.setenv("XDG_CACHE_HOME", str(elsewhere / "cache"))
-
-    for name, target_dir in {"home-tool": home, "ancestor-tool": tmp_path}.items():
-        target = target_dir / f"{name}.sh"
-        target.write_text("#!/bin/sh\n", encoding="utf-8")
-        target.chmod(0o755)
-        (bin_dir / name).symlink_to(target)
-
-    _, mounts = tool_paths.operator_tool_paths()
-    assert home not in mounts, "a symlink to ~/x.sh mounted the whole home dir"
-    assert tmp_path not in mounts, "a symlink target above home mounted homes ancestor"
+    assert built.tool_paths == (bins,)
+    assert not built.extra_ro_paths and not built.grant_sources
 
 
 def test_edit_tools_name_a_directory_like_their_siblings_do(tmp_path: pathlib.Path) -> None:

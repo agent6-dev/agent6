@@ -31,6 +31,7 @@ from agent6.tools import background, policy
 from agent6.ui.cli import check_cmds, check_render, check_sandbox
 from agent6.vcs.git import upload_pack
 from agent6.vcs.gitoxide import helper as gitoxide_helper
+from tests import tool_env
 
 # An installed wheel's `rg` changes the report's program row and adds a tool row and a PATH row.
 pytestmark = pytest.mark.usefixtures("ripgrep_dir")
@@ -44,13 +45,7 @@ _ENV = detect.Environment(
     seccomp_arch_supported=True,
     sandbox_available=True,
 )
-_MOUNTS = (
-    tool_paths.ToolMount(pathlib.Path("/opt/tools/bin"), on_path=True),
-    tool_paths.ToolMount(
-        pathlib.Path("/opt/tools/lib/x"),
-        links=(tool_paths.ToolLink(pathlib.Path("/opt/tools/bin/x")),),
-    ),
-)
+_TOOL_FOLDERS = (pathlib.Path("/opt/tools/bin"), pathlib.Path("/opt/tools/lib/x"))
 
 
 def _fake_result(argv: tuple[str, ...], rc: int) -> kinds.CommandResult:
@@ -59,7 +54,7 @@ def _fake_result(argv: tuple[str, ...], rc: int) -> kinds.CommandResult:
 
 @pytest.fixture
 def stub_jail(monkeypatch: pytest.MonkeyPatch) -> list[kinds.JailPolicy]:
-    """Stub landlock_abi, run_in_jail and the tool scan; record every policy the check builds."""
+    """Stub landlock_abi, run_in_jail and the tool folders; record every policy the check builds."""
     seen: list[kinds.JailPolicy] = []
     monkeypatch.setattr(landlock, "landlock_abi", lambda: 8)
 
@@ -79,7 +74,7 @@ def stub_jail(monkeypatch: pytest.MonkeyPatch) -> list[kinds.JailPolicy]:
         return _fake_result(policy.argv, rc)
 
     monkeypatch.setattr(jail, "run_in_jail", fake_run)
-    monkeypatch.setattr(tool_paths, "operator_tool_mounts", lambda: _MOUNTS)
+    tool_env.tool_folders(monkeypatch, *_TOOL_FOLDERS)
     return seen
 
 
@@ -110,8 +105,8 @@ def _honour_request(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def linked_install_roots(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """Discover three sibling installs and one lone install through real tool links."""
+def installed_tools(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Lay out a bin folder of links and the installs they lead to: three tool folders in use."""
     bins = tmp_path / "bin"
     bins.mkdir()
     for parent, name, links in (
@@ -126,6 +121,7 @@ def linked_install_roots(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
         for link in links:
             (bins / link).symlink_to(target)
     monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
+    tool_env.tool_folders(monkeypatch, bins, tmp_path / "tools", tmp_path / "venvs")
     _force_profile(monkeypatch, "full")
     monkeypatch.setattr(landlock, "landlock_abi", lambda: 5)
 
@@ -241,6 +237,7 @@ def two_gits(
     monkeypatch.setenv("PATH", str(own.parent), prepend=os.pathsep)
     monkeypatch.setattr(tool_paths, "_JAIL_BASE_PATH_DIRS", ())
     monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (shown.parent,))
+    tool_env.tool_folders(monkeypatch, shown.parent)
     return own, shown
 
 
@@ -391,7 +388,7 @@ def test_host_programs_show_the_rg_agent6_starts(
 def test_the_bundled_ripgrep_folder_is_a_tool_row_and_the_last_path_row(
     isolation: str,
     monkeypatch: pytest.MonkeyPatch,
-    linked_install_roots: pathlib.Path,
+    installed_tools: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     ripgrep_dir: pathlib.Path,
 ) -> None:
@@ -552,10 +549,8 @@ def test_check_sandbox_degraded_names_why(
     assert _row(checks, "sandbox").status == "PASS", out
     assert f"'full' is unavailable because {why}" in out
     # Under partial nothing is mounted: the tool dirs are Landlock read grants, one row each.
-    assert "    ro  tool     /opt/tools/bin  (on the jail's PATH)" in out
-    assert (
-        "    ro  tool     /opt/tools/lib/x  (/opt/tools/bin/x links into /opt/tools/lib/x)" in out
-    )
+    assert "    ro  tool     /opt/tools/bin  (sandbox.tool_paths)" in out
+    assert "    ro  tool     /opt/tools/lib/x  (sandbox.tool_paths)" in out
     assert "    --           /  (denied except the paths below)" in out
 
 
@@ -604,96 +599,50 @@ def test_check_sandbox_lists_the_commands_path_in_search_order(
         ]
 
 
-def test_every_operator_tool_mount_is_a_row(
+def test_every_tool_folder_in_use_is_a_row(
     monkeypatch: pytest.MonkeyPatch,
     stub_jail: list[kinds.JailPolicy],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The report counted the links into home dirs; the bin dirs on PATH were named nowhere."""
+    """The report counted the links into home dirs; the folders a jail binds were named nowhere."""
     _force_profile(monkeypatch, "full")
     check_sandbox.check_sandbox_section(config_model.Config())
     rows = _commands_block(capsys.readouterr().out)
-    assert "    ro  tool     /opt/tools/bin  (on the jail's PATH)" in rows
-    assert (
-        "    ro  tool     /opt/tools/lib/x  (/opt/tools/bin/x links into /opt/tools/lib/x)" in rows
-    )
+    assert "    ro  tool     /opt/tools/bin  (sandbox.tool_paths)" in rows
+    assert "    ro  tool     /opt/tools/lib/x  (sandbox.tool_paths)" in rows
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial"])
-def test_sibling_install_roots_each_have_a_row(
+def test_each_tool_folder_in_use_has_one_row(
     monkeypatch: pytest.MonkeyPatch,
-    linked_install_roots: pathlib.Path,
+    installed_tools: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     isolation: str,
 ) -> None:
-    """Each sibling install root keeps its policy path and link provenance in its own row."""
+    """A tool folder is the commands' alone: the file tools' table has no row for it."""
     _force_profile(monkeypatch, isolation)
-    base = linked_install_roots
-    _, mounts_before = tool_paths.operator_tool_paths()
+    base = installed_tools
 
     check_sandbox.check_sandbox_section(config_model.Config())
 
     out = capsys.readouterr().out
-    rows = [line for line in _commands_block(out) if f" {base}/venvs/" in line]
+    rows = [line for line in _commands_block(out) if f" {base}/" in line]
     in_host_tmp = base.resolve().is_relative_to(pathlib.Path("/tmp").resolve())
     mode = "rw" if isolation == "partial" and in_host_tmp else "ro"
     assert rows == [
-        f"    {mode}  tool     {base}/venvs/bakabakabaka  "
-        f"({base}/bin/baka links into {base}/venvs/bakabakabaka)",
-        f"    {mode}  tool     {base}/venvs/pyxargs  "
-        f"({base}/bin/pyxargs links into {base}/venvs/pyxargs, 1 more)",
-        f"    {mode}  tool     {base}/venvs/uv  ({base}/bin/uv links into {base}/venvs/uv, 1 more)",
+        f"    {mode}  tool     {base}/bin  (sandbox.tool_paths; on the jail's PATH)",
+        f"    {mode}  tool     {base}/tools  (sandbox.tool_paths)",
+        f"    {mode}  tool     {base}/venvs  (sandbox.tool_paths)",
     ]
     files = out.split("  in-process file tools", 1)[1].split("\n\n", 1)[0]
-    assert "install roots" not in files and "  tool  " not in files
-    _, mounts_after = tool_paths.operator_tool_paths()
-    assert mounts_after == mounts_before
-    assert base / "venvs" not in mounts_after
-    assert all(base / "venvs" / name in mounts_after for name in ("bakabakabaka", "pyxargs", "uv"))
+    assert "  tool  " not in files and f" {base}/" not in files
 
 
-def test_lone_install_root_stays_separate(
-    linked_install_roots: pathlib.Path, capsys: pytest.CaptureFixture[str]
+def test_a_write_grant_inside_a_tool_folder_keeps_its_own_row(
+    installed_tools: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A root without a sibling keeps its path and single-root link annotation."""
-    base = linked_install_roots
-    check_sandbox.check_sandbox_section(config_model.Config())
-    rows = [line for line in _commands_block(capsys.readouterr().out) if f" {base}/tools/" in line]
-    assert rows == [
-        f"    ro  tool     {base}/tools/agent6  ({base}/bin/agent6 links into {base}/tools/agent6)"
-    ]
-
-
-def test_path_directory_beside_install_roots_stays_separate(
-    monkeypatch: pytest.MonkeyPatch,
-    linked_install_roots: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A sibling PATH directory keeps its own policy row and link provenance."""
-    base = linked_install_roots
-    path_dir = base / "venvs" / "bin"
-    path_dir.mkdir()
-    target = path_dir / "real"
-    target.touch()
-    (base / "bin" / "path-tool").symlink_to(target)
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (base / "bin", path_dir))
-
-    check_sandbox.check_sandbox_section(config_model.Config())
-
-    rows = [line for line in _commands_block(capsys.readouterr().out) if f" {base}/venvs/" in line]
-    assert len(rows) == 4
-    assert (
-        f"    ro  tool     {path_dir}  (on the jail's PATH; "
-        f"{base}/bin/path-tool links into {path_dir}; "
-        f"install root not widened: {base}/venvs holds a PATH directory)"
-    ) in rows
-
-
-def test_install_roots_keep_distinct_access_modes(
-    linked_install_roots: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Each install root shows its effective access in the command table."""
-    base = linked_install_roots
+    """A folder granted for writes inside a tool folder shows its own access in both tables."""
+    base = installed_tools
     writable = base / "venvs" / "uv"
     cfg = config_model.Config(
         sandbox=sandbox_config.SandboxConfig(extra_write_paths=(str(writable),))
@@ -702,58 +651,27 @@ def test_install_roots_keep_distinct_access_modes(
     check_sandbox.check_sandbox_section(cfg)
 
     out = capsys.readouterr().out
-    rows = [line for line in _commands_block(out) if f" {base}/venvs/" in line]
+    rows = [line for line in _commands_block(out) if f" {base}/venvs" in line]
     assert rows == [
-        f"    ro  tool     {base}/venvs/bakabakabaka  "
-        f"({base}/bin/baka links into {base}/venvs/bakabakabaka)",
-        f"    ro  tool     {base}/venvs/pyxargs  "
-        f"({base}/bin/pyxargs links into {base}/venvs/pyxargs, 1 more)",
-        f"    rw  tool     {writable}  "
-        f"({base}/bin/uv links into {writable}, 1 more; sandbox.extra_write_paths)",
+        f"    ro  tool     {base}/venvs  (sandbox.tool_paths)",
+        f"    rw           {writable}  (sandbox.extra_write_paths)",
     ]
     files = out.split("  in-process file tools", 1)[1].split("\n\n", 1)[0]
     assert f"    rw           {writable}  (sandbox.extra_write_paths)" in files
 
 
-def test_link_target_directories_beside_install_roots_stay_separate(
-    linked_install_roots: pathlib.Path, capsys: pytest.CaptureFixture[str]
+def test_a_tool_folder_keeps_its_other_provenance(
+    installed_tools: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Links into ordinary directories do not make those directories install roots."""
-    base = linked_install_roots
-    for name in ("lib", "libexec"):
-        directory = base / "venvs" / name
-        directory.mkdir()
-        target = directory / "real"
-        target.touch()
-        (base / "bin" / name).symlink_to(target)
-
-    check_sandbox.check_sandbox_section(config_model.Config())
-
-    rows = [line for line in _commands_block(capsys.readouterr().out) if f" {base}/venvs/" in line]
-    assert len(rows) == 5
-    for name in ("lib", "libexec"):
-        assert (
-            f"    ro  tool     {base}/venvs/{name}  "
-            f"({base}/bin/{name} links into {base}/venvs/{name})"
-        ) in rows
-
-
-def test_install_roots_keep_other_provenance(
-    linked_install_roots: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """An install root retains its configured grant beside its discovery annotation."""
-    base = linked_install_roots
-    root = base / "venvs" / "pyxargs"
+    """A tool folder that is a read grant too names both keys in its one row."""
+    base = installed_tools
+    root = base / "venvs"
     cfg = config_model.Config(sandbox=sandbox_config.SandboxConfig(extra_read_paths=(str(root),)))
 
     check_sandbox.check_sandbox_section(cfg)
 
-    rows = [line for line in _commands_block(capsys.readouterr().out) if f" {base}/venvs/" in line]
-    assert len(rows) == 3
-    assert (
-        f"    ro  tool     {root}  "
-        f"({base}/bin/pyxargs links into {root}, 1 more; sandbox.extra_read_paths)"
-    ) in rows
+    rows = [line for line in _commands_block(capsys.readouterr().out) if f" {root}" in line]
+    assert rows == [f"    ro  tool     {root}  (sandbox.tool_paths; sandbox.extra_read_paths)"]
 
 
 def test_rows_sort_by_path_with_a_root_and_a_home_row(
@@ -1160,7 +1078,7 @@ def test_policy_paths_merge_discovery_and_config_without_losing_access(
             assert "    --           /opt/tools/bin/private  (hidden)" in block, block
     tool = next(line for line in _commands_block(out) if "/opt/tools/bin  " in line)
     assert tool.startswith("    rw  tool     "), tool
-    assert "on the jail's PATH" in tool
+    assert "sandbox.tool_paths" in tool
     assert "sandbox.extra_read_paths" in tool and "sandbox.extra_write_paths" in tool
     assert "    rw  system   /dev/random  (sandbox.extra_device_paths)" in out
 
@@ -1295,7 +1213,7 @@ def test_check_sandbox_exits_0_on_partial_which_grants_no_proc(
 
 def test_report_colours_and_plain_modes_carry_the_same_words(
     monkeypatch: pytest.MonkeyPatch,
-    linked_install_roots: pathlib.Path,
+    installed_tools: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Colour adds hierarchy without colouring permissions or hiding words in plain output."""
@@ -1311,11 +1229,10 @@ def test_report_colours_and_plain_modes_carry_the_same_words(
     assert "\x1b[33m!\x1b[0m" in coloured
     assert "    ro  \x1b[2msystem " in coloured
     plain = re.sub(r"\x1b\[[0-9;]*m", "", coloured)
-    in_host_tmp = linked_install_roots.resolve().is_relative_to(pathlib.Path("/tmp").resolve())
+    in_host_tmp = installed_tools.resolve().is_relative_to(pathlib.Path("/tmp").resolve())
     mode = "rw" if in_host_tmp else "ro"
     assert (
-        f"    {mode}  tool     {linked_install_roots}/venvs/uv  "
-        f"({linked_install_roots}/bin/uv links into {linked_install_roots}/venvs/uv, 1 more)"
+        f"    {mode}  tool     {installed_tools}/venvs  (sandbox.tool_paths)"
     ) in _commands_block(plain)
     assert not re.search(r"^  (?:sys|net|tool|skill): ", plain, re.M), "the rows say full words"
     assert "\n\n\n" not in plain
@@ -1332,295 +1249,74 @@ def test_report_colours_and_plain_modes_carry_the_same_words(
         assert capsys.readouterr().out == plain
 
 
-def test_tool_discovery_retains_links_beside_path_reason(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A containing directory keeps link provenance and counts even when it is also on PATH."""
-    _force_profile(monkeypatch, "full")
-    bins, runtime = tmp_path / "bins", tmp_path / "data" / "uv" / "python"
-    bins.mkdir()
-    runtime.mkdir(parents=True)
-    for target in (bins / "real", runtime / "python"):
-        target.touch()
-    for name in ("a", "b"):
-        (bins / name).symlink_to(bins / "real")
-    (bins / "python").symlink_to(runtime / "python")
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
-    monkeypatch.setattr(landlock, "landlock_abi", lambda: 5)
-
-    def run(policy: kinds.JailPolicy) -> kinds.CommandResult:
-        return _fake_result(policy.argv, 2 if policy.argv[0].endswith("getent") else 0)
-
-    monkeypatch.setattr(jail, "run_in_jail", run)
-    check_sandbox.check_sandbox_section(config_model.Config())
-    rows = _commands_block(capsys.readouterr().out)
-    bin_row = next(line for line in rows if f" {bins}  " in line)
-    assert "on the jail's PATH" in bin_row
-    assert f"{bins}/a links into {bins}, 1 more" in bin_row
-    runtime_row = next(line for line in rows if f" {runtime}  " in line)
-    assert "uv-managed interpreters" not in runtime_row
-    assert f"{bins}/python links into {runtime}" in runtime_row
-
-
-def test_tool_path_note_tracks_search_entries_not_the_scan(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+def test_a_tool_row_names_its_key_and_the_path_only_where_it_is_searched(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A spelling with `..` can suppress a fixed folder but search elsewhere through a link."""
-    scanned = tmp_path / "bin"
-    scanned.mkdir()
+    fixed = tmp_path / "bin"
+    fixed.mkdir()
     install = tmp_path / "install"
     (install / "sub").mkdir(parents=True)
     (install / "bin").mkdir()
-    (install / "tool").touch()
-    (scanned / "tool").symlink_to(install / "tool")
     (tmp_path / "alias").symlink_to(install / "sub")
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (scanned,))
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (fixed,))
     monkeypatch.setenv("PATH", f"{tmp_path}/alias/../bin:{install}")
 
-    rows = {row.path: row.note for row in sandbox_paths._tool_rows()}
-    assert rows[scanned] == ""
-    assert rows[install] == f"on the jail's PATH; {scanned}/tool links into {install}"
+    rows = sandbox_paths._tool_rows(policy.Grants(tools=(fixed, install)))
 
-
-def test_regular_path_tools_have_no_install_root_row(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A regular PATH tool has no link annotation or row exposing sibling credentials."""
-    root = tmp_path / "x"
-    bins = root / "bin"
-    bins.mkdir(parents=True)
-    (bins / "tool").touch()
-    (root / "credentials.toml").touch()
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
-
-    rows = sandbox_paths._tool_rows()
-
-    assert rows == [sandbox_paths.Row("ro", bins, "on the jail's PATH", "tool")]
-    check_render.rows(rows)
-    assert capsys.readouterr().out.strip() == f"ro  tool     {bins}  (on the jail's PATH)"
-
-
-@pytest.mark.parametrize("path_subdir", [".", "bin", "other/bin"])
-def test_linked_tool_keeps_bin_when_the_install_root_holds_path(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    path_subdir: str,
-) -> None:
-    """A PATH directory at or under the install root prevents widening and names the reason."""
-    bins = tmp_path / "pathdir"
-    bins.mkdir()
-    root = tmp_path / "y"
-    target = root / "bin" / "py"
-    target.parent.mkdir(parents=True)
-    target.touch()
-    link = bins / "py"
-    link.symlink_to(target)
-    path_dir = root / path_subdir
-    path_dir.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins, path_dir))
-
-    rows = sandbox_paths._tool_rows()
-
-    assert {r.path for r in rows} == {bins, path_dir, target.parent}
-    bin_row = next(r for r in rows if r.path == target.parent)
-    note = "on the jail's PATH; " if path_subdir == "bin" else ""
-    note += (
-        f"{link} links into {target.parent}; "
-        f"install root not widened: {root} holds a PATH directory"
-    )
-    assert bin_row == sandbox_paths.Row("ro", target.parent, note, "tool")
-    check_render.rows([bin_row])
-    assert capsys.readouterr().out.strip() == f"ro  tool     {target.parent}  ({note})"
-
-
-@pytest.mark.parametrize("plain_first", [False, True])
-def test_linked_tool_row_names_the_directory_link(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    plain_first: bool,
-) -> None:
-    """Name the directory link whose parent keeps a shim's target visible."""
-    bins = tmp_path / "pathdir"
-    bins.mkdir()
-    pythons = tmp_path / "data" / "python"
-    root = pythons / "cpython-3.12.13-linux"
-    target = root / "bin" / "py"
-    target.parent.mkdir(parents=True)
-    target.touch()
-    directory = pythons / "cpython-3.12-linux"
-    directory.symlink_to(root.name, target_is_directory=True)
-    shim = bins / "py"
-    shim.symlink_to(directory / "bin" / "py")
-    if plain_first:
-        plain = pythons / "bin" / "py"
-        plain.parent.mkdir()
-        plain.touch()
-        (bins / "a").symlink_to(plain)
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
-
-    rows = sandbox_paths._tool_rows()
-
-    assert {r.path for r in rows} == {bins, pythons}
-    row = next(r for r in rows if r.path == pythons)
-    note = f"{shim} links into {pythons} through {directory}"
-    if plain_first:
-        note += ", 1 more"
-    assert row == sandbox_paths.Row("ro", pythons, note, "tool")
-    check_render.rows([row])
-    assert capsys.readouterr().out.strip() == f"ro  tool     {pythons}  ({note})"
-
-
-@pytest.mark.parametrize("parent_kind", ["ancestor", "home", "path", "private", "private-parent"])
-def test_linked_tool_keeps_resolved_root_when_link_parent_is_unsafe(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    parent_kind: str,
-) -> None:
-    """Refuse an unsafe directory-link parent and report the resolved-root fallback."""
-    home = tmp_path / "home"
-    bins = home / ".local" / "bin"
-    bins.mkdir(parents=True)
-    root = tmp_path / "data" / "python" / "cpython-3.12.13-linux"
-    target = root / "bin" / "py"
-    target.parent.mkdir(parents=True)
-    target.touch()
-    private_parent = tmp_path / "private-holder"
-    private = private_parent / "agent6"
-    private.mkdir(parents=True)
-    parent = {
-        "ancestor": tmp_path,
-        "home": home,
-        "path": root.parent,
-        "private": private,
-        "private-parent": private_parent,
-    }[parent_kind]
-    directory = parent / "cpython-3.12-linux"
-    directory.symlink_to(root, target_is_directory=True)
-    shim = bins / "py"
-    shim.symlink_to(directory / "bin" / "py")
-    path_dirs = [bins]
-    if parent_kind == "path":
-        path_dir = parent / "other" / "bin"
-        path_dir.mkdir(parents=True)
-        path_dirs.append(path_dir)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_parent))
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: tuple(path_dirs))
-
-    _, mounts = tool_paths.operator_tool_paths()
-
-    assert mounts == tuple(sorted((*path_dirs, root)))
-    rows = [r for r in sandbox_paths._tool_rows() if r.path == root]
-    refusal = f"{parent} holds a PATH directory" if parent_kind == "path" else str(parent)
-    note = f"{shim} links into {root}; install root not widened: {refusal}"
-    assert rows == [sandbox_paths.Row("ro", root, note, "tool")]
-    check_render.rows(rows)
-    assert capsys.readouterr().out.strip() == f"ro  tool     {root}  ({note})"
-
-
-@pytest.mark.parametrize("target_dir", ["bin", "libexec"])
-def test_linked_tools_grant_the_install_root_only_for_bin_targets(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    target_dir: str,
-) -> None:
-    """Linked bin tools grant their install root; other targets grant only their directory."""
-    home = tmp_path / "home"
-    bins = home / ".local" / "bin"
-    bins.mkdir(parents=True)
-    root = tmp_path / "package"
-    target = root / target_dir / "py"
-    target.parent.mkdir(parents=True)
-    target.touch()
-    for name in ("py", "python3"):
-        (bins / name).symlink_to(target)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
-    grant = root if target_dir == "bin" else root / "libexec"
-
-    _, mounts = tool_paths.operator_tool_paths()
-    assert mounts == tuple(sorted((bins, grant)))
-    rows = [r for r in sandbox_paths._tool_rows() if r.path == grant]
-    assert rows == [sandbox_paths.Row("ro", grant, f"{bins}/py links into {grant}, 1 more", "tool")]
-    check_render.rows(rows)
+    assert rows == [
+        sandbox_paths.Row("ro", fixed, "sandbox.tool_paths", "tool"),
+        sandbox_paths.Row("ro", install, "sandbox.tool_paths; on the jail's PATH", "tool"),
+    ]
+    check_render.rows(rows[1:])
     assert capsys.readouterr().out.strip() == (
-        f"ro  tool     {grant}  ({bins}/py links into {grant}, 1 more)"
+        f"ro  tool     {install}  (sandbox.tool_paths; on the jail's PATH)"
+    )
+
+
+def test_a_tool_folder_below_a_system_root_has_a_row_without_a_mode() -> None:
+    """The launcher binds nothing below `/usr`: the system rows say what commands see there."""
+    folder = pathlib.Path("/usr/local/bin")
+    rows = sandbox_paths._tool_rows(policy.Grants(tools=(folder,)))
+    assert [(row.mode, row.path, row.tag) for row in rows] == [("", folder, "tool")]
+
+
+def test_a_default_tool_entry_left_out_for_a_link_has_a_row(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The folder a link of the user's stands for is named where an operator looks for it."""
+    monkeypatch.setenv("HOME", "/home/you")
+    link, leads_to = pathlib.Path("/home/you/.local/bin"), pathlib.Path("/home/you/dotfiles/bin")
+    left_out = policy.StoppedGrant("sandbox.tool_paths", "~/.local/bin", link, leads_to, leads_to)
+
+    check_render.rows(sandbox_paths._tool_rows(policy.Grants(skipped=(left_out,))))
+
+    assert capsys.readouterr().out == (
+        "    --  tool     /home/you/.local/bin  (sandbox.tool_paths: not granted, it goes through"
+        " a link you can change, to /home/you/dotfiles/bin)\n"
     )
 
 
 @pytest.mark.parametrize(
-    "root_kind", ["ancestor", "filesystem", "home", "home-link", "private", "private-link"]
+    ("target", "advice"),
+    [
+        ("/srv/tools/mytool", "add its folder to sandbox.tool_paths"),
+        ("/home/you/mytool", "move the target into its own subdirectory"),
+    ],
 )
-def test_linked_tool_keeps_bin_when_the_install_root_is_unsafe(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    root_kind: str,
+def test_a_link_that_leads_out_of_the_jail_has_a_row(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], target: str, advice: str
 ) -> None:
-    """A blocked install root keeps the bin grant and names the refusal in its annotation."""
-    home = tmp_path / "home"
-    bins = home / ".local" / "bin"
-    bins.mkdir(parents=True)
-    root = {
-        "ancestor": tmp_path,
-        "filesystem": pathlib.Path("/"),
-        "home": home,
-        "home-link": home,
-        "private": tmp_path / "private-holder",
-        "private-link": tmp_path / "private-holder",
-    }[root_kind]
-    target = root / "bin" / "sh"
-    if root_kind != "filesystem":
-        target.parent.mkdir(parents=True)
-        target.touch()
-    if root_kind.startswith("private"):
-        config = root / "config"
-        config.mkdir()
-        if root_kind == "private-link":
-            alias = tmp_path / "config-link"
-            alias.symlink_to(config, target_is_directory=True)
-            config = alias
-        monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
-    link = bins / "sh"
-    link.symlink_to(target)
-    if root_kind == "filesystem":
-        # Model an unmerged /bin on hosts where /bin resolves to /usr/bin.
-        resolve = pathlib.Path.resolve
+    """A hand-made link is listed with what to add; no row says to add $HOME."""
+    monkeypatch.setenv("HOME", "/home/you")
+    tool = tool_paths.HiddenTool(pathlib.Path("/home/you/.local/bin/mytool"), pathlib.Path(target))
 
-        def unmerged(path: pathlib.Path, strict: bool = False) -> pathlib.Path:
-            return target if path == link else resolve(path, strict=strict)
+    check_render.rows(sandbox_paths._hidden_tool_rows([tool]))
 
-        monkeypatch.setattr(pathlib.Path, "resolve", unmerged)
-    if root_kind == "home-link":
-        alias = tmp_path / "home-link"
-        alias.symlink_to(home, target_is_directory=True)
-        home = alias
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
-
-    _, mounts = tool_paths.operator_tool_paths()
-    assert root not in mounts
-    if root_kind != "filesystem":
-        assert target.parent in mounts
-    rows = [r for r in sandbox_paths._tool_rows() if r.path == target.parent]
-    note = "on the jail's PATH; " if root_kind == "filesystem" else ""
-    assert rows == [
-        sandbox_paths.Row(
-            # /bin is a system root: its own row, not a mount of the launcher, opens it.
-            "" if root_kind == "filesystem" else "ro",
-            target.parent,
-            f"{note}{link} links into {target.parent}; install root not widened: {root}",
-            "tool",
-        )
-    ]
+    assert capsys.readouterr().out == (
+        "    --  tool     /home/you/.local/bin/mytool  (not readable in the jail: leads to"
+        f" {target}; {advice})\n"
+    )
 
 
 def test_resource_annotations_follow_explicit_grants(
@@ -1737,7 +1433,7 @@ def test_check_sandbox_reports_a_jail_whose_proc_mount_was_refused(
     """A /proc the jail cannot read fails its probe with what was seen, and the row says so."""
     _force_profile(monkeypatch, "full")
     monkeypatch.setattr(landlock, "landlock_abi", lambda: 8)
-    monkeypatch.setattr(tool_paths, "operator_tool_mounts", lambda: _MOUNTS)
+    tool_env.tool_folders(monkeypatch, *_TOOL_FOLDERS)
 
     def run(policy: kinds.JailPolicy) -> kinds.CommandResult:
         if "/proc/self/status" in " ".join(policy.argv):

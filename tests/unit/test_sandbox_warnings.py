@@ -25,8 +25,12 @@ from tests import link_env
 
 @pytest.fixture(autouse=True)
 def _system_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the host's ungranted PATH folders out of tests that count warnings."""
+    """Keep the host's ungranted PATH folders out of tests that count warnings.
+
+    A host can have `/snap/bin`, which agent6 adds to the PATH and no default grant shows.
+    """
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", tuple)
 
 
 def _env(landlock_abi: int) -> detect.Environment:
@@ -137,7 +141,7 @@ def test_full_with_landlock_is_silent(
 
 @pytest.fixture
 def tool_bins(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """Provide the `.local/bin` of a HOME of the test's own, the one folder scanned for tools."""
+    """Provide the `.local/bin` of a HOME of the test's own, the one tool folder on the PATH."""
     folder = tmp_path / "home" / ".local" / "bin"
     folder.mkdir(parents=True)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -152,13 +156,12 @@ def _program(path: pathlib.Path) -> pathlib.Path:
     return path
 
 
-def test_each_start_names_the_tools_its_commands_cannot_start(
+def test_a_start_says_nothing_of_a_link_that_leads_out_of_the_jail(
     tmp_path: pathlib.Path, tool_bins: pathlib.Path
 ) -> None:
-    """Such a tool died in the jail with no explanation.
+    """Each start named the links its commands could not start, and what to grant for each.
 
-    A mount of $HOME would hand the jail every credential, so a target there has to move. A read
-    grant shows the link that `full` misses; a command's executions name that one once.
+    The grant it named was the folder a link ended in. `check sandbox` lists such links.
     """
     in_home = _program(tmp_path / "home" / "x.sh")
     (tool_bins / "x").symlink_to(in_home)
@@ -168,20 +171,16 @@ def test_each_start_names_the_tools_its_commands_cannot_start(
     (tool_bins / "y").symlink_to(middle)
     root = tmp_path / "repo"
     root.mkdir()
+    cfg = _cfg(isolation="full")
     warnings: list[str] = []
     output = reporter.Reporter(out=print, err=warnings.append)
     for _start in range(2):
-        confine.warn_sandbox_gaps("full", _env(2), _cfg(), root=root, reporter=output)
-    move = (
-        f"[agent6] WARNING: tool {tool_bins}/x -> {in_home} resolves into a dir that is never"
-        " mounted into the jail ($HOME itself, or agent6's private dirs), so it will not run"
-        " inside sandboxed commands. Move the target into its own subdirectory."
-    )
-    grant = (
-        f"[agent6] WARNING: Commands cannot run {tool_bins}/y on PATH: it leads to {middle},"
-        f" which they cannot see; sandbox.extra_read_paths adds {middle.parent}."
-    )
-    assert warnings == [move, grant, move]
+        confine.warn_sandbox_gaps("full", _env(2), cfg, root=root, reporter=output)
+    assert warnings == []
+    assert sandbox_paths.program_lookup(cfg, root, selected="full").hidden_tools() == [
+        tool_paths.HiddenTool(tool_bins / "x", in_home),
+        tool_paths.HiddenTool(tool_bins / "y", middle),
+    ]
 
 
 @pytest.mark.parametrize("isolation", ["partial", "full"])
@@ -235,12 +234,19 @@ def test_run_checks_path_links_and_targets_including_the_fixed_tail(
     tail.symlink_to(target)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", f"/usr/bin:{link}")
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (tail,))
 
     confine.warn_sandbox_gaps("full", _env(6), _cfg(isolation="full"), root=root)
-    assert [line for line in capsys.readouterr().err.splitlines() if " on PATH;" in line] == [
-        f"[agent6] WARNING: Commands cannot run programs from {path} on PATH; "
+    said = capsys.readouterr().err.splitlines()
+    assert [line for line in said if " on PATH;" in line] == [
+        f"[agent6] WARNING: Commands cannot run programs from {link} on PATH; "
         "sandbox.extra_read_paths adds it."
-        for path in (link, tail)
+    ]
+    # The fixed tail is a default tool folder: its one warning says what to list in its place.
+    assert [line for line in said if str(tail) in line] == [
+        "[agent6] WARNING: sandbox.tool_paths default entry ~/.local/bin is not granted: it goes"
+        f" through a link you can change: {tail} -> {target}. To run its programs in the jail,"
+        f" put {target} in its place in sandbox.tool_paths, and add it to PATH."
     ]
 
 
@@ -422,13 +428,14 @@ def test_explicit_block_refuses_on_partial(tmp_path: pathlib.Path) -> None:
     assert confine.check_network_support(_cfg("session"), "full") is None
 
 
-def test_the_scan_names_only_programs_a_grant_or_a_move_would_start(
+def test_the_lookup_names_only_links_whose_program_the_jail_does_not_show(
     tmp_path: pathlib.Path, tool_bins: pathlib.Path
 ) -> None:
     """A link that starts, starts nowhere, or lies in a hidden folder gets no line of its own.
 
-    `x` leads into $HOME itself, which is never mounted. `y` and `z` lead into folders that are,
-    `sh` into /usr, `data` to a file nothing executes, and `gone` to no file.
+    `x` leads into $HOME itself and `y` into a folder beside the tool folder, which no jail
+    shows. `z` leads into the tool folder, `sh` into /usr, `data` to a file nothing executes,
+    and `gone` to no file.
     """
     home = tmp_path / "home"
     in_home = _program(home / "x.sh")
@@ -448,7 +455,10 @@ def test_the_scan_names_only_programs_a_grant_or_a_move_would_start(
     def named(cfg: config_model.Config) -> list[tool_paths.HiddenTool]:
         return sandbox_paths.program_lookup(cfg, root, selected="full").hidden_tools()
 
-    assert named(_cfg()) == [tool_paths.HiddenTool(tool_bins / "x", in_home)]
+    assert named(_cfg(isolation="full")) == [
+        tool_paths.HiddenTool(tool_bins / "x", in_home),
+        tool_paths.HiddenTool(tool_bins / "y", home / "tools" / "y.sh"),
+    ]
     hiding = sandbox_config.SandboxConfig(isolation="full", hide_paths=(str(tool_bins),))
     assert named(config_model.Config(sandbox=hiding)) == []
 

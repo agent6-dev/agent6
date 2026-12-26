@@ -8,7 +8,9 @@ import pathlib
 
 import pytest
 
+from agent6.config import model as config_model
 from agent6.sandbox import ripgrep, tool_paths
+from agent6.tools import policy
 
 
 def _program(path: pathlib.Path) -> pathlib.Path:
@@ -43,27 +45,21 @@ def test_a_bundle_adds_the_last_path_entry_and_one_mount(
 ) -> None:
     """The host's own `rg` wins, and a folder without `rg` changes nothing."""
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    fixed, mounts = tool_paths.operator_tool_paths()
-    search = tool_paths.jail_search_path()
-    rows = tool_paths.operator_tool_mounts()
+    fixed, search = tool_paths.fixed_path(), tool_paths.jail_search_path()
     assert str(ripgrep_dir) not in f"{fixed}:{search}".split(":")
-    assert ripgrep_dir not in mounts
+    assert tool_paths.bound(()) == ()
 
     _program(ripgrep_dir / "rg")
 
-    assert tool_paths.operator_tool_paths() == (
-        f"{fixed}:{ripgrep_dir}",
-        tuple(sorted((*mounts, ripgrep_dir))),
-    )
+    assert tool_paths.fixed_path() == f"{fixed}:{ripgrep_dir}"
     assert tool_paths.jail_search_path() == f"{search}:{ripgrep_dir}"
-    bundle = tool_paths.ToolMount(ripgrep_dir, on_path=True)
-    assert set(tool_paths.operator_tool_mounts()) == {*rows, bundle}
+    assert tool_paths.bound(()) == (ripgrep_dir,)
 
 
-def test_a_bundle_inside_a_uv_tool_install_keeps_the_installs_root_mounted(
+def test_a_bundle_inside_a_uv_tool_install_is_bound_beside_the_folder_that_holds_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A scanned PATH folder inside the root refuses it: the jail had `bin/` without `lib/`."""
+    """The jail had the install's `bin/` without its `lib/`, where the wheel's `rg` lies."""
     home = tmp_path / "home"
     root = home / ".local/share/uv/tools/agent6"
     link = home / ".local/bin/agent6"
@@ -73,13 +69,13 @@ def test_a_bundle_inside_a_uv_tool_install_keeps_the_installs_root_mounted(
     _program(folder / "rg")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(ripgrep, "DIR", folder)
+    # Pinned to `full`: pytest's tmp_path sits in /tmp, which commands hold under auto.
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": "full"}})
 
-    mounts = {mount.path: mount for mount in tool_paths.operator_tool_mounts()}
+    bound = policy.jail_policy(tmp_path / "ws", cfg, "full", ("true",)).tool_paths
 
-    assert mounts[root] == tool_paths.ToolMount(
-        root, links=(tool_paths.ToolLink(link),), root_refusal=""
-    )
-    assert mounts[folder] == tool_paths.ToolMount(folder, on_path=True)
+    assert {link.parent, root.parent, folder} <= set(bound)
+    assert root not in bound, "the entry that holds the install is the grant"
 
 
 def test_a_bundle_under_a_system_root_is_on_path_and_adds_no_mount(
@@ -90,8 +86,5 @@ def test_a_bundle_under_a_system_root_is_on_path_and_adds_no_mount(
     monkeypatch.setattr(ripgrep, "DIR", folder)
     monkeypatch.setattr(ripgrep, "bundled", lambda: folder / "rg")
 
-    path, mounts = tool_paths.operator_tool_paths()
-
-    assert path.endswith(f":{folder}")
-    assert folder not in mounts
-    assert folder not in {mount.path for mount in tool_paths.operator_tool_mounts()}
+    assert tool_paths.fixed_path().endswith(f":{folder}")
+    assert folder not in tool_paths.bound(())

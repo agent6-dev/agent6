@@ -17,6 +17,7 @@ from typing import Any
 
 from agent6 import child_env, kinds, path_safety, paths
 from agent6.config import model as config_model
+from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail_launcher, proxy, tool_paths
 from agent6.tools import result_format, target_policy
 
@@ -24,6 +25,7 @@ from agent6.tools import result_format, target_policy
 JAIL_TMP_HOME = pathlib.Path("/tmp/agent6-home")  # noqa: S108 - resolved inside the jail
 # Commands write the host's /tmp at every level but `full`, so a link there can be re-pointed.
 HOST_TMP = pathlib.Path("/tmp").resolve()  # noqa: S108
+_TOOL_PATHS = "sandbox.tool_paths"
 
 # What a TLS client reads to verify a server.
 _CA_STORE = ("/etc/ssl", "/etc/pki", "/etc/ca-certificates")
@@ -262,6 +264,20 @@ class StoppedGrant:
             f" the path it leads to: {self.real}."
         )
 
+    def skip_line(self) -> str:
+        """Return the warning a start gives for a default `sandbox.tool_paths` entry it leaves out.
+
+        Returns:
+            The warning; it says to add the folder to PATH where the fixed PATH names the entry.
+        """
+        fixed = tool_paths.fixed_path().split(os.pathsep)
+        named = str(pathlib.Path(self.entry).expanduser()) in fixed
+        return (
+            f"{self.key} default entry {self.entry} is not granted: it goes through a link you"
+            f" can change: {self.link} -> {self.target}. To run its programs in the jail, put"
+            f" {self.real} in its place in {self.key}{', and add it to PATH' if named else ''}."
+        )
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class DroppedGrant:
@@ -322,14 +338,20 @@ class Grants:
     Attributes:
         read: Each read grant kept, as (configured path, resolved path).
         write: Each write grant kept, the same way.
+        tools: Each `sandbox.tool_paths` folder in use, by its configured path with `~`
+            expanded: commands read and run what it holds, and the file tools do not.
         dropped: The grants left out.
         stopped: The entries in no grant, which a start refuses.
+        skipped: The default `sandbox.tool_paths` entries left out for a link the user can
+            change, which a start warns of.
     """
 
     read: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
     write: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
+    tools: tuple[pathlib.Path, ...] = ()
     dropped: tuple[DroppedGrant, ...] = ()
     stopped: tuple[StoppedGrant, ...] = ()
+    skipped: tuple[StoppedGrant, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -394,10 +416,14 @@ def resolve_grants(
     server: tuple[str, Sequence[str], Sequence[str]] | None = None,
     shared_writes: Sequence[pathlib.Path] = (),
 ) -> Grants:
-    """Resolve `sandbox.extra_read_paths` and `extra_write_paths`, once for a run.
+    """Resolve `sandbox.tool_paths`, `extra_read_paths` and `extra_write_paths`, once for a run.
 
     An entry resolves through `walk_links`. One that goes through a link the user can change is
     stopped, and is in no grant: whoever changes the link would decide what the grant names.
+    A default `sandbox.tool_paths` entry with such a link is skipped instead.
+
+    A tool folder that does not exist, or that lies in a region this run writes, is left out:
+    the commands hold the region already.
 
     A grant spelled or resolving inside a region the run writes (the workspace root, a write
     grant), or that is one of them under another name, is dropped: a jailed command can swap a
@@ -435,19 +461,7 @@ def resolve_grants(
     fixed = (root.resolve(),)
     if resolved_isolation(sb.isolation) != "full":
         fixed += (HOST_TMP,)
-    stopped: list[StoppedGrant] = []
-    # Per entry that stands: key, writes, path, what the path and each folder above it resolve to.
-    walked: list[tuple[str, bool, pathlib.Path, tuple[pathlib.Path, ...]]] = []
-    for key, writes, listed in groups:
-        for entry in listed:
-            path = pathlib.Path(entry).expanduser()
-            ends = [walk_links(step) for step in (path, *path.parents)]
-            if isinstance(stop := ends[0], LinkStop):
-                # The advice alone follows the link: the path to write in the entry's place.
-                stopped.append(StoppedGrant(key, entry, stop.link, stop.target, path.resolve()))
-            else:
-                reals = tuple(end for end in ends if isinstance(end, pathlib.Path))
-                walked.append((key, writes, path, reals))
+    walked, stopped, skipped = _walk_entries(((_TOOL_PATHS, False, sb.tool_paths), *groups))
     # Two passes: a write grant the fixed regions drop is no region for the others, so a
     # grant of its target's child is not shadowed by a region the run never holds.
     surviving = tuple(
@@ -459,18 +473,69 @@ def resolve_grants(
     shared = tuple(s for s in (p.resolve() for p in shared_writes) if s not in own)
     regions = (*own, *shared)
     kept: dict[bool, list[tuple[pathlib.Path, pathlib.Path]]] = {False: [], True: []}
+    tools: list[pathlib.Path] = []
     dropped: list[DroppedGrant] = []
     for key, writes, path, inside in walked:
-        if (drop := dropped_by(path, inside, writes, regions, shared=shared)) is not None:
+        if key == _TOOL_PATHS:
+            if _is_folder(inside[0]) and dropped_by(path, inside, False, own) is None:
+                tools.append(path)
+        elif (drop := dropped_by(path, inside, writes, regions, shared=shared)) is not None:
             dropped.append(dataclasses.replace(drop, key=key))
         else:
             kept[writes].append((path, inside[0]))
     return Grants(
         read=tuple(kept[False]),
         write=tuple(kept[True]),
+        tools=tuple(dict.fromkeys(tools)),
         dropped=tuple(dropped),
         stopped=tuple(stopped),
+        skipped=tuple(skipped),
     )
+
+
+def _walk_entries(
+    groups: Sequence[tuple[str, bool, Sequence[str]]],
+) -> tuple[
+    list[tuple[str, bool, pathlib.Path, tuple[pathlib.Path, ...]]],
+    list[StoppedGrant],
+    list[StoppedGrant],
+]:
+    """Walk each configured entry, and set aside those a link of the user's stops.
+
+    Args:
+        groups: Per config key: its dotted name, whether it grants writes, its entries.
+
+    Returns:
+        The entries that stand, each as its key, whether it grants writes, its path, and what
+        the path and each folder above it resolve to; then the entries a start refuses; then
+        the default `sandbox.tool_paths` entries that exist and are skipped.
+    """
+    walked: list[tuple[str, bool, pathlib.Path, tuple[pathlib.Path, ...]]] = []
+    stopped: list[StoppedGrant] = []
+    skipped: list[StoppedGrant] = []
+    for key, writes, listed in groups:
+        for entry in listed:
+            path = pathlib.Path(entry).expanduser()
+            ends = [walk_links(step) for step in (path, *path.parents)]
+            if not isinstance(stop := ends[0], LinkStop):
+                reals = tuple(end for end in ends if isinstance(end, pathlib.Path))
+                walked.append((key, writes, path, reals))
+                continue
+            # The advice alone follows the link: the path to write in the entry's place.
+            left_out = StoppedGrant(key, entry, stop.link, stop.target, path.resolve())
+            if key != _TOOL_PATHS or entry not in sandbox_config.DEFAULT_TOOL_PATHS:
+                stopped.append(left_out)
+            elif left_out.real.exists():
+                skipped.append(left_out)
+    return walked, stopped, skipped
+
+
+def _is_folder(path: pathlib.Path) -> bool:
+    """Return whether a resolved path is a folder, following no link."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def dropped_by(
@@ -701,8 +766,7 @@ def jail_policy(
     # The jail is offline, so `uv run` must use the venv the operator already synced.
     env.setdefault("UV_NO_SYNC", "1")
     env.update(LISTED_ENV if network == "listed" else {})
-    tool_path, tool_mounts = tool_paths.operator_tool_paths()
-    env["PATH"] = tool_path if search_path is None else search_path
+    env["PATH"] = tool_paths.fixed_path() if search_path is None else search_path
     git_dir: pathlib.Path | None = None
     if worktree_git_dir is not None:
         pointed = paths.linked_worktree_git_dir(root)
@@ -738,7 +802,7 @@ def jail_policy(
             (path, real) for path, real in (*grants.read, *grants.write) if path != real
         ),
         extra_device_paths=tuple(pathlib.Path(p) for p in config.sandbox.extra_device_paths),
-        tool_paths=tool_mounts,
+        tool_paths=tool_paths.bound(grants.tools),
         hide_paths=tuple(pathlib.Path(p) for p in config.sandbox.hide_paths),
         memory_limit_mib=config.sandbox.memory_limit_mib,
         **policy_kwargs,

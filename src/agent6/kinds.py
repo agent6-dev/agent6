@@ -472,8 +472,9 @@ class JailPolicy:
             char or block device on the host or the launcher refuses.
         extra_protect_paths: Paths inside the workspace made read-only from the child's
             view, so a model-driven command cannot rewrite `.git`.
-        tool_paths: Operator tools outside the system dirs, bound read-only and
-            executable at their real paths.
+        tool_paths: The `sandbox.tool_paths` folders that exist outside the system dirs, and
+            the folder of the wheel's `rg`, bound read-only and executable at their
+            configured paths.
         hide_paths: The operator's additions to the hidden set, masked last, after
             every bind; agent6's own private dirs are unioned in at serialization.
         timeout_s: The command's deadline.

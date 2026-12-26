@@ -272,7 +272,7 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     ok = isinstance(found, str)
     if isinstance(found, tool_paths.HiddenTool):
         remedy = (
-            f"sandbox.extra_read_paths adds {found.target.parent}"
+            f"sandbox.tool_paths adds {found.target.parent}"
             if found.grantable
             else "move the target into its own subdirectory"
         )

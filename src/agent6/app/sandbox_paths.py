@@ -8,7 +8,7 @@ import dataclasses
 import os
 import pathlib
 import shutil
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 
 from agent6 import host_path, kinds, path_safety
 from agent6 import paths as agent6_paths
@@ -132,20 +132,45 @@ def _home_row(
     return Row("rw", persistent, f"HOME, persists across runs: {why}", warning=True)
 
 
-def _tool_rows(mounts: tuple[tool_paths.ToolMount, ...] | None = None) -> list[Row]:
+def _tool_rows(grants: tools_policy.Grants) -> list[Row]:
+    """Return a row per tool folder in use, and per default entry left out for a link."""
+    on_path = {pathlib.Path(p) for p in tool_paths.jail_search_path().split(os.pathsep)}
+    bound = tool_paths.bound(grants.tools)
     rows: list[Row] = []
-    for mount in tool_paths.operator_tool_mounts() if mounts is None else mounts:
-        notes = ["on the jail's PATH"] if mount.on_path else []
-        if mount.links:
-            first, *others = sorted(mount.links, key=lambda link: link.through is None)
-            more = f", {len(others)} more" if others else ""
-            through = f" through {first.through}" if first.through is not None else ""
-            notes.append(f"{first.source} links into {mount.path}{through}{more}")
-        if mount.root_refusal:
-            notes.append(f"install root not widened: {mount.root_refusal}")
+    for folder in dict.fromkeys((*grants.tools, *bound)):
+        notes = ["sandbox.tool_paths"] if folder in grants.tools else []
+        notes += ["on the jail's PATH"] if folder in on_path else []
         # No mode: the launcher binds nothing there, so the other rows say what commands see.
-        rows.append(Row("ro" if mount.bound else "", mount.path, "; ".join(notes), "tool"))
+        rows.append(Row("ro" if folder in bound else "", folder, "; ".join(notes), "tool"))
+    rows += [
+        Row(
+            "--",
+            pathlib.Path(left_out.entry).expanduser(),
+            f"{left_out.key}: not granted, it goes through a link you can change, to"
+            f" {left_out.real}",
+            "tool",
+        )
+        for left_out in grants.skipped
+    ]
     return rows
+
+
+def _hidden_tool_rows(hidden_tools: Sequence[tool_paths.HiddenTool]) -> list[Row]:
+    """Return a row per link in a PATH folder that leads to a program the jail does not show."""
+    return [
+        Row(
+            "--",
+            tool.link,
+            f"not readable in the jail: leads to {tool.target}; "
+            + (
+                "add its folder to sandbox.tool_paths"
+                if tool.grantable
+                else "move the target into its own subdirectory"
+            ),
+            "tool",
+        )
+        for tool in hidden_tools
+    ]
 
 
 def _skill_rows(
@@ -335,8 +360,7 @@ def _command_rules(
     """Return the policy rows, masks and access lookup in launcher order."""
     net = target_policy.resolve_network(cfg, selected)
     configured = _grant_rows(grants, bound=selected == "full")
-    mounts = tool_paths.operator_tool_mounts()
-    rows = [*_system_rows(selected, net, abi, proc_ok=proc_ok), *_tool_rows(mounts)]
+    rows = [*_system_rows(selected, net, abi, proc_ok=proc_ok), *_tool_rows(grants)]
     rows += [r for r in configured if r.mode != "rw"]
     rows += _skill_rows(cfg, ws.root, grants, selected, resolved_skills)
     if net == "host":
@@ -402,6 +426,7 @@ def command_rows(
     *,
     proc_ok: bool = True,
     resolved_skills: skills.ResolvedSkills | None = None,
+    hidden_tools: Sequence[tool_paths.HiddenTool] = (),
 ) -> list[Row]:
     """Return one command-policy row per path with its effective access and provenance.
 
@@ -414,9 +439,10 @@ def command_rows(
         abi: The Landlock ABI.
         proc_ok: Whether the jail's /proc answered its probe (`cat /proc/self/status`).
         resolved_skills: Skills discovered for this execution, if any.
+        hidden_tools: The links `ProgramLookup.hidden_tools` found, each of which gets a row.
 
     Returns:
-        The rows.
+        The rows, parents before children.
     """
     rows, masked, access = _command_rules(
         cfg, ws, grants, selected, git_grant, abi, proc_ok=proc_ok, resolved_skills=resolved_skills
@@ -457,7 +483,9 @@ def command_rows(
             else "denied, except the rows under it below",
         ),
     )
-    return _merge(rows, access)
+    # After the merge, which gives a row its path's access: the link is read, its target is not.
+    merged = [*_merge(rows, access), *_hidden_tool_rows(hidden_tools)]
+    return sorted(merged, key=lambda row: row.path.parts)
 
 
 def _unconfined(_path: pathlib.Path) -> str:
@@ -553,7 +581,7 @@ class ProgramLookup:
         return "/" in word or isinstance(self.find(word), str)
 
     def hidden_tools(self) -> list[tool_paths.HiddenTool]:
-        """Return the linked tools of the scanned bin dirs that commands find and cannot start."""
+        """Return the linked tools of the PATH's tool dirs that commands find and cannot start."""
         unseen = {folder.path for folder in self.folders if folder.mode == "--"}
         return [
             tool_paths.HiddenTool(link, target)

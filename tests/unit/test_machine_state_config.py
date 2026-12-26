@@ -598,6 +598,26 @@ def test_a_path_is_compared_by_where_it_really_is(tmp_path: pathlib.Path) -> Non
     assert _widening(op, _cfg(hide_paths=[str(tmp_path)])) == ""
 
 
+def test_a_tool_folder_is_covered_by_the_operators_tool_folders_and_grants(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A machine listed a folder of programs the operator's commands did not have."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    default = config_model.Config().sandbox.tool_paths
+    assert _widening(_cfg(), _cfg(tool_paths=[*default, "/srv/tools"])) == (
+        f"sandbox.tool_paths = {json.dumps([*default, '/srv/tools'])}, wider than your config's"
+        f" {json.dumps(list(default))}. Grant it in your own config (`agent6 config add --repo"
+        " sandbox.tool_paths /srv/tools`, or `agent6 --config FILE machine run` for this machine"
+        " alone), or drop it from the machine file."
+    )
+    # Narrower, or below a folder the operator's commands read and run already.
+    assert _widening(_cfg(), _cfg(tool_paths=["~/.local/bin", "~/.cargo/bin/sub"])) == ""
+    for key in ("tool_paths", "extra_read_paths", "extra_write_paths"):
+        operator = _cfg(**{key: ["/srv/tools"]})
+        assert _widening(operator, _cfg(tool_paths=["/srv/tools/bin"])) == "", key
+    assert _widening(_cfg(tool_paths=[]), _cfg()).startswith("sandbox.tool_paths = ")
+
+
 def test_isolation_is_compared_by_the_level_it_resolves_to() -> None:
     op, st = _cfg(isolation="full"), _cfg(isolation="auto")
     assert state_configs.config_widening(op, "full", st, "full") == {}

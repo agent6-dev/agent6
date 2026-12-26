@@ -20,6 +20,15 @@ from agent6.mcp import names, protocol
 
 # RFC 6749 sets no length; 255 holds a real client id and refuses a paste of something else.
 _CLIENT_ID_MAX = 255
+# Where uv, pipx and cargo put programs, and what their links in `~/.local/bin` lead to.
+DEFAULT_TOOL_PATHS = (
+    "/opt/pipx",
+    "~/.cargo/bin",
+    "~/.local/bin",
+    "~/.local/share/pipx",
+    "~/.local/share/uv/python",
+    "~/.local/share/uv/tools",
+)
 
 
 class SandboxConfig(pydantic.BaseModel):
@@ -185,6 +194,40 @@ class SandboxConfig(pydantic.BaseModel):
             "`api_key_env` names and `AGENT6_WEB_SECRET` are refused"
         ),
     )
+    # For commands alone: the file tools read none of these. No effect under `none`.
+    tool_paths: validation.StrTuple = pydantic.Field(
+        default=DEFAULT_TOOL_PATHS,
+        description=(
+            "Folders whose programs jailed commands may read and run, read-only; the default is "
+            "where uv, pipx and cargo put programs; an entry that does not exist is skipped; a "
+            "link that leads out of these folders does not work in the jail; each must be "
+            "absolute or start with `~`, with no `..` segment, or config load refuses"
+        ),
+    )
+
+    @pydantic.field_validator("tool_paths")
+    @classmethod
+    def _check_tool_paths(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        """Refuse a relative path, one with a `..` segment, or a `~user` that does not exist.
+
+        Args:
+            v: The configured paths.
+
+        Returns:
+            The paths unchanged.
+
+        Raises:
+            ValueError: A path neither is absolute nor starts with `~`, traverses with `..`, or
+                names a user that does not exist.
+        """
+        for p in v:
+            if not p.startswith(("/", "~")):
+                raise ValueError(f"sandbox.tool_paths must be absolute or start with '~': {p!r}")
+            if ".." in pathlib.Path(p).parts:
+                raise ValueError(f"sandbox.tool_paths must not contain '..': {p!r}")
+            validation.refuse_unknown_user("sandbox.tool_paths", p)
+        return v
+
     # On top of /usr /bin /lib /lib64 /etc /dev and the workspace; no effect under `none`.
     extra_read_paths: validation.StrTuple = pydantic.Field(
         default=(),
@@ -324,11 +367,12 @@ class SandboxConfig(pydantic.BaseModel):
             The model unchanged.
 
         Raises:
-            pydantic.ValidationError: An extra read or write path resolves inside a private
-                dir, refused at its list.
+            pydantic.ValidationError: A tool path or an extra read or write path resolves inside
+                a private dir, refused at its list.
         """
         refusals: list[validation.Refusal] = []
         for key, group in (
+            ("tool_paths", self.tool_paths),
             ("extra_read_paths", self.extra_read_paths),
             ("extra_write_paths", self.extra_write_paths),
         ):
@@ -337,7 +381,7 @@ class SandboxConfig(pydantic.BaseModel):
                 (p, d)
                 for p in group
                 for d in paths.private_dirs()
-                if pathlib.Path(p).resolve().is_relative_to(d.resolve())
+                if pathlib.Path(p).expanduser().resolve().is_relative_to(d.resolve())
             )
             if found := next(inside, None):
                 p, d = found

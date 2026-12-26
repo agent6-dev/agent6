@@ -97,34 +97,30 @@ def _link(home: pathlib.Path, target: pathlib.Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
 
 
+def _listed(
+    level: kinds.IsolationLevel, *folders: pathlib.Path, **sandbox: object
+) -> config_model.Config:
+    """Return a config at the level whose `sandbox.tool_paths` are these folders."""
+    listed = {"isolation": level, "tool_paths": [str(folder) for folder in folders], **sandbox}
+    return config_model.Config.model_validate({"sandbox": listed})
+
+
 @pytest.mark.parametrize("level", jail_cases.CONFINED)
-@pytest.mark.parametrize(
-    ("below", "holds", "opened"),
-    [
-        ("tmp", "", True),
-        ("shm", "", False),
-        ("shm", "HOME", False),
-        ("shm", "XDG_STATE_HOME", False),
-        ("shm", "XDG_CACHE_HOME", False),
-    ],
-    ids=["tmp", "shm", "shm-with-home", "shm-with-state", "shm-with-cache"],
-)
-def test_a_linked_tool_folder_has_a_row_only_where_a_command_opens_it(
+@pytest.mark.parametrize(("below", "opened"), [("tmp", True), ("shm", False)])
+def test_a_listed_tool_folder_has_a_row_only_where_a_command_opens_it(
     request: pytest.FixtureRequest,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     level: kinds.IsolationLevel,
     below: str,
-    holds: str,
     opened: bool,
 ) -> None:
-    """A tool folder below /dev/shm read `ro` where its install root held HOME or the state."""
+    """A tool folder below /dev/shm read `ro`, where the launcher binds none."""
     install = request.getfixturevalue("host_tmp_path" if below == "tmp" else "shm") / "opt"
     tool = _tool(install / "bin")
-    if holds.startswith("XDG"):
-        monkeypatch.setenv(holds, str(install / "xdg"))
-    _link((install if holds == "HOME" else tmp_path) / "home", tool, monkeypatch)
-    seen = _look(tmp_path / "ws", level, tool, (str(tool),))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    seen = _look(tmp_path / "ws", level, tool, (str(tool),), _listed(level, tool.parent))
     assert (bool(seen.rows), seen.opened) == (opened, opened), seen.rows
 
 
@@ -213,21 +209,20 @@ def test_a_link_into_etc_has_a_row_only_where_a_command_opens_it(
 
 
 @pytest.mark.parametrize("level", jail_cases.CONFINED)
-def test_a_refused_install_root_keeps_its_note_below_usr(
+def test_a_listed_tool_folder_below_usr_has_a_true_row(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: kinds.IsolationLevel
 ) -> None:
-    """Both levels show /usr, so the row of a tool folder there is true and names the refusal."""
+    """Both levels show /usr, so the row of a tool folder there is true and names its key."""
     # /usr/bin where the host merges /bin into it, else /bin, which has a system row as well.
     shell = pathlib.Path("/bin/sh").resolve()
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / "sys").symlink_to(shell.parent)
-    _link(home, home / "sys" / shell.name, monkeypatch)
-    seen = _look(tmp_path / "ws", level, shell, (str(shell), "-c", "true"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    cfg = _listed(level, shell.parent)
+    seen = _look(tmp_path / "ws", level, shell, (str(shell), "-c", "true"), cfg)
     assert seen.opened
     (row,) = (row for row in seen.rows if row.path == shell.parent)
     assert (row.mode, row.tag.split(",")[-1]) == ("ro", "tool")
-    assert f"install root not widened: {home}" in row.note
+    assert "sandbox.tool_paths" in row.note
 
 
 @pytest.mark.parametrize("level", jail_cases.CONFINED)
@@ -239,10 +234,11 @@ def test_a_granted_tool_folder_below_dev_shm_keeps_its_row(
 ) -> None:
     """The launcher binds a read grant after its own /dev/shm, so commands open the folder."""
     tool = _tool(shm / "opt" / "bin")
-    _link(shm / "opt" / "home", tool, monkeypatch)
-    cfg = config_model.Config.model_validate({"sandbox": {"extra_read_paths": [str(tool.parent)]}})
+    monkeypatch.setenv("HOME", str(shm / "opt" / "home"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    cfg = _listed(level, tool.parent, extra_read_paths=[str(tool.parent)])
     seen = _look(tmp_path / "ws", level, tool, (str(tool),), cfg)
     assert seen.opened
     (row,) = seen.rows
     assert (row.mode, row.path, row.tag) == ("ro", tool.parent, "tool")
-    assert row.note.endswith(f"{shm / 'opt'}; sandbox.extra_read_paths")
+    assert row.note == "sandbox.tool_paths; sandbox.extra_read_paths"

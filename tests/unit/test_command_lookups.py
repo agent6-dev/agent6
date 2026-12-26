@@ -58,6 +58,8 @@ def checkout(operator_disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pa
     root = operator_disk / "checkout"
     (root / ".git").mkdir(parents=True)
     monkeypatch.setenv("PATH", f"{folder}:{_SYSTEM}")
+    # A host can have `/snap/bin`, which agent6 adds to the PATH and no default grant shows.
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", tuple)
     monkeypatch.chdir(root)
     return root
 
@@ -175,7 +177,7 @@ def test_no_lookup_names_a_tool_whose_link_leads_out_of_the_sandbox(
     assert (row.status, row.detail) == (
         "FAIL",
         f"{checkout / 'bin' / dangling} leads to {target}, which commands cannot see;"
-        f" sandbox.extra_read_paths adds {target.parent}",
+        f" sandbox.tool_paths adds {target.parent}",
     )
     (checkout / "AGENTS.md").write_text(f"Verify: {dangling} check\n", encoding="utf-8")
     (row,) = check_cmds._doctor_check_verify(confined)

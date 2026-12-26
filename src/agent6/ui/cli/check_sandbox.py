@@ -648,6 +648,9 @@ def _command_lines(
     }[selected]
     check_render.line("  ", f"Filesystem enforcement: {enforcement}.")
     git_grant = _fork_git_grant(cfg, ws, selected)
+    lookup = sandbox_paths.program_lookup(
+        cfg, ws.root, grants, selected, git_grant=git_grant, resolved_skills=resolved_skills
+    )
     if selected == "none":
         check_render.rows(sandbox_paths.unconfined_rows(cfg, ws.root))
     else:
@@ -661,13 +664,11 @@ def _command_lines(
                 abi,
                 proc_ok=proc_ok,
                 resolved_skills=resolved_skills,
+                hidden_tools=lookup.hidden_tools(),
             )
         )
     print()
     check_render.line(f"  {common.sgr('PATH', '1')} ", "(searched in order):")
-    lookup = sandbox_paths.program_lookup(
-        cfg, ws.root, grants, selected, git_grant=git_grant, resolved_skills=resolved_skills
-    )
     check_render.rows([*lookup.folders])
     print()
 

@@ -284,10 +284,9 @@ Under `partial`, Landlock grants add access: a read rule cannot subtract a write
 To protect a machine bundle the launcher grants writes to unprotected children, not their shared parent, and skips write grants that would cover a protected path.
 That can prevent creating or removing siblings, even at the workspace root.
 
-**Tool shims.** For a target reached through directory links, agent6 grants the first link's parent read-only to keep the link visible.
-Without such a link, or if widening fails, a target in `<root>/bin` grants `<root>` (just `bin` if refused); other targets grant their directory.
-Widening excludes directories holding a standard tool directory, directories overlapping agent6's private directories in either direction, and the operator's home or its ancestors.
-`agent6 check sandbox` names the link and each refusal in the tool's row.
+**Tool folders.** Commands read and run what the `sandbox.tool_paths` folders hold; the file tools read none of it.
+agent6 follows no link to find a folder: a link in a tool folder runs where it leads into one of these folders or another grant.
+An entry follows the link rule above: a default entry with a link you can change is left out with a warning at each start, and any other refuses the start.
 
 **Credentials.** An explicit grant covering your home exposes other tools' credentials (`~/.ssh`, `~/.aws`, other agents' logins) to commands and file tools unless hidden.
 Run start and `agent6 check sandbox` warn about it.
@@ -323,7 +322,7 @@ An unmaskable `hide_paths` entry refuses startup, including one inside a linked 
   Jailed runs refuse extra read or write paths inside `hide_paths`: the launcher rebinds grants through a covering mask.
 - At every level, remove a mask covering the workspace or work outside it; otherwise startup fails.
 - Startup also fails at every level with config, state, installed skills or installed machines inside the workspace: Landlock cannot make those installations read-only inside a writable tree.
-  The mask, grant checks and tool scan follow `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` (persistent `HOME`); installations follow `XDG_DATA_HOME`.
+  The mask and grant checks follow `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` (persistent `HOME`); installations follow `XDG_DATA_HOME`.
 
 A mask hides a path, not content already in git: `git show HEAD:<file>` and child or machine clones still have tracked bytes.
 Forks, `run --worktree` and resumed worktree sessions apply repository masks at the corresponding paths.
@@ -595,11 +594,11 @@ The agent works within the environment it is given:
 
 Outside a container, commands search the `PATH` agent6 started with.
 They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`, then the wheel's `rg` folder.
-Under `partial` and `full`, commands see a folder only if a grant or tool mount covers it.
+Under `partial` and `full`, commands see a folder only if a grant or a `sandbox.tool_paths` folder covers it.
 Both keep any other folder off the commands' `PATH`.
 A run warns once at startup for each existing `PATH` folder the sandbox leaves out.
 `agent6 check sandbox` marks those folders `--` and labels the folders it appends `added by agent6`.
-A run also warns for each linked tool in the folders from `/usr/local/bin` to `/snap/bin` that leads to a path commands cannot see.
+A hand-made link in the folders from `/usr/local/bin` to `/snap/bin` needs its target's folder in `sandbox.tool_paths`; `agent6 check sandbox` lists such links.
 
 Start agent6 from a shell where the tool is active.
 Add the settings once per installation or environment.
@@ -615,8 +614,6 @@ Add the settings once per installation or environment.
 - **A virtualenv outside the checkout:** From the checkout, add the settings for this repository.
     - `agent6 config add --repo sandbox.extra_read_paths "$VIRTUAL_ENV"`
     - `agent6 config add --repo sandbox.pass_env VIRTUAL_ENV`
-    - Run `readlink -f "$VIRTUAL_ENV/bin/python"`.
-      If the interpreter links outside the virtualenv and the system folders, add its installation folder to `sandbox.extra_read_paths` too.
 
 Check the search order with `agent6 check sandbox`.
 For Python, test the interpreter with `agent6 exec --new -- python --version`.

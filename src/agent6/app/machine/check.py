@@ -147,6 +147,6 @@ def tool_reachability_warnings(
     return [
         f"`{binary}` ({', '.join(called_from)}) does not resolve on the commands' PATH there;"
         " a state that runs it will fail. Install it into a standard bin dir (~/.local/bin,"
-        " /usr/local/bin), or add its folder to PATH and to sandbox.extra_read_paths."
+        " /usr/local/bin), or add its folder to PATH and to sandbox.tool_paths."
         for binary, called_from in sorted(missing.items())
     ]

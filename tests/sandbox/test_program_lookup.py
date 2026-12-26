@@ -2,8 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """What agent6 says of a tool on PATH, against a command that runs it in the jail.
 
-`agent6 check verify` and the warning at a start looked at the tool's folder alone. A link there
-can lead to a file, or through another link, that the jail does not show.
+`agent6 check verify` looked at the tool's folder alone. A link there can lead to a file, or
+through another link, that the jail does not show. A start says nothing of such a link.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from agent6 import kinds
 from agent6.app import confine, sandbox_paths
 from agent6.app import reporter as app_reporter
 from agent6.config import model as config_model
+from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail
 from agent6.tools import policy
 from agent6.ui.cli import check_cmds
@@ -92,13 +93,32 @@ class _Told:
     stdout: str | None
 
 
-def _ask(level: kinds.IsolationLevel, word: str = "gate-tool", *reads: pathlib.Path) -> _Told:
-    """Ask the check, a start and a command in a jail of the level about one gate."""
+def _ask(
+    level: kinds.IsolationLevel,
+    word: str = "gate-tool",
+    *reads: pathlib.Path,
+    tools: tuple[pathlib.Path, ...] = (),
+) -> _Told:
+    """Ask the check, a start and a command in a jail of the level about one gate.
+
+    Args:
+        level: The isolation level.
+        word: The gate's first word.
+        *reads: The read grants.
+        tools: The folders added to the default `sandbox.tool_paths`.
+
+    Returns:
+        What agent6 and the jail said.
+    """
     env = detect.probed_environment()
     if level == "partial" and env.landlock_abi < 1:
         pytest.skip("partial isolation requires Landlock")
     root = pathlib.Path.cwd()
-    sandbox = {"isolation": level, "extra_read_paths": [str(path) for path in reads]}
+    sandbox = {
+        "isolation": level,
+        "extra_read_paths": [str(path) for path in reads],
+        "tool_paths": [*sandbox_config.DEFAULT_TOOL_PATHS, *map(str, tools)],
+    }
     cfg = config_model.Config.model_validate({"sandbox": sandbox}).with_verify_command((word,))
     (row,) = check_cmds._doctor_check_verify(cfg)
     said: list[str] = []
@@ -119,15 +139,12 @@ def _ask(level: kinds.IsolationLevel, word: str = "gate-tool", *reads: pathlib.P
 
 
 def _grantable(link: pathlib.Path, target: pathlib.Path) -> _Told:
-    """Return what agent6 says of a link to a target that a read grant shows."""
+    """Return what agent6 says of a link to a target whose folder a tool path shows."""
     return _Told(
         "FAIL",
         f"{link} leads to {target}, which commands cannot see;"
-        f" sandbox.extra_read_paths adds {target.parent}",
-        [
-            f"Commands cannot run {link} on PATH: it leads to {target}, which they cannot see;"
-            f" sandbox.extra_read_paths adds {target.parent}."
-        ],
+        f" sandbox.tool_paths adds {target.parent}",
+        [],
         None,
     )
 
@@ -138,27 +155,21 @@ def _movable(link: pathlib.Path, target: pathlib.Path) -> _Told:
         "FAIL",
         f"{link} leads to {target}, which commands cannot see;"
         " move the target into its own subdirectory",
-        [
-            f"tool {link} -> {target} resolves into a dir that is never mounted into the jail"
-            " ($HOME itself, or agent6's private dirs), so it will not run inside sandboxed"
-            " commands. Move the target into its own subdirectory."
-        ],
+        [],
         None,
     )
 
 
-def test_a_link_out_of_the_jail_fails_the_check_and_warns(
-    level: kinds.IsolationLevel, bins: pathlib.Path, shm: pathlib.Path
+def test_a_link_out_of_the_jail_fails_the_check(
+    level: kinds.IsolationLevel, bins: pathlib.Path, disk: pathlib.Path
 ) -> None:
-    """The check passed, with `resolves to`, and the start said nothing."""
-    target = _tool(shm / "bin")
+    """The check passed, with `resolves to`."""
+    target = _tool(disk / "opt" / "bin")
     link = bins / "gate-tool"
     link.symlink_to(target)
     assert _ask(level) == _grantable(link, target)
     # The advice works.
-    assert _ask(level, "gate-tool", target.parent) == _Told(
-        "PASS", f"resolves to {link}", [], "ran\n"
-    )
+    assert _ask(level, tools=(target.parent,)) == _Told("PASS", f"resolves to {link}", [], "ran\n")
 
 
 @pytest.mark.parametrize("where", ["home", "xdg/config/agent6", "xdg/state/agent6/repo"])
@@ -178,9 +189,10 @@ def test_a_chain_runs_where_the_level_shows_what_it_needs(
 ) -> None:
     """`full` needs each link of a chain. `partial` follows one it cannot read to a file it can.
 
-    The tool scan mounts the last file's folder alone, and the check passed on that.
+    The last file's folder is a tool folder, and the check passed on that alone.
     """
     target = _tool(disk / "opt" / "tools" / "bin")
+    shown = (target.parent,)
     middle = disk / "links" / "gate-tool"
     middle.parent.mkdir()
     link = bins / "gate-tool"
@@ -193,11 +205,11 @@ def test_a_chain_runs_where_the_level_shows_what_it_needs(
         middle.symlink_to(target)
         link.symlink_to(middle)
     if level == "partial":
-        assert _ask(level) == _Told("PASS", f"resolves to {link}", [], "ran\n")
+        assert _ask(level, tools=shown) == _Told("PASS", f"resolves to {link}", [], "ran\n")
         return
-    assert _ask(level) == (_movable if folder else _grantable)(link, middle)
+    assert _ask(level, tools=shown) == (_movable if folder else _grantable)(link, middle)
     if not folder:
-        assert _ask(level, "gate-tool", middle.parent).stdout == "ran\n"
+        assert _ask(level, tools=(*shown, middle.parent)).stdout == "ran\n"
 
 
 def test_a_second_copy_later_on_path_passes_and_is_named(
@@ -207,17 +219,14 @@ def test_a_second_copy_later_on_path_passes_and_is_named(
     shm: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A command goes on to the next folder, and the check named the copy it cannot start.
-
-    The start still names the link: the operator's own copy is not the one that runs.
-    """
+    """A command goes on to the next folder, and the check named the copy it cannot start."""
     hidden = _tool(shm / "bin", "hidden")
     link = bins / "gate-tool"
     link.symlink_to(hidden)
     second = _tool(disk / "second", "second")
     monkeypatch.setenv("PATH", f"{bins}:{second.parent}:/usr/bin:/bin")
     assert _ask(level, "gate-tool", second.parent) == _Told(
-        "PASS", f"resolves to {second}", _grantable(link, hidden).warnings, "second\n"
+        "PASS", f"resolves to {second}", [], "second\n"
     )
 
 
@@ -285,16 +294,19 @@ def test_a_link_inside_a_linked_grant_to_its_real_name_runs_where_that_name_show
     )
 
 
-def test_a_tool_the_scan_mounts_passes_with_the_same_words(
+def test_a_tool_in_a_listed_folder_passes_with_the_same_words(
     level: kinds.IsolationLevel, bins: pathlib.Path, disk: pathlib.Path
 ) -> None:
-    """An installer's layout: the shim leads into a versioned folder through a link beside it."""
+    """An installer's layout: the shim leads into a versioned folder through a link beside it.
+
+    The link beside it lies in the listed folder, where the jail resolves it.
+    """
     root = disk / "data" / "versions"
     _tool(root / "tool-1.2.3" / "bin")
     (root / "tool-1.2").symlink_to("tool-1.2.3", target_is_directory=True)
     link = bins / "gate-tool"
     link.symlink_to(os.path.relpath(root / "tool-1.2" / "bin" / "gate-tool", bins))
-    assert _ask(level) == _Told("PASS", f"resolves to {link}", [], "ran\n")
+    assert _ask(level, tools=(root,)) == _Told("PASS", f"resolves to {link}", [], "ran\n")
 
 
 @pytest.mark.parametrize("word", ["./gate-tool", "bin/gate-tool"])

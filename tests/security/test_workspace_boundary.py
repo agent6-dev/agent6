@@ -23,6 +23,7 @@ import pytest
 from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.tools import dispatch, tool_errors
+from tests import tool_env
 
 _SECRET = "AWS_SECRET_ACCESS_KEY=leaked-xyz"
 
@@ -433,15 +434,13 @@ def test_hide_paths_refuses_the_launcher_grant_regions(
     """
     monkeypatch.chdir(tmp_path)
     tool_dir = pathlib.Path("/nonexistent-tools/bin")
-    monkeypatch.setattr(
-        "agent6.sandbox.tool_paths.operator_tool_paths", lambda: ("/usr/bin:/bin", (tool_dir,))
-    )
+    tool_env.tool_folders(monkeypatch, tool_dir)
     r = _hide_on_partial(tmp_path, "/tmp/secret-cache")
     assert r is not None and "/tmp" in r
     r = _hide_on_partial(tmp_path, "/etc/agent6-private")
     assert r is not None and "system dir" in r
     r = _hide_on_partial(tmp_path, str(tool_dir / "sub"))
-    assert r is not None and "tool dir" in r
+    assert r is not None and f"{str(tool_dir)!r} (sandbox.tool_paths)" in r
     assert _hide_on_partial(tmp_path, "/nonexistent-elsewhere/private") is None
 
 

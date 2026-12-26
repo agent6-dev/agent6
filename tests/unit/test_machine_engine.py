@@ -1906,7 +1906,7 @@ def test_machine_is_parked_reflects_pending_wait(tmp_path: pathlib.Path) -> None
 def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A tool-state jail resolves operator tools exactly as run_command's jail does.
+    # A tool-state jail binds the tool folders run_command's jail does, and no link's target.
 
     captured: dict[str, kinds.JailPolicy] = {}
 
@@ -1925,12 +1925,19 @@ def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
     monkeypatch.setattr(jail, "run_in_jail", fake_run_in_jail)
     monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (bins,))
     monkeypatch.setenv("PATH", "/host/only/path")
+    # A tool folder inside the workspace gets no grant of its own.
+    (tmp_path / "ws").mkdir()
     world = live_world.LiveWorld(
-        cwd=tmp_path,
+        cwd=tmp_path / "ws",
         journal=machine_journal.MachineJournal(tmp_path),
         tool_policy=run.machine_tool_policy_factory(
-            _one_state(config_model.Config(), "full"),
-            tmp_path,
+            _one_state(
+                config_model.Config.model_validate(
+                    {"sandbox": {"isolation": "full", "tool_paths": [str(bins)]}}
+                ),
+                "full",
+            ),
+            tmp_path / "ws",
             protect_paths=(),
             data_dir=None,
             shared_writes=(),
@@ -1941,7 +1948,7 @@ def test_live_world_run_tool_uses_the_shared_jail_tool_paths(
     policy = captured["policy"]
     env = dict(policy.env)
     assert env["PATH"] == f"/host/only/path:/usr/bin:/bin:{bins}"
-    assert policy.tool_paths == (bins, real)
+    assert policy.tool_paths == (bins,)
     assert env["UV_NO_SYNC"] == "1"  # same offline-jail rule as run_command
 
 

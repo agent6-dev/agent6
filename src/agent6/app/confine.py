@@ -13,7 +13,7 @@ import pathlib
 import re
 import stat
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 
 from agent6 import errors, host_path, kinds, pack, pack_manifest, paths
 from agent6.app import reporter as app_reporter
@@ -122,8 +122,7 @@ def warn_sandbox_gaps(
     run leaves out, or a PATH entry agent6 or its commands cannot use. An explicit setting the
     host cannot honor refuses earlier and never reaches here. The warnings are once per run
     rather than per spawn, since a stderr line in every tool result would prompt the model to
-    fight the sandbox. A PATH folder, and a tool that a read grant would show, is named once per
-    command or ACP session.
+    fight the sandbox. A PATH folder is named once per command or ACP session.
 
     Args:
         isolation: The resolved isolation level.
@@ -206,28 +205,18 @@ def warn_sandbox_gaps(
             git_grant=worktree_git_dir,
             resolved_skills=resolved_skills,
         )
-        _warn_command_paths(lookup, reporter)
+        named = {pathlib.Path(skipped.entry).expanduser() for skipped in grants.skipped}
+        _warn_command_paths(lookup, reporter, named)
 
 
 def _warn_command_paths(
-    lookup: sandbox_paths.ProgramLookup, reporter: app_reporter.Reporter
+    lookup: sandbox_paths.ProgramLookup,
+    reporter: app_reporter.Reporter,
+    named: Collection[pathlib.Path],
 ) -> None:
-    """Name the linked tools commands cannot start and the PATH folders they cannot see."""
-    for tool in lookup.hidden_tools():
-        if tool.grantable:
-            reporter.warn_once(
-                f"Commands cannot run {tool.link} on PATH: it leads to {tool.target}, which they"
-                f" cannot see; sandbox.extra_read_paths adds {tool.target.parent}."
-            )
-        else:
-            reporter.warn(
-                f"tool {tool.link} -> {tool.target} resolves into a dir that is never"
-                " mounted into the jail ($HOME itself, or agent6's private dirs),"
-                " so it will not run inside sandboxed commands. Move the target"
-                " into its own subdirectory."
-            )
+    """Name the PATH folders commands cannot see, but for those a warning has named already."""
     for folder in lookup.folders:
-        if folder.warning:
+        if folder.warning and folder.path not in named:
             reporter.warn_once(
                 f"Commands cannot run programs from {folder.path} on PATH; "
                 "sandbox.extra_read_paths adds it."
@@ -321,6 +310,8 @@ def _warn_grants(
 ) -> None:
     """Name each dropped grant, each home-directory grant and each skills folder commands write.
 
+    Under a jail, also each default `sandbox.tool_paths` entry left out for a link.
+
     Args:
         cfg: The resolved config.
         root: The workspace.
@@ -331,6 +322,9 @@ def _warn_grants(
     """
     for dropped in grants.dropped:
         reporter.warn(dropped.line())
+    if isolation != "none":
+        for skipped in grants.skipped:
+            reporter.warn(skipped.skip_line())
     for name, srv in cfg.mcp.enabled_servers.items():
         if not srv.jailed:
             continue
@@ -384,32 +378,36 @@ def home_grant_warnings(cfg: config_model.Config) -> tuple[str, ...]:
     The operator chooses the grant, so it runs with the cost named.
 
     Args:
-        cfg: The config whose `sandbox.extra_read_paths` and `extra_write_paths` are checked.
+        cfg: The config whose `sandbox.extra_read_paths`, `extra_write_paths` and `tool_paths`
+            are checked.
 
     Returns:
-        The warnings; a path in both lists warns once.
+        The warnings; a path in both grant lists warns once. A tool folder is the commands'
+        alone.
     """
     home = paths.effective_user().home.resolve()
     sb = cfg.sandbox
+    both = "the run's commands and file tools"
     grants = (
-        *(("extra_write_paths", "read and write", p) for p in sb.extra_write_paths),
+        *(("extra_write_paths", both, "read and write", p) for p in sb.extra_write_paths),
         # A write grant already reads: the same path granted both ways warns once.
         *(
-            ("extra_read_paths", "read", p)
+            ("extra_read_paths", both, "read", p)
             for p in sb.extra_read_paths
             if p not in sb.extra_write_paths
         ),
+        *(("tool_paths", "the run's commands", "read", p) for p in sb.tool_paths),
     )
     out: list[str] = []
-    for key, access, grant in grants:
-        real = pathlib.Path(grant).resolve()
+    for key, who, access, grant in grants:
+        real = pathlib.Path(grant).expanduser().resolve()
         if not home.is_relative_to(real):
             continue
         which = (
             "your home directory" if real == home else f"which holds your home directory ({home})"
         )
         out.append(
-            f"sandbox.{key} grants {grant!r}, {which}: the run's commands and file tools can"
+            f"sandbox.{key} grants {grant!r}, {which}: {who} can"
             f" {access} what is under it, the credentials other tools keep there included."
             " Under sandbox.isolation = 'full', sandbox.hide_paths hides the paths you list."
         )
@@ -682,7 +680,12 @@ def _grant_regions(
     ]
     if isolation == "partial":
         regions += [
-            (pathlib.Path(p), "an operator tool dir (PATH mount)", False) for p in policy.tool_paths
+            (
+                pathlib.Path(p),
+                "sandbox.tool_paths" if p in grants.tools else "an operator tool dir (PATH mount)",
+                False,
+            )
+            for p in policy.tool_paths
         ]
     for name, srv in cfg.mcp.enabled_servers.items():
         spol = session_setup.mcp_server_policy(cfg, root, isolation, srv)

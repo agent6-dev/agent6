@@ -612,6 +612,7 @@ Zero refuses calls on that meter.
 | key | an overlay may set |
 |---|---|
 | `extra_read_paths`, `extra_write_paths` | paths at or below one of yours, compared by real path (a symlink that leaves your tree is refused); a read entry may sit under your write list |
+| `tool_paths` | folders at or below one of your `tool_paths`, `extra_read_paths` or `extra_write_paths`, compared by real path |
 | `extra_device_paths` | a subset of your list, entry for entry |
 | `hosts` | each host or domain must be covered by your list: `.example.org` covers `.docs.example.org`, but `example.org` does not cover `.example.org` |
 | `hide_paths` | every entry of yours, or a directory above it, plus more |

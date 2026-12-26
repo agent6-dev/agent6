@@ -98,7 +98,7 @@ def test_prepared_and_exec_paths_preserve_the_start_path_and_fill_gaps(
     monkeypatch.chdir(tmp_path)
     host_path.drop_workspace(tmp_path)
     assert venv not in os.environ["PATH"]
-    fixed = tool_paths.operator_tool_paths()[0]
+    fixed = tool_paths.fixed_path()
     expected = fixed if short else f"{start}:{fixed.replace('/usr/bin:/bin', '/usr/bin')}"
     cfg = _config()
     access = session_runtime.prepare_local_execution(cfg, tmp_path, "none")
@@ -116,7 +116,7 @@ def test_agent6_and_server_policies_keep_the_fixed_search_path(
     monkeypatch.setenv("PATH", f"{tmp_path}/bin:/usr/bin")
     cfg = _config(isolation="partial")
     monkeypatch.setattr(policy, "host_isolation", mock.Mock(return_value="partial"))
-    fixed = tool_paths.operator_tool_paths()[0]
+    fixed = tool_paths.fixed_path()
     server = session_setup.mcp_server_policy(
         cfg, tmp_path, "partial", sandbox_config.MCPServerEntry(command=("server",))
     )
