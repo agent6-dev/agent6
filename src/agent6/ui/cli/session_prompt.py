@@ -13,6 +13,7 @@ from agent6 import budget, budget_summary, directive, errors, kinds, paths
 from agent6.app.session import setup as session_setup
 from agent6.sessions import id, layout
 from agent6.ui.cli import common, resume, run, steer_tty
+from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 
@@ -47,11 +48,12 @@ def follow_up_on_offer(session_dir: pathlib.Path) -> bool:
 
     Returns:
         False after a detach (the run goes on in the background, or its resume was refused), an
-        `/undo` (the fork it named is the continuation) or an `/exit` (asking again would reopen
-        what the operator closed); each printed its own line.
+        `/undo` (the fork it named is the continuation), an `/exit` (asking again would reopen
+        what the operator closed) or an end no resume can continue; each printed its own line.
     """
     scan = session_log.scan_session_log(session_dir / layout.LOGS_NAME)
-    return scan.finished and scan.stop_reason not in ("detached", "steer_exit", "undone")
+    ended = scan.finished and scan.stop_reason not in ("detached", "steer_exit", "undone")
+    return ended and not listing.resume_blocker(session_dir)
 
 
 def end_of_session_prompt(

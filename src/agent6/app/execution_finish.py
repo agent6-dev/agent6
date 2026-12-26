@@ -75,7 +75,7 @@ def detach_to_background(
     )
     if not _record_end(layout, end.model_copy(update={"summary": summary})):
         return 0
-    reporter.out(f"\nresume with:  agent6 resume {layout.session_id}")
+    finalize.print_resume(layout, reporter=reporter)
     return session_status.EXIT_OPERATOR_STOP
 
 

@@ -25,6 +25,7 @@ def _layout(
 ) -> sessions_layout.SessionLayout:
     rd = tmp_path / "sessions" / "runs" / session_id
     rd.mkdir(parents=True)
+    (rd / "loop_state.json").write_text("{}", encoding="utf-8")
     (rd / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     return sessions_layout.SessionLayout(state_dir=tmp_path, session_id=session_id)
 
@@ -717,6 +718,44 @@ def test_interrupt_end_prints_cost_resume_and_branch_hints(
     assert "Token + cost summary" in out  # the budget/cost block
     assert "resume with:  agent6 resume r4" in out
     assert "you are on agent6/r4" in out and "git switch main" in out
+
+
+@pytest.mark.parametrize("turns", [0, 1, 7])
+def test_an_end_or_an_interrupt_offers_a_resume_only_from_a_snapshot(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], turns: int
+) -> None:
+    """A stop in turn 1 came before the first snapshot, and its end offered a resume that refuses.
+
+    A snapshot that cannot be written leaves none after any number of turns.
+    """
+    layout = _layout(
+        tmp_path, "r5", [{"type": "session.start", "session_id": "r5", "user_task": "t"}]
+    )
+    result = loop_snapshot.SessionResult(
+        completed=False, reason="steer_abort", summary="stopped", turns=turns, tool_calls=0
+    )
+    tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=-1)
+    for saved in (True, False):
+        if not saved:
+            (layout.session_dir / "loop_state.json").unlink()
+        _finalize.print_session_end(
+            result,
+            layout=layout,
+            cwd=tmp_path,
+            budget=tracker,
+            console_stream=False,
+            reporter=reporter.STDIO_REPORTER,
+        )
+        _finalize.print_interrupt_end(
+            layout=layout, cwd=tmp_path, budget=tracker, reporter=reporter.STDIO_REPORTER
+        )
+        out = capsys.readouterr().out
+        said = [line for line in out.splitlines() if "resume" in line]
+        assert said == 2 * [
+            "resume with:  agent6 resume r5"
+            if saved
+            else "cannot resume: no resume snapshot; start the task again"
+        ]
 
 
 def test_provider_error_is_headlined_failed(

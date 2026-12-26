@@ -99,12 +99,26 @@ def test_a_torn_command_pair_is_asked_about_before_the_spawn(tmp_path: pathlib.P
     assert [c[0] for c in calls] == ["ask", "spawn"]
 
 
-def test_a_failed_spawn_is_reported_and_never_called_a_continuation(tmp_path: pathlib.Path) -> None:
-    """The reattach line prints after the spawn, so a failed spawn never claims a background run."""
+@pytest.mark.parametrize(
+    ("saved", "offer"),
+    [
+        (True, "resume with:  agent6 resume runny-one-AAAAAA"),
+        (False, "cannot resume: no resume snapshot; start the task again"),
+    ],
+)
+def test_a_failed_spawn_is_reported_and_never_called_a_continuation(
+    tmp_path: pathlib.Path, saved: bool, offer: str
+) -> None:
+    """The reattach line prints after the spawn, so a failed spawn never claims a background run.
+
+    A detach before the first snapshot offered the resume that had just refused.
+    """
     calls: list[tuple[str, Any]] = []
     said: list[str] = []
     layout = sessions_layout.SessionLayout(state_dir=tmp_path, session_id="runny-one-AAAAAA")
     layout.ensure()
+    if saved:
+        (layout.session_dir / "loop_state.json").write_text("{}", encoding="utf-8")
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
     process.write_worker_pid(layout.session_dir, os.getpid(), "exec-test")
     code = execution_finish.detach_to_background(
@@ -119,7 +133,7 @@ def test_a_failed_spawn_is_reported_and_never_called_a_continuation(tmp_path: pa
     assert [c[0] for c in calls] == ["spawn"]  # allow-policy: nothing to ask
     assert said == [
         "[agent6] agent6 exe not found",
-        "\nresume with:  agent6 resume runny-one-AAAAAA",
+        f"\n{offer}",
     ]
     assert code == 130
 

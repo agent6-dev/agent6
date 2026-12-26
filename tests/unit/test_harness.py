@@ -8549,6 +8549,7 @@ def test_steer_exit_ends_steer_exit_and_suppresses_the_follow_up() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         d = pathlib.Path(td)
+        (d / "loop_state.json").write_text("{}", encoding="utf-8")
         (d / "logs.jsonl").write_text(
             json.dumps({"type": "session.start", "mode": "run", "user_task": "t"})
             + "\n"

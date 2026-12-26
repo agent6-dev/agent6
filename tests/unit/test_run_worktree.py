@@ -1130,10 +1130,7 @@ def test_a_failed_setup_command_ends_the_session_before_any_turn(
         "  the setup command failed (exit 3): sh -c 'echo no lockfile >&2; exit 3'\n"
         "    no lockfile\n"
     ) in out
-    assert (
-        "no turn ran, so there is nothing to resume: start the run again once the setup"
-        " command works"
-    ) in out
+    assert "\ncannot resume: no resume snapshot; start the task again\n" in out
     assert "resume with:" not in out
     assert "setup command: sh -c" in err
     events = (_run_dir(repo, "wt-SETU02") / "logs.jsonl").read_text(encoding="utf-8")

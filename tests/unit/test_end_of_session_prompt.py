@@ -25,6 +25,7 @@ def _seed_session(
         state_dir=paths.state_dir(repo_root), session_id=session_id, subdir="runs"
     )
     layout.session_dir.mkdir(parents=True, exist_ok=True)
+    (layout.session_dir / "loop_state.json").write_text("{}", encoding="utf-8")
     (layout.session_dir / "logs.jsonl").write_text(
         '{"type": "session.start", "ts": "2026-01-01T00:00:00Z"}\n'
         '{"type": "session.stop", "reason": "finish_session", "verification": "passed"}\n',
@@ -514,6 +515,7 @@ def _plan_harness(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> li
             state_dir=paths.state_dir(tmp_path), session_id=str(kw["session_id"]), subdir="plans"
         )
         layout.session_dir.mkdir(parents=True, exist_ok=True)
+        (layout.session_dir / "loop_state.json").write_text("{}", encoding="utf-8")
         (layout.session_dir / "logs.jsonl").write_text(
             '{"type": "session.start", "ts": "2026-01-01T00:00:00Z"}\n'
             '{"type": "session.stop", "reason": "finish_session", "verification": "passed"}\n',

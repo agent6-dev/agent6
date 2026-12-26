@@ -489,18 +489,26 @@ def _print_run_branch_footer(
             reporter=reporter,
             hidden=hidden,
         )
-    elif (
-        not result.completed
-        and result.turns == 0
-        and not (layout.session_dir / "loop_state.json").is_file()
-    ):
-        # A fresh run that never reached a turn has no snapshot for a resume to continue.
-        fix = " once the setup command works" if result.reason == "setup_command_failed" else ""
-        reporter.out(f"\nno turn ran, so there is nothing to resume: start the run again{fix}")
     elif not result.completed:
-        reporter.out(f"\nresume with:  agent6 resume {layout.session_id}")
+        print_resume(layout, reporter=reporter)
     ref = merged_into or (wire.commits_ref(manifest, cwd) if manifest is not None else "")
     _print_left_out(layout, cwd=cwd, ref=ref, reporter=reporter)
+
+
+def print_resume(layout: sessions_layout.SessionLayout, *, reporter: app_reporter.Reporter) -> None:
+    """Print the command that resumes the session, or why none can.
+
+    An end before the first model call comes before the first snapshot, and a snapshot that could
+    not be written is missing after any turn.
+
+    Args:
+        layout: The session's layout.
+        reporter: Receives the line.
+    """
+    if blocker := listing.resume_blocker(layout.session_dir):
+        reporter.out(f"\ncannot resume: {blocker}")
+    else:
+        reporter.out(f"\nresume with:  agent6 resume {layout.session_id}")
 
 
 def _print_model_git_footer(
@@ -661,7 +669,7 @@ def print_interrupt_end(
     reporter.out("")
     reporter.cost(budget_summary.format_summary(budget))
     print_session_usage(session_log.scan_session_log(layout.logs_path), emit=reporter.cost)
-    reporter.out(f"\nresume with:  agent6 resume {layout.session_id}")
+    print_resume(layout, reporter=reporter)
     run_branch = ""
     base_branch = ""
     with contextlib.suppress(sessions_manifest.ManifestError):

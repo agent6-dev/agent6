@@ -12,7 +12,7 @@ from agent6.app import finalize, reporter, role_providers
 from agent6.harness import loop_snapshot
 from agent6.providers import provider_types
 from agent6.sessions import layout as sessions_layout
-from agent6.ui.cli import entry
+from agent6.ui.cli import entry, session_prompt
 from agent6.vcs.git import ref_read, status_read
 
 
@@ -38,6 +38,7 @@ def repo(tmp_path: pathlib.Path) -> pathlib.Path:
 def layout(tmp_path: pathlib.Path, repo: pathlib.Path) -> sessions_layout.SessionLayout:
     result = sessions_layout.SessionLayout(state_dir=tmp_path / "state", session_id="guidance")
     result.ensure()
+    (result.session_dir / "loop_state.json").write_text("{}", encoding="utf-8")
     result.manifest_path.write_text(
         json.dumps(
             {
@@ -290,3 +291,37 @@ def test_cli_records_unverified_work_and_prints_its_guidance(
     assert "changes merged" not in out
     if policy == "model":
         assert "git was model-controlled" in out and "new untracked files: 1" in out
+
+
+def test_a_run_that_ends_before_its_first_snapshot_offers_no_resume(
+    tmp_path: pathlib.Path,
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The end offered `agent6 resume ID`, which exits 2, and then asked for the next input."""
+    cfg = tmp_path / "config" / "agent6"
+    cfg.mkdir(parents=True)
+    cfg.joinpath("config.toml").write_text(
+        '[sandbox]\nisolation = "none"\nrun_commands = "allow"\n'
+        '[models.default]\nmodel = "p/m"\nverify = "finish"\n'
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1"\n'
+        'api_key_env = "PROBE_KEY"\n[review]\nwhen = "never"\n'
+        '[harness]\nverify.command = ["no-such-gate"]\nverify.at_start = true\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent))
+    monkeypatch.setenv("PROBE_KEY", "test-key")
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
+    monkeypatch.setattr(
+        "builtins.input", lambda _prompt="": pytest.fail("asked for the next input")
+    )
+
+    assert entry.cli_main(["run", "--session-id", "guidance", "write work"]) == 1
+
+    out = capsys.readouterr().out
+    assert "failed · verify command unexecutable" in out
+    assert "\ncannot resume: no resume snapshot; start the task again\n" in out
+    assert "resume with:" not in out
+    assert entry.cli_main(["resume", "guidance"]) == 2
