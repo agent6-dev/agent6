@@ -495,6 +495,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 output_tokens=as_int(raw.get("output_tokens")),
                 cache_read_tokens=as_int(raw.get("cache_read_tokens")),
                 cache_write_tokens=as_int(raw.get("cache_write_tokens")),
+                last_prompt_tokens=as_int(raw.get("last_prompt_tokens")),
                 error=str(raw["error"]) if raw.get("error") else None,
             )
         case "model.text_delta":

@@ -149,8 +149,8 @@ def context_fill(
         config_paths: The front-end's `--config` files, which can hold the provider.
 
     Returns:
-        The call's full prompt tokens over the model's window, capped at 100; None
-        until both sides are known.
+        The full prompt tokens of the call's last request over the model's window, capped
+        at 100; None until both sides are known.
     """
     call = state.last_model_call
     if call is None or call.context_tokens <= 0 or not call.model:

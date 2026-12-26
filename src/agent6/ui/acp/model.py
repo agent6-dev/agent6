@@ -178,7 +178,7 @@ class UsageUpdate:
     """The context in use and the run's spend.
 
     Attributes:
-        used: The tokens of the last call's whole prompt.
+        used: The tokens of the whole prompt of the last call's last request.
         size: The model's context window.
         cost_usd: The run's cumulative USD; None when it has no priced total.
     """

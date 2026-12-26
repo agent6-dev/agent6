@@ -204,12 +204,17 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             )
 
         case journal_model.ModelResult(
-            input_tokens=tin, cache_read_tokens=cr, cache_write_tokens=cc
+            last_prompt_tokens=prompt, input_tokens=tin, cache_read_tokens=cr, cache_write_tokens=cc
         ):
             last = state.last_model_call
             if last is None:
                 return state
-            ctx = (tin or 0) + (cr or 0) + (cc or 0)
+            ctx = journal_model.context_tokens(
+                last_prompt_tokens=prompt,
+                input_tokens=tin,
+                cache_read_tokens=cr,
+                cache_write_tokens=cc,
+            )
             return dataclasses.replace(
                 state,
                 last_model_call=dataclasses.replace(

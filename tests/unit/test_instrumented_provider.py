@@ -17,9 +17,14 @@ from unittest import mock
 import pytest
 
 from agent6 import budget as agent6_budget
-from agent6 import kinds
+from agent6 import child_records, kinds
 from agent6.app import role_providers
+from agent6.app.parallel import child_results
 from agent6.providers import provider_types
+from agent6.sessions import event_log, journal, manifest
+from agent6.ui.acp import model as acp_model
+from agent6.ui.acp import updates as acp_updates
+from agent6.viewmodel.session import state as session_state
 from tests import price_env
 
 
@@ -242,3 +247,51 @@ def test_compaction_option_and_counts_follow_the_logical_call() -> None:
     assert inner.call.call_args.kwargs["compaction"] is option
     (result,) = _emitted(wrapper.events, "model.result")
     assert result["thinking_blocks_dropped"] == 2 and result["tool_results_cleared"] == 7
+
+
+@pytest.mark.parametrize(
+    ("last", "size"), [(42_000, 42_000), (0, 82_000)], ids=["two requests", "one request"]
+)
+def test_the_context_after_a_call_is_its_last_requests(
+    tmp_path: pathlib.Path, last: int, size: int
+) -> None:
+    """Two requests' counts add up in the row, and every reader took the sum for the context.
+
+    A row of one request has no key, like each row written before the key.
+    """
+    child = tmp_path / "child"
+    child.mkdir()
+    record = manifest.SessionManifest(session_id="child", mode="run", user_task="t")
+    (child / "manifest.json").write_text(record.model_dump_json())
+    events = event_log.EventSink(child / "logs.jsonl")
+    events.emit(journal.SessionStart(mode="run", user_task="t", execution_id="e"))
+    inner = mock.MagicMock()
+    inner.call.return_value = dataclasses.replace(
+        _resp(),
+        input_tokens=2_000,
+        cache_read_tokens=70_000,
+        cache_write_tokens=10_000,
+        last_prompt_tokens=last,
+    )
+    dataclasses.replace(_wrap(inner), events=events).call(system="s", messages=[])
+    events.emit(journal.SessionStop(execution_id="e", reason="finish_session", turns=1))
+
+    rows = [json.loads(line) for line in events.path.read_text().splitlines()]
+    folded = session_state.fold_session(rows).last_model_call
+    editor = acp_updates.RunInfo(window=lambda _provider, _model: 200_000)
+    told = [u.used for r in rows for u in editor.feed(r) if isinstance(u, acp_model.UsageUpdate)]
+    spec = child_records.ChildSpec(number=1, session_id="child", worktree=tmp_path, settings=None)
+    ended = child_results.recorded_result(
+        spec, "", child, child_records.Imported(child), origin=tmp_path
+    )
+    assert {
+        "rows": {r["type"]: r["last_prompt_tokens"] for r in rows if "last_prompt_tokens" in r},
+        "fold": folded and folded.context_tokens,
+        "editor": told,
+        "ended child": ended.end.context.tokens,
+    } == {
+        "rows": {"model.result": last} if last else {},
+        "fold": size,
+        "editor": [size],
+        "ended child": size,
+    }

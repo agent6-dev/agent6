@@ -138,7 +138,8 @@ class RunInfo:
     """The session's title, slash commands and context use, projected from the journal.
 
     `used` over `size` is the rule behind every surface's `ctx N%` readout
-    (`state_view.context_fill`): the last completed call's whole prompt over its model's window.
+    (`state_view.context_fill`): the whole prompt of the last completed call's last request
+    over its model's window.
 
     Attributes:
         window: The context window of a provider's model, None when unknown.
@@ -200,9 +201,11 @@ class RunInfo:
                 )
                 self._owed = {"model.result", "budget.update"}
             case "model.result":
-                used = sum(
-                    int(event.get(k) or 0)
-                    for k in ("input_tokens", "cache_read_tokens", "cache_write_tokens")
+                used = journal_model.context_tokens(
+                    last_prompt_tokens=viewmodel_events.as_int(event.get("last_prompt_tokens")),
+                    input_tokens=viewmodel_events.as_int(event.get("input_tokens")),
+                    cache_read_tokens=viewmodel_events.as_int(event.get("cache_read_tokens")),
+                    cache_write_tokens=viewmodel_events.as_int(event.get("cache_write_tokens")),
                 )
                 self._used = used if used > 0 else self._used
                 return self._settle("model.result")

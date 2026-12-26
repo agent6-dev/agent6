@@ -718,6 +718,8 @@ class InstrumentedProvider:
                     settled["thinking_blocks_dropped"] = response.thinking_blocks_dropped
                 if response.tool_results_cleared:
                     settled["tool_results_cleared"] = response.tool_results_cleared
+                if response.last_prompt_tokens:
+                    settled["last_prompt_tokens"] = response.last_prompt_tokens
             self.events.emit(journal_model.ModelResult(**identity, **outcome, **settled))
 
     def record_stopped_call(

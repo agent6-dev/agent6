@@ -378,8 +378,8 @@ class ModelCallView:
         in_flight: The call has not returned.
         provider: The provider that dialled the model; pairs with `model` for the
             registry's context-window lookup.
-        context_tokens: The full prompt in tokens at the last completed call (fresh input
-            plus cache reads and writes); 0 until a result lands.
+        context_tokens: The full prompt in tokens of the last completed call's last request
+            (fresh input plus cache reads and writes); 0 until a result lands.
         streamed_text: The text of the call in flight, appended per delta, kept to the last
             `state._STREAM_TAIL` characters; empty once the call has returned.
         streamed_thinking: The live reasoning, with the same lifecycle.

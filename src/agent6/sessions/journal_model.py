@@ -324,6 +324,13 @@ class ModelResult(journal.Event):
         default=None,
         description="Cache-write tokens used by this model call.",
     )
+    last_prompt_tokens: int | None = pydantic.Field(
+        default=None,
+        description=(
+            "The whole prompt of the call's last request in tokens, when the counts are the sum"
+            " of two requests; absent otherwise."
+        ),
+    )
     cost_usd: float | None = pydantic.Field(
         default=None,
         description="Provider-reported USD cost; zero means free, absent means unreported.",
@@ -333,6 +340,30 @@ class ModelResult(journal.Event):
         description="The provider's response stop reason.",
     )
     error: str | None = pydantic.Field(default=None, description="The failure diagnostic.")
+
+
+def context_tokens(
+    *,
+    last_prompt_tokens: int | None,
+    input_tokens: int | None,
+    cache_read_tokens: int | None,
+    cache_write_tokens: int | None,
+) -> int:
+    """Return how many tokens the context held after a model call, from the call's counts.
+
+    Args:
+        last_prompt_tokens: The prompt of the last of two requests; None or 0 when the other
+            counts are one request's.
+        input_tokens: The fresh input.
+        cache_read_tokens: The input served from the cache.
+        cache_write_tokens: The input written to the cache.
+
+    Returns:
+        The last request's whole prompt; 0 when unknown.
+    """
+    if last_prompt_tokens is not None and last_prompt_tokens > 0:
+        return last_prompt_tokens
+    return (input_tokens or 0) + (cache_read_tokens or 0) + (cache_write_tokens or 0)
 
 
 class ModelTextDelta(journal.Event):

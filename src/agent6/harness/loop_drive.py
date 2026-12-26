@@ -29,7 +29,7 @@ from agent6.harness.compaction import strategy
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.review import history as review_history
 from agent6.providers import provider_types
-from agent6.sessions import journal_context
+from agent6.sessions import journal_context, journal_model
 from agent6.tools import tool_errors, waits
 
 if TYPE_CHECKING:
@@ -375,8 +375,12 @@ def turn_provider_call(  # noqa: PLR0911
         if harness.bridge.stop_now():
             return loop_steer.finish_stop(harness, turn, state, call="discarded")
         tokens = (
-            response.last_prompt_tokens
-            or response.input_tokens + response.cache_read_tokens + response.cache_write_tokens
+            journal_model.context_tokens(
+                last_prompt_tokens=response.last_prompt_tokens,
+                input_tokens=response.input_tokens,
+                cache_read_tokens=response.cache_read_tokens,
+                cache_write_tokens=response.cache_write_tokens,
+            )
             if harness.parts.context_window
             else 0
         )

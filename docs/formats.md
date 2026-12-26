@@ -960,6 +960,7 @@ Shared fields: `panel_id` (optional), `actor`, `model`, `requested_service_tier`
 - `output_tokens` (`int, optional`): Output tokens used by this model call.
 - `cache_read_tokens` (`int, optional`): Cached input tokens used by this model call.
 - `cache_write_tokens` (`int, optional`): Cache-write tokens used by this model call.
+- `last_prompt_tokens` (`int, optional`): The whole prompt of the call's last request in tokens, when the counts are the sum of two requests; absent otherwise.
 
 ### model.text_delta
 A piece of assistant text streamed.
@@ -1635,7 +1636,7 @@ The last model call and what it streamed.
 - `model` (`str`): The model called.
 - `in_flight` (`bool`): The call has not returned.
 - `provider` (`str`): The provider that dialled the model; pairs with `model` for the registry's context-window lookup.
-- `context_tokens` (`int`): The full prompt in tokens at the last completed call (fresh input plus cache reads and writes); 0 until a result lands.
+- `context_tokens` (`int`): The full prompt in tokens of the last completed call's last request (fresh input plus cache reads and writes); 0 until a result lands.
 - `streamed_text` (`str`): The text of the call in flight, appended per delta, kept to the last `state._STREAM_TAIL` characters; empty once the call has returned.
 - `streamed_thinking` (`str`): The live reasoning, with the same lifecycle.
 - `retry_at` (`float | None`): When agent6 calls the provider again after a failed attempt, as epoch seconds; None when no retry waits.
