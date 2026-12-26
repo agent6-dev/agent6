@@ -461,6 +461,16 @@ def _usage_fields(usage: provider_types.ProviderUsage | None) -> dict[str, Any]:
     return {key: value for key, value in fields.items() if value is not None}
 
 
+# Room for the 500 characters `transport.error_excerpt` keeps, after a label of up to 300.
+_ROW_ERROR_CHARS = 800
+
+
+def _row_error(exc: Exception) -> str:
+    """Return a failed call's error as its journal rows hold it, a cut marked `…`."""
+    text = str(exc)
+    return text if len(text) <= _ROW_ERROR_CHARS else f"{text[:_ROW_ERROR_CHARS]}…"
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class InstrumentedProvider:
     """Wrap a provider to emit the `model.*` call events and `budget.update`.
@@ -625,7 +635,7 @@ class InstrumentedProvider:
                         if isinstance(exc, provider_types.ProviderError)
                         else {}
                     ),
-                    "error": str(exc)[:200],
+                    "error": _row_error(exc),
                     **_usage_fields(
                         exc.usage if isinstance(exc, provider_types.ProviderError) else None
                     ),
@@ -737,7 +747,7 @@ class InstrumentedProvider:
                 journal_model.ModelResult(
                     **self._identity(call_context),
                     ok=False,
-                    error=str(reason)[:200],
+                    error=_row_error(reason),
                     **serving.event_fields(),
                     **_usage_fields(usage),
                 )

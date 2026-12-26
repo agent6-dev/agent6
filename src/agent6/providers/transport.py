@@ -275,23 +275,24 @@ def error_excerpt(
         limit: The most characters kept.
 
     Returns:
-        The body cut to `limit`; for an HTML page, its title or else the status phrase,
-        marked as a page not shown.
+        The body, cut after `limit` characters and then marked `…`; for an HTML page, its
+        title or else the status phrase, marked as a page not shown.
     """
     content_type = (resp.headers.get("content-type") or "").lower()
     sniffed = text[:_TITLE_SCAN_CHARS].lstrip()[:15].lower().startswith(("<!doctype html", "<html"))
-    if "html" not in content_type and not sniffed:
-        return redact(text)[:limit]
-    match = _HTML_TITLE.search(text, 0, _TITLE_SCAN_CHARS)
-    try:
-        title = " ".join(html.unescape(match.group(1)).split()) if match else ""
-    except ValueError:  # a decimal reference past `sys.get_int_max_str_digits()` digits
-        title = ""
-    try:
-        phrase = http.HTTPStatus(resp.status_code).phrase
-    except ValueError:
-        phrase = ""
-    return redact(f"{title or phrase} (HTML page not shown)".lstrip())[:limit]
+    if "html" in content_type or sniffed:
+        match = _HTML_TITLE.search(text, 0, _TITLE_SCAN_CHARS)
+        try:
+            title = " ".join(html.unescape(match.group(1)).split()) if match else ""
+        except ValueError:  # a decimal reference past `sys.get_int_max_str_digits()` digits
+            title = ""
+        try:
+            phrase = http.HTTPStatus(resp.status_code).phrase
+        except ValueError:
+            phrase = ""
+        text = f"{title or phrase} (HTML page not shown)".lstrip()
+    shown = redact(text)
+    return shown if len(shown) <= limit else f"{shown[:limit]}…"
 
 
 def json_failure(source: str, status: int, exc: ValueError) -> str:

@@ -585,17 +585,33 @@ def test_status_of_a_provider_failure_keeps_the_providers_error(
 
 
 @pytest.mark.parametrize(
-    ("summary", "detail"),
+    ("summary", "error", "detail"),
     [
-        ("provider error at turn 1 (HTTP 400)", "API error 400: the model is not available"),
-        ("provider error at turn 1: API error 400: the model is not available", ""),
+        (
+            "provider error at turn 1 (HTTP 400)",
+            "API error 400: the model is not available",
+            "API error 400: the model is not available",
+        ),
+        (
+            "provider error at turn 1: API error 400: the model is not available",
+            "API error 400: the model is not available",
+            "",
+        ),
+        # The row holds a long error cut, the sentence holds it whole.
+        (
+            "provider error at turn 1: API error 400: the model is not available",
+            "API error 400: the model is no…",
+            "",
+        ),
     ],
+    ids=["apart", "whole", "cut"],
 )
 def test_status_keeps_the_providers_error_beside_a_recorded_end_sentence(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     summary: str,
+    error: str,
     detail: str,
 ) -> None:
     """A refused request ended with `(HTTP 400)` and no reason: the end sentence hid the error.
@@ -603,7 +619,6 @@ def test_status_keeps_the_providers_error_beside_a_recorded_end_sentence(
     Every end the loop records carries a sentence, and one with a status leaves the
     provider's text out; a sentence that already holds the text is not repeated.
     """
-    error = "API error 400: the model is not available"
     _make_run(
         tmp_path,
         monkeypatch,
@@ -626,7 +641,7 @@ def test_status_keeps_the_providers_error_beside_a_recorded_end_sentence(
     assert sessions_show._cmd_status("winsome-dawn-YWH5ZS") == 0
     out = capsys.readouterr().out
     assert f"ended:      {summary}\n" in out
-    assert out.count(error) == 1
+    assert out.count("API error 400: the model is no") == 1
 
 
 def test_status_shows_compare_outcome(

@@ -156,7 +156,8 @@ def end_text(reason: str, summary: str = "", finish_summary: str = "") -> str:
 def provider_error_detail(summary: str, error: str) -> str:
     """Return the provider's error on one clean line unless the end already states it."""
     clean = " ".join(terminal.scrub_terminal_controls(error).split())
-    return "" if clean in " ".join(summary.split()) else clean
+    # A long error's row ends in `…`; the end states that error whole.
+    return "" if clean.removesuffix("…") in " ".join(summary.split()) else clean
 
 
 def display_end(reason: str, summary: str, error: str) -> str:

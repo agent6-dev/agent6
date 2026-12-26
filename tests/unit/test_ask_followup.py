@@ -20,7 +20,7 @@ from agent6.sessions import ipc
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import spawn
 from agent6.ui.cli import entry
-from tests import child_env, launch_env
+from tests import child_env, launch_env, provider_endpoint
 from tests.unit import test_tty_prompt
 
 pytestmark = [
@@ -185,6 +185,25 @@ def test_a_follow_up_sends_the_first_questions_turns_as_messages(
         "## Question (continued)",
         "## Answer",
     ]
+
+
+def test_a_refused_question_ends_on_the_providers_whole_reason(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end block cut the reason at 200 characters: `… and to minimize t`."""
+    reason = (
+        '"thinking.type.disabled" is not supported for this model. Use "thinking.type.adaptive"'
+        ' and to minimize thinking, set "output_config.effort" to "low".'
+    )
+    error = {"type": "invalid_request_error", "message": reason}
+    with provider_endpoint.serve({"type": "error", "error": error}, status=400) as (url, _calls):
+        _prepare(tmp_path, monkeypatch, url)
+        terminal = _Terminal("ask", "What does notes.txt say?")
+        assert terminal.close() == 1, terminal.text()
+
+    shown = terminal.text()
+    assert shown.count(json.dumps(reason)) == 1, shown
+    assert "LOOP:" not in shown  # the log line with the whole text stays off a live terminal
 
 
 def test_next_returns_after_follow_ups_that_fail(

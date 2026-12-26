@@ -196,6 +196,34 @@ def test_a_tier_refusal_names_the_key_and_keeps_the_reason(
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize("words", [40, 100])
+def test_a_refused_calls_rows_hold_the_error_as_raised(
+    tmp_path: pathlib.Path, stream: bool, words: int
+) -> None:
+    """Both rows held 200 characters, so the provider's reason ended in the middle of a word."""
+    body = json.dumps({"error": {"message": "refused " * words}})
+    with provider_endpoint.serve(body, status=400) as (url, _calls):
+        worker = _worker(tmp_path, url, "openai", stream)
+        with pytest.raises(provider_types.ProviderError) as exc:
+            worker.call(system="s", messages=[])
+    shown = body if len(body) <= 500 else f"{body[:500]}…"
+    assert str(exc.value) == f"OpenAI API error 400: {shown}"
+    _transcript, rows = _records(tmp_path)
+    assert [r["error"] for r in rows] == [str(exc.value)] * 2
+
+
+def test_an_error_longer_than_an_excerpt_is_cut_in_its_rows(tmp_path: pathlib.Path) -> None:
+    """An error frame's text has no bound of its own; the cut ends in an ellipsis."""
+    with provider_endpoint.serve([{"error": {"message": "refused " * 200}}]) as (url, _calls):
+        worker = _worker(tmp_path, url, "openai", True)
+        with pytest.raises(provider_types.ProviderError) as exc:
+            worker.call(system="s", messages=[])
+        worker.record_stopped_call(kinds.CallContext(), exc.value, kinds.UNREPORTED, None)
+    _transcript, rows = _records(tmp_path)
+    assert [r["error"] for r in rows] == [f"{str(exc.value)[:800]}…"] * 3
+
+
 @pytest.mark.parametrize("backend", ["openai", "responses"])
 def test_the_direct_default_is_standard_and_a_tier_in_extra_body_is_refused(backend: str) -> None:
     entry = {"backend": backend, "base_url": "https://api.openai.com/v1"}
