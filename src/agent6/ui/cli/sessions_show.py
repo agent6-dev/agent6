@@ -300,6 +300,7 @@ class StatusJSON(TypedDict):
     placement: dict[str, Any] | None
     comparison: dict[str, Any] | None
     parallel: dict[str, Any] | None
+    parked: dict[str, Any] | None
     children: list[dict[str, Any]]
     run_branch: str | None
     base_branch: str | None
@@ -355,6 +356,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
         placement: The child's rank and group id, or null outside a compared child.
         comparison: The group record on its parent, or null for other sessions.
         parallel: The ParallelLineage, or null outside a child.
+        parked: The ParkedStamp of a session that waits for its start, or null.
         children: ChildView rows in dispatch order. Lineage-only groups keep their listing fields.
         run_branch: The existing run branch, or null.
         base_branch: The base branch, or null when unknown.
@@ -461,6 +463,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
             if manifest.comparison
             else None,
             "parallel": manifest.parallel.model_dump(mode="json") if manifest.parallel else None,
+            "parked": manifest.parked.model_dump(mode="json") if manifest.parked else None,
             "children": [child.as_dict() for child in children],
             "run_branch": wire.existing_run_branch(manifest, pathlib.Path.cwd()) or None,
             "base_branch": manifest.base_branch or None,
@@ -518,7 +521,7 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
             if words
         ),
     ]:
-        print(prefix + task.replace("\n", "\n" + " " * 12))
+        print(prefix + _indented(task))
     _print_lineage(manifest)
     _print_parallel_compare(manifest, target)
     sessions_children.print_children(children)
@@ -539,11 +542,34 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     )
     if mode_display == "plan" and (target / "plan.md").is_file():
         print(f"plan:       agent6 plan show {target.name}")
-    for i, pin in enumerate(scan.pins):
-        print(f"{'pins:' if i == 0 else '':<12}{pin}")
+    _print_given(scan.pins, manifest.parked)
     _print_listening_ports(target)
     _print_task_tree(target)
     return 0
+
+
+def _indented(text: str) -> str:
+    """Return text with its further lines under the column that the rows' values start in."""
+    return text.replace("\n", "\n" + " " * 12)
+
+
+def _print_given(pins: tuple[str, ...], parked: sessions_manifest.ParkedStamp | None) -> None:
+    """Print the pins, and for a parked session the goal and the parallel tasks of its start.
+
+    Args:
+        pins: The pins in the journal, which a parked session does not have yet.
+        parked: What a parked session waits to start with; None for any other.
+    """
+    for i, pin in enumerate(parked.pins if parked is not None else pins):
+        print(f"{'pins:' if i == 0 else '':<12}{pin}")
+    if parked is None:
+        return
+    if parked.standing:
+        print(f"standing:   {_indented(parked.standing)}")
+    for entry in parked.parallel:
+        # The task of a `--parallel` start holds the text of `--skill` and `--from` too.
+        words = parked.operator_task if entry.task == parked.task else None
+        print(f"parallel:   {entry.spec or '1'} -- {_indented(words or entry.task)}")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

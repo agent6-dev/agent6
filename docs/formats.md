@@ -1629,6 +1629,7 @@ Source: `ui.cli.sessions_show._cmd_status`.
 - `placement` (`dict[str, Any] | None`): The child's rank and group id, or null outside a compared child.
 - `comparison` (`dict[str, Any] | None`): The group record on its parent, or null for other sessions.
 - `parallel` (`dict[str, Any] | None`): The ParallelLineage, or null outside a child.
+- `parked` (`dict[str, Any] | None`): The ParkedStamp of a session that waits for its start, or null.
 - `children` (`list[dict[str, Any]]`): ChildView rows in dispatch order. Lineage-only groups keep their listing fields.
 - `run_branch` (`str | None`): The existing run branch, or null.
 - `base_branch` (`str | None`): The base branch, or null when unknown.

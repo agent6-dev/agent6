@@ -9,6 +9,7 @@ starts the session with `agent6 resume`, against one scripted provider.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import pathlib
 import shlex
@@ -201,7 +202,7 @@ def test_a_run_that_takes_a_parked_id_over_replaces_the_whole_submission(
 
 
 def test_a_parked_editor_prompt_keeps_each_of_its_parallel_tasks(
-    repo: pathlib.Path, calls: list[dict[str, Any]]
+    repo: pathlib.Path, calls: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An editor sends several tasks in one prompt, whose text still holds the directive."""
     prompt = "/parallel 2 -- Inspect it /parallel Fix it"
@@ -223,6 +224,8 @@ def test_a_parked_editor_prompt_keeps_each_of_its_parallel_tasks(
         ("2", "Inspect it"),
         ("", "Fix it"),
     ]
+    rows, _ = shown(capsys)
+    assert rows[1:] == ["parallel:   2 -- Inspect it", "parallel:   1 -- Fix it"]
     entry.main(["resume", "parked-AAAAAA"])
     _, _, children = given(repo, "parked-AAAAAA", calls[0])
     assert children == [("2", [("Inspect it", ())] * 2), ("", [("Fix it", ())])]
@@ -241,6 +244,58 @@ def test_a_pin_and_a_parallel_task_that_are_not_utf_8_are_cleaned(
         entry.main(["run", "--session-id", "parked-AAAAAA", *argv])
     _, _, children = given(repo, "parked-AAAAAA", calls[0])
     assert children == [("1", [("Fix \ufffd", ("caf\ufffd",))])]
+
+
+def shown(capsys: pytest.CaptureFixture[str]) -> tuple[list[str], dict[str, Any]]:
+    """Return what `sessions show` prints under `preset:` and its JSON, for the parked session."""
+    capsys.readouterr()
+    assert entry.main(["sessions", "show", "parked-AAAAAA"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert entry.main(["sessions", "show", "parked-AAAAAA", "--json"]) == 0
+    preset = next(i for i, line in enumerate(out) if line.startswith("preset:"))
+    return out[preset + 1 :], json.loads(capsys.readouterr().out)
+
+
+def test_sessions_show_prints_the_pins_and_the_goal_of_a_parked_session(
+    repo: pathlib.Path, calls: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A parked session showed its task, its model and its preset alone."""
+    directory = park(repo, "--pin", "Use tabs.", *_GIVEN)
+    rows, facts = shown(capsys)
+    assert rows == [
+        "Environment: not recorded",
+        "pins:       Use tabs.",
+        "            Keep the API.",
+        "standing:   Hunt for defects",
+    ]
+    saved = json.loads((directory / "manifest.json").read_text())["parked"]
+    assert facts["parked"] == saved and saved["standing"] == "Hunt for defects"
+    assert (facts["pins"], facts["parallel"]) == ([], None)
+
+    entry.main(["resume", "parked-AAAAAA"])
+    assert calls
+    rows, facts = shown(capsys)
+    assert "pins:       Use tabs." in rows
+    assert not [row for row in rows if row.startswith(("standing:", "parallel:"))]
+    assert facts["parked"] is None and facts["pins"] == ["Use tabs.", "Keep the API."]
+
+
+@pytest.mark.usefixtures("calls")
+def test_sessions_show_prints_the_spec_and_the_words_of_a_parked_parallel_start(
+    repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The saved task of a `--parallel` start holds the seed of `--from`; the row has the words."""
+    assert entry.main(["run", "--session-id", "source-AAAAAA", "Inspect it"]) == 0
+    park(repo, "--from", "source-AAAAAA", "--parallel", "2", "Fix it\nand test it")
+    rows, facts = shown(capsys)
+    assert rows == [
+        "Environment: not recorded",
+        "parallel:   2 -- Fix it",
+        "            and test it",
+    ]
+    (saved,) = facts["parked"]["parallel"]
+    assert saved["spec"] == "2" and saved["task"].endswith("Fix it\nand test it")
+    assert "source-AAAAAA" in saved["task"] and facts["parallel"] is None
 
 
 @pytest.fixture
