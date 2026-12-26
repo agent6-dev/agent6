@@ -429,6 +429,28 @@ def test_the_detail_toggle_holds_still_as_it_cycles(
     assert not errors
 
 
+def test_a_live_run_says_it_is_thinking_at_detail_hidden(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """At detail hidden, a run streaming only thinking showed an empty live block, read as idle."""
+    from playwright.sync_api import expect
+
+    rows = [
+        {"type": "model.call", "actor": "worker", "model": "m", "provider": "p"},
+        {"type": "model.thinking_delta", "text": "PrivateThought"},
+    ]
+    session_logs.write_run(tmp_path, "think-AAA111", rows, live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/think-AAA111")
+    live = page.locator(".card-conv .conv-live")
+    expect(live).to_contain_text("thinking…")
+    page.get_by_role("button", name="detail: collapsed").click()
+    page.get_by_role("button", name="detail: expanded").click()
+    expect(page.get_by_role("button", name="detail: hidden")).to_be_visible()
+    expect(live).to_have_text("· thinking…")
+    assert not errors
+
+
 def test_conversation_prose_and_tool_output_use_their_own_fonts(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:

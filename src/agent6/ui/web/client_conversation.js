@@ -200,16 +200,19 @@ function makeConv(url, box, body, empty = {}) {
       return [hb];
     }
     const lines = [];
-    if (think && conv.detail !== 'hidden') {
+    if (think) {
+      // The thinking label shows at every detail level; at hidden the words stay out of the page.
       const line = el('div');
       line.appendChild(el('span', 'lt', '· thinking… '));
-      const words = line.appendChild(el('div', 's-thinking'));
-      words.append(proseLines()(think));
-      if (conv.detail !== 'expanded' && !revealedThinking) words.hidden = 'until-found';
-      words.addEventListener('beforematch', () => {
-        box.classList.remove('tail');
-        revealedThinking = true;
-      });
+      if (conv.detail !== 'hidden') {
+        const words = line.appendChild(el('div', 's-thinking'));
+        words.append(proseLines()(think));
+        if (conv.detail !== 'expanded' && !revealedThinking) words.hidden = 'until-found';
+        words.addEventListener('beforematch', () => {
+          box.classList.remove('tail');
+          revealedThinking = true;
+        });
+      }
       lines.push(line);
     }
     if (text) {
