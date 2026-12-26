@@ -861,6 +861,44 @@ def test_usr_local_as_a_link_of_the_users_is_skipped_and_its_row_says_what_is_sh
     ]
 
 
+@pytest.mark.parametrize("leaves", [True, False])
+def test_a_read_grant_below_a_system_folder_reads_by_the_links_the_jail_has(
+    level: kinds.IsolationLevel,
+    disk: pathlib.Path,
+    usr: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    leaves: bool,
+) -> None:
+    """`usr/out -> x` and `x/back -> usr/real`: the folder read `ro`, and its program passed.
+
+    The launcher makes no mount for a read grant below a system folder. A `full` jail has the link
+    `usr/out` as it is, and `x` is not in it. A link that stays below `usr` leads on.
+    """
+    real = _tool(usr / "real" / "bin").parents[1]
+    if leaves:
+        links = [usr / "out", disk / "x" / "back"]
+        (disk / "x").mkdir()
+        links[0].symlink_to(disk / "x", target_is_directory=True)
+        links[1].symlink_to(real, target_is_directory=True)
+        grant = usr / "out" / "back"
+    else:
+        links = [usr / "in"]
+        links[0].symlink_to("real", target_is_directory=True)
+        grant = usr / "in"
+    link_env.system_links(monkeypatch, *links)
+    cfg = _config(level, reads=[grant], tools=[])
+    monkeypatch.setenv("PATH", f"{grant / 'bin'}:/usr/bin:/bin")
+    lookup = sandbox_paths.program_lookup(cfg, pathlib.Path.cwd(), selected=level)
+    (folder,) = (row for row in lookup.folders if row.path == grant / "bin")
+    (verify,) = check_cmds._doctor_check_verify(cfg)
+    shown = level == "partial" or not leaves
+    assert (folder.mode, verify.status) == (("ro", "PASS") if shown else ("--", "FAIL"))
+    note = f"{_READ}, leads to {real}"
+    if level == "partial":
+        grant, note = real, f"{_READ}, configured as {grant}"
+    assert _rows(level, cfg, grant) == [sandbox_paths.Row("ro", grant, note)]
+
+
 def test_a_missing_usr_local_has_no_grant_row_or_warning(
     level: kinds.IsolationLevel, usr: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

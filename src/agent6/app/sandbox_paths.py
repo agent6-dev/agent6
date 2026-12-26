@@ -90,7 +90,13 @@ def _mounts(grants: tools_policy.Grants) -> list[tuple[pathlib.Path, pathlib.Pat
     """Return each grant that a `full` jail mounts: its name there and the path it shows."""
     bound = tool_paths.bound(path for path, _real in grants.tools)
     pairs = (*grants.read, *grants.write, *(pair for pair in grants.tools if pair[0] in bound))
-    return [pair for pair in pairs if link_in_grant(pair[0], grants) is None]
+    # A read grant below a system folder has none: the jail shows that folder, links included.
+    return [
+        (name, real)
+        for name, real in pairs
+        if link_in_grant(name, grants) is None
+        and (name == real or not tool_paths.in_system_bind(name))
+    ]
 
 
 def _linked_names(grants: tools_policy.Grants) -> set[pathlib.Path]:
@@ -136,6 +142,7 @@ def with_defaults(rows: list[Row], *defaults: Row) -> list[Row]:
 
 
 def _grant_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]:
+    mounts = _mounts(grants) if bound else []
     rows: list[Row] = []
     for mode, key, entries in (
         ("ro", "extra_read_paths", grants.read),
@@ -149,7 +156,7 @@ def _grant_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row
                 name = grants.configured(note, path)
                 note += f", configured as {name}" if name != real else ""
                 rows.append(Row(mode, real, note))
-            elif link_in_grant(path, grants) is None:
+            elif (path, real) in mounts:
                 rows.append(Row(mode, path, f"{note}, bound from {real}"))
             else:
                 places = _places(path, real, grants)
