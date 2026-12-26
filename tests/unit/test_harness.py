@@ -102,6 +102,10 @@ class _StubDispatcher:
         """A stub has no stopped child to merge."""
         return False
 
+    def answer_child_available(self) -> bool:
+        """A stub's model answers no child."""
+        return False
+
     def background_children_available(self) -> bool:
         return False
 

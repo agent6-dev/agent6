@@ -127,6 +127,7 @@ A waiting question pauses the execution that asked it.
 A message to that execution waits behind the question and never answers it.
 A queued question or one from an earlier execution does not pause the run.
 An answer to a queued question reaches the run at its next turn.
+With [`harness.parallel.parent_answers = true`](config.md#harnessparallel), a question a child asks goes to its parent's model, which answers with `answer_child`; you can still answer first, and an approval always comes to you.
 
 An unsent answer is a draft.
 The run never reads a draft.
@@ -294,6 +295,7 @@ Use `agent6 resume ID --steer "..."` to continue it with the worker model from t
 By default, a top-level run's model can start children without an operator directive.
 Set [`harness.parallel.tool = false`](config.md#harnessparallel) to withhold `parallel` and `steer_child`.
 `steer_child` (`id`, `text`), offered with the `parallel` tool, sends an instruction to a running child or continues an unmerged child.
+`answer_child` (`id`, `question`, `answers`), offered with them under `harness.parallel.parent_answers = true`, answers a question a child asked with `ask_user`.
 
 ## Compaction
 

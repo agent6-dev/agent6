@@ -407,6 +407,31 @@ class SteerChildInput(_ToolInput):
         return value
 
 
+class AnswerChildInput(_ToolInput):
+    """The `answer_child` tool's arguments."""
+
+    TOOL_NAME: ClassVar[str] = "answer_child"
+    TOOL_DESCRIPTION: ClassVar[str] = (
+        "Answer a question a child asked with `ask_user`: one answer per question, in order."
+        " The child reads the answer as its parent's. The operator can answer too; the first"
+        " answer stands. A `read_background` wait also ends when a child asks a question."
+        " Returns {child, question, status: answered | answered_elsewhere}."
+    )
+
+    id: str = pydantic.Field(min_length=1)
+    question: str = pydantic.Field(min_length=1)
+    answers: tuple[
+        Annotated[str, pydantic.StringConstraints(min_length=1, max_length=20_000)], ...
+    ] = pydantic.Field(min_length=1, max_length=8)
+
+    @pydantic.field_validator("answers")
+    @classmethod
+    def _nonblank(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not answer.strip() for answer in value):
+            raise ValueError("answer is blank")
+        return value
+
+
 class ListFindingsInput(_ToolInput):
     """The `list_findings` tool's arguments."""
 
@@ -705,6 +730,8 @@ LOOP_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (
     ParallelInput,
     SteerChildInput,
     MergeChildInput,
+    # Offered with them, only under `[harness.parallel].parent_answers`.
+    AnswerChildInput,
     DagAddTaskInput,
     DagUpdateTaskInput,
     DagListTasksInput,

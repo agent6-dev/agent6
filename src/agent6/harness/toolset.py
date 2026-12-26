@@ -74,8 +74,10 @@ def tool_definitions(
             and not dispatcher.skills_available()
         ):
             continue  # no skills: the tool could only error
-        if (cls in CHILD_TOOLS and not dispatcher.parallel_available()) or (
-            cls is tools_schema.MergeChildInput and not dispatcher.merge_child_available()
+        if (
+            (cls in CHILD_TOOLS and not dispatcher.parallel_available())
+            or (cls is tools_schema.MergeChildInput and not dispatcher.merge_child_available())
+            or (cls is tools_schema.AnswerChildInput and not dispatcher.answer_child_available())
         ):
             continue
         description = descriptions.get(cls.TOOL_NAME, cls.TOOL_DESCRIPTION).replace(
@@ -85,7 +87,9 @@ def tool_definitions(
         if cls is tools_schema.ListFindingsInput and dispatcher.session_id:
             description = description.replace("steer ID", f"steer {dispatcher.session_id}")
         if cls is tools_schema.ParallelInput:
-            description = parallel_description(dispatcher.config)
+            description = parallel_description(
+                dispatcher.config, answer_child=dispatcher.answer_child_available()
+            )
         if (
             cls in (tools_schema.ReadBackgroundInput, tools_schema.StopBackgroundInput)
             and dispatcher.background_children_available()
@@ -119,11 +123,12 @@ def tool_definitions(
     return out
 
 
-def parallel_description(cfg: config_model.Config) -> str:
+def parallel_description(cfg: config_model.Config, *, answer_child: bool = False) -> str:
     """Return the `parallel` tool's description with the run's resolved roles and providers.
 
     Args:
         cfg: The run's config.
+        answer_child: Whether the run's model is offered `answer_child`, a tool a child lacks.
 
     Returns:
         The contract, the spec grammar, every role's route, effort and temperature with where
@@ -163,12 +168,17 @@ def parallel_description(cfg: config_model.Config) -> str:
             f" temperature {temperature}{origin}{keys}"
         )
     providers = ", ".join(sorted(cfg.providers)) or "none"
+    lacks = (
+        "`parallel`, `steer_child`, `merge_child` and `answer_child`"
+        if answer_child
+        else "`parallel`, `steer_child` and `merge_child`"
+    )
     return (
         tools_schema.ParallelInput.TOOL_DESCRIPTION
         + " Roles: "
         + "; ".join(roles)
         + f". Configured providers: {providers}. Each child is an ordinary run, a worker with"
-        " this run's guards and limits and without `parallel`, `steer_child` and `merge_child`,"
+        f" this run's guards and limits and without {lacks},"
         " that may edit its clone; the children share this"
         f" run's remaining budget, at most {cfg.harness.parallel.max_children} run at once"
         " (`harness.parallel.max_children`), and `read_session` reads a child's journal entries."

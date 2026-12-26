@@ -529,6 +529,8 @@ def test_every_built_in_tool_names_its_acp_kind() -> None:
     )
     names = {tool.TOOL_NAME for registry in registries for tool in registry}
     assert names == set(acp_updates._TOOL_KINDS), names ^ set(acp_updates._TOOL_KINDS)
+    # A word to a child or to the operator is no read, edit or command.
+    assert {acp_updates._TOOL_KINDS[name] for name in ("answer_child", "steer_child")} == {"other"}
 
 
 def test_a_whitespace_delta_reaches_the_editor() -> None:

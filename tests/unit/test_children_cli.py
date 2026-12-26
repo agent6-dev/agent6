@@ -675,3 +675,213 @@ def test_child_tool_text_and_notices_state_both_git_policies() -> None:
         notice = parallel_merge.started_text(ids, states=["finished"] * len(ids))
         assert "dispatch completes" in notice
         assert "first merges" not in notice
+
+
+def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With `harness.parallel.parent_answers` the model is told, answers, and the child knows who.
+
+    The child asks one question it waits on and one it queues. No prompt reaches the operator,
+    and neither answer becomes a ruling.
+    """
+    import time
+
+    from agent6.context import memory
+    from agent6.sessions import ipc
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "t")
+    (repo / "README.md").write_text("base\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    seen: list[tuple[str, dict[str, Any]]] = []
+    lock = threading.Lock()
+    files: dict[str, str] = {}
+    publish = ipc.publish_answer
+
+    def published(target: pathlib.Path, content: str) -> bool:
+        """Keep each answer file as the parent's process linked it into place."""
+        files[f"{target.parent.name}/{target.name}"] = content
+        return publish(target, content)
+
+    monkeypatch.setattr(ipc, "publish_answer", published)
+
+    def parent(body: dict[str, Any]) -> launch_env.Reply:
+        (child, *_rest) = (*_started(body), "")
+        if not child:
+            return [("parallel", {"task": "CHILD: ask before writing"})]
+        told = "\n".join(_text(m) for m in body["messages"] if m["role"] == "user")
+        answered = {
+            json.loads(call["function"]["arguments"])["question"]
+            for message in body["messages"]
+            if message["role"] == "assistant"
+            for call in message.get("tool_calls") or ()
+            if call["function"]["name"] == "answer_child"
+        }
+        for question, answers in (("question-1", ["8080"]), ("question-2", ["yes"])):
+            if f"child {child} asked {question} and " in told and question not in answered:
+                return [("answer_child", {"id": child, "question": question, "answers": answers})]
+        if f"child {child} finished" in told:
+            return [
+                ("update_task", {"id": "0002", "status": "passed"}),
+                ("finish_session", {"summary": "answered both questions"}),
+            ]
+        return [("read_background", {"wait_s": 120})]
+
+    def child(body: dict[str, Any]) -> launch_env.Reply:
+        turn, text = _turn(body), json.dumps(body["messages"])
+        if turn == 0:
+            asked = {"question": "Which port?", "options": ["80", "8080"]}
+            return [("ask_user", {"questions": [asked]})]
+        if turn == 1:
+            return [("ask_user", {"questions": [{"question": "Keep the cache?"}], "wait": False})]
+        if "PARENT ANSWERS (to questions asked earlier):" not in text:
+            time.sleep(0.3)  # a turn of other work: the answer arrives at a later boundary
+            return [("read_file", {"path": "README.md", "start_line": turn})]
+        if '\\"path\\": \\"port.txt\\"' not in text:
+            return [("apply_edit", {"path": "port.txt", "old_string": "", "new_string": "8080\n"})]
+        return [("finish_session", {"summary": "wrote the port"})]
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        who = "PARENT" if "PARENT" in _first_task(body) else "CHILD"
+        with lock:
+            seen.append((who, body))
+        return parent(body) if who == "PARENT" else child(body)
+
+    with launch_env.scripted_provider(reply_for=reply) as (base_url, _calls):
+        cfg = config_model.Config.model_validate(
+            {
+                "providers": {"p": {"backend": "openai", "base_url": base_url}},
+                "models": {"default": {"model": "p/m"}},
+                "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+                "sandbox": {"isolation": "none", "run_commands": "allow"},
+                "harness": {"verify": {"command": []}, "parallel": {"parent_answers": True}},
+                "review": {"when": "never"},
+            }
+        )
+        config = tmp_path / "config.toml"
+        config.write_text(layer.materialize(cfg, explicit_leaves=frozenset()))
+        monkeypatch.chdir(repo)
+        code = entry.cli_main(
+            ["--config", str(config), "run", "--auto-approve", "PARENT: delegate"]
+        )
+
+    out = capsys.readouterr()
+    assert code == 0, out.out[-3000:] + out.err[-3000:]
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    (session_dir,) = [d for d in runs.iterdir() if not _CHILD_ID.search(d.name)]
+    child_id = f"{session_dir.name}-p1-l1"
+    parents = [body for who, body in seen if who == "PARENT"]
+    children = [body for who, body in seen if who == "CHILD"]
+
+    # The parent's model holds the tool, is told of each question once, and answers.
+    tools = {t["function"]["name"]: t["function"]["description"] for t in parents[0]["tools"]}
+    assert "answer_child" in tools
+    told = "\n".join(_text(m) for m in parents[-1]["messages"] if m["role"] == "user")
+    waiting = (
+        f'<harness topic="parallel">child {child_id} asked question-1 and waits for the'
+        " answer.\n1. Which port? (options: 80 | 8080)</harness>"
+    )
+    queued = (
+        f'<harness topic="parallel">child {child_id} asked question-2 and keeps working.\n'
+        "1. Keep the cache?</harness>"
+    )
+    assert (told.count(waiting), told.count(queued)) == (1, 1)
+    results = [
+        json.loads(_text(m))
+        for m in parents[-1]["messages"]
+        if m["role"] == "tool" and '"question"' in _text(m)
+    ]
+    assert results == [
+        {"child": child_id, "question": "question-1", "status": "answered"},
+        {"child": child_id, "question": "question-2", "status": "answered"},
+    ]
+    rows = [json.loads(line) for line in (session_dir / "logs.jsonl").read_text().splitlines()]
+    activity = [
+        (row["activity"], row["detail"])
+        for row in rows
+        if row["type"] == "parallel.child_activity" and row["activity"] in ("asked", "answered")
+    ]
+    assert sorted(activity) == [
+        ("answered", "question-1"),
+        ("answered", "question-2"),
+        ("asked", "question-1"),
+        ("asked", "question-2"),
+    ]
+    # Each question is journaled as asked before the model's answer to it, and answered after.
+    for question in ("question-1", "question-2"):
+        order = [
+            row["type"] if row["type"] == "tool.call" else row["activity"]
+            for row in rows
+            if (row["type"] == "parallel.child_activity" and row.get("detail") == question)
+            or (
+                row["type"] == "tool.call"
+                and row["name"] == "answer_child"
+                and row["args_preview"]["question"] == question
+            )
+        ]
+        assert order == ["asked", "tool.call", "answered"], question
+    # No operator was asked: the parent journals no prompt of its own.
+    assert not [row for row in rows if row["type"] in ("question.prompt", "approval.prompt")]
+
+    # Each answer file names the parent, and the child reads who answered.
+    assert files == {
+        "questions/question-1.answer": '{"answers": ["8080"], "answered_by": "parent"}',
+        "questions/question-2.answer": '{"answers": ["yes"], "answered_by": "parent"}',
+    }
+    described = next(
+        t["function"]["description"]
+        for t in children[0]["tools"]
+        if t["function"]["name"] == "ask_user"
+    )
+    assert described == schema.AskUserInput.TOOL_DESCRIPTION + schema.AskUserInput.PARENT_NOTE
+    first = json.loads(_text(next(m for m in children[1]["messages"] if m["role"] == "tool")))
+    assert first == {
+        "id": "question-1",
+        "status": "answered",
+        "answers": ["8080"],
+        "answered_by": "parent",
+    }
+    late = (
+        "PARENT ANSWERS (to questions asked earlier):\nquestion-2\n  Q: Keep the cache?\n  A: yes"
+    )
+    read = [_text(m) for m in children[-1]["messages"] if m["role"] == "user"]
+    assert sum(text.count(late) for text in read) == 1
+    assert not any("OPERATOR ANSWERS" in text for text in read)
+    child_rows = [
+        json.loads(line) for line in (runs / child_id / "logs.jsonl").read_text().splitlines()
+    ]
+    keys = ("id", "answers", "source", "unseen", "answered_by")
+    answers = [
+        {key: row[key] for key in keys} for row in child_rows if row["type"] == "question.answer"
+    ]
+    assert answers == [
+        {
+            "id": "question-1",
+            "answers": ["8080"],
+            "source": "parent",
+            "unseen": False,
+            "answered_by": "parent",
+        },
+        {
+            "id": "question-2",
+            "answers": ["yes"],
+            "source": "late",
+            "unseen": False,
+            "answered_by": "parent",
+        },
+    ]
+    summaries = [
+        row["summary"]
+        for row in child_rows
+        if row["type"] == "tool.result" and row["name"] == "ask_user"
+    ]
+    assert summaries == ["1/1 answered by parent", "queued, no answer yet"]
+    # A parent's answer is no ruling, in the child or carried back to the parent.
+    assert not [row for row in child_rows if row["type"] == "decision.recorded"]
+    assert memory.decisions_text(paths.state_dir(repo)) == ""
+    assert (repo / "port.txt").read_text(encoding="utf-8") == "8080\n"

@@ -90,7 +90,7 @@ class _PreviewChildren:
     def _refuse(self, *args: object, **kwargs: object) -> Never:
         raise tool_errors.ToolError("a prompt preview cannot dispatch child tools")
 
-    start = wait = stop = steer = merge = _refuse
+    start = wait = stop = steer = merge = answer = _refuse
 
 
 def model_exchange_for(

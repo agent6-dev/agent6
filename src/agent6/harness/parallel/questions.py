@@ -12,11 +12,13 @@ from __future__ import annotations
 import pathlib
 from typing import TYPE_CHECKING
 
+from agent6 import grammar
 from agent6.harness import loop_conversation
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.prompts import notices
 from agent6.sessions import ipc_questions
 from agent6.sessions import layout as sessions_layout
+from agent6.tools import tool_errors
 from agent6.viewmodel.session import records as state_types
 
 if TYPE_CHECKING:
@@ -149,6 +151,60 @@ def tell(
         )
         told = True
     return told
+
+
+def answer(
+    dispatcher: parallel_dispatch.ParallelDispatcher,
+    task: admission.OpenDispatch,
+    started: child_records.StartedChild,
+    question: str,
+    answers: tuple[str, ...],
+) -> bool:
+    """Write the model's answers to a pending question of a running child.
+
+    A pending question is one the child's model asked with `ask_user`, with no answer in the
+    child's journal and none of this run's on disk. Only its own answer file is written.
+
+    Args:
+        dispatcher: The run's dispatcher.
+        task: The child's dispatch.
+        started: The child.
+        question: The question's id.
+        answers: One answer per question of the set, in order.
+
+    Returns:
+        False when the operator's answer was on disk first or won the link; it stands.
+
+    Raises:
+        ToolError: The child has no such pending question, or the answers miscount it.
+    """
+    child = started.session_id
+    directory = child_dir(dispatcher, child)
+    pending = [
+        asked
+        for asked in unanswered(dispatcher, task, started)
+        if directory is not None and not _answered_by_this_run(directory, asked.id)
+    ]
+    prompt = next((asked for asked in pending if asked.id == question), None)
+    if prompt is None or directory is None:
+        others = ", ".join(asked.id for asked in pending)
+        named = f" '{question}'; pending: {others}" if pending else ""
+        raise tool_errors.ToolError(f"child {child} has no pending question{named}.")
+    if len(answers) != len(prompt.questions):
+        raise tool_errors.ToolError(
+            f"{question} has {grammar.plural(len(prompt.questions), 'question')};"
+            f" {grammar.plural(len(answers), 'answer')} given."
+        )
+    return ipc_questions.write_parent_answers(directory, question, answers)
+
+
+def _answered_by_this_run(directory: pathlib.Path, question: str) -> bool:
+    """Return whether the run's own answer to the question waits on disk for the child."""
+    try:
+        reply = ipc_questions.peek_question_reply(directory, question)
+    except ValueError:
+        return True  # An id that names no file is nobody's to answer.
+    return reply is not None and reply.answered_by == ipc_questions.PARENT
 
 
 def _notices(conversation: loop_conversation.Conversation) -> list[str]:

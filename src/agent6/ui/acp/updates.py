@@ -42,6 +42,7 @@ _TOOL_KINDS = {
     "parallel": "execute",  # children run and merge; the closest ACP kind
     "merge_child": "execute",
     "steer_child": "other",
+    "answer_child": "other",
     "list_findings": "read",
     "read_background": "read",
     "use_skill": "read",

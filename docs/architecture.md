@@ -403,7 +403,7 @@ The graph is a side store: it never picks the next tool.
 - Run mode writes, and plan and ask read.
 - A machine's `read_only` state gets no index (`loop_opening.load_memory_index`).
 - `<state-dir>/memory-use.json` records each fact's writes and reads, and `agent6 memory list` prints it.
-- `<state-dir>/decisions.md` holds the operator's rulings: the harness appends every `ask_user` answer and every steer that answered a question.
+- `<state-dir>/decisions.md` holds the operator's rulings: the harness appends every `ask_user` answer the operator gave and every steer that answered a question.
 - The model sees the rulings as a `<decisions>` block and never opens or writes the file.
 - When skills are on, `context/skills.py` discovers them once at execution start.
   It searches `[skills].extra_dirs` before `<data-dir>/skills/`.
@@ -442,11 +442,11 @@ graph TD
     n_dispatch_inner --> n_approve_mcp_call
     n_dispatch_inner --> n_run_handler
     n_dispatch --> n_dispatch_inner
-    n_table["handler table: 23 tools"]
+    n_table["handler table: 24 tools"]
     n_run_handler -.->|by name| n_table
 ```
 
-Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `apply_edit`, `apply_patch`, `run_verify_command`, `run_command`, `read_session`, `fetch`, `read_background`, `stop_background`, `run_metric_command`, `finish_session`, `finish_planning`, `ask_user`, `list_findings`, `parallel`, `steer_child`, `merge_child`, `add_task`, `update_task`, `list_tasks`, `use_skill`.
+Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `apply_edit`, `apply_patch`, `run_verify_command`, `run_command`, `read_session`, `fetch`, `read_background`, `stop_background`, `run_metric_command`, `finish_session`, `finish_planning`, `ask_user`, `list_findings`, `parallel`, `steer_child`, `merge_child`, `answer_child`, `add_task`, `update_task`, `list_tasks`, `use_skill`.
 
 ## Execution targets
 
@@ -656,7 +656,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 | `outputs/<sha256>.txt` | [saved outputs](security.md#saved-outputs) named by the SHA-256 of their UTF-8 bytes |
 | `pruned.json` | explicit artifact pruning time, file counts and last transcript sequence |
 | `worker.pid` | the worker process and its [execution id](formats.md#execution-stop), if recorded |
-| `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` the operator's unsent `<id>.draft` ([drafts](usage.md#answer-questions-and-approvals)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
+| `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` also a parent's `answer_child` and the operator's unsent `<id>.draft` ([drafts](usage.md#answer-questions-and-approvals)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
 | `frontends/` | one file per front-end registered to answer this run, named for its pid |
 | `review-actions/` | one request and one reply file per finding action (Fix, Resolve, Reopen) a surface put to the run |
 | `queue/` | the operator's queued tasks, standing goal and retirements (`/task`, `/standing`, `/retire`), read at the turn boundary |

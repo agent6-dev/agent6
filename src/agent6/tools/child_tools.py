@@ -96,6 +96,10 @@ class Children(Protocol):
         """Request a child's merge at the next boundary; a refusal raises."""
         ...
 
+    def answer(self, child: str, question: str, answers: tuple[str, ...]) -> bool:
+        """Answer a child's pending question; False when another answer stands; a refusal raises."""
+        ...
+
 
 def addressed(args: schema.ReadBackgroundInput, roster: tuple[ChildLine, ...]) -> bool:
     """Return whether a read is of the children: a child's id, or a wait for the next to end.
@@ -207,6 +211,29 @@ def steer_child(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.Steer
     if ctx.children is None:
         raise tool_errors.ToolError("not available (no child dispatcher in this front-end)")
     return results.SteeredResult(request.id, ctx.children.steer(request.id, request.text))
+
+
+def answer_child(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ChildAnswerResult:
+    """Answer a question a child of the run asked with `ask_user`, through the loop.
+
+    The arguments name the child, the question and the answers: the harness marks the answer
+    as the parent's, and nothing here can mark it as the operator's.
+
+    Args:
+        ctx: The run's children.
+        raw: The model's arguments.
+
+    Returns:
+        The child, the question, and whether this answer or another surface's stands.
+
+    Raises:
+        ToolError: The loop holds no children, or the child has no such pending question.
+    """
+    request = schema.AnswerChildInput.model_validate(raw)
+    if ctx.children is None:
+        raise tool_errors.ToolError("not available (no child dispatcher in this front-end)")
+    written = ctx.children.answer(request.id, request.question, request.answers)
+    return results.ChildAnswerResult(request.id, request.question, answered=written)
 
 
 def merge_child(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.RawResult:

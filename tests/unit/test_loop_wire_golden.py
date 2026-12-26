@@ -58,6 +58,10 @@ class _StubDispatcher:
         """The scenario has no child work to merge."""
         return False
 
+    def answer_child_available(self) -> bool:
+        """The scenario's model answers no child."""
+        return False
+
     def background_children_available(self) -> bool:
         return False
 

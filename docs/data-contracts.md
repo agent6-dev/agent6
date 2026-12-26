@@ -168,7 +168,7 @@ The file bridge between the harness process and a front-end.
 Serialized fields: [Formats](formats.md#stoprequest).
 
 - **Written by:** sessions/ipc
-- **Other importers:** app/{execution_finish, execution_harness, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, operator_bridge}, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{dispatch, operator_prompts}, ui/directive_actions, ui/cli/{answer_cmd, child_agent, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, modals, prompts}, ui/web/{actions, page, question_sets}, viewmodel/session/status
+- **Other importers:** app/{execution_finish, execution_harness, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, operator_bridge}, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{dispatch, operator_prompts, results}, ui/directive_actions, ui/cli/{answer_cmd, child_agent, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, modals, prompts}, ui/web/{actions, page, question_sets}, viewmodel/session/status
 - **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py)
 
 ## SessionSnapshot
@@ -223,13 +223,13 @@ Hold a session's end and the snapshot a resume re-enters.
 
 ## ToolResult family
 
-[`agent6.tools.results`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/tools/results.py) (abstract base with 26 frozen result types)
+[`agent6.tools.results`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/tools/results.py) (abstract base with 27 frozen result types)
 
 Typed tool-handler results.
 
 **`ToolResult`:** One tool handler's typed result.
 
-Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaResult`, `ListDirResult`, `EditResult`, `PatchResult`, `PreviewResult`, `FetchResult`, `ExecResult`, `MetricResult`, `FinishSessionResult`, `FinishPlanningResult`, `AnswersResult`, `AddTaskResult`, `UpdateTaskResult`, `ListTasksResult`, `SkillResult`, `RawResult`, `StartedResult`, `SteeredResult`, `BackgroundRosterResult`, `BackgroundReadResult`, `SessionsResult`, `SessionEntriesResult`, `FindingsResult`
+Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaResult`, `ListDirResult`, `EditResult`, `PatchResult`, `PreviewResult`, `FetchResult`, `ExecResult`, `MetricResult`, `FinishSessionResult`, `FinishPlanningResult`, `AnswersResult`, `AddTaskResult`, `UpdateTaskResult`, `ListTasksResult`, `SkillResult`, `RawResult`, `StartedResult`, `SteeredResult`, `ChildAnswerResult`, `BackgroundRosterResult`, `BackgroundReadResult`, `SessionsResult`, `SessionEntriesResult`, `FindingsResult`
 
 - **Written by:** tools/{child_tools, command_tools, control_tools, dag_tools, dispatch, edit_diag, fetch, fs_tools, sessions, skill_tools, text_pages}
 - **Other importers:** app/review/actions, harness/{agents_md, guards, memory_touch, metric_sampler, result_fit, tool_effects}, harness/parallel/work, harness/verify/gate, tools/result_format

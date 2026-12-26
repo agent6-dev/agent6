@@ -182,6 +182,21 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
         results_mod.SteeredResult("run-p1-l1", "steer queued for another turn, if any."),
         "steer queued for another turn, if any.",
     ),
+    (
+        "child_answered",
+        results_mod.ChildAnswerResult("run-p1-l1", "question-3", answered=True),
+        "child run-p1-l1 question-3: answered",
+    ),
+    (
+        "child_answered_elsewhere",
+        results_mod.ChildAnswerResult("run-p1-l1", "question-3", answered=False),
+        "child run-p1-l1 question-3: already answered from another surface",
+    ),
+    (
+        "ask_answered_by_parent",
+        results_mod.AnswersResult("question-3", ("pg", ""), answered_by="parent"),
+        "1/2 answered by parent",
+    ),
     # execution
     (
         "exec",

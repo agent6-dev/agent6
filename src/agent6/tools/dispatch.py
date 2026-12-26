@@ -151,6 +151,7 @@ _HANDLERS: dict[str, Callable[[ToolContext, dict[str, Any]], results.ToolResult]
     schema.ParallelInput.TOOL_NAME: child_tools.parallel,
     schema.SteerChildInput.TOOL_NAME: child_tools.steer_child,
     schema.MergeChildInput.TOOL_NAME: child_tools.merge_child,
+    schema.AnswerChildInput.TOOL_NAME: child_tools.answer_child,
     schema.DagAddTaskInput.TOOL_NAME: dag_tools.add_task,
     schema.DagUpdateTaskInput.TOOL_NAME: dag_tools.update_task,
     schema.DagListTasksInput.TOOL_NAME: dag_tools.list_tasks,
@@ -395,11 +396,21 @@ class ToolDispatcher:
             return "not available (no child dispatcher in this front-end)"
         return None
 
+    def _answer_child_refusal(self) -> str | None:
+        """Return why `answer_child` is withheld: a withheld child tool first, then the key."""
+        if why := self._parallel_refusal():
+            return why
+        if not self._config.harness.parallel.parent_answers:
+            return "not available (harness.parallel.parent_answers is off)"
+        return None
+
     def _tool_refusal(self, name: str) -> str | None:
         """Return why a built-in tool is withheld right now, or None when it is offered."""
         if name == schema.MergeChildInput.TOOL_NAME and not self.merge_child_available():
             return "not available (requires unmerged child work and git.control = agent6)"
         if name in _CHILD_TOOLS and (why := self._parallel_refusal()):
+            return why
+        if name == schema.AnswerChildInput.TOOL_NAME and (why := self._answer_child_refusal()):
             return why
         if why := self._policy_refusal(name):
             return why

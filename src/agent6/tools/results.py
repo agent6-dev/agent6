@@ -17,6 +17,7 @@ import shlex
 from typing import TYPE_CHECKING, Any, override
 
 from agent6 import evidence, grammar, kinds, terminal
+from agent6.sessions import ipc
 from agent6.tools import operator_prompts
 
 if TYPE_CHECKING:
@@ -792,6 +793,33 @@ class SteeredResult(ToolResult):
     def summary(self) -> str:
         """Return the one-line summary."""
         return self.message
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ChildAnswerResult(ToolResult):
+    """The `answer_child` tool's result: whose answer to a child's question stands.
+
+    Attributes:
+        child: The child's session id.
+        question: The question's id.
+        answered: Whether this call's answer was written; False when another surface's
+            answer was there first.
+    """
+
+    child: str
+    question: str
+    answered: bool
+
+    def to_wire(self) -> dict[str, Any]:
+        """Return the wire dict."""
+        status = "answered" if self.answered else "answered_elsewhere"
+        return {"child": self.child, "question": self.question, "status": status}
+
+    @override
+    def summary(self) -> str:
+        """Return the one-line summary."""
+        how = "answered" if self.answered else ipc.ANSWERED_ELSEWHERE
+        return f"child {self.child} {self.question}: {how}"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -75,7 +75,7 @@ Discovery starts programs and contacts endpoints before the first call asks for 
 - curator task notepad: `add_task`, `update_task`, `list_tasks`
 - `use_skill` ([Skills](#skills)) and approval-gated `fetch` ([Network](#5-network))
 - capability-gated `run_command` with `read_background` and `stop_background`
-- [parallel children](#10-parallel-children): `parallel` and `steer_child` under `harness.parallel.tool`; `merge_child` for a parent with mergeable child work under `git.control = "agent6"`
+- [parallel children](#10-parallel-children): `parallel` and `steer_child` under `harness.parallel.tool`; `merge_child` for a parent with mergeable child work under `git.control = "agent6"`; `answer_child` with `parallel` under `harness.parallel.parent_answers`
 - `agent6_docs` under `agent6 ask` only
 - no `shell`, no `write_file`, no `eval`
 - adding a tool needs a security review note ([AGENTS.md](https://github.com/agent6-dev/agent6/blob/master/AGENTS.md))
@@ -958,6 +958,7 @@ There is no auto-update or remote control plane.
   A standing denial stays with the instance.
   Without a standing answer or a front-end, a machine waits for approval under `wait` and denies otherwise.
 - A child or reviewer a run dispatched puts its approval, or the question it waits on, to that run's operator: the prompt shows on the run, named for the child, and the answer goes back over the session's file bridge, which no jail can reach.
+  With [`harness.parallel.parent_answers = true`](config.md#harnessparallel), a question a child's model asks with `ask_user` goes to that run's model instead, which answers with `answer_child`; the operator can still answer it, and an approval always goes to the operator.
   An "allow all" or "deny all" given on the run covers its children for that scope, and a "deny unlisted" covers their asks for any host.
   A run and every session it dispatches and answers for share one set of standing answers, in the run's session dir.
   A deny or a cleared allow on the run holds for each child at its next read, and after "allow host" on the run a child's proxy lets that host through at its first connection.
@@ -1482,6 +1483,10 @@ These two commands are the only place agent6 discovers a host: a run never signs
       The child must be running or have unmerged work.
       If the child takes another turn, it reads one notice marked as its parent's and journals it as `steer.parent`.
       The text never acts as a stop (`abort`), a steer verb (`exit`, `/undo`, `detach`), a directive (`/parallel`, `/pin`, `/review`, a skill) or an answer to a question.
+    - `answer_child` requires `harness.parallel.parent_answers = true` (default `false`) beside the conditions of `parallel`, a child in the run's dispatch records that has not ended, and one of its pending `ask_user` questions.
+      It writes only that question's answer file, outside every jail and by hard link, so the first answer stands, the operator's included.
+      The harness marks the answer as the parent's, and the child records no operator ruling for it.
+      It never answers an approval, or a question agent6 itself asked.
     - only the parent can continue an unmerged child, under its remaining allowance and approval policy
     - the private launch binds the child, parent and group to the kept or restored clone, its git directory and its state
     - a child clone must have its own Git common directory; a `commondir` pointer is refused without following it
