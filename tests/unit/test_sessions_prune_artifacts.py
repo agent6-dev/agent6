@@ -7,6 +7,7 @@ import pathlib
 import pytest
 
 from agent6 import paths
+from agent6.app.session import prune as session_prune
 from agent6.harness import loop_snapshot
 from agent6.providers import provider_types
 from agent6.sessions import layout as sessions_layout
@@ -170,6 +171,66 @@ def test_prune_uses_last_execution_end_across_buckets_and_respects_writer_lock(
     for layout in (recent, resumed, active, held):
         assert layout.transcripts_dir.is_dir()
         assert not (layout.session_dir / "pruned.json").exists()
+
+
+def _nothing(age: str) -> str:
+    return (
+        f"[agent6] nothing to prune: no session that ended more than {age} ago holds"
+        " transcripts, checkpoints, objects or outputs.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("ages", "older_than", "said"),
+    [
+        ((), "7", _nothing("7 days")),
+        ((), "1", _nothing("1 day")),
+        ((3, 6), "7", _nothing("7 days")),
+    ],
+    ids=["no session", "one day", "too young"],
+)
+def test_history_pruning_says_that_nothing_is_old_enough(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ages: tuple[int, ...],
+    older_than: str,
+    said: str,
+) -> None:
+    """It printed nothing, so nobody could tell a prune with no work from one that did not run."""
+    monkeypatch.chdir(tmp_path)
+    for age in ages:
+        _session(tmp_path, f"run-{age}", age=age)
+    assert entry.main(["sessions", "prune", "--history", "--older-than", older_than]) == 0
+    assert capsys.readouterr() == (said, "")
+
+
+def test_history_pruning_does_not_deny_an_old_session_with_stores(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The line names no session with stores: a pruned, a failed or a kept one would belie it."""
+    monkeypatch.chdir(tmp_path)
+    prune = ["sessions", "prune", "--history", "--older-than", "7"]
+    kept = _session(tmp_path, "damaged-run", age=10)
+    with kept.logs_path.open("a") as log:
+        log.write("{not json\n")
+    assert entry.main(prune) == 0
+    assert capsys.readouterr() == ("", "")
+    assert kept.transcripts_dir.is_dir()
+
+    _session(tmp_path, "old-run", age=10)
+    with monkeypatch.context() as patch:
+        patch.setattr(session_prune.shutil, "rmtree", _refuse)
+        assert entry.main(prune) == 2
+    assert capsys.readouterr() == ("", "ERROR: could not prune old-run: read-only\n")
+
+    assert entry.main(prune) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("[agent6] old-run: removed ") and out.count("\n") == 1
+
+
+def _refuse(_path: pathlib.Path) -> None:
+    raise OSError("read-only")
 
 
 def test_prune_rejects_negative_age(

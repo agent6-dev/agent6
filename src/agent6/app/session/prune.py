@@ -6,7 +6,7 @@ import datetime
 import pathlib
 import shutil
 
-from agent6 import portable
+from agent6 import grammar, portable
 from agent6.app import reporter as app_reporter
 from agent6.sessions import layout, lock, outputs, process, retention
 from agent6.viewmodel.session import log as session_log
@@ -23,7 +23,8 @@ def prune_artifacts(
     Args:
         state_dir: The repository's state directory.
         older_than_days: The nonnegative age in days.
-        reporter: Receives one line per pruned session and any refusal.
+        reporter: Receives one line per pruned session, or that there is nothing to prune, and
+            any refusal.
 
     Returns:
         Zero on success, two when an age or filesystem operation is refused.
@@ -33,7 +34,8 @@ def prune_artifacts(
         return 2
     now = datetime.datetime.now(datetime.UTC)
     cutoff = now.timestamp() - older_than_days * 86400
-    failed = False
+    directories = ("transcripts", "checkpoints", "objects", outputs.DIR_NAME)
+    failed = found = False
     for bucket in layout.SESSION_BUCKETS:
         for session_dir in sorted(layout.bucket_dir(state_dir, bucket).glob("*")):
             if not session_dir.is_dir():
@@ -48,11 +50,11 @@ def prune_artifacts(
                     or not scan.finished
                     or scan.end_ep is None
                     or scan.end_ep >= cutoff
-                    or scan.evidence_notes
+                    or not any((session_dir / name).exists() for name in directories)
                 ):
                     continue
-                directories = ("transcripts", "checkpoints", "objects", outputs.DIR_NAME)
-                if not any((session_dir / name).exists() for name in directories):
+                found = True
+                if scan.evidence_notes:
                     continue
                 record = retention.Pruned(
                     pruned_at=now,
@@ -75,4 +77,10 @@ def prune_artifacts(
                 reporter.error(f"could not prune {session_dir.name}: {exc}")
             finally:
                 lock.release_single_writer(fd)
+    if not found and not failed:
+        reporter.out(
+            "[agent6] nothing to prune: no session that ended more than"
+            f" {grammar.plural(older_than_days, 'day')} ago holds transcripts, checkpoints,"
+            " objects or outputs."
+        )
     return 2 if failed else 0
