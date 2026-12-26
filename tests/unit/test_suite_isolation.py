@@ -61,6 +61,22 @@ def test_outside_a_test_the_environment_names_no_operator_home(
         assert pathlib.Path(value).resolve().is_relative_to(tmp), f"{name} = {value}"
 
 
+def _run_in_one_process(tmp_path: pathlib.Path, *args: str) -> None:
+    """Run a pytest session in one process of its own; every test in it passes or skips."""
+    session = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "-q", "-n", "0", "-p", "no:cacheprovider"),
+            *("--basetemp", str(tmp_path / "inner-bt"), *args),
+        ],
+        check=False,
+        cwd=_REPO,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert session.returncode == 0, session.stdout + session.stderr
+
+
 @jail_cases.needs_subreaper
 def test_each_test_starts_in_a_process_that_is_no_subreaper(tmp_path: pathlib.Path) -> None:
     """One in-process `partial` launch made pytest a subreaper for every later test.
@@ -72,16 +88,25 @@ def test_each_test_starts_in_a_process_that_is_no_subreaper(tmp_path: pathlib.Pa
     inner.mkdir()
     (inner / "test_inner.py").write_text(_INNER_TESTS, encoding="utf-8")
     (inner / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-    session = subprocess.run(
-        [
-            *(sys.executable, "-m", "pytest", "-q", "-n", "0"),
-            *("-p", "no:cacheprovider", "-p", "tests.conftest"),
-            *("--basetemp", str(tmp_path / "inner-bt"), str(inner)),
-        ],
-        check=False,
-        cwd=_REPO,
-        capture_output=True,
-        text=True,
-        timeout=120,
+    _run_in_one_process(tmp_path, "-p", "tests.conftest", str(inner))
+
+
+@pytest.mark.parametrize(
+    "on_a_mac",
+    [
+        "test_startup_does_not_promise_a_local_memory_cap",
+        "test_only_the_linux_container_accepts_the_cap_on_a_mac",
+    ],
+)
+def test_a_macos_test_leaves_the_landlock_probe_to_the_host(
+    tmp_path: pathlib.Path, on_a_mac: str
+) -> None:
+    """The probe kept the 0 it gives on macOS: later tests ran as on a kernel without Landlock.
+
+    One case runs on the `darwin` fixture, the other on `mac_platform` alone.
+    """
+    _run_in_one_process(
+        tmp_path,
+        f"tests/sandbox/test_macos_session.py::{on_a_mac}",
+        "tests/sandbox/test_landlock_probe.py::test_the_cached_probe_gives_the_kernel_version",
     )
-    assert session.returncode == 0, session.stdout + session.stderr

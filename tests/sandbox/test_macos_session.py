@@ -6,6 +6,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from collections.abc import Iterator
 from unittest import mock
 
 import pytest
@@ -16,6 +17,7 @@ from agent6.app.session import runtime
 from agent6.config import model as config_model
 from agent6.sandbox import (
     container_install,
+    detect,
     jail,
     jail_jobs,
     jail_launcher,
@@ -27,14 +29,31 @@ from agent6.tools import git_jail, target_policy
 from agent6.ui.cli import check_cmds, check_sandbox, preflight_prompts, steer_tty
 from tests.sandbox import conftest
 
+_HOST_PLATFORM = sys.platform
+
 
 @pytest.fixture
-def darwin(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+def mac_platform() -> Iterator[None]:
+    """Set `sys.platform` to macOS, and drop what the cached Landlock probe answered there.
+
+    The patch is its own: the shared `monkeypatch` restores the platform only after this teardown.
+    """
+    detect.probe_landlock_abi.cache_clear()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "platform", "darwin")
+        yield
+    detect.probe_landlock_abi.cache_clear()
+
+
+@pytest.fixture
+def darwin(
+    mac_platform: None, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> pathlib.Path:
     """Exercise the Mac package layout with the host's real supervisor."""
-    if sys.platform == "darwin":
+    if _HOST_PLATFORM == "darwin":
         binary = jail_launcher.macos_supervisor()
         assert binary is not None
-    elif sys.platform == "linux":
+    elif _HOST_PLATFORM == "linux":
         binary = jail_launcher.require_jail_binary().resolve()
     else:
         pytest.skip("requires the Linux or macOS command supervisor")
@@ -46,7 +65,6 @@ def darwin(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
     monkeypatch.setattr(jail_launcher, "__file__", str(package / "jail_launcher.py"))
     monkeypatch.delenv("AGENT6_JAIL_BIN", raising=False)
     monkeypatch.delenv("AGENT6_DISABLE_SANDBOX", raising=False)
-    monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(
         jail_launcher, "locate_jail_binary", mock.Mock(side_effect=AssertionError("Linux lookup"))
     )
@@ -367,6 +385,7 @@ def test_startup_does_not_promise_a_local_memory_cap(
 
 
 def test_only_the_linux_container_accepts_the_cap_on_a_mac(
+    mac_platform: None,
     target: conftest.Target,
     static_launcher: pathlib.Path,
     tmp_path: pathlib.Path,
@@ -374,7 +393,6 @@ def test_only_the_linux_container_accepts_the_cap_on_a_mac(
 ) -> None:
     """The container's internal `none` must not trigger a local refusal or launcher lookup."""
     root = target.discovery.target.host_root
-    monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.delenv("AGENT6_JAIL_BIN")
     monkeypatch.setattr(container_install, "_BIN", tmp_path)
     (tmp_path / f"agent6-jail-{os.uname().machine}").symlink_to(static_launcher)

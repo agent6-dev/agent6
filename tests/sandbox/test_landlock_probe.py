@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from agent6.sandbox import landlock
+from agent6.sandbox import detect, landlock
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="requires the Linux Landlock syscall")
@@ -28,3 +28,9 @@ def test_landlock_abi_reports_the_kernel_version() -> None:
         assert abi == 0  # honest zero on a kernel without it
     else:
         assert abi >= 1, "kernel reports Landlock but the probe returned 0"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires the Linux Landlock syscall")
+def test_the_cached_probe_gives_the_kernel_version() -> None:
+    """Isolation resolution reads this kernel's ABI, not one that an earlier test left cached."""
+    assert detect.probe_landlock_abi() == landlock.landlock_abi()
