@@ -38,9 +38,9 @@ from agent6.harness import (
     provider_call,
     run_chain,
 )
+from agent6.harness.parallel import admission, merge_request
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
-from agent6.harness.parallel import merge_request
 from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import repo as child_repo
 from agent6.harness.parallel import work as child_work
@@ -759,21 +759,58 @@ def test_completion_between_polls_charges_before_refill(tmp_path: pathlib.Path) 
     assert end and end.status == "never_started" and "budget" in end.error
 
 
-@pytest.mark.parametrize("cause", ["budget", "stop"])
+@pytest.mark.parametrize(
+    "cause", ["parent budget exhausted", "parent stop requested", "parent deadline reached"]
+)
 def test_no_launch_after_parent_limit(tmp_path: pathlib.Path, cause: str) -> None:
     repo = tmp_path / "repo"
     _init_repo(repo)
     children = _Children(repo, "root")
-    budget = agent6_budget.BudgetTracker(max_usd=0.25, max_tokens_fallback=-1, max_plan_points=-1)
+    budget = agent6_budget.BudgetTracker(
+        max_usd=0.25 if "budget" in cause else -1, max_tokens_fallback=-1, max_plan_points=-1
+    )
     dispatcher = _dispatcher(repo, children, budget=budget)
     dispatcher.max_children = 1
+    dispatcher.clock = lambda: 1.0
+    dispatcher.authority = child_records.DispatchAuthority(deadline_at=2.0)
     one, two = _start(dispatcher, ("2", "work")).children
-    dispatcher.stop_pending = lambda: cause == "stop"
+    dispatcher.stop_pending = lambda: "stop" in cause
+    if "deadline" in cause:
+        dispatcher.clock = lambda: 2.0
     children.end(one)
     dispatcher.settle(loop_conversation.Conversation(), 2)
     end = dispatcher.record("root-p1").child(two).end
-    assert end and end.status == "never_started" and cause in end.error
-    assert not _start(dispatcher, ("", "new")).children and list(children.results) == [one]
+    assert end and end.status == "never_started" and end.error == cause
+    dispatcher.stop_pending = lambda: True
+    refused = _start(dispatcher, ("", "new"))
+    assert refused.message == f"[parallel] {cause}; nothing dispatched."
+    assert not refused.children and list(children.results) == [one]
+
+
+def test_child_deadline_cancels_only_the_expired_start(tmp_path: pathlib.Path) -> None:
+    """A child's deadline expires in the queue without closing admission."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, children)
+    dispatcher.max_children = 1
+    dispatcher.clock = lambda: 1.0
+    (one,) = _start(dispatcher, ("", "busy")).children
+    limits = child_records.ChildLimits(deadline_at=2.0)
+    with mock.patch.object(
+        admission,
+        "resolve",
+        return_value=[child_records.ChildTask("expires", None, limits=limits)],
+    ):
+        (two,) = _start(dispatcher, ("", "expires")).children
+    (three,) = _start(dispatcher, ("", "next")).children
+    dispatcher.clock = lambda: 2.0
+    children.end(one)
+    dispatcher.settle(loop_conversation.Conversation(), 2)
+    end = dispatcher.record("root-p2").child(two).end
+    assert end and end.status == "never_started" and end.error == "child deadline reached"
+    assert list(children.results) == [one, three]
+    dispatcher.close(3)
 
 
 def test_resume_keeps_import_failure_without_child_journal(tmp_path: pathlib.Path) -> None:
