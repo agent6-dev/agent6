@@ -322,13 +322,18 @@ def test_significant_events_become_log_records_on_their_spans() -> None:
         ("finish_session", "passed", "ok", "INFO"),
         ("finish_session", "failed", "error", "ERROR"),
         ("finish_session", "unverified", "unset", "WARN"),
+        ("answered", "not_applicable", "unset", "INFO"),
+        ("finish_planning", "not_applicable", "unset", "INFO"),
+        ("silent_finish", "not_applicable", "unset", "WARN"),
+        ("silent_finish", "passed", "ok", "INFO"),
+        ("undone", None, "unset", "WARN"),
         ("", "unverified", "unset", "WARN"),  # its label is "unknown", which is no failure
     ],
 )
 def test_an_executions_end_reads_as_its_status_word(
     reason: str, verification: str | None, status: str, severity: str
 ) -> None:
-    """A run that a provider error ended exported an unset root span and a warning."""
+    """A provider error's end was an unset span and a warning; an answered ask's was a warning."""
     rows: list[dict[str, Any]] = [
         {"type": "session.start", "ts": _ts(0), "execution_id": "e"},
         {"type": "session.stop", "ts": _ts(1), "reason": reason, "verification": verification},

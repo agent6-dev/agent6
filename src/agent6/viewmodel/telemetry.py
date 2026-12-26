@@ -659,7 +659,7 @@ class TelemetryFold:
         severity: telemetry_records.Severity = "WARN"
         if status == "error":
             severity = "ERROR"
-        elif status == "ok":
+        elif status == "ok" or word in ("answered", "passed", "planned"):
             severity = "INFO"
         fields = {"agent6.end.reason": reason, "agent6.verification": verification}
         body = f"execution ended: {reason}, gate {verification}"
