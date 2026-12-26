@@ -11,6 +11,7 @@ The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
   `config show <key>` names the file a worked-out command came from: `uses: ["make", "check"] from packages/api/AGENTS.md`.
 - **`"auto"` and explicit values**: for a sandbox setting, `"auto"` takes the strongest option the host supports and warns when it falls back; an explicit value the host cannot honour refuses and names what is missing.
 - **`extra_body`**: a provider's `extra_body` is a layer over the role settings, for that provider's calls only.
+  Child config snapshots keep quoted keys such as `"x.y"` and empty objects (`{}`).
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
 - **Limits**: use `-1` for no limit only where the setting accepts it.
 - **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.

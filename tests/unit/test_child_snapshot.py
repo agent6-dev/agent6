@@ -13,7 +13,7 @@ from agent6 import child_records, kinds, paths
 from agent6.app import worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import setup as session_setup
-from agent6.config import child_snapshot, harness_config, validation
+from agent6.config import child_snapshot, harness_config, layer, validation
 from agent6.config import model as config_model
 from agent6.ui.cli import child_agent
 from agent6.vcs.git import policy as git_policy
@@ -221,6 +221,37 @@ def test_only_internal_snapshot_discards_global_model_contributions(
     assert "sandbox.home" not in effective.explicit_leaves
     assert effective.config.budget.max_usd == 3.5
     assert effective.sources["budget.max_usd"] == f"flag ({path})"
+
+
+@pytest.mark.parametrize(
+    "body",
+    ['{"x.y" = 1, z = {}}', '{"x.y" = 1, x = {y = 2, "a.b" = {}}, rows = [{q = {}}]}'],
+)
+def test_child_round_trips_repository_extra_body(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    """Dotted keys and empty objects disappeared from the child's config."""
+    repo, clone = short_repo / "origin", short_repo / "clone"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "deny")
+    config = paths.repo_config_path(repo)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    with launch_env.scripted_provider() as (url, calls):
+        config.write_text(
+            f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\nextra_body = {body}\n'
+            '[models.default]\nmodel = "p/base"\n'
+            '[sandbox]\nisolation = "none"\nprotect_git = "off"\n'
+        )
+        cfg = layer.load_effective(repo).config
+        _, launch = child_env.launch_worker(repo, clone, cfg, monkeypatch)
+        assert child_agent.main() == 0
+    expected = tomllib.loads(f"body = {body}")["body"]
+    saved = child_snapshot.load(clone, launch.config).config.model_dump()
+    assert saved["providers"]["p"]["extra_body"] == expected
+    (request,) = calls
+    # An empty table changes no request; the literal dotted key must reach the wire.
+    assert request["x.y"] == 1 and "z" not in request
 
 
 def test_child_git_preflight_uses_the_same_snapshot_as_the_worker(

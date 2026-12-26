@@ -553,10 +553,15 @@ def _emit_table[K](path: str, data: dict[K, object], lines: list[str]) -> None:
     scalars: dict[K, object] = {}
     subtables: dict[K, dict[object, object]] = {}
     arraytables: dict[K, Sequence[dict[object, object]]] = {}
+    parts = io.split_key(path) if path else []
+    in_body = len(parts) >= 3 and parts[0] == "providers" and parts[2] == "extra_body"
     for key, value in data.items():
         if validation.is_input_dict(value):
             if value:
                 subtables[key] = value
+            elif in_body:
+                # An empty JSON object is a request value, not an unused config section.
+                scalars[key] = value
         elif _is_table_array(value):
             arraytables[key] = value
         elif value is not None:
@@ -568,7 +573,6 @@ def _emit_table[K](path: str, data: dict[K, object], lines: list[str]) -> None:
         for key, value in scalars.items():
             lines.append(f"{io.toml_key(key)} = {io.format_toml_value(value)}")
         lines.append("")
-    parts = io.split_key(path) if path else []
     for key, sub in subtables.items():
         _emit_table(io.render_key((*parts, key)), sub, lines)
     for key, arr in arraytables.items():
@@ -628,7 +632,7 @@ def materialize(
         def select_leaves(table: dict[str, object], prefix: str = "") -> dict[str, object]:
             out: dict[str, object] = {}
             for key, value in table.items():
-                path = f"{prefix}{key}"
+                path = f"{prefix}{io.toml_key(key)}"
                 if path in selected:
                     out[key] = value
                 elif json_shape.is_object(value) and (sub := select_leaves(value, f"{path}.")):
