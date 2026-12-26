@@ -1780,7 +1780,7 @@ The structural defenses above confine a model that follows an injection.
 - agent6 installed inside the project it works on (pip into the project's own venv) puts the running agent's code in the jail's writable workspace
     - a jailed command can rewrite it; agent6 runs the rewrite as you, outside the jail
     - install agent6 outside the tree (pipx, `uv tool`); agent6 warns at run entry on this shape
-- Claude Code (`backend = "claude_code"`) appends the account email to every system prompt it sends and has no switch for it.
+- Claude Code (`backend = "claude_code"`) adds the account email to the first user message of every conversation and has no switch for it.
   The model can echo it, and agent6 scrubs it only from returned text, never from tool inputs (an edit carrying it lands as written)
     - managed settings (`/etc/claude-code/managed-settings.json`) still apply inside the child.
       The `system/init` audit refuses the run when the tool list differs from what agent6 offered or `apiKeySource` is not `none`, and checks nothing else.
