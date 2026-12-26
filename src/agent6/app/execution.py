@@ -55,7 +55,7 @@ from agent6.tools import (
     target_policy,
 )
 from agent6.tools import policy as tools_policy
-from agent6.vcs.git import commit_data, status_read
+from agent6.vcs.git import commit_data, ref_read, status_read
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 
@@ -305,6 +305,20 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     noted = host_gate.Noted()
     mirror: run_chain.MirrorTarget | None = None
     hidden = status_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
+    chain = run_chain.RunChain(
+        cwd,
+        # `git.control = "model"` suspends the chain: the model's commits are the record.
+        ref=ref_read.chain_ref_for(inputs.session_id)
+        if mode == "run" and cfg.git.control != "model"
+        else None,
+        branch=inputs.chain_branch,
+        fallback_parent=inputs.base_sha or None,
+        untracked_at_start=inputs.untracked_at_start,
+        hidden=hidden,
+        per_turn=cfg.git.commit_per_turn,
+        model_git=mode == "run" and cfg.git.control == "model",
+        base_sha=inputs.base_sha,
+    )
     try:
         stream_text, console_stream = frontend.stream_modes(inputs.tui_enabled)
         if console_stream:
@@ -386,9 +400,13 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 f"\n[agent6] {label} {execution_finish.escape_reason(exc).replace('_', ' ')}"
             )
         else:
-            tree = execution_finish.tree_left_before_the_loop(cwd, inputs, hidden)
             reason = execution_finish.journal_escape(
-                events, exc, execution_id=execution_id, turns=0, tree=tree, reporter=reporter
+                events,
+                exc,
+                execution_id=execution_id,
+                turns=0,
+                trees=execution_finish.trees_left(chain, mode),
+                reporter=reporter,
             )
             reporter.err(f"\n[agent6] {label} {reason}")
         with contextlib.ExitStack() as cleanup:
@@ -459,10 +477,9 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         )
         dispatcher = tools.dispatcher
 
-        # Before the chain exists: what the setup command leaves untracked is the workspace's
-        # environment, so every commit leaves it out as it does the operator's files.
+        # What the setup command leaves untracked is the workspace's environment, so every
+        # commit leaves it out as it does the operator's files.
         unready: str | None = None
-        untracked_at_start = inputs.untracked_at_start
         # A reviewer handed `run_command` needs what git does not track, as any child does.
         runs_commands = inputs.contract is None or (
             schema.RunCommandInput.TOOL_NAME in inputs.contract.allowed_tools
@@ -471,7 +488,15 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         if runs_commands and worktree_setup.session_needs_setup(layout.session_dir):
             # The run's own earlier files read untracked too: the chain never moves the index.
             before = status_read.untracked_paths(cwd) if mode == "run" else frozenset[str]()
-            prepared = worktree_setup.prepare(cfg, cwd, runner=dispatcher, reporter=reporter)
+            try:
+                prepared = worktree_setup.prepare(cfg, cwd, runner=dispatcher, reporter=reporter)
+            finally:
+                # Also when an interrupt cut it short: the stop's trees hold none of its files.
+                if mode == "run":
+                    left = status_read.untracked_paths(cwd) - before
+                    chain = dataclasses.replace(
+                        chain, untracked_at_start=chain.untracked_at_start | left
+                    )
             unready = prepared.problem
             if prepared.ran:
                 try:
@@ -482,8 +507,9 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 except (sessions_manifest.ManifestError, OSError) as exc:
                     reporter.note(f"could not record that this workspace is set up: {exc}")
                 if mode == "run":
-                    untracked_at_start |= status_read.untracked_paths(cwd) - before
-                    sessions_layout.write_untracked_at_start(layout.session_dir, untracked_at_start)
+                    sessions_layout.write_untracked_at_start(
+                        layout.session_dir, chain.untracked_at_start
+                    )
 
         after_auto_commit: Callable[[int, str], kinds.AutoCommitDirective] = (
             frontend.build_repl_hook(cwd, budget, inputs.session_id, mcp_manager)
@@ -519,9 +545,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             spawner=spawner,
             after_auto_commit=after_auto_commit,
             undo_outcome=undo_outcome,
-            untracked_at_start=untracked_at_start,
-            hidden=hidden,
-            mirror=mirror,
+            chain=dataclasses.replace(chain, mirror_into=mirror),
             loop_log=loop_log,
             console_stream=console_stream,
             from_next_prompt=from_next_prompt,
@@ -570,7 +594,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                             exc,
                             execution_id=wf.execution_id,
                             turns=wf.turns_reached,
-                            tree=execution_finish.tree_left(wf, mode),
+                            trees=execution_finish.trees_left(chain, mode),
                             reporter=reporter,
                         )
                     raise
@@ -599,6 +623,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 exc,
                 execution_id=wf.execution_id if wf else execution_id,
                 turns=wf.turns_reached if wf else 0,
+                trees=execution_finish.trees_left(chain, mode),
                 reporter=reporter,
             )
         reporter.err(f"\n[agent6] {label} {execution_finish.escape_reason(exc).replace('_', ' ')}")

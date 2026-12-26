@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import pathlib
 from collections.abc import Callable
@@ -37,7 +38,6 @@ from agent6.sessions import (
 )
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs import commit_message
-from agent6.vcs.git import ref_read
 from agent6.viewmodel import execution_settings, policy, transcript_text
 
 if TYPE_CHECKING:
@@ -105,9 +105,7 @@ def build_harness(
     spawner: app_children.GroupSpawner | None,
     after_auto_commit: Callable[[int, str], kinds.AutoCommitDirective],
     undo_outcome: list[tuple[str, str]],
-    untracked_at_start: frozenset[str],
-    hidden: frozenset[str],
-    mirror: run_chain.MirrorTarget | None,
+    chain: run_chain.RunChain,
     loop_log: Callable[[str], None],
     console_stream: bool,
     events: event_log.EventSink,
@@ -129,9 +127,7 @@ def build_harness(
         spawner: The dispatch spawner, or None.
         after_auto_commit: The hook a `run -i` calls after each commit.
         undo_outcome: Takes each `/undo` fork's outcome, for the end block.
-        untracked_at_start: The operator's untracked files and the setup command's.
-        hidden: The run's hidden paths inside the repository.
-        mirror: The repository a session in a clone copies its commits into, or None.
+        chain: The execution's chain, without the identity its commits carry.
         loop_log: The loop's logger.
         console_stream: Whether a console view prints the run's markers.
         events: The run's event sink.
@@ -183,26 +179,14 @@ def build_harness(
         parent_may_answer=launch is not None and launch.parent_answers,
         settings=settings,
         media_input=role_providers.input_capabilities(cfg, session.rm_role),
-        chain=run_chain.RunChain(
-            cwd,
-            # `git.control = "model"` suspends the chain: the model's commits are the record.
-            ref=ref_read.chain_ref_for(inputs.session_id)
-            if mode == "run" and cfg.git.control != "model"
-            else None,
-            branch=inputs.chain_branch,
-            fallback_parent=inputs.base_sha or None,
-            untracked_at_start=untracked_at_start,
-            hidden=hidden,
+        chain=dataclasses.replace(
+            chain,
             identity=run_chain.commit_identity(
                 cfg.git.commit,
                 commit_message.render_commit_trailer(
                     cfg.git.commit.trailer, models=(session.rm_role.model,)
                 ),
             ),
-            per_turn=cfg.git.commit_per_turn,
-            model_git=mode == "run" and cfg.git.control == "model",
-            base_sha=inputs.base_sha,
-            mirror_into=mirror,
         ),
         config=cfg,
         base_rules=inputs.base_rules,

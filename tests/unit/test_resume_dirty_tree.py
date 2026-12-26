@@ -772,6 +772,7 @@ def test_model_git_resume_refuses_unrecorded_changes(
 def test_model_git_resume_names_a_missing_stage_measurement(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """The refusal over an older record named the edits and no way to continue with them."""
     repo = _setup(tmp_path, monkeypatch, 'control = "model"\n')
     sid = "tree-OLD001"
     _stopped_run(repo, monkeypatch, sid, _edit("a.py", "run edit\n"))
@@ -786,7 +787,14 @@ def test_model_git_resume_names_a_missing_stage_measurement(
     assert rc == 2 and not provider.calls
     err = capsys.readouterr().err
     assert "no staged-tree record" in err and "a.py" in err
+    assert 'Set [git].dirty_tree = "include" to resume with them still staged.' in err
     assert "changed outside this run" not in err
+
+    config = tmp_path / "cfg" / "agent6" / "config.toml"
+    config.write_text(config.read_text() + 'dirty_tree = "include"\n')
+    assert _resume(monkeypatch, sid, [_finish()]) == 0
+    assert _git(repo, "diff", "--cached", "--name-only") == "a.py\n"
+    assert _git(repo, "show", ":a.py") == "run edit\n"
 
 
 def test_model_git_resume_distinguishes_staged_and_working_content(

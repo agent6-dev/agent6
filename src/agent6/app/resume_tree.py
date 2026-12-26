@@ -447,11 +447,13 @@ def _under_the_models_git(
     staged_changes = visible_changes(cwd, index_tree or committed, staged, hidden)
     if staged_changes and not index_tree:
         note = (
-            "the run's last stop has no staged-tree record."
-            f" Unconfirmed staged edits: {first_four(staged_changes)}"
+            "the run's last stop has no staged-tree record, so these staged edits may be the run's"
+            f" or someone else's: {first_four(staged_changes)}"
         )
         if policy != "include":
-            reporter.refuse(note)
+            reporter.refuse(
+                f'{note}\nSet [git].dirty_tree = "include" to resume with them still staged.'
+            )
             raise preflight.SessionRefusedError(2)
         reporter.note(note)
     else:

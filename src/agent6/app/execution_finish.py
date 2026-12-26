@@ -22,7 +22,6 @@ from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import event_log, ipc, ipc_approvals, journal, process
 from agent6.sessions import layout as sessions_layout
-from agent6.vcs.git import read as git_read
 from agent6.vcs.git import ref_read, worktree_ops
 
 if TYPE_CHECKING:
@@ -91,7 +90,7 @@ def journal_escape(
     *,
     execution_id: str,
     turns: int,
-    tree: str = "",
+    trees: tuple[str, str] = ("", ""),
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> loop_snapshot.SessionEndReason:
     """Journal the end an escape leaves.
@@ -104,14 +103,17 @@ def journal_escape(
         exc: The escaping exception.
         execution_id: The execution that stopped.
         turns: The turns reached.
-        tree: The tree the run leaves, so the next resume tells its files from the operator's.
+        trees: What `trees_left` measured, so the next resume tells the run's files from the
+            operator's.
         reporter: Where to show the live count when a signal stops the run.
 
     Returns:
         The reason journaled.
     """
     reason = escape_reason(exc)
-    left: dict[str, Any] = {"tree": tree} if tree else {}
+    left: dict[str, Any] = {
+        key: tree for key, tree in zip(("tree", "index_tree"), trees, strict=True) if tree
+    }
     # A blocked call can take the stop's SIGTERM before it reads the request.
     if reason == "interrupted":
         request = ipc.StopReader(events.path.parent, execution_id)()
@@ -136,52 +138,26 @@ def journal_escape(
     return reason
 
 
-def tree_left_before_the_loop(
-    cwd: pathlib.Path, inputs: execution.ExecutionInputs, hidden: frozenset[str]
-) -> str:
-    """Return the tree a run leaves when it escapes before its harness exists; "" outside run mode.
-
-    Seeded on the chain tip like a chain commit, as the harness's own read is; the escape's
-    end then tells the next resume the run's files from the operator's.
-
-    Args:
-        cwd: The workspace.
-        inputs: The execution's inputs.
-        hidden: The run's hidden paths inside the repository, left out like its untracked files.
-
-    Returns:
-        The tree's sha; "" outside run mode or when the read fails or is interrupted.
-    """
-    if inputs.mode != "run":
-        return ""
-    try:
-        chain_tip = ref_read.chain_tip(cwd, ref_read.chain_ref_for(inputs.session_id))
-        return git_read.worktree_tree(
-            cwd, chain_tip or inputs.base_sha or None, inputs.untracked_at_start | hidden
-        )
-    except (errors.GitError, OSError, KeyboardInterrupt):
-        return ""
-
-
-def tree_left(wf: loop.Harness, mode: str) -> str:
-    """Return the tree a run leaves, for the end an escape journals; "" outside run mode.
+def trees_left(chain: run_chain.RunChain, mode: str) -> tuple[str, str]:
+    """Return the working and staged trees a run leaves, for the end an escape journals.
 
     The read runs git inside the escape handler, where another Ctrl-C can land: the end is
-    then written without the tree rather than not at all.
+    then written without the trees rather than not at all.
 
     Args:
-        wf: The run's harness.
+        chain: The run's chain, which measures the trees as an end the loop declares does.
         mode: The session mode.
 
     Returns:
-        The tree's sha; "" outside run mode or when the read fails or is interrupted.
+        The ids `RunChain.tree_ids` returns; both empty outside run mode or when the read is
+        interrupted.
     """
     if mode != "run":
-        return ""
+        return "", ""
     try:
-        return wf.chain.tree_sha()
+        return chain.tree_ids()
     except KeyboardInterrupt:
-        return ""
+        return "", ""
 
 
 def finish_chain(

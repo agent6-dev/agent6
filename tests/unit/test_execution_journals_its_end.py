@@ -26,7 +26,7 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop as harness_loop
-from agent6.harness import loop_snapshot
+from agent6.harness import loop_snapshot, run_chain
 from agent6.sessions import event_log, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -241,6 +241,7 @@ def test_mcp_setup_failure_journals_session_end(
         ask_transcript_task="",
     )
 
+    session_setup.apply_git_ops_policy(config_model.Config())  # what a run's preflight does
     with pytest.raises(RuntimeError, match="MCP startup failed"):
         execution.run_execution(
             config_model.Config(),
@@ -1140,9 +1141,9 @@ def test_a_closed_output_pipe_ends_the_run_as_a_stop_not_a_crash(tmp_path: pathl
 def test_an_interrupted_end_records_the_tree_the_run_left(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, followup: bool
 ) -> None:
-    """A Ctrl-C or SIGTERM end carries `tree` as a declared end does.
+    """A Ctrl-C or SIGTERM end carries `tree` and `index_tree` as a declared end does.
 
-    Without it the next resume could not tell the run's in-flight files from the operator's
+    Without them the next resume could not tell the run's in-flight files from the operator's
     edits, and took in whatever the checkout held.
     """
     state = tmp_path / "state"
@@ -1151,10 +1152,14 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
     events = event_log.EventSink(layout.logs_path)
     order: list[str] = []
 
+    def measured(_chain: run_chain.RunChain) -> tuple[str, str]:
+        return "tree-at-the-signal", "staged-at-the-signal"
+
+    monkeypatch.setattr(run_chain.RunChain, "tree_ids", measured)
+
     class _Workflow:
         turns_reached = 2
         execution_id = "execution"
-        chain = types.SimpleNamespace(tree_sha=lambda: "tree-at-the-signal")
 
         def __init__(self, **_kwargs: object) -> None:
             pass
@@ -1209,8 +1214,8 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
         for line in layout.logs_path.read_text(encoding="utf-8").splitlines()
         if '"session.stop"' in line
     ]
-    assert [(e["reason"], e["turns"], e.get("tree")) for e in ends] == [
-        ("interrupted", 2, "tree-at-the-signal")
+    assert [(e["reason"], e["turns"], e.get("tree"), e.get("index_tree")) for e in ends] == [
+        ("interrupted", 2, "tree-at-the-signal", "staged-at-the-signal")
     ]
     assert end.rc == session_status.EXIT_OPERATOR_STOP
     if followup:
@@ -1219,7 +1224,7 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
         assert "\n[agent6] run interrupted" in said
 
 
-def _interrupted() -> str:
+def _interrupted(_chain: run_chain.RunChain) -> tuple[str, str]:
     raise KeyboardInterrupt
 
 
@@ -1235,11 +1240,11 @@ def test_a_second_interrupt_during_the_tree_read_still_journals_the_end(
     layout.ensure()
     events = event_log.EventSink(layout.logs_path)
     order: list[str] = []
+    monkeypatch.setattr(run_chain.RunChain, "tree_ids", _interrupted)
 
     class _Workflow:
         turns_reached = 2
         execution_id = "execution"
-        chain = types.SimpleNamespace(tree_sha=_interrupted)
 
         def __init__(self, **_kwargs: object) -> None:
             pass
