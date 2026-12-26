@@ -568,7 +568,10 @@ class ACPServer:
             if self.protocol_version >= 2 and session.is_running():
                 # v2 takes a prompt during a run; v1 refuses it as busy.
                 state_dir = sessions.state_dir_for(session.cwd)
-                prompt.steer(session, state_dir, text, turn=turn, images=images)
+                layers = sessions.config_paths
+                prompt.steer(
+                    session, state_dir, text, turn=turn, config_paths=layers, images=images
+                )
             else:
                 sessions.start_execution(session, text, turn=turn, images=images)
         except rpc.RpcError as exc:

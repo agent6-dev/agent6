@@ -300,6 +300,10 @@ def test_a_prompt_during_a_run_joins_the_steer_queue_and_is_answered_at_once(
         during += wire.collect(lambda f: f.get("id") == 5)
         refused = during[-1]["error"]
         assert refused["code"] == -32602 and "composer" in refused["message"]
+        wire.prompt(session, "/statsu", req_id=7)
+        during += wire.collect(lambda f: f.get("id") == 7)
+        unknown = during[-1]["error"]
+        assert unknown["code"] == -32602 and unknown["message"].startswith("/statsu is neither")
         wire.prompt(session, "abort", req_id=6)
         during += wire.collect(lambda f: f.get("id") == 6)
         assert [entry.text for entry in ipc_steer.queued_steers(session_dir)][1:] == ["Task: abort"]

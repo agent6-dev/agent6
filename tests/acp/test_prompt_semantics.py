@@ -103,6 +103,43 @@ def test_a_malformed_directive_is_refused_with_its_own_example(tmp_path: pathlib
     assert _refused(cwd, 1, "/parallel") == f"/parallel needs a task, {example}"
 
 
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("word", ["/statsu", "/status", "/tidy"])
+def test_a_lone_slash_word_that_names_nothing_is_not_sent(
+    tmp_path: pathlib.Path, version: int, word: str
+) -> None:
+    """A mistyped command, another front-end's and a switched-off skill each cost a model call."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    _install_skill("tidy")
+    with paths.repo_config_path(cwd).open("a", encoding="utf-8") as config:
+        config.write('[skills.state]\ntidy = "disabled"\n')
+    refusal = f"{word} is neither a command nor an enabled skill here, so it was not sent; use"
+    remedy = "or add words to send it as text"
+    assert _refused(cwd, version, word) == f"{refusal} /parallel, /review, {remedy}"
+    later = "/pin, /answer, /parallel, /review, /receipt, /findings, /fix, /resolve, /reopen"
+    assert _refused(cwd, version, word, followup=True) == f"{refusal} {later}, {remedy}"
+
+
+@pytest.mark.parametrize(
+    "text", ["/etc/hosts", "/statsu is the word to fix", "/tidy", "/review", "/undo", "Fix it"]
+)
+def test_a_path_a_sentence_and_an_enabled_skill_are_sent(tmp_path: pathlib.Path, text: str) -> None:
+    """The refusal of a lone word reaches no text a run can act on."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    _install_skill("tidy")
+    bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), io.BytesIO()))
+    bridge.check(session.Session(acp_id="run-AAAAAA", cwd=cwd), text)
+    saved = test_session_lifecycle._record(cwd, "run-BBBBBB", "the task", mtime=1)
+    bridge.check(session.Session(acp_id=saved.name, cwd=cwd, session_id=saved.name), text)
+
+
+def _install_skill(name: str) -> None:
+    folder = paths.data_dir() / "skills" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    header = f"---\nname: {name}\ndescription: Use when testing.\n---\n"
+    (folder / "SKILL.md").write_text(f"{header}\nTidy up.\n", encoding="utf-8")
+
+
 @pytest.mark.parametrize("text", ["Abort", "EXIT", "detach", "/UNDO", "  abort  "])
 def test_followup_verbs_reach_the_model_as_task_text(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, text: str

@@ -225,7 +225,7 @@ A session is one conversation in one directory.
 - `session/prompt` answers `end_turn` when the run finishes, a red gate included, and `max_turn_requests` at the turn cap.
   Both versions report `max_tokens` or `refusal` only for that explicit final `session.stop` reason.
   The run loop emits neither reason: a provider error or an exhausted budget stays an error.
-  Invalid prompt parameters answer `-32602`, as do a command no prompt takes (`/compact`) and a bad `/parallel` spec: the error says what to send instead, and no run is recorded.
+  Invalid prompt parameters answer `-32602`, as do a command no prompt takes (`/compact`), a lone `/word` that is no command or enabled skill, and a bad `/parallel` spec: the error says what to send instead, and no run is recorded.
   A failed execution, including any other startup refusal, answers `-32603`; the reason arrives first as a message.
 - `session/close` ends a conversation; a prompt in flight is cancelled first and answers `cancelled`.
 - `$/cancel_request` names one unanswered prompt by `requestId`.
@@ -317,7 +317,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - it answers `{messageId}` once it is queued, and the run takes it at its next turn boundary
 - if the run ends or is cancelled first, the steer waits in the queue: the next execution delivers the waiting steers in order before its own prompt reaches the model
 - a steer the run handles as a directive (`/pin`, `/parallel`, a skill) is reported when it is sent, and a replay does not repeat it as a user message
-- `abort`, `exit`, `detach` and `/undo` travel as task text; a composer command (`/compact`) or a malformed directive answers `-32602`
+- `abort`, `exit`, `detach` and `/undo` travel as task text; a composer command (`/compact`), an unknown lone `/word` or a malformed directive answers `-32602`
 - a prompt that arrives before the execution has chosen its run answers `-32603`; send it again
 
 ### Retrying a prompt

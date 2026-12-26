@@ -8,23 +8,29 @@ v2 answers a prompt once its message is in the conversation and v1 when its turn
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import json
 import pathlib
+import re
 import threading
 import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from agent6 import directive, json_shape
+from agent6.config import layer
+from agent6.context import skills
 from agent6.models import validate
 from agent6.sessions import ipc_steer, manifest
+from agent6.tools import skill_tools
 from agent6.ui import operator_images
 from agent6.ui.acp import model, rpc, updates
 
 if TYPE_CHECKING:
     from agent6.ui.acp import session as acp_session
+
+# A prompt of one slash word names a command or a skill; a second slash makes it a path.
+_SLASH_WORD = re.compile(r"/[^\s/]*")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -210,24 +216,56 @@ def message_id(acp_session_id: str, key: object) -> str:
     return uuid.uuid5(uuid.NAMESPACE_OID, f"agent6.acp.prompt\n{acp_session_id}\n{key}").hex
 
 
-def refusal(text: str, surface: directive.Surface) -> str | None:
+def _replay_preset(session: acp_session.Session, state_dir: pathlib.Path) -> str | None:
+    """Return the preset the session's recorded run replays, or None before it records a run."""
+    saved = session.layout(state_dir)
+    if not session.session_id or not saved.manifest_path.exists():
+        return None
+    try:
+        return manifest.read_manifest(saved.session_dir).harness.replay_preset
+    except manifest.ManifestError:
+        return ""
+
+
+def refusal(
+    session: acp_session.Session,
+    text: str,
+    state_dir: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+) -> str | None:
     """Return why no execution takes the text, and what to send instead.
 
     Args:
+        session: The session the prompt came on.
         text: The prompt, as `words` joined it.
-        surface: `acp start` for a session's first prompt, `acp` for a later one.
+        state_dir: The state dir of the session's repository.
+        config_paths: The `--config FILE` layers in command-line order.
 
     Returns:
-        The refusal, or None for ordinary text and a well-formed directive.
+        The refusal, or None for ordinary text, a well-formed directive and an enabled skill.
+
+    Raises:
+        ConfigError: The config that enables a skill does not load.
     """
-    problem = directive.steer_problem(text)
-    if problem is None:
-        return None
-    word = text.split(maxsplit=1)[0].lower()
-    if not any(surface in c.refuses and c.name == word for c in directive.COMMANDS):
+    preset = _replay_preset(session, state_dir)
+    surface: directive.Surface = "acp start" if preset is None else "acp"
+    names = [command.name for command in directive.commands_for(surface)]
+    offered = ", ".join(names)
+    word = text.split(maxsplit=1)[0].lower() if text.strip() else ""
+    if (problem := directive.steer_problem(text)) is not None:
+        if any(surface in c.refuses and c.name == word for c in directive.COMMANDS):
+            return f"{problem}; send an instruction in plain text, or use {offered}"
         return problem  # a malformed directive's own sentence shows its form
-    offered = ", ".join(c.name for c in directive.commands_for(surface))
-    return f"{problem}; send an instruction in plain text, or use {offered}"
+    # `/undo` is task text over ACP, as `abort` is.
+    if not _SLASH_WORD.fullmatch(text) or word in (*names, "/undo"):
+        return None
+    cfg = layer.load_effective(session.cwd, config_paths, preset=preset or "").config
+    if skills.skill_command(text, skill_tools.configured_skills(cfg)) is not None:
+        return None
+    return (
+        f"{text} is neither a command nor an enabled skill here, so it was not sent;"
+        f" use {offered}, or add words to send it as text"
+    )
 
 
 def start_refusal(
@@ -249,18 +287,16 @@ def start_refusal(
 
     Returns:
         The refusal, or None for a prompt that can start one.
+
+    Raises:
+        ConfigError: The config that enables a skill does not load.
     """
-    saved = session.layout(state_dir)
-    recorded = bool(session.session_id) and saved.manifest_path.exists()
-    if (problem := refusal(text, "acp" if recorded else "acp start")) is not None:
+    if (problem := refusal(session, text, state_dir, config_paths)) is not None:
         return problem
     segments = directive.parse_directive(text)
     if segments is None:
         return None
-    preset = ""
-    if recorded:
-        with contextlib.suppress(manifest.ManifestError):
-            preset = manifest.read_manifest(saved.session_dir).harness.replay_preset
+    preset = _replay_preset(session, state_dir) or ""
     problem = validate.directive_model_refusal(
         session.cwd, segments, config_paths, preset=preset, model=session.model
     )
@@ -276,6 +312,7 @@ def steer(
     text: str,
     *,
     turn: Turn,
+    config_paths: tuple[pathlib.Path, ...] = (),
     images: tuple[operator_images.EncodedImage, ...] = (),
 ) -> None:
     """Deliver a prompt that arrived during the session's run as a steer.
@@ -289,18 +326,19 @@ def steer(
         state_dir: The state dir of the session's repository.
         text: The prompt, as `words` joined it.
         turn: How the turn reaches the editor.
+        config_paths: The `--config FILE` layers in command-line order.
         images: The prompt's image blocks, as `image_blocks` read them.
 
     Raises:
-        RpcError: The execution has not chosen its run yet, the text is a composer
-            command or a malformed directive, an image is refused, or the steer could
-            not be written.
+        RpcError: The execution has not chosen its run yet, no execution takes the text
+            (`refusal`), an image is refused, or the steer could not be written.
+        ConfigError: The config that enables a skill does not load.
     """
     if not session.steerable:
         raise rpc.RpcError(
             rpc.INTERNAL_ERROR, "this session's run is still starting; send the prompt again"
         )
-    if (problem := refusal(text, "acp")) is not None:
+    if (problem := refusal(session, text, state_dir, config_paths)) is not None:
         raise rpc.RpcError(rpc.INVALID_PARAMS, problem)
     # Terminal verbs have no ACP meaning; only session/cancel stops the execution.
     task = f"Task: {text}" if text.strip().lower() in ipc_steer.STEER_VERBS | {"abort"} else text
