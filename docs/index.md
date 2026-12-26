@@ -27,8 +27,8 @@ Also available as a [streaming CLI](screenshots/out/hero-cli.webm "A run fixes a
 
 ### Sandboxed commands
 
-Runs the model's commands in a Linux sandbox with the file and network access you set.
-Under `full` isolation, the jail hides agent6's secrets file.
+Runs the model's commands in a Linux sandbox with the file access you set.
+Under `full` isolation, the jail also applies the network access you set and hides agent6's secrets file.
 Under `partial`, commands can read the keys stored there if a granted path contains the file.
 agent6 warns about that grant.
 [Security model](security.md)
