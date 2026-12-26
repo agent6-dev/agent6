@@ -265,6 +265,7 @@ depends_on = [
   "agent6.vcs.git.ref_read",
   "agent6.vcs.git.status_read",
   "agent6.vcs.git.tree_read",
+  "agent6.vcs.git.upload_pack",  # `check sandbox` names the git an import starts in the jail
   "agent6.vcs.git.worktree_ops",
   "agent6.vcs.gitoxide.helper",
   "agent6.viewmodel",

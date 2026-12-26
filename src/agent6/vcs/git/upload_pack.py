@@ -14,6 +14,7 @@ import dataclasses
 import os
 import pathlib
 import shlex
+import shutil
 import sys
 
 import pydantic
@@ -24,6 +25,26 @@ from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 
 _RECORD = pydantic.TypeAdapter(kinds.JailPolicy)
+
+
+def sending_git(sender: kinds.JailPolicy, own: str) -> str | None:
+    """Return the git that serves an import in a jail.
+
+    Args:
+        sender: The policy the jail runs under.
+        own: agent6's own git, which `check sandbox` probes: the jail's PATH can name another.
+
+    Returns:
+        agent6's own where the jail shows it, else the first git the jail shows on its PATH;
+        None where it shows none.
+    """
+    if sender.isolation == "none" or not tool_paths.unshown_folders(sender, pathlib.Path(own)):
+        return own
+    for folder in dict(sender.env).get("PATH", "").split(os.pathsep):
+        found = shutil.which("git", path=folder)
+        if found is not None and not tool_paths.unshown_folders(sender, pathlib.Path(found)):
+            return found
+    return None
 
 
 def command(sender: kinds.JailPolicy, repository: pathlib.Path, record: pathlib.Path) -> str:
@@ -38,10 +59,8 @@ def command(sender: kinds.JailPolicy, repository: pathlib.Path, record: pathlib.
         The command line git runs through `sh -c`, with the repository's path appended. The
         shell hands the module its own parent, the fetch, as `$PPID`.
     """
-    # agent6's own git, which `check sandbox` probes: the jail's PATH can name another.
-    git = git_policy.git()
-    if sender.isolation != "none" and tool_paths.unshown_folders(sender, pathlib.Path(git)):
-        git = "git"  # a jail that does not show that git can still send with one it shows
+    # A jail that shows no git names the missing program itself.
+    git = sending_git(sender, git_policy.git()) or "git"
     served = dataclasses.replace(
         sender,
         # The jail mounts a workspace at its resolved path.

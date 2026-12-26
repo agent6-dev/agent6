@@ -9,6 +9,7 @@ check passes rather than failing against a `full` jail the agent would never use
 from __future__ import annotations
 
 import collections
+import json
 import os
 import pathlib
 import re
@@ -26,8 +27,9 @@ from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail, jail_launcher, landlock, tool_paths
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import shells as session_shells
-from agent6.tools import background
+from agent6.tools import background, policy
 from agent6.ui.cli import check_cmds, check_render, check_sandbox
+from agent6.vcs.git import upload_pack
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 
 # An installed wheel's `rg` changes the report's program row and adds a tool row and a PATH row.
@@ -214,6 +216,101 @@ def test_host_programs_show_the_git_the_command_started(
     used = fake.with_suffix(".used").read_text().strip()
     assert used == str(fake)
     assert re.search(rf"^    git +{re.escape(used)}(?:  \(|$)", capsys.readouterr().out, re.M)
+
+
+def _git_in(folder: pathlib.Path) -> pathlib.Path:
+    """Put a git that starts the real one in a folder."""
+    real = shutil.which("git", path="/usr/bin:/bin") or shutil.which("git")
+    assert real is not None
+    folder.mkdir()
+    git = folder / "git"
+    git.write_text(f'#!/bin/sh\nexec {shlex.quote(real)} "$@"\n')
+    git.chmod(0o755)
+    return git
+
+
+@pytest.fixture
+def two_gits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stub_jail: list[kinds.JailPolicy]
+) -> tuple[pathlib.Path, pathlib.Path]:
+    """Give agent6 a git no jail shows, and the jail's PATH a folder with another one."""
+    own, shown = _git_in(tmp_path / "conda"), _git_in(tmp_path / "tools")
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("PATH", str(own.parent), prepend=os.pathsep)
+    monkeypatch.setattr(tool_paths, "_JAIL_BASE_PATH_DIRS", ())
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (shown.parent,))
+    return own, shown
+
+
+def _git_rows(out: str) -> list[str]:
+    return [" ".join(line.split()) for line in out.splitlines() if line.startswith("    git ")]
+
+
+@pytest.mark.parametrize("isolation", ["full", "partial"])
+def test_host_programs_show_the_git_an_import_starts_in_the_jail(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    two_gits: tuple[pathlib.Path, pathlib.Path],
+    isolation: str,
+) -> None:
+    """An import took another git than the one shown, where the jail does not show that one."""
+    own, shown = two_gits
+    _force_profile(monkeypatch, isolation)
+    check_sandbox.check_sandbox_section(config_model.Config())
+    assert _git_rows(capsys.readouterr().out) == [
+        f"git {own}",
+        f"git {shown} (imports, in the jail)",
+    ]
+    shown.unlink()
+    check_sandbox.check_sandbox_section(config_model.Config())
+    assert _git_rows(capsys.readouterr().out) == [
+        f"git {own}",
+        "git not found (imports, in the jail)",
+    ]
+
+
+def test_host_programs_show_one_git_where_an_import_starts_the_same(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    two_gits: tuple[pathlib.Path, pathlib.Path],
+) -> None:
+    """No second row: the jail shows agent6's git, or no jail runs an import."""
+    own, shown = two_gits
+    _force_profile(monkeypatch, "none")
+    check_sandbox.check_sandbox_section(config_model.Config())
+    assert _git_rows(capsys.readouterr().out) == [f"git {own}"]
+
+    def unavailable(_requested: str, _env: object) -> str:
+        raise detect.IsolationUnavailableError("no level here")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(detect, "resolve_isolation", unavailable)
+        check_sandbox.check_sandbox_section(config_model.Config())
+    assert _git_rows(capsys.readouterr().out) == [f"git {own}"]
+
+    _force_profile(monkeypatch, "partial")
+    for folder in (shown.parent, pathlib.Path("/usr/bin")):
+        if not (folder / "git").exists():
+            continue
+        monkeypatch.setenv("PATH", str(folder))
+        check_sandbox.check_sandbox_section(config_model.Config())
+        assert _git_rows(capsys.readouterr().out) == [f"git {folder / 'git'}"]
+
+
+def test_an_import_starts_the_git_check_sandbox_shows(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    two_gits: tuple[pathlib.Path, pathlib.Path],
+) -> None:
+    """One function picks the git for the row and for the sending side's policy."""
+    _own, shown = two_gits
+    _force_profile(monkeypatch, "partial")
+    sender = policy.jail_policy(pathlib.Path.cwd(), config_model.Config(), "partial", ())
+    record = tmp_path / "sender.json"
+    upload_pack.command(sender, pathlib.Path.cwd(), record)
+    assert json.loads(record.read_text())["argv"][:2] == [str(shown), "upload-pack"]
 
 
 def test_check_sandbox_names_an_allowed_install_inside_the_workspace(

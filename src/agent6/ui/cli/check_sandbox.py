@@ -7,6 +7,7 @@ Grant tables list parents before children. PATH lists folders in search order.
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 from collections.abc import Mapping
 from typing import Literal
@@ -25,7 +26,7 @@ from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.ui import notify, spawn
 from agent6.ui.cli import check_render, common, connect_oauth
-from agent6.vcs.git import jailed, ref_read
+from agent6.vcs.git import jailed, ref_read, upload_pack
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.gitoxide import helper as gitoxide_helper
 
@@ -198,6 +199,33 @@ def _header(
         check_render.line("  ", warning, warning=True)
 
 
+def _git_policy(cfg: config_model.Config, git: str) -> kinds.JailPolicy:
+    """Return the policy agent6's own git gets in this checkout, to run `git --version` under.
+
+    It is `git_jail.for_checkout`'s, less the two folders that one makes under agent6's state.
+
+    Args:
+        cfg: The config.
+        git: The git to run.
+
+    Returns:
+        The policy.
+
+    Raises:
+        IsolationUnavailableError: The host cannot provide the configured level.
+        JailUnavailableError: The policy builder refused the checkout or a grant.
+    """
+    checkout = agent6_paths.checkout_root(pathlib.Path.cwd())
+    return tools_policy.jail_policy(
+        checkout,
+        cfg,
+        tools_policy.workspace_isolation(checkout, cfg),
+        (git, "--version"),
+        network="none",
+        timeout_s=10.0,
+    )
+
+
 def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None:
     """Print the paths used to start programs, including the selected container prefix."""
     programs: list[tuple[str, str | pathlib.Path | None, str]] = [
@@ -221,6 +249,14 @@ def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None
         )
     if opener := connect_oauth.browser_opener():
         programs.append((*opener, "sign-in links"))
+    if cfg.git.backend == "git" and (own := git_policy.git_path()) is not None:
+        # Without a level there is no jail to look in, and the section says why.
+        with contextlib.suppress(
+            detect.IsolationUnavailableError, jail_launcher.JailUnavailableError
+        ):
+            sending = upload_pack.sending_git(_git_policy(cfg, own), own)
+            if sending != own:
+                programs.insert(1, ("git", sending, "imports, in the jail"))
 
     print()
     check_render.line(f"  {common.sgr('host programs:', '1')}")
@@ -405,24 +441,15 @@ def _git_report(cfg: config_model.Config) -> kinds.SandboxReport:
     git = git_policy.git_path()
     if git is None:
         return report("FAIL", "git executable not found on PATH")
-    checkout = agent6_paths.checkout_root(pathlib.Path.cwd())
     try:
-        # `git_jail.for_checkout`'s policy, less the two folders it makes under agent6's state.
-        policy = tools_policy.jail_policy(
-            checkout,
-            cfg,
-            tools_policy.workspace_isolation(checkout, cfg),
-            (git, "--version"),
-            network="none",
-            timeout_s=10.0,
-        )
+        policy = _git_policy(cfg, git)
         res = jail.run_in_jail(policy)
     except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError) as exc:
         return report("FAIL", str(exc))
     if res.ok:
         return report("PASS", f"{git} --version exited 0")
     said = " ".join(res.stderr.split()) or f"{git} --version exited {res.returncode}"
-    return report("FAIL", jailed.refusal(checkout, policy, git, said))
+    return report("FAIL", jailed.refusal(policy.cwd, policy, git, said))
 
 
 _PROBE_NAMES = (
