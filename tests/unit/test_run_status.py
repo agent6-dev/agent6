@@ -1474,27 +1474,33 @@ def test_status_prints_the_task_and_names_a_plans_page(
 
 
 @pytest.mark.parametrize(
-    ("verification", "line"),
+    ("verification", "scoped", "line"),
     [
-        ("passed", "verify:     green on the final tree"),
-        ("failed", "verify:     red on the final tree"),
-        ("unverified", "verify:     not verified: no verify covered the final tree"),
-        ("not_applicable", "verify:     no gate"),
-        (None, None),
+        ("passed", False, "verify:     green on the final tree"),
+        ("passed", True, "verify:     green on the final tree (scoped gate)"),
+        ("failed", False, "verify:     red on the final tree"),
+        ("unverified", True, "verify:     not verified: no verify covered the final tree"),
+        ("not_applicable", False, "verify:     no gate"),
+        (None, False, None),
     ],
 )
 def test_show_says_whether_the_final_tree_was_verified(
     verification: str | None,
+    scoped: bool,
     line: str | None,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`sessions show` had no verify line, so a stopped run said nothing about its tree."""
+    """`sessions show` had no verify line, so a stopped run said nothing about its tree.
+
+    A scoped gate's pass then read as the whole gate's.
+    """
     end: dict[str, object] = {
         "ts": _ts(3),
         "type": "session.stop",
         "reason": "steer_abort",
+        "scoped": scoped,
     }
     if verification is not None:
         end["verification"] = verification

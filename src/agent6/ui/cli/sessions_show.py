@@ -212,6 +212,8 @@ def _print_end_facts(
         )
     # An end with no word (a crash, a log written before the field) prints no line.
     if gated and (verify := _VERIFY_LINES.get(scan.gate_word())):
+        if scan.verify_scoped and scan.verification == "passed":
+            verify += " (scoped gate)"
         if scan.child_verification:
             verify += f" ({scan.child_verification.label})"
         if scan.baseline_ok is not None:
