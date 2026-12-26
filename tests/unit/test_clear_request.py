@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import itertools
 import json
@@ -13,11 +14,13 @@ from unittest import mock
 import httpx2
 import pytest
 
+from agent6 import operator_input
 from agent6.harness.compaction import driver
 from agent6.providers import anthropic, provider_types, transport
 from agent6.sessions import ipc
 from agent6.ui import directive_actions
 from tests.unit import test_opening_task as opening
+from tests.unit import test_operator_images as images
 from tests.unit import test_task_start as start
 
 
@@ -25,6 +28,7 @@ def _requests(
     run: opening._Run,
     replies: list[provider_types.ProviderResponse],
     clear_after: tuple[int, ...] = (),
+    task: str = opening._OPENING,
 ) -> list[str]:
     """Capture serialized requests before returning each scripted tool call."""
     bodies: list[str] = []
@@ -54,9 +58,35 @@ def _requests(
         )
 
     with mock.patch.object(transport, "http_post", post):
-        run.worker.run(opening._OPENING)
+        run.worker.run(task)
     assert len(bodies) == len(replies)
     return bodies
+
+
+@pytest.mark.parametrize("endpoint", [False, True])
+@pytest.mark.parametrize("words", [False, True])
+def test_clear_keeps_opening_images(tmp_path: pathlib.Path, endpoint: bool, words: bool) -> None:
+    """A local clear kept the image label but discarded the image itself."""
+    run = start._run(tmp_path)
+    directory = run.session.session_dir
+    ref = images.stored(directory)
+    message = operator_input.OperatorInput(parts=("Inspect this", ref) if words else (ref,))
+    ipc.write_launch_input(directory, message)
+    if endpoint:
+        run.worker.compactor = driver.Endpoint()
+    run.worker.compaction = dataclasses.replace(
+        run.worker.compaction,
+        endpoint=provider_types.EndpointCompaction(endpoint, endpoint),
+        keep_operator_messages=0,
+    )
+    bodies = _requests(run, [opening._read(n) for n in range(4)], (2, 3), message.text)
+    assert len(run.events("compact.cleared")) == 2
+    for body in bodies:
+        blocks = [b for m in json.loads(body)["messages"] for b in m["content"]]
+        assert sum(b.get("text", "").count(message.text) for b in blocks) == 1
+        assert [base64.b64decode(b["source"]["data"]) for b in blocks if b["type"] == "image"] == [
+            images.png()
+        ]
 
 
 @pytest.mark.parametrize("endpoint", [False, True])

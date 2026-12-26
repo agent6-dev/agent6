@@ -102,16 +102,19 @@ class _Scheduled:
             context.emit(journal_context.CompactRefused(reason="/clear superseded /compact"))
         messages = context.conversation.messages
         opening = None
-        if self.endpoint and request is None:
+        if request is None:
             # A route change can leave a local summary where the opening task normally sits.
             if (
                 messages
                 and isinstance(first := messages[0], history.UserMessage)
-                and retention.sole_origin(first) in ("operator", "harness")
+                and len(first.items) == 1
+                and isinstance(item := first.items[0], history.Notice)
+                and item.origin in ("operator", "harness")
+                and (self.endpoint or item.images)
             ):
                 opening = first
                 messages = messages[1:]
-            else:
+            elif self.endpoint:
                 opening = history.UserMessage((context.task,))
         # Reserve the opening as a task, never as a quote of a finished job.
         replay = retention.select(
