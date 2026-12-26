@@ -55,7 +55,7 @@ def test_configured_call_budget_reaches_the_reviewer(
         "[review]\nmax_turns = 2\n"
         'when = "periodic"\ninterval_turns = 1\n'
         "[harness]\nmax_turns = 1\nverify.command = []\n"
-        '[harness.prompt]\ndecompose = "off"\n',
+        '[models.default]\ndecompose = "off"\n',
         encoding="utf-8",
     )
     tool = {"type": "tool_use", "id": "r1", "name": "read_file", "input": {"path": "a.py"}}

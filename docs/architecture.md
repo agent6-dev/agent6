@@ -284,7 +284,7 @@ After a finish passes the gates, `loop_finish.handover` applies pending operator
 flowchart TD
     pre["pre-call: snapshot,<br/>nudge, compact"] --> model["provider call, streamed<br/>steer interrupts"]
     model --> tools["tool dispatch"]
-    tools --> hgate["harness gate run<br/>(harness.verify.when)"]
+    tools --> hgate["harness gate run<br/>(models.worker.verify)"]
     hgate --> commit["auto-commit + metric"]
     commit --> review["review triggers"]
     review --> gates{"finish<br/>requested?"}
@@ -311,11 +311,11 @@ flowchart TD
 
 ## Verification
 
-- `harness/verify/gate.py` schedules automatic verification according to `harness.verify.when`.
+- `harness/verify/gate.py` schedules automatic verification according to `models.worker.verify`.
 - The harness's run goes through the same dispatcher path as the model's `run_verify_command`, approvals included.
 - A pytest gate that overruns `harness.verify.timeout_s` can re-run scoped to the tests nearest the run's diff (`harness/verify/scope.py`).
 - A failed gate returns the finish request to the model up to `harness.verify.retries` times.
-- In a plain run, after a green verify or an editing step, `harness.settled_notice_after_turns` idle turns draw one nudge saying `finish_session` ends the run; progress or a command restarts the count.
+- In a plain run, after a green verify or an editing step, `models.worker.settled_notice_after_turns` idle turns draw one nudge saying `finish_session` ends the run; progress or a command restarts the count.
 - `evidence.VerificationEvidence` records each attempt with its command, scope, before and after trees and outcome.
 - A pass covers the final tree only when both observations and the end tree match.
 - [Verification](usage.md#verification) and [`[harness.verify]`](config.md#harnessverify) state what each setting does.
@@ -362,7 +362,7 @@ The graph is a side store: it never picks the next tool.
 - `/task`, `/standing` and `run --standing` add children that depend on the root.
 - On resume, `/task <text>` travels as `--steer` until preflight passes, then enters the task queue instead of the steer inbox.
 - Open subtasks share one count of returned finishes, excluding standing goals and operator tasks waiting on the opening job.
-    - Model-created tasks hold a finish until `harness.task_finish_retries` returns, operator-queued tasks until three.
+    - Model-created tasks hold a finish until `models.worker.task_finish_retries` returns, operator-queued tasks until three.
 - When only that queue remains, an accepted finish passes the root with the summary as its note.
     - The harness lists the waiting tasks before the next focus banner, without spending a refusal.
     - `review.when = "finish"` applies both at this handover and at the end.

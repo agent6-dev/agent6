@@ -142,7 +142,7 @@ def test_a_container_run_copies_no_command_output(
             "harness": {"verify": {"command": []}},
             "review": {"when": "never"},
         }
-    ).with_decompose("off")
+    ).with_decompose("worker", "off")
     state_dir = paths.state_dir(root)
     saved = layout.SessionLayout(state_dir, "container-copies")
     saved.ensure()

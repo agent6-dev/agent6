@@ -149,7 +149,7 @@ These are single requests or sessions, not estimates of provider reliability.
 ## The default retry count in ask mode
 
 The question asked how many red finish certifications return to the model by default, with only the number as the answer.
-With no overrides, `harness.verify.when = "never"`, so the harness returns `0` red finish certifications.
+With no overrides, `models.default.verify = "never"`, so the harness returns `0` red finish certifications.
 The original key, `2`, is the default `harness.verify.retries` limit when finish-time verification is on.
 Each ask used a fresh empty git repository, full isolation, the control or no-docs patch, and `chatgpt/gpt-6.2-sol` at medium.
 The journal gives tool calls and the final message.

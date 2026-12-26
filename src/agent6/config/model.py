@@ -683,6 +683,18 @@ class Config(pydantic.BaseModel):
         """
         return self._with_role_leaf(role, "effort", effort)
 
+    def with_decompose(self, role: kinds.BuiltinRole, value: Literal["on", "off"]) -> Config:
+        """Return a copy whose role runs with `decompose` set, keeping the role's other settings.
+
+        Args:
+            role: The role.
+            value: The prompt setting.
+
+        Returns:
+            The config with the role's setting applied.
+        """
+        return self._with_role_leaf(role, "decompose", value)
+
     def _with_role_leaf(self, role: kinds.BuiltinRole, leaf: str, value: str) -> Config:
         """Return a copy with one leaf of a role's entry set; its unset leaves still inherit."""
         base = getattr(self.models, role)
@@ -823,19 +835,6 @@ class Config(pydantic.BaseModel):
         )
         return self._validated_copy(data)
 
-    def with_decompose(self, value: Literal["on", "off"]) -> Config:
-        """Return a copy with `harness.prompt.decompose` set for this run.
-
-        Args:
-            value: The prompt setting.
-
-        Returns:
-            The config with the prompt setting applied.
-        """
-        data = self.model_dump(mode="python")
-        data["harness"]["prompt"]["decompose"] = value
-        return self._validated_copy(data)
-
     def require_runnable(self, role: kinds.BuiltinRole = "worker") -> None:
         """Refuse unless the role can run: a provider exists and the role resolves onto one.
 
@@ -892,6 +891,7 @@ _REMOVED_SETTLED = (
 )
 # A key an earlier release accepted, and what to write instead.
 _REPLACED_KEYS = {
+    "compaction.task_checkoff": "moved config key; use models.default.task_checkoff",
     "context": "rename the context table to [compaction]; keep its keys and values",
     "git.commit.checkpoint": "moved config key; use git.commit.checkpoint_message",
     "git.commit.squash": "moved config key; use git.commit.squash_message",
@@ -900,15 +900,27 @@ _REPLACED_KEYS = {
     ),
     "harness.metric": validation.REMOVED_METRIC,
     "harness.parallel.max_lanes": "renamed config key; use harness.parallel.max_children",
+    "harness.prompt.decompose": "moved config key; use models.default.decompose",
+    "harness.settled_notice_after_turns": (
+        "moved config key; use models.default.settled_notice_after_turns"
+    ),
     "harness.settled_stop_after": _REMOVED_SETTLED,
+    "harness.stagnation_notice_after_s": (
+        "moved config key; use models.default.stagnation_notice_after_s"
+    ),
+    "harness.task_finish_retries": "moved config key; use models.default.task_finish_retries",
+    "harness.task_stuck_notice_after_turns": (
+        "moved config key; use models.default.task_stuck_notice_after_turns"
+    ),
     "harness.verify.infer": _REMOVED_INFER,
+    "harness.verify.when": "moved config key; use models.default.verify",
     "harness.verify_at_start": "moved config key; use harness.verify.at_start",
     "harness.verify_command": "moved config key; use harness.verify.command",
     "harness.verify_infer": _REMOVED_INFER,
     "harness.verify_retries": "moved config key; use harness.verify.retries",
     "harness.verify_settled_stop_after": _REMOVED_SETTLED,
     "harness.verify_timeout_s": "moved config key; use harness.verify.timeout_s",
-    "harness.verify_when": "moved config key; use harness.verify.when",
+    "harness.verify_when": "moved config key; use models.default.verify",
     "parallel": "moved config table; use [harness.parallel]",
     "preset": "moved config key; use agent6.preset",
     "prompt": "moved config table; use [harness.prompt]",

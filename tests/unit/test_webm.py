@@ -139,9 +139,9 @@ def test_hero_run_enables_the_tapes_baseline_approval() -> None:
     """The hero config requests the baseline approval that opens the tape."""
     script = (_SCREENSHOTS / "hero_run.sh").read_text(encoding="utf-8")
     config_text = script.split('cat > "$XDG_CONFIG_HOME/agent6/config.toml" <<EOF\n', 1)[1]
-    verify = tomllib.loads(config_text.split("\nEOF\n", 1)[0])["harness"]["verify"]
-    assert verify.get("at_start") is True
-    assert verify.get("when") == "finish"
+    config = tomllib.loads(config_text.split("\nEOF\n", 1)[0])
+    assert config["harness"]["verify"]["at_start"] is True
+    assert config["models"]["default"]["verify"] == "finish"
 
 
 def _run_hero(

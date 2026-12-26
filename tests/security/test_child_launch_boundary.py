@@ -58,9 +58,9 @@ def _config(base_url: str) -> config_model.Config:
     return config_model.Config.model_validate(
         {
             "providers": {"p": {"backend": "openai", "base_url": base_url}},
-            "models": {"default": {"model": "p/base"}},
+            "models": {"default": {"model": "p/base", "verify": "never"}},
             "sandbox": {"isolation": "none", "protect_git": "off", "run_commands": "ask"},
-            "harness": {"verify": {"when": "never"}, "max_turns": 3},
+            "harness": {"max_turns": 3},
             "review": {"when": "never"},
         }
     )

@@ -13,7 +13,15 @@ import pytest
 from agent6 import child_records, kinds, paths
 from agent6.app import worktrees
 from agent6.app.session import setup as session_setup
-from agent6.config import child_snapshot, layer, layer_data, model, validation, write
+from agent6.config import (
+    child_snapshot,
+    harness_config,
+    layer,
+    layer_data,
+    model,
+    validation,
+    write,
+)
 from agent6.machine import schema, semantics
 from agent6.models import choices
 from agent6.ui.cli import entry
@@ -114,9 +122,8 @@ def test_a_role_can_have_a_method_s_name(tmp_path: pathlib.Path, name: str) -> N
     alone = model.Config.model_validate({"models": {name: {"effort": "low"}}})
     shown = layer_data.config_leaves(alone)
     assert {key: value for key, value in shown.items() if key.startswith(f"models.{name}")} == {
-        f"models.{name}.model": "",
-        f"models.{name}.effort": "low",
-        f"models.{name}.temperature": None,
+        f"models.{name}.{field}": value
+        for field, value in (harness_config.RoleModel().model_dump() | {"effort": "low"}).items()
     }
 
 
@@ -508,7 +515,8 @@ def test_config_show_and_the_web_payload_print_an_added_role_s_origins(
         '[models.default]\nmodel = "p/base"\ntemperature = 0.7\n'
         '[models.small]\nmodel = "p/moonshotai/kimi-k2.6"\n'
     )
-    assert entry.main(["config", "show", "models.small"]) == 0
+    keys = [f"models.small.{field}" for field in ("effort", "model", "temperature")]
+    assert entry.main(["config", "show", *keys]) == 0
     shown = capsys.readouterr().out
     sources = [line.strip() for line in shown.splitlines() if "source:" in line]
     assert sources == [

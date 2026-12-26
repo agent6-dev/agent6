@@ -285,11 +285,10 @@ def build_system_prompt(
     override = config.harness.prompt.system_prompt_file
     if mode == "run" and override:
         base = pathlib.Path(override).expanduser().read_text(encoding="utf-8")
+    role = config.models.effective(kinds.session_kind(mode).role)
     # The DAG-rules sentinel exists only in the run-mode default base; an override file has none.
     # A run with no curator (a machine agent state) has no DAG tools to teach.
-    dag_block = (
-        loop.dag_rules_block(config.harness.prompt.decompose == "on") if dag_available else ""
-    )
+    dag_block = loop.dag_rules_block(role.decompose == "on") if dag_available else ""
     base = base.replace("__DAG_RULES_BLOCK__", dag_block)
     # PARTIAL_FS_RULE holds only under `partial` with extra protect paths.
     carved = isolation == "partial" and protected_paths
@@ -355,9 +354,9 @@ def build_system_prompt(
                 argv=json.dumps(verify_argv),
                 timeout_s=config.harness.verify.timeout_s,
                 # The harness runs the gate in run mode only.
-                when=loop.V2_VERIFY_WHEN[
-                    config.harness.verify.when if mode == "run" else "never"
-                ].format(retries=retries, plural="" if retries == 1 else "s"),
+                when=loop.V2_VERIFY_RUNS[role.verify if mode == "run" else "never"].format(
+                    retries=retries, plural="" if retries == 1 else "s"
+                ),
                 stale=loop.V2_STALE_GATE if mode == "run" else "",
             )
         )

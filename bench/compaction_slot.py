@@ -124,12 +124,12 @@ def overlay(
             else ""
         )
         + "".join(
-            f'[models.{role}]\nmodel = {json.dumps(model)}\neffort = "medium"\n'
+            f'[models.{role}]\nmodel = {json.dumps(model)}\neffort = "medium"\nverify = "finish"\n'
             for role in ("default", "worker", "helper")
         )
         + '[git.commit]\ncheckpoint_message = "agent6"\nsquash_message = "agent6"\n'
         '[review]\nwhen = "never"\n[harness]\nmax_turns = 100\nparallel.tool = false\n'
-        'verify.at_start = false\nverify.when = "finish"\n'
+        "verify.at_start = false\n"
         f"verify.command = {json.dumps(gate)}\n"
         '[compaction]\nsummarizer = "worker"\nelision_gists = false\n'
         + (

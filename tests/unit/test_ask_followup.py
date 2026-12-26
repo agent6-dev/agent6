@@ -213,10 +213,12 @@ def test_next_returns_after_follow_ups_that_fail(
         runs = _prepare(tmp_path, monkeypatch, url).parent / "runs"
         _commit_the_notes(tmp_path / "work")
         config = paths.global_config_path()
-        policy = config.read_text(encoding="utf-8").replace(
-            'run_commands = "deny"', 'run_commands = "allow"'
+        policy = (
+            config.read_text(encoding="utf-8")
+            .replace('run_commands = "deny"', 'run_commands = "allow"')
+            .replace('model = "stub/m"\n', 'model = "stub/m"\nverify = "finish"\n')
         )
-        gate = '[harness.verify]\ncommand = ["test", "-f", "notes.txt"]\nwhen = "finish"\n'
+        gate = '[harness.verify]\ncommand = ["test", "-f", "notes.txt"]\n'
         config.write_text(policy + gate, encoding="utf-8")
         terminal = _Terminal("run", "--session-id", session, "--max-usd", "0.05", "Read the notes")
         start, following = b"Continue? [y/N]: ", b"next (/exit to finish): "

@@ -308,7 +308,7 @@ def _build_wf(
     events: Any = None,
     dispatcher: mock.MagicMock | None = None,
     verify_command: tuple[str, ...] = (),
-    verify_when: str = "finish",
+    verify: str = "finish",
     max_turns: int = 3,
 ) -> loop.Harness:
     steer = _OneShotSteer(steer_text)
@@ -323,10 +323,11 @@ def _build_wf(
         chain=run_chain.RunChain(repo, ref="refs/agent6/parent", fallback_parent=_head(repo)),
         config=config_model.Config.model_validate(
             {
+                "models": {"default": {"verify": verify}},
                 "harness": {
                     "parallel": {"judges": []},
-                    "verify": {"command": verify_command, "when": verify_when, "at_start": True},
-                }
+                    "verify": {"command": verify_command, "at_start": True},
+                },
             }
         ),
         provider=provider,
@@ -1017,7 +1018,7 @@ def test_dirty_tree_is_auto_committed_then_dispatched(tmp_path: pathlib.Path) ->
         dispatcher=dispatcher,
         # A model-run gate the model never ran: the editing turn is checkpointed all the same.
         verify_command=("true",),
-        verify_when="never",
+        verify="never",
     )
     wf.run("start")
 
@@ -1075,7 +1076,7 @@ def test_dirty_tree_that_cannot_be_cleaned_refuses(
         child_spawner=spawner,
         dispatcher=dispatcher,
         verify_command=("true",),  # a model-run gate: the wip edit stays uncommitted
-        verify_when="never",
+        verify="never",
     )
     wf.run("start")
 

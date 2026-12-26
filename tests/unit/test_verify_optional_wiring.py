@@ -103,9 +103,10 @@ def test_system_prompt_switches_verify_block(tmp_path: pathlib.Path) -> None:
     # One commit rule whatever the gate policy: every editing turn is checkpointed.
     turn = config_model.Config.model_validate(
         {
+            "models": {"default": {"verify": "turn"}},
             "harness": {
-                "verify": {"command": ["true"], "when": "turn"},
-            }
+                "verify": {"command": ["true"]},
+            },
         }
     )
     assert "commits each editing turn" in prompt_blocks.build_system_prompt(
@@ -211,12 +212,12 @@ def test_a_deny_after_a_red_gate_does_not_turn_the_run_green(tmp_path: pathlib.P
     wf.chain = run_chain.RunChain(tmp_path)
     wf.config = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
         sandbox=types.SimpleNamespace(hide_paths=()),
+        models=turn_context.role_models(verify="finish"),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 command=("pytest", "-q"),
-                when="finish",
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
@@ -948,7 +949,7 @@ def test_the_dag_block_and_tools_follow_the_curator(tmp_path: pathlib.Path) -> N
     from agent6.harness import toolset
 
     repo = _repo(tmp_path)
-    cfg = config_model.Config.model_validate({"harness": {"prompt": {"decompose": "on"}}})
+    cfg = config_model.Config.model_validate({"models": {"default": {"decompose": "on"}}})
     with_dag = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="run", skills=None)
     without = prompt_blocks.build_system_prompt(
         config=cfg, repo=repo, mode="run", skills=None, dag_available=False

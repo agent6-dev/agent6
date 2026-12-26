@@ -46,14 +46,15 @@ def _prepare(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent.parent))
     cfg.parent.mkdir(parents=True, exist_ok=True)
     policy = "ask" if ask else "allow"
-    gate = "command = []" if ask else 'command = ["true"]\nwhen = "finish"'
+    gate = "command = []" if ask else 'command = ["true"]'
+    verify = "" if ask else 'verify = "finish"\n'
     cfg.write_text(
         f'[providers.test]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
         '[models.default]\nmodel = "test/smoke"\n'
+        f'[models.worker]\ndecompose = "off"\n{verify}'
         f'[sandbox]\nisolation = "none"\nprotect_git = "off"\nrun_commands = "{policy}"\n'
         '[git]\ncontrol = "model"\n[review]\nwhen = "never"\n'
         f"[harness.verify]\n{gate}\n"
-        '[harness.prompt]\ndecompose = "off"\n'
     )
     session_setup.apply_git_ops_policy(layer.load_effective(repo, ()).config)
     return layout.SessionLayout(paths.state_dir(repo), _SESSION)

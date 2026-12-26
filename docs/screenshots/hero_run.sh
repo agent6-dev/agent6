@@ -66,7 +66,6 @@ max_tokens_fallback = 2000000
 # The tape's first beat is the baseline approval.
 verify.at_start = true
 verify.command = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]
-verify.when = "finish"
 [harness.parallel]
 # A judge is a model call and the cassette holds none: the two attempts rank by
 # verify result, then cost.
@@ -76,6 +75,7 @@ backend = "openai"
 base_url = "http://127.0.0.1:${PORT}/api/v1"
 [models.default]
 model = "openrouter/moonshotai/kimi-k2.6"
+verify = "finish"
 [models.planner]
 model = "openrouter/moonshotai/kimi-k2.6"
 [models.reviewer]

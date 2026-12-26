@@ -29,7 +29,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
 def test_decompose_describes_a_prompt_not_a_gate() -> None:
-    field = harness_config.PromptConfig.model_json_schema()["properties"]["decompose"]
+    field = harness_config.RoleModel.model_json_schema()["properties"]["decompose"]
     assert field["default"] == "off"
     assert set(field["enum"]) == {"on", "off"}
     description = field["description"]
@@ -47,7 +47,7 @@ def test_decompose_describes_a_prompt_not_a_gate() -> None:
     ("page", "prefix"),
     [
         ("docs/cli.md", "- `--decompose`"),
-        ("bench/coreagent/FINDINGS.md", "- State: `[harness.prompt].decompose`"),
+        ("bench/coreagent/FINDINGS.md", "- State: `models.default.decompose`"),
     ],
 )
 def test_decompose_docs_name_the_optional_block(page: str, prefix: str) -> None:
@@ -414,7 +414,7 @@ def test_bench_container_config_template_validates() -> None:
         if env.get("AGENT6_SB_EFFORT"):
             assert data["models"]["worker"]["effort"] == "medium"
         if env.get("AGENT6_SB_VERIFY_WHEN"):
-            assert data["harness"]["verify"]["when"] == "turn"
+            assert data["models"]["worker"]["verify"] == "turn"
         if env.get("AGENT6_SB_MAX_PLAN_POINTS"):
             assert data["budget"]["max_plan_points"] == 40
         if env.get("AGENT6_SB_REVIEWERS"):

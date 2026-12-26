@@ -15,7 +15,7 @@ python3 stats.py results/myrun.jsonl
 
 Read `stats.py --components` before trusting a delta: scores move on component curves, not only means, and n=4 cells disagreed with pooled n=12 cells on one task.
 
-## Task decomposition (`[harness.prompt].decompose`)
+## Task decomposition (`models.default.decompose`)
 
 Score delta (decompose minus baseline) by model and task:
 
@@ -28,7 +28,7 @@ Score delta (decompose minus baseline) by model and task:
 
 - The win is on tasks whose failure is dropping or under-finishing independent components (textkit's five functions); a debug task shows no reliable effect.
 - Capable models sit at the ceiling both ways and pay 2 to 5x the turns (haiku: 6 -> 29 on rpn, 8 -> 29 on bugs) creating subtasks for work they would do directly.
-- State: `[harness.prompt].decompose` defaults to `off`; `on` adds the `<decompose-first>` block and `--decompose` sets `on` for one run.
+- State: `models.default.decompose` defaults to `off`; `on` adds the `<decompose-first>` block and `--decompose` sets `on` for one run.
 
 ## Spiral guards and their thresholds
 
@@ -175,7 +175,7 @@ gpt-6.1-sol, the same six tasks, the key off against on, n=2 per task and arm (2
 - With the key on no fix run verified red itself before editing, so the advisory, which waits for a red of the run's own, fired in none.
 - Adopted: `harness.verify.at_start`, default on.
   A slow gate was not measured; the key turns the start gate off.
-- The shipped default is off, and `harness.verify.when` defaults to `never` (a product decision on cost and prior art); the measurement above stands for a fast gate beside a red suite, the case the key is for.
+- The shipped default is off, and `models.default.verify` defaults to `never` (a product decision on cost and prior art); the measurement above stands for a fast gate beside a red suite, the case the key is for.
 
 ## A notice for an edit the run's commits leave out
 

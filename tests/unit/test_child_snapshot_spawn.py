@@ -53,9 +53,16 @@ def test_detached_child_leaves_snapshot_temperature_unset(
     cfg = config_model.Config.model_validate(
         {
             "providers": {"p": {"backend": "openai", "base_url": base_url}},
-            "models": {"default": {"model": "p/base", "effort": "high", "temperature": 0.7}},
+            "models": {
+                "default": {
+                    "model": "p/base",
+                    "effort": "high",
+                    "temperature": 0.7,
+                    "verify": "never",
+                }
+            },
             "sandbox": {"isolation": "none", "protect_git": "off", "run_commands": "deny"},
-            "harness": {"verify": {"when": "never"}, "max_turns": 3},
+            "harness": {"max_turns": 3},
             "review": {"when": "never"},
         }
     )

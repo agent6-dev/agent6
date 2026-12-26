@@ -13,7 +13,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from agent6 import kinds, task_text
 from agent6.graph import models, order
@@ -81,11 +81,12 @@ class TurnContext:
     # `[harness]`'s guard knobs.
     went_quiet_max_nudges: int
     loop_guard_kill_threshold: int
+    # The driving role's harness keys.
     stagnation_notice_after_s: float
     task_finish_retries: int
     settled_notice_after_turns: int
-    # `[harness.verify].when` and `.retries`, read by the red-gate return rule.
-    verify_when: Literal["finish", "turn", "never"]
+    # That role's `verify` and `[harness.verify].retries`, read by the red-gate return rule.
+    verify: kinds.VerifyWhen
     verify_retries: int
     # A machine agent state's finish contract: the problems with a payload; None gates nothing.
     finish_validator: Callable[[dict[str, Any] | None], list[str]] | None

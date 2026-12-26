@@ -33,7 +33,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--pin "<text>"`: an instruction re-shown after every compaction
 - `--from ID`: seed from another session's task, outcome, diff and plan; a plan id alone runs that plan, and `sessions show` prints `seeded from`
     - a plan whose open questions have blank `**A:**` lines still runs, after one warning that names them; `agent6 plan edit ID` answers them first
-- `--decompose`: set `harness.prompt.decompose` to `on` for this run, adding the `<decompose-first>` block that asks the model to plan subtasks before editing.
+- `--decompose`: set `models.worker.decompose` to `on` for this run, adding the `<decompose-first>` block that asks the model to plan subtasks before editing.
   In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 5 times as many turns.
 - `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
 - `--image PATH`: attach a local image to the task in `run` or `plan`.
@@ -474,11 +474,11 @@ Exit codes for `agent6 run`, `ask` and `resume`, for scripts to branch on:
 
 | Code | Meaning |
 |---|---|
-| `0` | finished with a green gate, no gate, or an unverified final tree (including a gate timeout) under `harness.verify.when = "never"` |
+| `0` | finished with a green gate, no gate, or an unverified final tree (including a gate timeout) under `models.worker.verify = "never"` |
 | `1` | ended unfinished: out of turns, stuck, a provider error, a crash |
 | `2` | operator error (bad flag or config, a refusal before anything ran) |
 | `3` | budget exhausted, including a `run --parallel` run whose budget ended every child |
-| `4` | finished with a red gate even under `harness.verify.when = "never"`, or an unverified final tree (including a gate timeout) under `"finish"` or `"turn"` |
+| `4` | finished with a red gate even under `models.worker.verify = "never"`, or an unverified final tree (including a gate timeout) under `"finish"` or `"turn"` |
 | `5` | finished, but the run made no commit and left uncommitted edits (a run that changed nothing, or one with `[git].commit_per_turn = false`, stays `0`) |
 | `130` | interrupted, or stopped by the operator: Ctrl-C, SIGTERM to a run, ask or plan (`timeout`, CI, the kill `agent6 stop` falls back to), `agent6 stop`, abort or exit at the pause menu, stop after a commit |
 | `141` | the output pipe closed (`agent6 ... \| head`) |

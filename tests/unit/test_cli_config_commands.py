@@ -1203,9 +1203,10 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             {"mcp": {"servers": {"s": {"url": "https://mcp.example/x", "enabled": False}}}},
         ),
         (
-            '[harness.prompt]\nsystem_prompt_file = "/nonexistent"\ndecompose = "off"\n',
+            '[harness.prompt]\nsystem_prompt_file = "/nonexistent"\n'
+            '[models.default]\ndecompose = "off"\n',
             ("harness.prompt.system_prompt_file",),
-            {"harness": {"prompt": {"decompose": "off"}}},
+            {"models": {"default": {"decompose": "off"}}},
         ),
         (
             "[compaction]\ndrop_at_chars = 100000\nkeep_recent_chars = 1000\n",

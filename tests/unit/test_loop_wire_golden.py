@@ -25,6 +25,7 @@ from agent6.harness import loop, loop_conversation, loop_drive, operator_bridge,
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
 from agent6.tools import background, mcp_catalog, results
+from tests.unit import turn_context
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_loop_wire.json"
 
@@ -222,16 +223,15 @@ class _SteerOnce:
 def _config() -> Any:
     return types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
+        models=turn_context.role_models(
+            settled_notice_after_turns=3, stagnation_notice_after_s=300.0, task_finish_retries=3
+        ),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             went_quiet_max_nudges=4,
             loop_guard_kill_threshold=10,
-            stagnation_notice_after_s=300.0,
-            settled_notice_after_turns=3,
-            task_finish_retries=3,
             verify=types.SimpleNamespace(
                 command=("pytest", "-q"),
-                when="never",
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,

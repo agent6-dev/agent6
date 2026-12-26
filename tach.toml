@@ -290,6 +290,7 @@ depends_on = [
   "agent6.budget_usage",
   "agent6.child_records",
   "agent6.config.git_config",
+  "agent6.config.harness_config",
   "agent6.config.model",
   "agent6.config.provider_config",
   "agent6.config.validation",
@@ -1615,7 +1616,7 @@ depends_on = ["agent6.json_input", "agent6.machine.contracts", "agent6.machine.j
 
 [[modules]]
 path = "agent6.config.layer_data"
-depends_on = ["agent6.config.io", "agent6.config.model", "agent6.config.provider_config", "agent6.config.validation", "agent6.json_shape", "agent6.paths"]
+depends_on = ["agent6.config.io", "agent6.config.model", "agent6.config.model_roles", "agent6.config.provider_config", "agent6.config.validation", "agent6.json_shape", "agent6.paths"]
 
 [[modules]]
 path = "agent6.config.layer_presets"

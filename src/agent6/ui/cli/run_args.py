@@ -97,7 +97,7 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         action="store_true",
         help=(
             "Add the `<decompose-first>` block asking the model to plan subtasks before editing."
-            " Sets harness.prompt.decompose to `on` for this run."
+            " Sets models.worker.decompose to `on` for this run."
         ),
     )
     run_p.add_argument(

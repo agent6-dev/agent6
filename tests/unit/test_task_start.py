@@ -34,10 +34,10 @@ def _add(number: int, parent: str = "0001") -> provider_types.ProviderResponse:
     )
 
 
-def _run(tmp_path: pathlib.Path, trigger: str = "queued", **overrides: bool) -> opening._Run:
-    run = opening._Run(tmp_path)
+def _run(tmp_path: pathlib.Path, trigger: str = "queued", **role: bool) -> opening._Run:
+    run = opening._Run(tmp_path, **role)
     settings = harness_config.CompactionConfig.model_validate(
-        {"clear_at_task_start": trigger, "keep_recent_turns": 1, **overrides}
+        {"clear_at_task_start": trigger, "keep_recent_turns": 1}
     )
     run.worker.config = run.worker.config.model_copy(update={"compaction": settings})
     helper = mock.MagicMock()

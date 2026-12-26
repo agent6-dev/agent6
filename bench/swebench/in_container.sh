@@ -122,6 +122,8 @@ $PROVIDER_BLOCK
 [models.worker]
 model = "$PROVIDER/$MODEL"
 ${AGENT6_SB_EFFORT:+effort = \"$AGENT6_SB_EFFORT\"}
+${AGENT6_SB_VERIFY_WHEN:+verify = \"$AGENT6_SB_VERIFY_WHEN\"}
+${AGENT6_SB_STAGNATION_S:+stagnation_notice_after_s = $AGENT6_SB_STAGNATION_S}
 
 [models.reviewer]
 model = "$PROVIDER/$MODEL"
@@ -145,10 +147,8 @@ branch_per_run = false
 
 [harness]
 $VERIFY_TOML
-${AGENT6_SB_VERIFY_WHEN:+verify.when = \"$AGENT6_SB_VERIFY_WHEN\"}
 # Half a 1200s run died in ONE 600s full-suite verify; fast signal wins.
 verify.timeout_s = 240
-${AGENT6_SB_STAGNATION_S:+stagnation_notice_after_s = $AGENT6_SB_STAGNATION_S}
 
 [harness.prompt]
 $PROMPT_FILE_LINE

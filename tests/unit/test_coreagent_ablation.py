@@ -27,7 +27,9 @@ def test_every_condition_loads_with_a_default_route(tmp_path: pathlib.Path, cond
     assert cfg.models.helper is None
     assert cfg.harness.parallel.tool is False
     assert cfg.harness.verify.command == ("bash", "verify.sh")
-    assert cfg.harness.verify.when == ("finish" if condition == "verify_finish" else "never")
+    worker = cfg.models.effective("worker")
+    assert worker.verify == ("finish" if condition == "verify_finish" else "never")
+    assert worker.decompose == ("on" if condition == "decompose" else "off")
 
 
 def test_dry_run_builds_config_without_agent_or_grader(
@@ -49,7 +51,7 @@ def test_dry_run_builds_config_without_agent_or_grader(
     )
     assert row["dry_run"] is True
     cfg = pathlib.Path(row["config"])
-    assert config_model.load_config(cfg).harness.verify.when == "finish"
+    assert config_model.load_config(cfg).models.effective("worker").verify == "finish"
     assert (cfg.parent / ".git").is_dir()
     assert not (cfg.parent / "agent.log").exists()
     assert "score" not in row

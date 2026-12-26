@@ -756,7 +756,8 @@ def render_show(
     for s in view.settings:
         by_section.setdefault(s.section, []).append(s)
 
-    key_w = min(max((len(s.key) for s in view.settings), default=10) + 1, 40)
+    # Room for the longest key of a built-in role; a longer named entry's key is cut.
+    key_w = min(max((len(s.key) for s in view.settings), default=10) + 1, 47)
     val_w = 40
     lines: list[str] = []
 

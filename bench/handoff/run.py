@@ -34,6 +34,7 @@ def config(model: str, profile: pathlib.Path, *, scripted: bool, max_plan_points
     return f"""[models.default]
 model = {json.dumps(model)}
 effort = "{EFFORT}"
+verify = "never"
 [git]
 control = "model"
 [budget]
@@ -49,7 +50,6 @@ parallel.tool = true
 parallel.max_children = {job.CHILDREN}
 parallel.judges = []
 verify.command = []
-verify.when = "never"
 [review]
 when = "never"
 """

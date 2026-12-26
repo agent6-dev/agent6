@@ -2281,7 +2281,7 @@ def test_an_added_role_shows_its_origins_and_opens_the_model_picker(
 def test_an_unconfigured_role_opens_the_model_picker_too(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
-    """`models.default` and `models.helper` rows open the picker like the three roles once named."""
+    """A role without a model shows its `model` row, which opens the picker like a set one."""
 
     def _models(*_a: object, **_k: object) -> list[str]:
         return ["x/y"]
@@ -2297,7 +2297,9 @@ def test_an_unconfigured_role_opens_the_model_picker_too(
             tbl = screen.query_one("#tbl-models", widgets.DataTable)
             tbl.focus()
             ridx = next(
-                r for r in range(tbl.row_count) if str(tbl.get_row_at(r)[0]).strip() == role
+                r
+                for r in range(tbl.row_count)
+                if str(tbl.get_row_at(r)[0]).strip() == f"{role}.model"
             )
             tbl.move_cursor(row=ridx)
             await pilot.pause()

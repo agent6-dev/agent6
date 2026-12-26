@@ -180,9 +180,9 @@ def config(url: str = "http://127.0.0.1:1/v1", *, tool: bool = False) -> config_
     return config_model.Config.model_validate(
         {
             "providers": {"p": {"backend": "openai", "base_url": url}},
-            "models": {"default": {"model": "p/base"}},
+            "models": {"default": {"model": "p/base", "verify": "never"}},
             "sandbox": {"isolation": "none", "protect_git": "off", "run_commands": "allow"},
-            "harness": {"verify": {"when": "never"}, "parallel": {"tool": tool}},
+            "harness": {"parallel": {"tool": tool}},
             "review": {"when": "verify_fail"},
         }
     )

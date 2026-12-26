@@ -14,7 +14,7 @@ from typing import Any, Literal, TypeIs
 import pydantic
 
 from agent6 import json_shape, paths
-from agent6.config import io, provider_config, validation
+from agent6.config import io, model_roles, provider_config, validation
 from agent6.config import model as config_model
 
 LayerName = Literal["default", "preset", "global", "repo", "flag", "machine", "state"]
@@ -332,6 +332,7 @@ def _is_tuple(value: object) -> TypeIs[tuple[object, ...]]:
 def config_leaves(config: config_model.Config) -> dict[str, object]:
     """Flatten a validated config to dotted leaves.
 
+    A role holds every field, each unset one resolved from `models.default`.
     A name-keyed section of models (`providers`) is traversed.
     Other mappings yield one leaf per entry, keeping each entry's value whole.
     An empty mapping stays one leaf.
@@ -346,13 +347,14 @@ def config_leaves(config: config_model.Config) -> dict[str, object]:
 
     def walk(model: pydantic.BaseModel, prefix: tuple[str, ...]) -> None:
         serialized: dict[str, object] = model.model_dump()
-        added = model.model_extra or {}
         for name, dumped in serialized.items():
-            # An added role can have a method's name, such as `copy`.
-            value: object = added[name] if name in added else getattr(model, name)
+            value: object = getattr(model, name)
             parts = (*prefix, name)
             path = io.render_key(parts)
-            if isinstance(value, pydantic.BaseModel):
+            if isinstance(value, model_roles.ModelsConfig):
+                for role in value.roles:
+                    walk(value.effective(role), (*parts, role))
+            elif isinstance(value, pydantic.BaseModel):
                 walk(value, parts)
             elif json_shape.is_object(value) and value:
                 for key, entry in value.items():
@@ -371,11 +373,6 @@ def config_leaves(config: config_model.Config) -> dict[str, object]:
                 out[path] = dumped
 
     walk(config, ())
-    for role in config.models.roles:
-        if (resolved := config.models.resolve(role)) is not None:
-            prefix = f"models.{role}"
-            out.pop(prefix, None)
-            out.update(flatten_leaves(resolved.model_dump(), ("models", role)))
     return out
 
 

@@ -72,11 +72,12 @@ def _wf(
         ),
         "config": mock.MagicMock(
             git=_GIT_STUB,
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 parallel=mock.MagicMock(max_children=4),
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -620,7 +621,7 @@ def test_an_advising_panel_that_returns_block_is_not_logged_as_approval() -> Non
 def test_a_silent_finish_is_certified_and_reviewed_like_a_finish() -> None:
     """A prose turn with no tool call is an end too.
 
-    Under `harness.verify.when = "finish"` the harness runs the gate first (red returns the worker
+    Under `models.worker.verify = "finish"` the harness runs the gate first (red returns the worker
     to work with the output, in the conversation since there are no tool results), then the
     before-finish panel judges it.
     """
@@ -629,9 +630,10 @@ def test_a_silent_finish_is_certified_and_reviewed_like_a_finish() -> None:
 
     cfg = config_model.Config.model_validate(
         {
+            "models": {"default": {"verify": "finish"}},
             "harness": {
-                "verify": {"command": ["true"], "when": "finish", "retries": 1},
-            }
+                "verify": {"command": ["true"], "retries": 1},
+            },
         }
     )
     dispatcher = mock.MagicMock(

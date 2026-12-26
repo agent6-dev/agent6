@@ -708,9 +708,9 @@ def test_a_real_child_ends_by_its_deadline(
         cfg = config_model.Config.model_validate(
             {
                 "providers": {"p": {"backend": "openai", "base_url": base_url}},
-                "models": {"default": {"model": "p/base"}},
+                "models": {"default": {"model": "p/base", "verify": "never"}},
                 "sandbox": {"isolation": "none", "protect_git": "off", "run_commands": "allow"},
-                "harness": {"verify": {"when": "never"}, "max_turns": 50},
+                "harness": {"max_turns": 50},
                 "review": {"when": "never"},
             }
         )

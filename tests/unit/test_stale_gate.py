@@ -291,9 +291,10 @@ def _red_gated_run(tmp_path: pathlib.Path) -> tuple[loop.Harness, loop_state.Loo
         chain=run_chain.RunChain(tmp_path),
         config=config_model.Config.model_validate(
             {
+                "models": {"default": {"verify": "finish"}},
                 "harness": {
-                    "verify": {"command": ["true"], "when": "finish", "retries": 2},
-                }
+                    "verify": {"command": ["true"], "retries": 2},
+                },
             }
         ),
         provider=mock.MagicMock(),

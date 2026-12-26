@@ -136,13 +136,13 @@ def assert_execution_receipt(session: jail_session.JailSession) -> str:
     )
     cfg = config_model.Config.model_validate(
         {
+            "models": {"default": {"verify": "finish", "decompose": "off"}},
             "sandbox": {"isolation": "none", "network": "host", "run_commands": "allow"},
             "git": {"worktree": {"setup_command": (*observe, "setup")}},
             "harness": {
-                "verify": {"command": (*observe, "verify"), "at_start": True, "when": "finish"},
+                "verify": {"command": (*observe, "verify"), "at_start": True},
                 "command_checkin_s": 0,
                 "max_turns": 3,
-                "prompt": {"decompose": "off"},
             },
             "review": {"when": "never"},
         }

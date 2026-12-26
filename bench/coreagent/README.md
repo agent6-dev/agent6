@@ -4,7 +4,7 @@ A harness to measure agent6 *core-agent* changes (prompt/DAG/compaction) on
 objective, test-graded tasks, across models, with enough reps to separate signal
 from noise. Built for two thrusts:
 
-- **Thrust 2, task decomposition** (`[harness.prompt].decompose`): whether
+- **Thrust 2, task decomposition** (`models.default.decompose`): whether
   front-loading a subtask plan helps small models finish multi-part tasks.
 - **Thrust 1, context compaction** (`[compaction].keep_recent_chars`): whether
   a recent verbatim tail at tier-2 beats the hard `[task, summary]` restart.
@@ -87,9 +87,9 @@ Every condition measures a single worker per run: `harness.parallel.tool = false
 
 | Condition | Setting | Comparison |
 |-----------|---------|------------|
-| `baseline` | `harness.verify.when = "never"` | G12 and B15 control |
-| `verify_finish` | `harness.verify.when = "finish"` | G12 treatment: harness runs the finish gate; both arms retain the same tools and verify command |
-| `decompose` | `harness.prompt.decompose = "on"` | Front-loaded decomposition |
+| `baseline` | `models.default.verify = "never"` | G12 and B15 control |
+| `verify_finish` | `models.default.verify = "finish"` | G12 treatment: harness runs the finish gate; both arms retain the same tools and verify command |
+| `decompose` | `models.default.decompose = "on"` | Front-loaded decomposition |
 | `compact_tight` | Lower compaction thresholds | Force compaction on moderate tasks |
 
 The other prompt and skill conditions are listed in `CONDITIONS`.

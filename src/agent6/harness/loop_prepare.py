@@ -370,14 +370,14 @@ def maybe_surface_current_task(
         loop_opening.move_cursor(harness, current_id)
     node = nodes[current_id]
     if not replay:
-        interval = harness.config.harness.task_stuck_notice_after_turns
+        interval = harness.driver.task_stuck_notice_after_turns
         loop_advice.tell(
             harness, conversation, guards.stuck_on_task(state, current_id, node, nodes, interval)
         )
         if current_id == state.focus.surfaced_task_id:
             return ""
     banner = dag_focus.current_task_banner(
-        current_id, node, decompose=harness.config.harness.prompt.decompose == "on"
+        current_id, node, decompose=harness.driver.decompose == "on"
     )
     if cleared and current_id == state.focus.surfaced_task_id:
         if conversation.latest_notice(notices.Topic.FOCUS) != banner:
@@ -485,7 +485,7 @@ def compaction_context(
         compact_clear=harness.bridge.compact_clear,
         clear_requested=harness.bridge.clear_requested,
         curator=harness.curator
-        if harness.curator is not None and harness.config.compaction.task_checkoff
+        if harness.curator is not None and harness.driver.task_checkoff
         else None,
         root_task_id=state.root_task_id,
         log=harness.log,

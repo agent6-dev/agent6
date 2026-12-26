@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The verify finish gate: no 'passed' over a red or stale verify; `harness.verify.when` runs it.
+"""The verify finish gate: no 'passed' over a red or stale verify; the role's `verify` runs it.
 
 A red finish returns `harness.verify.retries` times; both ground on VerifyGate.tree_green.
 """
@@ -85,8 +85,10 @@ def test_green_only_when_last_verify_passed_and_tree_unedited() -> None:
 
 def test_the_harness_gate_defaults_to_never_with_two_returns_when_on() -> None:
     """The harness runs no gate of its own by default; `finish` and `turn` are opt-in."""
-    verify = config_model.Config().harness.verify
-    assert (verify.when, verify.at_start, verify.retries) == ("never", False, 2)
+    cfg = config_model.Config()
+    verify = cfg.harness.verify
+    assert (verify.at_start, verify.retries) == (False, 2)
+    assert {cfg.models.effective(role).verify for role in cfg.models.roles} == {"never"}
 
 
 def test_a_red_gate_at_the_untouched_base_is_not_returned_to_the_worker() -> None:
@@ -97,13 +99,13 @@ def test_a_red_gate_at_the_untouched_base_is_not_returned_to_the_worker() -> Non
         verify=verify_verdict.VerifyVerdict(last_ok=False, baseline_ok=False),
     )
     assert not finish_gates.red_gate_returns(
-        wf.config.harness.verify.when,
+        wf.gate.when,
         wf.config.harness.verify.retries,
         state.verify,
         state.gates.verify_retries_used,
         gate_present=wf.gate.present(state.verify),
     )
-    assert "untouched base" in prompts_loop.V2_VERIFY_WHEN["finish"]
+    assert "untouched base" in prompts_loop.V2_VERIFY_RUNS["finish"]
 
 
 def _verified(wf: loop.Harness, **verdict_kw: Any) -> str:
@@ -387,7 +389,7 @@ def test_a_resumed_execution_carries_the_scoped_gate(tmp_path: pathlib.Path) -> 
     assert state.verify.last_ok is None
 
 
-# ---- the harness-run gate (`[harness.verify].when`) -------------------------
+# ---- the harness-run gate (`models.worker.verify`) ----------------------------
 
 
 def _exec(rc: int, out: str = "", *, timed_out: bool = False) -> Any:
@@ -403,9 +405,10 @@ def _harness_wf(
 ) -> tuple[loop.Harness, mock.MagicMock]:
     """A run-mode loop over a gate, and the mock dispatcher that owns `run_verify`."""
     data: dict[str, Any] = {
+        "models": {"default": {"verify": when}},
         "harness": {
-            "verify": {"command": ["true"], "when": when, "retries": retries},
-        }
+            "verify": {"command": ["true"], "retries": retries},
+        },
     }
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -445,7 +448,7 @@ def _notices(turn: Any) -> list[str]:
 
 
 def test_finish_mode_runs_the_gate_when_a_finish_arrives_over_an_unverified_tree() -> None:
-    """`harness.verify.when = "finish"` runs the gate on finish_session; green certifies the tree.
+    """`models.worker.verify = "finish"` runs the gate on finish_session; green certifies the tree.
 
     The verdict's own bookkeeping, so the finish gate sees green and auto-commit sees a pass.
     """
@@ -564,9 +567,10 @@ def test_denied_verify_is_withheld_from_harness_and_model(
 
     cfg = config_model.Config.model_validate(
         {
+            "models": {"default": {"verify": "finish"}},
             "sandbox": {"run_commands": "ask"},
             "harness": {
-                "verify": {"command": ["pytest"], "when": "finish", "at_start": True},
+                "verify": {"command": ["pytest"], "at_start": True},
             },
         }
     )
@@ -659,9 +663,10 @@ def test_the_prompt_states_when_the_harness_runs_the_gate() -> None:
     def block(when: str, mode: Literal["run", "plan", "ask"] = "run", *, retries: int = 1) -> str:
         cfg = config_model.Config.model_validate(
             {
+                "models": {"default": {"verify": when}},
                 "harness": {
-                    "verify": {"command": ["true"], "when": when, "retries": retries},
-                }
+                    "verify": {"command": ["true"], "retries": retries},
+                },
             }
         )
         return prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode=mode, skills=None)
@@ -706,9 +711,10 @@ def _scoped_wf(
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text("")
     data: dict[str, Any] = {
+        "models": {"default": {"verify": when}},
         "harness": {
-            "verify": {"command": command, "when": when},
-        }
+            "verify": {"command": command},
+        },
     }
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
@@ -831,7 +837,8 @@ def test_a_timeout_with_no_nearby_tests_stands(
     (tmp_path / "a.txt").write_text("changed\n", encoding="utf-8")
     cfg = config_model.Config.model_validate(
         {
-            "harness": {"verify": {"command": ["pytest"], "when": "finish"}},
+            "models": {"default": {"verify": "finish"}},
+            "harness": {"verify": {"command": ["pytest"]}},
             "sandbox": {"run_commands": "allow"},
         }
     )
@@ -881,7 +888,7 @@ def test_a_models_own_timed_out_gate_gets_the_scoped_followup(
 def test_never_mode_gives_the_models_timed_out_gate_the_same_scoped_followup(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """The scoped re-run belongs to the model's own verify call, whatever `harness.verify.when` is.
+    """The scoped re-run belongs to the model's own verify call, whatever `models.worker.verify` is.
 
     Under `never` a timeout in the model's run_verify_command got no re-run, so the only gate
     policy without a harness run also lost the fallback for a slow pytest gate.
@@ -961,9 +968,10 @@ def test_a_silent_finish_over_a_standing_red_is_handed_back() -> None:
         chain=run_chain.RunChain(pathlib.Path("/tmp")),
         config=config_model.Config.model_validate(
             {
+                "models": {"default": {"verify": "finish"}},
                 "harness": {
-                    "verify": {"command": ["true"], "when": "finish", "retries": 2},
-                }
+                    "verify": {"command": ["true"], "retries": 2},
+                },
             }
         ),
         provider=mock.MagicMock(),
@@ -1006,9 +1014,10 @@ def test_a_silent_end_is_not_handed_back_over_a_gate_the_model_cannot_run(
         chain=run_chain.RunChain(pathlib.Path("/tmp")),
         config=config_model.Config.model_validate(
             {
+                "models": {"default": {"verify": "turn"}},
                 "harness": {
-                    "verify": {"command": ["true"], "when": "turn", "retries": 2},
-                }
+                    "verify": {"command": ["true"], "retries": 2},
+                },
             }
         ),
         provider=mock.MagicMock(),

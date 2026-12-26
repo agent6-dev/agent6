@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Run the verify gate the harness owes a turn, per `[harness.verify].when`.
+"""Run the verify gate the harness owes a turn, per the driving role's `verify`.
 
 `finish` certifies the tree a run ends on; `turn` also judges every editing turn; `never`
 leaves every gate run to the model. With `harness.verify.at_start`, a fresh run under `finish` or
@@ -28,13 +28,12 @@ from agent6.vcs.git import status_read, tree_read
 if TYPE_CHECKING:
     from agent6.harness import loop_state
 
-VerifyWhen = Literal["finish", "turn", "never"]
 HarnessVerifyWhy = Literal["finish", "turn", "start"]
 
 
 def harness_verify_due(
     *,
-    when: VerifyWhen,
+    when: kinds.VerifyWhen,
     gate_present: bool,
     tree_judged: bool,
     changed_this_turn: bool,
@@ -43,7 +42,7 @@ def harness_verify_due(
     """Return why the harness runs the gate after this turn, or None.
 
     Args:
-        when: `[harness.verify].when`.
+        when: The driving role's `verify`.
         gate_present: Whether a gate can judge the run.
         tree_judged: Whether the run holds a verdict, green or red, for the tree as it stands.
         changed_this_turn: Whether the turn edited the tree.
@@ -165,7 +164,7 @@ class VerifyGate:
 
     Attributes:
         configured: The configured command, () when none.
-        when: `[harness.verify].when`.
+        when: The driving role's `verify`.
         at_start: `[harness.verify].at_start`: a fresh run's gate runs once before its first turn.
         retries: The red finishes allowed.
         timeout_s: The gate's budget.
@@ -180,7 +179,7 @@ class VerifyGate:
     """
 
     configured: tuple[str, ...]
-    when: Literal["finish", "turn", "never"]
+    when: kinds.VerifyWhen
     at_start: bool
     retries: int
     timeout_s: float
@@ -384,7 +383,7 @@ class VerifyGate:
                 notices.render(
                     notices.Topic.VERIFY,
                     f"A verify command was adopted: `{cmd}`. "
-                    f'`harness.verify.when` is `"{self.when}"`.',
+                    f'`models.{kinds.session_kind(self.mode).role}.verify` is `"{self.when}"`.',
                 )
             )
         )

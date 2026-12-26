@@ -14,7 +14,7 @@ from typing import Any
 import pydantic
 import pytest
 
-from agent6.config import layer, layer_data
+from agent6.config import harness_config, layer, layer_data
 from agent6.config import model as config_model
 from agent6.viewmodel import config_view
 
@@ -45,9 +45,13 @@ _POPULATED: dict[str, Any] = {
 def _leaf_paths(model: pydantic.BaseModel, prefix: str = "") -> set[str]:
     """Every dotted leaf path of a populated model instance."""
     leaves: set[str] = set()
-    for name in type(model).model_fields:
+    for name, field in type(model).model_fields.items():
+        if field.exclude:
+            continue
         value = getattr(model, name)
         path = f"{prefix}{name}"
+        if value is None and prefix == "models.":
+            value = harness_config.RoleModel()  # a role no layer sets runs with these
         if isinstance(value, pydantic.BaseModel):
             leaves |= _leaf_paths(value, f"{path}.")
         elif isinstance(value, dict) and value:

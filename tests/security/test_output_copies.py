@@ -173,6 +173,7 @@ def _run(
     repo: pathlib.Path | None = None,
     sandbox: dict[str, Any] | None = None,
     verify: dict[str, Any] | None = None,
+    when: str = "never",
     compaction: compaction_window.CompactionSettings | None = None,
 ) -> Generator[_Run]:
     """Prepare a run over a prepared local command session, driven by a scripted model."""
@@ -193,10 +194,11 @@ def _run(
                 "run_commands": "allow",
                 **(sandbox or {}),
             },
+            "models": {"default": {"verify": when}},
             "harness": {"verify": verify or {"command": []}},
             "review": {"when": "never"},
         }
-    ).with_decompose("off")
+    ).with_decompose("worker", "off")
     session_setup.apply_git_ops_policy(cfg)
     access = session_runtime.prepare_local_execution(cfg, repo, isolation, name="copies")
     dispatcher = dispatch.ToolDispatcher(
@@ -427,8 +429,8 @@ def test_a_cut_verify_notice_names_its_copy(
     def notice(seen: Seen) -> str:
         return named(CUT, "\n".join(seen.texts))
 
-    verify = {"command": ["sh", "-c", gate], "when": "finish", "at_start": True}
-    with _run(tmp_path, monkeypatch, isolation, verify=verify) as run:
+    verify = {"command": ["sh", "-c", gate], "at_start": True}
+    with _run(tmp_path, monkeypatch, isolation, verify=verify, when="finish") as run:
         seen = run.drive(
             ("grep", lambda seen: _command("grep", "grep", "-x", "verify-01500", notice(seen))),
             (

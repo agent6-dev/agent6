@@ -104,7 +104,7 @@ PARTIAL_FS_RULE = """- Under partial isolation, jailed commands cannot CREATE ne
 # `__CREATE_HINT__` names the edit tool the run offers for that first file.
 CREATE_HINT = '`apply_edit` using `kind="create"`'
 
-# One of these two fills __DAG_RULES_BLOCK__ in run mode, keyed on `[harness.prompt].decompose`.
+# One of these two fills __DAG_RULES_BLOCK__ in run mode, keyed on the role's `decompose`.
 DAG_RULES_OPTIONAL = """<dag-rules>
 add_task / update_task / list_tasks keep a persistent task breakdown.
 A task is not ready until its dependencies are settled (passed, skipped
@@ -247,8 +247,9 @@ V2_STALE_GATE = """
 finish_session's stale_gate field records a replacement-gate proposal
 for the operator; the gate itself does not move."""
 
-# The `[harness.verify].when` fact for the block above, by mode; {retries} is `.retries`.
-V2_VERIFY_WHEN = {
+# When the harness runs the gate, for the block above, by the role's `verify`; {retries} is
+# `[harness.verify].retries`.
+V2_VERIFY_RUNS = {
     "finish": (
         "The harness runs it when finish_session is called over a tree no"
         " verify verdict covers. A red result attributable to this run returns"

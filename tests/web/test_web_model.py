@@ -591,8 +591,8 @@ def test_config_payload_prints_worked_out_values_like_config_show(tmp_path: path
         shared = {name: value for name, value in payload[key].items() if name != "input"}
         assert shared == shown[key]
         assert payload[key]["effective"] != payload[key]["value"]
-    assert payload["harness.prompt.decompose"]["display"] == '"off"'
-    assert shown["harness.prompt.decompose"]["display"] == '"off"'
+    assert payload["models.default.decompose"]["display"] == '"off"'
+    assert shown["models.default.decompose"]["display"] == '"off"'
     assert isinstance(payload["compaction.drop_at_chars"]["effective"], int)
 
 

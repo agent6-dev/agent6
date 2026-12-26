@@ -93,10 +93,11 @@ def _wf(
             base_sha=base_sha,
         ),
         "config": mock.MagicMock(
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -128,12 +129,11 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
     curator.graph_version = 7
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
             metric=types.SimpleNamespace(goal=None),
         ),
     )
@@ -189,12 +189,11 @@ def test_checkpoints_are_append_only(tmp_path: pathlib.Path) -> None:
     snap = session_dir / "loop_state.json"
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
             metric=types.SimpleNamespace(goal=None),
         ),
     )
@@ -229,12 +228,11 @@ def test_only_the_pre_call_save_writes_the_numbered_checkpoint(tmp_path: pathlib
     snap = session_dir / "loop_state.json"
     config = types.SimpleNamespace(
         sandbox=types.SimpleNamespace(hide_paths=()),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
             metric=types.SimpleNamespace(goal=None),
         ),
     )
@@ -488,8 +486,9 @@ def test_fork_keeps_the_verify_output_of_a_refused_prose_finish(
     command = ["sh", "-c", "printf '%03000d' 0; exit 1"]
     config = config_model.Config.model_validate(
         {
+            "models": {"default": {"verify": "finish"}},
             "sandbox": {"isolation": "none", "run_commands": "allow"},
-            "harness": {"verify": {"command": command, "when": "finish", "at_start": False}},
+            "harness": {"verify": {"command": command, "at_start": False}},
         }
     )
     wf = _wf(

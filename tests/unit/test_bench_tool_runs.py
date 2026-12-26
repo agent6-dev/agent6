@@ -28,7 +28,7 @@ def test_retry_question_grades_the_default_finish_behavior() -> None:
     from agent6.config import harness_config
 
     verify = harness_config.VerifyConfig()
-    returns = 0 if verify.when == "never" else verify.retries
+    returns = 0 if harness_config.RoleModel().verify == "never" else verify.retries
     assert run.TASKS["docs-retries"].matches(str(returns))
 
 

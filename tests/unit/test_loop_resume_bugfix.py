@@ -79,10 +79,11 @@ def _wf(
         "config": mock.MagicMock(
             git=_GIT_STUB,
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -121,12 +122,11 @@ def test_snapshot_persists_completion_scalars(tmp_path: pathlib.Path) -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -156,12 +156,11 @@ def test_snapshot_preserves_prior_verify_failure(tmp_path: pathlib.Path) -> None
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(resume_state_path=snap, config=config)
@@ -229,12 +228,11 @@ def test_snapshot_persists_and_restores_parallel_group_counter(tmp_path: pathlib
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -261,12 +259,11 @@ def test_snapshot_persists_and_restores_pins(tmp_path: pathlib.Path) -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -407,12 +404,11 @@ def test_resume_reannounces_restored_pins_for_the_read_model() -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     provider = mock.MagicMock()
@@ -494,12 +490,11 @@ def test_resume_start_carries_the_execution_identity(tmp_path: pathlib.Path) -> 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     provider = mock.MagicMock()
@@ -551,12 +546,11 @@ def test_resume_with_no_pins_still_corrects_a_stale_pin_added() -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     provider = mock.MagicMock()
@@ -630,12 +624,11 @@ def test_snapshot_written_after_tool_dispatch_advances_turn(tmp_path: pathlib.Pa
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     provider = mock.MagicMock()
@@ -775,11 +768,11 @@ def test_final_checkpoint_commits_dirty_worktree_on_gated_run(tmp_path: pathlib.
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("pytest", "-q"),
@@ -843,11 +836,11 @@ def test_final_checkpoint_noop_when_clean_or_not_run_mode(tmp_path: pathlib.Path
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("pytest",),
@@ -886,12 +879,11 @@ def test_a_forked_execution_reports_the_elisions_its_context_carries() -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     provider = mock.MagicMock()
@@ -1021,10 +1013,11 @@ def test_initial_pins_seed_a_fresh_run_out_of_band() -> None:
     )
     dispatcher.dispatch.return_value = results.RawResult({"ok": True})
     config = mock.MagicMock(
+        models=turn_context.role_models(),
         harness=mock.MagicMock(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+            verify=mock.MagicMock(command=(), at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
         ),
     )
@@ -1089,10 +1082,11 @@ def test_initial_pins_honor_the_cap_and_skip_empties() -> None:
     )
     dispatcher.dispatch.return_value = results.RawResult({"ok": True})
     config = mock.MagicMock(
+        models=turn_context.role_models(),
         harness=mock.MagicMock(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+            verify=mock.MagicMock(command=(), at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
         ),
     )
@@ -1151,11 +1145,11 @@ def test_a_gate_swapped_between_executions_is_announced_to_the_worker(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("make", "check"),
@@ -1532,11 +1526,12 @@ def test_a_gate_withheld_between_executions_is_no_swap_for_the_worker(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
+                at_start=True, retries=2, command="auto", timeout_s=60.0
             ),  # dropped at execution start: commands are withheld
         ),
     )
@@ -1615,9 +1610,10 @@ def test_resume_restates_execution_local_gate_availability(
     )
     config = config_model.Config.model_validate(
         {
+            "models": {"default": {"verify": "finish"}},
             "sandbox": {"run_commands": policy},
             "harness": {
-                "verify": {"command": ["true"], "when": "finish", "at_start": True},
+                "verify": {"command": ["true"], "at_start": True},
             },
         }
     )
@@ -1682,9 +1678,10 @@ def test_baseline_denial_is_saved_as_execution_local_withholding(tmp_path: pathl
     wf = _wf(
         config=config_model.Config.model_validate(
             {
+                "models": {"default": {"verify": "finish"}},
                 "harness": {
-                    "verify": {"command": ["true"], "when": "finish", "at_start": True},
-                }
+                    "verify": {"command": ["true"], "at_start": True},
+                },
             }
         ),
         dispatcher=dispatcher,

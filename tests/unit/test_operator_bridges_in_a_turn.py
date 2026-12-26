@@ -93,10 +93,11 @@ def test_a_running_turn_takes_the_task_the_retirement_and_the_goal(tmp_path: pat
         chain=run_chain.RunChain(repo, ref="refs/agent6/bridges", fallback_parent=head),
         config=mock.MagicMock(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
                 parallel=types.SimpleNamespace(max_children=4),
             ),

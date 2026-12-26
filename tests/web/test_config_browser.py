@@ -6,6 +6,7 @@ import contextlib
 import json
 import pathlib
 import threading
+import tomllib
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
@@ -367,6 +368,27 @@ def test_a_long_list_value_shows_whole_in_its_editor(
     assert dialog.is_visible()
     field.press("Enter")
     dialog.wait_for(state="hidden")
+    assert not errors
+
+
+def test_the_form_sets_a_key_on_a_role_that_has_no_model(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int
+) -> None:
+    """A role no layer sets showed one row, which opened the model picker and no other key."""
+    _global_config('[models.default]\nverify = "turn"\n')
+    page, errors = open_page(port)
+    _config(page, port)
+    row = page.locator('[data-key="models.worker.verify"]')
+    assert "models.default.verify (global)" in row.inner_text()
+    row.click()
+    dialog = page.get_by_role("dialog")
+    dialog.locator("select").select_option("finish")
+    dialog.get_by_role("button", name="Save").click()
+    dialog.wait_for(state="hidden")
+    assert tomllib.loads(paths.global_config_path().read_text())["models"] == {
+        "default": {"verify": "turn"},
+        "worker": {"verify": "finish"},
+    }
     assert not errors
 
 

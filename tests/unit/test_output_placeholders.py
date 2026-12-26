@@ -22,7 +22,13 @@ from agent6.harness import (
 from agent6.harness.compaction import rules
 from agent6.sessions import event_log
 from agent6.tools import result_format, results
-from tests.unit import test_cold_start, test_cold_start_rule, test_fork_checkpoint, test_harness
+from tests.unit import (
+    test_cold_start,
+    test_cold_start_rule,
+    test_fork_checkpoint,
+    test_harness,
+    turn_context,
+)
 
 
 def _path(text: str) -> str:
@@ -206,7 +212,7 @@ def test_small_result_is_not_saved_when_its_marker_would_be_larger(tmp_path: pat
 def test_a_checkpoint_names_the_joined_output_of_a_failed_baseline(tmp_path: pathlib.Path) -> None:
     conversation = loop_conversation.Conversation()
     harness = test_harness._wf(mode="run", events=event_log.EventSink(tmp_path / "logs.jsonl"))
-    harness.config.harness.verify.when = "finish"
+    harness.config.models = turn_context.role_models(verify="finish")
     harness.config.harness.verify.command = ("check",)
     command = results.ExecResult(1, "begin", "end" * 2000, 4, False)
     with mock.patch.object(harness.dispatcher, "run_verify", return_value=command):

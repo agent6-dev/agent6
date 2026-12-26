@@ -188,7 +188,7 @@ def test_system_prompt_file_override_replaces_run_base_keeps_blocks(tmp_path: pa
 
 
 def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
-    """`harness.prompt.decompose` swaps run mode's 'DAG optional' block for 'decompose first'.
+    """The role's `decompose` swaps run mode's 'DAG optional' block for 'decompose first'.
 
     The default keeps the optional block; the sentinel is always filled (never leaks), and only run
     mode is affected.
@@ -202,8 +202,8 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
         agents_md="",
         recent_log="",
     )
-    off = config_model.Config.model_validate({"harness": {"prompt": {"decompose": "off"}}})
-    on = config_model.Config.model_validate({"harness": {"prompt": {"decompose": "on"}}})
+    off = config_model.Config.model_validate({"models": {"default": {"decompose": "off"}}})
+    on = config_model.Config.model_validate({"models": {"default": {"decompose": "on"}}})
     run_off = prompt_blocks.build_system_prompt(config=off, repo=repo, mode="run", skills=None)
     run_on = prompt_blocks.build_system_prompt(config=on, repo=repo, mode="run", skills=None)
     assert "__DAG_RULES_BLOCK__" not in run_off and "__DAG_RULES_BLOCK__" not in run_on
@@ -218,12 +218,12 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
 
 def test_decompose_defaults_off_and_refuses_auto(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "config.toml"
-    path.write_text('[harness.prompt]\ndecompose = "auto"\n')
+    path.write_text('[models.default]\ndecompose = "auto"\n')
     with pytest.raises(validation.ConfigError) as caught:
         config_model.load_config(path)
     reason = str(caught.value)
-    assert "harness.prompt.decompose" in reason and '"off"' in reason and '"on"' in reason
-    assert config_model.Config().harness.prompt.decompose == "off"
+    assert "models.default.decompose" in reason and '"off"' in reason and '"on"' in reason
+    assert config_model.Config().models.effective("worker").decompose == "off"
 
 
 def test_decompose_flag_adds_all_three_hints_for_one_run_only(
@@ -478,7 +478,7 @@ def test_run_commands_deny_withholds_the_command_tools_and_every_rule_about_them
     p = tmp_path / "agent6.toml"
     p.write_text(
         _VALID_TOML.replace(  # carries run_commands = "deny" and a verify_command
-            'verify.command = ["true"]', 'verify.command = ["true"]\nverify.when = "turn"'
+            "[models.worker]\n", '[models.worker]\nverify = "turn"\n'
         ),
         encoding="utf-8",
     )
@@ -713,10 +713,11 @@ def _wf(
             base_sha=base_sha,
         ),
         "config": mock.MagicMock(
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -779,10 +780,11 @@ def _plan_wf(
         chain=run_chain.RunChain(repo),
         config=mock.MagicMock(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
             ),
         ),

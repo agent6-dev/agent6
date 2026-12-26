@@ -66,6 +66,8 @@ def _gate_harness(
     build: Callable[..., dispatch.ToolDispatcher],
     provider: mock.MagicMock,
     gate: dict[str, object],
+    *,
+    when: str = "never",
 ) -> tuple[loop.Harness, sessions_layout.SessionLayout]:
     """Give both the baseline and the run's own gates a known base commit."""
     repo = tmp_path / "repo"
@@ -75,8 +77,12 @@ def _gate_harness(
     layout.session_dir.mkdir(parents=True)
     events = event_log.EventSink(layout.logs_path)
     cfg = config_model.Config.model_validate(
-        {"harness": {"verify": gate}, "sandbox": {"run_commands": "allow"}}
-    ).with_decompose("off")
+        {
+            "models": {"default": {"verify": when}},
+            "harness": {"verify": gate},
+            "sandbox": {"run_commands": "allow"},
+        }
+    ).with_decompose("worker", "off")
     chain = run_chain.RunChain(
         repo, ref=ref_read.chain_ref_for(layout.session_id), fallback_parent=head, base_sha=head
     )
@@ -110,7 +116,7 @@ def test_finish_distinguishes_a_gate_timeout_from_a_red_gate(
 ) -> None:
     """A timeout leaves no verdict, but the end still names the limit the gate hit."""
     timeout = outcome == "timed_out"
-    gate: dict[str, object] = {"when": when, "retries": 0}
+    gate: dict[str, object] = {"retries": 0}
     provider = mock.MagicMock()
     replies = []
     if timeout:
@@ -123,7 +129,7 @@ def test_finish_distinguishes_a_gate_timeout_from_a_red_gate(
         replies.append(test_loop_parent._resp_tool("run_verify_command", {}, "verify"))
     replies.append(test_loop_parent._resp_tool("finish_session", {"summary": "done"}, "finish"))
     provider.call.side_effect = replies
-    harness, layout = _gate_harness(tmp_path, build_dispatcher, provider, gate)
+    harness, layout = _gate_harness(tmp_path, build_dispatcher, provider, gate, when=when)
     result = harness.run("Check the tree.")
     rows = _events(layout.logs_path)
     assert [r["outcome"] for r in rows if r["type"] == "verify.end"] == [outcome]
@@ -163,7 +169,8 @@ def test_a_timeout_after_a_red_base_keeps_the_reason_and_names_the_last_gate(
         tmp_path,
         build_dispatcher,
         provider,
-        {"command": ["pytest"], "when": "never", "timeout_s": 1},
+        {"command": ["pytest"], "timeout_s": 1},
+        when="never",
     )
     attempts = [gate_tests._exec(1), gate_tests._exec(124, timed_out=True)]
     with mock.patch.object(command_tools, "run_argv_in_jail", side_effect=attempts):

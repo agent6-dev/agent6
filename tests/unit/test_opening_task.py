@@ -71,7 +71,9 @@ def _prose() -> provider_types.ProviderResponse:
 class _Run:
     """Drive the real dispatcher and capture the notices on each provider request."""
 
-    def __init__(self, tmp_path: pathlib.Path, **harness: object) -> None:
+    def __init__(
+        self, tmp_path: pathlib.Path, *, went_quiet_max_nudges: int = 4, **role: object
+    ) -> None:
         repo = tmp_path / "repo"
         head = bridges._repo(repo)
         self.session = layout.SessionLayout(tmp_path / "state", "opening-job")
@@ -82,8 +84,9 @@ class _Run:
         events = event_log.EventSink(self.session.logs_path)
         config = config_model.Config.model_validate(
             {
+                "models": {"default": {"decompose": "off", **role}},
                 "sandbox": {"isolation": "none"},
-                "harness": {"prompt": {"decompose": "off"}, **harness},
+                "harness": {"went_quiet_max_nudges": went_quiet_max_nudges},
             }
         )
         self.worker = loop.Harness(

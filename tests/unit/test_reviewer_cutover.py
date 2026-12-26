@@ -441,17 +441,16 @@ backend = "openai"
 base_url = "{url}"
 [models.default]
 model = "p/base"
+verify = "never"
+decompose = "off"
 [sandbox]
 isolation = "none"
 protect_git = "off"
 run_commands = "deny"
 [review]
 when = "verify_fail"
-[harness.prompt]
-decompose = "off"
 [harness]
 verify.command = []
-verify.when = "never"
 ''')
         rc = entry.cli_main(["--config", str(config), "ask", "/review"])
     assert rc == 0

@@ -28,7 +28,7 @@ _EFFORT_MEANINGS: dict[str, pydantic.JsonValue] = {
 
 
 class RoleModel(pydantic.BaseModel):
-    """One role's provider, model and sampling settings."""
+    """One role's route, sampling settings and harness keys."""
 
     model_config = validation.MODEL_CONFIG
 
@@ -65,6 +65,90 @@ class RoleModel(pydantic.BaseModel):
             "on openai-compatible reasoning models, the model's own default elsewhere"
         ),
     )
+    verify: kinds.VerifyWhen = pydantic.Field(
+        json_schema_extra={
+            "choice_meanings": {
+                "finish": "Verify uncovered final tree at finish",
+                "turn": "Also verify uncovered trees after editing turns",
+                "never": "Model calls only, plus scoped retries",
+            }
+        },
+        default="never",
+        description=(
+            "When the harness runs the gate; the model can still call `run_verify_command`; "
+            "if the last gate times out, agent6 records `unverified` for the uncovered final "
+            "tree but can show `gate timed out`"
+        ),
+    )
+    decompose: Literal["off", "on"] = pydantic.Field(
+        json_schema_extra={
+            "choice_meanings": {
+                "off": "Add nothing",
+                "on": "Ask the model to plan subtasks before editing",
+            }
+        },
+        default="off",
+        description=(
+            "`on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with "
+            "planning hints in the first message and the focus banner; `bench/coreagent` "
+            "measured a gain on `mistral-small-3.2`"
+        ),
+    )
+    task_checkoff: bool = pydantic.Field(
+        default=True,
+        description="Request and apply task completions and additions from summaries; `false`: off",
+    )
+    settled_notice_after_turns: int = pydantic.Field(
+        default=3,
+        ge=0,
+        description=(
+            "Idle turns after an edit or a passing verify before one reminder to finish per idle "
+            "streak; `0`: off"
+        ),
+    )
+    stagnation_notice_after_s: float = pydantic.Field(
+        default=300.0,
+        ge=0.0,
+        description=(
+            "Seconds from the first turn after the start gate with no edit or verify before the "
+            "model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; "
+            "operator wait does not count"
+        ),
+    )
+    task_finish_retries: int = pydantic.Field(
+        default=3,
+        ge=0,
+        description=(
+            "Finish requests returned for open model-created tasks; `0`: off; operator-queued "
+            "tasks keep their three returns"
+        ),
+    )
+    task_stuck_notice_after_turns: int = pydantic.Field(
+        default=20,
+        ge=0,
+        description=(
+            "Turns between reminders to split or conclude the current task, up to three reminders "
+            "per task; `0`: off"
+        ),
+    )
+
+    @pydantic.field_validator("decompose", mode="before")
+    @classmethod
+    def _refuse_removed_auto(cls, value: object) -> object:
+        """Refuse the removed `auto`, which `config fill` wrote as the default before `off`.
+
+        Args:
+            value: The raw setting.
+
+        Returns:
+            The value unchanged.
+
+        Raises:
+            ValueError: The value is `auto`.
+        """
+        if value == "auto":
+            raise ValueError('removed value "auto"; set "off" (the default) or "on"')
+        return value
 
     @pydantic.field_serializer("model")
     def _serialize_route(self, model: str) -> str:
@@ -219,7 +303,7 @@ class ParallelConfig(pydantic.BaseModel):
 
 
 class PromptConfig(pydantic.BaseModel):
-    """The `[harness.prompt]` table: the system-prompt override and task decomposition."""
+    """The `[harness.prompt]` table: the system-prompt override."""
 
     model_config = validation.MODEL_CONFIG
 
@@ -231,38 +315,6 @@ class PromptConfig(pydantic.BaseModel):
             "unnamed"
         ),
     )
-    decompose: Literal["off", "on"] = pydantic.Field(
-        json_schema_extra={
-            "choice_meanings": {
-                "off": "Add nothing",
-                "on": "Ask the model to plan subtasks before editing",
-            }
-        },
-        default="off",
-        description=(
-            "`on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with "
-            "planning hints in the first message and the focus banner; `bench/coreagent` "
-            "measured a gain on `mistral-small-3.2`"
-        ),
-    )
-
-    @pydantic.field_validator("decompose", mode="before")
-    @classmethod
-    def _refuse_removed_auto(cls, value: object) -> object:
-        """Refuse the removed `auto`, which `config fill` wrote as the default before `off`.
-
-        Args:
-            value: The raw setting.
-
-        Returns:
-            The value unchanged.
-
-        Raises:
-            ValueError: The value is `auto`.
-        """
-        if value == "auto":
-            raise ValueError('removed value "auto"; set "off" (the default) or "on"')
-        return value
 
     @pydantic.model_validator(mode="after")
     def _check_system_prompt_file(self) -> PromptConfig:
@@ -288,7 +340,7 @@ class PromptConfig(pydantic.BaseModel):
 
 
 class VerifyConfig(pydantic.BaseModel):
-    """The `[harness.verify]` table: the gate command and when the harness runs it."""
+    """The `[harness.verify]` table: the gate command and what every role's gate shares."""
 
     model_config = validation.MODEL_CONFIG
 
@@ -314,26 +366,11 @@ class VerifyConfig(pydantic.BaseModel):
             "`run_command` uses `harness.command_checkin_s`"
         ),
     )
-    when: Literal["finish", "turn", "never"] = pydantic.Field(
-        json_schema_extra={
-            "choice_meanings": {
-                "finish": "Verify uncovered final tree at finish",
-                "turn": "Also verify uncovered trees after editing turns",
-                "never": "Model calls only, plus scoped retries",
-            }
-        },
-        default="never",
-        description=(
-            "When the harness runs the gate; the model can still call `run_verify_command`; "
-            "if the last gate times out, agent6 records `unverified` for the uncovered final "
-            "tree but can show `gate timed out`"
-        ),
-    )
     at_start: bool = pydantic.Field(
         default=False,
         description=(
             "Run the gate once before the first turn of a fresh run to check for existing "
-            'failures; needs `harness.verify.when = "finish"` or `"turn"` and '
+            'failures; needs `models.worker.verify = "finish"` or `"turn"` and '
             '`sandbox.run_commands` other than `"deny"`'
         ),
     )
@@ -405,39 +442,6 @@ class HarnessConfig(pydantic.BaseModel):
             "This many identical tool calls (same tool, same arguments) in a row end the run as "
             "`loop_guard_killed`; a notice comes every other turn from three on; `-1`: the notice "
             "only"
-        ),
-    )
-    stagnation_notice_after_s: float = pydantic.Field(
-        default=300.0,
-        ge=0.0,
-        description=(
-            "Seconds from the first turn after the start gate with no edit or verify before the "
-            "model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; "
-            "operator wait does not count"
-        ),
-    )
-    task_stuck_notice_after_turns: int = pydantic.Field(
-        default=20,
-        ge=0,
-        description=(
-            "Turns between reminders to split or conclude the current task, up to three reminders "
-            "per task; `0`: off"
-        ),
-    )
-    settled_notice_after_turns: int = pydantic.Field(
-        default=3,
-        ge=0,
-        description=(
-            "Idle turns after an edit or a passing verify before one reminder to finish per idle "
-            "streak; `0`: off"
-        ),
-    )
-    task_finish_retries: int = pydantic.Field(
-        default=3,
-        ge=0,
-        description=(
-            "Finish requests returned for open model-created tasks; `0`: off; operator-queued "
-            "tasks keep their three returns"
         ),
     )
     memory: Literal["write", "read", "off"] = pydantic.Field(
@@ -580,10 +584,6 @@ class CompactionConfig(pydantic.BaseModel):
             "results or restarts; `-1`: all; else at least `1`, which keeps signed thinking with "
             "an in-flight tool call"
         ),
-    )
-    task_checkoff: bool = pydantic.Field(
-        default=True,
-        description="Request and apply task completions and additions from summaries; `false`: off",
     )
     summary_max_tokens: int = pydantic.Field(
         gt=0,

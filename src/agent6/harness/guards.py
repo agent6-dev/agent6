@@ -240,7 +240,7 @@ def verify_settled(
     # The nudge promises that a finish ends the run; while a red gate that is the model's to
     # fix would send a finish back, it stays unspent for a green later in the streak.
     refused = state.verify.last_ok is False and finish_gates.red_gate_returns(
-        ctx.verify_when,
+        ctx.verify,
         ctx.verify_retries,
         state.verify,
         state.gates.verify_retries_used,

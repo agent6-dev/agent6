@@ -154,8 +154,10 @@ def test_compaction_thresholds_fixed_fallback_when_unknown(cache_home: pathlib.P
 
 
 def test_with_decompose_pins_value() -> None:
-    assert config_model.Config().with_decompose("on").harness.prompt.decompose == "on"
-    assert config_model.Config().with_decompose("off").harness.prompt.decompose == "off"
+    for value in ("on", "off"):
+        models = config_model.Config().with_decompose("worker", value).models
+        assert models.effective("worker").decompose == value
+        assert models.effective("planner").decompose == "off"
 
 
 def test_decompose_is_not_a_model_default(cache_home: pathlib.Path) -> None:
@@ -165,4 +167,4 @@ def test_decompose_is_not_a_model_default(cache_home: pathlib.Path) -> None:
             "models": {"worker": {"model": "o/mistralai/mistral-small-3.2-24b-instruct"}},
         }
     )
-    assert "harness.prompt.decompose" not in models_registry.resolved_adaptive_values(cfg)
+    assert "models.default.decompose" not in models_registry.resolved_adaptive_values(cfg)

@@ -360,7 +360,7 @@ def winner(
     Args:
         attempts: The ranked attempts.
         order: Their ids, best first.
-        harness_gate: Whether the harness runs the gate (`harness.verify.when` is not `never`).
+        harness_gate: Whether the harness runs the gate (the role's `verify` is not `never`).
 
     Returns:
         The winner's session id, or "".

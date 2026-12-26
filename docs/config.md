@@ -71,9 +71,7 @@ This preset pairs a smaller model with verification at finish:
 ```toml
 [presets.small.models.default]
 model = "openrouter/mistralai/mistral-small-3.2-24b-instruct"
-
-[presets.small.harness.verify]
-when = "finish"
+verify = "finish"
 ```
 
 ## `[budget]`
@@ -102,7 +100,6 @@ Only local compaction uses `summarizer`, `elision_gists` and the `keep_` setting
 | `keep_recent_turns` | `-1` | Local restart: keep up to N consecutive replies with their inputs and paired results, newest first; -1: no count limit; 0: keep no optional turns |
 | `keep_recent_chars` | `80000` | At a local restart, the character cap shared by kept messages and recent turns; the newest turn stays whole even past the cap; `0`: keep nothing optional |
 | `keep_thinking_turns` | `-1` | Newest assistant turns that keep their thinking when local compaction rewrites results or restarts; `-1`: all; else at least `1`, which keeps signed thinking with an in-flight tool call |
-| `task_checkoff` | `true` | Request and apply task completions and additions from summaries; `false`: off |
 | `summary_max_tokens` | `2048` | Output-token cap for either summary writer and for gist distillation; smaller caps overridden by a reasoning model's per-call floor for reasoning tokens; no cap accepted by the chatgpt backend |
 | `elision_gists` | `true` | Replace a large `read_file` result with a model-written gist before a bare placeholder; gists go too under continued pressure; `false`: placeholders at once |
 
@@ -162,10 +159,6 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `max_turns` | `-1` | loop turns per execution before stop reason `max_turns`; `harness.max_turns = -1`: unlimited; fresh allowance on resume |
 | `went_quiet_max_nudges` | `4` | Empty turns (no text, no tool call) re-asked per streak, reasoning-starvation bursts included; 0 ends the run on the first. |
 | `loop_guard_kill_threshold` | `10` | This many identical tool calls (same tool, same arguments) in a row end the run as `loop_guard_killed`; a notice comes every other turn from three on; `-1`: the notice only |
-| `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; operator wait does not count |
-| `task_stuck_notice_after_turns` | `20` | Turns between reminders to split or conclude the current task, up to three reminders per task; `0`: off |
-| `settled_notice_after_turns` | `3` | Idle turns after an edit or a passing verify before one reminder to finish per idle streak; `0`: off |
-| `task_finish_retries` | `3` | Finish requests returned for open model-created tasks; `0`: off; operator-queued tasks keep their three returns |
 | `memory` | `"write"` | Access to repository memory; agent6 reads and records operator rulings even when facts are read-only; `off` limits `read_session` to this session and its direct children<ul><li><code>write</code>: Read facts and let a run write</li><li><code>read</code>: Read facts without writing</li><li><code>off</code>: Skip facts and operator rulings</li></ul> |
 | `command_checkin_s` | `900.0` | Seconds before the model's `run_command` comes back as a still-running background job; also caps each `read_background` wait; `0`: no hand-back, no wait cap, and a foreground command dies at 600 s |
 | `standing_patience` | `-1` | Fruitless standing-goal re-entries in a row (no tool call ran) before a soft end stands; `-1`: never, so only the budget, turn cap or operator ends the run; `0`: the first one ends it |
@@ -185,7 +178,6 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | Field | Default | Meaning |
 |---|---|---|
 | `system_prompt_file` | `""` | A file that replaces run mode's built-in base system prompt, tool contracts included; agent6 still appends its dynamic blocks and warns at start when a core tool goes unnamed |
-| `decompose` | `"off"` | `on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with planning hints in the first message and the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Add nothing</li><li><code>on</code>: Ask the model to plan subtasks before editing</li></ul> |
 
 ### `[harness.verify]`
 
@@ -193,8 +185,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 |---|---|---|
 | `command` | `"auto"` | Command (argv, no shell) that checks whether a step passed; `auto` on resume reuses the recorded gate; `[]`: no gate on a run or resume, none inferred or adopted<ul><li><code>auto</code>: Inferred and printed per run, else gateless</li></ul> |
 | `timeout_s` | `600.0` | Seconds before agent6 stops a verify or metric command, leaving no verdict; pytest may retry fewer tests (harness call or model's `run_verify_command`); `run_command` uses `harness.command_checkin_s` |
-| `when` | `"never"` | When the harness runs the gate; the model can still call `run_verify_command`; if the last gate times out, agent6 records `unverified` for the uncovered final tree but can show `gate timed out`<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify uncovered trees after editing turns</li><li><code>never</code>: Model calls only, plus scoped retries</li></ul> |
-| `at_start` | `false` | Run the gate once before the first turn of a fresh run to check for existing failures; needs `harness.verify.when = "finish"` or `"turn"` and `sandbox.run_commands` other than `"deny"` |
+| `at_start` | `false` | Run the gate once before the first turn of a fresh run to check for existing failures; needs `models.worker.verify = "finish"` or `"turn"` and `sandbox.run_commands` other than `"deny"` |
 | `retries` | `2` | How many times the harness returns a failed gate at finish to the model; `0`: end on the first failure; a gate that failed at the start gets no retries unless it passed during the run |
 
 ## `[machine]`
@@ -244,7 +235,7 @@ Every model call requires a `models.default.model` route.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `default` | none | required route for every model call; set with `agent6 model default PROVIDER/MODEL`; the only fallback for each role's unset model, effort and temperature |
+| `default` | none | required route for every model call; set with `agent6 model default PROVIDER/MODEL`; the only fallback for each role's unset fields |
 | `helper` | none | model for helper summaries (`compaction.summarizer`), gisting (`compaction.elision_gists`), and verify-command inference; unset fields take `models.default` |
 | `worker` | none | model for `agent6 run`, `agent6 ask`, their resumes, machine agent states and the model-written squash message; unset fields take `models.default` |
 | `reviewer` | none | model for in-loop reviewers without a route, the `sessions compare` and `--parallel` judge, and `sessions review`; unset fields take `models.default` |
@@ -256,6 +247,13 @@ Every model call requires a `models.default.model` route.
 | `model` | `""` | The `provider/model` route: a `[providers.<name>]` entry, a slash, then the model id as written; required in `models.default`, inherited by the other roles |
 | `temperature` | none | Sampling temperature, `0.0` to `2.0`; unset sends none; refused at load on `chatgpt` and `claude_code`, and on `anthropic` when `effort` enables thinking |
 | `effort` | `"auto"` | Reasoning effort; an unsupported explicit level refuses the call; `auto`: `low` on openai-compatible reasoning models, the model's own default elsewhere<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
+| `verify` | `"never"` | When the harness runs the gate; the model can still call `run_verify_command`; if the last gate times out, agent6 records `unverified` for the uncovered final tree but can show `gate timed out`<ul><li><code>finish</code>: Verify uncovered final tree at finish</li><li><code>turn</code>: Also verify uncovered trees after editing turns</li><li><code>never</code>: Model calls only, plus scoped retries</li></ul> |
+| `decompose` | `"off"` | `on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with planning hints in the first message and the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`<ul><li><code>off</code>: Add nothing</li><li><code>on</code>: Ask the model to plan subtasks before editing</li></ul> |
+| `task_checkoff` | `true` | Request and apply task completions and additions from summaries; `false`: off |
+| `settled_notice_after_turns` | `3` | Idle turns after an edit or a passing verify before one reminder to finish per idle streak; `0`: off |
+| `stagnation_notice_after_s` | `300.0` | Seconds from the first turn after the start gate with no edit or verify before the model gets one notice against a recall spiral (few calls, long reasoning); `0`: off; operator wait does not count |
+| `task_finish_retries` | `3` | Finish requests returned for open model-created tasks; `0`: off; operator-queued tasks keep their three returns |
+| `task_stuck_notice_after_turns` | `20` | Turns between reminders to split or conclude the current task, up to three reminders per task; `0`: off |
 
 ## `[notify]` (optional)
 

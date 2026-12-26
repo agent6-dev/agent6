@@ -274,9 +274,8 @@ def resume_defaults(
 def model_picker_role(key: str) -> str | None:
     """Return the role whose model a config key sets, or None for any other key.
 
-    The one rule every config editor reads: `models.<role>` (a role not yet configured is
-    one leaf) and `models.<role>.model` both open the model picker for that role, a role the
-    key would add included.
+    The one rule every config editor reads: `models.<role>.model` opens the model picker for
+    that role, a role the key would add included.
 
     Args:
         key: The dotted config key.
@@ -285,7 +284,7 @@ def model_picker_role(key: str) -> str | None:
         The role, or None.
     """
     parts = io.split_key(key)
-    if parts[0] != "models" or len(parts) == 1 or parts[2:] not in ([], ["model"]):
+    if len(parts) != 3 or parts[0] != "models" or parts[2] != "model":
         return None
     return None if provider_config.role_name_refusal(parts[1]) else parts[1]
 

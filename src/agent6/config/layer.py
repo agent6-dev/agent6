@@ -641,7 +641,11 @@ def materialize(
         selected = {
             leaf
             for leaf, value in layer_data.config_leaves(config).items()
-            if leaf in explicit_leaves or leaf not in defaults or value != defaults[leaf]
+            if leaf in explicit_leaves
+            or leaf not in defaults
+            or value != defaults[leaf]
+            # The dump holds a role's field only where it is set, over `models.default`'s.
+            or leaf.startswith("models.")
         }
 
         def select_leaves(table: dict[str, object], prefix: str = "") -> dict[str, object]:

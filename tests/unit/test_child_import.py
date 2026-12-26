@@ -56,7 +56,7 @@ def _config(
     return model.Config.model_validate(
         {
             "providers": {"p": {"backend": "openai", "base_url": url}},
-            "models": {"default": {"model": "p/base"}},
+            "models": {"default": {"model": "p/base", "verify": "never"}},
             "git": {
                 "backend": backend,
                 "control": control,
@@ -64,7 +64,7 @@ def _config(
                 "worktree": {"base_dir": str(tmp_path / "clones")},
             },
             "sandbox": {"isolation": isolation, "run_commands": "allow"},
-            "harness": {"parallel": {"tool": True}, "verify": {"when": "never"}, "max_turns": 6},
+            "harness": {"parallel": {"tool": True}, "max_turns": 6},
             "review": {"when": "never"},
         }
     )

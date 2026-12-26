@@ -58,13 +58,13 @@ def _tools(
 ) -> session_runtime.SessionTools:
     cfg = config_model.Config.model_validate(
         {
+            "models": {"default": {"verify": "finish"}},
             "sandbox": {"isolation": isolation, "network": "auto", "run_commands": "allow"},
             "harness": {
                 "verify": {
                     "command": verify_command,
                     "retries": verify_retries,
                     "at_start": True,
-                    "when": "finish",
                 },
                 "command_checkin_s": 0,
                 "max_turns": 2,
@@ -192,7 +192,13 @@ def resumed(
     monkeypatch.chdir(workspace)
     cfg = config_model.Config.model_validate(
         {
-            "models": {"default": {"model": "anthropic/claude-test"}},
+            "models": {
+                "default": {
+                    "model": "anthropic/claude-test",
+                    "verify": "finish",
+                    "decompose": "off",
+                }
+            },
             "sandbox": {"isolation": "none", "network": "host", "run_commands": "allow"},
             "git": {
                 "commit_per_turn": False,
@@ -200,10 +206,9 @@ def resumed(
                 "worktree": {"setup_command": ["/bin/true"]},
             },
             "harness": {
-                "verify": {"command": ["/bin/true"], "at_start": True, "when": "finish"},
+                "verify": {"command": ["/bin/true"], "at_start": True},
                 "command_checkin_s": 0,
                 "max_turns": 6,
-                "prompt": {"decompose": "off"},
             },
             "review": {"when": "never"},
         }

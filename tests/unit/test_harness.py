@@ -214,12 +214,12 @@ def _wf(
         "config": mock.MagicMock(
             git=_GIT_STUB,
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(task_stuck_notice_after_turns=20),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
-                task_stuck_notice_after_turns=20,
                 parallel=config_model.Config().harness.parallel,
             ),
         ),
@@ -352,10 +352,11 @@ class _EventCapture:
 
 def _cfg_with_verify() -> Any:
     return mock.MagicMock(
+        models=turn_context.role_models(),
         harness=mock.MagicMock(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=mock.MagicMock(command=("true",), when="never", at_start=True, retries=2),
+            verify=mock.MagicMock(command=("true",), at_start=True, retries=2),
             prompt=mock.MagicMock(system_prompt_file=""),
         ),
     )
@@ -1206,12 +1207,11 @@ def test_the_metric_is_sampled_once_per_state_of_the_tree(tmp_path: pathlib.Path
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -1297,11 +1297,11 @@ def test_drive_loop_auto_runs_metric_after_verify_pass(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -1380,11 +1380,11 @@ def test_drive_loop_tracks_turns_reached(tmp_path: pathlib.Path) -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -1500,11 +1500,11 @@ def test_provider_error_summary_is_concise_not_the_raw_body(tmp_path: pathlib.Pa
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -1560,11 +1560,11 @@ def test_fatal_provider_error_ends_the_run_with_its_text(tmp_path: pathlib.Path)
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -1659,7 +1659,8 @@ def test_the_first_model_call_carries_the_red_start_gate(
         dispatcher=dispatcher,
         call=provider_call.CallSettings(retry_count=0, retry_delay_s=0),
     )
-    wf.config.harness.verify.command, wf.config.harness.verify.when = ("pytest",), "finish"
+    wf.config.harness.verify.command = ("pytest",)
+    wf.config.models = turn_context.role_models(verify="finish")
 
     result = loop_drive.drive_loop(
         wf,
@@ -1794,12 +1795,11 @@ def test_resume_seeded_steer_drives_a_finished_run(tmp_path: pathlib.Path) -> No
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -1851,12 +1851,11 @@ def test_resume_without_steer_does_not_poll_up_front(tmp_path: pathlib.Path) -> 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     # No steer callables: steer_requested() is False, so the up-front check is a no-op.
@@ -1929,11 +1928,11 @@ def test_drive_loop_auto_metric_unexecutable_aborts_gracefully(tmp_path: pathlib
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -1999,11 +1998,11 @@ def test_a_denied_auto_metric_is_withheld_for_the_rest_of_the_run(tmp_path: path
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -2100,11 +2099,11 @@ def test_drive_loop_no_verified_commit_when_edit_follows_verify_in_turn(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -2147,9 +2146,9 @@ def test_drive_loop_no_verified_commit_when_edit_follows_verify_in_turn(
 
 
 def test_an_editing_turn_checkpoints_whatever_the_gate_policy(tmp_path: pathlib.Path) -> None:
-    """Per-turn checkpoints do not depend on `harness.verify.when`.
+    """Per-turn checkpoints do not depend on `models.worker.verify`.
 
-    With a gate and `harness.verify.when = "never"`, an editing turn the model did not verify
+    With a gate and `models.worker.verify = "never"`, an editing turn the model did not verify
     committed nothing until the final checkpoint, so `/undo` and `fork --at-turn` had no turn to
     cut at and the settled nudge never armed.
     """
@@ -2181,11 +2180,11 @@ def test_an_editing_turn_checkpoints_whatever_the_gate_policy(tmp_path: pathlib.
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=False,
                 retries=2,
                 command=("true",),
@@ -2230,17 +2229,17 @@ def test_worker_max_tokens_starvation_backoff() -> None:
     A one-off quiet keeps the full recovery room; non-metric runs are unaffected.
     """
     metric_cfg = types.SimpleNamespace(
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
                 timeout_s=60.0,
             ),
-        )
+        ),
     )
     wf = _wf(metric=directive.parse_metric_spec(r"minimize -- score"), config=metric_cfg)
     full = max(wf.call.per_call_max_tokens, wf.call.metric_task_max_tokens)
@@ -2274,11 +2273,11 @@ def test_worker_max_tokens_starvation_backoff() -> None:
         config=types.SimpleNamespace(
             git=_GIT_STUB,
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(),
             harness=types.SimpleNamespace(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
                 verify=types.SimpleNamespace(
-                    when="never",
                     at_start=True,
                     retries=2,
                     command=("true",),
@@ -2345,11 +2344,11 @@ def test_drive_loop_starvation_backoff_breaks_the_spiral(tmp_path: pathlib.Path)
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -2427,11 +2426,11 @@ def test_drive_loop_finishes_on_metric_plateau(tmp_path: pathlib.Path) -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -2521,11 +2520,11 @@ def test_drive_loop_plateau_nudges_before_stopping(tmp_path: pathlib.Path) -> No
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -2619,11 +2618,11 @@ def test_drive_loop_plateau_final_nudge_fires_in_final_budget_slice(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -2793,11 +2792,11 @@ def test_drive_loop_verify_settled_nudges_once_and_runs_on(tmp_path: pathlib.Pat
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -2906,11 +2905,11 @@ def test_drive_loop_verify_settled_does_not_fire_before_first_verify(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -2963,11 +2962,11 @@ def test_drive_loop_verify_settled_neutral_on_reverify(tmp_path: pathlib.Path) -
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3039,11 +3038,11 @@ def test_drive_loop_verify_settled_dormant_on_metric_runs(tmp_path: pathlib.Path
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3134,11 +3133,11 @@ def test_a_batch_count_on_the_score_line_cannot_end_a_plateau_with_budget_left(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3213,11 +3212,11 @@ def test_drive_loop_rejects_early_finish_while_budget_high(tmp_path: pathlib.Pat
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3282,11 +3281,11 @@ def test_drive_loop_honors_finish_without_budget_signal(tmp_path: pathlib.Path) 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3363,11 +3362,11 @@ def test_tool_calls_after_finish_session_are_not_executed(tmp_path: pathlib.Path
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3450,11 +3449,11 @@ def test_only_a_typed_target_allows_an_early_finish(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3567,11 +3566,11 @@ def test_worker_max_tokens_lifts_cap_on_metric_runs() -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3595,11 +3594,11 @@ def test_worker_max_tokens_keeps_default_without_metric() -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3622,11 +3621,11 @@ def test_worker_max_tokens_keeps_default_in_plan_mode() -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -3988,7 +3987,7 @@ def test_task_finish_gate_nudges_open_subtasks_then_caps() -> None:
     }
     wf = _wf(curator=_FakeGraph(nodes))
     st = _state()
-    for i in range(1, wf.config.harness.task_finish_retries + 1):
+    for i in range(1, wf.driver.task_finish_retries + 1):
         nudge = finish_gates.task_finish_nudge(
             wf.operator_tasks.at_finish(None).blocking, st.gates, 3
         )
@@ -4402,7 +4401,7 @@ def test_surface_current_task_stuck_nudge_fires_periodically_then_caps() -> None
         }
     )
     wf = _wf(curator=cur)
-    interval = wf.config.harness.task_stuck_notice_after_turns
+    interval = wf.driver.task_stuck_notice_after_turns
     st = _state()
     messages: list[dict[str, Any]] = []
     # One nudge after the first period, but not before it.
@@ -4426,7 +4425,7 @@ def test_surface_current_task_stuck_nudge_resets_on_progress() -> None:
         "b": {"parent_id": "root", "status": "pending", "title": "b"},
     }
     wf = _wf(curator=_FakeCurator(nodes))
-    interval = wf.config.harness.task_stuck_notice_after_turns
+    interval = wf.driver.task_stuck_notice_after_turns
     st = _state()
     messages: list[dict[str, Any]] = []
     for _ in range(interval - 1):  # grind almost to the threshold on a
@@ -4634,11 +4633,11 @@ def test_stop_request_ends_the_run_at_the_step_boundary(tmp_path: pathlib.Path) 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -4736,12 +4735,11 @@ def test_drive_loop_resurfaces_current_task_after_compaction(tmp_path: pathlib.P
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(task_stuck_notice_after_turns=20),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            task_stuck_notice_after_turns=20,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -5540,11 +5538,11 @@ def test_drive_loop_summarizes_midrun_then_completes(tmp_path: pathlib.Path) -> 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -5664,12 +5662,11 @@ def test_drive_loop_gateless_run_is_nudged_after_commit(tmp_path: pathlib.Path) 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -5706,11 +5703,11 @@ def test_resume_snapshot_carries_verify_command(tmp_path: pathlib.Path) -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("pytest", "-q"),
@@ -5763,12 +5760,11 @@ def test_save_resume_snapshot_degrades_on_unwritable_state_dir(tmp_path: pathlib
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(resume_state_path=snap, config=config, logger=logs.append)
@@ -5849,12 +5845,11 @@ def test_question_nudge_then_accept(tmp_path: pathlib.Path) -> None:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -5987,11 +5982,11 @@ def test_drive_loop_no_progress_silent_when_failures_differ(tmp_path: pathlib.Pa
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6072,11 +6067,11 @@ def test_drive_loop_no_progress_stops_after_unheeded_interventions(tmp_path: pat
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6131,11 +6126,11 @@ def test_drive_loop_silent_finish_on_untouched_tree_is_nudged(tmp_path: pathlib.
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6201,11 +6196,11 @@ def test_drive_loop_silent_finish_after_real_work_is_honored(tmp_path: pathlib.P
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6290,11 +6285,11 @@ def test_drive_loop_no_progress_defers_to_metric_runs(tmp_path: pathlib.Path) ->
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6366,11 +6361,11 @@ def test_drive_loop_leaves_result_deduplication_to_its_compactor(
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6459,11 +6454,11 @@ def test_drive_loop_tool_error_ladder_nudges_then_stops(tmp_path: pathlib.Path) 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6551,11 +6546,11 @@ def test_drive_loop_denial_streak_gets_policy_nudge_not_malformed(tmp_path: path
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6623,11 +6618,11 @@ def test_drive_loop_tool_error_streak_resets_on_success(tmp_path: pathlib.Path) 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6832,11 +6827,11 @@ def test_tool_error_spiral_stops_without_blaming_the_sandbox(tmp_path: pathlib.P
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -6890,12 +6885,11 @@ def test_drive_loop_interactive_stop_never_ends_passed(tmp_path: pathlib.Path) -
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     events: list[dict[str, Any]] = []
@@ -6960,12 +6954,11 @@ def test_drive_loop_interactive_exit_ends_steer_exit(tmp_path: pathlib.Path) -> 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     events: list[dict[str, Any]] = []
@@ -7030,12 +7023,11 @@ def test_drive_loop_repl_undo_takes_the_steer_undo_path(tmp_path: pathlib.Path) 
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     events: list[dict[str, Any]] = []
@@ -7126,7 +7118,11 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
     dispatcher = DispatcherStub()
     wf = _wf(
         root=tmp_path,
-        config=config_model.Config.model_validate({"harness": {"verify": {"when": when}}}),
+        config=config_model.Config.model_validate(
+            {
+                "models": {"default": {"verify": when}},
+            }
+        ),
         mode="run",
         provider=provider,
         dispatcher=dispatcher,
@@ -7147,7 +7143,7 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
     assert (edit["type"], edit["tool_use_id"]) == ("tool_result", "e1")
     assert notice["text"] == (
         '<harness topic="verify">A verify command was adopted: `python3 -m pytest -q`. '
-        f'`harness.verify.when` is `"{when}"`.</harness>'
+        f'`models.worker.verify` is `"{when}"`.</harness>'
     )
     assert result.completed is True
     assert dispatcher.gate_runs == runs
@@ -7276,12 +7272,11 @@ def test_reachability_note_fires_on_repeated_jail_exec_failure(tmp_path: pathlib
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -7337,12 +7332,11 @@ def test_reachability_note_never_fires_on_a_validation_error(tmp_path: pathlib.P
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
-            verify=types.SimpleNamespace(
-                when="never", at_start=True, retries=2, command="auto", timeout_s=60.0
-            ),
+            verify=types.SimpleNamespace(at_start=True, retries=2, command="auto", timeout_s=60.0),
         ),
     )
     wf = _wf(
@@ -7467,11 +7461,11 @@ def test_stop_request_honored_after_a_prose_turn(tmp_path: pathlib.Path) -> None
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -7581,10 +7575,11 @@ def test_a_red_verify_finish_still_passes_its_root_tasks() -> None:
         config=mock.MagicMock(
             git=_GIT_STUB,
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=("false",), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=("false",), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -8187,11 +8182,11 @@ def _loop_config() -> Any:
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -9203,7 +9198,7 @@ def test_the_focus_surface_fits_a_standing_task(tmp_path: pathlib.Path) -> None:
     conversation = loop_conversation.Conversation()
     conversation.notice("TASK: keep the fleet green")
 
-    for _ in range(wf.config.harness.task_stuck_notice_after_turns + 2):
+    for _ in range(wf.driver.task_stuck_notice_after_turns + 2):
         loop_prepare.maybe_surface_current_task(wf, conversation, state)
 
     texts = [
@@ -9301,11 +9296,11 @@ def test_a_turn_declaring_two_ends_reviewers_the_panel_once(tmp_path: pathlib.Pa
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="never",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -9357,7 +9352,7 @@ def test_a_turn_declaring_two_ends_reviewers_the_panel_once(tmp_path: pathlib.Pa
 def test_a_gate_nobody_may_run_leaves_the_run_gateless_for_commits(tmp_path: pathlib.Path) -> None:
     """`run_commands = "deny"` withholds the verify gate from the harness and the model alike.
 
-    Gate presence has one owner, so under `harness.verify.when = "turn"` editing turns still commit.
+    Gate presence has one owner, so under `verify = "turn"` editing turns still commit.
     """
 
     class ProviderStub:
@@ -9391,11 +9386,11 @@ def test_a_gate_nobody_may_run_leaves_the_run_gateless_for_commits(tmp_path: pat
         sandbox=types.SimpleNamespace(hide_paths=()),
         git=_GIT_STUB,
         budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+        models=turn_context.role_models(verify="turn"),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
-                when="turn",
                 at_start=True,
                 retries=2,
                 command=("true",),
@@ -9473,9 +9468,10 @@ def test_a_denied_gate_is_never_replaced_by_an_adopted_one(tmp_path: pathlib.Pat
 
     cfg = config_model.Config.model_validate(
         {
+            "models": {"default": {"verify": "turn"}},
             "harness": {
-                "verify": {"command": ["configured-gate"], "when": "turn"},
-            }
+                "verify": {"command": ["configured-gate"]},
+            },
         }
     )
     dispatcher = DispatcherStub()

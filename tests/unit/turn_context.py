@@ -6,18 +6,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from agent6.config import harness_config
+from agent6.config import harness_config, model_roles
 from agent6.harness import advice, loop_state
 
+# A run's guards under `[harness]`.
 GUARD_DEFAULTS = harness_config.HarnessConfig().model_dump(
-    include={
-        "loop_guard_kill_threshold",
-        "settled_notice_after_turns",
-        "stagnation_notice_after_s",
-        "task_finish_retries",
-        "went_quiet_max_nudges",
-    }
+    include={"loop_guard_kill_threshold", "went_quiet_max_nudges"}
 )
+# The driving role's keys that a turn reads.
+_ROLE_DEFAULTS = harness_config.RoleModel().model_dump(
+    include={"settled_notice_after_turns", "stagnation_notice_after_s", "task_finish_retries"}
+)
+
+
+def role_models(**keys: Any) -> model_roles.ModelsConfig:
+    """`[models]` with these harness keys in `models.default`, for a stub config."""
+    return model_roles.ModelsConfig(default=harness_config.RoleModel(**keys))
 
 
 def _never_rejected(_turn: loop_state.TurnState, _ending: str) -> bool:
@@ -34,7 +38,8 @@ def turn_context(**overrides: Any) -> advice.TurnContext:
         "turn": 1,
         "execution_start": 1,
         **GUARD_DEFAULTS,
-        "verify_when": "finish",
+        **_ROLE_DEFAULTS,
+        "verify": "finish",
         "verify_retries": 2,
         "finish_validator": None,
         "metric": None,

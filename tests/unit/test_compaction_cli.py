@@ -51,11 +51,10 @@ def test_cli_compaction_cost_matches_the_receipt(
         cfg.parent.mkdir(parents=True)
         cfg.write_text(
             f'[providers.test]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
-            '[models.default]\nmodel = "test/smoke"\n'
+            '[models.default]\nmodel = "test/smoke"\nverify = "never"\ndecompose = "off"\n'
             '[sandbox]\nisolation = "none"\nprotect_git = "off"\nrun_commands = "deny"\n'
             '[git]\ncontrol = "model"\n[review]\nwhen = "never"\n'
-            '[harness.verify]\nwhen = "never"\nat_start = false\n'
-            '[harness.prompt]\ndecompose = "off"\n'
+            "[harness.verify]\nat_start = false\n"
             "[compaction]\ndrop_at_chars = 6000\nsummarize_at_chars = 1000000\n"
             "elision_gists = false\n"
         )

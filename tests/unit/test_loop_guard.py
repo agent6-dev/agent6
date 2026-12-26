@@ -77,10 +77,11 @@ def _build_wf(
         ),
         config=mock.MagicMock(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -287,10 +288,11 @@ def test_loop_guard_kills_run_when_streak_passes_threshold(tmp_path: pathlib.Pat
         chain=run_chain.RunChain(repo),
         config=mock.MagicMock(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -331,10 +333,11 @@ def test_loop_guard_kill_disabled_when_threshold_is_minus_one(tmp_path: pathlib.
         chain=run_chain.RunChain(repo),
         config=mock.MagicMock(
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -351,6 +354,11 @@ def test_loop_guard_kill_disabled_when_threshold_is_minus_one(tmp_path: pathlib.
     assert provider.call.call_count == 7
 
 
+def _role(wf: loop.Harness, **keys: Any) -> None:
+    """Run the harness's role with these keys."""
+    wf.config.models = turn_context.role_models(**keys)
+
+
 def _knobs(cfg: Any, **knobs: Any) -> Any:
     """The mocked config with `[harness]` guard knobs set."""
     for key, value in knobs.items():
@@ -361,7 +369,7 @@ def _knobs(cfg: Any, **knobs: Any) -> Any:
 def _gated_wf(
     repo: pathlib.Path, provider: mock.MagicMock, dispatcher: mock.MagicMock, **kw: Any
 ) -> loop.Harness:
-    """Return a harness with a gate it never runs itself (`harness.verify.when = "never"`).
+    """Return a harness with a gate it never runs itself (`models.worker.verify = "never"`).
 
     An editing turn is checkpointed on the chain whatever the gate policy, so a run_command-authored
     edit reaches git at its turn, and an abnormal end checkpoints whatever is left.
@@ -386,10 +394,11 @@ def _gated_wf(
                     trailer="",
                 ),
             ),
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=("true",), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=("true",), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -615,7 +624,7 @@ def test_stagnation_notice_fires_once_without_attempts(tmp_path: pathlib.Path) -
     )
     dispatcher.dispatch.return_value = results.RawResult({"content": "x"})
     wf = _build_wf(repo, provider, dispatcher)
-    wf.config = _knobs(wf.config, stagnation_notice_after_s=1e-9)
+    _role(wf, stagnation_notice_after_s=1e-9)
     result = wf.run("investigate")
     assert result.completed is True
     notices = _stagnation_blocks(_final_messages(provider))
@@ -637,7 +646,7 @@ def test_stagnation_notice_fires_once_without_attempts(tmp_path: pathlib.Path) -
     no_commands.command_policy.return_value = "deny"
     wf3 = _build_wf(repo, denied, no_commands)
     wf3.config.harness.verify.command = ("true",)
-    wf3.config = _knobs(wf3.config, stagnation_notice_after_s=1e-9)
+    _role(wf3, stagnation_notice_after_s=1e-9)
     wf3.run("investigate")
     denied_notice = _stagnation_blocks(_final_messages(denied))[0]
     assert "the edit tools have made no workspace change" in denied_notice
@@ -651,7 +660,7 @@ def test_stagnation_notice_fires_once_without_attempts(tmp_path: pathlib.Path) -
     )
     wf2 = _build_wf(repo, gated, dispatcher)
     wf2.config.harness.verify.command = ("true",)
-    wf2.config = _knobs(wf2.config, stagnation_notice_after_s=1e-9)
+    _role(wf2, stagnation_notice_after_s=1e-9)
     wf2.run("investigate")
     assert "no verify has passed or failed" in _stagnation_blocks(_final_messages(gated))[0]
 
@@ -680,7 +689,7 @@ def test_stagnation_ignores_time_blocked_on_the_operator(tmp_path: pathlib.Path)
 
     dispatcher.dispatch.side_effect = dispatch
     wf = _build_wf(repo, provider, dispatcher)
-    wf.config = _knobs(wf.config, stagnation_notice_after_s=1e-9)
+    _role(wf, stagnation_notice_after_s=1e-9)
     result = wf.run("investigate")
     assert result.completed is True
     assert _stagnation_blocks(_final_messages(provider)) == []
@@ -704,7 +713,7 @@ def test_stagnation_counts_from_the_window_not_from_the_start_gates_approval(
     )  # waited on before the first turn
     dispatcher.dispatch.return_value = results.RawResult({"content": "x"})
     wf = _build_wf(repo, provider, dispatcher)
-    wf.config = _knobs(wf.config, stagnation_notice_after_s=1e-9)
+    _role(wf, stagnation_notice_after_s=1e-9)
     assert wf.run("investigate").completed is True
     assert len(_stagnation_blocks(_final_messages(provider))) == 1
 
@@ -748,8 +757,7 @@ def test_stagnation_ignores_the_start_gates_time(
     dispatcher.run_verify.side_effect = run_verify
     wf = _build_wf(repo, provider, dispatcher)
     wf.config.harness.verify.command = ("true",)
-    wf.config.harness.verify.when = "finish"
-    wf.config = _knobs(wf.config, stagnation_notice_after_s=0.9)
+    _role(wf, verify="finish", stagnation_notice_after_s=0.9)
     wf.run("investigate")
     assert gates[0] == 124
     assert _stagnation_blocks(_final_messages(provider)) == []
@@ -797,8 +805,8 @@ def test_stagnation_ignores_the_finish_gates_time(
     ).stdout.strip()
     wf.chain = dataclasses.replace(wf.chain, base_sha=head)
     verify = wf.config.harness.verify
-    verify.command, verify.when, verify.at_start, verify.retries = ("true",), "finish", False, 1
-    wf.config = _knobs(wf.config, stagnation_notice_after_s=0.9)
+    verify.command, verify.at_start, verify.retries = ("true",), False, 1
+    _role(wf, verify="finish", stagnation_notice_after_s=0.9)
     logged: list[str] = []
     wf.logger = logged.append
     result = wf.run("check the gate")
@@ -824,7 +832,7 @@ def test_stagnation_notice_suppressed_by_an_edit(tmp_path: pathlib.Path) -> None
     )
     dispatcher.dispatch.return_value = results.RawResult({"content": "x"})
     wf = _build_wf(repo, provider, dispatcher)
-    wf.config = _knobs(wf.config, stagnation_notice_after_s=1e-9)
+    _role(wf, stagnation_notice_after_s=1e-9)
     result = wf.run("fix it")
     assert result.completed is True
     assert _stagnation_blocks(_final_messages(provider)) == []
@@ -848,7 +856,7 @@ def test_stagnation_notice_zero_disables(tmp_path: pathlib.Path) -> None:
     )
     dispatcher.dispatch.return_value = results.RawResult({"content": "x"})
     wf = _build_wf(repo, provider, dispatcher)
-    wf.config = _knobs(wf.config, stagnation_notice_after_s=0.0)
+    _role(wf, stagnation_notice_after_s=0.0)
     result = wf.run("look around")
     assert result.completed is True
     assert _stagnation_blocks(_final_messages(provider)) == []

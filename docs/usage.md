@@ -171,11 +171,11 @@ The verify command is the success gate.
 
 - Pin one with `harness.verify.command` or `agent6 init`; with `"auto"`, the default, each run infers one and prints it, or runs gateless when nothing is inferable.
 - `harness.verify.command = []` runs gateless: nothing is inferred or adopted.
-- By default (`harness.verify.when = "never"`), the model starts the gate with `run_verify_command`.
+- By default (`models.default.verify = "never"`), the model starts the gate with `run_verify_command`.
   If the model skips a configured gate, `finish_session` can read `finished · unverified` and [exit 0](cli.md#exit-codes-and-end-reasons).
-- `harness.verify.when = "finish"` asks the harness to run the gate at finish if the tree has no verdict.
+- `models.default.verify = "finish"` asks the harness to run the gate at finish if the tree has no verdict.
   `"turn"` also runs it after edits that no verdict covers.
-- [`[harness.verify]`](config.md#harnessverify) has `harness.verify.when` and the other gate settings.
+- [`[harness.verify]`](config.md#harnessverify) has the other gate settings.
 
 With `harness.verify.command = "auto"`, each run takes the first command it finds, in this order, and prints it:
 

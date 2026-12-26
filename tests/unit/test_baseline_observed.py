@@ -32,12 +32,12 @@ def _wf(*, head: str = _BASE, clean: bool = True) -> loop.Harness:
     object.__setattr__(wf, "emit", _quiet)
     wf.config = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
         sandbox=types.SimpleNamespace(hide_paths=()),
+        models=turn_context.role_models(verify="finish"),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 command=("pytest",),
-                when="finish",
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
@@ -109,7 +109,7 @@ def _start_wf(
 ) -> tuple[loop.Harness, mock.MagicMock]:
     wf = _wf()
     wf.mode = "run"
-    wf.config.harness.verify.when = when  # pyrefly: ignore[bad-assignment]
+    wf.config.models = turn_context.role_models(verify=when)
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
     )
@@ -153,7 +153,7 @@ def test_the_gate_runs_before_the_first_turn_and_records_the_baseline(
 def test_no_gate_runs_at_start_when_the_harness_may_not_run_one(
     policy: str, when: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`harness.verify.when = "never"` and `run_commands = "deny"` keep the harness off the gate."""
+    """`verify = "never"` and `run_commands = "deny"` keep the harness off the gate."""
     state, (wf, dispatcher) = _state(), _start_wf(1, policy=policy, when=when)
     _patch_git(monkeypatch, wf)
     assert wf.gate.start_baseline(state) == []
@@ -172,7 +172,7 @@ def test_a_red_start_gate_past_the_base_reaches_the_model_and_records_no_baselin
     state = _state()
     wf = _wf(clean=False)
     wf.mode = "run"
-    wf.config.harness.verify.when = "finish"
+    wf.config.models = turn_context.role_models(verify="finish")
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
     )
@@ -254,7 +254,7 @@ def test_a_recovered_red_baseline_does_not_exempt_a_later_regression() -> None:
         last_verification=None, execution_id="execution", verify_withheld=False
     )
     wf.dispatcher.command_policy.return_value = "ask"
-    wf.config.harness.verify.when = "finish"
+    wf.config.models = turn_context.role_models(verify="finish")
     wf.config.harness.verify.retries = 2
     state = _state()
     state.verify.baseline_ok = False
@@ -263,7 +263,7 @@ def test_a_recovered_red_baseline_does_not_exempt_a_later_regression() -> None:
     finish = finish_gates.FinishCall("finish_session", "done")
 
     assert finish_gates.red_gate_returns(
-        wf.config.harness.verify.when,
+        wf.gate.when,
         wf.config.harness.verify.retries,
         state.verify,
         state.gates.verify_retries_used,
@@ -320,12 +320,12 @@ def test_a_plan_pass_is_not_reported_as_a_red_gate() -> None:
     wf.mode = "plan"
     wf.config = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
         sandbox=types.SimpleNamespace(hide_paths=()),
+        models=turn_context.role_models(verify="finish"),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 command=("pytest",),
-                when="finish",
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
@@ -391,12 +391,12 @@ def test_green_is_not_demanded_of_a_run_that_inherited_a_red_gate(tmp_path: path
     wf.mode = "run"
     wf.config = types.SimpleNamespace(  # pyrefly: ignore[bad-assignment]
         sandbox=types.SimpleNamespace(hide_paths=()),
+        models=turn_context.role_models(verify="finish"),
         harness=types.SimpleNamespace(
             standing_patience=-1,
             **turn_context.GUARD_DEFAULTS,
             verify=types.SimpleNamespace(
                 command=("pytest",),
-                when="finish",
                 at_start=True,
                 retries=2,
                 timeout_s=60.0,
@@ -497,7 +497,7 @@ def test_the_gate_judges_the_tree_a_rank_merge_left_as_the_runs_own(
 def test_no_gate_runs_after_a_rank_merge_when_the_harness_may_not_run_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`harness.verify.when = "never"` keeps the harness off the gate here as at every end."""
+    """`models.worker.verify = "never"` keeps the harness off the gate here as at every end."""
     state, (wf, dispatcher) = _state(), _start_wf(0, when="never")
     _patch_git(monkeypatch, wf)
 

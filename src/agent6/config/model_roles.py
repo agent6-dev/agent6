@@ -80,7 +80,7 @@ class ModelsConfig(pydantic.BaseModel):
         default=None,
         description=(
             "required route for every model call; set with `agent6 model default PROVIDER/MODEL`; "
-            "the only fallback for each role's unset model, effort and temperature"
+            "the only fallback for each role's unset fields"
         ),
     )
     helper: harness_config.RoleModel | None = pydantic.Field(
@@ -207,44 +207,46 @@ class ModelsConfig(pydantic.BaseModel):
         Returns:
             The roles with the selected driver.
         """
-        entry = harness_config.RoleModel(
-            provider=settings.route.provider,
-            model=settings.route.model,
-            effort=settings.effort or "auto",
-            temperature=settings.temperature,
+        entry = self.baseline.effective(role).model_copy(
+            update={
+                "provider": settings.route.provider,
+                "model": settings.route.model,
+                "effort": settings.effort or "auto",
+                "temperature": settings.temperature,
+            }
         )
         models = self.baseline.model_copy(update={role: entry})
         models._baseline = self.baseline
         return models
 
     def configured(self) -> dict[str, harness_config.RoleModel]:
-        """Return explicitly named routes with their effective sampling settings."""
+        """Return explicitly named routes with their effective settings."""
         return {
             role: resolved
             for role, entry in self.roles.items()
             if entry is not None and entry.model and (resolved := self.resolve(role)) is not None
         }
 
-    def resolve(self, role: str) -> harness_config.RoleModel | None:
+    def effective(self, role: str) -> harness_config.RoleModel:
         """Resolve each unset field from `default`, never from another role.
 
         Args:
             role: The role.
 
         Returns:
-            The resolved route and sampling settings, or None without a route; an effort
-            neither sets is `auto`.
+            The role, whose route is empty when neither sets one; a field neither sets holds
+            its own default.
         """
         base = self.default.model_dump(exclude_unset=True) if self.default is not None else {}
         entry = self.roles[role]
         if entry is not None:
             base.update(entry.model_dump(exclude_unset=True))
-        if not base.get("model"):
-            return None
-        route = validation.model_route(base["model"])
-        return harness_config.RoleModel.model_validate(
-            {**base, "provider": route.provider, "model": route.model}
-        )
+        return harness_config.RoleModel.model_validate(_with_route(base))
+
+    def resolve(self, role: str) -> harness_config.RoleModel | None:
+        """Return the effective role, or None when it has no route."""
+        found = self.effective(role)
+        return found if found.model else None
 
     def source_role(self, role: str, field: str = "model") -> str:
         """Return the role that supplies a leaf, so provenance names the key written.

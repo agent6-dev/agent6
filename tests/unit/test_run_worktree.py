@@ -1066,7 +1066,7 @@ def test_a_worktree_the_cleanup_cannot_remove_is_named(
 
 _COMMANDS = _CONFIG.replace('run_commands = "deny"', 'run_commands = "allow"')
 # The harness runs the gate at the finish, as the gate-carrying tests below need.
-_FINISH_GATE = _COMMANDS + '\n[harness]\nverify.when = "finish"\n'
+_FINISH_GATE = _COMMANDS.replace("[models.default]\n", '[models.default]\nverify = "finish"\n')
 
 
 def _with_setup(repo: pathlib.Path, argv: str) -> None:
@@ -1515,7 +1515,9 @@ def test_a_child_stamps_the_gate_origin_its_parent_resolved(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The child's config carries the gate the parent inferred; `(configured)` was a lie."""
-    repo = _repo(tmp_path, monkeypatch, config=_FINISH_GATE + 'verify.command = ["true"]\n')
+    repo = _repo(
+        tmp_path, monkeypatch, config=_FINISH_GATE + '\n[harness]\nverify.command = ["true"]\n'
+    )
     _git(repo, "commit", "-qam", "the operator's edit")
     _script(monkeypatch)
     snapshot = _child_snapshot(repo, tmp_path, monkeypatch, gate_source="inferred")

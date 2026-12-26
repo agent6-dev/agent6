@@ -47,7 +47,7 @@ def session_exit_code(
     """Map a finished run to its process exit code.
 
     A non-zero exit says something went wrong. A red gate is wrong; an unverified finish is
-    wrong only under a harness gate (`harness.verify.when` other than `never`), where the
+    wrong only under a harness gate (the role's `verify` other than `never`), where the
     harness promised a verdict it could not give; with the harness gate off, the model's own
     verification is its business and an unverified finish exits 0, even after a timeout.
     A red gate outranks stranded edits. An operator stop exits 130 whatever
@@ -55,7 +55,7 @@ def session_exit_code(
 
     Args:
         result: The session's result.
-        harness_gate: Whether the harness runs the gate (`harness.verify.when` is not `never`).
+        harness_gate: Whether the harness runs the gate (the role's `verify` is not `never`).
         stranded: Whether the run left edits in the working tree without making a commit.
 
     Returns:

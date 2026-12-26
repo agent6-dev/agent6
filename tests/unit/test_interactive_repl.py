@@ -223,10 +223,11 @@ def test_after_auto_commit_default_continues() -> None:
     wf = loop.Harness(
         chain=run_chain.RunChain(pathlib.Path("/tmp")),
         config=mock.MagicMock(
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),
@@ -253,10 +254,11 @@ def test_after_auto_commit_field_is_overridable() -> None:
     wf = loop.Harness(
         chain=run_chain.RunChain(pathlib.Path("/tmp")),
         config=mock.MagicMock(
+            models=turn_context.role_models(),
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,
-                verify=mock.MagicMock(command=(), when="never", at_start=True, retries=2),
+                verify=mock.MagicMock(command=(), at_start=True, retries=2),
                 prompt=mock.MagicMock(system_prompt_file=""),
             ),
         ),

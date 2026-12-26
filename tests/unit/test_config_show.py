@@ -81,17 +81,17 @@ def test_descriptions_render_the_shared_choice_meanings(tmp_path: pathlib.Path) 
 def test_task_notice_settings(tmp_path: pathlib.Path, key: str, default: int) -> None:
     """Show both the built-in interval and the file that switches notices off."""
     data = json.loads(config_view.render_show(layer.load_effective(tmp_path), as_json=True))
-    row = data[f"harness.{key}"]
+    row = data[f"models.worker.{key}"]
     assert (row["value"], row["source"]) == (default, "default")
     path = tmp_path / "tasks.toml"
-    path.write_text(f"[harness]\n{key} = 0\n")
+    path.write_text(f"[models.worker]\n{key} = 0\n")
     changed = json.loads(
         config_view.render_show(layer.load_effective(tmp_path, (path,)), as_json=True)
     )
-    row = changed[f"harness.{key}"]
+    row = changed[f"models.worker.{key}"]
     assert (row["value"], row["source"]) == (0, f"flag ({path})")
     with pytest.raises(pydantic.ValidationError, match=key):
-        config_model.Config.model_validate({"harness": {key: -1}})
+        config_model.Config.model_validate({"models": {"worker": {key: -1}}})
 
 
 def test_config_show_uses_compaction_keys(
@@ -103,7 +103,7 @@ def test_config_show_uses_compaction_keys(
     settings = json.loads(capsys.readouterr().out)
     assert settings["compaction.summary_max_tokens"]["value"] == 2048
     assert settings["compaction.summary_max_tokens"]["source"] == "default"
-    checkoff = settings["compaction.task_checkoff"]
+    checkoff = settings["models.default.task_checkoff"]
     assert (checkoff["value"], checkoff["source"]) == (True, "default")
     cold = settings["compaction.cold_start"]
     assert (cold["value"], cold["source"]) == ("drop", "default")
@@ -119,10 +119,12 @@ def test_config_show_uses_compaction_keys(
     assert "[compaction]" in capsys.readouterr().out
 
     path = tmp_path / "tasks.toml"
-    path.write_text('[compaction]\nclear_at_task_start = "queued"\ntask_checkoff = false\n')
+    path.write_text(
+        '[compaction]\nclear_at_task_start = "queued"\n[models.default]\ntask_checkoff = false\n'
+    )
     assert cli_entry.main(["--config", str(path), "config", "show", "--json"]) == 0
     settings = json.loads(capsys.readouterr().out)
-    checkoff = settings["compaction.task_checkoff"]
+    checkoff = settings["models.default.task_checkoff"]
     assert (checkoff["value"], checkoff["source"]) == (False, f"flag ({path})")
     start = settings["compaction.clear_at_task_start"]
     assert (start["value"], start["source"]) == ("queued", f"flag ({path})")
@@ -704,9 +706,9 @@ def test_config_surfaces_share_toml(
 
 
 @pytest.mark.parametrize("role", kinds.BUILTIN_ROLES)
-def test_every_role_opens_the_model_picker_from_both_key_shapes(role: str) -> None:
+def test_every_role_opens_the_model_picker_from_its_model_key(role: str) -> None:
     """`models.default` and `models.helper` lacked the picker: two UIs named three roles by hand."""
-    assert models_choices.model_picker_role(f"models.{role}") == role
+    assert models_choices.model_picker_role(f"models.{role}") is None
     assert models_choices.model_picker_role(f"models.{role}.model") == role
     assert models_choices.model_picker_role(f"models.{role}.effort") is None
     # A role the key would add opens it too; a name no role can have does not.
@@ -724,12 +726,12 @@ def test_the_view_marks_the_model_picker_for_every_role(tmp_path: pathlib.Path) 
     )
     view = config_view.build_config_view(eff)
     by_key = {s.key: s for s in view.settings}
-    assert by_key["models.default"].model_role == "default"
+    assert by_key["models.default.model"].model_role == "default"
     assert by_key["models.worker.model"].model_role == "worker"
     assert by_key["models.worker.effort"].model_role == ""
     assert by_key["sandbox.isolation"].model_role == ""
     assert (
-        json.loads(config_view.render_show(eff, as_json=True))["models.helper"]["model_role"]
+        json.loads(config_view.render_show(eff, as_json=True))["models.helper.model"]["model_role"]
         == "helper"
     )
 
@@ -757,7 +759,7 @@ def test_the_view_orders_sections_and_leaves_by_name(tmp_path: pathlib.Path) -> 
     view = config_view.build_config_view(eff)
     assert list(view.sections) == sorted(config_model.Config.model_fields)
     models = [s.key for s in view.settings if s.section == "models"]
-    assert models == sorted(models) and models[0] == "models.default"
+    assert models == sorted(models) and models[0] == "models.default.decompose"
     payload = json.loads(config_view.render_show(eff, as_json=True))
     assert list(payload) == [s.key for s in view.settings]
 
@@ -903,7 +905,7 @@ def test_small_preset_example(tmp_path: pathlib.Path) -> None:
     data = json.loads(config_view.render_show(effective, as_json=True))
     for key, value in (
         ("models.default.model", "openrouter/mistralai/mistral-small-3.2-24b-instruct"),
-        ("harness.verify.when", "finish"),
+        ("models.default.verify", "finish"),
     ):
         assert data[key]["value"] == value
         assert data[key]["source"] == "preset"

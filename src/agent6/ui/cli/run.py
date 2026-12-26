@@ -420,7 +420,7 @@ def _cmd_run(
         )
         cfg, explicit_leaves = effective.config, effective.explicit_leaves
         if decompose:
-            cfg = cfg.with_decompose("on")
+            cfg = cfg.with_decompose(kinds.session_kind(mode).role, "on")
         try:
             composed = _compose_task(task, cfg, skills=skills, seed_from=seed_from, context=context)
         except errors.OperatorError as exc:

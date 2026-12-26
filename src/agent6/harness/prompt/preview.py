@@ -122,7 +122,9 @@ def model_exchange_for(
     tools = tuple(toolset.tool_definitions(dispatcher, mode=mode))
     header = prompt_blocks.initial_instructions(mode)
     hint = dag_focus.initial_dag_hint(
-        "<root task id>", mode, config.harness.prompt.decompose == "on"
+        "<root task id>",
+        mode,
+        config.models.effective(kinds.session_kind(mode).role).decompose == "on",
     )
     return ModelExchange(
         mode=mode,

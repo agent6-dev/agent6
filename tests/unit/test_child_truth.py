@@ -64,13 +64,12 @@ def _run(
         cfg = config_model.Config.model_validate(
             {
                 "providers": {"p": {"backend": "openai", "base_url": base_url}},
-                "models": {"default": {"model": "p/m"}},
+                "models": {"default": {"model": "p/m", "verify": when}},
                 "git": {"control": control, "worktree": {"base_dir": str(tmp / "clones")}},
                 "sandbox": {"isolation": "none", "run_commands": "allow"},
                 "harness": {
                     "verify": {
                         "command": command,
-                        "when": when,
                     }
                 },
                 "review": {"when": "never"},

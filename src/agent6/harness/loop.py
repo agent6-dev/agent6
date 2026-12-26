@@ -28,6 +28,7 @@ from agent6 import (
     task_text,
     terminal,
 )
+from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
 from agent6.harness import (
@@ -412,13 +413,18 @@ class Harness:
         return result_fit.OutputStore(self.session_dir, self.emit, self.dispatcher.output_copier)
 
     @functools.cached_property
+    def driver(self) -> harness_config.RoleModel:
+        """Return the settings of the role this session runs."""
+        return self.config.models.effective(kinds.session_kind(self.mode).role)
+
+    @functools.cached_property
     def gate(self) -> verify_gate.VerifyGate:
         """Return the verify gate over the config's command."""
         verify = self.config.harness.verify
         return verify_gate.VerifyGate(
             store=self.output_store,
             configured=() if verify.command == "auto" else tuple(verify.command),
-            when=verify.when,
+            when=self.driver.verify,
             at_start=verify.at_start,
             retries=verify.retries,
             timeout_s=verify.timeout_s,
@@ -511,7 +517,7 @@ class Harness:
             reviewer_tools=lambda: tuple(
                 d.name for d in toolset.tool_definitions(self.dispatcher, mode=self.mode)
             ),
-            harness_gate=self.config.harness.verify.when != "never",
+            harness_gate=self.driver.verify != "never",
             rank_recorder=self.bridge.rank_recorder,
             stop_pending=lambda: self.bridge.stop() is not None,
         )

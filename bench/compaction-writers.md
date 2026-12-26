@@ -28,6 +28,8 @@ Save this overlay as `$work/worker.toml`:
 [models.worker]
 model = "provider/model"
 effort = "low"
+verify = "never"
+decompose = "off"
 [models.helper]
 model = "provider/model"
 effort = "low"
@@ -36,9 +38,6 @@ max_turns = 20
 [harness.verify]
 command = []
 at_start = false
-when = "never"
-[harness.prompt]
-decompose = "off"
 [review]
 when = "never"
 [compaction]

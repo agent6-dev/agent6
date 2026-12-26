@@ -98,7 +98,7 @@ def test_extra_key_forbidden(tmp_path: pathlib.Path) -> None:
     ("body", "field"),
     [
         ("[git]\ncommit_per_step = false\n", r"git\.commit_per_step"),
-        ('[harness]\nverify.when = "step"\n', r"harness\.verify\.when"),
+        ('[models.default]\nverify = "step"\n', r"models\.default\.verify"),
     ],
 )
 def test_turn_boundary_config_refuses_step_spellings(
@@ -108,10 +108,10 @@ def test_turn_boundary_config_refuses_step_spellings(
     with pytest.raises(validation.ConfigError, match=field):
         config_model.load_config(_write(tmp_path, body))
     cfg = config_model.load_config(
-        _write(tmp_path, '[git]\ncommit_per_turn = false\n[harness]\nverify.when = "turn"\n')
+        _write(tmp_path, '[git]\ncommit_per_turn = false\n[models.default]\nverify = "turn"\n')
     )
     assert cfg.git.commit_per_turn is False
-    assert cfg.harness.verify.when == "turn"
+    assert cfg.models.effective("worker").verify == "turn"
 
 
 def test_telemetry_is_off_by_default_and_a_selected_signal_needs_its_destination() -> None:

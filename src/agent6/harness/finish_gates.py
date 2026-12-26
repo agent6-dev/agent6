@@ -16,7 +16,7 @@ import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
-from agent6 import json_shape
+from agent6 import json_shape, kinds
 from agent6.harness import advice, loop_snapshot, metric_rules
 from agent6.harness.verify import gate as verify_gate
 from agent6.harness.verify import verdict as verify_verdict
@@ -206,7 +206,7 @@ def task_finish_nudge(
 
 
 def red_gate_returns(
-    verify_when: Literal["finish", "turn", "never"],
+    when: kinds.VerifyWhen,
     verify_retries: int,
     verify: verify_verdict.VerifyVerdict,
     used: int,
@@ -219,7 +219,7 @@ def red_gate_returns(
     hands back a gate the model cannot run.
 
     Args:
-        verify_when: `[harness.verify].when`.
+        when: The driving role's `verify`.
         verify_retries: `[harness.verify].retries`.
         verify: The run's verify verdict.
         used: The returns this kind of end already took.
@@ -230,7 +230,7 @@ def red_gate_returns(
         (or this run has since made it green), and returns are left.
     """
     return (
-        verify_when != "never"
+        when != "never"
         and gate_present
         and (verify.baseline_ok is not False or verify.ever_passed)
         and used < verify_retries
@@ -425,7 +425,7 @@ def verify_finish(
         ctx.mode == "run"
         and ctx.tree_green() is False
         and red_gate_returns(
-            ctx.verify_when,
+            ctx.verify,
             ctx.verify_retries,
             state.verify,
             gates.verify_retries_used,

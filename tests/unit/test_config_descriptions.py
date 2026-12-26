@@ -131,14 +131,14 @@ def test_timeout_description_keeps_model_scoping_independent_of_gate_policy() ->
     """The scoped retry belongs to the model's timed-out call even under `never`."""
     description = harness_config.VerifyConfig.model_fields["timeout_s"].description or ""
     assert "harness call or model's `run_verify_command`" in description
-    assert "verify_when" not in description
+    assert ".verify`" not in description
 
 
 def test_finish_description_uses_any_verdict_not_only_a_green_one() -> None:
-    description = harness_config.VerifyConfig.model_fields["when"].description or ""
-    assert harness_config.VerifyConfig().when == "never"
+    description = harness_config.RoleModel.model_fields["verify"].description or ""
+    assert harness_config.RoleModel().verify == "never"
     assert "uncovered final tree" in description
-    extra = harness_config.VerifyConfig.model_fields["when"].json_schema_extra
+    extra = harness_config.RoleModel.model_fields["verify"].json_schema_extra
     assert isinstance(extra, dict)
     meanings = extra["choice_meanings"]
     assert isinstance(meanings, dict)

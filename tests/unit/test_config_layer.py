@@ -241,7 +241,7 @@ def test_render_show_marks_overrides(repo: pathlib.Path) -> None:
         ('[workspace]\nbase_dir = "/tmp/x"\n', "[git.worktree]"),
         ('[harness]\nverify_command = ["true"]\n', "harness.verify.command"),
         ("[harness]\nverify_timeout_s = 5\n", "harness.verify.timeout_s"),
-        ('[harness]\nverify_when = "turn"\n', "harness.verify.when"),
+        ('[harness]\nverify_when = "turn"\n', "models.default.verify"),
         ("[harness]\nverify_at_start = true\n", "harness.verify.at_start"),
         ("[harness]\nverify_retries = 1\n", "harness.verify.retries"),
         ('[sandbox]\nfetch_approved_hosts = ["pypi.org"]\n', "sandbox.hosts"),
@@ -299,7 +299,7 @@ def test_loader_names_what_replaces_two_filled_defaults_of_0_0_47(repo: pathlib.
         "harness.memory_advisory: removed config key; a passing verify sends no reminder to save"
         " a memory (type=extra_forbidden)"
     ) in text
-    assert 'harness.prompt.decompose: Value error, removed value "auto"; set "off"' in text
+    assert "harness.prompt.decompose: moved config key; use models.default.decompose" in text
 
 
 def test_render_show_json(repo: pathlib.Path) -> None:
@@ -330,7 +330,9 @@ def test_build_config_view_provenance_type_choices(repo: pathlib.Path) -> None:
 
 def test_build_config_view_unset_nested_section_is_typed_table(repo: pathlib.Path) -> None:
     """An unset optional nested section reads as py_type "table", never the pydantic class name."""
-    s = _by_key(config_view.build_config_view(layer.load_effective(repo)))["models.reviewer"]
+    s = _by_key(config_view.build_config_view(layer.load_effective(repo)))[
+        "providers.anthropic.oauth"
+    ]
     assert s.value is None and s.source == "default"
     assert s.py_type == "table"
 

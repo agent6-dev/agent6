@@ -63,9 +63,7 @@ This preset pairs a smaller model with verification at finish:
 ```toml
 [presets.small.models.default]
 model = "openrouter/mistralai/mistral-small-3.2-24b-instruct"
-
-[presets.small.harness.verify]
-when = "finish"
+verify = "finish"
 ```
 
 ## `[budget]`

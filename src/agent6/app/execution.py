@@ -216,7 +216,7 @@ def report_end(
         # The caller releases the worker lock before spawning the background resume.
         return ExecutionEnd(0, detach_requested=True)
 
-    harness_gate = cfg.harness.verify.when != "never"
+    harness_gate = cfg.models.effective(inputs.role).verify != "never"
     if mode == "ask":
         # stdout gets the answer alone, for a pipe; when the stream (on stderr) and stdout are
         # the one terminal, the stream showed it.

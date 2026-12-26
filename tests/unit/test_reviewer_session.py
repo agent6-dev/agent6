@@ -361,12 +361,9 @@ def test_a_real_reviewer_never_edits_and_runs_only_the_commands_it_may(
         cfg = config_model.Config.model_validate(
             {
                 "providers": {"p": {"backend": "openai", "base_url": base_url}},
-                "models": {"default": {"model": "p/base"}},
+                "models": {"default": {"model": "p/base", "verify": "never"}},
                 "sandbox": {"isolation": "none", "protect_git": "off", "run_commands": policy},
                 "git": {"worktree": {"setup_command": ["touch", str(marker)]}},
-                "harness": {
-                    "verify": {"when": "never"},
-                },
                 "review": {"when": "never"},
                 "notify": {"on_event": ["touch", str(tmp_path / "hook-ran")]},
             }

@@ -69,10 +69,10 @@ def test_none_task_returns_command_output_to_provider(
     paths.global_config_dir().mkdir(parents=True, exist_ok=True)
     paths.global_config_path().write_text(
         '[sandbox]\nisolation = "none"\nrun_commands = "allow"\n'
-        '[models.default]\nmodel = "p/m"\n[models.worker]\nmodel = "p/m"\n'
+        '[models.default]\nmodel = "p/m"\nverify = "never"\n[models.worker]\nmodel = "p/m"\n'
         '[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1"\n'
         'api_key_env = "PROBE_KEY"\n[review]\nwhen = "never"\n'
-        '[harness.verify]\ncommand = []\nat_start = false\nwhen = "never"\n'
+        "[harness.verify]\ncommand = []\nat_start = false\n"
         '[git]\ncontrol = "model"\n'
     )
     monkeypatch.setenv("PROBE_KEY", "test-key")
