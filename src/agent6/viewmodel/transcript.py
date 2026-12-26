@@ -110,7 +110,8 @@ class TranscriptFold:
         self._text: list[str] = []
         # The call in flight already emitted streamed text, so its result adds none.
         self._spoke = False
-        self._last_text = ""  # the last text this execution emitted
+        # The texts this execution emitted since its last tool call, and the one before that call.
+        self._last_texts: list[str] = []
         self._calls = transcript_items.PendingItems(escape_questions=escape_questions)
         # The last gate verdict (ok, timed out), kept past the tool result that consumed it.
         self._gate: tuple[bool, bool] | None = None
@@ -167,7 +168,7 @@ class TranscriptFold:
             self._gate = None
             self._stranded = False
             self._ended = False
-            self._last_text = ""
+            self._last_texts.clear()
             self._finish = ""
             self._provider_error = ""
             self._panel = review.ReviewView()
@@ -367,14 +368,33 @@ class TranscriptFold:
                 detail=counts,
                 name=format.status_label(word, detail),
                 arg=reason,
-                said=bool(body) and body == self._last_text,
+                said=self._already_said(body),
             )
         )
         return out
 
+    def _already_said(self, body: str) -> bool:
+        """Return whether the execution's last texts are the end line's body.
+
+        Args:
+            body: The body; the harness joins the texts of cut replies to the last one in it.
+
+        Returns:
+            True for the last text alone, or for the last few with a blank line between them.
+        """
+        for text in reversed(self._last_texts):
+            if body == text:
+                return True
+            rest = body.removesuffix(f"\n\n{text}")
+            if rest == body:
+                return False
+            body = rest
+        return False
+
     def _tool_call(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:
         """Return the speech before a call, then the call in flight; a finish call is kept back."""
         out = self._flush_message()
+        del self._last_texts[:-1]
         if str(event.get("name", "")) in viewmodel_events.FINISH_TOOLS:
             args = viewmodel_events.call_args(event)
             self._finish = str(args.get("summary", "")).strip()
@@ -438,7 +458,7 @@ class TranscriptFold:
         self._text.clear()
         self._spoke = self._spoke or bool(streamed)
         if text := streamed or settled.strip():
-            self._last_text = text
+            self._last_texts.append(text)
             out.append(transcript_items.TranscriptItem("text", body=text))
         return out
 

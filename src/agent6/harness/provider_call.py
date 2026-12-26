@@ -128,7 +128,7 @@ def reasoning_starvation(resp: provider_types.ProviderResponse) -> int | None:
     """Return the thinking characters of a starved reply: the output cap cut it in its thinking.
 
     A provider can leave the text of the thinking out, so a reply of nothing but thinking blocks is
-    starved at 0 characters too.
+    starved at 0 characters too. One that the cap cut in its text or in a tool call is not starved.
 
     Args:
         resp: The provider response.
@@ -138,6 +138,8 @@ def reasoning_starvation(resp: provider_types.ProviderResponse) -> int | None:
         reply.
     """
     if provider_types.cut_by(resp.stop_reason) != "output_cap" or resp.output_tokens <= 0:
+        return None
+    if resp.cut_call or (resp.text or "").strip():
         return None
     content = (resp.raw or {}).get("content")
     if not json_shape.is_array(content):

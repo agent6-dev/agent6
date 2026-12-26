@@ -75,6 +75,7 @@ _FINISHED: _Reasons = (
 _STOPPED: _Reasons = ("detached", "interactive_stop", "interrupted", "steer_abort", "steer_exit")
 _FAILED: _Reasons = (
     "went_quiet",
+    "reply_cut",
     "provider_error",
     "no_progress",
     "tool_error_stuck",

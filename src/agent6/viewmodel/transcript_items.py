@@ -109,7 +109,7 @@ class TranscriptItem:
         changes: The files a settled edit or patch wrote, with references to their text.
         sha: A commit's full hash, which `detail` shows cut; empty when the journal holds it cut.
         finding_spans: Ordered half-open ranges of finding IDs in a review marker's body.
-        said: For `done`: the execution's last text is the body, so a view that shows both leaves
+        said: For `done`: the execution's last texts are the body, so a view that shows both leaves
             the body out of the end line.
     """
 

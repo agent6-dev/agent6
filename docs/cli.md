@@ -287,6 +287,7 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 | `answered` | `answered` | `0` |
 | `silent_finish` | `finished · no finish call`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, gate timed out with `never`, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |
 | `went_quiet` | `failed · went quiet` | `1` |
+| `reply_cut` | `failed · reply cut` | `1` |
 | `budget_exhausted` | `stopped · budget exhausted` | `3` |
 | `provider_error` | `failed · provider error` | `1` |
 | `metric_plateau` | `finished · metric plateau`, `finished · gate red`, `finished · gate timed out`, `finished · unverified` | `0` (gate green, no gate, gate timed out with `never`, unverified with `never`), `4` (gate red, gate timed out with `finish` or `turn`, unverified with `finish` or `turn`) |

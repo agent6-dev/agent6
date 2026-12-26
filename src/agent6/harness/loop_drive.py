@@ -21,6 +21,7 @@ from agent6.harness import (
     loop_state,
     loop_steer,
     loop_tools,
+    nudges,
     provider_call,
     quiet_turns,
     toolset,
@@ -167,15 +168,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         _publish_task_changes(harness, turn_state)
         if (result := loop_tools.turn_after_tools(harness, state, turn_state, ctx)) is not None:
             return result
-        conversation.results(turn_state.tool_results)
-        # Snapshot, then clear the marker: a stale marker is cleared, never missed.
-        loop_resume.save_resume_snapshot(
-            harness, state, conversation.to_wire(snapshot=True), next_turn=turn + 1
-        )
-        if harness.resume_state_path is not None:
-            loop_snapshot.clear_turn_marker(
-                harness.resume_state_path.parent / loop_snapshot.TURN_IN_FLIGHT_NAME
-            )
+        _take_results(harness, state, turn_state, conversation)
         result = loop_finish.turn_stop_checks(harness, state, turn_state, conversation)
         if result is not None:
             return result
@@ -193,6 +186,33 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         ),
         turn=harness.turns_reached,
     )
+
+
+def _take_results(
+    harness: loop.Harness,
+    state: loop_state.LoopState,
+    turn: loop_state.TurnState,
+    conversation: loop_conversation.Conversation,
+) -> None:
+    """Put the turn's results in the conversation and save it.
+
+    Args:
+        harness: The execution's harness.
+        state: The execution's state.
+        turn: The turn whose tools ran; one whose reply was cut off after them gets a notice.
+        conversation: The conversation ending in the turn's reply.
+    """
+    if (cut := provider_types.cut_by(turn.resp.stop_reason)) is not None:
+        turn.tool_results.append(loop_conversation.Notice(nudges.reply_cut_nudge(cut)))
+    conversation.results(turn.tool_results)
+    # Snapshot, then clear the marker: a stale marker is cleared, never missed.
+    loop_resume.save_resume_snapshot(
+        harness, state, conversation.to_wire(snapshot=True), next_turn=turn.number + 1
+    )
+    if harness.resume_state_path is not None:
+        loop_snapshot.clear_turn_marker(
+            harness.resume_state_path.parent / loop_snapshot.TURN_IN_FLIGHT_NAME
+        )
 
 
 def _publish_task_changes(harness: loop.Harness, turn: loop_state.TurnState) -> None:

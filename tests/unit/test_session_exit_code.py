@@ -60,7 +60,14 @@ def test_exit_code_budget_exhausted_is_three() -> None:
 
 
 def test_exit_code_other_failures_are_one() -> None:
-    for reason in ("provider_error", "max_turns", "went_quiet", "no_progress", "crashed"):
+    for reason in (
+        "provider_error",
+        "max_turns",
+        "went_quiet",
+        "reply_cut",
+        "no_progress",
+        "crashed",
+    ):
         assert (
             finalize.session_exit_code(_result(completed=False, reason=reason), harness_gate=True)
             == 1

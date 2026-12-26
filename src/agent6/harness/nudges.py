@@ -14,7 +14,7 @@ import hashlib
 import re
 from collections.abc import Sequence
 
-from agent6 import budget_usage, grammar
+from agent6 import budget_usage, grammar, kinds
 from agent6.prompts import notices
 
 # No-progress guard (run mode): consecutive verify failures sharing one normalized signature.
@@ -105,6 +105,19 @@ def reasoning_starved_nudge(output_tokens: int) -> str:
         " tokens) on reasoning, with no visible content and no tool call; this"
         " message is the harness's. A tool call continues the run; finish_session"
         " ends it.",
+    )
+
+
+_LIMIT_REACHED: dict[kinds.ReplyCut, str] = {
+    "context_window": "context window limit",
+    "output_cap": "output limit",
+}
+
+
+def reply_cut_nudge(cut: kinds.ReplyCut) -> str:
+    """Return the notice after a reply that was cut off, with or without complete tool calls."""
+    return notices.render(
+        notices.Topic.TURN, f"Your previous reply reached the {_LIMIT_REACHED[cut]}."
     )
 
 

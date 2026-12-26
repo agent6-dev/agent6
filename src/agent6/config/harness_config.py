@@ -439,8 +439,8 @@ class HarnessConfig(pydantic.BaseModel):
         default=4,
         ge=0,
         description=(
-            "Empty turns (no text, no tool call) re-asked per streak, reasoning-starvation "
-            "bursts included; 0 ends the run on the first."
+            "Nudges per streak of empty turns (no text, no tool call) and of replies cut off with "
+            "no complete tool call; 0 ends the run on the first."
         ),
     )
     loop_guard_kill_threshold: validation.NoLimitOrPositive = pydantic.Field(

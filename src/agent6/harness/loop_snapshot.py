@@ -29,6 +29,7 @@ SessionEndReason = Literal[
     "answered",
     "silent_finish",
     "went_quiet",
+    "reply_cut",
     "budget_exhausted",
     "provider_error",
     "metric_plateau",
@@ -66,8 +67,9 @@ class SessionResult:
         interrupted: a KeyboardInterrupt (the app layer).
         crashed: the loop escaped with a fault (the app layer).
         steer_exit: /exit at the pause menu.
-        silent_finish: the model sent text and no tool call.
+        silent_finish: the model sent a complete reply with text and no tool call.
         went_quiet: the model sent neither text nor a tool call.
+        reply_cut: the model's reply was cut off with no complete tool call.
         budget_exhausted: the budget tracker raised; partial progress is kept.
         provider_error: a provider error survived the retry.
         metric_plateau: a metric run tied its prior best after enough samples.

@@ -92,8 +92,7 @@ def turn_dispatch_tools(
     Raises:
         tool_errors.DispatchStoppedError: An immediate stop interrupted dispatch.
     """  # noqa: DOC501  # the refusal's ToolError is caught below
-    # A turn with tool calls refills the went-quiet nudge budget.
-    state.quiet.went_quiet_nudges_used = 0
+    state.quiet.end_streak()
     media_budget = media.AttachmentBudget(
         append_only=harness.parts.compaction.endpoint.writes_summary
     )

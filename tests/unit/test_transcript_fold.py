@@ -952,6 +952,7 @@ _DONE_LABELS = {
     "answered": "answered",
     "silent_finish": "finished · no finish call",
     "went_quiet": "failed · went quiet",
+    "reply_cut": "failed · reply cut",
     "budget_exhausted": "stopped · budget exhausted",
     "provider_error": "failed · provider error",
     "metric_plateau": "finished · metric plateau",
@@ -1660,6 +1661,8 @@ def test_an_unknown_child_merge_outcome_is_not_reported_as_a_failure() -> None:
 
 
 _CLOSING = "The parser is fine; nothing to change."
+_MORE = {"type": "model.result", "text": "One more thing."}
+_NUDGE = {"type": "nudge.went_quiet", "turn": 1, "nudges_used": 1, "nudges_max": 4}
 
 
 @pytest.mark.parametrize(
@@ -1672,7 +1675,11 @@ _CLOSING = "The parser is fine; nothing to change."
         ("answered", f"{_CLOSING} See calc.py.", [], False),
         ("silent_finish", f"{_CLOSING}\n\nOpen tasks: 2", [], False),
         ("provider_error", "provider error at turn 2 (HTTP 401)", [], False),
-        ("silent_finish", _CLOSING, [{"type": "model.result", "text": "One more thing."}], False),
+        ("silent_finish", _CLOSING, [_MORE], False),
+        # The end after a reply that was cut off joins both texts.
+        ("answered", f"{_CLOSING}\n\nOne more thing.", [_NUDGE, _MORE], True),
+        ("answered", f"{_CLOSING}\n\nOne more thing.\n\nOne more thing.", [_MORE, _MORE], True),
+        ("answered", f"{_CLOSING}\n\nAnother.\n\nOne more thing.", [_MORE], False),
         ("finish_session", _CLOSING, [{"type": "session.resume", "mode": "run"}], False),
         ("finish_session", "", [], False),
     ],

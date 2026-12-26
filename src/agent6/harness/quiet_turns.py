@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Drive a turn with no tool call: a nudge, a silent finish or a went-quiet end.
+"""Drive a turn with no complete tool call: a nudge, a silent finish or the end of a streak.
 
 `QuietGuard` holds the counters; each rule answers one kind of quiet turn with the `Nudge`
 the loop puts in the conversation, or None when the turn stands; the `handle_*` functions
@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING
 
-from agent6 import task_text
+from agent6 import kinds, task_text
 from agent6.harness import (
     advice,
     finish_gates,
@@ -40,15 +40,26 @@ SILENT_NO_WORK_UNTIL = 3
 class QuietGuard:
     """Count the nudges the quiet turns of one execution drew.
 
+    A streak of empty turns and cut replies ends at a tool call or a complete reply with text.
+
     Attributes:
-        went_quiet_nudges_used: Nudges the streak of empty turns drew; any other turn resets it.
+        went_quiet_nudges_used: Nudges the empty turns of the streak drew.
+        cut_nudges_used: Nudges the cut replies of the streak drew.
+        cut_texts: The texts of the cut replies directly before the next reply, in order.
         silent_no_work_nudges_used: Nudges early prose turns on an untouched tree drew.
         question_nudged: Whether the once-per-run nudge for a prose turn ending on a question fired.
     """
 
     went_quiet_nudges_used: int = 0
+    cut_nudges_used: int = 0
+    cut_texts: list[str] = dataclasses.field(default_factory=list)
     silent_no_work_nudges_used: int = 0
     question_nudged: bool = False
+
+    def end_streak(self) -> None:
+        """Refill the nudges at a tool call or a complete reply with text."""
+        self.went_quiet_nudges_used = self.cut_nudges_used = 0
+        self.cut_texts.clear()
 
 
 def silent_no_work(state: loop_state.LoopState, ctx: advice.TurnContext) -> advice.Nudge | None:
@@ -110,31 +121,46 @@ def question_in_prose(
 
 
 def went_quiet(
-    state: loop_state.LoopState, ctx: advice.TurnContext, resp: provider_types.ProviderResponse
+    state: loop_state.LoopState,
+    ctx: advice.TurnContext,
+    resp: provider_types.ProviderResponse,
+    *,
+    cut: kinds.ReplyCut | None = None,
 ) -> advice.Nudge | None:
-    """Nudge an empty turn, up to the cap per streak.
+    """Nudge an empty turn or a cut reply, up to the cap per streak.
 
-    A turn that spent its whole output budget on reasoning gets the starved wording.
+    An empty turn that spent its whole output budget on reasoning gets the starved wording.
 
     Args:
         state: The execution's state.
         ctx: The turn's context, which carries the cap.
-        resp: The empty response.
+        resp: The response, which holds no complete tool call.
+        cut: What cut the response off; None for an empty turn, a starved one included.
 
     Returns:
-        The nudge, or None once the cap is spent and the run ends as went_quiet.
+        The nudge, or None once the cap is spent and the run ends.
     """
     cap = ctx.went_quiet_max_nudges
     quiet = state.quiet
-    if quiet.went_quiet_nudges_used >= cap:
+    used = quiet.went_quiet_nudges_used + quiet.cut_nudges_used
+    if used >= cap:
         return None
-    quiet.went_quiet_nudges_used += 1
-    starved = provider_call.reasoning_starvation(resp) is not None
+    if cut is not None:
+        quiet.cut_nudges_used += 1
+        text = nudges.reply_cut_nudge(cut)
+    else:
+        quiet.went_quiet_nudges_used += 1
+        starved = provider_call.reasoning_starvation(resp) is not None
+        text = (
+            nudges.reasoning_starved_nudge(resp.output_tokens)
+            if starved
+            else nudges.WENT_QUIET_NUDGE
+        )
     return advice.Nudge(
-        nudges.reasoning_starved_nudge(resp.output_tokens) if starved else nudges.WENT_QUIET_NUDGE,
+        text,
         event=journal_context.NudgeWentQuiet(
             turn=ctx.turn,
-            nudges_used=quiet.went_quiet_nudges_used,
+            nudges_used=used + 1,
             nudges_max=cap,
             output_tokens=resp.output_tokens,
         ),
@@ -149,10 +175,10 @@ def handle_no_tool_use(
     state: loop_state.LoopState,
     ctx: advice.TurnContext,
 ) -> loop_snapshot.SessionResult | None:
-    """Handle a turn with no tool call: a silent finish with text, went-quiet without.
+    """Handle a turn with no complete tool call: a complete reply with text is a silent finish.
 
-    A silent finish passes the gates a finish_session would; an empty turn is nudged
-    up to a cap and never reads as success.
+    A silent finish passes the gates a finish_session would; an empty turn and a reply that
+    was cut off are nudged up to a cap and never read as success.
 
     Args:
         wf: The harness driving the execution.
@@ -166,12 +192,18 @@ def handle_no_tool_use(
         The end, or None to go on after a nudge.
     """
     text = resp.text.strip() if resp.text else ""
-    if text:
-        # A prose turn is non-empty, so the went-quiet nudge budget refills.
-        state.quiet.went_quiet_nudges_used = 0
-        turn = loop_state.TurnState(number=ctx.turn, resp=resp, assistant=assistant)
-        return handle_silent_finish(wf, text, conversation, state, turn, ctx)
-    return handle_went_quiet(wf, resp, conversation, state, ctx)
+    cut = provider_types.cut_by(resp.stop_reason)
+    if not text or cut is not None:
+        if cut is None:
+            state.quiet.cut_texts.clear()
+        elif text:
+            state.quiet.cut_texts.append(text)
+        return handle_went_quiet(wf, resp, conversation, state, ctx)
+    # The cut replies directly before this one hold the first parts of its text.
+    whole = "\n\n".join((*state.quiet.cut_texts, text))
+    state.quiet.end_streak()
+    turn = loop_state.TurnState(number=ctx.turn, resp=resp, assistant=assistant)
+    return handle_silent_finish(wf, whole, conversation, state, turn, ctx)
 
 
 def handle_silent_finish(
@@ -186,7 +218,7 @@ def handle_silent_finish(
 
     Args:
         wf: The harness driving the execution.
-        text: The turn's prose.
+        text: The turn's prose, after that of the cut replies directly before it.
         conversation: The conversation the gates' notices enter.
         state: The execution's state.
         turn: This turn's state.
@@ -250,10 +282,10 @@ def handle_went_quiet(
     state: loop_state.LoopState,
     ctx: advice.TurnContext,
 ) -> loop_snapshot.SessionResult | None:
-    """Nudge an empty turn up to the per-streak cap, then end the execution as went_quiet.
+    """Nudge an empty turn or a cut reply up to the per-streak cap, then end the execution.
 
-    The empty assistant message leaves the conversation first: providers reject an
-    assistant message with no content.
+    An empty assistant message leaves the conversation first: providers reject an
+    assistant message with no content. The text of a cut reply stays as it was written.
 
     Args:
         wf: The harness driving the execution.
@@ -267,6 +299,7 @@ def handle_went_quiet(
     """
     turn = ctx.turn
     reasoning_chars = provider_call.reasoning_starvation(resp)
+    cut = provider_types.cut_by(resp.stop_reason) if reasoning_chars is None else None
     if reasoning_chars is not None:
         setting = wf.parts.call.output_cap_setting
         wf.log(
@@ -291,18 +324,24 @@ def handle_went_quiet(
         if resp.output_tokens > 0 and reasoning_chars is None
         else ""
     )
-    wf.log(f"LOOP: went_quiet at turn {turn} - agent emitted no text and no tool_use{billed}")
+    if cut is None:
+        end = loop_snapshot.End("went_quiet", "(agent emitted no text and no tool_use)")
+        wf.log(f"LOOP: went_quiet at turn {turn} - agent emitted no text and no tool_use{billed}")
+    else:
+        words = kinds.REPLY_CUT_WORDS[cut]
+        end = loop_snapshot.End(
+            "reply_cut", f"(the model's reply {words} with no complete tool call)"
+        )
+        wf.log(
+            f"LOOP: reply_cut at turn {turn}: the reply {words} after {resp.output_tokens}"
+            " output tokens, with no complete tool call"
+        )
     # Every path below calls again or snapshots, and a provider rejects the empty turn.
     conversation.pop_quiet_assistant()
-    if (nudge := went_quiet(state, ctx, resp)) is not None:
+    if (nudge := went_quiet(state, ctx, resp, cut=cut)) is not None:
         loop_advice.tell(wf, conversation, nudge)
         return None
-    cont = loop_steer.quiet_continuation(wf, conversation, state, turn=turn, reason="went_quiet")
+    cont = loop_steer.quiet_continuation(wf, conversation, state, turn=turn, reason=end.reason)
     if cont is not None:
         return None if isinstance(cont, loop_state.NextTurn) else cont
-    return loop_finish.finish(
-        wf,
-        state,
-        loop_snapshot.End("went_quiet", "(agent emitted no text and no tool_use)"),
-        turn=turn,
-    )
+    return loop_finish.finish(wf, state, end, turn=turn)

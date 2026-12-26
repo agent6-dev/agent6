@@ -917,6 +917,8 @@ def test_reasoning_starvation_counts_only_a_cap_cut_turn() -> None:
         {"stop_reason": "end_turn"},
         {"output_tokens": 0},
         {"raw": {"content": list[Any]()}},
+        {"text": "So"},
+        {"cut_call": True},
     ]
     for other in others:
         assert provider_call.reasoning_starvation(dataclasses.replace(starved, **other)) is None
