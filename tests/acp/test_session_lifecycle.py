@@ -17,6 +17,7 @@ import pytest
 
 from agent6 import kinds, paths
 from agent6.sessions import ipc, process
+from agent6.ui.acp import runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from tests import review_helpers
@@ -341,6 +342,44 @@ def test_reopen_replaces_editor_servers_and_answers_only_on_success(
         assert ipc.standing_answer(saved, "mcp.editor.notes") == ""
         assert ipc.standing_answer(saved, "mcp.editor.gone") == ""
         assert ipc.standing_answer(saved, "mcp.notes") == "session"
+
+
+def test_an_editor_grant_stays_with_the_conversation_whose_execution_ran_last(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two editors hold one run open with different `notes` servers: no allow all crosses."""
+    cwd = _repo(tmp_path)
+    config = tmp_path / "layer.toml"
+    config.write_text("[mcp]\nenabled = true\nacp_stdio_servers = true\n")
+    saved = _record(cwd, "run-AAAAAA", "the task", mtime=time.time())
+    params: dict[str, Any] = {"cwd": str(cwd), "sessionId": saved.name}
+
+    def connect(command: str) -> tuple[runner.RunBridge, acp_session.Session]:
+        server = acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO())
+        bridge = runner.RunBridge(server, config_paths=(config,))
+        sessions = bridge.sessions()
+        notes: dict[str, Any] = {"name": "notes", "command": command, "args": [], "env": []}
+        sessions.resume({**params, "mcpServers": [notes]}, notify=lambda *_: None)
+        return bridge, sessions.get(params)
+
+    first, second = connect("/bin/true"), connect("/bin/false")
+
+    def execute(conversation: tuple[runner.RunBridge, acp_session.Session], eid: str) -> None:
+        bridge, session = conversation
+        session.execution_id = eid
+        bridge._frontend(session, runner.Announced()).worker_registered()
+        with (saved / "logs.jsonl").open("a", encoding="utf-8") as logs:
+            logs.write(json.dumps({"type": "session.resume", "execution_id": eid}) + "\n")
+
+    execute(first, "e1")
+    ipc.set_session_allow(saved, "mcp.editor.notes")
+    execute(first, "e2")
+    assert ipc.standing_answer(saved, "mcp.editor.notes") == "session"
+    execute(second, "e3")
+    assert ipc.standing_answer(saved, "mcp.editor.notes") == ""
+    ipc.set_session_allow(saved, "mcp.editor.notes")
+    execute(first, "e4")
+    assert ipc.standing_answer(saved, "mcp.editor.notes") == ""
 
 
 def test_resume_refuses_a_run_whose_worker_is_alive(tmp_path: pathlib.Path) -> None:

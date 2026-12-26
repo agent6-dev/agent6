@@ -266,6 +266,7 @@ This applies even when the transport omits the field.
 `session/new`, `session/resume` and v1's `session/load` take the complete list.
 Omitting `mcpServers` or sending `[]` means none.
 Each successful open clears standing answers for editor servers, even for an identical list.
+A prompt clears them too when another execution of the run came after this conversation's last one.
 A refused request or `session/options` preview changes neither the list nor the answers.
 The list stays in the ACP conversation: child runs, CLI resumes and detached resumes get none of it.
 

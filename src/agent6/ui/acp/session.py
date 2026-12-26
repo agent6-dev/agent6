@@ -54,6 +54,7 @@ class Session:
         thread: The execution's worker.
         cancelled: The operator cancelled the execution.
         execution_id: The running prompt's execution, empty while queued or idle.
+        last_execution: The last execution this conversation registered; "" before its first.
         execution_live: Cleared before the prompt answers, since the thread is still alive
             while `finish` runs and an editor may prompt again the instant it reads
             the reply.
@@ -83,6 +84,7 @@ class Session:
     thread: threading.Thread | None = None
     cancelled: bool = False
     execution_id: str = ""
+    last_execution: str = ""
     execution_live: bool = False
     require_resume: bool = False
     images: tuple[operator_images.EncodedImage, ...] = ()

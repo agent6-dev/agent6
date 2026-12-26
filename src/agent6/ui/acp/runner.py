@@ -28,7 +28,7 @@ from agent6.app import finalize, frontend, resume
 from agent6.app import reporter as app_reporter
 from agent6.app import run as app_run
 from agent6.app.session import setup as session_setup
-from agent6.sessions import id, ipc
+from agent6.sessions import id, ipc, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import keymap, operator_images, spawn
 from agent6.ui.acp import frontend as acp_frontend
@@ -47,6 +47,14 @@ QUEUE_POLL_S = 0.1
 def _stderr(message: str) -> None:
     """Print to stderr, the editor's agent log."""
     print(message, file=sys.stderr)
+
+
+def _latest_execution(logs: pathlib.Path) -> str:
+    """Return the id of the run's last journaled execution; "" for none."""
+    for ev in session_log.events_backward(logs):
+        if ev.get("type") in journal_types.SESSION_START_EVENTS:
+            return str(ev.get("execution_id") or "")
+    return ""
 
 
 def forwarding_reporter(
@@ -315,6 +323,12 @@ class RunBridge:
         )
 
         def registered() -> None:
+            # Under the run's single writer, before any tool: an execution after this
+            # conversation's last came from elsewhere; its editor answers can name other servers.
+            layout = session.layout(agent6_paths.state_dir(session.cwd))
+            if _latest_execution(layout.logs_path) != session.last_execution:
+                ipc.clear_editor_mcp_answers(layout.session_dir)
+            session.last_execution = session.execution_id
             if session.cancelled:
                 self.sessions().cancel(session)
 
