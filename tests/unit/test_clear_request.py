@@ -17,7 +17,7 @@ import pytest
 from agent6 import operator_input
 from agent6.harness.compaction import driver
 from agent6.providers import anthropic, provider_types, transport
-from agent6.sessions import ipc
+from agent6.sessions import ipc, ipc_steer
 from agent6.ui import directive_actions
 from tests.unit import test_opening_task as opening
 from tests.unit import test_operator_images as images
@@ -71,7 +71,7 @@ def test_clear_keeps_opening_images(tmp_path: pathlib.Path, endpoint: bool, word
     directory = run.session.session_dir
     ref = images.stored(directory)
     message = operator_input.OperatorInput(parts=("Inspect this", ref) if words else (ref,))
-    ipc.write_launch_input(directory, message)
+    ipc_steer.write_launch_input(directory, message)
     if endpoint:
         run.worker.compactor = driver.Endpoint()
     run.worker.compaction = dataclasses.replace(
