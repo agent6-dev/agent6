@@ -205,7 +205,7 @@ def find_resume(
     try:
         layout = id.resolve_session(record, session_id)
     except id.SessionIdError as exc:
-        reporter.error(str(exc))
+        reporter.error((exc.no_match and id.live_elsewhere(session_id)) or str(exc))
         raise preflight.SessionRefusedError(2) from exc
     # The manifest first: clearing state before it would clobber a session resume refuses.
     try:

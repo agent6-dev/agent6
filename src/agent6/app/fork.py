@@ -67,7 +67,7 @@ def resolve_source(
     try:
         return id.resolve_session(state_dir, query)
     except id.SessionIdError as exc:
-        reporter.error(str(exc))
+        reporter.error((exc.no_match and id.live_elsewhere(query)) or str(exc))
         return None
 
 

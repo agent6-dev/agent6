@@ -165,7 +165,7 @@ def build_session_seed(cwd: pathlib.Path, session_id: str, *, latest: bool) -> S
             return None
         session_id = newest.name
     try:
-        layout = id.resolve_session(state, session_id)
+        layout = common.resolve_session_layout(cwd, session_id, allow_husk=True)
     except id.SessionIdError as exc:
         common.error(f"{exc}")
         return None

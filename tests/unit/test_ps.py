@@ -70,7 +70,6 @@ def test_ps_reads_a_live_machine_through_the_shared_status_word(
     row = next(line for line in out.splitlines() if "waiter-demo" in line)
     assert "machine" in row and "waiting" in row and str(os.getpid()) in row, row
     assert "running" not in row
-    assert "agent6 machine status <id>" in out
 
 
 def test_ps_lists_a_linked_child_once(
@@ -194,14 +193,124 @@ def test_ps_json_waiting_facts(
     assert str(home) not in line
 
 
-def _live(session_dir: pathlib.Path, manifest: dict[str, object]) -> None:
+def _live(
+    session_dir: pathlib.Path, manifest: dict[str, object], ts: str = "2026-01-01T00:00:00Z"
+) -> None:
     session_dir.mkdir(parents=True)
     (session_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (session_dir / "logs.jsonl").write_text(
-        json.dumps({"type": "session.start", "mode": "run", "user_task": "t"}) + "\n",
+        json.dumps({"type": "session.start", "ts": ts, "mode": "run", "user_task": "t"}) + "\n",
         encoding="utf-8",
     )
     process.write_worker_pid(session_dir, os.getpid())
+
+
+def test_ps_lists_rows_by_directory_then_id(
+    tmp_path: pathlib.Path,
+    short_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`ps` listed the latest activity first, so its rows changed places between two calls.
+
+    A machine sorts among the sessions, a group's children keep their numbers' order, and a row
+    with an unknown directory is last. That row ends the table; a blank line and a hint followed.
+    """
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    near, far = paths.state_dir(short_repo / "a"), paths.state_dir(short_repo / "b")
+    lost = paths.state_base() / "a-lost-000000"  # no directory encodes to this name
+    _live(near / "sessions/runs/zeta", {"mode": "run"}, "2026-01-05T00:00:00Z")
+    _live(near / "sessions/asks/alpha", {"mode": "ask"}, "2026-01-01T00:00:00Z")
+    for number, ts in ((1, "2026-01-02T00:00:00Z"), (2, "2026-01-03T00:00:00Z")):
+        lineage = {"group": "g", "number": number, "parent": "zeta"}
+        child = near / f"sessions/runs/zeta-l{number}"
+        _live(child, {"mode": "run", "parallel": lineage}, ts)
+    machine = near / "machines/mid"
+    machine.mkdir(parents=True)
+    process.write_worker_pid(machine, os.getpid())
+    _live(far / "sessions/runs/beta", {"mode": "run"}, "2026-01-06T00:00:00Z")
+    _live(lost / "sessions/runs/aaa", {"mode": "run"}, "2026-01-07T00:00:00Z")
+
+    assert entry.main(["ps", "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [(row["directory"], row["id"]) for row in rows] == [
+        (str(short_repo / "a"), "alpha"),
+        (str(short_repo / "a"), "mid"),
+        (str(short_repo / "a"), "zeta"),
+        (str(short_repo / "b"), "beta"),
+        (None, "aaa"),
+    ]
+    assert [child["id"] for child in rows[2]["children"]] == ["zeta-l1", "zeta-l2"]
+    assert entry.main(["ps", "--children"]) == 0
+    table = capsys.readouterr().out.splitlines()[1:]
+    ids = (" alpha ", " mid ", " zeta ", " zeta-l1 ", " zeta-l2 ", " beta ", " aaa ")
+    assert len(table) == len(ids)
+    assert all(cell in line for cell, line in zip(ids, table, strict=True))
+    assert table[-1].startswith("? (a-lost-000000)")
+
+
+ELSEWHERE = "brave-otter-AAAAAA"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["answer", ELSEWHERE],
+        ["ask", "--from", ELSEWHERE, "why"],
+        ["attach", ELSEWHERE],
+        ["attach", "brave"],
+        ["exec", ELSEWHERE, "--", "true"],
+        ["fork", ELSEWHERE],
+        ["plan", "show", ELSEWHERE],
+        ["resume", ELSEWHERE],
+        ["run", "--from", ELSEWHERE],
+        ["sessions", "show", ELSEWHERE],
+        ["steer", ELSEWHERE, "focus"],
+        ["stop", ELSEWHERE],
+        ["web", ELSEWHERE],
+    ],
+    ids=" ".join,
+)
+def test_a_live_session_of_another_directory_is_refused_with_its_directory(
+    tmp_path: pathlib.Path,
+    short_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    """The refusal named the state folder searched, not the directory the session is in."""
+    monkeypatch.setenv("HOME", str(short_repo))
+    monkeypatch.chdir(tmp_path)
+    _live(paths.state_dir(short_repo / "b") / "sessions/runs" / ELSEWHERE, {"mode": "run"})
+
+    assert entry.main(argv) == 2
+
+    typed = "brave" if "brave" in argv else ELSEWHERE
+    err = capsys.readouterr().err
+    assert err == f"ERROR: session {typed!r} is live in ~/b: run this command there\n"
+
+
+def test_a_refused_id_names_only_the_one_directory_that_has_it_live(
+    tmp_path: pathlib.Path,
+    short_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An ended session, an unknown directory or a prefix two directories share names none."""
+    monkeypatch.chdir(tmp_path)
+    ended = paths.state_dir(short_repo / "b") / "sessions/runs/ended-AAAAAA"
+    _live(ended, {"mode": "run"})
+    process.clear_worker_pid(ended)
+    _live(paths.state_base() / "a-lost-000000/sessions/runs/lost-AAAAAA", {"mode": "run"})
+    for name in ("a", "b"):
+        shared = paths.state_dir(short_repo / name) / f"sessions/runs/shared-{name}"
+        _live(shared, {"mode": "run"})
+
+    for typed in ("ended-AAAAAA", "lost-AAAAAA", "shared"):
+        assert entry.main(["attach", typed]) == 2
+        err = capsys.readouterr().err
+        assert err.startswith(f"ERROR: no session or machine matches {typed!r} (looked under ")
 
 
 @pytest.mark.parametrize(

@@ -81,7 +81,7 @@ class _Live:
     machines: list[_Row]
 
     def nested(self) -> list[_Row]:
-        """Return the session rows with a group's live children under it, then the machines."""
+        """Return the rows by directory, then id, a group's live children under its session."""
         summaries_by_repo: dict[str, list[listing.SessionSummary]] = {}
         rows_by_repo: dict[str, dict[str, _Row]] = {}
         for real, own in self.rows.items():
@@ -108,16 +108,13 @@ class _Live:
                 own, children=tuple(tree(child, own_rows) for child in row.children)
             )
 
-        session_rows: list[tuple[float, _Row]] = []
+        rows = list(self.machines)
         for repo_id, summaries in summaries_by_repo.items():
             own_rows = rows_by_repo[repo_id]
-            session_rows.extend(
-                (row.group_last_activity, tree(row, own_rows))
-                for row in listing.nested_rows(summaries)
-            )
-        session_rows.sort(key=lambda item: item[0], reverse=True)
-
-        return [*(row for _mtime, row in session_rows), *self.machines]
+            rows.extend(tree(row, own_rows) for row in listing.nested_rows(summaries))
+        # A row whose directory is unknown comes last, by the id its cell shows.
+        rows.sort(key=lambda r: (r.directory is None, r.directory or r.repo_id, r.id, r.mode))
+        return rows
 
 
 def _live_rows(*, as_json: bool) -> _Live:
@@ -186,9 +183,10 @@ def _live_rows(*, as_json: bool) -> _Live:
 def cmd_ps(*, as_json: bool = False, children: bool = False) -> int:
     """Print one row per live session: directory, id, mode, status, pid, front end, worktree.
 
-    Liveness is the worker-pid rule every listing uses (a foreign-owned or reused pid reads
-    dead). Live and queued children nest under the parent: folded into a count, or listed
-    indented with `children`; the JSON row always nests them.
+    The rows are sorted by directory, then id. Liveness is the worker-pid rule every listing
+    uses (a foreign-owned or reused pid reads dead). Live and queued children nest under the
+    parent: folded into a count, or listed indented with `children`; the JSON row always nests
+    them.
 
     Args:
         as_json: Print the rows as JSON.
@@ -226,9 +224,4 @@ def cmd_ps(*, as_json: bool = False, children: bool = False) -> int:
     print("  ".join(h.ljust(widths[i]) for i, h in enumerate(headers)).rstrip())
     for c in cells:
         print("  ".join(v.ljust(widths[i]) for i, v in enumerate(c)).rstrip())
-    print(
-        "\nattach with: cd <directory> && agent6 attach <id>"
-        "  (a machine: agent6 machine status <id>;"
-        " ? = directory not recoverable from the id)"
-    )
     return 0

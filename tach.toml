@@ -1390,7 +1390,15 @@ path = "agent6.sessions.id"
 # so the generator and the guard sit together rather than each caller spelling
 # the path out. vcs.git.ref_read: an explicit --session-id must be a valid git branch
 # name (it becomes agent6/<id> and refs/agent6/<id>/head) before state creation.
-depends_on = ["agent6.graph.ulid", "agent6.sessions.layout", "agent6.vcs.git.ref_read", "agent6.words"]
+# paths and process: a refusal names the other directory an id is live in.
+depends_on = [
+  "agent6.graph.ulid",
+  "agent6.paths",
+  "agent6.sessions.layout",
+  "agent6.sessions.process",
+  "agent6.vcs.git.ref_read",
+  "agent6.words",
+]
 
 [[modules]]
 path = "agent6.words"

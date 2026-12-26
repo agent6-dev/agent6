@@ -285,14 +285,6 @@ def print_nothing_yet(what: str = "sessions") -> None:
     print(nothing_yet(what), file=sys.stderr)
 
 
-def print_no_session_match(query: str, state: pathlib.Path) -> None:
-    """Print the one missing-session error: the query and where it looked, or the first contact."""
-    if query:
-        print(f"ERROR: no session matches {query!r} (looked under {state})", file=sys.stderr)
-    else:
-        print_nothing_yet()
-
-
 def session_bucket_dirs(repo_root: pathlib.Path) -> list[pathlib.Path]:
     """Return every session bucket dir, present or not; iterators skip the missing ones."""
     state = paths.state_dir(repo_root)
@@ -331,9 +323,15 @@ def resolve_session_layout(
         The session's layout.
 
     Raises:
-        SessionIdError: No session matches, several do, or the match is a husk.
+        SessionIdError: No session matches, several do, or the match is a husk. A miss that is
+            live in another directory names that directory.
     """
-    layout = id.resolve_session(paths.state_dir(repo_root), query)
+    try:
+        layout = id.resolve_session(paths.state_dir(repo_root), query)
+    except id.SessionIdError as exc:
+        if exc.no_match and (refusal := id.live_elsewhere(query)):
+            raise id.SessionIdError(refusal, no_match=True) from exc
+        raise
     from agent6.viewmodel import listing  # noqa: PLC0415
 
     if not allow_husk and listing.is_session_husk(layout.session_dir):
@@ -352,7 +350,7 @@ def resolve_target(target: str) -> sessions_layout.SessionLayout | None:
         error(f"{exc}")
         return None
     if layout is None:
-        print_no_session_match(target, paths.state_dir(pathlib.Path.cwd()))
+        print_nothing_yet()
     return layout
 
 

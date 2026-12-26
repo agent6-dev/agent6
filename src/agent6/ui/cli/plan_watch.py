@@ -61,7 +61,9 @@ def _resolve_plan_session_id(session_id: str) -> str | None:
         # An existing run or ask is named as such.
         if exc.no_match:
             try:
-                other = id.resolve_session(state, session_id)
+                other = common.resolve_session_layout(
+                    pathlib.Path.cwd(), session_id, allow_husk=True
+                )
             except id.SessionIdError as other_exc:
                 exc = other_exc
             else:

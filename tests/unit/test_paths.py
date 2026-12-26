@@ -476,7 +476,6 @@ def test_cmd_ps_lists_live_sessions_with_decoded_directory(
     out = capsys.readouterr().out
     assert "brave-fox-AAAAAA" in out and str(repo) in out.replace("~", str(pathlib.Path.home()))
     assert "dead-oak-BBBBBB" not in out
-    assert "agent6 attach" in out
 
     # An elided-hash id (a path past the byte budget) is not reversible: the
     # directory cell says so instead of offering a state-dir name to cd into.
@@ -491,7 +490,7 @@ def test_cmd_ps_lists_live_sessions_with_decoded_directory(
     )
     assert ps_cmd.cmd_ps() == 0
     out = capsys.readouterr().out
-    assert "? (" in out and "directory not recoverable" in out
+    assert f"? ({paths.repo_id(long_repo)})" in out
 
     monkeypatch.setattr(paths, "state_base", lambda: tmp_path / "empty")
     assert ps_cmd.cmd_ps() == 0

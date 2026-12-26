@@ -159,7 +159,7 @@ def dispatch_run_task(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR091
         from agent6.sessions import id
 
         try:
-            layout = id.resolve_session(paths.state_dir(pathlib.Path.cwd()), seed_from)
+            layout = common.resolve_session_layout(pathlib.Path.cwd(), seed_from, allow_husk=True)
         except id.SessionIdError as exc:
             common.error(f"{exc}")
             return 2

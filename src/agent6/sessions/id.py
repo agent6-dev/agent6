@@ -13,9 +13,9 @@ import os
 import pathlib
 from collections.abc import Sequence
 
-from agent6 import words
+from agent6 import paths, words
 from agent6.graph import ulid
-from agent6.sessions import layout
+from agent6.sessions import layout, process
 from agent6.vcs.git import ref_read
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -129,6 +129,33 @@ def unused_session_id(state_dir: pathlib.Path, bucket: str) -> str:
     raise RuntimeError(
         f"could not mint an unused session id under {layout.bucket_dir(state_dir, bucket)}"
     )
+
+
+def live_elsewhere(query: str) -> str:
+    """Return the refusal of an id that is live in another directory, for the operator.
+
+    `resolve_session` never names that directory: an MCP client reads its refusals.
+
+    Args:
+        query: The id or prefix that matched nothing in this directory.
+
+    Returns:
+        The refusal, naming the directory; "" when no directory `agent6 ps` can name has a
+        live match, or several do.
+    """
+    roots = {
+        root
+        for state in paths.state_base().glob("*")
+        if (root := paths.repo_root_of_id(state.name)) is not None
+        and any(
+            process.worker_is_alive(match.session_dir)
+            for match in layout.session_matches(state, query)
+        )
+    }
+    if len(roots) != 1:
+        return ""
+    directory = paths.home_contracted(str(roots.pop()))
+    return f"session {query!r} is live in {directory}: run this command there"
 
 
 def resolve_session(

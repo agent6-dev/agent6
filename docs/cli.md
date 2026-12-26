@@ -215,7 +215,7 @@ agent6 answer ID "yes"        # answer a pending question or approval
 agent6 answer ID "allow all"  # allow the offered scope for this session
 agent6 stop ID                # stop this execution now; signal only a dedicated worker; --all
 agent6 stop ID --after-turn   # request a stop at the turn boundary
-agent6 ps                     # live sessions of every repository on the machine; --children, --json
+agent6 ps                     # live sessions of every repository on the machine, by directory and id; --children, --json
 ```
 
 ### Answer questions and approvals

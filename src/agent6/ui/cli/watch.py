@@ -150,5 +150,8 @@ def _cmd_watch_target(  # noqa: PLR0911
             return _machine_json_snapshot(machine_dir)
         return _machine_watch_tui(machine_dir) if tui else machine_cmds._cmd_machine_watch(target)
 
-    common.error(f"no session or machine matches {target!r} (looked under {paths.state_dir(cwd)})")
+    common.error(
+        id.live_elsewhere(target)
+        or f"no session or machine matches {target!r} (looked under {paths.state_dir(cwd)})"
+    )
     return 2
