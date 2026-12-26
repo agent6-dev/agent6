@@ -1294,7 +1294,7 @@ The [workspace transfer flow](usage.md#carry-your-state-with-the-workspace) expl
       The roster refuses desktop addresses, empty names, `=` in names and NUL in either field.
       The jail sets `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE`, `UV_NO_SYNC` and any configured git identity.
 - `agent6 connect` prompts locally (key input masked on a terminal) and writes config and secrets
-    - before writing a template's `token_command`, it shows the command that runs on the host outside the sandbox and the host that receives the token
+    - before writing a template's `token_command`, it shows the command that runs on the host outside the sandbox and each host that receives the token
     - only `y` or `yes` approves the write; otherwise it writes nothing and exits 2
     - an existing `token_command` stays in place without a prompt
     - one read-only `GET` of the provider's `/models` endpoint (OpenRouter's auth-gated `/key`) confirms auth (status only; `--no-verify` skips it)

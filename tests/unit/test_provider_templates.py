@@ -14,6 +14,7 @@ from unittest import mock
 
 import pytest
 
+from agent6 import paths
 from agent6.config import model, provider_config, provider_templates
 from agent6.ui.cli import completers, connect
 from agent6.ui.cli import entry as cli_entry
@@ -126,6 +127,26 @@ def test_approval_names_the_effective_host_and_preserves_existing_values(
     assert cli_entry.main(["connect", "ant"]) == 0
     assert "sends the token it prints to models.example:" in capsys.readouterr().out
     assert tomllib.loads(config.read_text())["providers"]["ant"]["auth_style"] == "x_api_key"
+
+
+def test_approval_names_the_host_the_written_config_sends_to(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A repo base_url over a global gateway: the global write also reaches the gateway."""
+    config.write_text(
+        '[providers.ant]\nbackend = "anthropic"\nbase_url = "https://gateway.example/v1"\n'
+    )
+    repo = paths.repo_config_path(pathlib.Path.cwd())
+    repo.parent.mkdir(parents=True)
+    repo.write_text('[providers.ant]\nbase_url = "https://api.anthropic.com/v1"\n')
+    monkeypatch.setattr("builtins.input", mock.Mock(return_value="yes"))
+    assert cli_entry.main(["connect", "ant"]) == 0
+    assert (
+        "sends the token it prints to api.anthropic.com here, where the repo config sets"
+        " base_url above the global config this command writes, and to gateway.example where"
+        " the repo config does not set base_url:"
+    ) in capsys.readouterr().out
+    assert "token_command" in tomllib.loads(config.read_text())["providers"]["ant"]
 
 
 def test_existing_command_needs_no_new_consent_or_key(

@@ -468,6 +468,38 @@ def _cmd_logout(name: str, fallback_backend: str) -> int:
     return 0
 
 
+def _token_hosts(name: str, current: _Current, to_repo: bool, here: str, default: str) -> str:
+    """Name the hosts a token command written to the target sends its token to.
+
+    Args:
+        name: The provider name.
+        current: The provider's current state.
+        to_repo: The target is the repo config.
+        here: The base URL a run here reads after the write.
+        default: The base URL when no layer sets one.
+
+    Returns:
+        The host a run here reads; when a layer above the target sets base_url to another
+        host, also the target file's host: its base_url, the global file's under a repo
+        target, else the default.
+    """
+    host = parse.urlsplit(here).hostname
+    above = current.shadowed.get("base_url")
+    if above is None:
+        return f"{host}"
+    own = current.target.base_url
+    if not own and to_repo:
+        own = _target_leaves(name, paths.global_config_path()).base_url
+    other = parse.urlsplit(own or default).hostname
+    if other == host:
+        return f"{host}"
+    target = "repo" if to_repo else "global"
+    return (
+        f"{host} here, where {above.described} sets base_url above the {target} config this"
+        f" command writes, and to {other} where {above.described} does not set base_url"
+    )
+
+
 def _write_shown_values(
     name: str,
     backend: str,
@@ -519,10 +551,11 @@ def _write_shown_values(
         destination = (
             current.effective.base_url if "base_url" in current.effective.explicit else url
         )
-        host = parse.urlsplit(destination).hostname
+        fallback = str(template.get("base_url", "")) or default
+        hosts = _token_hosts(name, current, to_repo, destination, fallback)
         print(
             f"[providers.{name}] runs this command on this machine, outside the sandbox,"
-            f" and sends the token it prints to {host}:\n  {shlex.join(command)}"
+            f" and sends the token it prints to {hosts}:\n  {shlex.join(command)}"
         )
         if (common.safe_input("Write it? [y/N]: ") or "").lower() not in ("y", "yes"):
             return 2

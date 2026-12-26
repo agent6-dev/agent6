@@ -17,7 +17,7 @@ Rebound grants are removed locally only; the provider configuration stays.
 For endpoints authenticated by a refreshed bearer rather than a static key (Vertex OAuth, OIDC/STS gateways): point `token_command` at anything that prints a current token, e.g. `["gcloud", "auth", "print-access-token"]` or `["az", "account", "get-access-token", "--query", "accessToken", "-o", "tsv"]`.
 
 For a Console token, run `ant auth login` first.
-`agent6 connect ant` shows the command and the host that will receive the token.
+`agent6 connect ant` shows the command and each host that will receive the token.
 This is Console API billing, not Claude Code subscription access.
 This setup has not been tested against a live account.
 
