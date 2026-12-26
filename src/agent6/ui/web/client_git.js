@@ -764,15 +764,22 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     side.replaceChildren(el('div', 'empty', 'click a commit for its files and diff, or Compare for any two revisions'));
     side.classList.remove('open');
   };
+  // The end of a comparison ends its link: Compare opens it again without the file that the link
+  // named. A review's panel stays, since it says what is compared.
+  const endCompare = () => {
+    const panel = compareQuery.get('panel');
+    compareQuery = new URLSearchParams(panel === null ? {} : {panel});
+    return showCompared(null);
+  };
   const closeCompare = () => {
     emptySide(); compareBtn.textContent = 'Compare';
     setViewHash('#/git');
-    return showCompared(null);
+    return endCompare();
   };
   const sideHead = (title) => {
     const comparing = title === 'Compare';
     compareBtn.textContent = comparing ? 'Close Compare' : 'Compare';
-    if (!comparing && compared) showCompared(null);
+    if (!comparing && compared) endCompare();
     const h = el('div', 'git-side-head row');
     const back = el('button', 'mini git-back');
     back.append(icon('back'), ' Graph');
@@ -804,7 +811,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       if (held || covered) (to && !to.disabled ? to : side.querySelector('.git-side-head h3')).focus();
     };
   };
-  // The query of the comparison's own link; a pick empties it.
+  // The query of the comparison's own link; a pick empties it, and endCompare() keeps its panel.
   let compareQuery = link[0] === 'compare' ? query : new URLSearchParams();
   const setCompare = (which, v) => { compareQuery = new URLSearchParams(); gitState.compare[which] = v; showCompare(); };
   // The file that the view's address names opens over the view. The address first becomes the one

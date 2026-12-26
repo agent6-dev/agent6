@@ -321,6 +321,39 @@ assert.ok(view.querySelector('.gfiles').textContent.includes(file.path));
 """)
 
 
+def test_a_comparison_that_ended_opens_again_without_its_links_file() -> None:
+    """Compare opened the diff of the file that the page's link had named."""
+    _run("""
+const end = sha => ({sha, short:sha, subject:sha});
+const file = {path:'b.txt', old_path:'', status:'M', additions:1, deletions:0};
+getJSON = async url => {
+  if (url === '/api/git/refs') return {head:{sha:'v2'}, refs:[], remotes:[]};
+  if (url === '/api/git/worktree') return {files:[]};
+  if (url.startsWith('/api/git/graph')) return {commits:[], tips:[], has_more:false};
+  if (url.startsWith('/api/git/compare')) return {base:end('v1'), head:end('v2'), files:[file],
+    total:1, truncated:false};
+  if (url.startsWith('/api/git/diff')) return {base:'v1', head:'v2', patch:''};
+  if (url.startsWith('/api/git/findings')) return {findings:[], read_failures:[]};
+  throw new Error(url);
+};
+const press = async name => {
+  await view.querySelectorAll('button').find(b => b.textContent.trim() === name).click();
+  await tick();
+};
+const diffing = () => view.querySelector('.git-body').classList.contains('diffing');
+location.hash = '#/git/compare/v1..v2?path=b.txt&line=4';
+await route(); await tick();
+assert.ok(diffing(), 'the link did not open its file');
+await press('Files');
+await press('Close Compare');
+assert.equal(location.hash, '#/git');
+await press('Compare');
+assert.equal(location.hash, '#/git/compare/v1..v2');
+assert.ok(!diffing(), 'Compare opened the file of the old link');
+assert.ok(view.querySelector('.gfiles').textContent.includes('b.txt'));
+""")
+
+
 def test_the_working_tree_panel_counts_the_staged_files_a_cut_list_leaves_out() -> None:
     """The panel said `Nothing staged` and refused a commit that git would make."""
     _run("""

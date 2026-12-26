@@ -429,6 +429,71 @@ def test_reopening_a_review_comparison_keeps_the_tree_identities(
     assert not errors
 
 
+@pytest.mark.parametrize("end", ["Close Compare", "a commit's row"])
+def test_a_comparison_that_ended_opens_again_without_its_links_file(
+    open_page: Callable[[int], tuple[Page, list[str]]], git_port: int, end: str
+) -> None:
+    """Compare opened the diff of the file that the page's first link had named."""
+    from playwright import sync_api
+
+    page, errors = open_page(git_port)
+    git = f"http://127.0.0.1:{git_port}/#/git"
+    compared = git + "/compare/v1..v2"
+    diff = page.locator(".git-diff-head .gf-path")
+    page.goto(compared + "?path=d.txt")
+    sync_api.expect(diff).to_have_text("d.txt")
+    page.get_by_role("button", name="Files", exact=True).click()
+    sync_api.expect(page).to_have_url(compared)
+    if end == "Close Compare":
+        page.get_by_role("button", name=end).click()
+        sync_api.expect(page).to_have_url(git)
+    else:
+        page.locator(".gc-row").first.click()
+        sync_api.expect(page).to_have_url(re.compile(r"#/git/commit/\w{40}$"))
+    page.get_by_role("button", name="Compare", exact=True).click()
+    sync_api.expect(page.locator(".gcmp .gf")).to_have_count(5)
+    sync_api.expect(page).to_have_url(compared)
+    sync_api.expect(diff).to_have_count(0)
+    for name, revision in (("Base", "v1"), ("Head", "v2")):
+        sync_api.expect(page.get_by_label(name, exact=True)).to_have_value(revision)
+    for _ in range(3):
+        page.go_back()
+    sync_api.expect(page).to_have_url(compared + "?path=d.txt")
+    sync_api.expect(diff).to_have_text("d.txt")
+    page.reload()
+    sync_api.expect(diff).to_have_text("d.txt")
+    page.go_forward()
+    sync_api.expect(page).to_have_url(compared)
+    sync_api.expect(diff).to_have_count(0)
+    page.go_back()
+    sync_api.expect(diff).to_have_text("d.txt")
+    assert not errors
+
+
+def test_a_closed_review_comparison_opens_again_with_its_panel_alone(
+    open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
+) -> None:
+    """Without the panel, Compare would show the commits; with the whole link, one file's diff."""
+    from playwright import sync_api
+
+    port, revs = evidence
+    page, errors = open_page(port)
+    git = f"http://127.0.0.1:{port}/#/git"
+    review = f"{git}/compare/{revs['base']}..{revs['head']}?panel=panel"
+    page.goto(review + "&finding=head&path=new.txt&side=head")
+    sync_api.expect(page.locator('.git-diff [data-finding="head"]')).to_be_visible()
+    page.get_by_role("button", name="Files", exact=True).click()
+    sync_api.expect(page).to_have_url(review)
+    page.get_by_role("button", name="Close Compare").click()
+    sync_api.expect(page).to_have_url(git)
+    page.get_by_role("button", name="Compare", exact=True).click()
+    sync_api.expect(page.locator(".gcmp-sum")).to_contain_text("reviewed head")
+    sync_api.expect(page.locator(".gcmp .gf")).to_have_count(3)
+    sync_api.expect(page).to_have_url(review)
+    sync_api.expect(page.locator(".git-diff-head")).to_have_count(0)
+    assert not errors
+
+
 def test_a_recorded_reviews_files_keep_its_panel(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:
