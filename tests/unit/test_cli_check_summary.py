@@ -16,12 +16,12 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import host_path, paths
-from agent6.app import preflight
+from agent6.app import preflight, sandbox_paths
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import provider_config, secret_store
 from agent6.providers import oauth, oauth_protocol, provider_types, transport
-from agent6.sandbox import detect, jail, landlock, tool_paths
+from agent6.sandbox import detect, jail, landlock
 from agent6.sessions import event_log
 from agent6.ui.cli import check_cmds as cli_check_cmds
 from agent6.ui.cli import entry as cli_entry
@@ -286,7 +286,7 @@ def test_check_verify_and_the_run_header_say_why_a_manifest_was_passed_over(
     cfg = preflight.infer_verify_if_unset(
         config_model.Config(),
         tmp_path,
-        available=lambda exe: tool_paths.jail_resolves(exe, str(jail_bin)),
+        available=sandbox_paths.program_lookup(config_model.Config(), tmp_path).starts,
         mode="run",
         events=event_log.EventSink(log),
         transcript_sink=mock.MagicMock(),

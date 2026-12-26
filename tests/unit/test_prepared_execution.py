@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+import shutil
 import subprocess
 from collections.abc import Callable
 from unittest import mock
@@ -12,7 +13,7 @@ from unittest import mock
 import pytest
 
 from agent6 import child_env, host_path, kinds
-from agent6.app import execution, stamps, worktree_setup
+from agent6.app import execution, sandbox_paths, stamps, worktree_setup
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import agent
 from agent6.app.session import runtime as session_runtime
@@ -598,7 +599,7 @@ def test_mid_run_gate_adoption_uses_the_prepared_target(
         assert d.execution_target is not None
         assert d.execution_target.home == str(target_home)
         assert d.executable_available(tool.name) is target_has_tool
-        on_host = tool_paths.jail_resolves(tool.name, tool_paths.jail_search_path())
+        on_host = shutil.which(tool.name, path=tool_paths.jail_search_path()) is not None
         assert on_host is not target_has_tool
         gate = verify_gate.VerifyGate(
             configured=(),
@@ -670,7 +671,7 @@ def test_inference_uses_injected_executable_availability(
         helper_calls.append(context)
         return '["target-only", "check"]'
 
-    monkeypatch.setattr(tool_paths, "jail_resolves", absent)
+    monkeypatch.setattr(sandbox_paths.ProgramLookup, "starts", absent)
     md = "Verify: target-only check" if source == "agents" else "project tests"
     if source == "package":
         (tmp_path / "package.json").write_text('{"scripts":{"test":"target-only check"}}')
@@ -684,7 +685,7 @@ def test_inference_uses_injected_executable_availability(
     assert (
         inferred.source == {"agents": "AGENTS.md", "package": "package.json", "llm": "llm"}[source]
     )
-    monkeypatch.setattr(tool_paths, "jail_resolves", present)
+    monkeypatch.setattr(sandbox_paths.ProgramLookup, "starts", present)
     helper_calls.clear()
     rejected = verify_infer.infer_verify_command(
         tmp_path, (("AGENTS.md", md),), available=absent, llm_call=helper

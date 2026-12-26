@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import types
 from collections.abc import Callable
@@ -119,7 +120,8 @@ class _StubDispatcher:
     output_copier: None = None  # a stub runs no command, so it copies none
 
     def executable_available(self, executable: str) -> bool:
-        return tool_paths.jail_resolves(executable, tool_paths.jail_search_path())
+        search = tool_paths.jail_search_path()
+        return "/" in executable or shutil.which(executable, path=search) is not None
 
     def available_tool_names(self) -> tuple[str, ...]:
         return ()

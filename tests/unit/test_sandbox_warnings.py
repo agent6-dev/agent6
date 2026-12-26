@@ -129,28 +129,58 @@ def test_full_without_landlock_warns(
 def test_full_with_landlock_is_silent(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     confine.warn_sandbox_gaps("full", _env(2), _cfg(), root=tmp_path)
     assert capsys.readouterr().err == ""
 
 
-def test_unreachable_tool_is_named_once(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An unreachable tool is named once.
+@pytest.fixture
+def tool_bins(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Provide the `.local/bin` of a HOME of the test's own, the one folder scanned for tools."""
+    folder = tmp_path / "home" / ".local" / "bin"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", lambda: (folder,))
+    return folder
 
-    A bin symlink whose target sits directly in $HOME cannot be mounted (mounting home would hand
-    the jail every credential), so the tool dies in the jail with no explanation; the preflight
-    warning is the explanation.
+
+def _program(path: pathlib.Path) -> pathlib.Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def test_each_start_names_the_tools_its_commands_cannot_start(
+    tmp_path: pathlib.Path, tool_bins: pathlib.Path
+) -> None:
+    """Such a tool died in the jail with no explanation.
+
+    A mount of $HOME would hand the jail every credential, so a target there has to move. A read
+    grant shows the link that `full` misses; a command's executions name that one once.
     """
-    monkeypatch.setattr(
-        "agent6.sandbox.tool_paths.tool_mount_notes",
-        lambda: tool_paths.ToolMountNotes(unreachable=("/home/op/.local/bin/x -> /home/op/x.sh",)),
+    in_home = _program(tmp_path / "home" / "x.sh")
+    (tool_bins / "x").symlink_to(in_home)
+    middle = tmp_path / "links" / "y"
+    middle.parent.mkdir()
+    middle.symlink_to(_program(tmp_path / "opt" / "y"))
+    (tool_bins / "y").symlink_to(middle)
+    root = tmp_path / "repo"
+    root.mkdir()
+    warnings: list[str] = []
+    output = reporter.Reporter(out=print, err=warnings.append)
+    for _start in range(2):
+        confine.warn_sandbox_gaps("full", _env(2), _cfg(), root=root, reporter=output)
+    move = (
+        f"[agent6] WARNING: tool {tool_bins}/x -> {in_home} resolves into a dir that is never"
+        " mounted into the jail ($HOME itself, or agent6's private dirs), so it will not run"
+        " inside sandboxed commands. Move the target into its own subdirectory."
     )
-    confine.warn_sandbox_gaps("full", _env(2), _cfg(), root=tmp_path)
-    err = capsys.readouterr().err
-    assert "/home/op/.local/bin/x -> /home/op/x.sh" in err
-    assert "never" in err and "mounted" in err
+    grant = (
+        f"[agent6] WARNING: Commands cannot run {tool_bins}/y on PATH: it leads to {middle},"
+        f" which they cannot see; sandbox.extra_read_paths adds {middle.parent}."
+    )
+    assert warnings == [move, grant, move]
 
 
 @pytest.mark.parametrize("isolation", ["partial", "full"])
@@ -237,23 +267,20 @@ def test_run_checks_path_folders_of_a_linked_grant_where_full_binds_it(
 
 
 def test_a_tool_dragging_a_home_dir_into_the_jail_is_not_a_per_run_warning(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], tool_bins: pathlib.Path
 ) -> None:
     """A tool dragging a home dir into the jail is not a per-run warning.
 
     `~/bin/x -> ~/.ssh/helper` mounts ~/.ssh read-only into the jail, which stays allowed: the
     operator placed the symlink, and guessing which dirs hold keys would be enumerating badness. On
     a normal machine every uv-installed tool in ~/.local/bin points into ~/.local/share, so a per-
-    run warning fires a dozen times and buries the messages that matter; `agent6 check` lists it,
-    where someone is asking.
+    run warning fires a dozen times and buries the messages that matter; `agent6 check sandbox`
+    lists the mount, where someone is asking.
     """
-    monkeypatch.setattr(
-        "agent6.sandbox.tool_paths.tool_mount_notes",
-        lambda: tool_paths.ToolMountNotes(
-            exposes_home_dir=("/home/op/.local/bin/x -> /home/op/.ssh/helper",)
-        ),
-    )
-    confine.warn_sandbox_gaps("full", _env(2), _cfg(), root=tmp_path)
+    (tool_bins / "x").symlink_to(_program(tmp_path / "home" / ".ssh" / "helper"))
+    root = tmp_path / "repo"
+    root.mkdir()
+    confine.warn_sandbox_gaps("full", _env(2), _cfg(), root=root)
     assert capsys.readouterr().err == ""
 
 
@@ -393,30 +420,35 @@ def test_explicit_block_refuses_on_partial(tmp_path: pathlib.Path) -> None:
     assert confine.check_network_support(_cfg("session"), "full") is None
 
 
-def test_scanner_separates_unreachable_from_home_exposing(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+def test_the_scan_names_only_programs_a_grant_or_a_move_would_start(
+    tmp_path: pathlib.Path, tool_bins: pathlib.Path
 ) -> None:
-    """The scanner separates an unreachable symlink from a home-exposing one.
+    """A link that starts, starts nowhere, or lies in a hidden folder gets no line of its own.
 
-    A symlink resolving directly into $HOME is unreachable (home is never mounted); one resolving
-    into a home subdir is reachable but drags that subdir in; one resolving inside its own bin dir
-    is neither.
+    `x` leads into $HOME itself, which is never mounted. `y` and `z` lead into folders that are,
+    `sh` into /usr, `data` to a file nothing executes, and `gone` to no file.
     """
     home = tmp_path / "home"
-    binf = home / ".local" / "bin"
-    binf.mkdir(parents=True)
-    (home / "tools").mkdir()
-    (home / "x.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-    (home / "tools" / "y.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-    (binf / "z.sh").write_text("#!/bin/sh\n", encoding="utf-8")
-    (binf / "x").symlink_to(home / "x.sh")
-    (binf / "y").symlink_to(home / "tools" / "y.sh")
-    (binf / "z").symlink_to(binf / "z.sh")
-    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda _cls: home))
+    in_home = _program(home / "x.sh")
+    (home / "data.txt").write_text("data\n", encoding="utf-8")
+    for name, target in {
+        "x": in_home,
+        "y": _program(home / "tools" / "y.sh"),
+        "z": _program(tool_bins / "z.sh"),
+        "sh": pathlib.Path("/bin/sh"),
+        "data": home / "data.txt",
+        "gone": home / "gone.sh",
+    }.items():
+        (tool_bins / name).symlink_to(target)
+    root = tmp_path / "repo"
+    root.mkdir()
 
-    notes = tool_paths.tool_mount_notes()
-    assert notes.unreachable == (f"{binf}/x -> {home}/x.sh",)
-    assert notes.exposes_home_dir == (f"{binf}/y -> {home}/tools/y.sh",)
+    def named(cfg: config_model.Config) -> list[tool_paths.HiddenTool]:
+        return sandbox_paths.program_lookup(cfg, root, selected="full").hidden_tools()
+
+    assert named(_cfg()) == [tool_paths.HiddenTool(tool_bins / "x", in_home)]
+    hiding = sandbox_config.SandboxConfig(isolation="full", hide_paths=(str(tool_bins),))
+    assert named(config_model.Config(sandbox=hiding)) == []
 
 
 def test_partial_warns_loudly_when_a_grant_exposes_the_private_dirs(
@@ -434,7 +466,7 @@ def test_partial_warns_loudly_when_a_grant_exposes_the_private_dirs(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg_dir))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     cfg = config_model.Config(sandbox=sandbox_config.SandboxConfig(extra_read_paths=(str(home),)))
 
     confine.warn_sandbox_gaps("partial", _env(4), cfg, root=tmp_path)
@@ -458,7 +490,7 @@ def _private_dirs_under(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.chdir(ws)
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     # A host keeps its home outside /tmp; pytest's default temp folder is inside it.
     monkeypatch.setattr(sandbox_paths, "PARTIAL_SYSTEM_RW", ())
     return ws, home, paths.global_config_dir()
@@ -551,7 +583,7 @@ def test_the_workspace_itself_counts_as_a_granted_region(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg_dir))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
 
     confine.warn_sandbox_gaps("partial", _env(4), config_model.Config(), root=tmp_path)
     assert str(cfg_dir) in capsys.readouterr().err
@@ -587,7 +619,7 @@ def test_a_server_s_network_files_are_named_as_what_they_are(
     netfile = policy.host_network_reads()[0]
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     server = {"command": ["/bin/true"], "sandbox": {"network": server_network}}
     cfg = config_model.Config.model_validate(
         {
@@ -620,7 +652,7 @@ def test_a_plain_partial_run_neither_warns_nor_refuses(
     ws = tmp_path / "ws"
     ws.mkdir()
     monkeypatch.chdir(ws)
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     cfg = config_model.Config(
         sandbox=sandbox_config.SandboxConfig(network="host", protect_git="off")
     )
@@ -655,7 +687,7 @@ def test_unscoped_sockets_and_signals_are_warned_where_the_host_is_shared(
     """Below Landlock ABI 6, a host daemon's socket stays in reach, and under `partial` a signal."""
     for var in ("CONFIG", "STATE", "DATA"):
         monkeypatch.setenv(f"XDG_{var}_HOME", f"/nonexistent-private/{var.lower()}")
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     cfg = config_model.Config(
         sandbox=sandbox_config.SandboxConfig(network=network, protect_git="off")
     )
@@ -692,7 +724,7 @@ def test_partial_warns_when_private_state_sits_in_a_granted_region(
         private.mkdir(parents=True)
         assert private.is_relative_to(pathlib.Path("/tmp").resolve())
         assert not private.is_relative_to(ws.resolve())
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     cfg = config_model.Config(
         sandbox=sandbox_config.SandboxConfig(network="host", protect_git="off")
     )
@@ -718,7 +750,7 @@ def test_partial_names_the_workspace_when_it_sits_inside_a_private_dir(
     ws = paths.state_base() / "ws"
     ws.mkdir(parents=True)
     monkeypatch.chdir(ws)
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     cfg = config_model.Config(
         sandbox=sandbox_config.SandboxConfig(network="host", protect_git="off")
     )
@@ -737,7 +769,7 @@ def test_the_unsandboxed_warning_names_the_variable_that_disabled_the_jail(
 ) -> None:
     """Under AGENT6_DISABLE_SANDBOX=1 the warning blamed `auto` for finding no mechanism."""
     monkeypatch.setenv("AGENT6_DISABLE_SANDBOX", "1")
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     confine.warn_sandbox_gaps("none", _env(4), config_model.Config(), root=tmp_path)
     err = capsys.readouterr().err
     banner = next(line for line in err.splitlines() if "UNSANDBOXED" in line)
@@ -756,7 +788,7 @@ def test_root_on_partial_names_what_it_costs(
     the documented read-only system set and root stops file permissions narrowing it. The root
     banner names running as root; it does not name this.
     """
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     monkeypatch.setattr("agent6.paths.is_root", lambda: True)
     confine.warn_sandbox_gaps(
         "partial",
@@ -777,7 +809,7 @@ def test_root_on_full_says_nothing_about_it(
     `full` pivots into a minimal rootfs: verified as real uid 0, its /etc holds a single entry and
     none of those files exist. A warning there would name a cost the operator is not paying.
     """
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     monkeypatch.setattr("agent6.paths.is_root", lambda: True)
     confine.warn_sandbox_gaps("full", _env(4), config_model.Config(), root=tmp_path)
     assert capsys.readouterr().err == ""
@@ -786,7 +818,7 @@ def test_root_on_full_says_nothing_about_it(
 def test_a_normal_user_on_partial_is_not_told_about_root(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     monkeypatch.setattr("agent6.paths.is_root", lambda: False)
     confine.warn_sandbox_gaps(
         "partial",
@@ -805,7 +837,7 @@ def test_auto_degrade_warns_with_the_reason(
     Auto landing on `partial` printed the network/protect_git consequences but never why `full` was
     skipped. One owner (detect.degrade_reason) feeds this line, check sandbox, and check config.
     """
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
 
     def _why(_env: object) -> str:
         return "userns blocked (test)"
@@ -820,7 +852,7 @@ def test_explicit_partial_has_no_degrade_line(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An operator who WROTE `partial` chose it; nothing degraded."""
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
 
     def _why(_env: object) -> str:
         return "userns blocked (test)"
@@ -839,7 +871,7 @@ def test_unsandboxed_origin_says_auto_or_the_operator(
     `auto` resolves there on a host with no confinement mechanism, and the banner names that
     cause; the operator's own `none` is named as the setting.
     """
-    monkeypatch.setattr("agent6.sandbox.tool_paths.tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
 
     def _why(_env: object) -> str:
         return "nothing here (test)"
@@ -919,7 +951,7 @@ def test_a_grant_whose_target_sits_in_the_workspace_is_dropped_and_the_run_says_
     A jailed command writes the workspace, so it can swap the target for a link out of every
     grant. The grant is dropped from the file tools and the jail, and the run names it once.
     """
-    monkeypatch.setattr(tool_paths, "tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     repo, link = tmp_path / "repo", tmp_path / "link"
     (repo / "data").mkdir(parents=True)
     link.symlink_to(repo / "data", target_is_directory=True)

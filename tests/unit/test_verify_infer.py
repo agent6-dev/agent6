@@ -10,7 +10,8 @@ import sys
 
 import pytest
 
-from agent6.sandbox import tool_paths
+from agent6.app import sandbox_paths
+from agent6.config import model as config_model
 from agent6.tools import verify_infer
 
 pytestmark = pytest.mark.usefixtures("jail_bin")
@@ -18,7 +19,7 @@ pytestmark = pytest.mark.usefixtures("jail_bin")
 
 def _on_jail_path(exe: str) -> bool:
     """Look a runner up in the folder `jail_bin` pins."""
-    return tool_paths.jail_resolves(exe, tool_paths.jail_search_path())
+    return sandbox_paths.program_lookup(config_model.Config(), pathlib.Path("/")).starts(exe)
 
 
 _AGENTS_PIPELINE = """\

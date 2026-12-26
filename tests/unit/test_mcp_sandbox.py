@@ -513,7 +513,7 @@ def test_a_servers_grant_follows_the_rule_the_runs_grants_do(
     from agent6.app.session import setup as session_setup
     from agent6.sandbox import detect, tool_paths
 
-    monkeypatch.setattr(tool_paths, "tool_mount_notes", tool_paths.ToolMountNotes)
+    monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     repo, real, tool = tmp_path / "repo", tmp_path / "tool-1.2", tmp_path / "tool"
     (repo / "data").mkdir(parents=True)
     real.mkdir()

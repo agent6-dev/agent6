@@ -3,7 +3,8 @@
 """The lookups made with no command running name the program a command's PATH finds.
 
 `partial` and `full` leave a PATH folder they do not show off the commands' PATH. `exec --new`,
-`check verify`, the inference behind it and `machine check` searched the operator's whole PATH.
+`check verify`, the inference behind it and `machine check` searched the operator's whole PATH,
+and none of them followed a link to a file the commands do not see.
 """
 
 from __future__ import annotations
@@ -151,6 +152,40 @@ def test_check_verify_resolves_the_gate_as_a_command_does(confined: config_model
     )
 
 
+@pytest.fixture
+def dangling(checkout: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Name a tool in a PATH folder the sandbox shows, linked to a file it does not show."""
+    folder = checkout / "bin"
+    folder.mkdir()
+    (folder / "linked-tool").symlink_to(checkout.parent / "venv" / "bin" / "unshown-tool")
+    monkeypatch.setenv("PATH", f"{folder}:{_SYSTEM}")
+    return "linked-tool"
+
+
+def test_no_lookup_names_a_tool_whose_link_leads_out_of_the_sandbox(
+    checkout: pathlib.Path,
+    dangling: str,
+    host: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    confined: config_model.Config,
+) -> None:
+    """A run inferred a gate that `check verify` fails, and `exec --new` opened no shell."""
+    target = checkout.parent / "venv" / "bin" / "unshown-tool"
+    (row,) = check_cmds._doctor_check_verify(confined.with_verify_command((dangling,)))
+    assert (row.status, row.detail) == (
+        "FAIL",
+        f"{checkout / 'bin' / dangling} leads to {target}, which commands cannot see;"
+        f" sandbox.extra_read_paths adds {target.parent}",
+    )
+    (checkout / "AGENTS.md").write_text(f"Verify: {dangling} check\n", encoding="utf-8")
+    (row,) = check_cmds._doctor_check_verify(confined)
+    assert "a run here infers" not in row.detail
+    assert f"names `{dangling} check`, and the sandbox has no `{dangling}`" in row.detail
+    monkeypatch.setenv("SHELL", f"/operator/{dangling}")
+    assert exec_cmds.exec_new(confined, checkout, ()) == 5
+    assert host["policy"].argv == ("/bin/sh",)
+
+
 def test_an_inferred_gate_names_a_runner_a_command_finds(
     checkout: pathlib.Path, confined: config_model.Config
 ) -> None:
@@ -236,6 +271,25 @@ def test_machine_check_looks_a_tool_up_where_its_state_does(
     assert [text.partition(" does not resolve")[0] for text in warnings] == [
         f"`unshown-tool` ({called_from})"
     ]
+
+
+@pytest.mark.parametrize("isolation", ["partial", "full"])
+def test_machine_check_follows_a_tools_link_where_its_state_does(
+    checkout: pathlib.Path, dangling: str, monkeypatch: pytest.MonkeyPatch, isolation: str
+) -> None:
+    """A tool linked to a file only the granted state shows passed for the narrow one as well."""
+    env = dataclasses.replace(detect.probed_environment(), landlock_abi=6, userns_supported=True)
+    monkeypatch.setattr(detect, "probed_environment", lambda: env)
+    folder = json.dumps(str(checkout.parent / "venv"))
+    command = json.dumps([dangling])
+    machine = checkout / "lookups.asm.toml"
+    machine.write_text(
+        _MACHINE.replace('"FOLDER"', folder).replace("GRANTED", command).replace("NARROW", command)
+    )
+    operator = checkout.parent / "operator.toml"
+    operator.write_text(f'[sandbox]\nisolation = "{isolation}"\nextra_read_paths = [{folder}]\n')
+    (warning,) = check.check_bundle(machine, checkout, config_paths=(operator,)).warnings
+    assert warning.startswith(f"`{dangling}` ([states.narrow] command) does not resolve")
 
 
 def test_a_dispatcher_without_a_session_finds_no_program(

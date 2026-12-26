@@ -15,7 +15,6 @@ refuses before anything is created.
 from __future__ import annotations
 
 import dataclasses
-import functools
 import os
 import pathlib
 import shlex
@@ -27,7 +26,6 @@ from agent6.app import reporter as app_reporter
 from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.harness.prompt import repo_context
-from agent6.sandbox import tool_paths
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import target_policy, tool_errors, verify_infer
 from agent6.vcs.git import tree_read
@@ -135,11 +133,10 @@ def inferred_gate(cfg: config_model.Config, origin: pathlib.Path) -> verify_infe
         The command and the file it came from; an empty command when none is found.
     """
     hide = cfg.sandbox.hide_paths
-    search = sandbox_paths.command_search_path(cfg, origin)
     return verify_infer.infer_verify_command(
         origin,
         repo_context.agents_md_chain(origin, hide),
-        available=functools.partial(tool_paths.jail_resolves, search_path=search),
+        available=sandbox_paths.program_lookup(cfg, origin).starts,
         hide=hide,
     )
 

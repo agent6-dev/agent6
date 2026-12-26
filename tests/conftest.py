@@ -213,7 +213,7 @@ def jail_bin(
 
     Inference passes over a command whose runner that PATH lacks, so a test asserting an
     inferred gate pins the PATH here; unlinking a runner makes it missing. `partial` would
-    leave the directory out, so the PATH it gives commands is pinned too.
+    leave the directory out, so the lookup of its commands' programs is pinned too.
     """
     bindir = tmp_path_factory.mktemp("jail-bin")
     for name in ("cargo", "go", "make", "node", "npm", "pytest", "python3", "sh"):
@@ -221,11 +221,13 @@ def jail_bin(
         runner.write_text("#!/bin/sh\n", encoding="utf-8")
         runner.chmod(0o755)
 
-    def _path(*_args: object, **_kwargs: object) -> str:
-        return str(bindir)
+    def _lookup(
+        _cfg: config_model.Config, root: pathlib.Path, *_args: object, **_kwargs: object
+    ) -> sandbox_paths.ProgramLookup:
+        return sandbox_paths.ProgramLookup(root, str(bindir), (), lambda _path: None)
 
-    monkeypatch.setattr(tool_paths, "jail_search_path", _path)
-    monkeypatch.setattr(sandbox_paths, "command_search_path", _path)
+    monkeypatch.setattr(tool_paths, "jail_search_path", lambda: str(bindir))
+    monkeypatch.setattr(sandbox_paths, "program_lookup", _lookup)
     return bindir
 
 

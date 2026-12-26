@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import dataclasses
-import functools
 import json
 import pathlib
 import subprocess
@@ -17,7 +16,14 @@ from unittest import mock
 import pytest
 
 from agent6 import kinds, paths
-from agent6.app import confine, execution, preflight, role_providers, stamps
+from agent6.app import (
+    confine,
+    execution,
+    preflight,
+    role_providers,
+    sandbox_paths,
+    stamps,
+)
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data
@@ -26,7 +32,7 @@ from agent6.harness import loop_snapshot, run_chain
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.prompts import loop as prompts_loop
-from agent6.sandbox import detect, tool_paths
+from agent6.sandbox import detect
 from agent6.tools import dispatch
 from agent6.vcs.git import read as git_read
 from tests.unit import turn_context
@@ -874,9 +880,9 @@ def test_the_decline_line_prints_when_its_reason_changes(
         dispatcher=mock.MagicMock(
             last_verification=None,
             verify_withheld=False,
-            executable_available=functools.partial(
-                tool_paths.jail_resolves, search_path=str(jail_bin)
-            ),
+            executable_available=sandbox_paths.program_lookup(
+                config_model.Config(), tmp_path
+            ).starts,
         ),
         logger=lines.append,
     )

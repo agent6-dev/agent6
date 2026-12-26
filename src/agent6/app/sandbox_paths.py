@@ -7,7 +7,8 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
-from collections.abc import Callable
+import shutil
+from collections.abc import Callable, Collection, Iterable, Iterator
 
 from agent6 import host_path, kinds, path_safety
 from agent6 import paths as agent6_paths
@@ -457,63 +458,173 @@ def command_rows(
     return _merge(rows, access)
 
 
-def _jail_target(path: pathlib.Path, bound: dict[pathlib.Path, pathlib.Path]) -> pathlib.Path:
-    """Return the path a PATH folder leads to in the jail.
+def _unconfined(_path: pathlib.Path) -> str:
+    return ""
+
+
+def _with_parents(paths: Iterable[pathlib.Path]) -> set[pathlib.Path]:
+    return {folder for path in paths for folder in (path, *path.parents)}
+
+
+def _steps(
+    path: pathlib.Path, level: str, made: Collection[pathlib.Path]
+) -> Iterator[pathlib.Path]:
+    """Yield what a command has to see to get from a path to the file it leads to.
 
     Args:
-        path: The folder as the commands' PATH names it.
-        bound: Each linked grant's configured name, with the target a full jail mounts there.
+        path: An absolute path.
+        level: The isolation level. Off `full`, a command follows a link it cannot read.
+        made: The folders a `full` jail makes to mount something there or below. None is a link
+            in the jail, whatever the host has.
 
-    Returns:
-        Under such a name, the same name while the target's own links stay inside the
-        target, else the host's resolution; elsewhere the host's resolution.
+    Yields:
+        Under `full` the path, each link followed and the file, by their names in the jail;
+        elsewhere the file alone.
     """
-    for name in sorted(bound, key=lambda p: len(p.parts), reverse=True):
-        if path.is_relative_to(name):
-            target = (bound[name] / path.relative_to(name)).resolve()
-            if target.is_relative_to(bound[name]):
-                return name / target.relative_to(bound[name])
-            return target
-    return path.resolve()
+    if level != "full":
+        yield path.resolve()
+        return
+    yield path
+    at, ahead, links = pathlib.Path("/"), [*reversed(path.parts)], 0
+    # The kernel's limit on links: names that end on the host can loop in the jail.
+    while ahead and links < 40:
+        part = ahead.pop()
+        if part == "..":
+            at = at.parent
+            continue
+        at = pathlib.Path("/") if part.startswith("/") else at / part
+        if at in made:
+            continue
+        try:
+            target = at.readlink()
+        except OSError:
+            continue  # no link
+        yield at
+        links += 1
+        ahead += reversed(target.parts)
+        at = at.parent
+    yield at
 
 
-def path_rows(
+@dataclasses.dataclass(frozen=True, slots=True)
+class ProgramLookup:
+    """The programs commands find and start, answered from the host with no command run.
+
+    Attributes:
+        root: The workspace, where a relative path starts.
+        search_path: The PATH commands search: without the folders their sandbox does not show.
+        folders: Each folder of the PATH before that cut, once, in search order.
+        hidden: Gives the first path a program leads to that commands cannot see: the program
+            itself when they cannot see that, None when they start it.
+    """
+
+    root: pathlib.Path
+    search_path: str
+    folders: tuple[Row, ...]
+    hidden: Callable[[pathlib.Path], pathlib.Path | None]
+
+    def find(self, word: str) -> str | tool_paths.HiddenTool | None:
+        """Look a command's first word up as its launch does, past each entry it cannot start.
+
+        Args:
+            word: The program. One with a slash is a path from the workspace, not looked up on PATH.
+
+        Returns:
+            The program a command starts, as PATH spells it; else the first one found that leads
+            out of the commands' sight; None when they find none.
+        """
+        first = None
+        for folder in [""] if "/" in word else self.search_path.split(os.pathsep):
+            spelled = os.path.join(folder, word)  # noqa: PTH118
+            program = self.root / spelled
+            if shutil.which(program) is None:
+                continue
+            target = self.hidden(program)
+            if target is None:
+                return spelled
+            if first is None and target != program:
+                first = tool_paths.HiddenTool(program, target)
+        return first
+
+    def starts(self, word: str) -> bool:
+        """Return whether commands start a program; a word with a slash passes, as in a session."""
+        return "/" in word or isinstance(self.find(word), str)
+
+    def hidden_tools(self) -> list[tool_paths.HiddenTool]:
+        """Return the linked tools of the scanned bin dirs that commands find and cannot start."""
+        unseen = {folder.path for folder in self.folders if folder.mode == "--"}
+        return [
+            tool_paths.HiddenTool(link, target)
+            for link in tool_paths.linked_tools()
+            if link.parent not in unseen
+            and (target := self.hidden(link)) is not None
+            and target != link
+        ]
+
+
+def program_lookup(
     cfg: config_model.Config,
-    ws: path_safety.Workspace,
-    grants: tools_policy.Grants,
-    selected: kinds.IsolationLevel,
-    abi: int,
+    root: pathlib.Path,
+    grants: tools_policy.Grants | None = None,
+    selected: kinds.IsolationLevel | None = None,
     *,
     git_grant: pathlib.Path | None = None,
     resolved_skills: skills.ResolvedSkills | None = None,
-) -> list[Row]:
-    """Return each folder on the commands' PATH once, in search order."""
-    access = None
-    if selected != "none":
-        _, _, access = _command_rules(
-            cfg, ws, grants, selected, git_grant, abi, resolved_skills=resolved_skills
+) -> ProgramLookup:
+    """Work out, once for any number of lookups, what commands see of the programs on PATH.
+
+    Args:
+        cfg: The config.
+        root: The workspace.
+        grants: The resolved grants; resolved here when None, for a lookup with no command.
+        selected: The resolved isolation level; `tools_policy.resolved_isolation` when None.
+        git_grant: A fork's read grant on its repository git dir, when there is one.
+        resolved_skills: Skills discovered for this execution, if any.
+
+    Returns:
+        The lookup; off `full` and `partial` it hides nothing and gives no folder a mode.
+    """
+    level = selected or tools_policy.resolved_isolation(cfg.sandbox.isolation)
+    root = root.resolve()
+    access = _unconfined
+    linked: set[pathlib.Path] = set()
+    made: set[pathlib.Path] = set()
+    if level in ("full", "partial"):
+        if grants is None:
+            grants = tools_policy.resolve_grants(cfg, root)
+        ws = tools_policy.workspace_for(cfg, root, grants=grants)
+        abi = detect.probe_landlock_abi()
+        rules, _, access = _command_rules(
+            cfg, ws, grants, level, git_grant, abi, resolved_skills=resolved_skills
         )
-    # A full jail mounts a linked grant's target at its configured name, which is no link there.
-    linked = (*grants.read, *grants.write) if selected == "full" else ()
-    bound = {name: real for name, real in linked if name != real}
+        # Names that are no links in a full jail: for a PATH folder the grants', else every mount's.
+        linked = _with_parents(p for p, real in (*grants.read, *grants.write) if p != real)
+        made = _with_parents(r.path for r in rules if r.mode not in ("", "--"))
+
+    def hidden(path: pathlib.Path) -> pathlib.Path | None:
+        return next((step for step in _steps(path, level, made) if access(step) == "--"), None)
+
     start = host_path.operator_path()
     count = len(start.split(os.pathsep)) if start else 0
+    entries = tool_paths.jail_search_path().split(os.pathsep)
     rows: dict[pathlib.Path, Row] = {}
-    for index, entry in enumerate(tool_paths.jail_search_path().split(os.pathsep)):
-        path = ws.root / entry
+    for index, entry in enumerate(entries):
+        path = root / entry
         if path in rows:
             continue
         notes = ["added by agent6"] if index >= count else []
         mode = ""
         if not path.is_dir():
             notes.append("missing")
-        elif access is not None:
-            # A link needs both the entry as searched and its target in the jail.
-            mode = "--" if access(path) == "--" else access(_jail_target(path, bound))
+        else:
+            # A link needs the entry as searched, each link on its way and its target.
+            modes = [access(step) for step in (path, *_steps(path, level, linked))]
+            mode = "--" if "--" in modes else modes[-1]
             if mode == "--":
                 notes.append("sandbox.extra_read_paths adds it")
         rows[path] = Row(mode, path, "; ".join(notes), warning=mode == "--")
-    return list(rows.values())
+    shown = os.pathsep.join(entry for entry in entries if rows[root / entry].mode != "--")
+    return ProgramLookup(root, shown, tuple(rows.values()), hidden)
 
 
 def command_search_path(
@@ -541,23 +652,8 @@ def command_search_path(
 
     Returns:
         `tool_paths.jail_search_path()`; under `full` and `partial`, less each folder
-        `path_rows` marks `--`.
+        `program_lookup` marks `--`.
     """
-    search = tool_paths.jail_search_path()
-    level = selected or tools_policy.resolved_isolation(cfg.sandbox.isolation)
-    if level not in ("full", "partial"):
-        return search
-    if grants is None:
-        grants = tools_policy.resolve_grants(cfg, root)
-    ws = tools_policy.workspace_for(cfg, root, grants=grants)
-    rows = path_rows(
-        cfg,
-        ws,
-        grants,
-        level,
-        detect.probe_landlock_abi(),
-        git_grant=git_grant,
-        resolved_skills=resolved_skills,
-    )
-    unseen = {row.path for row in rows if row.mode == "--"}
-    return os.pathsep.join(e for e in search.split(os.pathsep) if ws.root / e not in unseen)
+    return program_lookup(
+        cfg, root, grants, selected, git_grant=git_grant, resolved_skills=resolved_skills
+    ).search_path

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import shutil
 import subprocess
 import time
 from unittest import mock
@@ -71,7 +72,7 @@ def test_initial_inference_uses_the_prepared_target_through_run_task(
         assert access.session is not None and access.session.target is not None
         assert access.session.target.home == str(target_home)
         assert access.session.executable_available(tool.name) is target_has_tool
-        on_host = tool_paths.jail_resolves(tool.name, tool_paths.jail_search_path())
+        on_host = shutil.which(tool.name, path=tool_paths.jail_search_path()) is not None
         assert on_host is not target_has_tool
         return access
 

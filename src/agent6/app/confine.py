@@ -24,7 +24,7 @@ from agent6.config import sandbox_config
 from agent6.context import skills
 from agent6.machine import installed
 from agent6.models import registry
-from agent6.sandbox import detect, jail_launcher, tool_paths
+from agent6.sandbox import detect, jail_launcher
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.viewmodel import config_view
@@ -197,34 +197,38 @@ def warn_sandbox_gaps(
     ):
         reporter.warn(exposure_warning(hidden, region, source, writes=writes))
     if isolation in ("full", "partial"):
-        ws = tools_policy.workspace_for(cfg, root, grants=grants)
-        rows = sandbox_paths.path_rows(
+        lookup = sandbox_paths.program_lookup(
             cfg,
-            ws,
+            root,
             grants,
             isolation,
-            env.landlock_abi,
             git_grant=worktree_git_dir,
             resolved_skills=resolved_skills,
         )
-        _warn_command_paths(rows, reporter)
+        _warn_command_paths(lookup, reporter)
 
 
-def _warn_command_paths(rows: list[sandbox_paths.Row], reporter: app_reporter.Reporter) -> None:
-    """Name unreachable tools and PATH folders in the local jail."""
-    notes = tool_paths.tool_mount_notes()
-    for tool in notes.unreachable:
-        reporter.warn(
-            f"tool {tool} resolves into a dir that is never"
-            " mounted into the jail ($HOME itself, or agent6's private dirs),"
-            " so it will not run inside sandboxed commands. Move the target"
-            " into its own subdirectory."
-        )
-    # notes.exposes_home_dir is the ordinary state of a dev box; `agent6 check` lists it.
-    for row in rows:
-        if row.warning:
+def _warn_command_paths(
+    lookup: sandbox_paths.ProgramLookup, reporter: app_reporter.Reporter
+) -> None:
+    """Name the linked tools commands cannot start and the PATH folders they cannot see."""
+    for tool in lookup.hidden_tools():
+        if tool.grantable:
             reporter.warn_once(
-                f"Commands cannot run programs from {row.path} on PATH; "
+                f"Commands cannot run {tool.link} on PATH: it leads to {tool.target}, which they"
+                f" cannot see; sandbox.extra_read_paths adds {tool.target.parent}."
+            )
+        else:
+            reporter.warn(
+                f"tool {tool.link} -> {tool.target} resolves into a dir that is never"
+                " mounted into the jail ($HOME itself, or agent6's private dirs),"
+                " so it will not run inside sandboxed commands. Move the target"
+                " into its own subdirectory."
+            )
+    for folder in lookup.folders:
+        if folder.warning:
+            reporter.warn_once(
+                f"Commands cannot run programs from {folder.path} on PATH; "
                 "sandbox.extra_read_paths adds it."
             )
 

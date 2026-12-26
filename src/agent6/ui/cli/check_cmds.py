@@ -7,14 +7,13 @@ from __future__ import annotations
 import contextlib
 import pathlib
 import shlex
-import shutil
 
 from agent6 import kinds
 from agent6.app import confine, sandbox_paths, worktree_setup
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail_launcher
+from agent6.sandbox import detect, jail_launcher, tool_paths
 from agent6.tools import host_gate, mcp_catalog, mcp_client, verify_infer
 from agent6.ui.cli import check_render, check_sandbox, common, connect_mcp
 from agent6.vcs.git import policy as git_policy
@@ -240,7 +239,7 @@ def _mcp_rows(
 
 
 def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
-    """Check the verify command's shape without running it: argv non-empty, head executable found.
+    """Check the verify command without running it: argv non-empty, a command starts its head.
 
     Args:
         cfg: The config.
@@ -269,10 +268,17 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         print(f"  {detail}")
         return [kinds.DoctorCheck(name="verify.argv", status="INFO", detail=detail)]
     head = argv[0]
-    search = sandbox_paths.command_search_path(cfg, pathlib.Path.cwd())
-    resolved = shutil.which(head, path=search)
-    ok = resolved is not None
-    detail = f"resolves to {resolved}" if resolved else f"not found on the command PATH: {head!r}"
+    found = sandbox_paths.program_lookup(cfg, pathlib.Path.cwd()).find(head)
+    ok = isinstance(found, str)
+    if isinstance(found, tool_paths.HiddenTool):
+        remedy = (
+            f"sandbox.extra_read_paths adds {found.target.parent}"
+            if found.grantable
+            else "move the target into its own subdirectory"
+        )
+        detail = f"{found.link} leads to {found.target}, which commands cannot see; {remedy}"
+    else:
+        detail = f"resolves to {found}" if ok else f"not found on the command PATH: {head!r}"
     print(f"  {head}: {detail}")
     print(f"  argv = {argv}")
     print(f"  timeout = {cfg.harness.verify.timeout_s}s")

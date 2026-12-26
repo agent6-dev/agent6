@@ -639,11 +639,10 @@ def _command_lines(
         )
     print()
     check_render.line(f"  {common.sgr('PATH', '1')} ", "(searched in order):")
-    check_render.rows(
-        sandbox_paths.path_rows(
-            cfg, ws, grants, selected, abi, git_grant=git_grant, resolved_skills=resolved_skills
-        )
+    lookup = sandbox_paths.program_lookup(
+        cfg, ws.root, grants, selected, git_grant=git_grant, resolved_skills=resolved_skills
     )
+    check_render.rows([*lookup.folders])
     print()
 
 

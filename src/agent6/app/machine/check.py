@@ -11,7 +11,7 @@ from agent6.app import sandbox_paths
 from agent6.app.machine import bundle, state_configs
 from agent6.config import validation
 from agent6.machine import schema, semantics
-from agent6.sandbox import detect, tool_paths
+from agent6.sandbox import detect
 
 
 class CheckError(Exception):
@@ -134,15 +134,15 @@ def tool_reachability_warnings(
         named_by = [n for n, s in states.items() if ref in map(pathlib.PurePath, s.command)]
         # A shell line or another script can start one that no command names, in any tool state.
         calls += [(binary, n, f"scripts/{script} in [states.{n}]") for n in named_by or states]
-    searches = {
-        name: sandbox_paths.command_search_path(
+    lookups = {
+        name: sandbox_paths.program_lookup(
             configs[name].config, cwd, selected=configs[name].isolation
         )
         for name in states
     }
     missing: dict[str, list[str]] = {}
     for binary, name, called_from in calls:
-        if not tool_paths.jail_resolves(binary, searches[name]):
+        if not lookups[name].starts(binary):
             missing.setdefault(binary, []).append(called_from)
     return [
         f"`{binary}` ({', '.join(called_from)}) does not resolve on the commands' PATH there;"

@@ -221,52 +221,32 @@ def _ripgrep_dirs() -> tuple[pathlib.Path, ...]:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class ToolMountNotes:
-    """How the operator's bin dirs resolve into the jail, for the once-per-run preflight.
-
-    Both lists hold `"<link> -> <target>"` strings; the notes change no mount decision.
+class HiddenTool:
+    """A program that commands find and cannot start, because its link leads out of their sight.
 
     Attributes:
-        unreachable: Symlinks whose target dir is never mounted, so the tool is absent
-            in the jail and would die 127 with nothing naming the reason.
-        exposes_home_dir: Symlinks resolving out of their bin dir into another dir
-            under $HOME, which is therefore mounted read-only into the jail.
+        link: The program as the lookup finds it.
+        target: The first path it leads to that commands cannot see.
     """
 
-    unreachable: tuple[str, ...] = ()
-    exposes_home_dir: tuple[str, ...] = ()
+    link: pathlib.Path
+    target: pathlib.Path
+
+    @property
+    def grantable(self) -> bool:
+        """Return whether to advise a grant of the target's folder: never $HOME or a private dir."""
+        return not _never_mounted(self.target.parent)
 
 
-def tool_mount_notes() -> ToolMountNotes:
-    """Report the tools the jail cannot reach and the home dirs a tool drags into it.
-
-    Returns:
-        The notes over the bin dirs the jail puts on PATH.
-    """
-    home = pathlib.Path.home()
-    bin_dirs = _tool_bin_dirs()
-    unreachable: list[str] = []
-    exposes: list[str] = []
-    for d in bin_dirs:
+def linked_tools() -> tuple[pathlib.Path, ...]:
+    """Return each link to a program in the bin dirs scanned for operator tools, sorted."""
+    links: list[pathlib.Path] = []
+    for d in _tool_bin_dirs():
         try:
-            entries = list(d.iterdir()) if d.is_dir() else []
+            links += [entry for entry in d.iterdir() if entry.is_symlink() and shutil.which(entry)]
         except OSError:
             continue
-        for entry in entries:
-            if not entry.is_symlink():
-                continue
-            try:
-                real = entry.resolve()
-            except OSError:
-                continue
-            if not real.is_file() or _under_system_root(real):
-                continue
-            parent = real.parent
-            if _never_mounted(parent):
-                unreachable.append(f"{entry} -> {real}")
-            elif parent.is_relative_to(home) and parent not in bin_dirs:
-                exposes.append(f"{entry} -> {real}")
-    return ToolMountNotes(tuple(sorted(unreachable)), tuple(sorted(exposes)))
+    return tuple(sorted(links))
 
 
 def unshown_folders(policy: kinds.JailPolicy, program: pathlib.Path) -> tuple[pathlib.Path, ...]:
@@ -305,16 +285,3 @@ def jail_search_path() -> str:
     present = {os.path.normpath(entry) for entry in start.split(os.pathsep)}
     tail = (entry for entry in fixed.split(os.pathsep) if os.path.normpath(entry) not in present)
     return os.pathsep.join((start, *tail))
-
-
-def jail_resolves(exe: str, search_path: str) -> bool:
-    """Look a command's first word up from the host, with no command run.
-
-    Args:
-        exe: The command's first word.
-        search_path: The PATH the command gets.
-
-    Returns:
-        True when `exe` contains a slash or names an executable on `search_path`.
-    """
-    return "/" in exe or shutil.which(exe, path=search_path) is not None

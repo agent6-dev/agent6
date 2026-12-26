@@ -9,12 +9,11 @@ import subprocess
 
 import pytest
 
-from agent6.app import confine, worktree_setup
+from agent6.app import confine, sandbox_paths, worktree_setup
 from agent6.app import reporter as app_reporter
 from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.harness.prompt import repo_context
-from agent6.sandbox import tool_paths
 from agent6.tools import verify_infer
 from agent6.ui.cli import check_cmds
 from agent6.viewmodel import config_view
@@ -114,7 +113,7 @@ def test_check_verify_names_the_file_the_command_came_from(
     """`agent6 check verify` in a package names that package's AGENTS.md."""
     repo = _layout(tmp_path)
     monkeypatch.chdir(repo / "packages/api")
-    monkeypatch.setattr(tool_paths, "jail_resolves", _resolves)
+    monkeypatch.setattr(sandbox_paths.ProgramLookup, "starts", _resolves)
 
     (check,) = check_cmds._doctor_check_verify(config_model.Config())
 
@@ -128,7 +127,7 @@ def test_config_show_names_the_file_an_auto_command_comes_from(
 ) -> None:
     """`config show` printed a bare `"auto"` for the commands a run reads from AGENTS.md."""
     start = _layout(tmp_path) / "packages/api"
-    monkeypatch.setattr(tool_paths, "jail_resolves", _resolves)
+    monkeypatch.setattr(sandbox_paths.ProgramLookup, "starts", _resolves)
     eff = layer.load_effective(start)
     resolved = confine.resolved_config_values(eff.config, start)
     keys = ["harness.verify.command", "git.worktree.setup_command"]

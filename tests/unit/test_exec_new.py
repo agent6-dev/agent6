@@ -186,21 +186,25 @@ def _shell_on_path(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name
     return str(shell)
 
 
+def _host_lookup(root: pathlib.Path) -> sandbox_paths.ProgramLookup:
+    return sandbox_paths.program_lookup(config_model.Config(), root, selected="none")
+
+
 def test_shell_is_the_operators_when_the_jail_path_holds_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     on_path = _shell_on_path(tmp_path, monkeypatch, "zsh")
     monkeypatch.setenv("SHELL", "/somewhere/else/zsh")
-    assert exec_cmds.resolve_shell(str(tmp_path)) == on_path
+    assert exec_cmds.resolve_shell(_host_lookup(tmp_path)) == on_path
 
 
 def test_shell_falls_back_to_sh(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A `$SHELL` the jail's PATH lacks, or none at all, opens /bin/sh, never a 127."""
     _shell_on_path(tmp_path, monkeypatch, "zsh")
     monkeypatch.setenv("SHELL", "/opt/fish/bin/fish")
-    assert exec_cmds.resolve_shell(str(tmp_path)) == "/bin/sh"
+    assert exec_cmds.resolve_shell(_host_lookup(tmp_path)) == "/bin/sh"
     monkeypatch.delenv("SHELL")
-    assert exec_cmds.resolve_shell(str(tmp_path)) == "/bin/sh"
+    assert exec_cmds.resolve_shell(_host_lookup(tmp_path)) == "/bin/sh"
 
 
 class _FakeNet:

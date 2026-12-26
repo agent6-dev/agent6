@@ -15,7 +15,6 @@ import os
 import pathlib
 import pty
 import select
-import shutil
 import signal
 import sys
 import termios
@@ -38,11 +37,11 @@ from agent6.ui.cli import common
 _RELAY_POLL_S = 0.05
 
 
-def resolve_shell(search_path: str) -> str:
-    """Return the shell `exec --new` opens: `$SHELL`'s name on the commands' PATH, else /bin/sh."""
+def resolve_shell(lookup: sandbox_paths.ProgramLookup) -> str:
+    """Return the shell `exec --new` opens: `$SHELL`'s name where commands start it, or /bin/sh."""
     name = pathlib.Path(os.environ.get("SHELL", "")).name
-    found = shutil.which(name, path=search_path) if name else None
-    return found or "/bin/sh"
+    found = lookup.find(name) if name else None
+    return found if isinstance(found, str) else "/bin/sh"
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -298,8 +297,7 @@ def exec_new(cfg: config_model.Config, cwd: pathlib.Path, argv: tuple[str, ...])
                 return 2
             confine.warn_sandbox_gaps(isolation, env, cfg, root=cwd)
             if not argv:
-                search = sandbox_paths.command_search_path(cfg, cwd, selected=isolation)
-                argv = (resolve_shell(search),)
+                argv = (resolve_shell(sandbox_paths.program_lookup(cfg, cwd, selected=isolation)),)
                 common.note(f"{argv[0]} in a fresh sandbox, isolation {isolation}.")
             policy = stack.enter_context(exec_policy(cwd, cfg, isolation, argv))
             # The network a run opens for its commands, for this one command.
