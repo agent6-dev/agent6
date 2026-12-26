@@ -113,6 +113,15 @@ def test_read_refuses_an_exposed_or_malformed_file(tmp_path: pathlib.Path, break
         child_launch.read_file(path)
 
 
+def test_a_launch_file_without_the_repository_loads(tmp_path: pathlib.Path) -> None:
+    """A parent reads the file that an older agent6 wrote for a child it continues."""
+    path = child_launch.write(tmp_path / "launch", _launch(tmp_path))
+    fields = json.loads(path.read_text(encoding="utf-8"))
+    del fields["repository"]
+    path.write_text(json.dumps(fields), encoding="utf-8")
+    assert child_launch.read_file(path).repository is None
+
+
 def test_read_names_the_notes_key_an_older_launch_file_holds(tmp_path: pathlib.Path) -> None:
     """A launch file an older agent6 wrote holds `"notes": []`; the read names that key."""
     path = child_launch.write(tmp_path / "launch", _launch(tmp_path))

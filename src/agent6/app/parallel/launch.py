@@ -104,6 +104,8 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         clone: The receipt for this checkout; an unbound launch cannot drive a checkout.
         record_state: The state dir of the repository that dispatched the child, where the
             child's record lives from its first event.
+        repository: The repository of the dispatching checkout; None in a file written before the
+            key.
         session_id: The child's session id.
         task: The task text, exactly as the child's manifest records it.
         task_source: Who supplied the task.
@@ -141,6 +143,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     worktree: pathlib.Path
     clone: CloneReceipt | None = None
     record_state: pathlib.Path
+    repository: pathlib.Path | None = None
     session_id: str = pydantic.Field(min_length=1)
     task: str = pydantic.Field(min_length=1)
     task_source: child_records.DispatchSource = "operator"
@@ -353,6 +356,27 @@ def read() -> ChildLaunch | None:
     if not raw:
         return None
     return read_file(pathlib.Path(raw))
+
+
+def repository(checkout: pathlib.Path) -> pathlib.Path:
+    """Return the repository a checkout belongs to.
+
+    A child's clone does not name it, so the child's launch does.
+
+    Args:
+        checkout: The checkout this process works in.
+
+    Returns:
+        The repository, resolved: the checkout itself where it is one of its own. A pack there
+        stops nothing.
+
+    Raises:
+        LaunchError: This process is a child and its launch file is unusable.
+    """
+    launch = read()
+    if launch is not None and launch.repository is not None:
+        return launch.repository.resolve()
+    return paths.project_root(checkout, allow_pack=True)
 
 
 def read_file(path: pathlib.Path) -> ChildLaunch:

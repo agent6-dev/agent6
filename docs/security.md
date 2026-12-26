@@ -315,6 +315,7 @@ In the main checkout only `full` with `protect_git` makes `.git` read-only to co
 
 With `git.worktree.kind = "clone"` (the default for forks and `run --worktree`), the clone owns its `.git` and gets no such grant.
 The host imports commits with `git fetch` from the clone through the hardened git runner used for child imports.
+A write grant that covers the repository lets the commands of a run in another checkout write the repository itself, `.git` included: `sandbox.protect_git = "on"` refuses there, and `"auto"` warns.
 
 #### Masks and refusals
 

@@ -248,6 +248,7 @@ def bridge_spawner(
                     worktree=spec.worktree,
                     clone=clone,
                     record_state=record_state,
+                    repository=child_launch.repository(origin),
                     session_id=spec.session_id,
                     task=task,
                     task_source=spec.task_source,

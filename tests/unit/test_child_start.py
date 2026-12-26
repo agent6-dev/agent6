@@ -16,7 +16,7 @@ from unittest import mock
 import pytest
 
 from agent6 import child_records, errors, paths
-from agent6.app import worktrees
+from agent6.app import confine, worktrees
 from agent6.app.parallel import children, directories, launch, preparation, resume, wait
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -1076,3 +1076,56 @@ def test_a_clone_reserved_in_a_recorded_origin_fetches_by_its_name(
     result = _dispatch(cfg, repo)
 
     assert "failed to start" in result.end.error, result.end.error
+
+
+@pytest.mark.parametrize("long_path", [False, True])
+@pytest.mark.parametrize("in_worktree", [False, True])
+def test_a_launch_names_the_repository_of_the_dispatching_checkout(
+    cfg: config_model.Config,
+    tmp_path: pathlib.Path,
+    short_repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    long_path: bool,
+    in_worktree: bool,
+) -> None:
+    """A child's clone names no repository, so its start knew of none that a grant covers.
+
+    A repository's id gives its path back only where that is shorter than 100 bytes.
+    """
+    repo = (tmp_path / "held" / ("long" * 25) if long_path else short_repo) / "repo"
+    background._init_repo(repo)
+    parent = repo
+    if in_worktree:
+        parent = tmp_path / "linked"
+        background._git(repo, "worktree", "add", "-q", "--detach", str(parent))
+    seen: list[tuple[pathlib.Path | None, str | None]] = []
+    write = launch.write
+
+    def written(
+        directory: pathlib.Path, launched: launch.ChildLaunch, **options: Any
+    ) -> pathlib.Path:
+        file = write(directory, launched, **options)
+        covered = {
+            "isolation": "full",
+            "protect_git": "on",
+            "extra_write_paths": [str(repo.parent)],
+        }
+        child = config_model.Config.model_validate({"sandbox": covered})
+        with monkeypatch.context() as env:
+            env.setenv(launch.ENV, str(file))
+            refusal = confine.config_refusal(child, "full", launched.worktree)
+        seen.append((launched.repository, refusal))
+        raise launch.LaunchError("seen")
+
+    monkeypatch.setattr(launch, "write", written)
+    result = _dispatch(cfg, parent)
+    assert "seen" in result.end.error
+    assert seen == [
+        (
+            repo,
+            "sandbox.protect_git = 'on' requires a repository that commands cannot write, but"
+            f" sandbox.extra_write_paths entry {repo.parent} covers {repo}, the repository of this"
+            f" session's checkout. Grant the folders below {repo.parent} that commands write, or"
+            " set sandbox.protect_git = 'auto' to run with a warning.",
+        )
+    ]

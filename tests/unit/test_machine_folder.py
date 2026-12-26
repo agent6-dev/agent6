@@ -21,6 +21,7 @@ from agent6.config import model as config_model
 from agent6.machine import contracts, live_world
 from agent6.sandbox import jail, tool_paths
 from agent6.sessions import layout
+from tests import child_env
 
 _TOOL = """
 machine = "checker"
@@ -300,12 +301,12 @@ def test_a_tool_states_policy_takes_the_list_of_its_own_level(tmp_path: pathlib.
     }
 
 
-def _exit(machine: pathlib.Path) -> tuple[int, list[str]]:
-    """Run the machine, and return the exit code and the refusals it printed."""
+def _exit(machine: pathlib.Path, start: str = "REFUSING: ") -> tuple[int, list[str]]:
+    """Run the machine, and return the exit code and the lines that start so."""
     said: list[str] = []
     reporter = app_reporter.Reporter(out=said.append, err=said.append)
     code = run.run_machine(machine, reporter)
-    return code, [line for line in said if line.startswith("REFUSING: ")]
+    return code, [line for line in said if line.startswith(start)]
 
 
 @pytest.mark.parametrize("level", ["full", "partial"])
@@ -362,4 +363,119 @@ def test_a_hidden_path_that_no_tool_state_is_given_alone_starts(
     entry = layout.machines_root(paths.state_dir(ws)) / hidden
     _operator(f'[sandbox]\nisolation = "{level}"\nhide_paths = ["{entry}"]\n')
     assert _exit(machine) == (0, [])
+    assert full
+
+
+_CLONING = """
+machine = "checker"
+version = 1
+initial = "check"
+
+[budget]
+max_transitions = 5
+
+[states.check]
+kind = "tool"
+command = ["scripts/check.sh"]
+timeout_s = 5
+on = { ok = "done", nonzero = "fix", timeout = "done" }
+
+[schemas.r]
+ok = "bool"
+
+[vars.agent]
+out = { type = "r" }
+
+[states.fix]
+kind = "agent"
+mode = "MODE"
+prompt = "fix it"
+output = "out"
+timeout_s = 5
+on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "done"
+"""
+
+
+@pytest.fixture
+def cloning(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Make a repository two levels below `you` with a machine whose states work in clones."""
+    ws = tmp_path.resolve() / "you/a/ws"
+    ws.parent.mkdir(parents=True)
+    child_env.init_repo(ws)
+    machine = _bundle(ws)
+    _commit(machine, "run")
+    monkeypatch.chdir(ws)
+    return machine
+
+
+def _commit(machine: pathlib.Path, mode: str) -> None:
+    """Commit the machine with its agent state in a mode: one that runs is committed."""
+    machine.write_text(_CLONING.replace("MODE", mode), encoding="utf-8")
+    child_env.git(machine.parent, "add", "-A")
+    child_env.git(machine.parent, "commit", "-q", "-m", f"machine {mode}")
+
+
+def _granting(level: str, protect: str, grant: pathlib.Path) -> None:
+    _operator(
+        '[providers.stub]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n'
+        'auth_style = "none"\n[models.default]\nmodel = "stub/m"\n[sandbox]\n'
+        f'isolation = "{level}"\nprotect_git = "{protect}"\nextra_write_paths = ["{grant}"]\n'
+    )
+
+
+def _cloned(said: list[str]) -> list[str]:
+    return [line for line in said if "that this machine's states clone" in line]
+
+
+@pytest.mark.usefixtures("full")
+@pytest.mark.parametrize("level", ["full", "partial"])
+def test_a_grant_that_covers_the_repository_a_machine_clones_warns_once(
+    cloning: pathlib.Path, level: str
+) -> None:
+    """The states' commands could write the repository itself, and nothing said so."""
+    ws = cloning.parent
+    _granting(level, "auto", ws.parent)
+    # At `partial` the clone of a state ends the run: this process has no jail for agent6's git.
+    code, said = _exit(cloning, "[agent6] WARNING: ")
+    assert code == (0 if level == "full" else 1)
+    assert _cloned(said) == [
+        f"[agent6] WARNING: jailed commands can write {ws}, the repository that this machine's"
+        f" states clone, because {ws.parent} (sandbox.extra_write_paths) covers it. A command could"
+        " change its files and its .git, which git on this host uses. Grant the folders below"
+        f" {ws.parent} that commands write."
+    ]
+
+
+def test_a_grant_that_covers_the_repository_a_machine_clones_refuses_under_on(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy]
+) -> None:
+    """The start ran each state with the repository writable."""
+    ws = cloning.parent
+    _granting("full", "on", ws.parent)
+    assert _exit(cloning) == (
+        2,
+        [
+            "REFUSING: sandbox.protect_git = 'on' requires a repository that commands cannot write,"
+            f" but sandbox.extra_write_paths entry {ws.parent} covers {ws}, the repository that"
+            f" this machine's states clone. Grant the folders below {ws.parent} that commands"
+            " write, or set sandbox.protect_git = 'auto' to run with a warning."
+        ],
+    )
+    assert full == []
+
+
+@pytest.mark.parametrize("protect", ["on", "auto"])
+def test_a_machine_whose_states_work_in_place_is_not_judged_by_its_repository(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], protect: str
+) -> None:
+    """Its commands write the workspace anyway: no state works in a clone."""
+    ws = cloning.parent
+    _commit(cloning, "read_only")
+    _granting("full", protect, ws.parent)
+    assert _cloned(_started(cloning)) == []
     assert full

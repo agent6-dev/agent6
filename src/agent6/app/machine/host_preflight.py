@@ -17,6 +17,7 @@ from agent6 import kinds
 from agent6.app import confine, notify_hook
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import state_configs
+from agent6.app.parallel import launch
 from agent6.config import model as config_model
 from agent6.machine import schema
 from agent6.tools import policy as tools_policy
@@ -139,6 +140,50 @@ def hidden_data_refusal(
     return None
 
 
+# How a text names the repository of a machine whose states work in clones of it.
+_CLONED = "the repository that this machine's states clone"
+
+
+def _writing(states: Mapping[str, schema.StateSpec]) -> tuple[str, ...]:
+    """Return the names of the `tool` and `mode = "run"` states, whose commands write."""
+    return tuple(
+        name
+        for name, state in states.items()
+        if isinstance(state, schema.ToolState)
+        or (isinstance(state, schema.AgentState) and state.mode == "run")
+    )
+
+
+def _in_clones(states: Mapping[str, schema.StateSpec]) -> bool:
+    """Return whether the states work in clones: a `mode = "run"` state makes every one do so."""
+    return any(isinstance(states[name], schema.AgentState) for name in _writing(states))
+
+
+def cloned_repository_refusal(
+    cwd: pathlib.Path,
+    states: Mapping[str, schema.StateSpec],
+    configs: state_configs.MachineConfigs,
+) -> str | None:
+    """Return the refusal for a write grant that covers the repository the states clone.
+
+    Args:
+        cwd: The working directory, the machine's workspace.
+        states: The machine's states, by name.
+        configs: The run's resolved configs.
+
+    Returns:
+        The refusal of the first state whose own `protect_git = "on"` cannot hold; else None.
+    """
+    for name in _writing(states) if _in_clones(states) else ():
+        own = configs.states[name]
+        refusal = confine.repository_refusal(
+            own.config, own.isolation, cwd, launch.repository(cwd), _CLONED
+        )
+        if refusal is not None:
+            return refusal
+    return None
+
+
 def _files(
     machine_path: pathlib.Path, config_paths: tuple[pathlib.Path, ...]
 ) -> tuple[pathlib.Path, ...]:
@@ -200,7 +245,7 @@ def movable_warnings(
     states: Mapping[str, schema.StateSpec],
     configs: state_configs.MachineConfigs,
 ) -> tuple[str, ...]:
-    """Return the warnings where commands could put other machine files in the place of these.
+    """Return the warnings where commands could write the repository or put other files in place.
 
     Args:
         machine_path: The machine file, as named.
@@ -210,21 +255,24 @@ def movable_warnings(
         configs: The run's resolved configs.
 
     Returns:
-        One per grant that lets commands move the workspace, and one per link that they can change
-        on the way to a file. None unless the workspace holds a file of the machine, under its
-        name or its resolved one, and a `tool` or `mode = "run"` state resolves to `full`.
+        One per grant that covers the repository of states that work in clones of it. Then one per
+        grant that lets commands move the workspace, and one per link that they can change on the
+        way to a file: none unless the workspace holds a file of the machine, under its name or
+        its resolved one, and a `tool` or `mode = "run"` state resolves to `full`.
     """
     root = cwd.resolve()
+    lines: list[str] = []
+    for name in _writing(states) if _in_clones(states) else ():
+        own = configs.states[name]
+        lines += confine.repository_warnings(
+            own.config, own.isolation, cwd, launch.repository(cwd), _CLONED
+        )
     names = [cwd / path for path in _files(machine_path, config_paths)]
     if not any(path.is_relative_to(root) for name in names for path in (name, name.resolve())):
-        return ()
+        return tuple(dict.fromkeys(lines))
     kept = protected_at("full", machine_protect_paths(machine_path, cwd, config_paths), cwd)
-    lines: list[str] = []
-    for name, state in states.items():
-        runs = isinstance(state, schema.ToolState) or (
-            isinstance(state, schema.AgentState) and state.mode == "run"
-        )
-        if not runs or configs.states[name].isolation != "full":
+    for name in _writing(states):
+        if configs.states[name].isolation != "full":
             continue
         cfg = configs.states[name].config
         jails = confine.jail_writes(cfg, cwd)
