@@ -24,12 +24,14 @@ Scenario keys (all optional):
   first round, like the CLI does when nothing moves afterwards. A round
   carrying its own `rate_limit` emits one after its message_stop (a window
   moved).
-- `turns`: one list of rounds per user line received; a round is
+- `turns`: one list of rounds per user line received between turns; a round is
   `{"thinking", "text", "texts", "tool_uses": [{"id", "name", "input"}],
   "stop_reason", "usage"}` (`texts` names several text blocks). A tool round
   waits for every answer (the next
   `tools/call` only after the previous answer), then the next round plays.
   When a turn's rounds run out after a tool round, a `DONE` round follows.
+  A user line received while a `tools/call` awaits its answer starts no turn:
+  the CLI (2.1.355) gives it to the model in the next round.
 - `delta_chars`: split every text and thinking delta into pieces of this
   many characters (default: one delta per block).
 - `result`: `{"subtype", "is_error", "text", "api_error_status"}` for the

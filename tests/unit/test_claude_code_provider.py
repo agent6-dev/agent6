@@ -29,7 +29,7 @@ from agent6 import budget as agent6_budget
 from agent6 import kinds, portable
 from agent6.app import role_providers
 from agent6.config import model as config_model
-from agent6.harness import result_fit
+from agent6.harness import operator_bridge, result_fit
 from agent6.providers import (
     claude_code,
     claude_code_session,
@@ -69,6 +69,7 @@ TOOLS = [
 USER0: list[dict[str, Any]] = [
     {"role": "user", "content": [{"type": "text", "text": "TASK:\nwrite hello"}]}
 ]
+_IMAGE = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "eA=="}}
 
 
 def _install(tmp_path: pathlib.Path, scenario: dict[str, Any]) -> tuple[str, pathlib.Path]:
@@ -505,50 +506,84 @@ def test_tool_round_returns_at_message_stop_with_bare_names_and_plan_metered_bud
     provider.close()
 
 
-def test_next_call_answers_pending_calls_in_order_and_folds_notices(tmp_path: pathlib.Path) -> None:
-    binary, cap = _install(
-        tmp_path,
-        {
-            "turns": [
-                [
-                    _round(
-                        tool_uses=[
-                            {"id": "toolu_1", "name": "read_file", "input": {"path": "a"}},
-                            {"id": "toolu_2", "name": "read_file", "input": {"path": "b"}},
-                        ]
-                    ),
-                    _round(text="after"),
-                ]
-            ]
-        },
-    )
+def _two_calls(
+    tmp_path: pathlib.Path, *results: str
+) -> tuple[claude_code.ClaudeCodeProvider, pathlib.Path, list[dict[str, Any]]]:
+    """Run a round of two tool calls; return the history that answers them with the results."""
+    ids = ("toolu_1", "toolu_2")
+    calls = [{"id": i, "name": "read_file", "input": {"path": "a"}} for i in ids]
+    binary, cap = _install(tmp_path, {"turns": [[_round(tool_uses=calls), _round(text="after")]]})
     provider = _provider(binary)
     first = provider.call(system="s", messages=USER0, tools=TOOLS)
+    answers = [
+        {"type": "tool_result", "tool_use_id": i, "content": text}
+        for i, text in zip(ids, results, strict=True)
+    ]
     history = [
         *USER0,
         {"role": "assistant", "content": first.raw["content"]},
-        {
-            "role": "user",
-            "content": [
-                {"type": "tool_result", "tool_use_id": "toolu_1", "content": "R1"},
-                {"type": "tool_result", "tool_use_id": "toolu_2", "content": "R2"},
-                {"type": "text", "text": "NOTICE A"},
-            ],
-        },
-        {"role": "user", "content": [{"type": "text", "text": "NOTICE B"}]},
+        {"role": "user", "content": answers},
     ]
+    return provider, cap, history
+
+
+def test_a_turn_without_texts_sends_its_answers_alone_and_in_order(tmp_path: pathlib.Path) -> None:
+    provider, cap, history = _two_calls(tmp_path, "R1", "R2")
+    before = len(_stdin(cap))
     second = provider.call(system="s", messages=history, tools=TOOLS)
     assert second.text == "after" and second.stop_reason == "end_turn"
+    assert [line["type"] for line in _stdin(cap)[before:]] == ["control_response"] * 2
     assert _tool_answers(cap) == [
         [{"type": "text", "text": "R1"}],
-        [
-            {"type": "text", "text": "R2"},
-            {"type": "text", "text": "NOTICE A"},
-            {"type": "text", "text": "NOTICE B"},
-        ],
+        [{"type": "text", "text": "R2"}],
     ]
     assert len(_spawns(cap)) == 1  # no respawn
-    assert _user_texts(cap) == ["TASK:\nwrite hello"]  # notices rode the tool answer
+    provider.close()
+
+
+@pytest.mark.parametrize("images", [[], [_IMAGE]], ids=["words", "image"])
+def test_the_turns_texts_go_in_one_user_line_just_before_the_last_answer(
+    tmp_path: pathlib.Path, images: list[dict[str, Any]]
+) -> None:
+    """A notice and a steer go in one user line just before the last answer, and in no answer.
+
+    In an answer they read as the command's own output: a child distrusted its parent's steer.
+    """
+    notice = '<harness topic="verify">the gate is red</harness>'
+    steer = f"{operator_bridge.PARENT_STEERING}\nstop here"
+    provider, cap, history = _two_calls(tmp_path, "R1", "R2")
+    before = len(_stdin(cap))
+    history[-1]["content"].append({"type": "text", "text": notice})
+    history.append({"role": "user", "content": [{"type": "text", "text": steer}, *images]})
+    second = provider.call(system="s", messages=history, tools=TOOLS)
+    assert second.text == "after" and second.stop_reason == "end_turn"
+    sent = _stdin(cap)[before:]
+    assert [line["type"] for line in sent] == ["control_response", "user", "control_response"]
+    assert sent[1]["message"] == {
+        "role": "user",
+        "content": [{"type": "text", "text": f"{notice}\n\n{steer}"}, *images],
+    }
+    assert _tool_answers(cap) == [
+        [{"type": "text", "text": "R1"}],
+        [{"type": "text", "text": "R2"}],
+    ]
+    assert len(_spawns(cap)) == 1  # no respawn
+
+    provider.call(system="resumed", messages=history, tools=TOOLS)
+    assert len(_spawns(cap)) == 2
+    replay = _user_texts(cap)[-1]
+    assert (replay.count(notice), replay.count(steer)) == (1, 1)
+    provider.close()
+
+
+def test_the_persist_threshold_counts_each_result_without_the_turns_texts(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A result at the threshold was refused for the notice beside it."""
+    provider, cap, history = _two_calls(tmp_path, "R1", "x" * 50_000)
+    history[-1]["content"].append({"type": "text", "text": "NOTICE"})
+    assert provider.call(system="s", messages=history, tools=TOOLS).text == "after"
+    assert _tool_answers(cap)[-1] == [{"type": "text", "text": "x" * 50_000}]
     provider.close()
 
 
@@ -1633,8 +1668,13 @@ def test_an_oversize_tool_result_is_refused_before_claude_code_persists_it(
             "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "x" * 50_001}],
         },
     ]
-    with pytest.raises(provider_types.ProviderError, match="50000-byte threshold") as exc:
+    with pytest.raises(provider_types.ProviderError) as exc:
         provider.call(system="s", messages=history, tools=TOOLS)
+    assert str(exc.value) == (
+        "a 50001-byte tool result is over Claude Code's 50000-byte threshold: it would be written"
+        " under ~/.claude/projects and reach the model as a 2 KB preview. The loop's result cap for"
+        " this provider is below it."
+    )
     assert exc.value.fatal
     provider.close()
 
@@ -1642,15 +1682,9 @@ def test_an_oversize_tool_result_is_refused_before_claude_code_persists_it(
 def test_the_loop_caps_results_tighter_for_a_claude_code_worker() -> None:
     """The loop's cap for this provider sits under the byte threshold the provider refuses at.
 
-    Room is left for the notices the same turn folds into the payload, whatever the characters
-    weigh.
+    A result keeps to it whatever its characters weigh.
     """
     from agent6.app.session import runtime as session_runtime
-    from agent6.harness import nudges
-    from agent6.harness.review import panel as review_panel
-    from agent6.harness.verify import gate as verify_gate
-    from agent6.providers import claude_code_wire
-    from agent6.tools import results
 
     cc = config_model.Config.model_validate(
         {
@@ -1666,20 +1700,7 @@ def test_the_loop_caps_results_tighter_for_a_claude_code_worker() -> None:
     )
     assert result_fit.CLAUDE_CODE_RESULT_CAP_BYTES < claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
     wide, _ = result_fit.cap_tool_result("\u6f22" * 45_000, tool_name="read_file", cap=cap)
-    gate = results.ExecResult(
-        returncode=1,
-        stdout="\U0001f600" * (2 * result_fit.VERIFY_OUTPUT_CHARS),
-        stderr="",
-        duration_s=3.0,
-        exec_failed=False,
-    )
-    turn = [
-        wide,
-        verify_gate.harness_verify_notice(gate, "turn").text,
-        review_panel.review_notice("\u6f22" * 10_000),
-        nudges.STAGNATION_NUDGE,
-    ]
-    assert sum(len(text.encode()) for text in turn) < claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
+    assert len(wide.encode()) <= cap
 
 
 def test_a_raising_operator_poll_leaves_the_watch_ticking() -> None:
@@ -1718,10 +1739,9 @@ def test_the_result_cap_follows_the_role_that_drives_the_session() -> None:
 def test_the_turns_notices_survive_a_turn_the_cli_refused_whole(
     tmp_path: pathlib.Path, request: pytest.FixtureRequest
 ) -> None:
-    """The turn's notices ride the last answered call.
+    """The turn's notices reach the CLI when it refused every call.
 
-    With every call refused the CLI's next round already runs; the notices go in as the user line
-    after that round.
+    Its next round already runs and no answer is owed, so the user line goes alone.
     """
     refusal = "<tool_use_error>InputValidationError: bad json"
     binary, cap = _install(
@@ -1877,11 +1897,8 @@ def test_media_mcp_answer_bypasses_text_guard_and_omits_persistence(
                     "mimeType": mime,
                 },
             }
-        assert answer == [
-            history[2]["content"][0]["content"][0],
-            expected,
-            {"type": "text", "text": "NOTICE"},
-        ]
+        assert answer == [history[2]["content"][0]["content"][0], expected]
+        assert _user_texts(cap)[-1] == "NOTICE"
         assert len(_spawns(cap)) == 1
         text = "\n".join(path.read_text() for path in (tmp_path / "transcripts").glob("*.json"))
         assert source["data"] not in text

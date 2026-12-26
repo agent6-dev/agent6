@@ -63,7 +63,7 @@ def continue_session(
     tail: claude_code_session.Tail,
     watch: claude_code_session.Watch,
 ) -> None:
-    """Send the continuing call: each pending result as its answer, the texts on the last.
+    """Send the continuing call: each pending result as its answer, the texts in one user line.
 
     Args:
         s: The live session.
@@ -71,30 +71,17 @@ def continue_session(
         watch: The wait loop's checks.
 
     Raises:
-        ProviderError: A result with its notices is over the CLI's persist threshold
-            (fatal), or the child moved on.
+        ProviderError: A result is over the CLI's persist threshold (fatal), or the child
+            moved on.
     """
-    if not tail.results:
-        claude_code_session.write(s, claude_code_wire.user_line(tail.user_content()))
-        return
-    # With every call refused the CLI's next round already runs; the texts go in as a user line.
     answered = [i for i in s.pending if i not in s.refused]
-    if not answered:
-        s.refused.clear()
-        s.pending = ()
-        if tail.texts:
-            claude_code_session.write(s, claude_code_wire.user_line(tail.user_content()))
-        return
     for tool_use_id in s.pending:
         if tool_use_id in s.refused:
             # The CLI answered it with its own error and the loop recorded the same.
             del s.refused[tool_use_id]
             continue
         call = await_call(s, tool_use_id, watch)
-        content = list(tail.results[tool_use_id])
-        if tool_use_id == answered[-1]:
-            content.extend({"type": "text", "text": text} for text in tail.texts)
-            content.extend(tail.images)
+        content = tail.results[tool_use_id]
         size = sum(
             len(str(item.get("text", "")).encode())
             for item in content
@@ -102,16 +89,21 @@ def continue_session(
         )
         if size > claude_code_wire.CLAUDE_CODE_PERSIST_BYTES:
             raise provider_types.ProviderError(
-                f"a {size}-byte tool result, with its turn's notices, is over Claude"
-                f" Code's {claude_code_wire.CLAUDE_CODE_PERSIST_BYTES}-byte "
-                "threshold: it would be written"
-                " under ~/.claude/projects and reach the model as a 2 KB preview. The"
-                " loop's result cap for this provider leaves room for a turn's notices.",
+                f"a {size}-byte tool result is over Claude Code's"
+                f" {claude_code_wire.CLAUDE_CODE_PERSIST_BYTES}-byte threshold: it would be written"
+                " under ~/.claude/projects and reach the model as a 2 KB preview. The loop's"
+                " result cap for this provider is below it.",
                 fatal=True,
             )
+        if tail.texts and tool_use_id == answered[-1]:
+            # Before the last answer, so that the CLI holds the texts when the round completes.
+            claude_code_session.write(s, claude_code_wire.user_line(tail.user_content()))
         claude_code_session.write(
             s, claude_code_wire.mcp_answer(call.request_id, call.rpc_id, {"content": content})
         )
+    if tail.texts and not answered:
+        # The CLI waits for a message, or it refused every call and already runs its next round.
+        claude_code_session.write(s, claude_code_wire.user_line(tail.user_content()))
     s.pending = ()
 
 

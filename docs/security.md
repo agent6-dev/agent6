@@ -1677,8 +1677,8 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
   Prompts, tool results, and notices travel on stdin, so model- or repo-derived text never becomes an argv element.
   Curated environment, `--tools ""`, `--allowedTools mcp__agent6`, `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`; CLAUDE.md, auto-memory, and auto-compaction off by environment; `system/init` is audited so a tool agent6 did not offer or an API-key source refuses the run.
   Unjailed: it needs the operator's login under `$HOME` and its own egress, at the agent process's trust tier.
-  Above 34,000 bytes the loop keeps both ends of the [tool output](usage.md#compaction) and saves the full text, reserving 16,000 bytes for the turn's notices.
-  Claude Code's persistence threshold applies to the combined text: agent6 refuses a result over 50,000 bytes including notices.
+  Above 34,000 bytes the loop keeps both ends of the [tool output](usage.md#compaction) and saves the full text.
+  Claude Code's persistence threshold applies to a tool result: agent6 refuses one over 50,000 bytes.
   `claude auth status --json` runs the same way for the sign-in preflight.
 - `sessions/process.py`: `ps -p <pid> -o lstart=` and `ps -p <pid> -o stat=` on hosts without `/proc` (macOS), for process start-time identity and zombie checks, over a pid agent6 recorded.
 - `ui/btw.py`: spawns `agent6 ask` detached for `/btw` (every composer).

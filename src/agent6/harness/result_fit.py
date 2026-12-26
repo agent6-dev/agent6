@@ -21,7 +21,7 @@ TOOL_RESULT_CAP_BYTES = 60_000
 STREAM_CHARS = 20_000
 VERIFY_OUTPUT_CHARS = 2_000
 
-# Claude Code persists the result together with the turn's trailing notices.
+# Spare room: the turn's notices go to Claude Code in a user line, not in the result.
 CLAUDE_CODE_NOTICE_ROOM_BYTES = 4 * VERIFY_OUTPUT_CHARS + review_panel.REVIEW_NOTICE_BYTES + 4_000
 CLAUDE_CODE_RESULT_CAP_BYTES = (
     claude_code_wire.CLAUDE_CODE_PERSIST_BYTES - CLAUDE_CODE_NOTICE_ROOM_BYTES

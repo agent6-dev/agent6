@@ -6,8 +6,8 @@ One long-lived `claude -p` process per worker execution, driven over stream-json
 agent6 is its only tool source: it serves the sdk-type MCP server `agent6` on the
 same pipes and answers each `tools/call` with the result the loop dispatched. A
 tool round returns while the CLI is blocked on its first `tools/call`; the next
-call answers every pending request in order, with later notice text riding on the
-last answer. A call that passes no tools is one process per call.
+call answers every pending request in order, with later notice text in a user line
+before the last answer. A call that passes no tools is one process per call.
 
 The process continues only when the new history extends what this session
 produced; anything else (resume, fork, a compaction restart, a retried or
