@@ -281,7 +281,11 @@ class RunBridge:
             return None
 
         def _done() -> bool:
-            return session.cancelled or (until is not None and until())
+            if session.cancelled:
+                # A cancel raises its flag first, and the run reads the stop once the wait ends.
+                self.sessions().cancel(session)
+                return True
+            return until is not None and until()
 
         gated = ""
         if call_id is not None:

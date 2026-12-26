@@ -1055,6 +1055,51 @@ def test_cancelling_while_permission_is_open_releases_the_execution() -> None:
     assert answered == [None]
 
 
+def test_a_cancel_ends_an_open_permission_once_its_stop_is_written(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wait ended before the run could read the stop, so 1 cancel in 20 read as a denial."""
+    from agent6.sessions import event_log, process
+
+    monkeypatch.chdir(tmp_path)
+    answers: list[operator_prompts.ApprovalAnswer] = []
+    write_stop = stop.stop_session
+
+    def _late(session_dir: pathlib.Path, **kw: Any) -> stop.StopOutcome:
+        time.sleep(0.5)  # past the 0.2 s poll of an open permission
+        return write_stop(session_dir, **kw)
+
+    def _gated_run(*_a: object, **kw: Any) -> int:
+        layout = sessions_layout.SessionLayout(
+            state_dir=paths.state_dir(tmp_path), session_id=str(kw["session_id"])
+        )
+        process.write_worker_pid(layout.session_dir, os.getpid(), kw["execution_id"], shared=True)
+        prompts = operator_prompts.OperatorPrompts(
+            approver=kw["frontend"].build_approver(layout.session_dir),
+            journal=event_log.EventSink(layout.logs_path).emit,
+            session_dir=layout.session_dir,
+        )
+        answers.append(prompts.approve("Allow run_verify_command: true", scope="command"))
+        return 130
+
+    monkeypatch.setattr(stop, "stop_session", _late)
+    monkeypatch.setattr(run, "run_task", _gated_run)
+    monkeypatch.setattr(session_setup, "load_session_config", _loaded)
+    wire = _Wire()
+    try:
+        session_id = wire.new_session(_repo(tmp_path))
+        wire.prompt(session_id, "ask permission")
+        wire.until("session/request_permission")
+        wire.send(method="session/cancel", params={"sessionId": session_id})
+        while (message := wire.recv()).get("id") != 3:
+            pass
+        assert message["result"]["stopReason"] == "cancelled"
+    finally:
+        wire.close()
+    (answer,) = answers
+    assert (answer.approved, answer.stopped) == (False, True)
+
+
 def test_cancelled_permission_replies_are_ignored_over_stdio(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
