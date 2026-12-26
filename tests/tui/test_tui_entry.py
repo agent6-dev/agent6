@@ -7,17 +7,22 @@ from __future__ import annotations
 import dataclasses
 import functools
 import pathlib
+import tempfile
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
 
 from agent6 import paths
 from agent6.app.session import setup as session_setup
+from agent6.ui import spawn
 from agent6.ui.cli import entry, live
 from agent6.ui.cli import run as cli_run
 from agent6.ui.tui import __main__ as tui_entry
 from agent6.ui.tui import app as tui_app
+from agent6.ui.tui import conversation, home
 from agent6.vcs.git import policy as git_policy
+from tests.tui import waits
 from tests.unit import test_cli_sessions_list
 
 _HEADER_VALUE = "DUMMY-NOT-A-REAL-SECRET"
@@ -31,17 +36,24 @@ extra_headers = {{ "X-Api-Key" = "{_HEADER_VALUE}" }}
 '''
 
 
+async def _look(pilot: Any) -> None:
+    """Wait until the view is up."""
+    await pilot.pause()
+
+
 def _open(
-    how: str, repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, keys: tuple[str, ...] = ()
+    how: str,
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    act: Callable[[Any], Awaitable[None]] = _look,
 ) -> int:
     """Return the exit code of a TUI started one of its ways, over the session `r1`.
 
-    Each view runs without a terminal, and leaves once it is up and the keys are pressed.
+    Each view runs without a terminal and leaves after the act.
     """
 
     async def leave(pilot: Any) -> None:
-        await pilot.pause()
-        await pilot.press(*keys)
+        await act(pilot)
         pilot.app.exit()
 
     monkeypatch.chdir(repo)
@@ -81,6 +93,71 @@ def test_a_config_that_does_not_load_refuses_before_a_view_opens(
     assert first == f"{prefix}Config validation failed: (merged config layers)"
     assert len(rest) == 3 and str(config) in rest[1]
     assert _HEADER_VALUE not in said.out + said.err
+
+
+@pytest.mark.parametrize("how", _WAYS)
+def test_a_view_the_operator_leaves_exits_0(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    assert _open(how, tmp_path, monkeypatch) == 0
+
+
+def _break(*_args: object, **_kwargs: object) -> None:
+    """Fail with a config value among the frame's locals."""
+    held = _HEADER_VALUE
+    raise RuntimeError(f"the view broke over {len(held)} characters")
+
+
+async def _review(pilot: Any) -> None:
+    """Start the review, whose call runs on a worker thread, and wait for the crash it makes."""
+    await pilot.pause()
+    pilot.app.action_review_run()
+    await waits.wait_for(pilot, lambda: pilot.app.return_code == 1, "the worker's crash")
+
+
+@pytest.mark.parametrize(
+    ("how", "owner", "broken", "act"),
+    [
+        ("tui", home.HomeScreen, "_refresh_table", _look),
+        ("tui r1", conversation.ConversationScreen, "_reload", _look),
+        ("attach --tui r1", spawn, "run_cli_output", _review),
+    ],
+)
+def test_a_crash_in_a_view_exits_1_and_saves_its_traceback(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    how: str,
+    owner: object,
+    broken: str,
+    act: Callable[[Any], Awaitable[None]],
+) -> None:
+    """Textual returns None from a crashed app, which read as a quit: exit 0.
+
+    Its own traceback printed the locals of every frame, a header value among them.
+    """
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(owner, broken, _break)
+
+    assert _open(how, tmp_path, monkeypatch, act) == 1
+
+    said = capsys.readouterr()
+    first, second, *_ = said.err.splitlines()
+    assert first == "ERROR: unexpected RuntimeError: the view broke over 23 characters"
+    (saved,) = tmp_path.glob("agent6-crash-*.log")
+    assert second == f"  full traceback: {saved}"
+    traceback = saved.read_text(encoding="utf-8")
+    assert "in _break" in traceback
+    assert _HEADER_VALUE not in said.out + said.err + traceback
+
+
+def test_a_crash_in_the_dashboard_of_a_run_fails_its_process(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`agent6 run --tui` was told that a crashed dashboard had been closed."""
+    monkeypatch.setattr(conversation.ConversationScreen, "_reload", _break)
+    with pytest.raises(RuntimeError, match="the view broke"):
+        _open("module", tmp_path, monkeypatch)
 
 
 def test_a_watch_path_that_names_an_unknown_user_is_refused(

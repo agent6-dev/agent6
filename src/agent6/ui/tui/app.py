@@ -28,6 +28,7 @@ try:
     from textual import app as textual_app
     from textual import binding
     from textual import screen as textual_screen
+    from textual import worker as textual_worker
     from textual.css import query
 except ImportError as e:  # pragma: no cover - clear runtime message
     raise ImportError(
@@ -1093,6 +1094,11 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             if cmd.title != "Quit" or self._session_dir is None:
                 yield cmd
 
+    @override
+    def _print_error_renderables(self) -> None:
+        """Drop textual's traceback, which shows every local; `run_view` raises the crash."""
+        self._exit_renderables.clear()
+
     def print_detach_hint(self) -> None:
         """Print the reattach command after leaving the terminal."""
         if not self.detached:
@@ -1117,9 +1123,18 @@ def run_view(view: Agent6TUI) -> TuiExit | None:
 
     Returns:
         What the view exited with.
+
+    Raises:
+        BaseException: What crashed the view; textual's `run` returns None then, as on a quit.
     """
     git_policy.current_policy()
-    return view.run()
+    result = view.run()
+    crash: BaseException | None = view._exception  # pyrefly: ignore[protected-access]
+    if isinstance(crash, textual_worker.WorkerFailed):
+        crash = crash.error
+    if crash is not None:
+        raise crash
+    return result
 
 
 def run_tui(
