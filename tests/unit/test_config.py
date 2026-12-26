@@ -163,9 +163,10 @@ def test_with_sandbox_overrides_disable_forces_none() -> None:
 
 
 def test_with_sandbox_overrides_auto_approve_upgrades_ask_only() -> None:
-    ask = config_model.Config()
-    assert ask.sandbox.run_commands == "ask"
-    assert ask.with_sandbox_overrides(auto_approve=True).sandbox.run_commands == "allow"
+    assert config_model.Config().sandbox.run_commands == "auto"
+    for asking in ("ask", "auto"):
+        ask = config_model.Config.model_validate({"sandbox": {"run_commands": asking}})
+        assert ask.with_sandbox_overrides(auto_approve=True).sandbox.run_commands == "allow"
     # A per-invocation flag must not resurrect a withheld capability.
     withheld = config_model.Config.model_validate({"sandbox": {"run_commands": "deny"}})
     assert withheld.with_sandbox_overrides(auto_approve=True).sandbox.run_commands == "deny"

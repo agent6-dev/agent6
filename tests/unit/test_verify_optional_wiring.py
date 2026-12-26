@@ -168,12 +168,13 @@ def test_a_execution_that_cannot_run_commands_is_gateless_wherever_it_starts(
         {
             "harness": {
                 "verify": {"command": ["pytest", "-q"]},
-            }
+            },
+            "sandbox": {"run_commands": "ask"},
         }
     )
 
     assert preflight.drop_gate_if_unrunnable(
-        gated, session_dir=session_dir, reporter=reporter
+        gated, "partial", session_dir=session_dir, reporter=reporter
     ).harness.verify.command == (
         "pytest",
         "-q",
@@ -188,7 +189,7 @@ def test_a_execution_that_cannot_run_commands_is_gateless_wherever_it_starts(
     )
     assert (
         preflight.drop_gate_if_unrunnable(
-            withheld, session_dir=session_dir, reporter=reporter
+            withheld, "partial", session_dir=session_dir, reporter=reporter
         ).harness.verify.command
         == ()
     )
@@ -199,10 +200,22 @@ def test_a_execution_that_cannot_run_commands_is_gateless_wherever_it_starts(
     ipc_approvals.set_away_mode(session_dir, "deny")
     assert (
         preflight.drop_gate_if_unrunnable(
-            gated, session_dir=session_dir, reporter=reporter
+            gated, "partial", session_dir=session_dir, reporter=reporter
         ).harness.verify.command
         == ()
     )
+    # An `auto` is read at the level: it asks at `partial`, so the away mode withholds the gate;
+    # at `full` no command is asked for, and the gate stays as under `allow`.
+    auto = config_model.Config.model_validate(
+        {"harness": {"verify": {"command": ["pytest", "-q"]}}}
+    )
+    kept = {
+        level: preflight.drop_gate_if_unrunnable(
+            auto, level, session_dir=session_dir, reporter=reporter
+        ).harness.verify.command
+        for level in ("partial", "full")
+    }
+    assert kept == {"partial": (), "full": ("pytest", "-q")}
 
 
 def test_a_deny_after_a_red_gate_does_not_turn_the_run_green(tmp_path: pathlib.Path) -> None:
@@ -262,7 +275,8 @@ def test_a_deny_mid_run_takes_the_gate_with_it(tmp_path: pathlib.Path) -> None:
         {
             "harness": {
                 "verify": {"command": ["true"]},
-            }
+            },
+            "sandbox": {"run_commands": "ask"},
         }
     )
     d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=session_dir)

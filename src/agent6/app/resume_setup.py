@@ -318,6 +318,8 @@ def resume_start(
     tui_enabled = session_prepare.headless_check(
         cfg,
         frontend,
+        isolation=selection.isolation,
+        configured=session_setup.configured_run_commands(effective, cfg),
         tui=tui,
         interactive=interactive,
         mode=target.mode,

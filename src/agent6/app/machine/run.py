@@ -8,6 +8,7 @@ preflight, builds the per-`agent`-state runner and the `LiveWorld`, and calls `d
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import dataclasses
 import os
@@ -50,6 +51,20 @@ def _fail(
     for problem in problems:
         reporter.err(f"  - {problem}")
     return 1
+
+
+def _asks(word: str) -> str:
+    """Name the setting that asks for a state's commands.
+
+    Args:
+        word: The state's configured `sandbox.run_commands`, which resolves to "ask".
+
+    Returns:
+        The words for `ask`, or for an `auto` that asks at the state's isolation.
+    """
+    if word == "auto":
+        return "sandbox.run_commands='auto' asks here"
+    return "sandbox.run_commands='ask'"
 
 
 def _transitions(n: int) -> str:
@@ -529,12 +544,14 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
         code = _archive_for_restart(root, cwd, spec.machine, reporter)
         if code is not None:
             return code
-    asking_states = sum(
-        agent.apply_operator_env_grants(configs.states[name].config).sandbox.run_commands == "ask"
-        for name, state in agent_states.items()
-        if state.mode == "run"
-    )
-    if asking_states:
+    # Counted by the configured word: an `auto` that asks here is named as that.
+    asking: collections.Counter[str] = collections.Counter()
+    for name, state in agent_states.items():
+        granted = agent.apply_operator_env_grants(configs.states[name].config)
+        resolved = target_policy.resolve_run_commands(granted, configs.states[name].isolation)
+        if state.mode == "run" and resolved == "ask":
+            asking[granted.sandbox.run_commands] += 1
+    if asking:
         # Preview the launcher's default without writing a grant before the last refusal.
         standing = ipc_approvals.standing_answer(root, ipc_approvals.COMMAND_SCOPE)
         if standing == "session" and process.worker_died(root):
@@ -557,10 +574,11 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 f" Approve for this invocation with --auto-approve, or {always} to always allow."
                 " Edits and the auto-commit need no approval. Verify shares run_command's gate."
             )
-        reporter.note(
-            f"this machine has {grammar.plural(asking_states, "mode='run' agent state")} and"
-            f" sandbox.run_commands='ask'; {outcome}"
-        )
+        for word, states in sorted(asking.items()):
+            reporter.note(
+                f"this machine has {grammar.plural(states, "mode='run' agent state")} and"
+                f" {_asks(word)}; {outcome}"
+            )
     base_commit = None
     # has_run_agent supplies both clone arguments: every tool and agent state then runs in a clone.
     if has_run_agent:
@@ -602,9 +620,11 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             )
         for name, resolved in configs.states.items():
             state_cfg = resolved.config
-            if state_cfg.git.worktree.setup_argv and state_cfg.sandbox.run_commands == "ask":
+            asks = target_policy.resolve_run_commands(state_cfg, resolved.isolation) == "ask"
+            if state_cfg.git.worktree.setup_argv and asks:
                 reporter.refuse(
-                    f"state {name!r} needs workspace setup, but sandbox.run_commands='ask'; "
+                    f"state {name!r} needs workspace setup, but"
+                    f" {_asks(state_cfg.sandbox.run_commands)}; "
                     "use --auto-approve or set sandbox.run_commands='allow' to allow setup"
                 )
                 return 2

@@ -485,6 +485,32 @@ def test_check_sandbox_partial_passes_and_skips_network(
     assert not any(p.argv[0].endswith("getent") for p in stub_jail)
 
 
+@pytest.mark.parametrize(
+    ("isolation", "sandbox", "line"),
+    [
+        ("full", {"run_commands": "ask"}, "prompted per call (sandbox.run_commands = ask)"),
+        ("full", {}, "auto-approved (sandbox.run_commands = auto)"),
+        ("full", {"network": "host"}, "prompted per call (sandbox.run_commands = auto)"),
+        ("partial", {}, "prompted per call (sandbox.run_commands = auto)"),
+        ("partial", {"run_commands": "allow"}, "auto-approved (sandbox.run_commands = allow)"),
+        ("full", {"run_commands": "deny"}, "withheld from the model (sandbox.run_commands = deny)"),
+    ],
+)
+def test_check_sandbox_says_whether_commands_ask_at_the_level_it_resolved(
+    monkeypatch: pytest.MonkeyPatch,
+    stub_jail: list[kinds.JailPolicy],
+    capsys: pytest.CaptureFixture[str],
+    isolation: str,
+    sandbox: dict[str, str],
+    line: str,
+) -> None:
+    """The line named the configured word alone, which says nothing of what `auto` does here."""
+    _force_profile(monkeypatch, isolation)
+    check_sandbox.check_sandbox_section(config_model.Config.model_validate({"sandbox": sandbox}))
+    assert f"  commands:  {line}\n" in capsys.readouterr().out
+    assert stub_jail
+
+
 def test_check_sandbox_full_runs_network_probe(
     monkeypatch: pytest.MonkeyPatch,
     stub_jail: list[kinds.JailPolicy],

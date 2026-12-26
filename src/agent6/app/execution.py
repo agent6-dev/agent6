@@ -392,7 +392,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 budget,
                 # The harness holds the driver once it is built; the banner opens after that.
                 lambda: (wf.parts.config if wf is not None else cfg).models.effective(role).model,
-                cfg.sandbox.run_commands,
+                target_policy.resolve_run_commands(cfg, inputs.isolation),
                 inputs.isolation,
                 target_policy.resolve_network(cfg, inputs.isolation),
             ),

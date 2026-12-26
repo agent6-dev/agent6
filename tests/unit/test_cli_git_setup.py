@@ -35,23 +35,35 @@ def test_headless_approval_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     ask = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
     assert (
-        preflight.headless_approval_refusal(ask, tui_enabled=False, away="", can_ask=False)
+        preflight.headless_approval_refusal(
+            ask, isolation="partial", tui_enabled=False, away="", can_ask=False
+        )
         is not None
     )
     # Answerable: a TUI, a front-end that can ask, an away-mode, or nothing to approve.
     assert (
-        preflight.headless_approval_refusal(ask, tui_enabled=True, away="", can_ask=False) is None
-    )
-    assert (
-        preflight.headless_approval_refusal(ask, tui_enabled=False, away="deny", can_ask=False)
+        preflight.headless_approval_refusal(
+            ask, isolation="partial", tui_enabled=True, away="", can_ask=False
+        )
         is None
     )
     assert (
-        preflight.headless_approval_refusal(ask, tui_enabled=False, away="", can_ask=True) is None
+        preflight.headless_approval_refusal(
+            ask, isolation="partial", tui_enabled=False, away="deny", can_ask=False
+        )
+        is None
+    )
+    assert (
+        preflight.headless_approval_refusal(
+            ask, isolation="partial", tui_enabled=False, away="", can_ask=True
+        )
+        is None
     )
     allowed = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
     assert (
-        preflight.headless_approval_refusal(allowed, tui_enabled=False, away="", can_ask=False)
+        preflight.headless_approval_refusal(
+            allowed, isolation="partial", tui_enabled=False, away="", can_ask=False
+        )
         is None
     )
 
@@ -298,6 +310,8 @@ def test_an_unanswerable_run_creates_no_session(
                 'api_key_env = "ANTHROPIC_API_KEY"',
                 "[models.default]",
                 'model = "anthropic/x"',
+                "[sandbox]",
+                'run_commands = "ask"',
             )
         ),
         encoding="utf-8",

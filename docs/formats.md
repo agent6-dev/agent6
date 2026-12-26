@@ -3342,7 +3342,7 @@ Source: `sessions.manifest.HarnessStamp`.
 
 Source: `sessions.manifest.PolicyStamp`.
 
-- `run_commands` (`str`): `[sandbox].run_commands` at launch.
+- `run_commands` (`str`): `[sandbox].run_commands` at launch, its `auto` resolved to `allow` or `ask`; the configured word when the stamp names no level.
 - `isolation` (`str`): `[sandbox].isolation` at launch.
 - `network` (`str`): The network the run's commands join, `session` or `host`; "" when the stamp names no level. A manifest an older agent6 wrote holds the configured word.
 - `commit_per_turn` (`bool`): `[git].commit_per_turn` for the live execution; False means a dirty tree at the end is the deliverable, never a stranded commit.

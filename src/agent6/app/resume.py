@@ -46,6 +46,7 @@ def replay_gate(
     *,
     layout: sessions_layout.SessionLayout,
     snapshot: loop_snapshot.SessionSnapshot,
+    isolation: kinds.IsolationLevel,
     events: event_log.EventSink,
     reporter: app_reporter.Reporter,
 ) -> config_model.Config:
@@ -58,6 +59,7 @@ def replay_gate(
         cfg: The config with the execution's own gate, when it configures one.
         layout: The session's directory layout.
         snapshot: The run's last snapshot, whose gate a fork that has pinned none came from.
+        isolation: The resolved isolation level.
         events: The run's event sink.
         reporter: Receives the reuse and change notes.
 
@@ -75,6 +77,7 @@ def replay_gate(
     cfg, withheld = session_prepare.settle_gate(
         cfg,
         layout,
+        isolation,
         source="configured" if execution_configured else pinned.source,
         events=events,
         reporter=reporter,
@@ -155,6 +158,7 @@ def resume_inputs(
             replay_gate,
             layout=layout,
             snapshot=snapshot,
+            isolation=start.selection.isolation,
             events=start.channels.events,
             reporter=reporter,
         ),
@@ -383,6 +387,7 @@ def resume_task(
         end.detached,
         frontend=frontend,
         cfg=start.cfg,
+        isolation=start.selection.isolation,
         layout=layout,
         cwd=repo,
         flags=session_setup.override_flags(budget_overrides, sandbox_overrides),

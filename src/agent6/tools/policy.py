@@ -399,14 +399,29 @@ def write_grants(
     return tuple(out)
 
 
-def resolved_isolation(requested: str) -> str:
-    """Return the level the run would get on this host; an unhonourable one as requested."""
+def startup_isolation(requested: str) -> kinds.IsolationLevel | None:
+    """Return the level a start resolves `sandbox.isolation` to on this host.
+
+    A check that runs before a start selects its level reads it here: the same resolver over
+    the same probe, which is cached for the process, so the two agree.
+
+    Args:
+        requested: `sandbox.isolation`, with the invocation's flags applied.
+
+    Returns:
+        The level; None where the host cannot provide it, and the start then refuses.
+    """
     if requested in ("none", "container"):
         return "none"  # no host probe decides either, so a listing starts nothing
     try:
         return detect.resolve_isolation(requested, detect.probed_environment())
     except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError):
-        return requested
+        return None
+
+
+def resolved_isolation(requested: str) -> str:
+    """Return the level the run would get on this host; an unhonourable one as requested."""
+    return startup_isolation(requested) or requested
 
 
 def resolve_grants(

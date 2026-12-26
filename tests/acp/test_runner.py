@@ -770,7 +770,9 @@ def test_an_editor_driven_run_is_not_refused_for_lack_of_a_terminal() -> None:
     caps = acp_server.capabilities_from({})  # a client that declared nothing
     assert caps.can_ask is True, "every ACP client must answer session/request_permission"
     assert (
-        preflight.headless_approval_refusal(cfg, tui_enabled=False, away="", can_ask=caps.can_ask)
+        preflight.headless_approval_refusal(
+            cfg, isolation="partial", tui_enabled=False, away="", can_ask=caps.can_ask
+        )
         is None
     )
 

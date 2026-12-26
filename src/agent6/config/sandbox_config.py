@@ -72,18 +72,20 @@ class SandboxConfig(pydantic.BaseModel):
             "refuse otherwise"
         ),
     )
-    run_commands: Literal["allow", "deny", "ask"] = pydantic.Field(
+    # `auto` is resolved in tools.target_policy.resolve_run_commands.
+    run_commands: Literal["auto", "allow", "deny", "ask"] = pydantic.Field(
         json_schema_extra={
             "choice_meanings": {
+                "auto": "Allow under full isolation without the host network, else ask",
                 "allow": "Allow command tools and verification",
                 "deny": "Withhold command tools and verification",
                 "ask": "Ask permission before each call",
             }
         },
-        default="ask",
+        default="auto",
         description=(
             "Permission for `run_command`, `run_verify_command` and `run_metric_command`; `allow` "
-            "acts as `ask` in `ask` and `plan` modes"
+            "and `auto` act as `ask` in `ask` and `plan` modes"
         ),
     )
     # Hosts, never URL prefixes: a prefix invites `evil.com/docs.python.org`.

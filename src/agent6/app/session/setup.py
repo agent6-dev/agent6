@@ -241,7 +241,8 @@ def session_config(
 ) -> config_model.Config:
     """Return the effective config for a session of the mode.
 
-    The interactive-mode clamp catches a standing `run_commands = "allow"` nobody is watching;
+    The interactive-mode clamp catches a standing `run_commands = "allow"` or `"auto"` nobody is
+    watching;
     the operator's flags land last, so an explicit `--auto-approve` stays in force and
     `--no-commands` still pins "deny".
 
@@ -255,6 +256,22 @@ def session_config(
     """
     clamped = cfg.with_run_commands_clamped() if kinds.session_kind(mode).clamps_commands else cfg
     return clamped if overrides is None else overrides.apply(clamped)
+
+
+def configured_run_commands(
+    effective: layer_data.EffectiveConfig | None, cfg: config_model.Config
+) -> str:
+    """Return `sandbox.run_commands` as the layers set it, before a mode's clamp.
+
+    Args:
+        effective: A session's load, whose `undriven` config holds the layers' word.
+        cfg: The config of a start that carries no load: its own word.
+
+    Returns:
+        The word, which a refusal names where the clamp replaced it.
+    """
+    loaded = effective.undriven if effective is not None else None
+    return (loaded or cfg).sandbox.run_commands
 
 
 def session_driver(

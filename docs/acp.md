@@ -178,7 +178,7 @@ An ended run receives the answer on its next prompt, which resumes it.
 
 `session/request_permission` carries every approval the CLI would prompt for:
 
-- a command under `run_commands = "ask"`
+- a command, where `run_commands` asks
 - an MCP tool call the server's `approve` does not cover
 - a `fetch` to a host outside the allow-list
 - an unsandboxed autorun

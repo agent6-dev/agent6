@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from agent6 import budget as agent6_budget
-from agent6 import errors
+from agent6 import errors, kinds
 from agent6.app import (
     finalize,
 )
@@ -22,6 +22,7 @@ from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import event_log, ipc, ipc_approvals, journal, lock, process
 from agent6.sessions import layout as sessions_layout
+from agent6.tools import target_policy
 from agent6.vcs.git import ref_read, worktree_ops
 from agent6.viewmodel.session import status as session_status
 
@@ -34,6 +35,7 @@ def detach_to_background(
     *,
     frontend: app_frontend.SessionFrontend,
     cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
     layout: sessions_layout.SessionLayout,
     cwd: pathlib.Path,
     flags: Sequence[str],
@@ -49,6 +51,7 @@ def detach_to_background(
         end: The end the execution left out of the journal.
         frontend: The injected front-end.
         cfg: The resolved config.
+        isolation: The resolved isolation level.
         layout: The session's directory layout.
         cwd: The workspace.
         flags: This invocation's overrides as CLI options.
@@ -58,7 +61,7 @@ def detach_to_background(
         The process exit code: 130 when the end was recorded, 0 when a worker took the session.
     """
     if (
-        cfg.sandbox.run_commands == "ask"
+        target_policy.resolve_run_commands(cfg, isolation) == "ask"
         and ipc_approvals.standing_answer(layout.session_dir, ipc_approvals.COMMAND_SCOPE)
         != "session"
     ):

@@ -1976,7 +1976,7 @@ def test_the_authoring_agent_drafts_in_a_workspace_of_its_own(
     state = paths.state_dir(tmp_path)
     assert state not in root.parents, "the workspace sits outside the state dir"
     assert cfg.models.default is not None and cfg.models.default.model == "test-model"
-    assert cfg.sandbox.run_commands == (mode or "ask")
+    assert cfg.sandbox.run_commands == (mode or "auto")
     assert cfg.sandbox.hosts == (("docs.python.org",) if mode else ())
     # A workspace that never ran has no state dir; rmtree reported that like a failure.
     assert "the drafting workspace stays" not in capsys.readouterr().err

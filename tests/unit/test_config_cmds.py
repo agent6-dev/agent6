@@ -688,7 +688,7 @@ def test_config_fix_drops_a_masked_invalid_global_value(
     assert 'run_commands = "allow"' in repo_path.read_text(encoding="utf-8")
     other_repo = tmp_path / "other"
     other_repo.mkdir()
-    assert layer.load_effective(other_repo).config.sandbox.run_commands == "ask"
+    assert layer.load_effective(other_repo).config.sandbox.run_commands == "auto"
 
 
 def test_config_fix_keeps_a_table_whose_validator_the_repo_layer_satisfies(

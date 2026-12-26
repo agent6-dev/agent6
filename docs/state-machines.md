@@ -269,7 +269,7 @@ Where a run state's commits go:
 
 `run_command` in a `mode = "run"` state is gated by `sandbox.run_commands`:
 
-- under the default `ask`, a session approval covers later agent states in the same machine until it stops or ends, including across `--exit-on-wait`
+- where commands are asked for, a session approval covers later agent states in the same machine until it stops or ends, including across `--exit-on-wait`
 - `AGENT6_DETACHED_AWAY=approve` grants [unanswered scopes](security.md#6-approvals), never hosts
 - a machine spawned from the web or TUI hub parks questions and approvals without a standing answer for the front-end (`AGENT6_DETACHED_AWAY=wait`)
 - once an instance has started under `AGENT6_DETACHED_AWAY=wait` or `deny`, it keeps that away mode, and `AGENT6_DETACHED_AWAY` at a later start has no effect
@@ -617,7 +617,7 @@ Zero refuses calls on that meter.
 | `hosts` | each host or domain must be covered by your list: `.example.org` covers `.docs.example.org`, but `example.org` does not cover `.example.org` |
 | `hide_paths` | every entry of yours, or a directory above it, plus more |
 | `network`, `isolation` | yours or tighter, compared by what the value resolves to on this host |
-| `run_commands` | yours or tighter (`allow`, then `ask`, then `deny`) |
+| `run_commands` | yours or tighter (`allow`, then `ask`, then `deny`); `auto` is compared by what it resolves to |
 | `hosts_unlisted` | yours or tighter (`ask`, then `deny`) |
 | `pass_env` | your exact list, in the same order |
 | `protect_git`, `home` | yours, or a tighter value (`on` over `auto` over `off`; `tmp` over `auto` over `cache` over `host`); `protect_git` is compared by what it resolves to, so `git.control = "model"` under your `auto` is wider |
@@ -793,7 +793,7 @@ Describe a loop in plain language.
 It gives the worker the machine grammar and uses `apply_edit` to draft the `.asm.toml` file and its scripts.
 
 - The drafting run uses the worker model's configured effort, or `off` when unset.
-- `sandbox.run_commands` governs the drafting run: the default (`ask`) requires approval; `deny` withholds command tools
+- `sandbox.run_commands` governs the drafting run: the default (`auto`) asks where the jail does not bound the command; `deny` withholds command tools
 - where `fetch` is available, `sandbox.hosts` lists the hosts it may read without approval (default: none)
 - The drafting run starts in an empty Git repository under `git.worktree.base_dir` with the same sandbox settings as a run.
     - each turn commits, and a failed create keeps the workspace for the operator to read

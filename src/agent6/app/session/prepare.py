@@ -292,6 +292,8 @@ def headless_check(
     cfg: config_model.Config,
     frontend: app_frontend.SessionFrontend,
     *,
+    isolation: kinds.IsolationLevel | None,
+    configured: str,
     tui: bool,
     interactive: bool,
     mode: kinds.LoopMode,
@@ -303,6 +305,9 @@ def headless_check(
     Args:
         cfg: The run's config.
         frontend: The surface, which says whether it can ask.
+        isolation: The resolved isolation level; None where the host cannot provide the
+            configured one.
+        configured: `sandbox.run_commands` before the mode's clamp.
         tui: Whether `--tui` was asked for.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
         mode: The session mode.
@@ -318,10 +323,12 @@ def headless_check(
     tui_enabled = frontend.should_spawn_tui(tui, interactive, mode)
     refusal = preflight.headless_approval_refusal(
         cfg,
+        isolation=isolation,
         tui_enabled=tui_enabled,
         away=away,
         can_ask=frontend.capabilities.can_ask,
         clamped=kinds.session_kind(mode).clamps_commands,
+        configured=configured,
     )
     if refusal is not None:
         reporter.refuse(refusal)
@@ -481,6 +488,7 @@ def undo_forker(
 def settle_gate(
     cfg: config_model.Config,
     layout: sessions_layout.SessionLayout,
+    isolation: kinds.IsolationLevel,
     *,
     source: sessions_manifest.GateSource,
     events: event_log.EventSink,
@@ -491,6 +499,7 @@ def settle_gate(
     Args:
         cfg: The config with the execution's gate resolved.
         layout: The session's directory layout.
+        isolation: The resolved isolation level.
         source: Where the gate came from: configured, inferred or adopted.
         events: The run's event sink, watched for a gate adopted mid-run.
         reporter: Where a failed pin and the drop's reason are reported.
@@ -499,7 +508,9 @@ def settle_gate(
         The config, and whether a set gate was withheld because commands are.
     """
     gate_before = cfg.harness.verify.argv
-    cfg = preflight.drop_gate_if_unrunnable(cfg, session_dir=layout.session_dir, reporter=reporter)
+    cfg = preflight.drop_gate_if_unrunnable(
+        cfg, isolation, session_dir=layout.session_dir, reporter=reporter
+    )
     withheld = bool(gate_before) and not cfg.harness.verify.argv
     stamps.pin_gate(
         layout.session_dir,

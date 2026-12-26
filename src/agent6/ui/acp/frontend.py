@@ -21,7 +21,7 @@ from agent6 import budget, kinds
 from agent6.app import frontend
 from agent6.config import model as config_model
 from agent6.sessions import event_log, ipc_approvals, ipc_questions, process
-from agent6.tools import operator_prompts
+from agent6.tools import operator_prompts, target_policy
 from agent6.ui import keymap, steer
 from agent6.ui.acp import child_stream
 
@@ -227,12 +227,13 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
 
         Args:
             isolation: The resolved isolation level, "none" for an unconfined run.
-            cfg: The run's config, whose `[sandbox].run_commands` is "allow" for an unconfined run.
+            cfg: The run's config, whose `[sandbox].run_commands` is "allow" for an unconfined
+                run that asks here; `auto` asks before each command there.
 
         Returns:
             Whether the run may go ahead.
         """
-        if isolation != "none" or cfg.sandbox.run_commands != "allow":
+        if isolation != "none" or target_policy.resolve_run_commands(cfg, isolation) != "allow":
             return True
         # No scope: docs/security.md makes this a one-time gate, never an "always".
         return _said_yes(

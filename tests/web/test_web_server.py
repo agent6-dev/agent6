@@ -2449,7 +2449,7 @@ def test_config_page_edits_the_selected_preset(server: tuple[web_server.WebServe
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text('[presets.fast.sandbox]\nrun_commands = "deny"\n')
     plain = json.loads(_get(port, "/api/config")[1])
-    assert plain["sandbox.run_commands"]["value"] == "ask"
+    assert plain["sandbox.run_commands"]["value"] == "auto"
     assert {"none", "fast", "review"} <= set(plain["agent6.preset"]["choices"])
     status, _ = _post(port, "/api/config", {"key": "agent6.preset", "value": '"fast"'})
     assert status == 200

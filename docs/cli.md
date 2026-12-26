@@ -431,7 +431,7 @@ The same start as a crontab line, which keeps the output in a file:
 Set the away mode, command permissions and checkout for each unattended run:
 
 - `AGENT6_DETACHED_AWAY=deny` answers for the absent operator: an approval is refused and a waiting question returns unanswered, so the run never waits ([approvals](security.md#6-approvals)).
-  With no away mode, a run under `sandbox.run_commands = "ask"` refuses to start (exit 2).
+  With no away mode, a run whose commands are asked for refuses to start (exit 2): `sandbox.run_commands = "ask"`, or `"auto"` below `full` isolation or on the host network.
 - `--auto-approve`, or `agent6 config set --repo sandbox.run_commands allow`, lets the run start commands in the sandbox.
   Without either, a run under the `deny` away mode has no command tools and no verify gate.
 - `--worktree` gives each start [its own worktree](usage.md#worktrees-and-parallel-attempts) and leaves the checkout as it is.

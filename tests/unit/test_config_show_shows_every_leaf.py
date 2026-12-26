@@ -92,7 +92,7 @@ def test_the_new_mcp_network_knob_is_among_them() -> None:
 @pytest.mark.parametrize(
     ("path", "safe"),
     [
-        ("sandbox.run_commands", "ask"),
+        ("sandbox.run_commands", "auto"),
         ("sandbox.network", "auto"),
         ("sandbox.isolation", "auto"),
         ("sandbox.protect_git", "auto"),

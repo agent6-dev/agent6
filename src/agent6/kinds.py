@@ -25,6 +25,8 @@ ColdStart = Literal["resend", "drop", "summarize", "truncate"]
 # `none` runs commands as plain subprocesses: a host with no confinement, or an operator opt-out.
 IsolationLevel = Literal["full", "partial", "none"]
 NetworkMode = Literal["host", "session", "listed", "none"]
+# `sandbox.run_commands` as a run resolves it: `auto` is one of the first two.
+RunCommands = Literal["allow", "ask", "deny"]
 # The roles every config has; `ModelsConfig.roles` adds the operator's own.
 BuiltinRole = Literal["default", "helper", "planner", "reviewer", "worker"]
 BUILTIN_ROLES: tuple[BuiltinRole, ...] = ("default", "helper", "planner", "reviewer", "worker")

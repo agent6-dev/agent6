@@ -44,7 +44,8 @@ class SessionPolicy:
 
     Attributes:
         model: The driving model, "" when the manifest names none.
-        run_commands: The commands mode ("allow", "deny", "ask"), "" when unknown.
+        run_commands: The commands mode ("allow", "deny", "ask"; "auto" where the stamp names
+            no level), "" when unknown.
         isolation: The sandbox isolation word, "" when unknown.
         network: The network the run's commands join ("session", "listed", "host"), "" when
             unknown.

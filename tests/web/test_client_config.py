@@ -266,7 +266,8 @@ async function run() {
   assert.equal(window.scrollY, 140);
   row('sandbox.run_commands').onclick();
   await button('Unset', dialog()).onclick();
-  assert.equal(row('sandbox.run_commands').children[1].textContent, '"ask"');
+  // The default, with what it resolves to on this host.
+  assert.match(row('sandbox.run_commands').children[1].textContent, /^"auto"  \((allow|ask)\)$/);
   assert.equal(search().value, 'sandbox.');
   assert.equal(document.activeElement, edit('sandbox.run_commands'));
   await postJSON('/api/config/entry', {

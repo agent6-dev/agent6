@@ -11,6 +11,7 @@ import sys
 
 from agent6 import kinds
 from agent6.config import model as config_model
+from agent6.tools import target_policy
 from agent6.ui.cli import common, steer_tty
 
 
@@ -53,7 +54,7 @@ def confirm_unconfined_autorun(isolation: kinds.IsolationLevel, cfg: config_mode
     Returns:
         Whether to proceed.
     """
-    if isolation != "none" or cfg.sandbox.run_commands != "allow":
+    if isolation != "none" or target_policy.resolve_run_commands(cfg, isolation) != "allow":
         return True
     print(
         "[agent6] DANGER: the sandbox is DISABLED and run_command is"

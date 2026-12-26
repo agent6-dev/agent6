@@ -246,7 +246,7 @@ def plan_fork(
     new_session_id: str = "",
     cwd: pathlib.Path,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
-    refuse_continuation: Callable[[config_model.Config, str], str | None] | None = None,
+    refuse_continuation: Callable[[config_model.Config, str, str], str | None] | None = None,
     model: str = "",
     effort: kinds.EffortSetting | None = None,
     record: sessions_manifest.SessionManifest | None = None,
@@ -264,9 +264,9 @@ def plan_fork(
         new_session_id: An explicit id for the fork; empty allocates one.
         cwd: The repository.
         sandbox_overrides: This invocation's sandbox flags.
-        refuse_continuation: Given the child's config and mode, returns why the
-            continuation would refuse, or None; a reason refuses before anything is
-            created, so the id stays free.
+        refuse_continuation: Given the child's config, its mode and `sandbox.run_commands`
+            before the mode's clamp, returns why the continuation would refuse, or None; a
+            reason refuses before anything is created, so the id stays free.
         model: The `--model` selector; "" keeps the source's role, model and effort.
         effort: The `--effort` value; None keeps the source's, or the picked role's.
         record: The manifest of the session an `/undo` was typed in, whose role, model, effort
@@ -333,7 +333,7 @@ def plan_fork(
         reporter.error(str(exc))
         raise ForkRefusedError(2) from exc
     if refuse_continuation is not None:
-        refusal = refuse_continuation(cfg, src_mode)
+        refusal = refuse_continuation(cfg, src_mode, driven.sandbox.run_commands)
         if refusal is not None:
             reporter.refuse(refusal)
             raise ForkRefusedError(2)
@@ -415,7 +415,7 @@ def create_fork(
     new_session_id: str = "",
     cwd: pathlib.Path,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
-    refuse_continuation: Callable[[config_model.Config, str], str | None] | None = None,
+    refuse_continuation: Callable[[config_model.Config, str, str], str | None] | None = None,
     model: str = "",
     effort: kinds.EffortSetting | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,

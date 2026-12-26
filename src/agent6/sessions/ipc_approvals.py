@@ -329,23 +329,23 @@ def record_answer(
     return Verdict(approved=answer in {"yes", "session"}, standing=standing)
 
 
-def effective_run_commands(configured: str, session_dir: pathlib.Path) -> str:
+def effective_run_commands(resolved: str, session_dir: pathlib.Path) -> str:
     """Return the command policy in force right now.
 
-    One answer from the configured knob, the session choice and the away mode, so every
-    consumer agrees. Only `ask` moves: a configured `allow` or `deny` is the standing policy.
+    One answer from the resolved knob, the session choice and the away mode, so every
+    consumer agrees. Only `ask` moves: an `allow` or a `deny` is the standing policy.
     `deny` withdraws the tools, the same wiring for `--no-commands`, a session deny and an
     away mode of `deny`.
 
     Args:
-        configured: `[sandbox].run_commands`.
+        resolved: `[sandbox].run_commands` as `target_policy.resolve_run_commands` gives it.
         session_dir: The session directory.
 
     Returns:
         `deny`, `ask` or `allow`.
     """
-    if configured != "ask":
-        return configured
+    if resolved != "ask":
+        return resolved
     standing = standing_answer(session_dir, COMMAND_SCOPE)
     if standing == "session":
         return "allow"

@@ -72,7 +72,8 @@ class PolicyStamp(pydantic.BaseModel):
     """The policy the run launched under, so every surface and `agent6 exec` read one record.
 
     Attributes:
-        run_commands: `[sandbox].run_commands` at launch.
+        run_commands: `[sandbox].run_commands` at launch, its `auto` resolved to `allow` or
+            `ask`; the configured word when the stamp names no level.
         isolation: `[sandbox].isolation` at launch.
         network: The network the run's commands join, `session` or `host`; "" when the stamp
             names no level. A manifest an older agent6 wrote holds the configured word.

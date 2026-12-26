@@ -531,22 +531,33 @@ def require_git_repo(
 
 
 def headless_approval_refusal(
-    cfg: config_model.Config, *, tui_enabled: bool, away: str, can_ask: bool, clamped: bool = False
+    cfg: config_model.Config,
+    *,
+    isolation: kinds.IsolationLevel | None,
+    tui_enabled: bool,
+    away: str,
+    can_ask: bool,
+    clamped: bool = False,
+    configured: str = "",
 ) -> str | None:
     """Refuse a run whose first command approval would wait forever.
 
-    `run_commands = "ask"` needs someone to answer, and the verify gate is a command
-    too. An away value outside `AWAY_MODES` names no intent, so it refuses on every
+    A `run_commands` that resolves to "ask" needs someone to answer, and the verify gate is
+    a command too. An away value outside `AWAY_MODES` names no intent, so it refuses on every
     surface.
 
     Args:
         cfg: The run's config.
+        isolation: The resolved isolation level; None where the host cannot provide the
+            configured one. An `auto` outside the mode's clamp then leaves the refusal to the
+            step that selects the level, which names the cause.
         tui_enabled: Whether a TUI can answer.
         away: The `AGENT6_DETACHED_AWAY` value.
         can_ask: The front-end's own declaration that it can ask; the tty is not tested
             here, since `agent6 acp` asks over its protocol pipe.
-        clamped: Whether this session kind clamps a standing `allow` to `ask`, so the
-            remedy names the flag rather than the config value.
+        clamped: Whether this session kind clamps a standing `allow` or `auto` to `ask`, so
+            the remedy names the flag rather than the config value.
+        configured: `sandbox.run_commands` before that clamp; "" reads the config's own.
 
     Returns:
         The refusal, or None when approval is answerable.
@@ -557,10 +568,23 @@ def headless_approval_refusal(
             " intent is unknown and an approval would wait forever.\n"
             f"  - set AGENT6_DETACHED_AWAY={'|'.join(ipc_approvals.AWAY_MODES)}"
         )
-    if cfg.sandbox.run_commands != "ask":
+    if target_policy.resolve_run_commands(cfg, isolation) != "ask":
         return None
     if tui_enabled or can_ask or away:
         return None
+    if (configured or cfg.sandbox.run_commands) != "auto":
+        lead = "sandbox.run_commands = 'ask' needs"
+    elif clamped:
+        lead = "sandbox.run_commands = 'auto' asks in ask and plan modes. That needs"
+    elif isolation is None:
+        return None
+    else:
+        level = "container" if cfg.sandbox.isolation == "container" else isolation
+        network = target_policy.resolve_network(cfg, isolation)
+        lead = (
+            f"sandbox.run_commands = 'auto' asks under isolation {level}, network {network}."
+            " That needs"
+        )
     unattended = (
         "--auto-approve (plan and ask treat sandbox.run_commands = 'allow' as 'ask')"
         if clamped
@@ -568,7 +592,7 @@ def headless_approval_refusal(
     )
     gate = "" if clamped else ", the verify gate included,"
     return (
-        "sandbox.run_commands = 'ask' needs someone to answer, and this run has no"
+        f"{lead} someone to answer, and this run has no"
         f" TUI and no away-mode. Every command{gate} would wait forever.\n"
         f"  - unattended: {unattended}\n"
         "  - no commands: sandbox.run_commands = 'deny'"
@@ -589,7 +613,8 @@ def headless_parking_note(
 ) -> str | None:
     """Note that a host or MCP approval would park a run nobody can answer.
 
-    Commands are settled by `allow` or `deny`, but a call to an enabled MCP server whose
+    Commands are settled where `run_commands` resolves to `allow` or `deny`, but a call to an
+    enabled MCP server whose
     `approve` is "ask" still asks, and so does a fetch outside `sandbox.hosts` under
     `sandbox.hosts_unlisted = "ask"` when the run has `fetch`, and under
     `sandbox.network = "listed"` a command's connection outside it; that approval parks the run
@@ -605,13 +630,13 @@ def headless_parking_note(
     Returns:
         The note, or None when the run can be asked, an away-mode decides, or nothing asks.
     """
-    if cfg.sandbox.run_commands == "ask" or tui_enabled or can_ask or away:
+    run_commands = target_policy.resolve_run_commands(cfg, isolation)
+    if run_commands == "ask" or tui_enabled or can_ask or away:
         return None
     mcp_asks = any(srv.approve == "ask" for srv in cfg.mcp.enabled_servers.values())
     has_fetch = target_policy.fetch_refusal(cfg, isolation) is None
     commands_reach = (
-        target_policy.resolve_network(cfg, isolation) == "listed"
-        and cfg.sandbox.run_commands == "allow"
+        target_policy.resolve_network(cfg, isolation) == "listed" and run_commands == "allow"
     )
     reach = "a fetch or a command's connection" if commands_reach else "a fetch"
     host_asks = has_fetch and cfg.sandbox.hosts_unlisted == "ask"
@@ -680,7 +705,11 @@ def gate_text(argv: tuple[str, ...]) -> str:
 
 
 def drop_gate_if_unrunnable(
-    cfg: config_model.Config, *, session_dir: pathlib.Path, reporter: app_reporter.Reporter
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    *,
+    session_dir: pathlib.Path,
+    reporter: app_reporter.Reporter,
 ) -> config_model.Config:
     """Empty the verify command when this execution cannot run one.
 
@@ -692,13 +721,15 @@ def drop_gate_if_unrunnable(
 
     Args:
         cfg: The execution's config.
+        isolation: The resolved isolation level.
         session_dir: The session directory holding any session deny.
         reporter: Receives the gateless note.
 
     Returns:
         The config, gateless when commands are withheld.
     """
-    if ipc_approvals.effective_run_commands(cfg.sandbox.run_commands, session_dir) != "deny":
+    resolved = target_policy.resolve_run_commands(cfg, isolation)
+    if ipc_approvals.effective_run_commands(resolved, session_dir) != "deny":
         return cfg
     if cfg.harness.verify.argv:
         reporter.note(

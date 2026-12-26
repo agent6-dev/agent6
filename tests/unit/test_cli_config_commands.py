@@ -462,6 +462,8 @@ def test_machine_overlay_write_leaves_a_widening_the_file_already_held(
     mf = _machine_file(iso)
     with mf.open("a", encoding="utf-8") as f:
         f.write('\n[config.sandbox]\nprotect_git = "off"\n')
+    # Your own `ask`: under the default `auto` an `allow` is no wider at `full`.
+    assert _run(["config", "set", "--repo", "sandbox.run_commands", "ask"]) == 0
     assert _run(["config", "set", "review.when", "verify_fail", "--machine-file", str(mf)]) == 0
     assert _run(["config", "set", "sandbox.run_commands", "deny", "--machine-file", str(mf)]) == 0
     assert _run(["config", "set", "sandbox.run_commands", "allow", "--machine-file", str(mf)]) == 2

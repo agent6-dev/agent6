@@ -296,7 +296,7 @@ def test_edit_unset_reverts_to_default(repo: pathlib.Path) -> None:
             await pilot.pause()
             # Override removed -> back to the default, sourced as default.
             assert layer.effective_leaf(layer.load_effective(repo), "sandbox.run_commands") == (
-                "ask",
+                "auto",
                 "default",
             )
 
@@ -337,7 +337,7 @@ def test_d_asks_before_it_unsets_a_setting(repo: pathlib.Path) -> None:
             await pilot.press("left", "enter")
             await pilot.pause()
             assert layer.effective_leaf(layer.load_effective(repo), "sandbox.run_commands") == (
-                "ask",
+                "auto",
                 "default",
             )
 
@@ -763,7 +763,11 @@ def test_edit_modal_up_at_top_is_a_hard_stop(repo: pathlib.Path) -> None:
             modal = app.screen
             assert isinstance(modal, config_forms.EditModal)
             field = modal.query_one("#edit-value", forms.ChoiceField)
-            assert modal.focused is field and field._cursor == 0
+            # The fixture's `allow` is the second choice, below `auto`.
+            assert modal.focused is field and field._cursor == 1
+            await pilot.press("up")
+            await pilot.pause()
+            assert field._cursor == 0
             await pilot.press("up")  # at the top edge
             await pilot.pause()
             assert modal.focused is field  # stayed put (didn't escape to the scroll box)

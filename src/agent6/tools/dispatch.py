@@ -4,7 +4,8 @@
 
 File reads and writes resolve through the workspace boundary: the repo root plus the operator's
 extra grants and the per-repo memory dir. Commands run jailed, in the run's `JailSession` or a
-per-command `run_in_jail`. The `run_commands` gate ("deny", "ask", "allow") is enforced here.
+per-command `run_in_jail`. The `run_commands` gate ("deny", "ask", "allow") is enforced here,
+on the word `target_policy.resolve_run_commands` gives.
 """
 
 from __future__ import annotations
@@ -303,13 +304,18 @@ class ToolDispatcher:
         the tools from the next turn.
 
         Returns:
-            `[sandbox].run_commands` as `ipc_approvals.effective_run_commands` resolves it for the
-            session, or as configured when no session dir is wired.
+            `[sandbox].run_commands` at this dispatcher's isolation, as
+            `ipc_approvals.effective_run_commands` settles it for the session; without a session
+            dir, the resolved word alone.
         """
-        configured = self._config.sandbox.run_commands
+        resolved = self._run_commands()
         if self._session_dir is None:
-            return configured
-        return ipc_approvals.effective_run_commands(configured, self._session_dir)
+            return resolved
+        return ipc_approvals.effective_run_commands(resolved, self._session_dir)
+
+    def _run_commands(self) -> kinds.RunCommands:
+        """Return `[sandbox].run_commands` with `auto` resolved at this dispatcher's isolation."""
+        return target_policy.resolve_run_commands(self._config, self.isolation)
 
     def metric_configured(self) -> bool:
         """Return whether this session has an operator-set metric."""
@@ -339,7 +345,7 @@ class ToolDispatcher:
 
     def _command_denial(self) -> str:
         """Return what withholds commands: the setting, a "deny all" or the away mode."""
-        if self._session_dir is None or self._config.sandbox.run_commands == "deny":
+        if self._session_dir is None or self._run_commands() == "deny":
             return _CONFIG_DENY
         if (
             ipc_approvals.standing_answer(self._session_dir, ipc_approvals.COMMAND_SCOPE)
@@ -1035,8 +1041,8 @@ class ToolDispatcher:
     def _approve_command(self, name: str, argv: tuple[str, ...]) -> None:
         """Gate a command on the run's policy.
 
-        Under a configured `ask` every command goes through the gate, so the journal records
-        each verdict, the ones a standing "allow all" gives included.
+        Where `sandbox.run_commands` resolves to `ask` every command goes through the gate, so
+        the journal records each verdict, the ones a standing "allow all" gives included.
 
         Args:
             name: What the prompt and the refusal call the command, such as `run_command`.
@@ -1045,7 +1051,7 @@ class ToolDispatcher:
         Raises:
             ToolDeniedError: The policy is "ask" and the operator did not approve.
         """
-        if self._config.sandbox.run_commands != "ask":
+        if self._run_commands() != "ask":
             return
         answer = self._prompts.approve(
             f"Allow {name}: {shlex.join(argv)}",

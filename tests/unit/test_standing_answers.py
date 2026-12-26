@@ -375,7 +375,10 @@ def _mcp_dispatcher(
 ) -> tuple[dispatch.ToolDispatcher, mcp_client.MCPManager]:
     """A dispatcher over the in-tree fake MCP server `fake`, asking under `prompts`."""
     cfg = config_model.Config.model_validate(
-        {"mcp": {"enabled": True, "servers": {"fake": {"command": ["true"]}}}}
+        {
+            "sandbox": {"run_commands": "ask"},
+            "mcp": {"enabled": True, "servers": {"fake": {"command": ["true"]}}},
+        }
     )
     spec = mcp_client.MCPServerSpec(
         name="fake", command=_fake_server_argv(), startup_timeout_s=5.0, call_timeout_s=5.0

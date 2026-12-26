@@ -15,7 +15,7 @@ from typing import Any, override
 
 import pytest
 
-from agent6 import paths
+from agent6 import kinds, paths
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer
@@ -24,7 +24,7 @@ from agent6.graph import models, storage
 from agent6.mcp import protocol
 from agent6.sessions import child_dispatch, lock, manifest, process
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import command_tools, results, tool_errors
+from agent6.tools import command_tools, results, target_policy, tool_errors
 from agent6.ui import mcp_server as ui_mcp_server
 from agent6.vcs.git import policy as git_policy
 
@@ -927,10 +927,21 @@ def test_unexecutable_operator_command_surfaces_as_iserror(
 
 
 @pytest.mark.parametrize(
-    ("configured", "offered"),
-    [("ask", False), ("allow", True), ("deny", False)],
+    ("configured", "isolation", "network", "offered"),
+    [
+        ("ask", "full", "auto", False),
+        ("allow", "none", "auto", True),
+        ("deny", "full", "auto", False),
+        ("auto", "full", "auto", True),
+        ("auto", "full", "listed", True),
+        ("auto", "full", "host", False),
+        ("auto", "partial", "auto", False),
+        ("auto", "none", "auto", False),
+    ],
 )
-def test_no_one_to_ask_withdraws_rather_than_breaks(configured: str, offered: bool) -> None:
+def test_no_one_to_ask_withdraws_rather_than_breaks(
+    configured: str, isolation: kinds.IsolationLevel, network: str, offered: bool
+) -> None:
     """With no one to ask, the asking tools are withdrawn rather than offered and broken.
 
     There is no human on a JSON-RPC transport, so `ask` cannot be answered; offered,
@@ -942,13 +953,78 @@ def test_no_one_to_ask_withdraws_rather_than_breaks(configured: str, offered: bo
 
     cfg = config_model.Config.model_validate(
         {
-            "sandbox": {"run_commands": configured},
+            "sandbox": {"run_commands": configured, "network": network},
             "harness": {
                 "verify": {"command": ["true"]},
             },
         }
     )
-    assert (ui_mcp_server._no_one_to_ask(cfg).sandbox.run_commands == "allow") is offered
+    served = ui_mcp_server._no_one_to_ask(cfg, isolation)
+    word = target_policy.resolve_run_commands(served, isolation)
+    assert word == ("allow" if offered else "deny")
+
+
+def _commands_under_auto(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel, network: str
+) -> tuple[set[str], dict[str, Any]]:
+    """Serve under the default `run_commands`; return the tools listed and one command's answer."""
+    toml = _VALID_TOML.replace('run_commands = "deny"\n', f'network = "{network}"\n')
+    path = tmp_path / "agent6.toml"
+    path.write_text(toml, encoding="utf-8")
+    cfg = config_model.load_config(path)
+    assert cfg.sandbox.run_commands == "auto"
+    server = ui_mcp_server.MCPServer(
+        root=tmp_path, config=cfg, isolation=isolation, stdin=io.BytesIO(), stdout=io.BytesIO()
+    )
+    try:
+        listed, called = _roundtrip(
+            server,
+            [
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "run_in_sandbox", "arguments": {"argv": ["true"]}},
+                },
+            ],
+        )
+    finally:
+        server._dispatcher.close()
+    return {tool["name"] for tool in listed["result"]["tools"]}, called
+
+
+_WITHDRAWN = (
+    "run_in_sandbox is withdrawn: [sandbox].run_commands = 'auto' (no operator answers the MCP"
+    " boundary)"
+)
+
+
+def test_serve_under_auto_withholds_the_command_tools_at_partial(tmp_path: pathlib.Path) -> None:
+    """Below `full` an `auto` asks, and nobody answers at the MCP boundary."""
+    names, called = _commands_under_auto(tmp_path, "partial", "auto")
+    assert names == {"get_task_graph", "list_sessions"}
+    assert called["error"]["message"] == _WITHDRAWN
+
+
+@pytest.mark.needs_namespaces
+def test_serve_under_auto_withholds_the_command_tools_on_the_host_network(
+    tmp_path: pathlib.Path,
+) -> None:
+    names, called = _commands_under_auto(tmp_path, "full", "host")
+    assert names == {"get_task_graph", "list_sessions"}
+    assert called["error"]["message"] == _WITHDRAWN
+
+
+@pytest.mark.needs_namespaces
+def test_serve_under_auto_gives_its_client_the_command_tools_at_full(
+    tmp_path: pathlib.Path,
+) -> None:
+    """At `full` with a private network the jail bounds a command, so a call runs unasked."""
+    names, called = _commands_under_auto(tmp_path, "full", "auto")
+    assert {"run_in_sandbox", "run_verify_command", "apply_patch_in_sandbox"} <= names
+    assert called["result"]["isError"] is False
+    assert called["result"]["structuredContent"]["returncode"] == 0
 
 
 def test_most_recent_run_id_uses_log_activity_not_name_or_dir_touch(tmp_path: pathlib.Path) -> None:

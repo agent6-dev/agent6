@@ -1986,11 +1986,29 @@ def test_run_refuses_a_legacy_journal_without_a_starting_commit(
     assert "mv --" in output
 
 
+# Where a machine's commands are asked for: a configured `ask`, and `auto` below `full`.
+_ASKING = [
+    ('run_commands = "ask"', "sandbox.run_commands='ask'; "),
+    ('isolation = "partial"', "sandbox.run_commands='auto' asks here; "),
+]
+
+
+def _sandbox_config(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, line: str) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    (tmp_path / "cfg" / "agent6").mkdir(parents=True)
+    (tmp_path / "cfg" / "agent6" / "config.toml").write_text(f"[sandbox]\n{line}\n")
+
+
+@pytest.mark.parametrize(("sandbox", "said"), _ASKING, ids=["ask", "auto"])
 def test_run_refuses_clone_setup_under_ask_at_preflight(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sandbox: str,
+    said: str,
 ) -> None:
     """A machine needing setup refuses ask once, before creating a clone or calling a model."""
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    _sandbox_config(tmp_path, monkeypatch, sandbox)
     monkeypatch.chdir(tmp_path)
     _git_init(tmp_path)
     machine_file = tmp_path / "setup.asm.toml"
@@ -2001,10 +2019,10 @@ def test_run_refuses_clone_setup_under_ask_at_preflight(
     assert entry.main(["machine", "run", str(machine_file)]) == 2
     output = capsys.readouterr().err
     assert output.count("REFUSING:") == 1
-    assert "needs workspace setup" in output
-    assert "sandbox.run_commands='ask'" in output
-    assert "--auto-approve" in output
-    assert "sandbox.run_commands='allow'" in output
+    assert (
+        f"REFUSING: state 'judge' needs workspace setup, but {said}use --auto-approve or set"
+        " sandbox.run_commands='allow' to allow setup\n"
+    ) in output
 
 
 @pytest.mark.parametrize(
@@ -2018,6 +2036,7 @@ def test_run_refuses_clone_setup_under_ask_at_preflight(
     ],
     ids=["auto-deny", "session-deny", "session", "approve", "wait"],
 )
+@pytest.mark.parametrize(("sandbox", "said"), _ASKING, ids=["ask", "auto"])
 def test_run_notes_what_an_ask_machine_does_with_run_command(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2025,13 +2044,15 @@ def test_run_notes_what_an_ask_machine_does_with_run_command(
     standing: str,
     away: str,
     outcome: str,
+    sandbox: str,
+    said: str,
 ) -> None:
     """The start note names the outcome the standing answer or `AGENT6_DETACHED_AWAY` gives.
 
     Only the auto-deny sentence was pinned, so the other outcomes could drift from what the
     machine then holds.
     """
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    _sandbox_config(tmp_path, monkeypatch, sandbox)
     monkeypatch.chdir(tmp_path)
     if away:
         monkeypatch.setenv("AGENT6_DETACHED_AWAY", away)
@@ -2047,7 +2068,7 @@ def test_run_notes_what_an_ask_machine_does_with_run_command(
     code = entry.main(["machine", "run", str(f)])
     err = capsys.readouterr().err
     assert code == 2  # no worker configured: refused right after the note
-    note = "this machine has 1 mode='run' agent state and sandbox.run_commands='ask'; "
+    note = f"this machine has 1 mode='run' agent state and {said}"
     assert note + outcome in err
 
 

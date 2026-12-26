@@ -255,7 +255,7 @@ def test_config_fill_keeps_the_presets_the_file_defines(
     assert "[presets.myfast" in text, f"config fill deleted the operator's preset:\n{text}"
     # The selector survives and the preset's effect is not baked; the filled leaf is the default.
     assert 'preset = "myfast"' in text
-    assert 'run_commands = "ask"' in text, f"the preset's effect was baked in:\n{text}"
+    assert 'run_commands = "auto"' in text, f"the preset's effect was baked in:\n{text}"
 
 
 # Each loads with the preset `team` and not without it.

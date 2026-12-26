@@ -573,7 +573,7 @@ The agent works within the environment it is given:
   Access widens through config (`extra_read_paths`, `network`), all visible in `config show`.
 - The setup command of a worktree (`[git.worktree].setup_command`, or an AGENTS.md `## Setup command` block) is a jailed command like any other
     - Machine clones use the operator's configured command, else the AGENTS.md block at the starting commit recorded in `machine.begin`, never a block committed by a run state; read-only agent states run this setup too, under their command policy and jail
-    - A machine clone needing setup refuses `sandbox.run_commands = "ask"` at preflight rather than asking; use `--auto-approve` or set it to `"allow"` to allow setup
+    - A machine clone needing setup refuses at preflight where commands are asked for; use `--auto-approve` or set it to `"allow"` to allow setup
     - it runs through the run's own jail: the isolation, network and grants every command of that run gets, the approval `run_commands = "ask"` asks, and nothing under `"deny"`
     - it has no network of its own and no read of the checkout the workspace was cut from: a setup step with a wider network would let a dependency it fetches run with it
     - an AGENTS.md block is repository content, so a repository can state the command; it reaches what a command the model chose would reach
@@ -920,7 +920,7 @@ There is no auto-update or remote control plane.
 
 ### 6. Approvals
 
-- `[sandbox].run_commands` (`ask` default, `allow`, `deny`) gates every command tool; an `ask` prompt shows the argv
+- `[sandbox].run_commands` gates every command tool: `auto` (the default) runs a command unasked under `full` isolation with a network other than `host`, and asks elsewhere; `ask`, `allow` and `deny` hold everywhere; a prompt shows the argv
 - Under `ask`, each `mcp__<server>__<tool>` call prompts with its arguments unless a standing answer applies.
   Configured servers take `[mcp.servers.<name>].approve` (default `ask`) and the scope `mcp.<name>`.
   The execution roster reserves every configured name, even for a disabled server.
@@ -949,7 +949,7 @@ There is no auto-update or remote control plane.
 - The sandbox-off gate takes no standing answer; it says so, and no front-end shows the button
 - After approval, a pending immediate stop blocks the command, MCP call or fetch.
 - `sandbox.isolation = "none"` with auto-approved `run_command` adds a one-time gate: `Continue? [y/N]` interactively, a warning in CI and `machine run`.
-- A prompt with no operator to answer it: a headless run refuses to start under `ask` unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant the `command` and `mcp.<server>` scopes that hold no answer).
+- A prompt with no operator to answer it: a headless run whose commands are asked for refuses to start unless `AGENT6_DETACHED_AWAY` is `deny` (auto-deny), `wait` (park it for a front-end) or `approve` (grant the `command` and `mcp.<server>` scopes that hold no answer).
   Under `approve`, a fetch or a command's connection outside `sandbox.hosts` still waits for an answer when `sandbox.hosts_unlisted = "ask"`: `approve` grants `command` and `mcp.<server>`, never a host.
   The waiting line names the requester and tool.
   It shows up to 120 characters of the approval payload on one line.
@@ -1542,7 +1542,7 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
     - as with [skills](#skills), install leaves `.git` out of the copy and stores the source URL without its password
     - inside the bounds of any machine its commands run with no approval, and under `none` nothing holds
 - `machine create` drafts in a separate workspace under your `sandbox.run_commands` and `sandbox.hosts` settings
-- By default, commands and `fetch` requests need approval; `run_commands = "deny"` withholds command tools without changing `sandbox.hosts`
+- By default, `fetch` requests need approval, and commands do where `sandbox.run_commands` asks; `run_commands = "deny"` withholds command tools without changing `sandbox.hosts`
 - Scripts live in a reviewed `scripts/` beside the `.asm.toml`
     - `machine check` verifies `scripts/` resolves to a folder inside the bundle, and every entry and static reference resolves inside `scripts/` (escaping symlinks rejected)
 - Scripts are committed, or installed by the operator; never fetched or generated at run time

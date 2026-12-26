@@ -157,7 +157,7 @@ def _header(
         "allow": "auto-approved",
         "ask": "prompted per call",
         "deny": "withheld from the model",
-    }[cfg.sandbox.run_commands]
+    }[target_policy.resolve_run_commands(cfg, selected)]
     check_render.line(
         f"  commands:  {common.sgr(gate, '1')} ",
         f"(sandbox.run_commands = {cfg.sandbox.run_commands})",

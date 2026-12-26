@@ -414,6 +414,39 @@ def test_the_next_execution_takes_a_pick_that_no_turn_took(endpoint: Endpoint) -
     assert roles.record().driver_role == "deep"
 
 
+@pytest.mark.parametrize(
+    ("verb", "sandbox", "held", "policy"),
+    [("run", "", "auto", "ask"), ("ask", 'run_commands = "allow"\n', "ask", "ask")],
+    ids=["the word auto resolved to", "the clamp of an ask"],
+)
+def test_a_change_keeps_the_command_policy_of_the_start(
+    endpoint: Endpoint,
+    built: list[loop.Harness],
+    monkeypatch: pytest.MonkeyPatch,
+    verb: str,
+    sandbox: str,
+    held: str,
+    policy: str,
+) -> None:
+    """A pick replaces the models of the config: its `[sandbox]` is the one the start resolved."""
+    config = paths.global_config_path()
+    config.write_text(config.read_text().replace('run_commands = "deny"\n', sandbox))
+    # Nobody answers, so the start needs an away mode; the script calls no command.
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "wait")
+
+    def pick(_request: dict[str, Any]) -> launch_env.Reply:
+        ipc_requests.request_driver(roles.directory("s-AAAAAA", verb), effort="high")
+        return _CONTINUE
+
+    endpoint.script.append(pick)
+    assert roles.cli(verb, "--session-id", "s-AAAAAA", "Inspect it") == 0
+    assert [effort for _model, effort in roles.ran(endpoint.calls)] == [None, "high"]
+    harness = built[-1]
+    assert harness.parts.config.sandbox.run_commands == held
+    assert harness.dispatcher.command_policy() == policy
+    assert roles.record("s-AAAAAA", verb).policy.run_commands == policy
+
+
 def _loop_harness(
     tmp_path: pathlib.Path,
     picks: list[ipc_requests.DriverPick],

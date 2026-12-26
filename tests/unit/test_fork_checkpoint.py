@@ -1114,8 +1114,24 @@ def test_fork_continue_resumes_without_force(
     assert captured["session_id"] == "child-BBBB22"
 
 
+@pytest.mark.parametrize(
+    ("sandbox", "said"),
+    [
+        ('run_commands = "ask"', "REFUSING: sandbox.run_commands = 'ask' needs someone to answer"),
+        (
+            'isolation = "partial"',
+            "REFUSING: sandbox.run_commands = 'auto' asks under isolation partial, network host."
+            " That needs someone to answer",
+        ),
+    ],
+    ids=["ask", "auto"],
+)
 def test_fork_refuses_an_unanswerable_continuation_before_creating_it(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sandbox: str,
+    said: str,
 ) -> None:
     """A continuing fork that cannot ask for approvals is refused before the fork exists.
 
@@ -1131,9 +1147,11 @@ def test_fork_refuses_an_unanswerable_continuation_before_creating_it(
     _seed_source_run(state, "src-AAAA11", head_sha=head, turns=(1,))
     child = sessions_layout.SessionLayout(state_dir=state, session_id="child-BBBB22", subdir="runs")
 
-    rc = fork._cmd_fork((), "src", new_session_id="child-BBBB22")
+    asking = tmp_path / "asking.toml"
+    asking.write_text(f"[sandbox]\n{sandbox}\n", encoding="utf-8")
+    rc = fork._cmd_fork((asking,), "src", new_session_id="child-BBBB22")
     assert rc == 2
-    assert "needs someone to answer" in capsys.readouterr().err
+    assert said in capsys.readouterr().err
     assert not child.session_dir.exists()
     assert not (state / "lineage.jsonl").exists()
     refs = subprocess.run(

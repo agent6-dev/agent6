@@ -30,7 +30,7 @@ class _Runner:
         return self.policy.isolation
 
     def command_policy(self) -> str:
-        return self.config.sandbox.run_commands
+        return target_policy.resolve_run_commands(self.config, self.policy.isolation)
 
     def run_setup(self, argv: tuple[str, ...]) -> kinds.CommandResult:
         execution_id, target_id = uuid.uuid4().hex, uuid.uuid4().hex

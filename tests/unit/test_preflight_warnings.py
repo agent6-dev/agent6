@@ -30,7 +30,7 @@ def test_a_run_that_cannot_be_asked_refuses_instead_of_hanging(
     note alone does not stop the hang; the run is refused.
     """
     refusal = app_preflight.headless_approval_refusal(
-        _ask_cfg(), tui_enabled=False, away="", can_ask=False
+        _ask_cfg(), isolation="partial", tui_enabled=False, away="", can_ask=False
     )
     assert refusal is not None
     assert "would wait forever" in refusal
@@ -47,7 +47,7 @@ def test_a_clamped_session_kind_names_the_flag_not_the_config_value() -> None:
     The remedy names --auto-approve and the clamp, never the value that is already set.
     """
     refusal = app_preflight.headless_approval_refusal(
-        _ask_cfg(), tui_enabled=False, away="", can_ask=False, clamped=True
+        _ask_cfg(), isolation="partial", tui_enabled=False, away="", can_ask=False, clamped=True
     )
     assert refusal is not None
     assert (
@@ -73,7 +73,9 @@ def test_answerable_runs_are_not_refused(
 ) -> None:
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": commands}})
     assert (
-        app_preflight.headless_approval_refusal(cfg, tui_enabled=tui, away=away, can_ask=can_ask)
+        app_preflight.headless_approval_refusal(
+            cfg, isolation="partial", tui_enabled=tui, away=away, can_ask=can_ask
+        )
         is None
     )
 
@@ -128,7 +130,7 @@ def test_a_misspelled_away_mode_refuses_instead_of_reading_as_intent() -> None:
     approval then waits forever.
     """
     refusal = app_preflight.headless_approval_refusal(
-        _ask_cfg(), tui_enabled=False, away="denied", can_ask=False
+        _ask_cfg(), isolation="partial", tui_enabled=False, away="denied", can_ask=False
     )
     assert refusal is not None
     assert "'denied' is not an away-mode" in refusal
@@ -142,7 +144,7 @@ def test_a_misspelled_away_mode_refuses_even_where_a_person_could_answer() -> No
     """
     assert (
         app_preflight.headless_approval_refusal(
-            _ask_cfg(), tui_enabled=True, away="Deny", can_ask=True
+            _ask_cfg(), isolation="partial", tui_enabled=True, away="Deny", can_ask=True
         )
         is not None
     )
@@ -157,7 +159,7 @@ def test_a_misspelled_away_mode_refuses_when_commands_are_settled(commands: str)
     """
     cfg = config_model.Config.model_validate({"sandbox": {"run_commands": commands}})
     refusal = app_preflight.headless_approval_refusal(
-        cfg, tui_enabled=False, away="denied", can_ask=False
+        cfg, isolation="partial", tui_enabled=False, away="denied", can_ask=False
     )
     assert refusal is not None
     assert "'denied' is not an away-mode" in refusal
@@ -167,7 +169,7 @@ def test_an_away_mode_that_is_honored_starts_the_run() -> None:
     for away in ("wait", "deny", "approve"):
         assert (
             app_preflight.headless_approval_refusal(
-                _ask_cfg(), tui_enabled=False, away=away, can_ask=False
+                _ask_cfg(), isolation="partial", tui_enabled=False, away=away, can_ask=False
             )
             is None
         )

@@ -819,9 +819,9 @@ class Config(pydantic.BaseModel):
 
         Args:
             disable_sandbox: Force `sandbox.isolation = "none"`.
-            auto_approve: Turn `run_commands` `ask` into `allow` and every MCP server's
-                `approve` too; a configured `deny` stays, since a flag never grants what the
-                standing policy denied.
+            auto_approve: Turn `run_commands` `ask` and `auto` into `allow` and every MCP
+                server's `approve` too; a configured `deny` stays, since a flag never grants
+                what the standing policy denied.
             no_commands: Pin `run_commands` to `deny`; tightening needs no permission.
 
         Returns:
@@ -896,7 +896,7 @@ class Config(pydantic.BaseModel):
         return tuple(out)
 
     def with_run_commands_clamped(self) -> Config:
-        """Clamp `sandbox.run_commands` from `allow` to `ask` for an interactive mode.
+        """Clamp `sandbox.run_commands` from `allow` or `auto` to `ask` for an interactive mode.
 
         Ask and plan run with the operator present, often outside a repo, so nothing runs
         unwatched; `deny` stays, since a run never loosens a boundary the operator set.
@@ -904,7 +904,7 @@ class Config(pydantic.BaseModel):
         Returns:
             The clamped config; self when nothing changes.
         """
-        if self.sandbox.run_commands != "allow":
+        if self.sandbox.run_commands not in ("allow", "auto"):
             return self
         data = self.model_dump(mode="python")
         data.setdefault("sandbox", {})["run_commands"] = "ask"

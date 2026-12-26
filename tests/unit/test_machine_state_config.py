@@ -642,6 +642,25 @@ def test_network_is_compared_by_what_it_resolves_to() -> None:
     assert "sandbox.network" in _widening(_cfg(network="auto"), _cfg(network="host"), "full")
 
 
+def test_run_commands_is_compared_by_what_it_resolves_to() -> None:
+    """An overlay's `auto` under your `ask` runs commands unasked at `full`: wider, and refused."""
+    wide = _widening(_cfg(run_commands="ask"), _cfg(run_commands="auto"), "full")
+    assert wide.startswith('sandbox.run_commands = "auto", wider than your config\'s "ask".')
+    assert "`agent6 config set --repo sandbox.run_commands auto`" in wide
+    # Below `full`, and on the host network, that `auto` asks as your `ask` does.
+    assert _widening(_cfg(run_commands="ask"), _cfg(run_commands="auto"), "partial") == ""
+    host = {"run_commands": "ask", "network": "host"}
+    assert _widening(_cfg(**host), _cfg(**{**host, "run_commands": "auto"}), "full") == ""
+    # Under your `auto`: the same word is accepted, and so is a word it is as wide as or wider.
+    for isolation in ("full", "partial"):
+        assert _widening(_cfg(), _cfg(run_commands="auto"), isolation) == ""
+        assert _widening(_cfg(), _cfg(run_commands="ask"), isolation) == ""
+        assert _widening(_cfg(), _cfg(run_commands="deny"), isolation) == ""
+    assert _widening(_cfg(), _cfg(run_commands="allow"), "full") == ""
+    assert "sandbox.run_commands" in _widening(_cfg(), _cfg(run_commands="allow"), "partial")
+    assert _widening(_cfg(run_commands="allow"), _cfg(run_commands="auto"), "partial") == ""
+
+
 # --- one config per state ---------------------------------------------------------------------
 
 

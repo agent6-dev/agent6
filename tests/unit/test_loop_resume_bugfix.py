@@ -1248,6 +1248,7 @@ def test_resume_keeps_the_adopted_gate_only_under_auto(
         lambda _: True,
         layout=layout,
         snapshot=snapshot,
+        isolation="none",
         events=events,
         reporter=reporter.STDIO_REPORTER,
     )

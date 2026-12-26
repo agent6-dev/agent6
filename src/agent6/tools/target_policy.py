@@ -65,6 +65,33 @@ def resolve_network(
     return network if network in ("host", "listed") else "session"
 
 
+def resolve_run_commands(
+    config: config_model.Config, isolation: kinds.IsolationLevel | None
+) -> kinds.RunCommands:
+    """Return the command permission a run uses: `auto` is `allow` where the jail bounds a command.
+
+    The jail bounds a command's files and its network under `full` isolation with a network
+    other than the host's. Everywhere else `auto` asks: below `full`, in a container, on the
+    host network, and where the level is not known.
+
+    Args:
+        config: The run's config.
+        isolation: The resolved isolation level; None where it cannot be resolved.
+
+    Returns:
+        `sandbox.run_commands`, its `auto` resolved to "allow" or "ask".
+    """
+    word = config.sandbox.run_commands
+    if word != "auto":
+        return word
+    bounded = (
+        isolation == "full"
+        and config.sandbox.isolation != "container"
+        and resolve_network(config, isolation) != "host"
+    )
+    return "allow" if bounded else "ask"
+
+
 def fetch_refusal(config: config_model.Config, isolation: kinds.IsolationLevel) -> str | None:
     """Return why the model does not get `fetch`: commands have the network, or no host can pass.
 
@@ -173,7 +200,11 @@ def effective_controls(
         if not full and config.protects_git
         else "",
     )
-    row("run_commands", sb.run_commands, "command permission; session approvals may change it")
+    row(
+        "run_commands",
+        resolve_run_commands(config, isolation),
+        "command permission; session approvals may change it",
+    )
     row(
         "pass_env",
         sb.pass_env if confined else (),
@@ -313,7 +344,7 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
     )
     row(
         "run_commands",
-        sb.run_commands,
+        resolve_run_commands(config, "none"),
         "command permission; session approvals may change it",
         "agent6",
     )

@@ -85,11 +85,11 @@ By default, the server publishes only `get_task_graph` and `list_sessions`.
 | --- | --- |
 | `get_task_graph` (a run's task graph) | never |
 | `list_sessions` (this repository's sessions) | never |
-| `run_verify_command` (the configured gate, jailed) | no `[harness.verify] command`, or `[sandbox] run_commands` is not `allow` |
-| `run_in_sandbox` (an argv, jailed) | `[sandbox] run_commands` is not `allow` |
+| `run_verify_command` (the configured gate, jailed) | no `[harness.verify] command`, or `[sandbox] run_commands` asks or is `deny` |
+| `run_in_sandbox` (an argv, jailed) | `[sandbox] run_commands` asks or is `deny` |
 | `apply_patch_in_sandbox` (a patch, then the gate) | either of the two above |
 
-`run_commands = "ask"` withholds the command tools: the MCP boundary has no operator to prompt.
+`run_commands = "ask"` withholds the command tools, and so does `"auto"` where it asks: the MCP boundary has no operator to prompt.
 
 ```jsonc
 // Zed: settings.json -- agent6's jail as another agent's tool surface

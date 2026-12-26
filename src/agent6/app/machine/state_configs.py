@@ -113,6 +113,11 @@ class _Side:
         """The network a jailed child of this side joins on this host."""
         return target_policy.resolve_network(self.config, self.isolation)
 
+    @property
+    def run_commands(self) -> kinds.RunCommands:
+        """The command permission of this side on this host, its `auto` resolved."""
+        return target_policy.resolve_run_commands(self.config, self.isolation)
+
 
 def _covered(path: str, trees: Iterable[str]) -> bool:
     """Return whether a path is at or below one of the trees, each by its real path.
@@ -161,7 +166,7 @@ _WITHIN: dict[str, Callable[[_Side, _Side], bool]] = {
     "isolation": lambda op, st: _ISOLATION_RANK[st.isolation] >= _ISOLATION_RANK[op.isolation],
     "network": lambda op, st: _NETWORK_RANK[st.network] <= _NETWORK_RANK[op.network],
     "run_commands": lambda op, st: (
-        _RUN_COMMANDS_RANK[st.sandbox.run_commands] <= _RUN_COMMANDS_RANK[op.sandbox.run_commands]
+        _RUN_COMMANDS_RANK[st.run_commands] <= _RUN_COMMANDS_RANK[op.run_commands]
     ),
     "hosts_unlisted": lambda op, st: (
         _HOSTS_UNLISTED_RANK[st.sandbox.hosts_unlisted]
@@ -231,6 +236,7 @@ def config_widening(
     Each problem gives both values as TOML and the remedy: the config command that grants
     the value, or for `hide_paths` the entries the overlay has to keep. `protect_git` is
     compared by what it resolves to: an overlay's `git.control = "model"` turns `auto` off.
+    `run_commands` is too: an overlay's `auto` is `allow` or `ask` at its own isolation.
 
     Args:
         operator: The operator's config, the ceiling.

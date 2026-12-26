@@ -56,6 +56,9 @@ def _frontend(calls: list[tuple[str, Any]], *, spawn_err: str = "") -> frontend.
     return dataclasses.replace(front, prompt_detach_away_mode=_ask_away)
 
 
+_ASK = config_model.Config.model_validate({"sandbox": {"run_commands": "ask"}})
+
+
 def test_ask_policy_is_asked_before_the_spawn_and_the_flags_ride_along(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -66,7 +69,8 @@ def test_ask_policy_is_asked_before_the_spawn_and_the_flags_ride_along(
     execution_finish.detach_to_background(
         _LEFT_OUT,
         frontend=_frontend(calls),
-        cfg=config_model.Config(),  # run_commands = ask, nothing granted
+        cfg=_ASK,  # nothing granted
+        isolation="partial",
         layout=layout,
         cwd=tmp_path,
         flags=["--max-usd", "0.25"],
@@ -90,7 +94,8 @@ def test_a_torn_command_pair_is_asked_about_before_the_spawn(tmp_path: pathlib.P
     execution_finish.detach_to_background(
         _LEFT_OUT,
         frontend=_frontend(calls),
-        cfg=config_model.Config(),
+        cfg=_ASK,
+        isolation="partial",
         layout=layout,
         cwd=tmp_path,
         flags=[],
@@ -125,6 +130,7 @@ def test_a_failed_spawn_is_reported_and_never_called_a_continuation(
         _LEFT_OUT,
         frontend=_frontend(calls, spawn_err="agent6 exe not found"),
         cfg=cfg,
+        isolation="partial",
         layout=layout,
         cwd=tmp_path,
         flags=[],
@@ -242,6 +248,7 @@ def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(
         _LEFT_OUT,
         frontend=_frontend(calls),
         cfg=cfg,
+        isolation="partial",
         layout=layout,
         cwd=tmp_path,
         flags=[],
@@ -255,6 +262,7 @@ def test_the_worker_pid_survives_the_handoff_and_goes_when_it_fails(
         _LEFT_OUT,
         frontend=_frontend(calls, spawn_err="agent6 exe not found"),
         cfg=cfg,
+        isolation="partial",
         layout=layout,
         cwd=tmp_path,
         flags=[],
@@ -291,7 +299,8 @@ def test_a_refused_detach_leaves_the_record_to_a_worker_that_took_the_session(
         code = execution_finish.detach_to_background(
             _LEFT_OUT,
             frontend=_frontend([], spawn_err="run is already being driven"),
-            cfg=config_model.Config(),
+            cfg=_ASK,
+            isolation="partial",
             layout=layout,
             cwd=tmp_path,
             flags=[],

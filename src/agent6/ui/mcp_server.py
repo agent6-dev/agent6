@@ -37,7 +37,7 @@ from agent6.mcp import protocol
 from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import child_dispatch, id, lock, manifest
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import dispatch, mcp_rpc, operator_prompts, tool_errors
+from agent6.tools import dispatch, mcp_rpc, operator_prompts, target_policy, tool_errors
 from agent6.viewmodel import listing, transcript_text
 
 _SERVER_INFO = {"name": "agent6", "version": __version__}
@@ -194,7 +194,9 @@ def _string_violation(value: pydantic.JsonValue, schema: _InputSchema, where: st
     return None
 
 
-def _no_one_to_ask(config: config_model.Config) -> config_model.Config:
+def _no_one_to_ask(
+    config: config_model.Config, isolation: kinds.IsolationLevel
+) -> config_model.Config:
     """Return the config with commands off when it would prompt for them.
 
     Nobody answers at the MCP boundary, so `"ask"` cannot be answered: the same
@@ -202,11 +204,12 @@ def _no_one_to_ask(config: config_model.Config) -> config_model.Config:
 
     Args:
         config: The server's effective config.
+        isolation: The resolved isolation level.
 
     Returns:
-        The config, with `[sandbox].run_commands` "ask" replaced by "deny".
+        The config, its `[sandbox].run_commands` replaced by "deny" where it resolves to "ask".
     """
-    if config.sandbox.run_commands != "ask":
+    if target_policy.resolve_run_commands(config, isolation) != "ask":
         return config
     return config.with_sandbox_overrides(no_commands=True)
 
@@ -250,7 +253,7 @@ class MCPServer:
         try:
             self._dispatcher = dispatch.ToolDispatcher(
                 root=self._root,
-                config=_no_one_to_ask(config),
+                config=_no_one_to_ask(config, isolation),
                 isolation=isolation,
                 # A host a command reached is asked about: nobody answers, so it stays refused.
                 prompts=operator_prompts.OperatorPrompts(approver=_no_operator),
@@ -265,7 +268,8 @@ class MCPServer:
                 transcript_text.jail_degraded_body({"detail": access.session.startup_stderr})
             )
         # Absent from tools/list either way; `_call_tool` names the reason to a client anyway.
-        self._commands_withdrawn = config.sandbox.run_commands in ("ask", "deny")
+        self._run_commands = target_policy.resolve_run_commands(config, isolation)
+        self._commands_withdrawn = self._run_commands in ("ask", "deny")
         self._gate_missing = not config.harness.verify.argv
         specs = self._build_tools()
         if self._commands_withdrawn:
@@ -532,7 +536,7 @@ class MCPServer:
                 mode = self._config.sandbox.run_commands
                 detail = (
                     "no operator answers the MCP boundary"
-                    if mode == "ask"
+                    if self._run_commands == "ask"
                     else "the operator disabled commands"
                 )
                 raise _RpcError(

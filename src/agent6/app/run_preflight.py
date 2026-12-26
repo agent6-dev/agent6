@@ -28,6 +28,7 @@ from agent6.harness.parallel import repo as child_repo
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
+from agent6.tools import policy as tools_policy
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import listing
 
@@ -315,6 +316,7 @@ def check_run(
     tui: bool,
     mode: kinds.LoopMode,
     sandbox_overrides: session_setup.SandboxOverrides | None,
+    configured_commands: str,
     model: str | kinds.SessionDriver | None,
     worktree: bool,
     pins: tuple[str, ...],
@@ -338,6 +340,7 @@ def check_run(
         tui: Whether `--tui` was asked for.
         mode: The session mode.
         sandbox_overrides: The sandbox flags.
+        configured_commands: `sandbox.run_commands` before the mode's clamp.
         model: The `--model` value, or the driver a parked session's record holds.
         worktree: Whether `--worktree` was asked for.
         pins: The pinned instructions.
@@ -386,6 +389,9 @@ def check_run(
     tui_enabled = session_prepare.headless_check(
         cfg,
         frontend,
+        # The level is selected below, by the same resolver over the same probe.
+        isolation=tools_policy.startup_isolation(cfg.sandbox.isolation),
+        configured=configured_commands,
         tui=tui,
         interactive=interactive,
         mode=mode,

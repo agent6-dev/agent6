@@ -50,6 +50,7 @@ def infer_gate(
     *,
     start: run_preflight.RunStart,
     opened: run_open.Opened,
+    isolation: kinds.IsolationLevel,
     reporter: app_reporter.Reporter,
 ) -> config_model.Config:
     """Run a fresh execution's gate step: infer an unset gate, then pin what it runs with.
@@ -60,6 +61,7 @@ def infer_gate(
         available: Says whether the jail can run an executable.
         start: The start in its checkout.
         opened: The session's channels and its gate's origin.
+        isolation: The resolved isolation level.
         reporter: Receives the inference's notes.
 
     Returns:
@@ -80,7 +82,12 @@ def infer_gate(
     )
     source = opened.child_gate_source or ("configured" if configured_gate else "inferred")
     cfg, _withheld = session_prepare.settle_gate(
-        cfg, start.layout, source=source, events=opened.channels.events, reporter=reporter
+        cfg,
+        start.layout,
+        isolation,
+        source=source,
+        events=opened.channels.events,
+        reporter=reporter,
     )
     return cfg
 
@@ -134,7 +141,13 @@ def run_inputs(
         task=start.task,
         operator_task=start.operator_task,
         gate=(
-            functools.partial(infer_gate, start=start, opened=opened, reporter=reporter)
+            functools.partial(
+                infer_gate,
+                start=start,
+                opened=opened,
+                isolation=selection.isolation,
+                reporter=reporter,
+            )
             if contract is None
             else no_gate
         ),
@@ -266,6 +279,7 @@ def run_task(
             tui=tui,
             mode=mode,
             sandbox_overrides=sandbox_overrides,
+            configured_commands=session_setup.configured_run_commands(effective, cfg),
             model=model,
             worktree=worktree,
             pins=pins,
@@ -341,6 +355,7 @@ def run_task(
         end.detached,
         frontend=frontend,
         cfg=start.cfg,
+        isolation=selection.isolation,
         layout=start.layout,
         cwd=start.repo,
         flags=session_setup.override_flags(budget_overrides, sandbox_overrides),

@@ -35,13 +35,18 @@ def _policy_stamp(cfg: config_model.Config, isolation: str) -> manifest.PolicySt
             parent's), which then knows no network either.
 
     Returns:
-        The stamp, holding resolved words since `auto` degrades.
+        The stamp, holding resolved words since `auto` degrades; with no level, the configured
+        `run_commands`.
     """
     level = _LEVELS.get(isolation)
     if isolation and cfg.sandbox.isolation == "container":
         isolation = "container"  # the launcher's level inside is none; the surfaces say where
     return manifest.PolicyStamp(
-        run_commands=cfg.sandbox.run_commands,
+        run_commands=(
+            target_policy.resolve_run_commands(cfg, level)
+            if level is not None
+            else cfg.sandbox.run_commands
+        ),
         isolation=isolation or str(cfg.sandbox.isolation),
         network=target_policy.resolve_network(cfg, level) if level is not None else "",
         commit_per_turn=cfg.git.commit_per_turn,
