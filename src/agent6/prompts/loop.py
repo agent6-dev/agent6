@@ -349,11 +349,12 @@ AGENTS_MD_SCOPE_LINE = (
 )
 
 V2_REPO_BLOCK_TEMPLATE = """<repo-priors>
+Seen at the first start and not read again since:
 {repo_line}
 Top-level (dot-prefixed entries omitted): {top_level}
+{recent}
 
-{agents_block}{recent}
-</repo-priors>
+{agents_block}</repo-priors>
 """
 
 

@@ -35,10 +35,26 @@ def test_the_system_prompt_names_no_folder_below_the_top_level(tmp_path: pathlib
     prompt = preview.system_prompt_for(config_model.Config(), tmp_path)
     assert "pkg/deep" not in prompt and "m.py" not in prompt
     assert (
-        f"Repository at run start: branch={branch}, head={head[:12]}, files=2\n"
-        "Top-level (dot-prefixed entries omitted): pkg/, README.md\n\n"
-        f"Recent commits at run start:\n{head[:7]}"
+        "<repo-priors>\n"
+        "Seen at the first start and not read again since:\n"
+        f"Repository: branch={branch}, head={head[:12]}, files=2\n"
+        "Top-level (dot-prefixed entries omitted): pkg/, README.md\n"
+        f"Recent commits:\n{head[:7]}"
     ) in prompt
+
+
+def test_the_agents_md_that_a_resume_reads_again_follows_the_first_start(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Its text stood between two facts of the first start, as if it were one of them."""
+    _init_repo(tmp_path, {"AGENTS.md": "RULES\n"})
+    summary = repo_context.load_repo_summary(tmp_path)
+    block = prompt_blocks.repo_priors_block(summary)
+    first_start, _, after = block.partition(f"\nRecent commits:\n{summary.recent_log}\n\n")
+    assert "Seen at the first start and not read again since:\n" in first_start
+    assert "AGENTS.md (project" not in first_start
+    assert after.startswith("AGENTS.md (project conventions):\n")
+    assert after.endswith("RULES\n\n\n</repo-priors>\n")
 
 
 def test_repo_prior_labels_the_filtered_top_level_listing(tmp_path: pathlib.Path) -> None:

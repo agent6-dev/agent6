@@ -181,7 +181,7 @@ def test_a_fork_in_a_linked_worktree_reads_the_git_rule_of_its_own_checkout(
     fork = _prompt(execute(argv, linked, level="partial"))
     assert loop.GIT_PROTECT_RULE in fork
     assert fork.replace(loop.GIT_PROTECT_RULE, "") == source
-    assert "Repository at run start: branch=main, head=" in source
+    assert "Repository: branch=main, head=" in source
 
 
 @_LEVELS
