@@ -136,7 +136,7 @@ function attachDirectiveCompletion(task, root, offered, session = () => '', pres
     if (active >= items.length) active = -1;
     if (!box) {
       box = el('div', 'ac-pop'); box.id = 'completion-' + ++completionLists; box.setAttribute('role', 'listbox');
-      box.setAttribute('aria-label', f.kind === 'models' ? 'Model ids' : 'Running ids');
+      box.setAttribute('aria-label', f.kind === 'models' ? 'Roles and model ids' : 'Running ids');
       root.appendChild(box); task.setAttribute('aria-controls', box.id);
     }
     box.textContent = '';

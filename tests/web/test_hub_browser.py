@@ -1329,7 +1329,7 @@ def test_the_parallel_model_popup_is_a_listbox_the_entry_points_into(
     options = popup.get_by_role("option")
     expect(options).to_have_text(["prov/one", "prov/two"])
     expect(popup).to_have_attribute("role", "listbox")
-    expect(page.get_by_role("listbox", name="Model ids")).to_have_count(1)
+    expect(page.get_by_role("listbox", name="Roles and model ids")).to_have_count(1)
     expect(entry).to_have_attribute("aria-controls", popup.get_attribute("id") or "")
     expect(entry).to_have_attribute("aria-autocomplete", "list")
     entry.press("ArrowDown")

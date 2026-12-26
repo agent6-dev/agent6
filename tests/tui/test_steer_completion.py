@@ -228,6 +228,9 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
             bar.move_cursor((0, bar.text.index("TAIL")))
             await pilot.press("tab")
             assert bar.text == "/parallel o/alpha, low:o/beta -- task"
+            bar.load_text("/parallel zz")
+            bar.move_cursor(bar.document.end)
+            assert str(bar.argument_hint()) == "no matching role or model id"
             bar.load_text("/parallel fix the parser")
             bar.move_cursor((0, len("/parallel ")))
             await pilot.press("tab")
@@ -373,6 +376,7 @@ def test_stop_offers_the_live_roster_and_keeps_a_mistyped_id(tmp_path: pathlib.P
             await pilot.press("enter")
             assert bar.text == "/stop nonsense" and not ipc_steer.steer_request_pending(run)
             assert stop_env.refusal("nonsense") in [n.message for n in app._notifications]
+            assert str(bar.argument_hint()) == "no matching ids"
             bar.clear()
             bar.insert("/stop ")
             await pilot.press("tab")

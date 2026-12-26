@@ -497,13 +497,13 @@ class SteerInput(widgets.TextArea):
         return (fragment, fragment.matches(values)) if values else None
 
     def argument_hint(self) -> rich_text.Text | None:
-        """Return matching ids for the hint above the bar."""
+        """Return the matching choices for the hint above the bar."""
         if not (found := self.argument_completions()):
             return None
         fragment, matches = found
         if not matches:
             return rich_text.Text(
-                "no matching model ids" if fragment.kind == "models" else "no matching ids",
+                "no matching role or model id" if fragment.kind == "models" else "no matching ids",
                 style="dim",
             )
         shown = matches[:8]
