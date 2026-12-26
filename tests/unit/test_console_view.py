@@ -539,7 +539,7 @@ def test_a_provider_retry_says_so_instead_of_resetting_the_clock() -> None:
             }
         ]
     )
-    assert "retrying after a provider error (attempt 2)" in out
+    assert "provider error, retrying (attempt 2 failed)" in out
     assert "connection refused" in out
 
 

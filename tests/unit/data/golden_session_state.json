@@ -214,7 +214,7 @@
     "10:00:06.700  verify.end         exit=1 dur=1.7s",
     "10:00:07.000  checkpoint.committed 29251c4be62e",
     "10:00:07.100  diff.updated       3 lines",
-    "10:00:07.500  provider.retry     attempt 2: upstream 502",
+    "10:00:07.500  provider.retry     attempt 2 failed: upstream 502",
     "10:00:08.000  metric.sample     ",
     "10:00:09.000  approval.prompt    Allow run_command: rm -rf build",
     "10:00:09.500  approval.answer    id=approval-1 approved=True",

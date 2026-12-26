@@ -12,7 +12,7 @@ from agent6.ui.acp import model as acp_model
 from agent6.ui.acp import updates
 from agent6.ui.cli import console_render
 from agent6.ui.web import model as web_model
-from agent6.viewmodel import transcript
+from agent6.viewmodel import log_line, transcript
 
 _REFUSED = (
     "HTTP error streaming from http://127.0.0.1:9/v1/chat/completions (openai format):"
@@ -58,6 +58,21 @@ def test_a_retry_shows_the_error_and_the_attempt_on_every_surface() -> None:
     for shown in (_web(events), _cli(events), _acp(events)):
         (line,) = shown
         assert "attempt 1" in line and "Connection refused" in line
+
+
+def test_a_retry_line_says_the_attempt_failed_after_its_seconds() -> None:
+    """`(attempt 5): after 0 s` read as a wait of 0 s; it is how long the attempt took."""
+    events = [_START, _CALL, _retry(5), _retry(6, took=900)]
+    for shown in (_cli(events), _acp(events)):
+        first, repeat = shown
+        assert "(attempt 5 failed after 0 s): HTTP error streaming" in first
+        assert "attempt 6 failed after 900 s: same error" in repeat
+    assert "(attempt 6 failed after 900 s): HTTP error streaming" in _web(events)[0]
+    assert "attempt 5 failed after 0 s: HTTP error streaming" in log_line.format_log_line(_retry(5))
+    # The output cap's respelling records no duration.
+    respelled = {"type": "provider.retry", "attempt": 1, "error": "HTTP 400: retrying with x"}
+    assert "(attempt 1 failed): HTTP 400" in _web([_START, _CALL, respelled])[0]
+    assert "attempt 1 failed: HTTP 400" in log_line.format_log_line(respelled)
 
 
 def test_a_repeated_error_keeps_one_line_where_a_view_can_replace_it() -> None:

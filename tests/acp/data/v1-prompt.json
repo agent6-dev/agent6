@@ -481,7 +481,7 @@
     "sessionUpdate": "agent_message_chunk",
     "content": {
      "type": "text",
-     "text": "[agent6] retrying after a provider error (attempt 2): upstream 502\n"
+     "text": "[agent6] provider error, retrying (attempt 2 failed): upstream 502\n"
     },
     "messageId": "2026-07-14T10:00:07.500000+00:00"
    }

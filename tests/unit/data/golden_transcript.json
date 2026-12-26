@@ -121,7 +121,7 @@
   },
   {
     "kind": "marker",
-    "body": "retrying after a provider error (attempt 2): upstream 502",
+    "body": "provider error, retrying (attempt 2 failed): upstream 502",
     "name": "",
     "arg": "",
     "ok": null,

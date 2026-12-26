@@ -380,7 +380,7 @@ class TranscriptFold:
         """
         out = self._flush_message()
         self._spoke = False  # the next attempt starts its reply over
-        error = transcript_text.retry_error(event)
+        _attempt, error = transcript_text.failed_attempt(event)
         repeats = not out and error == self._retried
         if not repeats:
             self._retried = error
