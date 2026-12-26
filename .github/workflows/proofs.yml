@@ -1,0 +1,31 @@
+name: proofs
+
+# Translates the launcher's planning code to Lean, checks the proofs in docs/sandbox against it, and
+# runs the standard library facts they assume. No other workflow and no test needs it.
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  lean:
+    name: aeneas + lean + rustc
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Aeneas, Rust and Lean
+        run: docs/sandbox/install.sh "$RUNNER_TEMP/proofs"
+
+      - name: Translate the planning functions to Lean
+        run: docs/sandbox/extract.sh "$RUNNER_TEMP/proofs"
+
+      - name: Check the proofs
+        run: docs/sandbox/check-proofs.sh "$RUNNER_TEMP/proofs"
+
+      - name: Run the assumed facts on the real standard library
+        run: docs/sandbox/facts.sh "$RUNNER_TEMP/proofs"
