@@ -873,7 +873,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       });
       return row.children.length ? row : null;
     };
-    pad.appendChild(fileList(ctx, wt, showDiff, fileActions));
+    pad.appendChild(wt.files.length ? fileList(ctx, wt, showDiff, fileActions) : el('div', 'empty', 'no uncommitted changes in the working tree'));
     openSide();
     refocus(held === msg ? msg : [...pad.querySelectorAll('.gf')].find(r => r.dataset.path === path)?.querySelector('.gf-open'));
     return openLinked(ctx, pad, 'The working tree');
@@ -1122,5 +1122,5 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // Superseded while the graph loaded: the old page may still be shown, and opening the commit would put its address back.
   if (!app.isConnected || (gen !== undefined && gen !== routeGen)) return;
   if (link[0] === 'commit' && link[1]) await showCommit(link[1], query);
-  else if (link[0] === 'worktree' && wt.files.length) await showWorktree(query);
+  else if (link[0] === 'worktree') await showWorktree(query);
 }

@@ -717,6 +717,54 @@ def test_a_commit_message_can_be_written_before_staging(
     assert not errors
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_working_tree_of_a_clean_checkout_says_so(
+    open_page: OpenPage, git_port: int, width: int
+) -> None:
+    """`#/git/worktree` showed the plain graph and nothing on the working tree."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.set_viewport_size({"width": width, "height": 844})
+    git = f"http://127.0.0.1:{git_port}/#/git"
+    page.goto(git + "/worktree")
+    side = page.locator(".git-side")
+    expect(side.get_by_role("heading", name="Working tree")).to_be_visible()
+    expect(side.locator(".empty")).to_have_text("no uncommitted changes in the working tree")
+    expect(side.locator(".gfiles")).to_have_count(0)
+    expect(side.get_by_role("textbox", name="Commit message")).to_be_visible()
+    expect(page.locator(".gc-wt")).to_have_count(0)
+    expect(page).to_have_url(git + "/worktree")
+    if width < 780:  # the panel covers the graph
+        page.get_by_role("button", name="Graph", exact=True).click()
+        expect(page).to_have_url(git)
+        expect(side).to_be_hidden()
+    expect(page.locator(".gc-row").first).to_be_visible()
+    assert errors == [], errors
+
+
+def test_a_commit_that_leaves_no_file_keeps_the_message_field_in_place(
+    open_page: OpenPage, git_port: int, tmp_path: pathlib.Path
+) -> None:
+    """The emptied panel read `0 files changed` over `no files differ`."""
+    from playwright.sync_api import expect
+
+    (tmp_path / "last.txt").write_text("last\n", encoding="utf-8")
+    _git(tmp_path, "add", "last.txt")
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git/worktree")
+    side = page.locator(".git-side")
+    message = side.get_by_role("textbox", name="Commit message")
+    message.fill("Add the last file")
+    before = message.bounding_box()
+    side.get_by_role("button", name="Commit staged").click()
+    expect(side.locator(".empty")).to_have_text("no uncommitted changes in the working tree")
+    expect(side.locator(".gfiles")).to_have_count(0)
+    expect(page.locator(".gc-wt")).to_have_count(0)
+    assert message.bounding_box() == before
+    assert errors == [], errors
+
+
 def test_create_from_the_keyboard_hands_its_focus_to_the_name_field(
     open_page: OpenPage, git_port: int
 ) -> None:
