@@ -12,6 +12,7 @@ import dataclasses
 import os
 import pathlib
 import stat
+import sys
 from collections.abc import Iterator
 
 import pytest
@@ -24,6 +25,8 @@ from agent6.config import model as config_model
 from agent6.sandbox import detect, jail, jail_launcher
 from agent6.tools import policy
 from tests import jail_cases
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="needs the /dev/pts of Linux")
 
 _REMOVE = "Remove the entry."
 _OR_PARTIAL = (

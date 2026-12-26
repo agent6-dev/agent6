@@ -2630,6 +2630,8 @@ def test_run_checks_a_states_devices_at_the_states_own_level(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The operator's `partial` grants the device, and the state's `full` jail covers it."""
+    if not pathlib.Path("/dev/pts/ptmx").exists():
+        pytest.skip("this host has no /dev/pts")
     cfg_home = tmp_path / "cfg"
     (cfg_home / "agent6").mkdir(parents=True)
     (cfg_home / "agent6" / "config.toml").write_text(
