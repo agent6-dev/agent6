@@ -405,6 +405,7 @@ def test_the_ask_prompt_starts_again_after_a_start_that_did_not_run(
     if earlier:
         (commands.asks / "X").mkdir(parents=True)
         (commands.asks / "X" / "loop_state.json").write_text("{}")
+        (commands.asks / "X" / "manifest.json").write_text("{}")
     commands.typed(monkeypatch, "again", "/cost", "/quit")
 
     assert session_prompt.ask_prompt((), "first question", session_id="X", context="CTX") == 2
@@ -413,6 +414,44 @@ def test_the_ask_prompt_starts_again_after_a_start_that_did_not_run(
         ("start", "first question", "X", "CTX"),
         ("start", "again", "X", "CTX"),
     ]
+
+
+@pytest.mark.parametrize(
+    "end", [1, errors.OperatorError("no sandbox here")], ids=["failed", "raised"]
+)
+def test_the_ask_prompt_leaves_an_id_to_the_start_that_died_under_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, end: int | Exception
+) -> None:
+    """Each later question was refused, since the dead start's record held the id.
+
+    The next question is a start under a new id, with the same context and images: nothing ran.
+    """
+    commands = _Commands(monkeypatch, tmp_path)
+    commands.starts = [end]
+    commands.typed(monkeypatch, "again", "a follow-up", "/quit")
+    image = tmp_path / "shot.png"
+    sent: list[object] = []
+    start = commands.start
+
+    def recorded(config: object, task: str, **flags: Any) -> int:
+        sent.append(flags["images"])
+        record = commands.asks / flags["session_id"]
+        try:
+            return start(config, task, **flags)
+        finally:
+            record.mkdir(parents=True, exist_ok=True)
+            (record / "manifest.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(session_prompt.run, "_cmd_run", recorded)
+
+    session_prompt.ask_prompt((), "first", session_id="X", context="CTX", images=(image,))
+
+    first, second, follow_up = commands.calls
+    assert first == ("start", "first", "X", "CTX")
+    assert second[:2] == ("start", "again") and second[3] == "CTX"
+    assert second[2] not in ("", "X")
+    assert follow_up == ("resume", "a follow-up", second[2])
+    assert sent == [(image,), (image,)]
 
 
 def test_the_ask_prompt_stays_after_a_start_the_operators_input_refuses(

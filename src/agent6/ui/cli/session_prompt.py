@@ -125,6 +125,18 @@ def end_of_session_prompt(
             return rc
 
 
+def _read_question() -> str | None:
+    """Return the next line typed at `ask>` that is not blank, or None at its end."""
+    try:
+        while True:
+            with steer_tty.idle_prompt_sigint():
+                if typed := input("\nask> ").strip():
+                    return typed
+    except (EOFError, KeyboardInterrupt):
+        print(file=sys.stderr)
+        return None
+
+
 def ask_prompt(
     config_paths: tuple[pathlib.Path, ...],
     question: str | None,
@@ -165,21 +177,17 @@ def ask_prompt(
     bucket = kinds.session_bucket("ask")
     rc = 0
     resumes = ""  # the session a follow-up resumes; "" until a start leaves a snapshot
+    named = layout.SessionLayout(state, session_id, subdir=bucket).manifest_path
+    taken = named.exists()  # by an earlier command: each start under the id is refused
     cost = ["[agent6] no question has run yet."]  # what /cost prints: the latest summary
 
     def keep_summary(tracker: budget.BudgetTracker) -> None:
         cost[0] = budget_summary.format_summary(tracker)
 
     while True:
-        while question is None:
-            try:
-                with steer_tty.idle_prompt_sigint():
-                    question = input("\nask> ").strip() or None
-            except (EOFError, KeyboardInterrupt):
-                print(file=sys.stderr)
-                return rc
-        asked, question = question, None
-        if asked in ("/quit", "/q", "/exit"):
+        # An image alone is a first question: its text is "".
+        asked, question = _read_question() if question is None else question, None
+        if asked in (None, "/quit", "/q", "/exit"):
             return rc
         if asked == "/cost":
             print(cost[0], file=sys.stderr)
@@ -190,6 +198,8 @@ def ask_prompt(
             continue
         try:
             if not resumes:
+                if not taken and named.exists():
+                    session_id = ""  # the start under it died before it ran, and left its record
                 started = session_id or id.unused_session_id(state, bucket)
                 session_dir = layout.SessionLayout(state, started, subdir=bucket).session_dir
                 snapshot = session_dir / "loop_state.json"
