@@ -45,7 +45,7 @@ def session_mtime(session_dir: pathlib.Path) -> float:
 def session_dirs(
     state_dir: pathlib.Path, buckets: Iterable[str] = layout.HUB_BUCKETS
 ) -> list[pathlib.Path]:
-    """Return every session dir a listing shows, newest first by last activity.
+    """Return every session dir a listing shows, newest first by last activity, then by id.
 
     Args:
         state_dir: The repo's state dir.
@@ -55,7 +55,7 @@ def session_dirs(
         The session dirs, husks skipped.
     """
     dirs = listed_dirs(state_dir, buckets)
-    dirs.sort(key=session_mtime, reverse=True)
+    dirs.sort(key=lambda d: (-session_mtime(d), d.name))
     return dirs
 
 
@@ -241,7 +241,7 @@ class ListingRow:
 
 
 def nested_rows(summaries: Iterable[SessionSummary]) -> list[ListingRow]:
-    """Nest each child under the listed session that dispatched it, newest activity first.
+    """Nest each child under its listed parent; rows sort newest activity first, then by id.
 
     Args:
         summaries: The sessions to list.
@@ -290,7 +290,7 @@ def nested_rows(summaries: Iterable[SessionSummary]) -> list[ListingRow]:
     rows = [row(s) for s in roots]
     # A parent chain that loops reaches no root: its sessions are rows.
     rows.extend(row(s) for s in items if s.session_id not in placed)
-    rows.sort(key=lambda r: r.group_last_activity, reverse=True)
+    rows.sort(key=lambda r: (-r.group_last_activity, r.summary.session_id))
     return rows
 
 

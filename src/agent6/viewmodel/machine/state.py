@@ -385,12 +385,12 @@ def machine_mtime(machine_dir: pathlib.Path) -> float:
 
 
 def machine_instance_dirs(state_dir: pathlib.Path) -> list[pathlib.Path]:
-    """Return every machine instance dir under the state dir, newest first."""
+    """Return every machine instance dir under the state dir, newest first, then by id."""
     root = layout.machines_root(state_dir)
     if not root.is_dir():
         return []
     dirs = [d for d in root.iterdir() if d.is_dir() and (d / "machine.asm.toml").is_file()]
-    return sorted(dirs, key=machine_mtime, reverse=True)
+    return sorted(dirs, key=lambda d: (-machine_mtime(d), d.name))
 
 
 def summarize_machine_dir(machine_dir: pathlib.Path) -> MachineSummary:
