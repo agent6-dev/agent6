@@ -406,7 +406,7 @@ def _extract_metrics(state_home: Path, session_id: str, traps: tuple[str, ...]) 
             compacted = True
         elif t == "compact.dropped":
             m["drop_events"] += 1
-            m["drops_total"] += int(e.get("n") or 0)
+            m["drops_total"] += int(e.get("count") or 0)
             if not dropped:
                 m["first_drop_at_tool_call"] = m["tool_calls"]
             dropped = True
