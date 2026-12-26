@@ -20,6 +20,7 @@ from rich import color as rich_color
 from textual import color as textual_color
 from textual import screen, widgets
 
+from agent6.sessions import layout
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer
 from tests.tui import waits
@@ -214,6 +215,92 @@ def test_a_childs_approval_names_the_childs_sandbox(
             painted = [strip.text for strip in shown._compositor.render_strips()]
             assert sum("network" in text and "isolation" in text for text in painted) == bool(line)
             assert any(line in text for text in painted)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("size", "children", "header_lines", "unchanged"),
+    [
+        ((137, 37), 1, 3, (8, 8, 5, 3, 3)),
+        ((137, 37), 2, 3, (8, 8, 5, 2, 2)),
+        # With a full header even the undocked log and diff need more room.
+        ((137, 37), 1, 6, None),
+        ((137, 37), 2, 6, None),
+        ((160, 50), 2, 3, (11, 11, 8, 9, 9)),
+    ],
+)
+def test_dashboard_panes_make_room_for_a_childs_approval(
+    tmp_path: pathlib.Path,
+    size: tuple[int, int],
+    children: int,
+    header_lines: int,
+    unchanged: tuple[int, ...] | None,
+) -> None:
+    """With children, every pane shows content before, during and after an approval."""
+    run = layout.SessionLayout(tmp_path, "atlas").session_dir
+    _live_run(run)
+    pin = "Keep the change minimal."
+    if header_lines == 6:
+        pin += "\nUse Python.\nAdd a test.\nRun the suite."
+    _append(run, {"type": "pin.restored", "pins": [pin], "count": 1})
+    for number in range(1, children + 1):
+        child = run.with_name(f"atlas-p1-l{number}")
+        _live_run(child)
+        lineage = {"parent": run.name, "group": "atlas-p1", "number": number}
+        (child / "manifest.json").write_text(
+            json.dumps({"version": 0, "mode": "run", "session_id": child.name, "parallel": lineage})
+        )
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=size) as pilot:
+            await pilot.press("ctrl+d")
+            dash = app._dash
+            await waits.wait_for(
+                pilot,
+                lambda: (
+                    dash.is_mounted and dash.query_one("#top").content_size.height == header_lines
+                ),
+                "the session header",
+            )
+            assert dash.query_one("#children", widgets.DataTable).row_count == children
+
+            def heights() -> tuple[int, ...]:
+                return tuple(
+                    dash.query_one(f"#{name}").content_size.height
+                    for name in ("plan", "stream", "tools", "log", "diff")
+                )
+
+            resting = heights()
+            assert min(resting) >= 2
+            if unchanged is not None:
+                assert resting == unchanged
+            _append(
+                run,
+                {
+                    "type": "approval.prompt",
+                    "id": "ap1",
+                    "prompt": "[attempt 1 atlas-p1-l1] Allow run_command: pytest -q",
+                    "answers": ["yes", "session", "no", "session-deny"],
+                    "scope": "command",
+                    "sandbox": {"isolation": "full", "network": "session"},
+                },
+            )
+            await waits.wait_for(
+                pilot, lambda: waits.answerable(dash), "the approval", pump=app._tick
+            )
+            await pilot.pause()
+            assert dash.query_one(composer.ApprovalRow).region.height == 5
+            plan, stream, tools, log, diff = heights()
+            assert min(log, diff) >= 2
+            assert 2 <= plan == stream < resting[0]
+            assert 2 <= tools < resting[2]
+            assert dash.query_one("#dash-input").region.bottom == size[1] - 1
+            _append(run, {"type": "approval.answer", "id": "ap1", "approved": True})
+            assert await waits.row_gone(dash, pilot, pump=app._tick)
+            await pilot.pause()
+            assert heights() == resting
 
     asyncio.run(scenario())
 

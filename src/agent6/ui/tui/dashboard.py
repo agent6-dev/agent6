@@ -16,7 +16,7 @@ try:
     import textual
     from rich import markup
     from rich import text as rich_text
-    from textual import app, containers, events, screen
+    from textual import app, containers, events, layout, screen
     from textual import widgets as textual_widgets
     from textual.css import query
     from textual.scroll_view import ScrollView
@@ -61,6 +61,7 @@ _TOOL_TABLE_ROWS = 20
 # Below this terminal height the dashboard is compact.
 _COMPACT_ROWS = 28
 _PANE_ROWS = ("head", "tools", "body")
+_PANE_MIN = 4  # Two content lines inside the frame.
 
 
 class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.Screen[None]):
@@ -103,15 +104,13 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
        narrow column when maximized). */
     #tools.-maximized { height: 1fr; }
     #plan.-maximized { width: 1fr; }
-    /* Log and diff share the tallest row; either maximizes full-screen. */
+    /* Log and diff share the remaining rows; either maximizes full-screen. */
     #body { height: 1fr; }
     #log { width: 1fr; border: round $primary; }
     #diff { width: 1fr; border: round $primary; padding: 0 1; }
     /* The stream body fills its scroll pane so long content scrolls; it is
        selectable text, so the pointer shows an I-beam over it. */
     #stream-body { width: 1fr; height: auto; pointer: text; }
-    /* The composer bar (the same widget as the conversation's) auto-grows with
-       its content, squeezing the 1fr #body row above. */
     /* One card background everywhere. Tree/DataTable/RichLog default to $surface
        but the Static-based stream/diff panes are transparent (screen background),
        so set it explicitly to keep every card the same. */
@@ -296,6 +295,49 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             ),
         )
         yield screen_chrome.Footer()
+
+    @override
+    def process_layout(self, placements: layout.ArrangeResult) -> layout.ArrangeResult:
+        """Make room for children and the dock in proportion to what each pane can spare.
+
+        Args:
+            placements: Textual's vertical layout, excluding the one-line footer.
+
+        Returns:
+            The placements with the dock and composer below the resized panes.
+        """
+        panes = [p for p in placements if p.widget.id in _PANE_ROWS]
+        if self.has_class("-compact") or len(panes) != len(_PANE_ROWS):
+            return placements
+        head, tools, body = panes
+        start = self.children.index(body.widget) + 1
+        end = self.children.index(self.query_one(self.APPROVAL_DOCK_BEFORE))
+        dock = self.children[start:end]
+        dock_height = sum(p.region.height for p in placements if p.widget in dock)
+        squeezed = body.region.height < _PANE_MIN and self.query_one("#children").display
+        if not dock_height and not squeezed:
+            return placements
+
+        fixed = sum(p.region.height for p in placements if p.widget.id not in _PANE_ROWS)
+        room = self.size.height - 1 - fixed
+        extra = room - len(panes) * _PANE_MIN
+        if extra < 0:
+            return placements
+
+        # Count only rows above the minimum: log and diff can start short even without the dock.
+        spare = max(extra + dock_height, head.region.height + tools.region.height - 2 * _PANE_MIN)
+        heights = {
+            p.widget.id: _PANE_MIN + (p.region.height - _PANE_MIN) * extra // spare
+            for p in (head, tools)
+        }
+        heights["body"] = room - sum(heights.values())
+        y = 0
+        result: layout.ArrangeResult = []
+        for p in placements:
+            height = heights.get(p.widget.id, p.region.height)
+            result.append(p._replace(region=p.region._replace(y=y, height=height)))
+            y += height
+        return result
 
     def on_resize(self, _event: events.Resize) -> None:
         """Go compact below the row threshold."""
