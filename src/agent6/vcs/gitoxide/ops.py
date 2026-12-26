@@ -127,7 +127,7 @@ def _merge_tree(
 def _merged_tree(
     path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
 ) -> commit_data.MergedTree:
-    if ref_read.is_ancestor(path, ours, theirs):
+    if not ours or ref_read.is_ancestor(path, ours, theirs):
         return commit_data.MergedTree(tree_read.tree_sha(path, theirs), False)
     return _merge_tree(path, ours, theirs, merge_base)
 

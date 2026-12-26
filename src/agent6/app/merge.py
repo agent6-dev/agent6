@@ -52,7 +52,9 @@ class MergeOutcome:
         stamp_error: Why the merge could not be recorded; it happened either way.
         recorded: This call stamped a noop as merged, with NO_MERGE_COMMIT for the sha.
         left_behind: Paths the checkout kept its own version of (`left_behind_line`).
-        target_before: The target's tip before the merge, the base of those versions.
+        target_before: The target's tip before the merge, the base of those versions; "" when
+            it had no commit.
+        unrelated: On a conflict, the target and the run share no commit (`by_hand_command`).
     """
 
     status: Literal["merged", "noop", "conflict", "error"]
@@ -63,6 +65,7 @@ class MergeOutcome:
     recorded: bool = False
     left_behind: tuple[str, ...] = ()
     target_before: str = ""
+    unrelated: bool = False
 
 
 def commit_identity(
@@ -115,7 +118,8 @@ def record_merge_in_manifest(
         into_tip: The target's tip a merge that added nothing saw.
         via: The run whose merge included this one, "" for this run's own merge.
         method: The merge method, None when unrecorded.
-        target_before: The target tip before the merge, None when unrecorded.
+        target_before: The target tip before the merge, "" when it had no commit, None when
+            unrecorded.
 
     Returns:
         "" on a successful stamp write, otherwise the error.
@@ -331,11 +335,12 @@ def merged_base(
     target: str,
     tip: str,
 ) -> str | None:
-    """Return the merge base for a run the target already holds as a squash, else None.
+    """Return the base to merge a run from where git's own does not serve, else None.
 
     Git cannot relate a squash to the chain it came from, so its own base reads every earlier
     commit as new work. The base is the merged tip when the chain continues past it, else the
-    point a fork left its ancestor's chain.
+    point a fork left its ancestor's chain. A run that started with no commit records no base:
+    it takes the one git finds, or the empty tree where the two share no commit.
 
     Args:
         cwd: The repository.
@@ -367,7 +372,10 @@ def merged_base(
             )
         except (sessions_manifest.ManifestError, OSError):
             break
-    return None
+    if manifest.base_sha:
+        return None
+    shared = ref_read.merge_base(cwd, target, tip) if ref_read.branch_exists(cwd, target) else None
+    return shared or tree_read.empty_tree(cwd)
 
 
 def record_if_merged(
@@ -421,7 +429,36 @@ def record_if_merged(
         lock.release_single_writer(fd)
 
 
-NO_BASE_SHA = "the manifest records no base_sha; nothing to merge from"
+def _method_refusal(cwd: pathlib.Path, method: str, target: str, before: str, tip: str) -> str:
+    """Return why the method cannot merge the run into the target, or "".
+
+    Args:
+        cwd: The repository.
+        method: ff_only, merge, squash or tasks.
+        target: The target branch.
+        before: The target's tip; "" when it has no commit.
+        tip: The run's tip.
+
+    Returns:
+        The refusal, naming the methods that serve.
+    """
+    if method == "merge" and not before:
+        return (
+            f"{target!r} has no commit, so a merge commit is impossible; merge with"
+            " --method tasks, squash or ff_only instead"
+        )
+    if (
+        method == "ff_only"
+        and before
+        and not ref_read.is_ancestor(cwd, target, tip)
+        and not ref_read.is_ancestor(cwd, tip, target)
+    ):
+        return (
+            f"{target!r} has moved since the run started, so a"
+            " fast-forward is impossible; merge with --method merge or"
+            " squash instead"
+        )
+    return ""
 
 
 def execute_merge(
@@ -431,7 +468,6 @@ def execute_merge(
     manifest: sessions_manifest.SessionManifest,
     run_branch: str,
     target: str,
-    base_sha: str,
     method: str,
     message: str | None,
     cfg: config_model.Config,
@@ -452,8 +488,7 @@ def execute_merge(
         layout: The run's directory layout.
         manifest: The run's manifest.
         run_branch: The run's branch or chain ref.
-        target: The target branch.
-        base_sha: The commit the run started from.
+        target: The target branch; the merge creates one with no commit that a checkout is on.
         method: ff_only, merge, squash or tasks.
         message: The operator's message, else the style's.
         cfg: The resolved config.
@@ -479,6 +514,7 @@ def execute_merge(
                     )
             # A mutable ref must never reach the message builder, merge plumbing or stamp.
             tip = ref_read.chain_tip(cwd, run_branch)
+            before = ref_read.target_tip(cwd, target)
             guard = session_log.scan_session_log(layout.logs_path).review.merge_guard
             refusal = (
                 f"cannot read review evidence: {guard.read_failure}"
@@ -487,34 +523,20 @@ def execute_merge(
                 + ", ".join(guard.open_block_ids)
                 + "; resolve each with a reason before merging"
                 if guard.open_block_ids and cfg.review.block_on != "none"
-                else NO_BASE_SHA
-                if not base_sha
                 else f"target branch {target!r} does not exist"
-                if not ref_read.branch_exists(cwd, target)
+                if before is None
                 else f"source ref {run_branch!r} does not exist"
                 if tip is None
                 else ""
             )
             if refusal:
                 return MergeOutcome("error", error=refusal)
-            assert tip is not None
+            assert tip is not None and before is not None
             if count := len(guard.open_block_ids):
                 noun = "finding" if count == 1 else "findings"
                 warn(f'{count} open block {noun}; review.block_on = "none" permits the merge.')
-            if (
-                method == "ff_only"
-                and not ref_read.is_ancestor(cwd, target, tip)
-                and not ref_read.is_ancestor(cwd, tip, target)
-            ):
-                return MergeOutcome(
-                    "error",
-                    error=(
-                        f"{target!r} has moved since the run started, so a"
-                        " fast-forward is impossible; merge with --method merge or"
-                        " squash instead"
-                    ),
-                )
-            target_tip_before = ref_read.branch_tip_sha(cwd, target) or ""
+            if refusal := _method_refusal(cwd, method, target, before, tip):
+                return MergeOutcome("error", error=refusal)
             merge_base = merged_base(cwd, layout, manifest, target, tip)
             # A merge holds no workspace lease: a pack there before it may be `agent6 pack`'s.
             root = paths.project_root(cwd, allow_pack=True)
@@ -530,7 +552,7 @@ def execute_merge(
                 method,
                 target,
                 tip,
-                base_sha,
+                manifest.base_sha,
                 manifest,
                 f"Merge {run_branch}" if method == "merge" and message is None else message,
                 cfg,
@@ -544,8 +566,12 @@ def execute_merge(
                 tasks=storage.load_graph(layout) if method == "tasks" else None,
             )
             if result.conflicted:
-                return MergeOutcome("conflict", conflicts=result.conflicts)
-            noop = bool(result.merged_sha) and result.merged_sha == target_tip_before
+                return MergeOutcome(
+                    "conflict",
+                    conflicts=result.conflicts,
+                    unrelated=ref_read.merge_base(cwd, target, tip) is None,
+                )
+            noop = result.merged_sha == before
             already_recorded = noop and manifest.merged is not None and manifest.merged.tip == tip
             stamp_error = ""
             if not already_recorded:
@@ -554,9 +580,9 @@ def execute_merge(
                     merged_into=target,
                     merged_sha=sessions_manifest.NO_MERGE_COMMIT if noop else result.merged_sha,
                     merged_tip=tip,
-                    into_tip=target_tip_before if noop else "",
+                    into_tip=before if noop else "",
                     method=method if method in ("ff_only", "merge", "squash", "tasks") else None,
-                    target_before=target_tip_before,
+                    target_before=before,
                 )
             if not noop:
                 _stamp_included_run(cwd, layout, manifest, target, result.merged_sha)
@@ -566,7 +592,7 @@ def execute_merge(
                 stamp_error=stamp_error,
                 recorded=noop and not already_recorded and not stamp_error,
                 left_behind=result.left_behind,
-                target_before=target_tip_before,
+                target_before=before,
             )
     except (errors.GitError, OSError) as exc:
         return MergeOutcome("error", error=f"merge failed: {exc}")
@@ -622,6 +648,23 @@ def merge_command(session_id: str, base_branch: str) -> str:
     """
     into = " --into BRANCH" if not base_branch else ""
     return f"agent6 sessions merge {session_id}{into}"
+
+
+def by_hand_command(run_branch: str, outcome: MergeOutcome, *, squash: bool = False) -> str:
+    """Return the `git merge` that redoes a conflicted merge on the target's checkout.
+
+    Args:
+        run_branch: The run's branch or chain ref.
+        outcome: The conflict.
+        squash: Leave the merged content staged, with no merge commit.
+
+    Returns:
+        The command, which tells git to merge two histories that share no commit.
+    """
+    flags = " --squash" if squash else ""
+    if outcome.unrelated:
+        flags += " --allow-unrelated-histories"
+    return f"git merge{flags} {run_branch}"
 
 
 def left_behind_line(target: str, outcome: MergeOutcome) -> str:

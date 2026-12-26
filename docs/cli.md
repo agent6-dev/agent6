@@ -254,6 +254,7 @@ agent6 sessions dir ID        # this session's directory; omit ID for the reposi
 agent6 history search TEXT    # search this repository's saved conversations; --regex
 ```
 
+In a repository with no commit, `sessions merge` makes the first commit of the checked-out branch, and the `merge` method is refused.
 For a parallel group's saved verdict, pass its ID alone to `sessions compare`.
 By default, the reviewer model ranks the runs.
 If no judge returns a ranking, agent6 [orders the attempts by verification and cost](config.md#harnessparallel).

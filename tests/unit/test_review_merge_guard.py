@@ -100,7 +100,6 @@ def _merge(
         manifest=record,
         run_branch="agent6/review-run",
         target="main",
-        base_sha=record.base_sha,
         method="ff_only",
         message=None,
         cfg=cfg if cfg is not None else config_model.Config(),

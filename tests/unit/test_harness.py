@@ -178,6 +178,10 @@ class _NoRepoChain(run_chain.RunChain):
         return ()
 
     @override
+    def head_sha(self) -> str:
+        return "b" * 40  # the commit a dispatch starts its children from
+
+    @override
     def is_dirty(self) -> bool:
         return False
 

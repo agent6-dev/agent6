@@ -329,11 +329,12 @@ def revert_request(view: ReceiptView) -> str:
     """
     lines = [f"Prepare a reversal of the merged change from session {view.session_id}."]
     if stamp := view.merged:
+        before = "not recorded" if stamp.target_before is None else stamp.target_before
         lines.extend(
             (
                 f"Recorded merge method: {stamp.method or 'not recorded'}",
                 f"Target: {stamp.into or 'not recorded'}",
-                f"Target before merge: {stamp.target_before or 'not recorded'}",
+                f"Target before merge: {before or 'no commit'}",
                 f"Merged commit: {stamp.sha or 'not recorded'}",
                 f"Source tip: {stamp.tip or 'not recorded'}",
             )

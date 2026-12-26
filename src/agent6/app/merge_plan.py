@@ -43,7 +43,7 @@ class MergePlan:
         manifest: Its manifest.
         run_branch: The branch or chain ref holding the work.
         target: The target branch.
-        base_sha: The commit the run was cut from.
+        base: Where the run's commits start, as in `CommitsRef`.
         method: The merge method.
         identity: The committer identity.
         cfg: The effective config.
@@ -53,7 +53,7 @@ class MergePlan:
     manifest: sessions_manifest.SessionManifest
     run_branch: str
     target: str
-    base_sha: str
+    base: str
     method: str
     identity: git_read.CommitIdentity
     cfg: config_model.Config
@@ -61,21 +61,24 @@ class MergePlan:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class CommitsRef:
-    """Where a session's commits end, for `base_sha..head_ref`.
+    """The range of a session's commits, `base..head_ref`.
 
     Attributes:
         head_ref: The run branch, the hidden chain ref for a run with branch_per_run off,
             or "" when the session made no commits.
         reason: Why there is no ref; "" exactly when `head_ref` is one, so the branch verbs
             refuse on it while diff reads `head_ref`.
+        base: The manifest's `base_sha`, or the empty tree for a session that started with no
+            commit; "" without a ref.
     """
 
     head_ref: str
     reason: str
+    base: str = ""
 
 
 def commits_ref(cwd: pathlib.Path, manifest: sessions_manifest.SessionManifest) -> CommitsRef:
-    """Return where the run's commits end.
+    """Return the range of the run's commits.
 
     Args:
         cwd: The repo.
@@ -87,13 +90,15 @@ def commits_ref(cwd: pathlib.Path, manifest: sessions_manifest.SessionManifest) 
         never cut, or a child's branch still in its clone); else the reason the run has no
         commits.
     """
-    if ref := wire.commits_ref(manifest, cwd):
-        return CommitsRef(head_ref=ref, reason="")
+    ref = wire.commits_ref(manifest, cwd)
     if (
-        manifest.run_branch
+        not ref
+        and manifest.run_branch
         and ref_read.chain_tip(cwd, ref_read.chain_ref_for(manifest.session_id)) is None
     ):
-        return CommitsRef(head_ref=manifest.run_branch, reason="")
+        ref = manifest.run_branch
+    if ref:
+        return CommitsRef(ref, reason="", base=manifest.base_sha or tree_read.empty_tree(cwd))
     if manifest.parked_task:
         # A parked run never started, so `base..HEAD` is the run it was parked behind.
         return CommitsRef(
@@ -182,16 +187,8 @@ def plan_merge(  # noqa: PLR0911
         already = "already " if stamp.commit else ""
         reporter.out(f"[agent6] {already}{stamp.description()} (run refs were pruned).")
         return 0
-    # execute_merge refuses a missing base_sha too; here it is a refusal before anything moves.
-    unmergeable = (
-        merge.NO_BASE_SHA
-        if not manifest.base_sha
-        else f"this session has no branch to merge ({ref.reason})."
-        if ref.reason
-        else ""
-    )
-    if unmergeable:
-        reporter.refuse(unmergeable)
+    if ref.reason:
+        reporter.refuse(f"this session has no branch to merge ({ref.reason}).")
         return 2
     run_branch = ref.head_ref
     target = into or manifest.base_branch
@@ -226,7 +223,7 @@ def plan_merge(  # noqa: PLR0911
             f" {ref_read.chain_ref_for(manifest.session_id)}."
         )
         return 2
-    if not ref_read.branch_exists(cwd, target):
+    if ref_read.target_tip(cwd, target) is None:
         reporter.refuse(f"target branch {target!r} does not exist; pass --into <existing-branch>.")
         return 2
     identity = merge.commit_identity(cfg, layout.session_dir, manifest)
@@ -240,14 +237,14 @@ def plan_merge(  # noqa: PLR0911
         manifest=manifest,
         run_branch=run_branch,
         target=target,
-        base_sha=manifest.base_sha,
+        base=ref.base,
         method=method or cfg.git.merge_method,
         identity=identity,
         cfg=cfg,
     )
 
 
-def manual_merge_cmd(cwd: pathlib.Path, plan: MergePlan) -> str:
+def manual_merge_cmd(cwd: pathlib.Path, plan: MergePlan, outcome: merge.MergeOutcome) -> str:
     """Return the by-hand merge for a plumbing conflict, from the checkout as it is.
 
     Git refuses to merge over modified tracked files, and a finished run leaves its work in
@@ -257,6 +254,7 @@ def manual_merge_cmd(cwd: pathlib.Path, plan: MergePlan) -> str:
     Args:
         cwd: The repo.
         plan: The merge that conflicted.
+        outcome: The conflict.
 
     Returns:
         The git commands, joined by `&&`.
@@ -269,8 +267,8 @@ def manual_merge_cmd(cwd: pathlib.Path, plan: MergePlan) -> str:
         if st.branch != plan.target:
             steps.append(f"git checkout {plan.target}")
     # A manual `tasks` merge is one squash: the task ranges need the chain.
-    squash = " --squash" if plan.method in ("squash", "tasks") else ""
-    steps.append(f"git merge{squash} {plan.run_branch}")
+    squash = plan.method in ("squash", "tasks")
+    steps.append(merge.by_hand_command(plan.run_branch, outcome, squash=squash))
     return " && ".join(steps)
 
 
@@ -323,7 +321,7 @@ def run_merge(
     )
     if isinstance(plan, int):
         return MergeEnd(plan)
-    if not tree_read.list_run_commits(cwd, plan.base_sha, plan.run_branch):
+    if not tree_read.list_run_commits(cwd, plan.base, plan.run_branch):
         # A success line here would be indistinguishable from a real merge.
         reporter.out(f"[agent6] nothing to merge: run branch {plan.run_branch} has no commits.")
         return MergeEnd(0)
@@ -338,7 +336,6 @@ def run_merge(
         manifest=plan.manifest,
         run_branch=plan.run_branch,
         target=plan.target,
-        base_sha=plan.base_sha,
         method=plan.method,
         message=message,
         cfg=plan.cfg,
@@ -359,7 +356,7 @@ def run_merge(
         reporter.err(
             f"CONFLICT: merging {plan.run_branch} into {plan.target} hit conflicts in "
             f"{', '.join(outcome.conflicts)}. Your checkout is untouched (no partial merge).\n"
-            f"{advice}    {manual_merge_cmd(cwd, plan)}"
+            f"{advice}    {manual_merge_cmd(cwd, plan, outcome)}"
         )
         return MergeEnd(1, resolve_with=plan.target if plan.manifest.worktree is not None else "")
     note = (
@@ -440,9 +437,9 @@ def same_paths_note(cwd: pathlib.Path, session_dir: pathlib.Path) -> str:
     except sessions_manifest.ManifestError:
         return ""
     ref = commits_ref(cwd, manifest)
-    if not ref.head_ref or not manifest.base_sha:
+    if not ref.head_ref:
         return ""
-    overlap = listing.same_path_runs(cwd, session_dir, manifest.base_sha, ref.head_ref)
+    overlap = listing.same_path_runs(cwd, session_dir, ref.base, ref.head_ref)
     runs = overlap.shared
     named = [
         f"{run} ({terminal.printable_name(shared[0])}"

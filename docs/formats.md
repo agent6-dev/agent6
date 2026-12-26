@@ -3354,7 +3354,7 @@ Source: `sessions.manifest.MergeStamp`.
 - `into_tip` (`str`): For a merge that added nothing, the base's own tip at the time, the commit that already held the run's content; the delete checks it as it checks `sha`.
 - `via` (`str`): The run whose merge included this one, when a later run took its work in under `dirty_tree = "include"`; "" for the run's own merge.
 - `method` (`Literal['ff_only', 'merge', 'squash', 'tasks'] | None`): The merge method, or null when unrecorded.
-- `target_before` (`str | None`): The target commit before the merge, or null when unrecorded.
+- `target_before` (`str | None`): The target commit before the merge, "" for a target that had no commit, or null when unrecorded.
 
 ### IncludedRun
 

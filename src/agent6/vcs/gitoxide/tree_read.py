@@ -92,7 +92,7 @@ def tree_diff_paths(path: pathlib.Path, old_tree: str, new_tree: str) -> list[st
 def commit_count(path: pathlib.Path, base: str, tip: str) -> int | None:
     """Return the number of commits reachable from the tip but not the base."""
     try:
-        return len(gitoxide_read._log(path, [tip], [base]))
+        return len(gitoxide_read._log_since(path, base, tip))
     except errors.GitError:
         return None
 
@@ -102,7 +102,7 @@ def list_run_commits(
 ) -> tuple[commit_message.CommitRow, ...]:
     """Return the commits on the run branch since the base, oldest first."""
     try:
-        commits = gitoxide_read._log(path, [run_branch], [base_sha])
+        commits = gitoxide_read._log_since(path, base_sha, run_branch)
     except errors.GitError:
         return ()
     rows: list[commit_message.CommitRow] = []

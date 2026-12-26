@@ -31,7 +31,7 @@ from agent6.viewmodel.session import patches
 
 
 def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: bool = True) -> int:
-    """Print the git diff a run produced, from its base sha to its branch head.
+    """Print the git diff a run produced, from its base to its branch head.
 
     Streams to the terminal, so it bypasses the git runner; it carries the same host-RCE
     hardening (a poisoned `.git/config` `diff.external`, textconv, `core.fsmonitor` or hook
@@ -69,17 +69,12 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
         pruned = _pruned_branch_note(cwd, layout.session_dir, manifest, manifest.run_branch)
         if pruned is not None:
             return pruned.print_diff(layout.session_dir, filtered=bool(paths or stat))
-    base_sha = manifest.base_sha
-    if not base_sha:
-        common.error("manifest has no base_sha; nothing to diff against")
-        return 2
-
-    head_ref = ref.head_ref
+    commits = f"{ref.base}..{ref.head_ref}"
     # Printed without the -c hardening overrides, like the runner's errors; executed with them.
     args: list[str] = ["diff", *git_policy.DIFF_SAFETY_FLAGS]
     if stat:
         args.append("--stat")
-    args.extend([f"{base_sha}..{head_ref}"])
+    args.append(commits)
     if paths:
         args.append("--")
         args.extend(paths)
@@ -90,7 +85,7 @@ def _cmd_diff(*, session_id: str, stat: bool, paths: tuple[str, ...], paginate: 
         "diff",
         *git_policy.DIFF_SAFETY_FLAGS,
         "--quiet",
-        f"{base_sha}..{head_ref}",
+        commits,
     ]
     if paths:
         probe_args.extend(["--", *paths])
@@ -362,10 +357,6 @@ def _cmd_commits(*, session_id: str) -> int:
     if not ref.head_ref:
         common.error(f"this session has no branch to list commits from ({ref.reason}).")
         return 2
-    base_sha = manifest.base_sha
-    if not base_sha:
-        common.error("manifest has no base_sha; nothing to list commits from")
-        return 2
     head_ref = ref.head_ref
     # A branch may stand in for a pruned one: say where the work went.
     pruned = (
@@ -376,7 +367,7 @@ def _cmd_commits(*, session_id: str) -> int:
     if pruned is not None:
         print(pruned.note)
         return 0
-    rows = tree_read.list_run_commits(cwd, base_sha, head_ref)
+    rows = tree_read.list_run_commits(cwd, ref.base, head_ref)
     if not rows:
         print(f"[agent6] no commits on {head_ref}.")
         return 0

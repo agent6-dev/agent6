@@ -126,6 +126,7 @@ def start_base(
     review_world: review_directive.ReviewWorld | None,
     *,
     worktree: bool,
+    opening: directive.Segment | tuple[directive.Segment, ...] | None,
     frontend: app_frontend.SessionFrontend,
     reporter: app_reporter.Reporter,
 ) -> tuple[str, str]:
@@ -137,6 +138,8 @@ def start_base(
         mode: The session mode.
         review_world: The comparison of a `/review` task, whose head is the start.
         worktree: Whether the run works in its own worktree.
+        opening: The tasks the run opens with: one of `--parallel`, or those of a `/parallel`
+            message.
         frontend: The surface that confirms a start on another run's branch.
         reporter: Receives the refusal.
 
@@ -144,8 +147,8 @@ def start_base(
         The commit and the branch the run starts from.
 
     Raises:
-        preflight.SessionRefusedError: The git preflight refused, or `--worktree` has no
-            commit to start from.
+        preflight.SessionRefusedError: The git preflight refused, or `--worktree` or the
+            opening's children have no commit to start from.
     """
     git = preflight.git_preflight(
         repo,
@@ -163,6 +166,10 @@ def start_base(
             "--worktree starts from HEAD's commit, and this repository has none. Commit first"
             ' (`git add -A && git commit -m "initial commit"`), or run without --worktree.'
         )
+        raise preflight.SessionRefusedError(2)
+    if opening and not base_sha:
+        asked = "--parallel" if isinstance(opening, directive.Segment) else "/parallel"
+        reporter.refuse(preflight.no_commit_refusal(asked))
         raise preflight.SessionRefusedError(2)
     return base_sha, base_branch
 
@@ -372,7 +379,14 @@ def check_run(
         )
     )
     base_sha, base_branch = start_base(
-        repo, cfg, mode, review_world, worktree=worktree, frontend=frontend, reporter=reporter
+        repo,
+        cfg,
+        mode,
+        review_world,
+        worktree=worktree,
+        opening=opening,
+        frontend=frontend,
+        reporter=reporter,
     )
     record, state = session_prepare.record_dirs(repo, child_launch.read(), reporter=reporter)
     layout = session_slot(record, session_id, mode, reporter=reporter)

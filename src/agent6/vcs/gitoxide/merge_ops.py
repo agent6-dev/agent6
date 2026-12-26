@@ -11,6 +11,7 @@ from collections.abc import Collection
 from agent6 import errors
 from agent6.vcs.git import commit_data
 from agent6.vcs.git import read as git_read
+from agent6.vcs.git import ref_read as git_ref_read
 from agent6.vcs.gitoxide import helper, ref_read, tree_read
 from agent6.vcs.gitoxide import ops as gitoxide_ops
 from agent6.vcs.gitoxide import read as gitoxide_read
@@ -163,7 +164,7 @@ def plumb_merge(
 
     Args:
         path: The repository.
-        target: The target branch.
+        target: The target branch; the merge creates one with no commit that a checkout is on.
         merge_rev: The commit to merge.
         method: "merge" (a two-parent commit), "squash" (a single-parent commit) or
             "ff_only" (the ref moves to the rev).
@@ -176,15 +177,16 @@ def plumb_merge(
         The merge, or the conflicted paths.
 
     Raises:
-        GitError: `ff_only` and the branch has moved past the rev.
+        GitError: The target does not exist, or `ff_only` and it has moved past the rev.
     """
-    ref = f"refs/heads/{target}"
-    ours = gitoxide_ops._commit_of(path, ref)
+    ours = git_ref_read.target_tip(path, target)
+    if ours is None:
+        raise errors.GitError(f"branch {target!r} does not exist")
     theirs = gitoxide_ops._commit_of(path, merge_rev)
-    if ref_read.is_ancestor(path, theirs, ours):
+    if ours and ref_read.is_ancestor(path, theirs, ours):
         return commit_data.MergeResult(ours, False, ())
     if method == "ff_only":
-        if not ref_read.is_ancestor(path, ours, theirs):
+        if ours and not ref_read.is_ancestor(path, ours, theirs):
             raise errors.GitError(
                 f"{target!r} has moved; a fast-forward to {merge_rev!r} is impossible"
             )
@@ -202,9 +204,12 @@ def plumb_merge(
         if made.conflicted or made.merged_sha == ours:
             return made
         sha = made.merged_sha
-    gitoxide_ops._update_ref(path, gitoxide_read.request_identity(path, identity), ref, sha, ours)
+    who = gitoxide_read.request_identity(path, identity)
+    gitoxide_ops._update_ref(path, who, f"refs/heads/{target}", sha, ours)
+    # The helper compares two commits, so one that no ref holds stands for the empty tree.
+    old = ours or gitoxide_ops._commit_tree(path, who, tree_read.empty_tree(path), [], "")
     return commit_data.MergeResult(
-        sha, False, (), gitoxide_ops._bring_index_forward(path, target, ours, sha)
+        sha, False, (), gitoxide_ops._bring_index_forward(path, target, old, sha)
     )
 
 
@@ -222,13 +227,13 @@ def merge_commit(
     merged = gitoxide_ops._merged_tree(path, ours, theirs, merge_base)
     if merged.conflicted:
         return commit_data.MergeResult("", True, merged.paths)
-    if merged.tree == tree_read.tree_sha(path, ours):
+    if merged.tree == (tree_read.tree_sha(path, ours) if ours else tree_read.empty_tree(path)):
         return commit_data.MergeResult(ours, False, ())
     text = message
     trailer = identity.trailer if identity else None
     if trailer and trailer not in text:
         text = f"{text}\n\n{trailer}"
-    parents = [ours] if method == "squash" else [ours, theirs]
+    parents = [p for p in (ours, theirs if method == "merge" else "") if p]
     sha = gitoxide_ops._commit_tree(
         path, gitoxide_read.request_identity(path, identity), merged.tree, parents, text
     )

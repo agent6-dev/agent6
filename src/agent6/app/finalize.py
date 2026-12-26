@@ -804,7 +804,6 @@ def finalize_auto_merge(
         manifest=manifest,
         run_branch=run_branch,
         target=base_branch,
-        base_sha=manifest.base_sha,
         method=cfg.git.merge_method,
         message=None,
         cfg=cfg,
@@ -827,7 +826,7 @@ def finalize_auto_merge(
         reporter.note(
             f"auto_merge into {base_branch} hit conflicts "
             f"({', '.join(outcome.conflicts)}); nothing was moved and {run_branch} is "
-            f"intact. Merge by hand:\n    git merge {run_branch}"
+            f"intact. Merge by hand:\n    {merge.by_hand_command(run_branch, outcome)}"
         )
     else:
         reporter.note(

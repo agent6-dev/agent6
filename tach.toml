@@ -975,7 +975,7 @@ depends_on = ["agent6.errors", "agent6.vcs.git.read", "agent6.vcs.gitoxide.helpe
 
 [[modules]]
 path = "agent6.vcs.gitoxide.merge_ops"
-depends_on = ["agent6.errors", "agent6.vcs.git.commit_data", "agent6.vcs.git.read", "agent6.vcs.gitoxide.helper", "agent6.vcs.gitoxide.ops", "agent6.vcs.gitoxide.read", "agent6.vcs.gitoxide.ref_read", "agent6.vcs.gitoxide.tree_read"]
+depends_on = ["agent6.errors", "agent6.vcs.git.commit_data", "agent6.vcs.git.read", "agent6.vcs.git.ref_read", "agent6.vcs.gitoxide.helper", "agent6.vcs.gitoxide.ops", "agent6.vcs.gitoxide.read", "agent6.vcs.gitoxide.ref_read", "agent6.vcs.gitoxide.tree_read"]
 
 [[modules]]
 path = "agent6.vcs.gitoxide.ops"

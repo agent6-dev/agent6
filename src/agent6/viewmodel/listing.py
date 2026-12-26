@@ -146,7 +146,8 @@ class SessionSummary:
         worktree_missing: The refusal when the recorded worktree is absent in this home.
         branch: The run's branch while the caller's branch-tips snapshot holds it; "" without
             a snapshot, a branch or a commit on it.
-        base_sha: The commit the run started from, as the manifest recorded it; "" unknown.
+        base_sha: The commit the run started from, as the manifest recorded it; "" when it
+            started with no commit, or unknown.
         source_tip: The last commit the run made or merged from a child; "" before one.
         retained_ref: The imported model-owned ref when present in the tips snapshot.
         open_findings: The open grounded findings by severity, from the journal's review fold.
@@ -313,7 +314,7 @@ def same_path_runs(
     Args:
         cwd: The repository.
         session_dir: The run's directory; the run is left out of the answer.
-        base: The commit it started from.
+        base: The commit it started from; "" when it started with no commit.
         tip: Its tip.
 
     Returns:
@@ -322,7 +323,8 @@ def same_path_runs(
 
     def changed(old: str, new: str) -> frozenset[str]:
         try:
-            return frozenset(tree_read.tree_diff_paths(cwd, old, new))
+            base = old or tree_read.empty_tree(cwd)
+            return frozenset(tree_read.tree_diff_paths(cwd, base, new))
         except errors.GitError:
             return frozenset()
 
@@ -345,7 +347,6 @@ def same_path_runs(
         if d.name not in left_out
         and (s := summarize_session_dir(d, branch_tips=tips, repo=cwd)).unmerged
         and s.status in format.ENDED_WORDS
-        and s.base_sha
         and s.source_tip
     ]
     others.sort(key=lambda s: s.last_activity, reverse=True)

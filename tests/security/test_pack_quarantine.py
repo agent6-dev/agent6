@@ -613,7 +613,6 @@ def test_a_merge_leaves_a_pack_that_was_there_before_it(
         manifest=manifest,
         run_branch=ref_read.chain_ref_for("pk-KEEP01"),
         target="main",
-        base_sha=manifest.base_sha,
         method="squash",
         message="merge the run",
         cfg=cfg,

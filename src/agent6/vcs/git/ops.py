@@ -365,8 +365,18 @@ def _merge_tree(
 def _merged_tree(
     path: pathlib.Path, ours: str, theirs: str, merge_base: str | None
 ) -> commit_data.MergedTree:
-    """Return the tree for merging theirs into ours; a fast-forward takes their tree."""
-    if ref_read.is_ancestor(path, ours, theirs):
+    """Return the tree for merging theirs into ours; a fast-forward takes their tree.
+
+    Args:
+        path: The repository.
+        ours: The commit merged into; "" for a branch with no commit.
+        theirs: The commit merged in.
+        merge_base: The base to use instead of the one git would find.
+
+    Returns:
+        The tree, and the conflict's paths and notes when git reported one.
+    """
+    if not ours or ref_read.is_ancestor(path, ours, theirs):
         return commit_data.MergedTree(tree_read.tree_sha(path, theirs), False)
     return _merge_tree(path, ours, theirs, merge_base)
 
@@ -384,7 +394,7 @@ def _bring_index_forward(
     Args:
         path: The repository.
         target: The branch; the checkout is whichever worktree has it checked out.
-        old_tip: The tip before the move.
+        old_tip: The tip before the move, or the empty tree for a branch that had no commit.
         new_tip: The tip after it.
 
     Returns:

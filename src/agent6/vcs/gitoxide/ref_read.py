@@ -146,6 +146,14 @@ def is_ancestor(path: pathlib.Path, maybe_ancestor: str, ref: str) -> bool:
     return sha in bases
 
 
+def merge_base(path: pathlib.Path, one: str, two: str) -> str | None:
+    """Return a best common ancestor of two commits, or None when they share none."""
+    bases = helper.run(
+        path, "merge_bases", gitoxide_read._SHAS, one=os.fsencode(one), two=os.fsencode(two)
+    )
+    return bases[0] if bases else None
+
+
 def branch_tip_sha(path: pathlib.Path, branch: str) -> str | None:
     """Return the sha the branch points at, or None when it does not resolve."""
     return gitoxide_read._resolves(path, f"refs/heads/{branch}")
@@ -186,7 +194,7 @@ def worktree_of_branch(path: pathlib.Path, branch: str) -> pathlib.Path | None:
 def chain_task_ranges(path: pathlib.Path, base: str | None, tip: str) -> list[tuple[str, str]]:
     """Return the chain's commits grouped into consecutive runs of one task, oldest first."""
     ranges: list[tuple[str, str]] = []
-    for commit in reversed(gitoxide_read._log(path, [tip], [base] if base else [])):
+    for commit in reversed(gitoxide_read._log_since(path, base, tip)):
         task = trailer(commit.message.decode(errors="replace"), git_ref_read.TASK_TRAILER)
         task = task.split()[0] if task.split() else ""
         if ranges and ranges[-1][0] == task:

@@ -55,6 +55,22 @@ def _log(
     )
 
 
+def _log_since(path: pathlib.Path, base: str | None, tip: str) -> list[helper.Commit]:
+    """Return the commits of git's `base..tip`, newest first.
+
+    Args:
+        path: The repository.
+        base: The commit left out with its history; None or the empty tree leaves out nothing.
+        tip: The commit or ref the history is read from.
+
+    Returns:
+        The commits.
+    """
+    # The helper hides the history of a commit only, and refuses a tree.
+    hidden = [base] if base and base != helper.run(path, "empty_tree", _SHA) else []
+    return _log(path, [tip], hidden)
+
+
 def subject(message: str) -> str:
     """Return git's `%s` of a commit message: the first paragraph, its lines joined by spaces."""
     return " ".join(message.strip("\n").split("\n\n", 1)[0].split("\n")).strip()

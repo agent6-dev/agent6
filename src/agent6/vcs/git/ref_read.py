@@ -206,6 +206,32 @@ def is_ancestor(path: pathlib.Path, maybe_ancestor: str, ref: str) -> bool:
 
 
 @backend.routed
+def merge_base(path: pathlib.Path, one: str, two: str) -> str | None:
+    """Return a best common ancestor of two commits.
+
+    Args:
+        path: The repository.
+        one: A commit.
+        two: Another commit.
+
+    Returns:
+        The ancestor's sha, or None when the two histories share no commit.
+
+    Raises:
+        GitError: git could not read a commit.
+    """
+    args = ("merge-base", one, two)
+    res = git_command.run(path, *args, check=False)
+    # `merge-base` exits 1 when there is no common ancestor.
+    if res.returncode not in (0, 1):
+        error = git_command.failure(
+            args, res.returncode, res.stdout, res.stderr, argv=res.argv, cwd=path
+        )
+        raise error
+    return res.stdout.strip() or None
+
+
+@backend.routed
 def branch_tip_sha(path: pathlib.Path, branch: str) -> str | None:
     """Return the sha the branch points at, or None when it does not resolve."""
     res = git_command.run(
@@ -213,6 +239,22 @@ def branch_tip_sha(path: pathlib.Path, branch: str) -> str | None:
     )
     sha = res.stdout.strip()
     return sha or None
+
+
+def target_tip(path: pathlib.Path, branch: str) -> str | None:
+    """Return the tip a merge into the branch starts from.
+
+    Args:
+        path: The repository.
+        branch: The target branch.
+
+    Returns:
+        The sha; "" for a branch with no commit that a checkout is on, which a merge creates;
+        None for any other missing branch, which takes no merge.
+    """
+    if (tip := branch_tip_sha(path, branch)) is not None:
+        return tip
+    return "" if worktree_of_branch(path, branch) is not None else None
 
 
 def stamp_covers_tips(merged_tip: str, tips: Collection[str]) -> bool:

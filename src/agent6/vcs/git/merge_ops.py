@@ -288,7 +288,7 @@ def plumb_merge(
 
     Args:
         path: The repository.
-        target: The target branch.
+        target: The target branch; the merge creates one with no commit that a checkout is on.
         merge_rev: The commit to merge.
         method: "merge" (a two-parent commit), "squash" (a single-parent commit) or
             "ff_only" (the ref moves to the rev).
@@ -302,17 +302,19 @@ def plumb_merge(
         conflict moves nothing and lists the paths.
 
     Raises:
-        GitError: The "ff_only" method cannot fast-forward, or the target moved concurrently.
+        GitError: The target does not exist, the "ff_only" method cannot fast-forward, or the
+            target moved concurrently.
     """
-    ref = f"refs/heads/{target}"
-    ours = git_command.run(path, "rev-parse", "--verify", f"{ref}^{{commit}}").stdout.strip()
+    ours = ref_read.target_tip(path, target)
+    if ours is None:
+        raise errors.GitError(f"branch {target!r} does not exist")
     theirs = git_command.run(
         path, "rev-parse", "--verify", f"{merge_rev}^{{commit}}"
     ).stdout.strip()
-    if ref_read.is_ancestor(path, theirs, ours):
+    if ours and ref_read.is_ancestor(path, theirs, ours):
         return commit_data.MergeResult(ours, False, ())
     if method == "ff_only":
-        if not ref_read.is_ancestor(path, ours, theirs):
+        if ours and not ref_read.is_ancestor(path, ours, theirs):
             raise errors.GitError(
                 f"{target!r} has moved; a fast-forward to {merge_rev!r} is impossible"
             )
@@ -330,10 +332,18 @@ def plumb_merge(
         if made.conflicted or made.merged_sha == ours:
             return made
         sha = made.merged_sha
-    # Compare-and-swap: refuses when the target moved concurrently.
-    git_command.run(path, "update-ref", ref, sha, ours, env_extra=git_policy.identity_env(identity))
+    # Compare-and-swap: refuses when the target moved concurrently. "" expects no such ref.
+    git_command.run(
+        path,
+        "update-ref",
+        f"refs/heads/{target}",
+        sha,
+        ours,
+        env_extra=git_policy.identity_env(identity),
+    )
+    old = ours or tree_read.empty_tree(path)
     return commit_data.MergeResult(
-        sha, False, (), git_ops._bring_index_forward(path, target, ours, sha)
+        sha, False, (), git_ops._bring_index_forward(path, target, old, sha)
     )
 
 
@@ -355,7 +365,7 @@ def merge_commit(
 
     Args:
         path: The repository.
-        ours: The target commit.
+        ours: The target commit; "" for a branch with no commit, where a squash is a root commit.
         theirs: The commit to merge into it.
         method: "squash" (one parent) or "merge" (two parents).
         message: The commit message.
@@ -370,18 +380,18 @@ def merge_commit(
     if merged.conflicted:
         return commit_data.MergeResult("", True, merged.paths)
     tree = merged.tree
-    if tree == tree_read.tree_sha(path, ours):
+    if tree == (tree_read.tree_sha(path, ours) if ours else tree_read.empty_tree(path)):
         return commit_data.MergeResult(ours, False, ())  # Same content: no new commit.
     text = message
     trailer = identity.trailer if identity else None
     if trailer and trailer not in text:
         text = f"{text}\n\n{trailer}"
-    parent_args = ["-p", ours] if method == "squash" else ["-p", ours, "-p", theirs]
+    parents = [p for p in (ours, theirs if method == "merge" else "") if p]
     sha = git_command.run(
         path,
         "commit-tree",
         tree,
-        *parent_args,
+        *(arg for parent in parents for arg in ("-p", parent)),
         "-m",
         text,
         env_extra=git_policy.identity_env(identity),

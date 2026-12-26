@@ -96,6 +96,18 @@ def test_a_parallel_route_no_provider_lists_starts_no_run(
     assert [name.startswith("acp-") for name in waited] == [True]
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_first_parallel_prompt_is_refused_where_no_commit_can_start_a_child(
+    tmp_path: pathlib.Path, version: int
+) -> None:
+    """The run started, and each of its children ended with git's own error."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    assert _refused(cwd, version, "/parallel Do it") == (
+        "/parallel starts each child from a commit, and this repository has none. Commit first"
+        ' (`git add -A && git commit -m "initial commit"`), or run without /parallel.'
+    )
+
+
 def test_a_malformed_directive_is_refused_with_its_own_example(tmp_path: pathlib.Path) -> None:
     """The sentence came as a message and again as the error."""
     cwd = test_session_lifecycle._repo(tmp_path)

@@ -965,35 +965,32 @@ def test_commits_of_a_branch_per_run_off_run_lists_the_chain_like_diff(
     assert ref_read.chain_ref_for("run-HEADF2") in captured.err
 
 
-def test_merge_with_a_branch_but_no_base_sha_refuses_before_mutating(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_merge_with_no_recorded_base_takes_the_one_git_finds(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """An empty base_sha is a session that started with no commit; the target may have some now."""
     monkeypatch.chdir(tmp_path)
-    _setup_run(tmp_path, "run-NOBASE2", commits=[("a.txt", "a\n", "agent6 turn 1: add a")])
+    base = _setup_run(tmp_path, "run-NOBASE2", commits=[("a.txt", "a\n", "agent6 turn 1: add a")])
     _set_manifest_field(tmp_path, "run-NOBASE2", base_sha="")
-    before = _git(tmp_path, "rev-parse", "main")
 
-    assert entry.main(["sessions", "merge", "run-NOBASE2"]) == 2
-    err = capsys.readouterr().err
-    assert "records no base_sha" in err
-    assert _git(tmp_path, "rev-parse", "main") == before
+    assert entry.main(["sessions", "merge", "run-NOBASE2"]) == 0
+
+    assert _git(tmp_path, "rev-parse", "main^") == base
+    assert _git(tmp_path, "diff", "--name-only", base, "main") == "a.txt"
+    # The message reads its commits from the same base: the first commit is not one of them.
+    assert _head_message(tmp_path).splitlines() == ["implement the thing", "", "- add a"]
 
 
-def test_commits_with_a_branch_but_no_base_sha_does_not_blame_branch_per_run(
+def test_commits_with_no_recorded_base_lists_from_the_empty_tree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A manifest with a run branch but no base_sha is a base_sha problem.
-
-    The guard does not blame branch_per_run for a branch it recorded.
-    """
     monkeypatch.chdir(tmp_path)
     _setup_run(tmp_path, "run-NOBASE1", commits=[("a.txt", "a\n", "agent6 turn 1: add a")])
     _set_manifest_field(tmp_path, "run-NOBASE1", base_sha="")
 
-    assert entry.main(["sessions", "commits", "run-NOBASE1"]) == 2
-    err = capsys.readouterr().err
-    assert "no base_sha" in err
-    assert "branch_per_run" not in err
+    assert entry.main(["sessions", "commits", "run-NOBASE1"]) == 0
+    rows = capsys.readouterr().out.splitlines()
+    assert [row.partition("  ")[2] for row in rows] == ["init", "agent6 turn 1: add a"]
 
 
 def _head_message(repo: pathlib.Path) -> str:

@@ -106,14 +106,10 @@ def test_auto_merge_squashes_onto_base(
     assert m["merged"]["sha"]
 
 
-def test_auto_merge_refuses_a_manifest_with_no_base_sha(
+def test_auto_merge_with_no_recorded_base_takes_the_one_git_finds(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Auto merge refuses a manifest with no base sha.
-
-    The squash message reads the run's commits from base_sha; execute_merge refuses first, so the
-    guard covers auto_merge too.
-    """
+    """The squash message and the merge read the run's commits from git's base, not from none."""
     monkeypatch.chdir(tmp_path)
     base = _setup_run_on_branch(
         tmp_path,
@@ -127,10 +123,11 @@ def test_auto_merge_refuses_a_manifest_with_no_base_sha(
     layout.manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
     cfg = layer.load_effective(tmp_path, ()).config
     finmod.finalize_auto_merge(tmp_path, layout=layout, cfg=cfg, reporter=reporter.STDIO_REPORTER)
-    assert _git(tmp_path, "rev-parse", "main") == base
-    captured = capsys.readouterr()
-    assert "no base_sha" in captured.out + captured.err
-    assert "merged" not in json.loads(layout.manifest_path.read_text(encoding="utf-8"))
+    assert _git(tmp_path, "rev-parse", "main^") == base
+    assert _git(tmp_path, "log", "-1", "--format=%B", "main").splitlines()[2:] == ["- add a"]
+    assert "auto_merged agent6/run-NB1111 into main (tasks) -> " in capsys.readouterr().err
+    merged = json.loads(layout.manifest_path.read_text(encoding="utf-8"))["merged"]
+    assert (merged["into"], merged["target_before"]) == ("main", base)
 
 
 def test_auto_merge_uses_the_hidden_chain_ref(

@@ -18,6 +18,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from agent6 import directive, json_shape
+from agent6.app import preflight
+from agent6.app.session import setup as session_setup
 from agent6.config import layer
 from agent6.context import skills
 from agent6.models import validate
@@ -25,6 +27,7 @@ from agent6.sessions import ipc_steer, manifest
 from agent6.tools import skill_tools
 from agent6.ui import operator_images
 from agent6.ui.acp import model, rpc, updates
+from agent6.vcs.git import policy as git_policy
 
 if TYPE_CHECKING:
     from agent6.ui.acp import session as acp_session
@@ -303,10 +306,14 @@ def start_refusal(
     problem = validate.directive_model_refusal(
         session.cwd, segments, config_paths, preset=preset, model=session.model
     )
-    if problem is None:
-        return None
-    remedy = "send `/parallel 2 -- TASK`, or `/parallel TASK` for one child"
-    return f"{problem.rstrip('.')}; {remedy}"
+    if problem is not None:
+        remedy = "send `/parallel 2 -- TASK`, or `/parallel TASK` for one child"
+        return f"{problem.rstrip('.')}; {remedy}"
+    if session.recorded(state_dir):
+        return None  # the run's children start from its own commits
+    cfg = layer.load_effective(session.cwd, config_paths).config
+    with git_policy.use(session_setup.git_ops_policy(cfg)):
+        return preflight.parallel_message_refusal(session.cwd)
 
 
 def steer(

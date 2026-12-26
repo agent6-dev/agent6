@@ -154,7 +154,6 @@ def _repository(tmp_path: pathlib.Path, config: pathlib.Path) -> tuple[pathlib.P
         manifest=record,
         run_branch=f"agent6/{RUN}",
         target="main",
-        base_sha=record.base_sha,
         method="merge",
         message="merge",
         cfg=config_model.Config(),

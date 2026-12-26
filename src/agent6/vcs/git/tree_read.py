@@ -195,7 +195,16 @@ def commit_count(path: pathlib.Path, base: str, tip: str) -> int | None:
 def list_run_commits(
     path: pathlib.Path, base_sha: str, run_branch: str
 ) -> tuple[commit_message.CommitRow, ...]:
-    """Return the commits on the run branch since the base, oldest first."""
+    """Return the commits on the run branch since the base, oldest first.
+
+    Args:
+        path: The repository.
+        base_sha: The commit left out with its history, or the empty tree to leave out nothing.
+        run_branch: The branch or ref read.
+
+    Returns:
+        The commits; empty when git cannot read the range.
+    """
     # A body can hold any byte but NUL, so records split on NUL and fields at most twice.
     fmt = "%H%x1f%s%x1f%B"
     res = git_command.run(

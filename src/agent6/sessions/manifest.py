@@ -196,7 +196,8 @@ class MergeStamp(pydantic.BaseModel):
         via: The run whose merge included this one, when a later run took its work in under
             `dirty_tree = "include"`; "" for the run's own merge.
         method: The merge method, or null when unrecorded.
-        target_before: The target commit before the merge, or null when unrecorded.
+        target_before: The target commit before the merge, "" for a target that had no commit,
+            or null when unrecorded.
     """
 
     model_config = _MODEL_CONFIG

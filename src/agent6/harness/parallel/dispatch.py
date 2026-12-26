@@ -232,30 +232,16 @@ class ParallelDispatcher:
         admission.fill(self)
         if self.closed:
             return self.refused(source, f"{self.closed}; nothing dispatched.")
-        # Agent6-owned git commits a changed tree first, or refuses stale work.
-        entry = "the parallel tool" if source == "model" else "/parallel"
-        if self.ensure_clean(turn, f"{entry} dispatch"):
-            if self.chain.ref is None:
-                return self.refused(
-                    source,
-                    f'{entry} requires a committed working tree under git.control = "model".'
-                    " Nothing dispatched.",
-                )
-            if not self.chain.per_turn:
-                return self.refused(
-                    source,
-                    f"{entry} requires a clean working tree when git.commit_per_turn = false."
-                    " Nothing dispatched.",
-                )
-            return self.refused(
-                source, f"{entry} could not checkpoint the working tree. Nothing dispatched."
-            )
+        base, refusal = self.child_base(
+            turn, "the parallel tool" if source == "model" else "/parallel"
+        )
+        if refusal:
+            return self.refused(source, f"{refusal} Nothing dispatched.")
         if self.session_dir is None:
             return self.refused(
                 source, "parallel dispatch needs a session dir for its record; nothing dispatched."
             )
         parent_id = parallel_merge.parallel_parent_id(self.curator, state.root_task_id)
-        base = self.chain.tip() or self.chain.head_sha()
         prepared: list[tuple[child_dispatch.DispatchRecord, list[child_records.ChildTask]]] = []
         lines: list[str] = []
         for seg, children in zip(segments, tasks, strict=True):
@@ -1031,6 +1017,31 @@ class ParallelDispatcher:
             self.log(f"PARALLEL: checkpoint before {what} failed: {exc}")
             why = exc.safe_message if isinstance(exc, errors.GitError) else str(exc)
             return f"git could not read the working tree: {why}"
+
+    def child_base(self, turn: int, entry: str) -> tuple[str, str]:
+        """Return the commit children start from, after agent6-owned git commits a changed tree.
+
+        Args:
+            turn: The turn just completed, for the checkpoint subject.
+            entry: What asked for the children, for the checkpoint subject and the refusal.
+
+        Returns:
+            The commit and "", or "" and why no child can start.
+        """
+        if self.ensure_clean(turn, f"{entry} dispatch"):
+            if self.chain.ref is None:
+                return "", f'{entry} requires a committed working tree under git.control = "model".'
+            if not self.chain.per_turn:
+                return "", (
+                    f"{entry} requires a clean working tree when git.commit_per_turn = false."
+                )
+            return "", f"{entry} could not checkpoint the working tree."
+        if base := self.chain.tip() or self.chain.head_sha():
+            return base, ""
+        return "", (
+            f"{entry} starts each child from a commit, and neither this session nor this"
+            " repository has one."
+        )
 
     def refused(self, source: child_records.DispatchSource, msg: str) -> child_records.Started:
         """Return a work dispatch refused before any child started, logged once."""
