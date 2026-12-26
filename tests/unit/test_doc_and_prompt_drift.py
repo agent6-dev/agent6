@@ -422,6 +422,24 @@ def test_architecture_event_table_has_one_generated_owner() -> None:
     assert "| Event |" not in template
 
 
+def test_only_installation_holds_an_install_command() -> None:
+    """The home page repeated `uv tool install agent6` from Installation."""
+    commands = ("uv tool install agent6", "pip install agent6", "pipx install agent6", "uvx agent6")
+    holders = [
+        page.name
+        for page in sorted((REPO / "docs").glob("*.md"))
+        if any(command in page.read_text(encoding="utf-8") for command in commands)
+    ]
+    assert holders == ["installation.md"]
+
+
+def test_home_page_holds_the_hero_the_video_and_the_features() -> None:
+    """A rewrite gave the home page code blocks and walkthrough sections above the features."""
+    home = (REPO / "docs/index.md").read_text(encoding="utf-8")
+    assert not re.search(r"^[ \t]*(```|~~~)", home, re.M)
+    assert re.findall(r"^## (.+)$", home, re.M) == ["Features"]
+
+
 def test_documentation_and_source_use_straight_quotes() -> None:
     """Recorded sessions, provider replies and vendored source keep their original text."""
     result = subprocess.run(
