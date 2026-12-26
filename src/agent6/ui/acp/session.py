@@ -5,7 +5,7 @@
 A prompt runs on a worker thread: a blocked read loop could not receive the
 `session/cancel` ACP requires to work during one. A conversation's id is the run id its
 first prompt records under, so the id an editor keeps across a restart names the run
-`session/resume` reopens.
+`session/resume` reopens, or leads to the run that replaced it.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from agent6.ui import operator_images
 from agent6.ui.acp import auth, history, mcp_servers, model, options, prompt, rpc, updates
 from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import format, listing, tail
+from agent6.viewmodel.session import log as session_log
 
 # What a prompt answers; `cancelled` is the operator's act, not a failure.
 StopReason = str
@@ -47,10 +48,12 @@ class Session:
 
     Attributes:
         acp_id: ACP's id for the conversation: the run id `session/new` reserved for its
-            first prompt, or the recorded run `session/resume` reopened.
+            first prompt, or the id `session/resume` reopened it by.
         cwd: The working directory.
         session_id: agent6's run id; "" until the first prompt mints it. Later prompts
             resume it, following an undo to its continuation.
+        replaces: The recorded run that `session_id` replaces once it is recorded itself; ""
+            for none.
         thread: The execution's worker.
         cancelled: The operator cancelled the execution.
         execution_id: The running prompt's execution, empty while queued or idle.
@@ -82,6 +85,7 @@ class Session:
     acp_id: str
     cwd: pathlib.Path
     session_id: str = ""
+    replaces: str = ""
     thread: threading.Thread | None = None
     cancelled: bool = False
     execution_id: str = ""
@@ -193,10 +197,11 @@ class Sessions:
         if params.get("sessionId") is None:
             return self._setup(Session(acp_id="", cwd=cwd))
         # A preview opens nothing, so the resume refusals do not apply.
-        sid = self._recorded_layout(cwd, params).session_id
-        known = self._by_id.get(sid)
+        session_id = self._recorded_layout(cwd, params).session_id
+        acp_id: str = params["sessionId"]
+        known = self._by_id.get(acp_id)
         if known is None or known.closed or known.cwd.resolve() != cwd.resolve():
-            return self._setup(Session(acp_id=sid, cwd=cwd, session_id=sid))
+            return self._setup(Session(acp_id=acp_id, cwd=cwd, session_id=session_id))
         return self._setup(dataclasses.replace(known))
 
     @contextlib.contextmanager
@@ -411,7 +416,7 @@ class Sessions:
     ) -> dict[str, Any]:
         """Serve `session/resume`: open a conversation on a recorded run.
 
-        The run's id becomes the conversation's `sessionId`; the next prompt resumes the run
+        The id sent stays the conversation's; the next prompt resumes the run it reaches
         with its text as the steering instruction, as every follow-up prompt does. With
         `replayFrom: {"type": "start"}` the run's conversation is replayed before returning.
 
@@ -502,12 +507,13 @@ class Sessions:
             )
         if blocker := listing.resume_blocker(saved.session_dir):
             raise rpc.RpcError(rpc.INVALID_PARAMS, f"cannot resume {session_id}: {blocker}")
-        known = self._by_id.get(session_id)
+        acp_id: str = params["sessionId"]
+        known = self._by_id.get(acp_id)
         if known is not None and not known.closed:
             if known.cwd.resolve() != cwd.resolve():
                 raise rpc.RpcError(
                     rpc.INVALID_PARAMS,
-                    f"{session_id} is open for {known.cwd}; close it before resuming it here",
+                    f"{acp_id} is open for {known.cwd}; close it before resuming it here",
                 )
             if known.is_running():
                 raise rpc.RpcError(
@@ -515,12 +521,14 @@ class Sessions:
                 )
             # The conversation is open already; its counters and picked options carry on.
             return known
-        return Session(acp_id=session_id, cwd=cwd, session_id=session_id)
+        return Session(acp_id=acp_id, cwd=cwd, session_id=session_id)
 
     def _recorded_layout(
         self, cwd: pathlib.Path, params: dict[str, Any]
     ) -> sessions_layout.SessionLayout:
-        """Return the layout of the recorded run the request's `sessionId` names.
+        """Return the layout of the recorded run the request's `sessionId` reaches.
+
+        The id of a replaced run reaches the last run that took its place.
 
         Args:
             cwd: The checked repository.
@@ -530,24 +538,31 @@ class Sessions:
             The run's layout.
 
         Raises:
-            RpcError: The id is not a non-empty string or names no recorded run in `cwd`, or
+            RpcError: The id is not a non-empty string or reaches no recorded run in `cwd`, or
                 the record is a plan or an ask.
         """
-        session_id = params.get("sessionId")
-        if not isinstance(session_id, str) or not session_id:
+        acp_id = params.get("sessionId")
+        if not isinstance(acp_id, str) or not acp_id:
             raise rpc.RpcError(rpc.INVALID_PARAMS, "sessionId must be a non-empty string")
-        saved = sessions_layout.session_layout(self.state_dir_for(cwd), session_id)
-        if saved is None or saved.session_id != session_id or not saved.manifest_path.exists():
-            raise rpc.RpcError(
-                rpc.RESOURCE_NOT_FOUND,
-                f"no recorded run {session_id!r} in {cwd}",
-                {"sessionId": session_id},
-            )
+        state_dir = self.state_dir_for(cwd)
+        session_id, seen = acp_id, {""}
+        while True:
+            saved = sessions_layout.session_layout(state_dir, session_id)
+            if saved is None or saved.session_id != session_id or not saved.manifest_path.exists():
+                raise rpc.RpcError(
+                    rpc.RESOURCE_NOT_FOUND,
+                    f"no recorded run {session_id!r} in {cwd}",
+                    {"sessionId": acp_id},
+                )
+            seen.add(session_id)
+            session_id = session_log.scan_session_log(saved.logs_path).replaced_by
+            if session_id in seen:  # none, or a damaged journal that leads back
+                break
         bucket = saved.session_dir.parent.name
         if bucket != kinds.session_bucket(ACP_MODE):
             mode = "an ask" if bucket == "asks" else f"a {kinds.bucket_mode(bucket)}"
             raise rpc.RpcError(
-                rpc.INVALID_PARAMS, f"{session_id} is {mode}; an editor resumes runs"
+                rpc.INVALID_PARAMS, f"{saved.session_id} is {mode}; an editor resumes runs"
             )
         return saved
 

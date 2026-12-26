@@ -635,6 +635,8 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
             )
         case "steer.signalled":
             return journal_operator.SteerSignalled(source=_text(raw, "source"))
+        case "session.replaced":
+            return journal.SessionReplaced(new_session_id=_text(raw, "new_session_id"))
         case "session.undone":
             return journal.SessionUndone(
                 new_session_id=_text(raw, "new_session_id"), undone_text=_text(raw, "undone_text")

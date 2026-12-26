@@ -37,6 +37,7 @@ _CORE_TYPES = frozenset(
         "pin.restored",
         "question.answer",
         "model.result",
+        "session.replaced",
         "session.resume",
         "session.start",
         "session.stop",
@@ -105,6 +106,10 @@ def apply(  # noqa: PLR0911, PLR0912  # one branch per family
             return dataclasses.replace(core, lifecycle=ended)
         case journal.SessionStranded():
             return dataclasses.replace(core, lifecycle=dataclasses.replace(life, stranded=True))
+        case journal.SessionReplaced(new_session_id=new_id):
+            return dataclasses.replace(
+                core, lifecycle=dataclasses.replace(life, replaced_by=new_id)
+            )
         case journal.SessionUndone(new_session_id=new_id):
             return dataclasses.replace(core, lifecycle=dataclasses.replace(life, undone_to=new_id))
         case journal_tools.ToolCall(name=name, args_preview=args) if name in events.FINISH_TOOLS:

@@ -1177,6 +1177,12 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 - `findings[].suggestion` (`str, optional`): An optional fix as text or a patch, up to 2,000 characters.
 - `session_id` (`str, optional`): The reviewer's session, when assigned.
 
+### session.replaced
+
+This session left no resume point, so the editor's next prompt started another.
+
+- `new_session_id` (`str`): Identifier of the session that replaced this one.
+
 ### session.resume
 
 Emitted at the start of every resumed execution.
@@ -3879,6 +3885,7 @@ Source: `viewmodel.session.records.Lifecycle`.
 - `end_summary` (`str`): The end sentence the journal carries, "" when it carries none.
 - `finish_summary` (`str`): The finish tool's summary, the agent's closing statement.
 - `undone_to` (`str`): The session `/undo` forked, "" when it was never undone.
+- `replaced_by` (`str`): The session that replaced this one, "" when none did.
 - `provider_error` (`str`): The last failed driving call's error, "" when none failed.
 - `last_verify_rc` (`int | None`): This execution's last verify.end exit code; None before one ends.
 - `verify_timeout_s` (`float`): The limit that verify ran out, 0.0 when it ended on its own.

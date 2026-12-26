@@ -318,6 +318,7 @@ class Lifecycle:
         end_summary: The end sentence the journal carries, "" when it carries none.
         finish_summary: The finish tool's summary, the agent's closing statement.
         undone_to: The session `/undo` forked, "" when it was never undone.
+        replaced_by: The session that replaced this one, "" when none did.
         provider_error: The last failed driving call's error, "" when none failed.
         last_verify_rc: This execution's last verify.end exit code; None before one ends.
         verify_timeout_s: The limit that verify ran out, 0.0 when it ended on its own.
@@ -343,6 +344,7 @@ class Lifecycle:
     end_summary: str = ""
     finish_summary: str = ""
     undone_to: str = ""
+    replaced_by: str = ""
     provider_error: str = ""
     last_verify_rc: int | None = None
     verify_timeout_s: float = 0.0

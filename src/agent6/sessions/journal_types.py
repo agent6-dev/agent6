@@ -126,6 +126,7 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "review.skipped": journal_gates.ReviewSkipped,
     "review.start": journal_gates.ReviewStart,
     "review.verdict": journal_gates.ReviewVerdict,
+    "session.replaced": journal.SessionReplaced,
     "session.resume": journal.SessionResume,
     "session.resume.interrupted": journal.SessionResumeInterrupted,
     "session.start": journal.SessionStart,

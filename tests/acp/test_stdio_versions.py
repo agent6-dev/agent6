@@ -1033,6 +1033,70 @@ def test_a_v2_editor_drives_a_run_to_each_of_its_ends(
     assert len(provider.requests) == asked
 
 
+@pytest.mark.parametrize("scripted", ["ask"], indirect=True)
+@pytest.mark.parametrize("version", [1, 2])
+def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int
+) -> None:
+    """A prompt cancelled before its first turn cost the editor its thread at the next restart."""
+    _provider, connect = scripted
+    repo = tmp_path / "repo"
+    with (tmp_path / "config.toml").open("a", encoding="utf-8") as config:
+        config.write('[harness.verify]\ncommand = ["true"]\nat_start = true\n')
+        config.write('[models.worker]\nverify = "finish"\n')
+    editor = connect(version)
+    held = _open(editor, repo)
+
+    def turn(editor: _Editor, text: str, *, cancel: bool = False) -> None:
+        """Run one prompt, cancelled at the approval its start gate asks for or allowed there."""
+        prompt = editor.send("session/prompt", {"sessionId": held, "prompt": _text(text)})
+        while True:
+            frame = editor.until(
+                lambda f: (
+                    f.get("method") == "session/request_permission"
+                    or (_idle(f) if version == 2 else f.get("id") == prompt)
+                )
+            )[-1]
+            if frame.get("method") != "session/request_permission":
+                return
+            if cancel:
+                editor.notify("session/cancel", {"sessionId": held})
+                continue
+            options = frame["params"]["options"]
+            allow = next(o["optionId"] for o in options if o["kind"] == "allow_always")
+            outcome = {"outcome": "selected", "optionId": allow}
+            editor._write({"id": frame["id"], "result": {"outcome": outcome}})
+
+    def rows(run: str, kind: str) -> list[Frame]:
+        saved = layout.session_layout(paths.state_dir(repo), run)
+        assert saved is not None
+        journal = map(json.loads, saved.logs_path.read_text().splitlines())
+        return [row for row in journal if row["type"] == kind]
+
+    turn(editor, "First.", cancel=True)
+    turn(editor, "Second.", cancel=True)
+    turn(editor, "Third.")
+    (replaced,) = rows(held, "session.replaced")
+    (again,) = rows(replaced["new_session_id"], "session.replaced")
+    last = again["new_session_id"]
+    assert replaced.keys() == {"ts", "type", "event_id", "new_session_id"}
+    editor.close()
+
+    restarted = connect(version)
+    restarted.reply_to(restarted.send("initialize", {"protocolVersion": version}))
+    params = {"sessionId": held, "cwd": str(repo), "replayFrom": {"type": "start"}}
+    for method in ("session/resume", "session/load")[: 3 - version]:  # v2 has no load
+        reply = restarted.reply_to(restarted.send(method, params))
+        assert "result" in reply, reply
+    said = _updates(restarted.frames, "user_message" if version == 2 else "user_message_chunk")
+    assert [str(update["content"]).count("Third.") for update in said] == [1]
+    assert {f["params"]["sessionId"] for f in restarted.frames if "params" in f} == {held}
+
+    turn(restarted, "Fourth.")
+    assert [row["steer"] for row in rows(last, "session.resume")] == ["Fourth."]
+    assert not rows(last, "session.replaced"), "a run with a resume point goes on"
+
+
 @pytest.mark.parametrize("version", [1, 2])
 def test_a_replay_says_where_the_work_is_now(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int

@@ -32,6 +32,7 @@ from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as session_mod
 from agent6.vcs.git import command as git_command
 from agent6.viewmodel import tail as viewmodel_tail
+from agent6.viewmodel.session import log as session_log
 from tests import launch_env
 
 _KEYLESS = (
@@ -2352,6 +2353,51 @@ def test_a_second_prompt_after_a_recorded_execution_with_no_snapshot_starts_a_ne
     assert any("run s left no resume point" in t for t in told)
     # message_update adds the one marker.
     assert not any(t.startswith("[agent6] [agent6]") for t in told)
+
+
+def test_a_run_is_replaced_only_once_the_next_one_is_recorded(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start refused before its record, or cancelled in the queue, would leave a dead pointer."""
+    monkeypatch.chdir(tmp_path)
+    state = tmp_path / "state"
+    records = True
+
+    def _state_dir(_cwd: pathlib.Path, **_k: object) -> pathlib.Path:
+        return state
+
+    def _run_task(*_a: object, session_id: str, frontend: Any, **_kw: object) -> int:
+        if not records:
+            return 2
+        layout = sessions_layout.SessionLayout(state, session_id)
+        layout.ensure()
+        layout.manifest_path.write_text("{}", encoding="utf-8")
+        frontend.worker_registered()
+        return 0
+
+    monkeypatch.setattr(paths, "state_dir", _state_dir)
+    monkeypatch.setattr(session_setup, "load_session_config", _loaded)
+    monkeypatch.setattr(run, "run_task", _run_task)
+    bridge = runner.RunBridge(server=acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO()))
+    session = session_mod.Session(acp_id="s", cwd=tmp_path)
+
+    def replaced_by(run_id: str) -> str:
+        logs = sessions_layout.SessionLayout(state, run_id).logs_path
+        return session_log.scan_session_log(logs).replaced_by
+
+    assert bridge.run(session, "first") == "end_turn" and session.session_id == "s"
+    records = False
+    with pytest.raises(rpc.RpcError):
+        bridge.run(session, "refused")
+    second = session.session_id
+    assert second != "s" and replaced_by("s") == ""
+    session.cancelled = True
+    assert bridge.run(session, "cancelled") == "cancelled" and replaced_by("s") == ""
+    session.cancelled, records = False, True
+    assert bridge.run(session, "second") == "end_turn" and session.session_id == second
+    assert replaced_by("s") == second and replaced_by(second) == ""
+    assert bridge.run(session, "third") == "end_turn"
+    assert replaced_by(second) == session.session_id != second and replaced_by("s") == second
 
 
 def test_an_edits_journaled_paths_reach_the_editor_as_locations(tmp_path: pathlib.Path) -> None:

@@ -317,6 +317,67 @@ def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) ->
     assert "MCP servers" in notice["params"]["update"]["content"]["text"]
 
 
+def _replaced(saved: pathlib.Path, by: str) -> None:
+    """Journal that a later prompt started another run in this one's place."""
+    row = {"type": "session.replaced", "new_session_id": by}
+    with (saved / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(row) + "\n")
+
+
+@pytest.mark.parametrize(
+    ("version", "method"), [(1, "session/load"), (1, "session/resume"), (2, "session/resume")]
+)
+def test_a_replaced_runs_id_opens_the_last_run_in_its_place(
+    tmp_path: pathlib.Path, version: int, method: str
+) -> None:
+    """Every request that takes a recorded id follows it, and the editor keeps the id it holds."""
+    cwd = _repo(tmp_path)
+    first = _record(cwd, "run-AAAAAA", "first", mtime=1, checkpoint=False)
+    second = _record(cwd, "run-BBBBBB", "second", mtime=2, checkpoint=False)
+    last = _record(cwd, "run-CCCCCC", "third", mtime=3)
+    _replaced(first, second.name)
+    _replaced(second, last.name)
+    prompted: list[tuple[str, str]] = []
+
+    def run(session: acp_session.Session, _text: str) -> str:
+        prompted.append((session.acp_id, session.session_id))
+        return "end_turn"
+
+    sessions = _sessions(run)
+    sessions.build_options = lambda session: [{"configId": session.session_id}]
+    params: dict[str, Any] = {"cwd": str(cwd), "sessionId": first.name}
+    init = _msg(1, "initialize", protocolVersion=version)
+    for request in ("session/options", method, method):  # the second open finds the first
+        frames = _drive(init + b"\n" + _msg(2, request, **params), sessions)[1:]
+        (reply,) = [frame for frame in frames if "id" in frame]
+        assert last.name in str(reply["result"]["configOptions"]), reply
+        updates = [frame["params"] for frame in frames if "params" in frame]
+        assert {update["sessionId"] for update in updates} <= {first.name}
+        titles = [u["update"]["title"] for u in updates if "title" in u["update"]]
+        assert titles == ([] if request == "session/options" else ["third"])
+    text = [{"type": "text", "text": "more"}]
+    _drive(_msg(3, "session/prompt", sessionId=first.name, prompt=text), sessions)
+    assert prompted == [(first.name, last.name)]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_replacement_that_was_pruned_is_refused_as_a_missing_run(
+    tmp_path: pathlib.Path, version: int
+) -> None:
+    """The reason names the run that is gone; the id beside it is the one the editor sent."""
+    cwd = _repo(tmp_path)
+    first = _record(cwd, "run-AAAAAA", "first", mtime=1, checkpoint=False)
+    _replaced(first, "run-BBBBBB")
+    init = _msg(1, "initialize", protocolVersion=version)
+    reopen = _msg(2, "session/resume", cwd=str(cwd), sessionId=first.name)
+    _hello, refused = _drive(init + b"\n" + reopen, _sessions(None))
+    missing = {"message": f"no recorded run 'run-BBBBBB' in {cwd}"}
+    if version == 1:
+        assert refused["error"] == {"code": -32602, **missing}
+    else:
+        assert refused["error"] == {"code": -32002, **missing, "data": {"sessionId": first.name}}
+
+
 @pytest.mark.parametrize(
     ("version", "method"), [(1, "session/load"), (1, "session/resume"), (2, "session/resume")]
 )

@@ -50,6 +50,7 @@ class LogScan:
             later execution began.
         index_tree: The staged tree at that stop, or an empty id without a measurement.
         undone_to: The fork `/undo` continues the session as; "" when it was never undone.
+        replaced_by: The session an editor's prompt started in this one's place; "" for none.
         provider_error: The last failed driving call's error, the reason behind a
             `provider_error` end; "" when none failed.
         budget: The usage, each amount with one lifetime, as the viewers' fold holds it.
@@ -109,6 +110,7 @@ class LogScan:
     end_tree: str = ""
     index_tree: str = ""
     undone_to: str = ""
+    replaced_by: str = ""
     provider_error: str = ""
     budget: state_types.BudgetView = dataclasses.field(default_factory=state_types.BudgetView)
     credit_readings: tuple[credit_usage.Reading, ...] = ()
@@ -587,6 +589,7 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
         end_tree=end_tree,
         index_tree=index_tree,
         undone_to=life.undone_to,
+        replaced_by=life.replaced_by,
         provider_error=life.provider_error,
         budget=core.budget,
         credit_readings=core.credit_readings,

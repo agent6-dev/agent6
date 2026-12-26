@@ -28,7 +28,7 @@ from agent6.app import frontend, resume
 from agent6.app import reporter as app_reporter
 from agent6.app import run as app_run
 from agent6.app.session import setup as session_setup
-from agent6.sessions import id, ipc_approvals, ipc_steer, journal_types
+from agent6.sessions import event_log, id, ipc_approvals, ipc_steer, journal, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import keymap, operator_images, spawn
 from agent6.ui.acp import frontend as acp_frontend
@@ -331,6 +331,13 @@ class RunBridge:
             if _latest_execution(layout.logs_path) != session.last_execution:
                 ipc_approvals.clear_editor_mcp_answers(layout.session_dir)
             session.last_execution = session.execution_id
+            if session.replaces:
+                # Only a recorded run: a start refused before this would leave a dead pointer.
+                old = dataclasses.replace(layout, session_id=session.replaces)
+                event_log.EventSink(old.logs_path).emit(
+                    journal.SessionReplaced(new_session_id=session.session_id)
+                )
+                session.replaces = ""
             if session.cancelled:
                 self.sessions().cancel(session)
 
@@ -425,7 +432,7 @@ class RunBridge:
                         " this prompt starts a new run"
                     ),
                 )
-                session.session_id = ""
+                session.replaces, session.session_id = session.session_id, ""
             if not session.session_id:
                 # The id `session/new` reserved, unless a run took it meanwhile.
                 state_dir = agent6_paths.state_dir(session.cwd)

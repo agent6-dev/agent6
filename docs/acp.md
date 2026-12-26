@@ -217,6 +217,7 @@ A session is one conversation in one directory.
   It stores the title beside the journal when the run exists, without changing the task.
   A blank title gets `-32602`; a missing session gets `-32002`.
 - `session/resume` opens a conversation on a recorded run by that id, so an editor reopens its thread after a restart.
+  If a later prompt replaced that run, its id opens the replacement.
   Both `session/resume` and `session/load` send the listing's `title` and `updatedAt` in `session_info_update` after any replay.
   `session/resume` refuses a plan, an ask, a run whose worker is alive, or a run `agent6 resume` would refuse.
   It also refuses a run this connection has open for another directory or with a prompt in flight.

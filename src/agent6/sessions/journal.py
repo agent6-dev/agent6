@@ -141,6 +141,15 @@ class ExecutionRef(pydantic.BaseModel, frozen=True, extra="forbid"):
     execution_id: str = pydantic.Field(min_length=1, description="Execution identifier.")
 
 
+class SessionReplaced(Event):
+    """This session left no resume point, so the editor's next prompt started another."""
+
+    TYPE: ClassVar[str] = "session.replaced"
+    new_session_id: str = pydantic.Field(
+        description="Identifier of the session that replaced this one."
+    )
+
+
 class SessionResume(Event):
     """Emitted at the start of every resumed execution."""
 

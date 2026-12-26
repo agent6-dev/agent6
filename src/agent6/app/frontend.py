@@ -166,7 +166,8 @@ class SessionFrontend:
             and counts spend.
         agent6_exe: The agent6 executable to spawn.
         worker_registered: Runs once the execution registered its worker, before it builds a tool:
-            delivers a cancel that arrived earlier and drops editor answers that are not its own.
+            delivers a cancel that arrived earlier, drops editor answers that are not its own and
+            links the run it replaces.
         mcp_servers: Editor servers for this execution only.
         spawn_detached_resume: (cwd, session_id, flags) -> spawns the detached execution under
             this invocation's overrides as CLI options (see `session_setup.override_flags`).
