@@ -52,3 +52,21 @@ def test_longhorizon_scales_both_anthropic_caps(launches: list[list[str]]) -> No
     )
     (argv,) = launches
     assert argv[-4:] == ["--max-usd", "1.25", "--max-tokens-fallback", "1372800"]
+
+
+@pytest.mark.parametrize("mark", ["=", "~"])
+def test_the_openrouter_perf_script_reads_an_exact_and_an_estimated_cost(
+    tmp_path: pathlib.Path, mark: str
+) -> None:
+    """An exact total, which the summary marks `=`, was recorded as 0."""
+    script = pathlib.Path(__file__).parents[2] / "bench" / "perf" / "run_perf_openrouter.sh"
+    (line,) = [row for row in script.read_text().splitlines() if row.startswith("cost=$(")]
+    output = tmp_path / "agent6.stdout"
+    output.write_text(f"  Total: in=10 out=5 cost{mark}$1.23 of $5.00\n")
+    done = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", f'combined="$1"\n{line}\necho "$cost"', "bash", output],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout == "1.23\n"
