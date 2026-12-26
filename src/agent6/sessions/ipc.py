@@ -232,6 +232,15 @@ class StopError(OSError):
     """A stop request could not be read or published."""
 
 
+class DamagedStopError(StopError):
+    """The saved stop request is malformed or unreadable; its text is the path and the reason."""
+
+    @property
+    def remedy(self) -> str:
+        """The error with its fix, as `agent6 resume` and a run that met the record print it."""
+        return f"{self}\nRemove the file, then resume."
+
+
 def read_stop_request(session_dir: pathlib.Path) -> StopRequest | None:
     """Read the saved request, distinguishing absence from a broken record.
 
@@ -242,7 +251,7 @@ def read_stop_request(session_dir: pathlib.Path) -> StopRequest | None:
         The saved request, or None when absent.
 
     Raises:
-        StopError: The record is malformed or unreadable.
+        DamagedStopError: The record is malformed or unreadable.
     """
     path = session_dir / STOP_REQUEST_FILE
     try:
@@ -250,7 +259,7 @@ def read_stop_request(session_dir: pathlib.Path) -> StopRequest | None:
     except FileNotFoundError:
         return None
     except (OSError, pydantic.ValidationError) as exc:
-        raise StopError(f"{path}: {exc}") from exc
+        raise DamagedStopError(f"{path}: {exc}") from exc
 
 
 def request_stop(
@@ -358,6 +367,35 @@ def worker_stop(session_dir: pathlib.Path) -> StopReader:
     if worker.execution is None:
         return StopReader(None, "")
     return StopReader(session_dir, worker.execution)
+
+
+class TerminalWaitStop:
+    """End a terminal's wait on a stop, holding a damaged record until the terminal is restored.
+
+    Raised inside the wait, the error would leave the prompt's rows on the screen, and a prompt
+    that reads an `OSError` as a terminal that went away would swallow it.
+    """
+
+    def __init__(self, session_dir: pathlib.Path) -> None:
+        self._stop = worker_stop(session_dir)
+        self._damaged: DamagedStopError | None = None
+
+    def __call__(self) -> bool:
+        """Return whether a stop of either urgency, or a damaged record of one, ends the wait."""
+        try:
+            return self._stop.interrupted()
+        except DamagedStopError as exc:
+            self._damaged = exc
+            return True
+
+    def check(self) -> None:
+        """Raise the damaged record that ended the wait, once the terminal is the caller's again.
+
+        Raises:
+            DamagedStopError: The wait met a damaged record.
+        """
+        if self._damaged is not None:
+            raise self._damaged
 
 
 # A command's `bg<N>`, or a child's `<parent>-<group>-l<N>`.

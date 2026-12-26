@@ -314,12 +314,13 @@ def _line_reader(
         models: The roles and routes a child's selector can name.
 
     Returns:
-        Reads one line for a prompt; raises `LineSuperseded` once a steer answer is on disk.
+        Reads one line for a prompt; raises `LineSuperseded` once a steer answer is on disk, and
+        `DamagedStopError` once the session's stop record is damaged.
     """
-    stop = ipc.worker_stop(session_dir)
+    stop = ipc.TerminalWaitStop(session_dir)
 
     def arrived() -> bool:
-        return stop.interrupted() or ipc_steer.steer_answer_written(session_dir)
+        return stop() or ipc_steer.steer_answer_written(session_dir)
 
     def arguments(kind: str) -> tuple[str, ...]:
         if kind == "models":
@@ -330,9 +331,18 @@ def _line_reader(
 
     _RECALL.seed(session_dir)
     display = {**offered, **{c: d[:70] for c, (d, _t) in skills.items()}}
-    return lambda p: menu_input.read_line(
-        p, display, _RECALL.lines, arguments=arguments, until=arrived
-    )
+
+    def read(prompt: str) -> str:
+        try:
+            return menu_input.read_line(
+                prompt, display, _RECALL.lines, arguments=arguments, until=arrived
+            )
+        except menu_input.LineSuperseded:
+            # The menu's rows are erased and the terminal is restored: the error can print.
+            stop.check()
+            raise
+
+    return read
 
 
 def pause_menu(

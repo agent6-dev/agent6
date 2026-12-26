@@ -520,6 +520,9 @@ def read_steer_answer(
     Returns:
         The answer, consumed; None after ten minutes, on a stop, or once the front-end has
         stayed dead past `FRONTEND_DEAD_GRACE_S`.
+
+    Raises:
+        DamagedStopError: The session's stop record is malformed or unreadable.
     """
     return ipc.await_answer(
         session_dir / STEER_ANSWER_FILE,

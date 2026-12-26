@@ -20,6 +20,7 @@ import select
 import signal
 import subprocess
 import sys
+import termios
 import time
 from collections.abc import Callable
 from typing import Any
@@ -41,7 +42,7 @@ from agent6.sessions import (
 )
 from agent6.sessions import ipc as sessions_ipc
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
-from agent6.ui.cli import interact, steer_tty
+from agent6.ui.cli import entry, interact, menu_input, steer_tty
 from agent6.viewmodel.session import state as session_state
 
 pytestmark = pytest.mark.filterwarnings(
@@ -672,6 +673,44 @@ def _type_at_prompts(
         code = _reap(pid, deadline)
         os.close(master)
     return code, shown
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
+@pytest.mark.parametrize("damaged", ["now", "", "{}"], ids=["word", "empty", "object"])
+def test_a_damaged_stop_request_ends_the_pause_prompt_with_its_own_error(
+    tmp_path: pathlib.Path, menu: bool, damaged: str
+) -> None:
+    """The plain pause prompt took a damaged stop.request for a terminal that went away.
+
+    The run went on to end as `unexpected StopError ... report it`, as it did from the menu.
+    """
+    session = tmp_path / "run"
+    session.mkdir()
+    target = session / sessions_ipc.STOP_REQUEST_FILE
+
+    def child() -> int:
+        # The pty, past the capture: the menu needs a terminal and the error must show on it.
+        sys.stdin, sys.stdout, sys.stderr = open(0), open(1, "w"), open(2, "w")  # noqa: SIM115
+        process.write_worker_pid(session, os.getpid(), execution="e1")
+        if not menu:
+            menu_input.menu_capable = lambda: False
+        cooked = termios.tcgetattr(0)
+        state = steer_tty.install_steer_sigint(event_log.EventSink(session / "logs.jsonl"), session)
+        # A prompt that returns swallowed the record: only the error ends this wait.
+        code = entry.run_guarded(lambda: 13 if state.prompt() is None else 14)
+        return 0 if code == 1 and termios.tcgetattr(0) == cooked else code or 15
+
+    code, shown = _type_at_prompts(
+        child, (b"[agent6] paused: ", lambda: target.write_text(damaged))
+    )
+    assert code == 0, shown
+    assert (b"Enter=continue" if menu else b"[enter] continue") in shown
+    text = shown.replace(b"\r\n", b"\n")
+    assert f"ERROR: {target}: ".encode() in text, shown
+    assert text.rstrip().endswith(b"\nRemove the file, then resume."), shown
+    assert b"unexpected" not in shown
+    assert target.read_text() == damaged
 
 
 _SCOPED_SUFFIX = b"[y/N/a/d]  (a = allow all for this session, d = deny all for this session): "

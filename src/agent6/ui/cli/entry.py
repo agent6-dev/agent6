@@ -23,7 +23,7 @@ import argcomplete
 from agent6 import errors, host_path, paths
 from agent6.app import reporter as app_reporter
 from agent6.sandbox import jail_launcher
-from agent6.sessions import event_log
+from agent6.sessions import event_log, ipc
 from agent6.ui.cli import common, entry_sessions, entry_work, terminal_guard
 from agent6.ui.cli import parser as cli_parser
 
@@ -48,8 +48,9 @@ def run_guarded(
     """Run an entry point, sorting failures by fault.
 
     An `OperatorError` or a jail that refuses, agent6's git's included, prints as a refusal at
-    exit 2, no traceback. A closed output pipe (`agent6 ... | head`) ends quietly at 141, as
-    SIGPIPE would. Anything else is a bug: one line plus a saved traceback, exit 1;
+    exit 2, no traceback. A damaged stop record that an execution read prints its path, the
+    reason and the fix, exit 1. A closed output pipe (`agent6 ... | head`) ends quietly at 141,
+    as SIGPIPE would. Anything else is a bug: one line plus a saved traceback, exit 1;
     `AGENT6_DEBUG=1` re-raises it.
 
     Args:
@@ -82,6 +83,10 @@ def run_guarded(
             # A sandbox or container that refuses names its own fix: no traceback, no report.
             reporter.error(str(exc))
             return 2
+        except ipc.DamagedStopError as exc:
+            # The file is the operator's to remove: the execution that read it has failed.
+            reporter.error(exc.remedy)
+            return 1
         except BrokenPipeError:
             # The interpreter flushes both streams at exit, and a failed flush turns the exit
             # into 120: /dev/null takes what the closed pipe cannot.

@@ -18,9 +18,10 @@ from agent6 import portable
 from agent6.app import execution_finish, stop
 from agent6.sandbox import jail_sweep
 from agent6.sessions import event_log, ipc, ipc_steer, journal, process
-from agent6.ui.cli import child_agent, session_prompt
+from agent6.ui.cli import child_agent, entry, session_prompt
 from agent6.viewmodel import listing
 from tests import launch_env
+from tests.unit import test_ask_followup as ask_followup
 from tests.unit import test_parent_stop as parent_stop
 from tests.unit import test_stop_reply as stop_reply
 from tests.unit import test_stop_session as stop_session
@@ -101,6 +102,61 @@ def test_publication_failure(
     else:
         assert target.read_text() == failure
         assert "stop.request" in outcome.message
+
+
+_DAMAGED = pytest.mark.parametrize("damaged", ["now", "", "{}"], ids=["word", "empty", "object"])
+
+
+def _damaged_text(directory: pathlib.Path) -> str:
+    """Return what a surface prints for the session's damaged stop record."""
+    with pytest.raises(ipc.DamagedStopError) as damaged:
+        ipc.read_stop_request(directory)
+    assert str(damaged.value).startswith(f"{directory / ipc.STOP_REQUEST_FILE}: ")
+    return f"ERROR: {damaged.value}\nRemove the file, then resume.\n"
+
+
+@_DAMAGED
+def test_resume_refuses_a_damaged_stop_request_and_names_it(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    damaged: str,
+) -> None:
+    """`agent6 resume` started the execution, which ended as `unexpected StopError`."""
+    with launch_env.scripted_provider(["One."]) as (url, calls):
+        asks = ask_followup._prepare(tmp_path, monkeypatch, url)
+        assert entry.cli_main(["ask", "--session-id", "kept", "What does notes.txt say?"]) == 0
+        target = asks / "kept" / ipc.STOP_REQUEST_FILE
+        target.write_text(damaged)
+        journal_before = (asks / "kept" / "logs.jsonl").read_bytes()
+        capsys.readouterr()
+
+        assert entry.cli_main(["resume", "kept", "--steer", "How long is it?"]) == 2
+        told = capsys.readouterr()
+        assert told.err.endswith(_damaged_text(asks / "kept"))
+        assert "unexpected" not in told.out + told.err
+        # Nothing started and nothing was removed: the session resumes once the file is gone.
+        assert target.read_text() == damaged and len(calls) == 1
+        assert (asks / "kept" / "logs.jsonl").read_bytes() == journal_before
+        target.unlink()
+        assert entry.cli_main(["resume", "kept", "--steer", "How long is it?"]) == 0
+
+
+@_DAMAGED
+def test_a_wait_for_a_front_ends_steer_fails_on_a_damaged_stop_request_by_name(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], damaged: str
+) -> None:
+    """A run waiting on its front-end's steer ended as `unexpected StopError ... report it`."""
+    process.write_worker_pid(tmp_path, os.getpid(), execution="e1")
+    process.register_frontend(tmp_path, os.getpid())
+    (tmp_path / ipc.STOP_REQUEST_FILE).write_text(damaged)
+
+    def wait() -> int:
+        return 0 if ipc_steer.read_steer_answer(tmp_path) is None else 13
+
+    assert entry.run_guarded(wait) == 1
+    assert capsys.readouterr().err == _damaged_text(tmp_path)
+    assert (tmp_path / ipc.STOP_REQUEST_FILE).read_text() == damaged
 
 
 @pytest.mark.parametrize("replace_child", [False, True])

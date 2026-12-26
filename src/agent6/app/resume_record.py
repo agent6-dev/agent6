@@ -22,7 +22,7 @@ from agent6.app.parallel import resume as child_resume
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.harness import loop_snapshot
-from agent6.sessions import child_dispatch, id, ipc_questions, ipc_requests, ipc_steer
+from agent6.sessions import child_dispatch, id, ipc, ipc_questions, ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read, worktree_ops
@@ -190,8 +190,8 @@ def find_resume(
         The session and what its manifest settles.
 
     Raises:
-        preflight.SessionRefusedError: The steer, the id, the manifest, the child authority
-            or the worktree refused.
+        preflight.SessionRefusedError: The steer, the id, the manifest, a damaged stop
+            record, the child authority or the worktree refused.
     """
     launch = child_launch.read()
     # A continued child writes to its bound record but executes with its clone's state.
@@ -220,6 +220,12 @@ def find_resume(
         caps = (budget_overrides or session_setup.BudgetOverrides()).over(manifest.budget)
     except sessions_manifest.ManifestError as exc:
         reporter.error(f"cannot resume {layout.session_id}: {exc}")
+        raise preflight.SessionRefusedError(2) from exc
+    # The execution's first stop check reads the record: a damaged one would end it as a crash.
+    try:
+        ipc.read_stop_request(layout.session_dir)
+    except ipc.DamagedStopError as exc:
+        reporter.error(exc.remedy)
         raise preflight.SessionRefusedError(2) from exc
     # A parked run has not started yet. Only a run with an opening job can take a task.
     if allow_task and (mode != "run" or manifest.parked_task) and directive.parse_task(steer):
