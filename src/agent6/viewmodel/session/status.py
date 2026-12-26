@@ -385,7 +385,7 @@ def _waiting_reason(facts: StatusFacts) -> str:
 
 
 def status_for_session_dir(
-    session_dir: pathlib.Path, facts: StatusFacts
+    session_dir: pathlib.Path, facts: StatusFacts, *, whole_reason: bool = False
 ) -> tuple[str, format.StatusReason]:
     """Decide the status word and detail for a session that has a dir on disk.
 
@@ -398,14 +398,56 @@ def status_for_session_dir(
     Args:
         session_dir: The session's state dir.
         facts: The event-derived facts from either reader.
+        whole_reason: Keep the whole reason of a manifest that cannot be read, which a status
+            cell cuts to 60 characters.
 
     Returns:
-        The `(word, detail)` pair; a record in a manifest version this agent6 does not read
-        is "unreadable" with the versions named, whatever the journal says.
+        The `(word, detail)` pair; a session whose manifest cannot be read is "unreadable"
+        with the reason, whatever the journal says, and one with a live worker keeps its word
+        and detail with the reason after them.
     """
-    if (mismatch := sessions_manifest.version_mismatch(session_dir)) is not None:
-        return "unreadable", format.clip_cell(mismatch, 60)
     live = process.worker_is_alive(session_dir)
+    manifest: sessions_manifest.SessionManifest | None = None
+    unreadable = ""
+    try:
+        manifest = sessions_manifest.read_manifest(session_dir)
+    except sessions_manifest.ManifestError as exc:
+        # A manifest that is not written yet is no unreadable one.
+        if (session_dir / sessions_manifest.MANIFEST_NAME).exists():
+            unreadable = str(exc) if whole_reason else format.clip_cell(str(exc), 60)
+    if unreadable and not live:
+        return "unreadable", unreadable
+    word, reason = _recorded_status(session_dir, facts, manifest, live=live)
+    if unreadable:
+        reason = _with_note(reason, f"unreadable manifest: {unreadable}")
+    return word, reason
+
+
+def _with_note(reason: format.StatusReason, note: str) -> format.StatusReason:
+    """Return a status detail with a note after it, its stop code still apart."""
+    if isinstance(reason, format.StopCode):
+        return dataclasses.replace(reason, detail=" · ".join(filter(None, (reason.detail, note))))
+    return " · ".join(filter(None, (reason, note)))
+
+
+def _recorded_status(
+    session_dir: pathlib.Path,
+    facts: StatusFacts,
+    manifest: sessions_manifest.SessionManifest | None,
+    *,
+    live: bool,
+) -> tuple[str, format.StatusReason]:
+    """Decide the word and detail from the journal's facts, the session's files and its worker.
+
+    Args:
+        session_dir: The session's state dir.
+        facts: The event-derived facts from either reader.
+        manifest: The session's manifest, None when it is missing or cannot be read.
+        live: Whether the session's worker is alive.
+
+    Returns:
+        The `(word, detail)` pair.
+    """
     if facts.operator_blocked and live:
         # Before session.start too: a run asks about uncommitted changes before it starts, and a
         # resume asks before its own execution begins, while the journal still ends in a stop.
@@ -430,7 +472,7 @@ def status_for_session_dir(
             else " · ".join(filter(None, (reason, *notes)))
         )
     elif not facts.started:
-        word, reason = unstarted_status(session_dir)
+        word, reason = _unstarted_status(session_dir, manifest, live=live)
     elif not live:
         return "dead", " · ".join(
             _pending_notes(facts.pending_questions, session_dir, " for the resume")
@@ -439,10 +481,9 @@ def status_for_session_dir(
         word = "in review" if facts.in_review else "running"
         reason = " · ".join(_pending_notes(facts.pending_questions, session_dir, ""))
     if word in LIVE_STATUS_WORDS and (note := _stop_note(session_dir)):
-        reason = f"{reason} · {note}" if reason else note
+        reason = _with_note(reason, note)
     if (steer := queued_steer(session_dir)) is not None:
-        note = queued_steer_note(*steer)
-        reason = f"{reason} · {note}" if reason else note
+        reason = _with_note(reason, queued_steer_note(*steer))
     return word, reason
 
 
@@ -503,29 +544,27 @@ def _pending_notes(pending: int, session_dir: pathlib.Path, saved_suffix: str) -
     return notes
 
 
-def unstarted_status(session_dir: pathlib.Path) -> tuple[str, str]:
+def _unstarted_status(
+    session_dir: pathlib.Path, manifest: sessions_manifest.SessionManifest | None, *, live: bool
+) -> tuple[str, str]:
     """Decide the status of a session before any session.start.
 
     A live worker is still in preflight ("starting"). Without one, the dir is a parked
-    submission, a manifest that fails to parse ("unreadable"), a worker that died
-    launching (its pid file survives the kill: "dead", since a killed preflight spent
-    real dollars) or a never-started dir ("created").
+    submission, a worker that died launching (its pid file survives the kill: "dead", since a
+    killed preflight spent real dollars) or a never-started dir ("created").
 
     Args:
         session_dir: The session's state dir.
+        manifest: The session's manifest, None when it is missing or cannot be read.
+        live: Whether the session's worker is alive.
 
     Returns:
         The `(word, detail)` pair.
     """
-    if process.worker_is_alive(session_dir):
+    if live:
         return "starting", ""
-    if (session_dir / sessions_manifest.MANIFEST_NAME).is_file():
-        try:
-            manifest = sessions_manifest.read_manifest(session_dir)
-        except sessions_manifest.ManifestError as exc:
-            return "unreadable", format.clip_cell(str(exc), 60)
-        if manifest.parked is not None:
-            return PARKED_WORD, manifest.parked.reason
+    if manifest is not None and manifest.parked is not None:
+        return PARKED_WORD, manifest.parked.reason
     if process.read_worker_pid(session_dir) is not None:
         return "dead", "died launching"
     return "created", ""

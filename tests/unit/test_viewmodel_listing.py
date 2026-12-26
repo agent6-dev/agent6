@@ -1984,7 +1984,7 @@ def unreadable_record(session_dir: pathlib.Path, damage: str) -> None:
     """Write an ended run's record as agent6 does, then make its manifest unreadable.
 
     `newer` claims the next format version, as a newer agent6 writes it; `torn` cuts the file
-    in half, as a crash in the middle of a write leaves it.
+    in half, as a crash in the middle of a write leaves it; `wrong` gives a key another type.
     """
     ended_record(session_dir)
     path = session_dir / sessions_manifest.MANIFEST_NAME
@@ -1994,12 +1994,14 @@ def unreadable_record(session_dir: pathlib.Path, damage: str) -> None:
         record["version"] = sessions_manifest.MANIFEST_VERSION + 1
         record["agent6_version"] = "99.0.0"
         text = json.dumps(record, indent=2) + "\n"
+    elif damage == "wrong":
+        text = json.dumps(json.loads(text) | {"base_sha": 5})
     else:
         text = text[: len(text) // 2]
     path.write_text(text, encoding="utf-8")
 
 
-@pytest.mark.parametrize("damage", ["newer", "torn"])
+@pytest.mark.parametrize("damage", ["newer", "torn", "wrong"])
 def test_a_record_whose_manifest_cannot_be_read_refuses_resume_and_says_why(
     tmp_path: pathlib.Path, damage: str
 ) -> None:
@@ -2015,6 +2017,8 @@ def test_a_record_whose_manifest_cannot_be_read_refuses_resume_and_says_why(
             f"unreadable manifest: newer record: upgrade agent6 (manifest version {newer} from"
             f" agent6 99.0.0; this agent6 reads version {sessions_manifest.MANIFEST_VERSION})"
         )
+    if damage == "wrong":
+        assert reason == "unreadable manifest: base_sha: Input should be a valid string"
     assert reason.startswith("unreadable manifest: ")
     assert wire.manifest_header(session, repo=None) == {"unreadable": reason}
     assert wire.session_snapshot(session)["unreadable"] == reason

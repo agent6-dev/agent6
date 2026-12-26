@@ -513,26 +513,6 @@ def _read_fields(session_dir: pathlib.Path) -> dict[str, object]:
     return data
 
 
-def version_mismatch(session_dir: pathlib.Path) -> str | None:
-    """Return the note for a manifest version this agent6 does not read; None for any other file.
-
-    A version read only: the status decision asks this on every refresh, and a corrupt
-    or missing file is the full reader's business.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        The note naming both versions, the writer, and an upgrade when a newer agent6 wrote
-        it, or None.
-    """
-    try:
-        data = _read_fields(session_dir)
-    except ManifestError:
-        return None
-    return _mismatch_note(data)
-
-
 def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
     """Parse a session's manifest.json.
 
@@ -545,7 +525,7 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
     Raises:
         ManifestError: The file cannot be read, is not JSON (a truncated file, a torn UTF-8
             tail), is not a JSON object, carries a version this agent6 does not read, or
-            fails validation.
+            fails validation, named by each key and its fault.
     """
     data = _read_fields(session_dir)
     if (mismatch := _mismatch_note(data)) is not None:
@@ -554,7 +534,8 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
     try:
         return SessionManifest.model_validate(data)
     except pydantic.ValidationError as exc:
-        raise ManifestError(str(exc)) from exc
+        faults = ((".".join(map(str, e["loc"])), e["msg"]) for e in exc.errors())
+        raise ManifestError("; ".join(": ".join(filter(None, fault)) for fault in faults)) from exc
 
 
 def replayed_preset(session_dir: pathlib.Path) -> str:

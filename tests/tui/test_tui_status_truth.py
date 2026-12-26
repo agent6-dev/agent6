@@ -26,14 +26,19 @@ import pytest
 from textual import app as textual_app
 from textual import screen, widgets
 
+from agent6 import paths
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_presets
 from agent6.config import model as config_model
 from agent6.models import choices
 from agent6.sessions import ipc_steer, process
+from agent6.sessions import manifest as sessions_manifest
 from agent6.ui import spawn
+from agent6.ui.cli import entry
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, dashboard_header
+from agent6.ui.tui import home as tui_home
+from agent6.ui.web import model as web_model
 from agent6.viewmodel import format, tail
 from agent6.viewmodel.session import view as state_view
 from tests.tui import waits
@@ -168,6 +173,9 @@ def test_end_hold_title_uses_the_listing_label(
     if unreadable:
         (d / "manifest.json").write_text("not JSON")
     app._refresh_dir_status()
+    if unreadable:  # the status reads the record on every beat
+        assert "work · unreadable · Expecting value: " in app.screen_title("conversation")
+        return
     assert "unmerged" in app.screen_title("conversation")  # re-read every few beats, not each
     app._manifest_due = 0.0
     app._refresh_dir_status()
@@ -498,8 +506,65 @@ def test_an_unreadable_run_tells_the_truth_on_the_stream_pane(tmp_path: pathlib.
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("state", ["ran", "unstarted", "live"])
+@pytest.mark.parametrize("damage", ["newer", "torn", "wrong"])
+def test_every_surface_says_that_a_session_has_a_manifest_it_cannot_read(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    damage: str,
+    state: str,
+) -> None:
+    """A session that ran read `failed` or `running`, with no word about its broken record."""
+    from tests.unit import test_viewmodel_listing
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    session = paths.state_dir(repo) / "sessions" / "runs" / "stuck-AAA111"
+    test_viewmodel_listing.unreadable_record(session, damage)
+    journal = session / "logs.jsonl"
+    if state == "unstarted":
+        journal.unlink()
+    elif state == "live":
+        journal.write_text('{"type": "session.start", "mode": "run", "user_task": "t"}\n')
+        process.write_worker_pid(session, os.getpid())
+    with pytest.raises(sessions_manifest.ManifestError) as raised:
+        sessions_manifest.read_manifest(session)
+    whole = str(raised.value)
+    assert damage != "wrong" or whole == "base_sha: Input should be a valid string"
+    lead = "running · unreadable manifest: " if state == "live" else "unreadable · "
+    # The views share one status, whose reason is cut to 60 characters.
+    label = lead + format.clip_cell(whole, 60)
+
+    assert entry.main(["sessions", "list"]) == 0
+    assert f"  {label}  " in capsys.readouterr().out
+    (row,) = web_model.hub_payload(repo)["sessions"]
+    assert row["status_label"] == label
+
+    async def scenario() -> None:
+        app = tui_home.Agent6HomeApp(paths.state_dir(repo), repo)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            table = app.screen.query_one("#sessions", widgets.DataTable)
+            assert str(table.get_row_at(0)[1]) == label
+
+    asyncio.run(scenario())
+
+    assert entry.main(["sessions", "show", session.name]) == 0
+    out = capsys.readouterr().out
+    (line,) = [text for text in out.splitlines() if text.startswith("status:")]
+    worker = f"  (worker pid {os.getpid()} alive)" if state == "live" else ""
+    assert line == f"status:     {lead}{whole}{worker}"
+    assert out.count(whole) == 1 and "\nresume" not in out
+    assert entry.main(["sessions", "show", session.name, "--json"]) == 0
+    facts = json.loads(capsys.readouterr().out)
+    assert (facts["status"], facts["status_label"]) == (lead.partition(" ")[0], lead + whole)
+    assert facts["status_detail"] == ("" if state == "live" else whole)
+
+
 @pytest.mark.parametrize("width", [80, 60])
-@pytest.mark.parametrize("damage", ["newer", "torn"])
+@pytest.mark.parametrize("damage", ["newer", "torn", "wrong"])
 def test_a_run_whose_manifest_cannot_be_read_says_why_in_its_composer(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, damage: str, width: int
 ) -> None:
@@ -1949,7 +2014,7 @@ def test_header_continuation_keeps_original_task(
             app._manifest_due = 0.0
             app._refresh_dir_status()
             app._refresh_dir_status()
-            assert reads == 1
+            assert reads == 3  # the status on each beat, the header on one
 
     asyncio.run(scenario())
 

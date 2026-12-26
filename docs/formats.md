@@ -1604,7 +1604,7 @@ Source: `ui.cli.sessions_show._cmd_status`.
 - `preset` (`str | None`): The launch preset, or null when absent.
 - `status` (`str`): The lifecycle status word shared with listings.
 - `status_label` (`str`): The rendered status with mode and unmerged marks.
-- `status_detail` (`str`): The diagnostic or next action explaining the status.
+- `status_detail` (`str`): The diagnostic or next action explaining the status; for `unreadable`, why the manifest cannot be read.
 - `end_summary` (`str | None`): The journaled closing sentence, or null when absent.
 - `alive` (`bool`): Whether the recorded worker identity is alive.
 - `pid` (`int | None`): The recorded worker process identifier, or null when unreadable.

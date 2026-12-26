@@ -109,7 +109,7 @@ def _status_state(
     cell = row.merge.status_label(row.mode, row.status, row.detail)
     if word == "unreadable":
         # The record, not the journal, decides: a newer or corrupt manifest names itself.
-        return word, cell, format.dead_run_note(word, reason)[0]
+        return word, cell, str(reason)
     if scan.finished:
         if scan.stop_reason == "provider_error":
             return word, cell, status.provider_error_detail(scan.end_summary, scan.provider_error)
@@ -330,7 +330,8 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
         preset: The launch preset, or null when absent.
         status: The lifecycle status word shared with listings.
         status_label: The rendered status with mode and unmerged marks.
-        status_detail: The diagnostic or next action explaining the status.
+        status_detail: The diagnostic or next action explaining the status; for `unreadable`,
+            why the manifest cannot be read.
         end_summary: The journaled closing sentence, or null when absent.
         alive: Whether the recorded worker identity is alive.
         pid: The recorded worker process identifier, or null when unreadable.
@@ -415,10 +416,15 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
     )
     repo = pathlib.Path.cwd()
     tips = ref_read.run_ref_tips(repo)
-    summary = listing.summarize_session_dir(target, branch_tips=tips, repo=repo)
+    summary = listing.summarize_session_dir(target, branch_tips=tips, repo=repo, whole_reason=True)
     children = sessions_children.read_children(target, tips=tips)
     status, status_cell, status_detail = _status_state(summary, scan, last_age=last_age)
-    state = f"{status_cell} ({status_detail})" if status_detail else status_cell
+    # The cell of an unreadable record holds the whole detail already.
+    state = (
+        f"{status_cell} ({status_detail})"
+        if status_detail and status != "unreadable"
+        else status_cell
+    )
 
     def status_json() -> StatusJSON:
         """Return the public status payload."""

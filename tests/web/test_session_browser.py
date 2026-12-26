@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 from collections.abc import Callable
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6 import paths
-from agent6.sessions import event_log, ipc_approvals
+from agent6.sessions import event_log, ipc_approvals, process
 from tests.unit import test_approval_policy
 from tests.web import geometry, session_logs, test_files_preview_browser, test_web_browser
 
@@ -503,7 +504,7 @@ def test_a_phones_resume_pickers_fold_behind_one_line_that_names_their_picks(
 
 
 @pytest.mark.parametrize("width", [1280, 390])
-@pytest.mark.parametrize("damage", ["newer", "torn"])
+@pytest.mark.parametrize("damage", ["newer", "torn", "wrong"])
 def test_a_run_whose_manifest_cannot_be_read_closes_its_composer_and_says_why(
     open_page: Callable[[int], tuple[Page, list[str]]],
     port: int,
@@ -539,6 +540,36 @@ def test_a_run_whose_manifest_cannot_be_read_closes_its_composer_and_says_why(
         button = page.locator(".actions button", has_text=re.compile(f"^{name}$"))
         expect(button).to_be_disabled()
         expect(button).to_have_attribute("title", reason)
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    row = page.locator(".item", has_text="stuck-AAA111")
+    expect(row).to_contain_text(f"unreadable · {reason.removeprefix('unreadable manifest: ')[:59]}")
+    assert not errors
+
+
+def test_a_live_run_whose_manifest_cannot_be_read_says_so_and_keeps_stop_and_steer(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """Its row and its page read `running` alone; both controls ask only for a live worker."""
+    from playwright.sync_api import expect
+
+    from tests.unit import test_viewmodel_listing
+
+    session = paths.state_dir(tmp_path) / "sessions" / "runs" / "stuck-AAA111"
+    test_viewmodel_listing.unreadable_record(session, "wrong")
+    (session / "logs.jsonl").write_text('{"type": "session.start", "mode": "run"}\n')
+    process.write_worker_pid(session, os.getpid())
+    said = "running · unreadable manifest: base_sha: Input should be a valid string"
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    expect(page.locator(".item", has_text="stuck-AAA111")).to_contain_text(said)
+    page.goto(f"http://127.0.0.1:{port}/#/session/stuck-AAA111")
+    expect(page.get_by_text(said)).to_be_visible()
+    expect(page.locator(".composer textarea")).to_be_enabled()
+    actions = page.locator(".actions button")
+    for name in ("Stop now", "Stop after turn"):
+        expect(actions.filter(has_text=name)).to_be_enabled()
+    for name in ("Compact", "Clear"):
+        expect(actions.filter(has_text=name)).to_be_hidden()
     assert not errors
 
 

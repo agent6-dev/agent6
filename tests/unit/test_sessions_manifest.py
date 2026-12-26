@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import pathlib
 
+import pydantic
 import pytest
 
 from agent6.sessions import manifest as sessions_manifest
@@ -286,7 +287,27 @@ def test_a_manifest_from_before_the_version_reset_reads_older(
     with pytest.raises(sessions_manifest.ManifestError) as raised:
         sessions_manifest.read_manifest(tmp_path)
     assert str(raised.value) == note
-    assert sessions_manifest.version_mismatch(tmp_path) == note
+
+
+def test_a_manifest_that_fails_validation_names_each_key_and_its_fault(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reason was pydantic's report: four lines a fault, with its type, value and a link."""
+    _write(tmp_path, {"base_sha": 5, "models": {"driver": {"effort": 5}}})
+    with pytest.raises(sessions_manifest.ManifestError) as raised:
+        sessions_manifest.read_manifest(tmp_path)
+    fault = "Input should be a valid string"
+    assert str(raised.value) == f"base_sha: {fault}; models.driver.effort: {fault}"
+
+    def whole_record(_data: object) -> object:
+        raise pydantic.ValidationError.from_exception_data(
+            "SessionManifest", [{"type": "missing", "loc": (), "input": {}}]
+        )
+
+    monkeypatch.setattr(sessions_manifest.SessionManifest, "model_validate", whole_record)
+    with pytest.raises(sessions_manifest.ManifestError) as raised:
+        sessions_manifest.read_manifest(tmp_path)
+    assert str(raised.value) == "Field required"
 
 
 def test_rewriting_an_older_manifest_upgrades_it(

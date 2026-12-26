@@ -1507,10 +1507,10 @@ def test_task_identity_survives_missing_or_invalid_manifest(
     assert payload["continued_task"] == ""
 
 
-def test_snapshot_reads_manifest_once(
+def test_the_facts_of_a_snapshot_share_one_manifest_read(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Task, mode and policy share the snapshot's manifest read."""
+    """Task, mode and policy share a read; the status decision makes its own."""
     from agent6.sessions import manifest
 
     original = manifest.read_manifest
@@ -1525,7 +1525,7 @@ def test_snapshot_reads_manifest_once(
     monkeypatch.setattr(manifest, "read_manifest", counted)
     folded = viewmodel_state.fold_session([{"type": "session.start", "user_task": "original task"}])
     state_view.session_state_as_dict(folded, tmp_path)
-    assert calls == 1
+    assert calls == 2
 
 
 def test_a_journal_written_before_the_turn_rename_keeps_its_commit_turns() -> None:

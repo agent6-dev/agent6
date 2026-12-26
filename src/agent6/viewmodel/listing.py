@@ -790,6 +790,7 @@ def summarize_session_dir(
     *,
     branch_tips: Mapping[str, str] | None = None,
     repo: pathlib.Path | None = None,
+    whole_reason: bool = False,
 ) -> SessionSummary:
     """Fold a session dir's journal and manifest into one listing row.
 
@@ -802,6 +803,7 @@ def summarize_session_dir(
         branch_tips: The caller's `ref_read.run_ref_tips` snapshot; with it the row says
             whether the chain or branch still holds commits no merge stamped, without
             it `unmerged` stays False (no mark, never a wrong one).
+        whole_reason: Keep the whole reason of a manifest that cannot be read.
 
     Returns:
         The row.
@@ -819,7 +821,9 @@ def summarize_session_dir(
             mode = manifest.mode or mode
     if mode == "?" and not label.task:
         label = session_status.TaskLabel("(no logs)")
-    word, reason = session_status.status_for_session_dir(session_dir, scan.status_facts())
+    word, reason = session_status.status_for_session_dir(
+        session_dir, scan.status_facts(), whole_reason=whole_reason
+    )
     lineage = manifest.parallel if manifest is not None else None
     missing = sessions_manifest.worktree_blocker(manifest.worktree) if manifest else ""
     # Prune removes a merged session's worktree: nothing is missing then.

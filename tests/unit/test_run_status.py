@@ -1584,7 +1584,7 @@ def test_show_says_why_a_dead_run_with_no_snapshot_cannot_be_resumed(
 def test_show_names_why_a_run_whose_manifest_broke_cannot_be_resumed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A torn manifest's run read `resume with: agent6 resume <id>`, a command that refuses it."""
+    """A torn manifest's run read `failed`, and its reason stood on the `resume:` line alone."""
     from agent6.ui.cli import entry
     from tests.unit import test_viewmodel_listing
 
@@ -1592,13 +1592,12 @@ def test_show_names_why_a_run_whose_manifest_broke_cannot_be_resumed(
     test_viewmodel_listing.unreadable_record(d, "torn")
     assert sessions_show._cmd_status("winsome-dawn") == 0
     out = capsys.readouterr().out
-    assert "status:     failed · provider error" in out
-    assert "resume with:" not in out
-    (line,) = [ln for ln in out.splitlines() if ln.startswith("resume:")]
-    reason = line.removeprefix("resume:").strip()
-    assert reason.startswith("unreadable manifest: ")
+    assert "resume" not in out
+    (line,) = [ln for ln in out.splitlines() if ln.startswith("status:")]
+    reason = line.removeprefix("status:     unreadable · ")
     assert entry.main(["resume", "winsome-dawn-YWH5ZS"]) == 2
-    assert reason.removeprefix("unreadable manifest: ") in capsys.readouterr().err
+    refusal = f"cannot resume winsome-dawn-YWH5ZS: {reason}\n"
+    assert capsys.readouterr().err.endswith(refusal)
 
 
 def test_show_json_carries_the_points_earlier_executions_banked(
