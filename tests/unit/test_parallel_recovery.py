@@ -887,6 +887,31 @@ def test_a_child_the_resumed_parent_stops_names_its_parent(
     assert res.end.words == "stopped by its parent"
 
 
+def test_a_started_child_without_its_manifest_keeps_its_clone_in_recovery(
+    short_repo: pathlib.Path,
+) -> None:
+    """A started child's missing manifest raised out of recovery and stopped the parent's resume."""
+    repo = short_repo / "repo"
+    child_env.init_repo(repo)
+    cfg = child_env.config()
+    clone = worktrees.child_worktree_root(cfg, repo, "parent-p1") / "child-1"
+    child_env.git(repo, "clone", "-q", str(repo), str(clone))
+    record = child_env.create_record(repo, "parent-p1-l1", parent="parent")
+    with (record / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write('{"type":"budget.update","usd_total":1.25}\n')
+    (record / "manifest.json").unlink()
+    (res,) = child_results.recover_children(
+        "parent-p1",
+        [record.name],
+        cfg=cfg,
+        origin=repo,
+        record_state=paths.state_dir(repo),
+    )
+    assert f"its work is kept in {clone}" in res.import_error
+    assert res.usage is not None and res.usage.usd == 1.25
+    assert (clone / ".git").is_dir()
+
+
 @pytest.mark.parametrize("stage", ["clone", "launch", "prefix", "preflight", "manifest"])
 def test_interrupted_launch_reports_the_reason_and_what_remains(
     short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str

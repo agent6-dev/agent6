@@ -316,7 +316,7 @@ def recover_children(
             res = child_records.Launched(spec, child_dir, branch)
             try:
                 imported = parallel_results.import_child(res, origin, None, cfg, continuing=True)
-            except child_repo.ChildRepoError as exc:
+            except (child_repo.ChildRepoError, sessions_manifest.ManifestError) as exc:
                 results.append(
                     unimported(res, origin, f"{exc}; its work is kept in {spec.worktree}")
                 )
