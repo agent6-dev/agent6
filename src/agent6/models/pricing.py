@@ -119,8 +119,8 @@ def lookup_price(
 ) -> Quote | None:
     """Read a bound price without touching the network.
 
-    The standard tier (`default` on the wire) reads the listing's unqualified rates when the
-    listing has no row for that tier; `flex` and `priority` read only their own rows.
+    The `default` tier reads the listing's unqualified rates when the listing has no row for
+    that tier; `flex` and `priority` read only their own rows.
 
     Args:
         route: The provider and model that receive the call.
@@ -224,7 +224,7 @@ def _listed_price(
     if tier is None and isinstance(
         entry, (provider_config.OpenAIProviderEntry, provider_config.ResponsesProviderEntry)
     ):
-        tier = entry.wire_tier
+        tier = entry.service_tier
     models = set(listing_store.model_ids(data) or ())
     model = route.model
     if model not in models and source != route.provider and "/" not in model:

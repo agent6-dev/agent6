@@ -38,13 +38,8 @@ EffortSetting = Literal["auto", "off", "low", "medium", "high", "xhigh", "max"]
 EffortPick = Literal["inherit", "auto", "off", "low", "medium", "high", "xhigh", "max"]
 # When the harness runs the verify gate itself.
 VerifyWhen = Literal["finish", "turn", "never"]
-ServiceTier = Literal["standard", "flex", "fast", "auto"]
-TIER_WIRE: dict[ServiceTier, str] = {
-    "standard": "default",
-    "flex": "flex",
-    "fast": "priority",
-    "auto": "auto",
-}
+# The API's own words, sent, logged and priced as written.
+ServiceTier = Literal["default", "flex", "priority", "auto"]
 # Per backend, the request paths each agent6 setting writes. A provider's `extra_body` that
 # names one of a setting's paths takes that setting over for the provider's calls.
 SETTING_WIRE_PATHS: dict[str, dict[str, tuple[str, ...]]] = {

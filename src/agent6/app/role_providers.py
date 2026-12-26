@@ -396,7 +396,7 @@ def _provider_from_entry(
             provider_name=provider_name,
             setting_keys=setting_keys,
             reasoning_effort=effort,
-            service_tier=entry.wire_tier,
+            service_tier=entry.service_tier,
             credential=credential,
             auth_observer=auth_observer,
         )
@@ -421,7 +421,7 @@ def _provider_from_entry(
         provider_name=provider_name,
         setting_keys=setting_keys,
         reasoning_effort=effort,
-        service_tier=entry.wire_tier,
+        service_tier=entry.service_tier,
         credential=credential,
         auth_observer=auth_observer,
         retry_observer=observe_retry if events is not None else None,

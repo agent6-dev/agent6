@@ -233,7 +233,7 @@ class BudgetTracker:
             self._per_model.setdefault(route, budget_usage.ModelUsage()).calls += 1
 
     def _call_quote(self, route: kinds.ModelRoute, serving: kinds.Serving) -> pricing.Quote | None:
-        """Return the served tier's quote, or None for an unconfirmed non-standard request."""
+        """Return the served tier's quote, or None for an unconfirmed tier other than `default`."""
         if serving.requested_tier not in (None, "default") and serving.tier is None:
             return None
         key = (route, serving.canonical_tier)

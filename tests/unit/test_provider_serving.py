@@ -13,6 +13,7 @@ import pytest
 from agent6 import budget, budget_summary, kinds
 from agent6.app import preflight, role_providers
 from agent6.config import model as config_model
+from agent6.config import validation
 from agent6.models import cache
 from agent6.providers import provider_types
 from agent6.sessions import event_log
@@ -133,14 +134,14 @@ def test_serving_an_alias_is_a_recorded_fact_not_a_failure(
 @pytest.mark.parametrize("backend", ["openai", "responses"])
 @pytest.mark.parametrize("stream", [True, False])
 @pytest.mark.parametrize(
-    ("tier", "asked", "served", "ok"),
+    ("tier", "served", "ok"),
     [
-        ("fast", "priority", "priority", True),
-        ("fast", "priority", "fast", True),
-        ("auto", "auto", "flex", True),
-        ("standard", "default", "priority", False),
-        ("flex", "flex", "default", False),
-        (None, None, "priority", True),
+        ("priority", "priority", True),
+        ("priority", "fast", True),
+        ("auto", "flex", True),
+        ("default", "priority", False),
+        ("flex", "default", False),
+        (None, "priority", True),
     ],
 )
 def test_service_tier_is_enforced_after_accounting(
@@ -148,7 +149,6 @@ def test_service_tier_is_enforced_after_accounting(
     backend: str,
     stream: bool,
     tier: str | None,
-    asked: str | None,
     served: str,
     ok: bool,
 ) -> None:
@@ -165,7 +165,7 @@ def test_service_tier_is_enforced_after_accounting(
             ) as exc:
                 worker.call(system="s", messages=[])
             assert exc.value.fatal
-    assert [c.get("service_tier") for c in calls] == [asked]
+    assert [c.get("service_tier") for c in calls] == [tier]
     transcript, rows = _records(tmp_path)
     assert transcript["response"]["body"]["service_tier"] == served
     assert [r["type"] for r in rows] == ["model.attempt", "model.result"]
@@ -177,7 +177,7 @@ def test_service_tier_is_enforced_after_accounting(
             r["input_tokens"],
             r["served_model"],
         )
-        == (asked, served, ok, 10, "m")
+        == (tier, served, ok, 10, "m")
         for r in rows
     )
     assert worker.budget.snapshot().unmetered_tokens == 12
@@ -189,7 +189,7 @@ def test_a_tier_refusal_names_the_key_and_keeps_the_reason(
 ) -> None:
     error = {"param": "service_tier", "message": "The account cannot use priority."}
     with provider_endpoint.serve({"error": error}, status=400) as (url, calls):
-        worker = _worker(tmp_path, url, backend, stream, service_tier="fast")
+        worker = _worker(tmp_path, url, backend, stream, service_tier="priority")
         with pytest.raises(provider_types.ProviderError) as exc:
             worker.call(system="s", messages=[])
     assert "providers.work.service_tier" in str(exc.value) and error["message"] in str(exc.value)
@@ -225,14 +225,27 @@ def test_an_error_longer_than_an_excerpt_is_cut_in_its_rows(tmp_path: pathlib.Pa
 
 
 @pytest.mark.parametrize("backend", ["openai", "responses"])
-def test_the_direct_default_is_standard_and_a_tier_in_extra_body_is_refused(backend: str) -> None:
+def test_the_direct_tier_is_default_and_a_tier_in_extra_body_is_refused(backend: str) -> None:
     entry = {"backend": backend, "base_url": "https://api.openai.com/v1"}
     cfg = config_model.Config.model_validate({"providers": {"work": entry}})
-    assert cfg.providers["work"].model_dump()["service_tier"] == "standard"
+    assert cfg.providers["work"].model_dump()["service_tier"] == "default"
     with pytest.raises(ValueError, match=r"extra_body\.service_tier"):
         config_model.Config.model_validate(
             {"providers": {"work": {**entry, "extra_body": {"service_tier": "auto"}}}}
         )
+
+
+@pytest.mark.parametrize("backend", ["openai", "responses"])
+@pytest.mark.parametrize(("old", "new"), [("fast", "priority"), ("standard", "default")])
+def test_an_earlier_word_for_a_tier_is_refused_with_the_apis(
+    backend: str, old: str, new: str
+) -> None:
+    """`config fill` wrote the earlier default into files, so the refusal names the new word."""
+    entry = {"backend": backend, "base_url": "https://api.openai.com/v1", "service_tier": old}
+    with pytest.raises(validation.ConfigError) as exc:
+        config_model.validate_config({"providers": {"work": entry}})
+    refusal = f'providers.work.service_tier: renamed value "{old}"; use "{new}"'
+    assert refusal in str(exc.value)
 
 
 @pytest.mark.parametrize("backend", ["anthropic", "chatgpt"])
@@ -243,7 +256,7 @@ def test_an_entry_without_the_tier_key_takes_a_tier_in_extra_body(backend: str) 
     assert cfg.providers["work"].model_dump()["extra_body"] == {"service_tier": "standard_only"}
     with pytest.raises(ValueError, match="Extra inputs are not permitted"):
         config_model.Config.model_validate(
-            {"providers": {"work": {"backend": backend, "service_tier": "standard"}}}
+            {"providers": {"work": {"backend": backend, "service_tier": "default"}}}
         )
 
 
@@ -293,7 +306,7 @@ def test_a_tier_permission_refusal_does_not_refresh_the_bearer(tmp_path: pathlib
             url,
             "responses",
             False,
-            service_tier="fast",
+            service_tier="priority",
             auth_style="bearer",
             token_command=["echo", "stand-in-key"],
         )
@@ -306,7 +319,7 @@ def test_a_tier_permission_refusal_does_not_refresh_the_bearer(tmp_path: pathlib
 def test_a_chat_error_frame_can_name_the_tier_by_param_only(tmp_path: pathlib.Path) -> None:
     error = {"code": "invalid_request_error", "param": "service_tier", "message": "Not enrolled"}
     with provider_endpoint.serve([{"error": error}]) as (url, calls):
-        worker = _worker(tmp_path, url, "openai", True, service_tier="fast")
+        worker = _worker(tmp_path, url, "openai", True, service_tier="priority")
         with pytest.raises(provider_types.ProviderError, match="Not enrolled") as exc:
             worker.call(system="s", messages=[])
     assert exc.value.fatal and "providers.work.service_tier" in str(exc.value) and len(calls) == 1
@@ -380,14 +393,14 @@ def test_only_matching_tier_quotes_price_an_auto_call(
 @pytest.mark.parametrize(
     ("tier", "serving", "listed", "preflight_priced", "usd"),
     [
-        ("standard", kinds.Serving(requested_tier="default", tier="default"), None, True, 14),
-        ("standard", kinds.Serving(requested_tier="default"), None, True, 14),
-        ("standard", kinds.Serving(requested_tier="default", tier="default"), "default", True, 70),
+        ("default", kinds.Serving(requested_tier="default", tier="default"), None, True, 14),
+        ("default", kinds.Serving(requested_tier="default"), None, True, 14),
+        ("default", kinds.Serving(requested_tier="default", tier="default"), "default", True, 70),
         (None, kinds.Serving(tier="default"), None, True, 14),
         ("auto", kinds.Serving(requested_tier="auto", tier="default"), None, False, 14),
     ],
 )
-def test_the_standard_tier_is_priced_at_the_unqualified_rates(
+def test_the_default_tier_is_priced_at_the_unqualified_rates(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     tier: str | None,
@@ -396,7 +409,7 @@ def test_the_standard_tier_is_priced_at_the_unqualified_rates(
     preflight_priced: bool,
     usd: float,
 ) -> None:
-    """A listing without a standard-tier row leaves `max_usd` unbound on a standard route."""
+    """A listing without a row for the `default` tier leaves `max_usd` unbound on its route."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     rows = [{"id": "alias", "pricing": {"prompt": "1", "completion": "2"}}]
     if listed is not None:
@@ -429,15 +442,15 @@ def test_the_standard_tier_is_priced_at_the_unqualified_rates(
     assert snap.usd_own_calls == pytest.approx(usd) and snap.unmetered_tokens == 0
 
 
-@pytest.mark.parametrize(("tier", "wire"), [("flex", "flex"), ("fast", "priority")])
+@pytest.mark.parametrize("tier", ["flex", "priority"])
 @pytest.mark.parametrize("listed", [False, True])
-def test_flex_and_fast_need_a_listed_rate_and_a_serving_tier(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tier: str, wire: str, listed: bool
+def test_flex_and_priority_need_a_listed_rate_and_a_serving_tier(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tier: str, listed: bool
 ) -> None:
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     row = {
         "id": "alias",
-        "service_tier": wire if listed else None,
+        "service_tier": tier if listed else None,
         "pricing": {"prompt": "1", "completion": "2"},
     }
     with provider_endpoint.serve({"data": [row]}) as (url, _calls):
@@ -457,7 +470,7 @@ def test_flex_and_fast_need_a_listed_rate_and_a_serving_tier(
     )
     tracker.record(
         route=kinds.ModelRoute("work", "alias"),
-        serving=kinds.Serving(requested_tier=wire, tier=None if listed else wire),
+        serving=kinds.Serving(requested_tier=tier, tier=None if listed else tier),
         input_tokens=10,
         output_tokens=2,
         cache_read_tokens=0,

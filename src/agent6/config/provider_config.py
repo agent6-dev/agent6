@@ -681,18 +681,37 @@ class _TieredProviderEntry(PricedProviderEntry):
     service_tier: kinds.ServiceTier | None = pydantic.Field(
         default=None,
         description=(
-            "Processing tier for Chat Completions and Responses; default: `standard` for "
-            "direct calls to `api.openai.com`, unset elsewhere"
+            "Processing tier for Chat Completions and Responses; unset: `default` for direct "
+            "calls to `api.openai.com`, no tier sent elsewhere"
         ),
         json_schema_extra={
             "choice_meanings": {
-                "standard": "Use standard processing",
-                "fast": "Request priority processing",
+                "default": "Use standard processing",
+                "priority": "Request priority processing",
                 "flex": "Request flex processing",
                 "auto": "Let the OpenAI project's setting decide",
             }
         },
     )
+
+    @pydantic.field_validator("service_tier", mode="before")
+    @classmethod
+    def _refuse_renamed_tier(cls, value: object) -> object:
+        """Refuse agent6's earlier word for a tier, naming the API's.
+
+        Args:
+            value: The raw setting.
+
+        Returns:
+            The value unchanged.
+
+        Raises:
+            ValueError: The value is `standard` or `fast`.
+        """
+        if value in ("standard", "fast"):
+            new = "default" if value == "standard" else "priority"
+            raise ValueError(f'renamed value "{value}"; use "{new}"')
+        return value
 
     @pydantic.field_validator("extra_body")
     @classmethod
@@ -716,13 +735,8 @@ class _TieredProviderEntry(PricedProviderEntry):
     @pydantic.model_validator(mode="after")
     def _default_tier(self) -> _TieredProviderEntry:
         if self.service_tier is None and self.direct_vendor == "openai":
-            object.__setattr__(self, "service_tier", "standard")
+            object.__setattr__(self, "service_tier", "default")
         return self
-
-    @property
-    def wire_tier(self) -> str | None:
-        """The requested tier in the endpoint's vocabulary."""
-        return kinds.TIER_WIRE[self.service_tier] if self.service_tier is not None else None
 
 
 class OpenAIProviderEntry(_TieredProviderEntry):
