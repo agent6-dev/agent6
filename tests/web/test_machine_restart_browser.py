@@ -95,6 +95,7 @@ def test_an_ended_machines_page_follows_its_next_run(
     entry = page.get_by_role("textbox", name="Message to the machine")
     expect(entry).to_be_hidden()
     expect(page.locator(".conv .ci").last).to_contain_text("Step 2")
+    _until(lambda: process.frontend_is_live(machine))
 
     _move_away(machine)
     _next_run(tmp_path, machine, APPROVAL)
@@ -126,10 +127,11 @@ def test_two_pages_on_a_machine_claim_its_next_run(
     pills = []
     for _ in range(2):
         page, _errors = open_page(port)
-        page.goto(f"http://127.0.0.1:{port}/#/machine/ended")
+        # The pill reads `ok` before the stream opens; the stream answers once the page is counted.
+        with page.expect_response("**/api/machine/ended/events"):
+            page.goto(f"http://127.0.0.1:{port}/#/machine/ended")
         pills.append(page.locator(".machine-grid .pill"))
         expect(pills[-1]).to_have_text("ok")
-    _until(lambda: process.frontend_is_live(machine))
     _move_away(machine)
     _next_run(tmp_path, machine)
     for pill in pills:
