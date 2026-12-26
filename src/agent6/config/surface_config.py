@@ -100,8 +100,8 @@ class MachineConfig(pydantic.BaseModel):
         default=50,
         description=(
             "per-state log dirs kept under `<instance>/states/` (those of the step about to run "
-            "always stay); watchable logs of each state's execution; full transition history in the "
-            "journal regardless; `machine.keep_state_logs = -1`: all logs"
+            "always stay); watchable logs of each state's execution; full transition history in "
+            "the journal regardless; `machine.keep_state_logs = -1`: all logs"
         ),
     )
     allowed_env: validation.PassEnv = pydantic.Field(
