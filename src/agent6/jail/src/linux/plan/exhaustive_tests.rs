@@ -115,9 +115,10 @@ fn path_and_access<'a>(rule: &FsRule<'a>) -> (&'a Path, BitFlags<AccessFs>) {
         Required(path, access, _)
         | Optional(path, access, _)
         | OptionalWithPath(path, access, _)
-        | Walk(path, access, _)
-        | HostDevice(path, access)
-        | HostWrite(path, access, _) => (path, access),
+        | HostWrite(path, access, _)
+        | Source(path, access, _)
+        | SourceWrite(path, access, _)
+        | Walk(path, access, _) => (path, access),
     }
 }
 
@@ -497,45 +498,35 @@ fn only_a_successful_pivot_moves_the_stage_and_proc_precedes_detach() {
     }
 }
 
-/// The walk skips a protected name or a target at or under a protected path, then a target
-/// outside the workspace, both without a stat, and descends only into a directory that holds a
-/// protected path.
+/// The walk skips a path at or under a protected one without a stat, and descends only into a
+/// directory that holds a protected path.
 #[test]
-fn the_walk_descends_through_ancestors_and_never_follows_aliases_into_protection() {
-    // Names and targets among the 31 paths of depth 4 over a and b, up to 2 of them protected,
-    // the workspace /, /a or /b, each kind: 2,865,702 inputs, 7.0 s in a debug build.
-    const DEPTH: usize = 4;
+fn the_walk_descends_through_ancestors_and_never_grants_protection() {
+    // Entries among the 127 paths of depth 6 over a and b, up to 2 of them protected, each kind:
+    // 2,064,766 inputs, 3.2 s in a debug build.
+    const DEPTH: usize = 6;
     const PROTECTED: usize = 2;
     let places = every_path(&["a", "b"], DEPTH);
-    let workspaces = every_path(&["a", "b"], 1);
     let mut inputs = Inputs::new("carve");
     for protected in every_set(&places, PROTECTED) {
-        for cwd in &workspaces {
-            for path in &places {
-                for canon in &places {
-                    for directory in [false, true] {
-                        let mut stats = 0;
-                        let got = carve(path, canon, cwd, &protected, || {
-                            stats += 1;
-                            directory
-                        });
-                        let skip = protected.contains(path)
-                            || protected.iter().any(|p| canon.starts_with(p));
-                        let escape = !skip && !canon.starts_with(cwd);
-                        let holds = protected.iter().any(|p| p.starts_with(canon));
-                        let want = match (skip, escape, directory && holds) {
-                            (true, _, _) => Carve::Skip,
-                            (_, true, _) => Carve::Escape,
-                            (_, _, true) => Carve::Descend,
-                            _ => Carve::Grant,
-                        };
-                        let asked = usize::from(!skip && !escape);
-                        let checked = ensure(got == want && stats == asked, || {
-                            format!("{got:?} after {stats} stats, not {want:?} after {asked}")
-                        });
-                        inputs.check((&protected, cwd, path, canon, directory), checked);
-                    }
-                }
+        for path in &places {
+            for directory in [false, true] {
+                let mut stats = 0;
+                let got = carve(path, &protected, || {
+                    stats += 1;
+                    directory
+                });
+                let skip = protected.iter().any(|p| path.starts_with(p));
+                let holds = protected.iter().any(|p| p.starts_with(path));
+                let want = match (skip, directory && holds) {
+                    (true, _) => Carve::Skip,
+                    (_, true) => Carve::Descend,
+                    _ => Carve::Grant,
+                };
+                let checked = ensure(got == want && stats == usize::from(!skip), || {
+                    format!("{got:?} after {stats} stats, not {want:?}")
+                });
+                inputs.check((&protected, path, directory), checked);
             }
         }
     }
@@ -543,8 +534,8 @@ fn the_walk_descends_through_ancestors_and_never_follows_aliases_into_protection
 }
 
 /// A host write is shadowed exactly when a protected path lies at or under its canonical path,
-/// and `partial` gives `/tmp` and each write grant's first source a host write that carries the
-/// protected set.
+/// and `partial` gives `/tmp` a host write and each write grant's first source a source write,
+/// both with the protected set.
 #[test]
 fn host_writes_check_canonical_ancestors_including_tmp() {
     // Canonical paths among the 255 paths of depth 7 over a and b with up to 2 of them
@@ -578,15 +569,13 @@ fn host_writes_check_canonical_ancestors_including_tmp() {
                 let rules = sets.partial_rules(&policy, &protected);
                 let got: Vec<_> = rules
                     .into_iter()
-                    .filter_map(|rule| match rule {
-                        FsRule::HostWrite(path, access, set) => Some((path, access, set)),
-                        _ => None,
-                    })
+                    .filter(|rule| matches!(rule, FsRule::HostWrite(..) | FsRule::SourceWrite(..)))
                     .collect();
                 let grants = policy.extra_rw_paths.iter();
-                let want: Vec<_> = std::iter::once(Path::new("/tmp"))
-                    .chain(grants.map(|name| first_source(&policy, name)))
-                    .map(|path| (path, sets.all, &protected))
+                let tmp = FsRule::HostWrite(Path::new("/tmp"), sets.all, &protected);
+                let sources = grants.map(|name| first_source(&policy, name));
+                let want: Vec<_> = std::iter::once(tmp)
+                    .chain(sources.map(|path| FsRule::SourceWrite(path, sets.all, &protected)))
                     .collect();
                 let checked = ensure(got == want, || format!("{got:?}, not {want:?}"));
                 inputs.check((&policy, &protected), checked);
@@ -618,7 +607,7 @@ fn only_defaults_and_policy_writes_get_more_than_read_and_execute() {
     for level in ["full", "partial"] {
         let mut policy = parsed(json!({"isolation": level})).policy;
         for extras in 0..4 {
-            let tool = (extras & 1 != 0).then(|| PathBuf::from("/tool"));
+            let tool = (extras & 1 != 0).then(|| PathBuf::from("/a"));
             let device = (extras & 2 != 0).then(|| PathBuf::from("/dev/fuse"));
             policy.tool_paths = tool.into_iter().collect();
             policy.extra_device_paths = device.into_iter().collect();
@@ -650,13 +639,7 @@ fn only_defaults_and_policy_writes_get_more_than_read_and_execute() {
     ) -> Result<(), String> {
         use AccessFs::*;
         let read = ReadFile | ReadDir | Execute;
-        let at = |name: &'p Path| {
-            if full {
-                name
-            } else {
-                first_source(policy, name)
-            }
-        };
+        let at = |name: &'p Path| first_source(policy, name);
         let mut more = vec![
             (policy.cwd.as_path(), sets.all),
             (Path::new("/tmp"), sets.all),
@@ -675,7 +658,7 @@ fn only_defaults_and_policy_writes_get_more_than_read_and_execute() {
             .map(Path::new)
             .to_vec();
         plain.extend(policy.extra_ro_paths.iter().map(|name| at(name)));
-        plain.extend(policy.tool_paths.iter().map(PathBuf::as_path));
+        plain.extend(policy.tool_paths.iter().map(|name| at(name)));
         if full {
             more.extend([
                 (Path::new("/dev/shm"), sets.all),
@@ -709,11 +692,11 @@ fn only_defaults_and_policy_writes_get_more_than_read_and_execute() {
     }
 }
 
-/// `full` puts its rules at the grant names and `partial` at each grant's first source, each level
-/// in the order of its fixed rules and the policy lists, and a protected path turns the workspace
-/// write of `partial` into a read and a walk.
+/// Both levels put the rules of a grant and a tool folder on its first source, each in the order
+/// of its fixed rules and the policy lists, and a protected path turns the workspace write of
+/// `partial` into a read and a walk.
 #[test]
-fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
+fn both_levels_put_configured_rules_on_the_first_sources_in_rule_order() {
     // Up to 2 read and 2 write grants among /, /a and /b; up to 3 source entries from those to
     // /s or /t; up to 2 copies of a device; a tool or not; then a protected path or not under
     // partial: 787,878 inputs, 5.9 s in a debug build.
@@ -732,7 +715,7 @@ fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
     let sets = landlock_sets();
     let mut policy = parsed(json!({})).policy;
     let mut inputs = Inputs::new("Landlock rule order");
-    for tools in [vec![], vec![PathBuf::from("/tool")]] {
+    for tools in [vec![], vec![PathBuf::from("/a")]] {
         policy.tool_paths = tools;
         for devices in &device_lists {
             policy.extra_device_paths.clone_from(devices);
@@ -765,7 +748,7 @@ fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
         let fixed = |path: &'static str, access| Optional(Path::new(path), access, path);
         let mut rules = vec![
             Required(Path::new("/"), ReadDir.into(), "root listing"),
-            Optional(&policy.cwd, sets.all, "cwd"),
+            Source(&policy.cwd, sets.all, "cwd"),
             fixed("/tmp", sets.all),
             fixed("/dev/shm", sets.all),
             fixed("/proc", ReadFile | ReadDir),
@@ -778,18 +761,18 @@ fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
             policy
                 .tool_paths
                 .iter()
-                .map(|path| Optional(path, sets.read, "tool")),
+                .map(|name| Source(first_source(policy, name), sets.read, "tool")),
         );
         for path in ["/dev/null", "/dev/zero", "/dev/full"] {
             rules.push(fixed(path, WriteFile.into()));
         }
         let device = sets.read | WriteFile;
         let devices = policy.extra_device_paths.iter();
-        rules.extend(devices.map(|path| OptionalWithPath(path, device, "dev")));
+        rules.extend(devices.map(|path| Source(path, device, "dev")));
         let reads = policy.extra_ro_paths.iter();
-        rules.extend(reads.map(|name| OptionalWithPath(name, sets.read, "ro")));
+        rules.extend(reads.map(|name| Source(first_source(policy, name), sets.read, "ro")));
         let writes = policy.extra_rw_paths.iter();
-        rules.extend(writes.map(|name| OptionalWithPath(name, sets.all, "rw")));
+        rules.extend(writes.map(|name| Source(first_source(policy, name), sets.all, "rw")));
         rules
     }
 
@@ -804,30 +787,30 @@ fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
             |path: &'static str, access: AccessFs| Optional(Path::new(path), access.into(), path);
         let cwd = policy.cwd.as_path();
         let mut rules = if protected.is_empty() {
-            vec![OptionalWithPath(cwd, sets.all, "rw cwd")]
+            vec![Source(cwd, sets.all, "rw cwd")]
         } else {
             vec![
-                OptionalWithPath(cwd, sets.read, "r cwd"),
+                Source(cwd, sets.read, "r cwd"),
                 Walk(cwd, sets.all, protected),
             ]
         };
         let devices = policy.extra_device_paths.iter();
-        rules.extend(devices.map(|path| HostDevice(path, sets.read | WriteFile)));
+        rules.extend(devices.map(|path| Source(path, sets.read | WriteFile, "dev")));
         rules.push(HostWrite(Path::new("/tmp"), sets.all, protected));
         let writes = policy.extra_rw_paths.iter();
-        rules.extend(writes.map(|name| HostWrite(first_source(policy, name), sets.all, protected)));
+        rules.extend(
+            writes.map(|name| SourceWrite(first_source(policy, name), sets.all, protected)),
+        );
         for path in ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"] {
             rules.push(OptionalWithPath(Path::new(path), sets.read, "ro"));
         }
         let reads = policy.extra_ro_paths.iter();
-        rules.extend(
-            reads.map(|name| OptionalWithPath(first_source(policy, name), sets.read, "ro")),
-        );
+        rules.extend(reads.map(|name| Source(first_source(policy, name), sets.read, "ro")));
         rules.extend(
             policy
                 .tool_paths
                 .iter()
-                .map(|path| OptionalWithPath(path, sets.read, "ro")),
+                .map(|name| Source(first_source(policy, name), sets.read, "ro")),
         );
         for path in [
             "/dev/null",

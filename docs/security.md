@@ -260,7 +260,7 @@ Under `partial` a command can still pass work to a host daemon ([threat model](#
 [File access](#3-file-access) explains which grants survive resolution at run start.
 agent6 follows a link in a granted path only where root owns the link and its folder and you cannot write that folder.
 Any other link refuses the start, which names the link and the path to set in the entry's place.
-The launcher opens each granted path once with no link followed: a link fails the start, and the mounts come from that handle.
+The launcher opens each granted path once with no link followed: a link fails the start, and the mounts and Landlock rules come from that handle.
 A mount point inside a tree that another running session can write is still looked up by name.
 Repointing a link during the run cannot redirect a grant: `partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name on each launch.
 For example, under `full`, `/opt/tool` still shows `/opt/tool-1.2` after the link changes.

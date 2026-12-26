@@ -86,14 +86,14 @@ impl Session {
                 Root => filesystem::setup_rootfs(&plan.policy, &opened)
                     .unwrap_or_else(|e| die(format!("rootfs setup failed: {e}"))),
                 FullRules => {
-                    let set = landlock::landlock_full(&plan.policy)
+                    let set = landlock::landlock_full(&plan.policy, &opened)
                         .unwrap_or_else(|e| die(format!("landlock failed: {e}")));
                     rules = Some(Rules::Full(set));
                     // A handle of a host folder leads a command around the jail's root.
                     opened.clear();
                 }
                 PartialRules => {
-                    let set = landlock::landlock_partial(&plan.policy)
+                    let set = landlock::landlock_partial(&plan.policy, &opened)
                         .unwrap_or_else(|e| die(format!("landlock failed: {e}")));
                     rules = Some(Rules::Partial(set));
                     opened.clear();

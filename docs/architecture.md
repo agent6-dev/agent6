@@ -483,7 +483,7 @@ Built-in tools: `agent6_docs`, `read_file`, `list_dir`, `apply_edit`, `apply_pat
   `linux/filesystem.rs` builds the root, pivots into it and removes the stage.
   `linux/filesystem/grants.rs` checks each grant or mask target after applying earlier mounts.
   `linux/filesystem/mounts.rs` makes each bind from an open handle, through the kernel calls in `linux/filesystem/mount_calls.rs`.
-  `linux/landlock.rs` walks the directories, opens paths and enforces the rules.
+  `linux/landlock.rs` walks the workspace from handle to handle, opens the system paths and enforces the rules.
   Under `full`, `linux/namespaces.rs` closes each namespace descriptor as soon as its `setns` call returns.
   Under `full` and `partial` the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.
   `linux/probe.rs` handles container installation, inspection and workspace mapping.

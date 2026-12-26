@@ -10,15 +10,19 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import pathlib
 import resource
+import shutil
 import subprocess
-from collections.abc import Mapping
+import tempfile
+from collections.abc import Iterator, Mapping
 
 import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail, jail_launcher, jail_session
+from agent6.tools import policy
 from tests import jail_cases
 
 pytestmark = pytest.mark.parametrize("level", jail_cases.CONFINED)
@@ -213,8 +217,8 @@ def test_a_serving_launcher_holds_no_handle_of_a_granted_folder(
         extra_protect_paths=(host.workspace / "protected",),
     )
     held: list[int] = []
-    for policy in (plain, granted):
-        session = jail_session.JailSession.open(policy)
+    for held_by in (plain, granted):
+        session = jail_session.JailSession.open(held_by)
         try:
             held.append(_held(session, level))
         finally:
@@ -222,3 +226,80 @@ def test_a_serving_launcher_holds_no_handle_of_a_granted_folder(
     if not held[0]:
         pytest.skip("this kernel does not count a process's descriptors in /proc/PID/fd")
     assert held[0] == held[1]
+
+
+@pytest.fixture
+def apart(tmp_path: pathlib.Path) -> Iterator[pathlib.Path]:
+    """Give a folder outside `/tmp`, which commands write at `partial`."""
+    if not tmp_path.resolve().is_relative_to(policy.HOST_TMP):
+        yield tmp_path
+        return
+    base = pathlib.Path("/var/tmp")
+    if not os.access(base, os.W_OK):
+        pytest.skip("needs a writable /var/tmp, or --basetemp outside /tmp")
+    made = pathlib.Path(tempfile.mkdtemp(prefix="agent6-jail-open-", dir=base)).resolve()
+    try:
+        yield made
+    finally:
+        shutil.rmtree(made, ignore_errors=True)
+
+
+def test_a_linked_path_with_its_resolved_one_works_at_its_configured_name(
+    apart: pathlib.Path, level: kinds.IsolationLevel
+) -> None:
+    """A tool folder and a write grant through the system's links keep the names a config gives."""
+    ws, tool, disk = apart / "ws", apart / "tool-1.2", apart / "disk"
+    for made in (ws, tool, disk):
+        made.mkdir()
+    (tool / "hello").write_text("#!/bin/sh\necho hello\n", encoding="utf-8")
+    (tool / "hello").chmod(0o755)
+    links = {apart / "tool": tool, apart / "cache": disk}
+    for link, real in links.items():
+        link.symlink_to(real, target_is_directory=True)
+    done = jail.run_in_jail(
+        kinds.JailPolicy(
+            cwd=ws,
+            argv=("sh", "-c", f"{apart}/tool/hello && echo kept > {apart}/cache/made"),
+            isolation=level,
+            extra_rw_paths=(apart / "cache",),
+            tool_paths=(apart / "tool",),
+            grant_sources=tuple(links.items()),
+            timeout_s=10.0,
+        )
+    )
+    assert (done.returncode, done.stdout) == (0, "hello\n"), done
+    assert (disk / "made").read_text(encoding="utf-8") == "kept\n"
+
+
+def test_a_link_in_a_workspace_with_a_protected_path_gives_no_write_of_its_own(
+    apart: pathlib.Path, level: kinds.IsolationLevel
+) -> None:
+    """At `partial` a protected path has the launcher grant the workspace entry by entry.
+
+    It resolved a link among them by name, then opened what the name led to by then. A link gets no
+    rule now: its target in the workspace has its own, and one outside has none.
+    """
+    ws, outside = apart / "ws", apart / "outside"
+    for made in (ws / "ops", ws / "src", outside):
+        made.mkdir(parents=True)
+    protected, held = ws / "ops" / "spec", outside / "held"
+    for kept in (protected, held):
+        kept.write_text("kept\n", encoding="utf-8")
+    for name, target in {"in": "src", "ops-link": "ops", "out": outside, "held": held}.items():
+        (ws / name).symlink_to(target)
+    tried = ("in/made", "out/made", "held", "ops/spec", "ops-link/spec")
+    script = "; ".join(f"{{ echo new > {at}; }} 2>/dev/null && echo wrote {at}" for at in tried)
+    done = jail.run_in_jail(
+        kinds.JailPolicy(
+            cwd=ws,
+            argv=("sh", "-c", script),
+            isolation=level,
+            extra_protect_paths=(protected,),
+            timeout_s=10.0,
+        )
+    )
+    assert done.stdout == "wrote in/made\n", done
+    assert "agent6-jail" not in done.stderr, done
+    assert (ws / "src" / "made").read_text(encoding="utf-8") == "new\n"
+    assert not (outside / "made").exists()
+    assert [kept.read_text(encoding="utf-8") for kept in (protected, held)] == ["kept\n"] * 2

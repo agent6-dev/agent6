@@ -391,17 +391,22 @@ const DEVICE_READS: [&str; 5] = [
 ];
 const DEVICE_WRITES: [&str; 3] = ["/dev/null", "/dev/zero", "/dev/full"];
 
-/// Only `Required` fails the launch on an open error. Host devices must pass
-/// validation even when the subsequent open would fail.
+/// A system path is opened by name, with links followed, and only `Required` fails the launch
+/// on an open error. A configured path takes the handle of its source, or gets no rule.
 #[derive(Debug, PartialEq)]
 pub enum FsRule<'a> {
     Required(&'a Path, BitFlags<AccessFs>, &'static str),
     Optional(&'a Path, BitFlags<AccessFs>, &'static str),
     /// Append the path to the rule name in diagnostics.
     OptionalWithPath(&'a Path, BitFlags<AccessFs>, &'static str),
-    Walk(&'a Path, BitFlags<AccessFs>, &'a HashSet<PathBuf>),
-    HostDevice(&'a Path, BitFlags<AccessFs>),
+    /// A system folder, unless what its name resolves to holds a protected path.
     HostWrite(&'a Path, BitFlags<AccessFs>, &'a HashSet<PathBuf>),
+    /// A configured path, appended to the rule name in diagnostics.
+    Source(&'a Path, BitFlags<AccessFs>, &'static str),
+    /// A write grant, unless its source holds a protected path.
+    SourceWrite(&'a Path, BitFlags<AccessFs>, &'a HashSet<PathBuf>),
+    /// The workspace, around the protected paths in it.
+    Walk(&'a Path, BitFlags<AccessFs>, &'a HashSet<PathBuf>),
 }
 
 fn fixed(path: &'static str, access: impl Into<BitFlags<AccessFs>>) -> FsRule<'static> {
@@ -415,7 +420,7 @@ impl LandlockSets {
         // grants no file reads. Both writable system paths are private tmpfs.
         let mut rules = vec![
             Required(Path::new("/"), AccessFs::ReadDir.into(), "root listing"),
-            Optional(&policy.cwd, self.all, "cwd"),
+            Source(&policy.cwd, self.all, "cwd"),
             fixed("/tmp", self.all),
             fixed("/dev/shm", self.all),
             fixed("/proc", self.read_noexec),
@@ -426,24 +431,23 @@ impl LandlockSets {
         rules.push(fixed("/dev", self.read));
         rules.push(fixed("/dev/pts", AccessFs::ReadFile | AccessFs::WriteFile));
         for path in &policy.tool_paths {
-            rules.push(Optional(path, self.read, "tool"));
+            let source = paths::grant_source(policy, path);
+            rules.push(Source(source, self.read, "tool"));
         }
         for path in DEVICE_WRITES {
             rules.push(fixed(path, AccessFs::WriteFile));
         }
         for path in &policy.extra_device_paths {
-            rules.push(OptionalWithPath(
-                path,
-                self.read | AccessFs::WriteFile,
-                "dev",
-            ));
+            rules.push(Source(path, self.read | AccessFs::WriteFile, "dev"));
         }
-        // The bind targets are the grant names, not the host sources.
+        // A bind shows the files of its source, so the rule holds at the grant's name.
         for path in &policy.extra_ro_paths {
-            rules.push(OptionalWithPath(path, self.read, "ro"));
+            let source = paths::grant_source(policy, path);
+            rules.push(Source(source, self.read, "ro"));
         }
         for path in &policy.extra_rw_paths {
-            rules.push(OptionalWithPath(path, self.all, "rw"));
+            let source = paths::grant_source(policy, path);
+            rules.push(Source(source, self.all, "rw"));
         }
         rules
     }
@@ -455,38 +459,29 @@ impl LandlockSets {
     ) -> Vec<FsRule<'a>> {
         use FsRule::*;
         let mut rules = if protect_set.is_empty() {
-            vec![OptionalWithPath(&policy.cwd, self.all, "rw cwd")]
+            vec![Source(&policy.cwd, self.all, "rw cwd")]
         } else {
             vec![
-                OptionalWithPath(&policy.cwd, self.read, "r cwd"),
+                Source(&policy.cwd, self.read, "r cwd"),
                 Walk(&policy.cwd, self.all, protect_set),
             ]
         };
         for path in &policy.extra_device_paths {
-            rules.push(HostDevice(path, self.read | AccessFs::WriteFile));
+            rules.push(Source(path, self.read | AccessFs::WriteFile, "dev"));
         }
         for path in PARTIAL_SYSTEM_RW {
             rules.push(HostWrite(Path::new(path), self.all, protect_set));
         }
         for path in &policy.extra_rw_paths {
-            rules.push(HostWrite(
-                paths::grant_source(policy, path),
-                self.all,
-                protect_set,
-            ));
+            let source = paths::grant_source(policy, path);
+            rules.push(SourceWrite(source, self.all, protect_set));
         }
         for path in SYSTEM_RO {
             rules.push(OptionalWithPath(Path::new(path), self.read, "ro"));
         }
-        for path in &policy.extra_ro_paths {
-            rules.push(OptionalWithPath(
-                paths::grant_source(policy, path),
-                self.read,
-                "ro",
-            ));
-        }
-        for path in &policy.tool_paths {
-            rules.push(OptionalWithPath(path, self.read, "ro"));
+        for path in policy.extra_ro_paths.iter().chain(&policy.tool_paths) {
+            let source = paths::grant_source(policy, path);
+            rules.push(Source(source, self.read, "ro"));
         }
         // A recursive read of the host's /dev would expose /dev/shm too.
         for path in DEVICE_READS {
@@ -502,7 +497,6 @@ impl LandlockSets {
 #[derive(Debug, PartialEq)]
 pub enum Carve {
     Skip,
-    Escape,
     Descend,
     Grant,
 }
@@ -511,20 +505,12 @@ pub fn shadows_protection(path: &Path, protect_set: &HashSet<PathBuf>) -> bool {
     protect_set.iter().any(|prot| prot.starts_with(path))
 }
 
-/// PathFd follows symlinks. Skip protected names and targets before the
-/// directory test. A recursive grant on a parent would cover its protected children.
-pub fn carve(
-    path: &Path,
-    canon: &Path,
-    cwd: &Path,
-    protect_set: &HashSet<PathBuf>,
-    is_dir: impl FnOnce() -> bool,
-) -> Carve {
-    if protect_set.contains(path) || protect_set.iter().any(|prot| canon.starts_with(prot)) {
+/// Skip a protected path before the directory test. A recursive grant on a parent would cover
+/// its protected children. No link is on `path`: the walk opens none.
+pub fn carve(path: &Path, protect_set: &HashSet<PathBuf>, is_dir: impl FnOnce() -> bool) -> Carve {
+    if protect_set.iter().any(|prot| path.starts_with(prot)) {
         Carve::Skip
-    } else if !canon.starts_with(cwd) {
-        Carve::Escape
-    } else if is_dir() && shadows_protection(canon, protect_set) {
+    } else if is_dir() && shadows_protection(path, protect_set) {
         Carve::Descend
     } else {
         Carve::Grant

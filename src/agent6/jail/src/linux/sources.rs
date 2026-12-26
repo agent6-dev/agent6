@@ -15,8 +15,8 @@ use crate::Policy;
 /// The handles by path. A path that is absent has none.
 pub type Sources = HashMap<PathBuf, OwnedFd>;
 
-/// Open what a path names, following a link in no part of it.
-fn open_unlinked(dir: impl AsFd, path: &Path) -> nix::Result<OwnedFd> {
+/// Open an absolute path, or one below the handle `dir`, following a link in no part of it.
+pub fn open_nofollow(dir: impl AsFd, path: &Path) -> nix::Result<OwnedFd> {
     let how = OpenHow::new()
         .flags(OFlag::O_PATH | OFlag::O_CLOEXEC)
         .resolve(ResolveFlag::RESOLVE_NO_SYMLINKS);
@@ -32,7 +32,7 @@ pub fn open(policy: &Policy, mounts: bool) -> Result<Sources, String> {
     if mounts {
         mount_calls::check()?;
     }
-    open_each(policy, |path| open_unlinked(AT_FDCWD, path))
+    open_each(policy, |path| open_nofollow(AT_FDCWD, path))
 }
 
 fn open_each(

@@ -548,9 +548,10 @@ fn rule_access<'a>(rule: &FsRule<'a>) -> (&'a Path, BitFlags<AccessFs>) {
         Required(p, access, _)
         | Optional(p, access, _)
         | OptionalWithPath(p, access, _)
-        | Walk(p, access, _)
-        | HostDevice(p, access)
-        | HostWrite(p, access, _) => (p, access),
+        | HostWrite(p, access, _)
+        | Source(p, access, _)
+        | SourceWrite(p, access, _)
+        | Walk(p, access, _) => (p, access),
     }
 }
 
@@ -620,13 +621,13 @@ mod devices {
                     rules.extend(
                         extra
                             .iter()
-                            .map(|p| OptionalWithPath(Path::new(p), read | WriteFile, "dev")),
+                            .map(|p| Source(Path::new(p), read | WriteFile, "dev")),
                     );
                     (sets.full_rules(policy), rules)
                 } else {
                     let mut rules: Vec<_> = extra
                         .iter()
-                        .map(|p| HostDevice(Path::new(p), read | WriteFile))
+                        .map(|p| Source(Path::new(p), read | WriteFile, "dev"))
                         .collect();
                     rules.extend(NODES.map(|p| fixed(p, ReadFile)));
                     rules.extend(SINKS.map(|p| fixed(p, WriteFile)));
@@ -658,10 +659,6 @@ mod devices {
             include_str!("filesystem.rs"),
             &["CheckedDevice(node) => bind_device(&node, &sources[node.source])?,"],
         );
-        check_adapter(include_str!("landlock.rs"), &[
-            "FsRule::HostDevice(dev, access) => { let meta = fs::symlink_metadata(dev).map_err(",
-            "grant(ruleset, dev, access,",
-        ]);
     }
 
     /// docs/security.md, Devices and processes: "private `/dev/shm` and private devpts at `/dev/pts`"
@@ -1197,7 +1194,8 @@ mod rights {
     }
 
     /// docs/security.md, Inside the jail: "Workspace, private `/tmp` and `/dev/shm`".
-    /// Grants and precedence: "`partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name".
+    /// Grants and precedence: "`partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name",
+    /// where the rule on the source covers the bind.
     #[test]
     fn only_defaults_and_policy_writes_get_more_than_read_and_execute() {
         let sets = landlock_sets();
@@ -1216,7 +1214,7 @@ mod rights {
                     "isolation": level, "extra_rw_paths": names, "extra_ro_paths": ["/in", "/both"],
                     "tool_paths": ["/tool"], "extra_device_paths": ["/dev/fuse"],
                     "grant_sources": [["/in", "/src"], ["/out", "/real"],
-                                      ["/in", "/later"], ["/out", "/later"]]
+                                      ["/in", "/later"], ["/out", "/later"], ["/tool", "/t"]]
                 }))
                 .policy;
                 let mut expected = vec![
@@ -1227,13 +1225,13 @@ mod rights {
                     ("/dev/zero", WriteFile.into()),
                     ("/dev/full", WriteFile.into()),
                 ];
-                let (rules, input, writes) = if level == "full" {
+                let rules = if level == "full" {
                     expected.extend([("/dev/shm", sets.all), ("/dev/pts", ReadFile | WriteFile)]);
-                    (sets.full_rules(policy), "/in", &names)
+                    sets.full_rules(policy)
                 } else {
-                    (sets.partial_rules(policy, &protect), "/src", &sources)
+                    sets.partial_rules(policy, &protect)
                 };
-                expected.extend(writes.iter().map(|&p| (p, sets.all)));
+                expected.extend(sources.iter().map(|&p| (p, sets.all)));
                 expected.sort_by_key(|&(p, _)| p);
                 let mut actual = Vec::new();
                 let mut reads = Vec::new();
@@ -1252,7 +1250,7 @@ mod rights {
                 actual.sort_by_key(|&(p, _)| p);
                 assert_eq!(actual, expected, "{policy:?}");
                 let mut ordinary = vec![
-                    "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", input, "/both", "/tool",
+                    "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/src", "/both", "/t",
                 ];
                 if level == "full" {
                     ordinary.push("/dev");
@@ -1282,11 +1280,11 @@ mod rights {
             } else {
                 sets.partial_rules(policy, &protected)
             };
-            let read = OptionalWithPath(Path::new("/missing"), sets.read, "ro");
+            let read = Source(Path::new("/missing"), sets.read, "ro");
             let write = if level == "full" {
-                OptionalWithPath(Path::new("/gone"), sets.all, "rw")
+                Source(Path::new("/gone"), sets.all, "rw")
             } else {
-                HostWrite(Path::new("/gone"), sets.all, &protected)
+                SourceWrite(Path::new("/gone"), sets.all, &protected)
             };
             assert!(
                 rules.contains(&read) && rules.contains(&write),
@@ -1313,13 +1311,16 @@ mod rights {
             }
         }
         let code = include_str!("landlock.rs");
-        assert_eq!(adapter_code(code).matches("PathFd::new(").count(), 2);
+        // Only a system path is opened by name: the two below, and the root of the scope layer.
+        assert_eq!(adapter_code(code).matches("PathFd::new(").count(), 3);
         check_adapter(code, &[
+            "let named = |path: &Path| PathFd::new(path).ok();",
             "FsRule::Required(path, access, name) => { let fd = PathFd::new(path).map_err(io_err)?;",
-            "let Ok(fd) = PathFd::new(path) else { return Ok(ruleset); };",
-            "FsRule::Optional(path, access, name) => grant(ruleset, path, access, name)",
-            "FsRule::OptionalWithPath(path, access, kind) => grant( ruleset, path, access,",
-            "grant(ruleset, path, access, format_args!(\"rw {}\", path.display()))",
+            "let Some(handle) = handle else { return Ok(ruleset); };",
+            "FsRule::Optional(path, access, name) => grant(ruleset, named(path), access, name)",
+            "grant(ruleset, sources.get(path), access, name)",
+            "let source = sources.get(path); grant_write(ruleset, source, access, path, path, protect_set)",
+            "grant_rw_carved(ruleset, &sources[dir], dir, protect_set, access)",
         ]);
     }
 }
@@ -1347,10 +1348,10 @@ mod carving {
                 .collect();
             let cwd = Path::new("/ws");
             let expected = if paths.is_empty() {
-                vec![OptionalWithPath(cwd, sets.all, "rw cwd")]
+                vec![Source(cwd, sets.all, "rw cwd")]
             } else {
                 vec![
-                    OptionalWithPath(cwd, sets.read, "r cwd"),
+                    Source(cwd, sets.read, "r cwd"),
                     Walk(cwd, sets.all, &protected),
                 ]
             };
@@ -1361,7 +1362,7 @@ mod carving {
     /// docs/security.md, Grants and precedence: "grants writes to unprotected children"
     /// and "can prevent creating or removing siblings, even at the workspace root."
     #[test]
-    fn the_walk_descends_through_ancestors_and_never_follows_aliases_into_protection() {
+    fn the_walk_descends_through_ancestors_and_opens_no_link() {
         use Carve::*;
         let policy = &parsed(json!({
             "isolation": "partial", "extra_protect_paths": ["/ws/a/b/spec", "/ws/lock"]
@@ -1369,41 +1370,38 @@ mod carving {
         .policy;
         let protected = policy.extra_protect_paths.iter().cloned().collect();
         // None means the entry has to be rejected before asking whether it is a directory.
-        for (name, resolved, directory, expected) in [
-            ("/ws/a", "/ws/a", Some(true), Descend),
-            ("/ws/a/b", "/ws/a/b", Some(true), Descend),
-            ("/ws/link", "/ws/a/b", Some(true), Descend),
-            ("/ws/link", "/ws/a/b", Some(false), Grant),
-            ("/ws/a/b/spec", "/ws/a/b/spec", None, Skip),
-            ("/ws/lock", "/ws/free", None, Skip),
-            ("/ws/lock", "/outside", None, Skip),
-            ("/ws/link", "/ws/lock", None, Skip),
-            ("/ws/link", "/ws/a/b/spec", None, Skip),
-            ("/ws/link", "/ws/a/b/spec/file", None, Skip),
-            ("/ws/a/b/up", "/", None, Escape),
-            ("/ws/link", "/ws2/a", None, Escape),
-            ("/ws/link", "/outside", None, Escape),
-            ("/ws/free", "/ws/free", Some(true), Grant),
-            ("/ws/a/free", "/ws/a/free", Some(false), Grant),
-            ("/ws/a/b/specs", "/ws/a/b/specs", Some(true), Grant),
-            ("/ws/link", "/ws/a/b/free", Some(false), Grant),
-            ("/ws/link", "/ws/lock2", Some(true), Grant),
+        for (path, directory, expected) in [
+            ("/ws/a", Some(true), Descend),
+            ("/ws/a/b", Some(true), Descend),
+            ("/ws/a/b", Some(false), Grant),
+            ("/ws/a/b/spec", None, Skip),
+            ("/ws/a/b/spec/file", None, Skip),
+            ("/ws/lock", None, Skip),
+            ("/ws/free", Some(true), Grant),
+            ("/ws/a/free", Some(false), Grant),
+            ("/ws/a/b/specs", Some(true), Grant),
+            ("/ws/lock2", Some(true), Grant),
         ] {
-            let facts = format!("{policy:?} {name} -> {resolved} directory={directory:?}");
+            let facts = format!("{policy:?} {path} directory={directory:?}");
             let mut asked = false;
-            let result = carve(
-                Path::new(name),
-                Path::new(resolved),
-                &policy.cwd,
-                &protected,
-                || {
-                    asked = true;
-                    directory.unwrap_or_else(|| panic!("unexpected stat: {facts}"))
-                },
-            );
+            let result = carve(Path::new(path), &protected, || {
+                asked = true;
+                directory.unwrap_or_else(|| panic!("unexpected stat: {facts}"))
+            });
             assert_eq!(result, expected, "{facts}");
             assert_eq!(asked, directory.is_some(), "{facts}");
         }
+        check_adapter(
+            include_str!("landlock.rs"),
+            &[
+                "match Dir::openat(folder, \".\", flags, Mode::empty()) {",
+                "let Ok(handle) = open_nofollow(folder, name) else { continue; };",
+                "match plan::carve(&path, protect_set, is_dir) {",
+                "Carve::Descend => { \
+             ruleset = grant_rw_carved(ruleset, &handle, &path, protect_set, access_all)?;",
+                "ruleset = grant(ruleset, Some(&handle), access_all, name)?;",
+            ],
+        );
     }
 
     /// docs/security.md, Grants and precedence: "skips write grants that would cover a protected path."
@@ -1425,15 +1423,16 @@ mod carving {
             let writes: Vec<_> = sets
                 .partial_rules(policy, &protected)
                 .into_iter()
-                .filter(|r| matches!(r, FsRule::HostWrite(..)))
+                .filter(|r| matches!(r, FsRule::HostWrite(..) | FsRule::SourceWrite(..)))
                 .collect();
+            let grant = |p| FsRule::SourceWrite(Path::new(p), sets.all, &protected);
             assert_eq!(
                 writes,
-                ["/tmp", "/pinned", "/other"].map(|p| FsRule::HostWrite(
-                    Path::new(p),
-                    sets.all,
-                    &protected
-                )),
+                [
+                    FsRule::HostWrite(Path::new("/tmp"), sets.all, &protected),
+                    grant("/pinned"),
+                    grant("/other"),
+                ],
                 "{policy:?}"
             );
             let FsRule::HostWrite(tmp, _, guard) = writes[0] else {
@@ -1444,7 +1443,7 @@ mod carving {
                 tmp_blocked,
                 "{policy:?} {tmp:?}"
             );
-            let FsRule::HostWrite(path, _, guard) = writes[1] else {
+            let FsRule::SourceWrite(path, _, guard) = writes[1] else {
                 unreachable!()
             };
             for (canon, blocked) in [
@@ -1464,15 +1463,16 @@ mod carving {
                 );
             }
         }
-        check_adapter(include_str!("landlock.rs"), &[
-            "let protect_set = policy.extra_protect_paths.iter().cloned().collect();",
-            "let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf()); \
-             if plan::shadows_protection(&canon, protect_set) {",
-            "continue; } grant(ruleset, path, access,",
-            "match plan::carve(&p, &canon, canon_cwd, protect_set, || canon.is_dir()) {",
-            "Carve::Descend => { ruleset = grant_rw_carved(ruleset, &p, protect_set, canon_cwd, access_all)?;",
-            "Carve::Grant => { ruleset = grant(ruleset, &p, access_all,",
-        ]);
+        check_adapter(
+            include_str!("landlock.rs"),
+            &[
+                "let protect_set = policy.extra_protect_paths.iter().cloned().collect();",
+                "let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf()); \
+             grant_write(ruleset, named(path), access, path, &real, protect_set)",
+                "if plan::shadows_protection(real, protect_set) { eprintln!(",
+                "return Ok(ruleset); } grant( ruleset, handle, access,",
+            ],
+        );
     }
 }
 

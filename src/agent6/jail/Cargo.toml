@@ -17,7 +17,7 @@ serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4"
-nix = { version = "0.32", features = ["fs", "hostname", "mount", "resource", "sched", "user"] }
+nix = { version = "0.32", features = ["dir", "fs", "hostname", "mount", "resource", "sched", "user"] }
 seccompiler = "0.5"
 
 [profile.release]

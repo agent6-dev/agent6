@@ -347,13 +347,14 @@ fn landlock_read_carries_execute_and_read_noexec_does_not() {
 }
 
 #[test]
-fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
+fn both_levels_put_configured_rules_on_the_first_sources_in_rule_order() {
     use FsRule::*;
     let policy: Policy = serde_json::from_str(
         r#"{
             "cwd":"/work", "argv":["true"], "memory_limit_mib":0,
             "extra_ro_paths":["/read"], "extra_rw_paths":["/write"],
-            "grant_sources":[["/read","/r"],["/read","/other"],["/write","/w"]],
+            "grant_sources":[["/read","/r"],["/read","/other"],["/write","/w"],["/tool","/t"],
+                             ["/work","/other"],["/dev/fuse","/other"]],
             "tool_paths":["/tool"], "extra_device_paths":["/dev/fuse"]
         }"#,
     )
@@ -364,7 +365,7 @@ fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
         sets.full_rules(&policy),
         [
             Required(Path::new("/"), AccessFs::ReadDir.into(), "root listing"),
-            Optional(&policy.cwd, sets.all, "cwd"),
+            Source(&policy.cwd, sets.all, "cwd"),
             fixed("/tmp", sets.all),
             fixed("/dev/shm", sets.all),
             Optional(Path::new("/proc"), sets.read_noexec, "/proc"),
@@ -376,13 +377,13 @@ fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
             fixed("/etc", sets.read),
             fixed("/dev", sets.read),
             fixed("/dev/pts", AccessFs::ReadFile | AccessFs::WriteFile),
-            Optional(Path::new("/tool"), sets.read, "tool"),
+            Source(Path::new("/t"), sets.read, "tool"),
             fixed("/dev/null", AccessFs::WriteFile),
             fixed("/dev/zero", AccessFs::WriteFile),
             fixed("/dev/full", AccessFs::WriteFile),
-            OptionalWithPath(Path::new("/dev/fuse"), device, "dev"),
-            OptionalWithPath(Path::new("/read"), sets.read, "ro"),
-            OptionalWithPath(Path::new("/write"), sets.all, "rw"),
+            Source(Path::new("/dev/fuse"), device, "dev"),
+            Source(Path::new("/r"), sets.read, "ro"),
+            Source(Path::new("/w"), sets.all, "rw"),
         ]
     );
 
@@ -390,19 +391,19 @@ fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
     assert_eq!(
         sets.partial_rules(&policy, &protected),
         [
-            OptionalWithPath(&policy.cwd, sets.read, "r cwd"),
+            Source(&policy.cwd, sets.read, "r cwd"),
             Walk(&policy.cwd, sets.all, &protected),
-            HostDevice(Path::new("/dev/fuse"), device),
+            Source(Path::new("/dev/fuse"), device, "dev"),
             HostWrite(Path::new("/tmp"), sets.all, &protected),
-            HostWrite(Path::new("/w"), sets.all, &protected),
+            SourceWrite(Path::new("/w"), sets.all, &protected),
             OptionalWithPath(Path::new("/usr"), sets.read, "ro"),
             OptionalWithPath(Path::new("/bin"), sets.read, "ro"),
             OptionalWithPath(Path::new("/sbin"), sets.read, "ro"),
             OptionalWithPath(Path::new("/lib"), sets.read, "ro"),
             OptionalWithPath(Path::new("/lib64"), sets.read, "ro"),
             OptionalWithPath(Path::new("/etc"), sets.read, "ro"),
-            OptionalWithPath(Path::new("/r"), sets.read, "ro"),
-            OptionalWithPath(Path::new("/tool"), sets.read, "ro"),
+            Source(Path::new("/r"), sets.read, "ro"),
+            Source(Path::new("/t"), sets.read, "ro"),
             fixed("/dev/null", AccessFs::ReadFile),
             fixed("/dev/zero", AccessFs::ReadFile),
             fixed("/dev/urandom", AccessFs::ReadFile),
@@ -415,30 +416,21 @@ fn full_opens_mount_names_and_partial_opens_the_first_sources_in_rule_order() {
     );
     assert_eq!(
         sets.partial_rules(&policy, &HashSet::new())[0],
-        OptionalWithPath(&policy.cwd, sets.all, "rw cwd")
+        Source(&policy.cwd, sets.all, "rw cwd")
     );
 }
 
 #[test]
-fn carving_skips_protection_and_escapes_before_testing_for_a_directory() {
-    let cwd = Path::new("/work");
+fn carving_skips_protection_before_testing_for_a_directory() {
     let protected = HashSet::from([PathBuf::from("/work/ops/spec")]);
-    let link = Path::new("/work/link");
-    let spec = Path::new("/work/ops/spec");
     let unexpected_stat = || panic!("unexpected stat");
-    for (path, resolved, verdict) in [
-        (spec, link, Carve::Skip),
-        (link, spec, Carve::Skip),
-        (link, Path::new("/work/ops/spec/file"), Carve::Skip),
-        (link, Path::new("/outside"), Carve::Escape),
-    ] {
-        assert_eq!(
-            carve(path, resolved, cwd, &protected, unexpected_stat),
-            verdict
-        );
+    for path in ["/work/ops/spec", "/work/ops/spec/file"] {
+        let verdict = carve(Path::new(path), &protected, unexpected_stat);
+        assert_eq!(verdict, Carve::Skip);
     }
     let ops = Path::new("/work/ops");
-    assert_eq!(carve(link, ops, cwd, &protected, || true), Carve::Descend);
-    assert_eq!(carve(link, ops, cwd, &protected, || false), Carve::Grant);
-    assert_eq!(carve(link, link, cwd, &protected, || true), Carve::Grant);
+    assert_eq!(carve(ops, &protected, || true), Carve::Descend);
+    assert_eq!(carve(ops, &protected, || false), Carve::Grant);
+    let free = Path::new("/work/ops/specs");
+    assert_eq!(carve(free, &protected, || true), Carve::Grant);
 }
