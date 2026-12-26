@@ -177,6 +177,7 @@ def _tool_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]
             f"{left_out.key}: not granted, it goes through a link you can change, to"
             f" {left_out.real}",
             "tool",
+            leads_to=left_out.real,
         )
         for left_out in grants.skipped
     ]

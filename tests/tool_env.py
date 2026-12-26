@@ -2,7 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Give every resolved config the same tool folders, whatever folders the host has.
 
-The default `sandbox.tool_paths` names folders of the user who runs the tests, and `/opt/pipx`.
+The default `sandbox.tool_paths` names folders of the user who runs the tests, `/opt/pipx` and
+`/usr/local`.
 """
 
 from __future__ import annotations

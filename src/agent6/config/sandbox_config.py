@@ -23,6 +23,7 @@ _CLIENT_ID_MAX = 255
 # Where uv, pipx and cargo put programs, and what their links in `~/.local/bin` lead to.
 DEFAULT_TOOL_PATHS = (
     "/opt/pipx",
+    "/usr/local",  # Some systems link this out of /usr.
     "~/.cargo/bin",
     "~/.local/bin",
     "~/.local/share/pipx",
@@ -220,9 +221,9 @@ class SandboxConfig(pydantic.BaseModel):
         default=DEFAULT_TOOL_PATHS,
         description=(
             "Folders whose programs jailed commands may read and run, read-only; the default is "
-            "where uv, pipx and cargo put programs; an entry that does not exist is skipped; a "
-            "link that leads out of these folders does not work in the jail; each must be "
-            "absolute or start with `~`, with no `..` segment, or config load refuses"
+            "`/usr/local` and where uv, pipx and cargo put programs; an entry that does not exist "
+            "is skipped; a link that leads out of these folders does not work in the jail; each "
+            "must be absolute or start with `~`, with no `..` segment, or config load refuses"
         ),
     )
 

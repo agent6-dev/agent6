@@ -400,14 +400,15 @@ def _look(
     )
 
 
-def _row(level: kinds.IsolationLevel, cfg: config_model.Config, path: pathlib.Path) -> str:
-    """Return the mode of a grant's row in `check sandbox`."""
+def _rows(
+    level: kinds.IsolationLevel, cfg: config_model.Config, *paths: pathlib.Path
+) -> list[sandbox_paths.Row]:
+    """Return the rows of `check sandbox` for these paths among the commands' grants."""
     root = pathlib.Path.cwd()
     grants = policy.resolve_grants(cfg, root)
     ws = policy.workspace_for(cfg, root, grants=grants)
     rows = sandbox_paths.command_rows(cfg, ws, grants, level, None, detect.probe_landlock_abi())
-    (row,) = (row for row in rows if row.path == path)
-    return row.mode
+    return [row for row in rows if row.path in paths]
 
 
 @pytest.mark.parametrize("linked", [True, False])
@@ -592,10 +593,9 @@ def test_a_default_tool_folder_that_is_a_link_inside_a_grant_is_not_shown_at_ful
     folder.symlink_to(disk / "b" / "bin", target_is_directory=True)
     link_env.system_links(monkeypatch, folder)
     cfg = _config(level, reads=[cargo])
-    told = _look(level, folder, cfg, monkeypatch)
-    assert (told, _row(level, cfg, folder)) == (
-        (_SHOWN, "ro") if level == "partial" else (_unshown(folder), "--")
-    )
+    told, (row,) = _look(level, folder, cfg, monkeypatch), _rows(level, cfg, folder)
+    expected = (_SHOWN, "ro") if level == "partial" else (_unshown(folder), "--")
+    assert (told, row.mode) == expected
 
 
 def test_a_tool_folder_through_a_link_inside_a_grant_is_not_shown_at_full(
@@ -646,15 +646,29 @@ def test_a_path_folder_that_is_a_link_to_an_ungranted_folder_stays_out(
 
 
 @pytest.fixture
-def system(bins: pathlib.Path, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """Stand a folder in for `/usr`, whose system link `local` leads to the gate's `var/bin`."""
+def usr(bins: pathlib.Path, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Stand a folder in for `/usr`, whose link `local` leads to the gate's `var/bin`."""
     _tool(disk / "var" / "bin")
     usr = disk / "usr"
     usr.mkdir()
     (usr / "local").symlink_to("../var", target_is_directory=True)
-    link_env.system_links(monkeypatch, usr / "local")
     monkeypatch.setattr(tool_paths, "SYSTEM_BINDS", (usr,))
     return usr
+
+
+@pytest.fixture
+def system(usr: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Make the link `local` in the stand-in for `/usr` one of the system's."""
+    link_env.system_links(monkeypatch, usr / "local")
+    return usr
+
+
+def _defaults(usr: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Name the stand-in's `local` where the default tool folders name `/usr/local`."""
+    local = str(usr / "local")
+    listed = [entry.replace("/usr/local", local) for entry in sandbox_config.DEFAULT_TOOL_PATHS]
+    monkeypatch.setattr(sandbox_config, "DEFAULT_TOOL_PATHS", tuple(listed))
+    return listed
 
 
 def test_a_tool_folder_behind_a_link_in_a_system_folder_is_granted_where_it_leads(
@@ -684,3 +698,65 @@ def test_a_path_folder_beside_a_granted_one_behind_the_same_link_stays_out(
     folder = system / "local" / "bin"
     cfg = _config(level, reads=[system / "local" / "data"], tools=[])
     assert _look(level, folder, cfg, monkeypatch) == _unshown(folder)
+
+
+def test_usr_local_as_a_link_of_the_systems_is_a_tool_folder(
+    level: kinds.IsolationLevel,
+    disk: pathlib.Path,
+    system: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No jail showed the programs of `/usr/local/bin` where the system links the folder away."""
+    if level == "full":
+        pytest.skip("a `full` jail has the host's own /usr, not this stand-in")
+    local = system / "local"
+    cfg = _config(level, tools=_defaults(system, monkeypatch))
+    assert _look(level, local / "bin", cfg, monkeypatch) == _SHOWN
+    note = f"sandbox.tool_paths; configured as {local}"
+    assert _rows(level, cfg, local, disk / "var") == [
+        sandbox_paths.Row("ro", disk / "var", note, "tool")
+    ]
+
+
+@pytest.mark.parametrize("granted", [False, True])
+def test_usr_local_as_a_link_of_the_users_is_skipped_and_its_row_says_what_is_shown(
+    level: kinds.IsolationLevel,
+    disk: pathlib.Path,
+    usr: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    granted: bool,
+) -> None:
+    """The row read `ro` beside `not granted`: the access of `/usr`, which holds the link.
+
+    The stand-in is a read grant, because a jail shows the host's `/usr` and not this one.
+    """
+    local, real = usr / "local", disk / "var"
+    cfg = _config(
+        level,
+        reads=[usr, real] if granted else [usr],
+        tools=_defaults(usr, monkeypatch),
+    )
+    skipped = (
+        f"sandbox.tool_paths default entry {local} is not granted: it goes through a link you can"
+        f" change: {local} -> {real}. To run its programs in the jail, put {real} in its place in"
+        " sandbox.tool_paths."
+    )
+    told = _SHOWN if granted else _unshown(local / "bin")
+    assert _look(level, local / "bin", cfg, monkeypatch) == told
+    assert _warnings(level, cfg, str(local)) == [skipped, *told.warnings]
+    note = f"sandbox.tool_paths: not granted, it goes through a link you can change, to {real}"
+    assert _rows(level, cfg, local) == [
+        sandbox_paths.Row("ro" if granted else "--", local, note, "tool")
+    ]
+
+
+def test_a_missing_usr_local_has_no_grant_row_or_warning(
+    level: kinds.IsolationLevel, usr: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A default entry that does not exist is left out without a word."""
+    (usr / "local").unlink()
+    cfg = _config(level, tools=_defaults(usr, monkeypatch))
+    grants = policy.resolve_grants(cfg, pathlib.Path.cwd())
+    assert usr / "local" not in (path for path, _real in grants.tools)
+    assert (grants.skipped, _rows(level, cfg, usr / "local")) == ((), [])
+    assert _warnings(level, cfg, str(usr)) == []

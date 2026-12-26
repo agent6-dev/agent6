@@ -18,6 +18,7 @@ from agent6.config import layer, sandbox_config, validation
 from agent6.config import model as config_model
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy, target_policy
+from agent6.ui.cli import check_render
 from agent6.viewmodel import config_view
 
 _LEVELS = ("full", "partial")
@@ -59,9 +60,10 @@ def _own(folders: tuple[pathlib.Path, ...], home: pathlib.Path) -> list[pathlib.
     return [folder for folder in folders if folder.is_relative_to(home)]
 
 
-def test_the_default_is_where_uv_pipx_and_cargo_put_programs() -> None:
+def test_the_default_is_where_uv_pipx_and_cargo_put_programs_and_usr_local() -> None:
     assert config_model.Config().sandbox.tool_paths == (
         "/opt/pipx",
+        "/usr/local",
         "~/.cargo/bin",
         "~/.local/bin",
         "~/.local/share/pipx",
@@ -152,6 +154,28 @@ def test_a_jail_binds_each_entry_that_exists_and_the_file_tools_read_none(
     output = reporter.Reporter(out=said.append, err=said.append)
     confine.warn_sandbox_gaps(level, _env(), cfg, root=tmp_path / "ws", reporter=output)
     assert not [line for line in said if "tool_paths" in line or ".local" in line]
+
+
+@pytest.mark.usefixtures("home")
+@pytest.mark.parametrize("level", _LEVELS)
+def test_usr_local_as_a_folder_adds_a_row_and_nothing_to_the_jail(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], level: kinds.IsolationLevel
+) -> None:
+    """Every jail shows it with `/usr`, so the launcher is told nothing of it."""
+    folder = pathlib.Path("/usr/local")
+    if not policy.is_folder(folder):
+        pytest.skip("/usr/local is no folder on this host")
+    cfg, root = _cfg(level), tmp_path / "ws"
+    grants = policy.resolve_grants(cfg, root)
+    built = policy.jail_policy(root, cfg, level, ("true",), grants=grants)
+    assert folder not in (
+        *built.tool_paths,
+        *(path for pair in built.grant_sources for path in pair),
+    )
+    ws = policy.workspace_for(cfg, root, grants=grants)
+    rows = sandbox_paths.command_rows(cfg, ws, grants, level, None, 6)
+    check_render.rows([row for row in rows if row.path == folder])
+    assert capsys.readouterr().out == "    ro  tool     /usr/local  (sandbox.tool_paths)\n"
 
 
 @pytest.mark.parametrize("level", _LEVELS)
