@@ -410,9 +410,9 @@ def test_show_names_the_session_that_seeded_a_run(
 def test_show_names_the_questions_nobody_answered(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`sessions show` names a question that waited unanswered in the transcript.
+    """`sessions show` counts a question that ended unanswered, and gives no reason for it.
 
-    Asked while no operator was attached, it got empty answers and the run went on.
+    It said that nobody was attached, and a stop ends a question's wait too, with somebody there.
     """
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     repo = tmp_path / "repo"
@@ -435,11 +435,7 @@ def test_show_names_the_questions_nobody_answered(
         "\n".join([lines[0], *(json.dumps(e) for e in asked), *lines[1:]]) + "\n", encoding="utf-8"
     )
     assert entry.main(["sessions", "show", "asked"]) == 0
-    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("questions:"))
-    assert (
-        line.split(None, 1)[1]
-        == "1 unanswered (nobody was attached): agent6 sessions transcript asked"
-    )
+    assert "\nquestions:  1 unanswered: agent6 sessions transcript asked\n" in capsys.readouterr().out
     assert entry.main(["sessions", "show", "asked", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["unattended_questions"] == 1
 

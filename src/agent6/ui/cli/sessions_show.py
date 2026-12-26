@@ -217,10 +217,7 @@ def _print_end_facts(
         print(f"setup:      {shown.removeprefix('setup command: ')}")
     if n := scan.unattended_questions:
         # Answered empty by the harness in this execution; a resume starts the count again.
-        print(
-            f"questions:  {n} unanswered (nobody was attached):"
-            f" agent6 sessions transcript {session_id}"
-        )
+        print(f"questions:  {n} unanswered: agent6 sessions transcript {session_id}")
     # An end with no word (a crash, a log written before the field) prints no line.
     if gated and (verify := _VERIFY_LINES.get(scan.gate_word())):
         if scan.verify_scoped and scan.verification == "passed":
