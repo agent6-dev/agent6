@@ -493,6 +493,50 @@ def test_transcript_restarts_follow_the_next_driving_call_once(
     assert "input c" in render("5")
 
 
+def test_transcript_marks_a_cold_start_truncate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A cold resume that truncated the history replayed the kept messages with no marker."""
+    from agent6.ui.cli import sessions_transcript
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "st"))
+    tdir = paths.state_dir(tmp_path) / "sessions" / "runs" / "cold" / "transcripts"
+    tdir.mkdir(parents=True)
+    call = {"type": "model.call", "actor": "worker"}
+    events = [
+        {**call, "model_call_id": "a"},
+        {"type": "compact.cold_start", "action": "drop"},
+        {**call, "model_call_id": "b"},
+        {"type": "compact.cold_start", "action": "truncate"},
+        {**call, "model_call_id": "c"},
+    ]
+    (tdir.parent / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    # The truncated request is shorter than the one before it.
+    requests = {"a": ["input a"], "b": ["input a", "input b"], "c": ["input c"]}
+    for seq, identity in enumerate("abc", 1):
+        messages = [{"role": "user", "content": text} for text in requests[identity]]
+        record = {
+            "seq": seq,
+            "actor": "worker",
+            "model_call_id": identity,
+            "outcome": "completed",
+            "request": {"body": {"messages": messages}},
+        }
+        (tdir / f"{seq}.json").write_text(json.dumps(record))
+    assert (
+        sessions_transcript.cmd_transcript(
+            "cold", as_json=False, no_thinking=False, tools="both", seq=""
+        )
+        == 0
+    )
+    text = capsys.readouterr().out
+    assert [line for line in text.splitlines() if line.startswith("---")] == [
+        "--- context truncated ---"
+    ]
+    assert text.index("input b") < text.index("context truncated") < text.index("input c")
+
+
 _BARE_ELIDED_A = (
     "<elided by context compaction: the result of read_file a.py was replaced"
     " with this short marker to keep the loop's cumulative input bounded. If"

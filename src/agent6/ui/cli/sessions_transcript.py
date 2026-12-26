@@ -86,6 +86,12 @@ def _restarts(logs: pathlib.Path, mode: str) -> dict[str, list[str]]:
             restarts.setdefault(next_call, []).append("context cleared")
         elif next_call and kind == journal_context.CompactSummarizeDone.TYPE:
             restarts.setdefault(next_call, []).append("context summarized")
+        elif (
+            next_call
+            and kind == journal_context.CompactColdStart.TYPE
+            and event.get("action") == "truncate"
+        ):
+            restarts.setdefault(next_call, []).append("context truncated")
     for labels in restarts.values():
         labels.reverse()
     return restarts
@@ -97,7 +103,7 @@ def cmd_transcript(
     """Render a session's full LLM conversation from its lossless per-call transcripts.
 
     The transcripts supply the requests, responses and attempt outcomes.
-    Markdown adds recorded context clears and summaries from logs.jsonl.
+    Markdown adds recorded context clears, summaries and cold-start truncations from logs.jsonl.
     `agent6 attach` and `history search` are the terse event timeline.
 
     Args:
