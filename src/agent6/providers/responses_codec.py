@@ -512,11 +512,14 @@ def stream_error(
     tier_refused = provider_types.refuses_service_tier(err, status)
     if tier_refused:
         status = 400
-    if err.get("param") == "service_tier":
-        detail += ' (param: "service_tier")'
-    if code == "unsupported_value" and err.get("param") == "reasoning.effort":
+    param = err.get("param")
+    if code in ("unsupported_parameter", "unsupported_value") and param in (
+        "reasoning.effort",
+        "temperature",
+    ):
         status = 400
-        detail += ' (param: "reasoning.effort")'
+    if param in ("service_tier", "reasoning.effort", "temperature"):
+        detail += f' (param: "{param}")'
     if code in usage_limit_codes:
         plan = str(err.get("plan_type") or "")
         detail += f" ({label} {plan} plan usage limit)" if plan else f" ({label} usage limit)"

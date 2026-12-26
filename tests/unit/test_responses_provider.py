@@ -17,7 +17,7 @@ from agent6 import budget as agent6_budget
 from agent6.config import model as config_model
 from agent6.config import provider_config
 from agent6.models import registry
-from agent6.providers import provider_types, responses, responses_codec, wire
+from agent6.providers import provider_types, responses, responses_codec, transport, wire
 
 _BASE = "https://models.example/v1"
 _USAGE = {
@@ -288,6 +288,31 @@ def test_a_streamed_html_400_naming_temperature_ends_the_call() -> None:
         )
     stream.assert_called_once()
     assert json.loads(stream.call_args.kwargs["content"])["temperature"] == 0.5
+
+
+@pytest.mark.parametrize("code", ["unsupported_parameter", "unsupported_value"])
+@pytest.mark.parametrize(
+    ("param", "key"), [("temperature", "temperature"), ("reasoning.effort", "effort")]
+)
+def test_stream_sampling_refusal_ends_the_call(code: str, param: str, key: str) -> None:
+    """A flat refusal without a status retried the same sampling setting."""
+    lines = _evt({"type": "error", "code": code, "param": param, "message": "not supported"})
+    keys = transport.SettingKeys(
+        temperature="models.default.temperature", effort="models.default.effort"
+    )
+    with (
+        mock.patch(
+            "agent6.providers.stream_lifecycle.http_stream",
+            return_value=_FakeStreamResponse(lines=lines),
+        ),
+        pytest.raises(provider_types.ProviderError) as error,
+    ):
+        _provider(setting_keys=keys, reasoning_effort="high").call(
+            system="s", messages=[], temperature=0.2, text_delta_callback=print
+        )
+    assert error.value.status_code == 400 and error.value.fatal
+    assert f"for models.default.{key}:" in str(error.value)
+    assert f'{code}: not supported (param: "{param}")' in str(error.value)
 
 
 def test_a_stream_feeds_the_callbacks_and_settles_on_the_terminal_response() -> None:
