@@ -364,16 +364,22 @@ class TelemetryFold:
         if span is None and not key and len(execution.tools) == 1:
             span = next(iter(execution.tools.values()))
         ok = event.get("ok") is not False
+        code = telemetry_records.as_int(event.get("exit_code"))
+        # `ok` says that the handler returned; a command's own failure is its exit code.
+        error_type = "" if ok else _ERROR_TYPE
+        if code and event.get("stopped_by_operator") is not True:
+            error_type = str(code)
         tool = self.meter.label("tool", tool_label(str(event.get("name", ""))))
-        self.meter.count("agent6_tool_calls_total", tool=tool, outcome="ok" if ok else "error")
+        outcome = "error" if error_type else "ok"
+        self.meter.count("agent6_tool_calls_total", tool=tool, outcome=outcome)
         if span is None:
             return
         span.attributes["agent6.ok"] = ok
-        if (code := telemetry_records.as_int(event.get("exit_code"))) is not None:
-            span.attributes["agent6.tool.exit_code"] = code
-        if not ok:
-            span.attributes["error.type"] = _ERROR_TYPE
-        step.spans.append(execution.end(span, step.now, "unset" if ok else "error"))
+        if code is not None:
+            span.attributes["process.exit.code"] = code
+        if error_type:
+            span.attributes["error.type"] = error_type
+        step.spans.append(execution.end(span, step.now, "error" if error_type else "unset"))
 
     # --- verification ------------------------------------------------------------
 

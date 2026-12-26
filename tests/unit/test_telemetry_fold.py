@@ -284,7 +284,7 @@ def test_content_capture_adds_only_the_capped_excerpts() -> None:
         and task.endswith("…")
     )
     assert "rm" in str(_attr(named[telemetry_records.OPERATION_EXECUTE_TOOL], "agent6.tool.args"))
-    assert _attr(named[telemetry_records.OPERATION_EXECUTE_TOOL], "agent6.tool.exit_code") == 0
+    assert _attr(named[telemetry_records.OPERATION_EXECUTE_TOOL], "process.exit.code") == 0
     assert _attr(named[telemetry_records.SPAN_VERIFY], "agent6.verify.command") == "pytest"
 
 
@@ -525,6 +525,35 @@ def test_turn_zero_and_a_failed_tool_read_as_the_journal_means_them() -> None:
     fold, spans, _logs = _run(rows)
     assert [_attr(s, "agent6.turn") for s in spans if s.name == telemetry_records.SPAN_TURN] == [1]
     assert _counter(fold, "agent6_tool_calls_total", outcome="error", tool="read_file") == 1
+
+
+@pytest.mark.parametrize(
+    ("result", "status", "error_type", "outcome"),
+    [
+        ({"ok": True, "exit_code": 0}, "unset", None, "ok"),
+        ({"ok": True, "exit_code": 1}, "error", "1", "error"),
+        ({"ok": True, "exit_code": 1, "stopped_by_operator": True}, "unset", None, "ok"),
+        ({"ok": False}, "error", "_OTHER", "error"),
+        ({"ok": True, "exit_code": None, "background_id": "bg1"}, "unset", None, "ok"),
+    ],
+    ids=["exit 0", "exit 1", "stopped by the operator", "refused", "handed back"],
+)
+def test_a_command_that_exits_non_zero_is_an_error(
+    result: dict[str, Any], status: str, error_type: str | None, outcome: str
+) -> None:
+    """A failed command was no error: the row's `ok` says only that the handler returned."""
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "ts": _ts(0), "execution_id": "e"},
+        {"type": "tool.call", "ts": _ts(1), "name": "run_command", "call_id": 1},
+        {"type": "tool.result", "ts": _ts(2), "name": "run_command", "call_id": 1, **result},
+        {"type": "session.stop", "ts": _ts(3), "reason": "finish_session"},
+    ]
+    fold, spans, _logs = _run(rows)
+    span = _by_name(spans)[telemetry_records.OPERATION_EXECUTE_TOOL]
+    assert (span.status, _attr(span, "error.type")) == (status, error_type)
+    assert _attr(span, "process.exit.code") == result.get("exit_code")
+    assert _attr(span, "agent6.ok") is result["ok"]
+    assert _counter(fold, "agent6_tool_calls_total", outcome=outcome, tool="run_command") == 1
 
 
 def test_a_journal_without_pairing_ids_pairs_only_what_is_certain() -> None:

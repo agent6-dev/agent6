@@ -1595,7 +1595,7 @@
                     }
                   },
                   {
-                    "key": "agent6.tool.exit_code",
+                    "key": "process.exit.code",
                     "value": {
                       "intValue": "0"
                     }
