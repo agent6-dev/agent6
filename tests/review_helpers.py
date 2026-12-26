@@ -194,7 +194,7 @@ def reviewed_repo(cwd: pathlib.Path) -> layout.SessionLayout:
             turn=1,
             trigger="finish",
             target=dataclasses.asdict(target),
-            reviewers=[],
+            roster=[],
             rules_complete=True,
             rules_reason=None,
             rule_sources=[
@@ -276,7 +276,7 @@ def panel_rows(
             "panel_id": "p",
             "execution_id": "e",
             "target": dataclasses.asdict(target),
-            "reviewers": [],
+            "roster": [],
         },
         {
             "type": "review.panel",

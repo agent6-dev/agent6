@@ -495,7 +495,7 @@ def test_start_and_reviewer_keep_the_roster_and_full_verdict() -> None:
         "panel_id": "p1",
         "execution_id": "exec",
         "target": panel["target"],
-        "reviewers": [{"reviewer_index": 0, "model_route": "p/m", "focus": "security"}],
+        "roster": [{"reviewer_index": 0, "model_route": "p/m", "focus": "security"}],
     }
     reviewer = {
         "type": "review.verdict",
@@ -521,7 +521,7 @@ def test_start_and_reviewer_keep_the_roster_and_full_verdict() -> None:
 
 # The `review.start` record with its seats untyped.
 _LooseReviewStart = pydantic.create_model(
-    "ReviewStart", __base__=journal_gates.ReviewStart, reviewers=(Sequence[Any], ...)
+    "ReviewStart", __base__=journal_gates.ReviewStart, roster=(Sequence[Any], ...)
 )
 
 
@@ -545,7 +545,7 @@ def test_a_start_whose_seats_carry_scope_reads_the_same_on_every_surface(
         "rule_sources": [],
         "rules_complete": True,
         "rules_reason": None,
-        "reviewers": [seat],
+        "roster": [seat],
     }
     rows = [{"ts": "2026-11-01T00:00:00+00:00", "type": "session.start", "user_task": "t"}, start]
     log = tmp_path / "logs.jsonl"

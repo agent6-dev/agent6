@@ -38,7 +38,7 @@ def _panel(*votes: str, blocks: int = 0, warnings: int = 0) -> list[dict[str, An
         dict(reviewer_index=i, focus=f"check {i}", model_route="local/reviewer")
         for i in range(len(votes))
     ]
-    start["reviewers"] = roster
+    start["roster"] = roster
     result.update(
         roster=roster,
         block_on="none",

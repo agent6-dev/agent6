@@ -433,6 +433,12 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `request_id` (`str`): Request identifier used to correlate or deduplicate work.
 - `requested_service_tier` (`str`): Processing tier sent on the wire, when requested.
 - `reviewer_index` (`int`): Zero-based reviewer index.
+- `roster[].effort` (`str`): The resolved reasoning effort, or null for the provider default.
+- `roster[].focus` (`str`): The reviewer's assigned review focus.
+- `roster[].max_turns` (`int`): The reply limit in the reviewer's prompt.
+- `roster[].model_route` (`str`): The resolved provider/model route.
+- `roster[].reviewer_index` (`int`): The reviewer's zero-based position in the roster.
+- `roster[].temperature` (`float`): The configured sampling temperature, or null for the provider default.
 - `scoped` (`bool`): Whether verification ran only the selected nearby tests.
 - `score` (`float`): Parsed metric score; null when unavailable.
 - `selected_paths` (`list`): Paths selected for scoped verification.
@@ -1193,7 +1199,7 @@ Shared fields: `finding_id`, `request_id`, `source`, `version`, `target.base_com
 ### review.panel
 A review panel completed and recorded its evidence and blocking decision.
 
-Shared fields: `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
+Shared fields: `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`, `roster[].reviewer_index`, `roster[].model_route`, `roster[].focus`, `roster[].temperature` (optional), `roster[].effort` (optional), `roster[].max_turns` (optional).
 
 - `panel_id` (`str`): The durable panel identifier.
 - `execution_id` (`str`): The execution that requested the panel.
@@ -1201,12 +1207,6 @@ Shared fields: `target.base_commit`, `target.base_tree`, `target.head_commit`, `
 - `trigger` (`str`): The review trigger.
 - `target` (`object`): The immutable reviewed comparison.
 - `roster` (`list, optional`): The reviewers that sat; empty on a record written before rosters were kept.
-- `roster[].reviewer_index` (`int`): The reviewer's zero-based position in the roster.
-- `roster[].model_route` (`str`): The resolved provider/model route.
-- `roster[].focus` (`str`): The reviewer's assigned review focus.
-- `roster[].temperature` (`float, optional`): The configured sampling temperature, or null for the provider default.
-- `roster[].effort` (`str, optional`): The resolved reasoning effort, or null for the provider default.
-- `roster[].max_turns` (`int, optional`): The reply limit in the reviewer's prompt.
 - `findings` (`list`): The panel's grounded finding observations.
 - `findings[].finding_id` (`str`): The finding identifier shared across observations.
 - `findings[].panel_id` (`str`): The panel that recorded this observation.
@@ -1254,7 +1254,7 @@ Shared fields: `panel_id`, `execution_id`, `turn` (optional), `trigger` (optiona
 ### review.start
 A review panel began over an immutable target.
 
-Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`.
+Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commit`, `target.base_tree`, `target.head_commit`, `target.head_tree`, `target.snapshot_commit`, `target.paths`, `target.source`, `target.hidden_paths`, `target.snapshot_ref`, `roster[].reviewer_index`, `roster[].model_route`, `roster[].focus`, `roster[].temperature` (optional), `roster[].effort` (optional), `roster[].max_turns` (optional).
 
 - `target` (`object`): The immutable trees and path coverage the panel reviews.
 - `rule_sources` (`list`): Base-tree rule files supplied to the panel.
@@ -1263,13 +1263,7 @@ Shared fields: `panel_id`, `execution_id`, `turn`, `trigger`, `target.base_commi
 - `rule_sources[].supplied_bytes` (`int`): The number of rule bytes supplied to reviewers.
 - `rules_complete` (`bool`): Whether every required rule was supplied.
 - `rules_reason` (`str, optional`): Why rule collection was incomplete; null when complete.
-- `reviewers` (`list`): The resolved reviewer configurations.
-- `reviewers[].reviewer_index` (`int`): The reviewer's zero-based position in the roster.
-- `reviewers[].model_route` (`str`): The resolved provider/model route.
-- `reviewers[].focus` (`str`): The reviewer's assigned review focus.
-- `reviewers[].temperature` (`float, optional`): The configured sampling temperature, or null for the provider default.
-- `reviewers[].effort` (`str, optional`): The resolved reasoning effort, or null for the provider default.
-- `reviewers[].max_turns` (`int, optional`): The reply limit in the reviewer's prompt.
+- `roster` (`list`): The resolved reviewer configurations.
 
 ### review.verdict
 A reviewer reported grounded findings or abstained with an error.

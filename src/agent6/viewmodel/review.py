@@ -303,7 +303,7 @@ class _Start(pydantic.BaseModel):
     panel_id: review_records.Identifier
     execution_id: review_records.Identifier
     target: review_records.ReviewTarget
-    reviewers: tuple[review_records.ReviewerAssignment, ...]
+    roster: tuple[review_records.ReviewerAssignment, ...]
     rule_sources: tuple[review_records.RuleSource, ...] = ()
     rules_complete: bool | None = None
     rules_reason: str | None = None
@@ -395,7 +395,7 @@ def _panel_event(view: ReviewView, event: Mapping[str, Any]) -> ReviewView:
             start.panel_id,
             start.execution_id,
             start.target,
-            start.reviewers,
+            start.roster,
             rule_sources=start.rule_sources,
             rules_complete=start.rules_complete,
             rules_reason=start.rules_reason,

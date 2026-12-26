@@ -687,7 +687,7 @@ class ReviewGate:
                 rule_sources=[dataclasses.asdict(s) for s in ctx.rules.sources],
                 rules_complete=ctx.rules.complete,
                 rules_reason=ctx.rules.reason,
-                reviewers=[reviewer.model_dump() for reviewer in roster],
+                roster=[reviewer.model_dump() for reviewer in roster],
             )
         )
         if not ctx.rules.complete:

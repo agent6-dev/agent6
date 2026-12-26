@@ -244,7 +244,7 @@ def test_finish_review_holds_the_child_on_both_parent_rosters(tmp_path: pathlib.
     }
     rows: list[dict[str, Any]] = [
         {"type": "session.start", "mode": "run", "user_task": "t", "execution_id": "work"},
-        {"type": "review.start", **panel, "target": target, "reviewers": []},
+        {"type": "review.start", **panel, "target": target, "roster": []},
     ]
     log = child / "logs.jsonl"
     log.write_text("".join(json.dumps(row) + "\n" for row in rows))

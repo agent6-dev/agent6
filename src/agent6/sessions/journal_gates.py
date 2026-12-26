@@ -282,7 +282,7 @@ class ReviewStart(journal.Event):
         default=None,
         description="Why rule collection was incomplete; null when complete.",
     )
-    reviewers: tuple[review_records.ReviewerAssignment, ...] = pydantic.Field(
+    roster: tuple[review_records.ReviewerAssignment, ...] = pydantic.Field(
         description="The resolved reviewer configurations."
     )
 

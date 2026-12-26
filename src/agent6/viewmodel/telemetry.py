@@ -490,11 +490,11 @@ class TelemetryFold:
     def _review_start(self, step: telemetry_records.Step) -> None:
         execution, event = step.execution, step.event
         key = str(event.get("panel_id") or f"seq:{execution.sequence}")
-        reviewers = event.get("reviewers")
+        roster = event.get("roster")
         fields: dict[str, telemetry_records.AttributeValue] = {
             "agent6.panel.id": key,
             "agent6.panel.trigger": str(event.get("trigger", "")),
-            "agent6.panel.reviewers": len(reviewers) if json_shape.is_array(reviewers) else 0,
+            "agent6.panel.reviewers": len(roster) if json_shape.is_array(roster) else 0,
         }
         span_id = execution.span_id(f"panel:{key}")
         execution.panels[key] = telemetry_records.OpenSpan(

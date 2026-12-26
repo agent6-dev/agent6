@@ -219,7 +219,7 @@ def _writer_payloads() -> list[Any]:
                 "rule_sources": [dataclasses.asdict(review_records.RuleSource("A.md", "b1", 9))],
                 "rules_complete": True,
                 "rules_reason": None,
-                "reviewers": [reviewer.model_dump()],
+                "roster": [reviewer.model_dump()],
             },
         ),
         (
