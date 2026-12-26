@@ -14,6 +14,7 @@ from textual import events, pilot, widgets
 
 from agent6 import paths
 from agent6.app import merge_plan
+from agent6.ui import spawn
 from agent6.ui.tui import home, modals
 from tests.tui import waits
 from tests.unit import test_merge_titles as titles_env
@@ -167,10 +168,10 @@ def test_the_buttons_stay_in_view_under_many_fields(
     titles_env._run(tmp_path)
     many = tuple(f"Title {number}" for number in range(30))
 
-    def merge_titles(*_args: object, **_kw: object) -> tuple[str, ...]:
-        return many
+    def merge_preview(*_args: object, **_kw: object) -> merge_plan.MergePreview:
+        return merge_plan.MergePreview(many)
 
-    monkeypatch.setattr(merge_plan, "merge_titles", merge_titles)
+    monkeypatch.setattr(merge_plan, "merge_preview", merge_preview)
 
     async def step(driver: pilot.Pilot[Any], dialog: modals.MergeModal) -> None:
         scroll = dialog.query_one("#merge-scroll")
@@ -183,3 +184,27 @@ def test_the_buttons_stay_in_view_under_many_fields(
         await driver.press("escape")
 
     assert _in_dialog(tmp_path, step, size=(100, 24)) == [None]
+
+
+@pytest.mark.parametrize("close", ["escape", "enter", "click"])
+def test_a_merge_that_cannot_happen_says_why_and_offers_no_merge(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, close: str
+) -> None:
+    """The dialog asked `Merge session ID?` and gave the reason after the click."""
+    monkeypatch.chdir(tmp_path)
+    titles_env._run(tmp_path)
+    titles_env._conflict(tmp_path)
+    refusal = titles_env._preview(tmp_path).refusal
+    assert refusal is not None
+
+    async def step(driver: pilot.Pilot[Any], dialog: modals.MergeModal) -> None:
+        said = str(dialog.query_one("#merge-scroll > Static", widgets.Static).content)
+        assert said == f"Session {titles_env.SID} cannot be merged\n\n" + spawn.capture_message(
+            refusal
+        )
+        assert _labels(dialog) == _values(dialog) == []
+        (cancel,) = dialog.query(widgets.Button)
+        assert (cancel.id, str(cancel.label), cancel.has_focus) == ("no", "Cancel (n)", True)
+        await (driver.click("#no") if close == "click" else driver.press(close))
+
+    assert _in_dialog(tmp_path, step) == [None]

@@ -980,6 +980,46 @@ def test_merge_action_confirms_then_merges(
     asyncio.run(scenario())
 
 
+def test_a_conflict_in_a_worktree_offers_the_resume_before_any_merge(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub asked to merge first, and offered the resume that resolves it after the click."""
+    from textual import widgets
+
+    from agent6 import paths
+    from agent6.ui.tui import home, modals
+    from tests.unit import test_merge_titles as titles_env
+
+    monkeypatch.chdir(tmp_path)
+    titles_env._run(tmp_path)
+    titles_env._worktree_conflict(tmp_path)
+    resumed: list[tuple[str, tuple[str, ...]]] = []
+
+    def resume(_cwd: pathlib.Path, session_id: str, **kw: Any) -> str:
+        resumed.append((session_id, kw["flags"]))
+        return ""
+
+    monkeypatch.setattr(spawn, "spawn_detached_resume", resume)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(paths.state_dir(tmp_path), tmp_path)
+        async with app.run_test(size=(100, 40)) as pilot:
+            await pilot.pause()
+            app.screen.query_one("#sessions", widgets.DataTable).focus()
+            await pilot.press("m")
+            dialog = await waits.mounted(pilot, modals.ConfirmModal)
+            said = str(dialog.query_one("#confirm-box > Static", widgets.Static).content)
+            assert said.startswith(f"Merge conflict in session {titles_env.SID}\n\nCONFLICT: ")
+            labels = [str(button.label) for button in dialog.query(widgets.Button)]
+            assert labels[0].startswith("Resume and resolve") and labels[1].startswith("Cancel")
+            assert len(labels) == 2
+            await pilot.press("left", "enter")
+            await pilot.pause()
+
+    asyncio.run(scenario())
+    assert resumed == [(titles_env.SID, ("--merge=main",))]
+
+
 def test_home_open_run_returns_its_dir(tmp_path: pathlib.Path) -> None:
     """Enter on a hub row opens the run: the app exits returning that session directory."""
     import asyncio

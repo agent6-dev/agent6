@@ -169,10 +169,10 @@ def test_the_buttons_stay_in_view_under_many_fields(
     titles_env._run(tmp_path)
     many = tuple(f"Title {number}" for number in range(30))
 
-    def merge_titles(*_args: object, **_kw: object) -> tuple[str, ...]:
-        return many
+    def merge_preview(*_args: object, **_kw: object) -> merge_plan.MergePreview:
+        return merge_plan.MergePreview(many)
 
-    monkeypatch.setattr(merge_plan, "merge_titles", merge_titles)
+    monkeypatch.setattr(merge_plan, "merge_preview", merge_preview)
     page, dialog, _sent = _dialog(open_page, port)
     page.set_viewport_size({"width": width, "height": 700})
     assert dialog.evaluate("d => d.scrollTop") == 0
@@ -188,3 +188,57 @@ def test_the_buttons_stay_in_view_under_many_fields(
             " && document.elementFromPoint(r.left + 9, r.bottom - 2) === f; }"
         ), number
     captures.save(page, "merge-dialog-many")
+
+
+@pytest.mark.parametrize("where", ["", f"session/{titles_env.SID}"])
+@pytest.mark.parametrize("close", ["Cancel", "Escape"])
+def test_a_merge_that_cannot_happen_says_why_and_offers_no_merge(
+    open_page: Open, port: int, tmp_path: pathlib.Path, where: str, close: str
+) -> None:
+    """The dialog asked `Merge session ID?` and gave the reason in a toast after the click."""
+    from playwright.sync_api import expect
+
+    titles_env._run(tmp_path)
+    titles_env._conflict(tmp_path)
+    page, dialog, sent = _dialog(open_page, port, where)
+    expect(dialog).to_have_accessible_name(f"Session {titles_env.SID} cannot be merged")
+    expect(dialog).to_contain_text("hit conflicts in parser.py")
+    expect(dialog).to_contain_text("Resolve them by hand:")
+    expect(dialog.get_by_role("button")).to_have_count(1)
+    cancel = dialog.get_by_role("button", name="Cancel")
+    expect(cancel).to_be_focused()
+    expect(dialog.locator("input, label")).to_have_count(0)
+    captures.save(page, "merge-dialog-refused")
+    if close == "Cancel":
+        cancel.click()
+    else:
+        page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    assert sent == []
+
+
+def test_a_conflict_in_a_worktree_offers_the_resume_before_any_merge(
+    open_page: Open, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The page asked to merge first, and offered the resume that resolves it after the click."""
+    from playwright.sync_api import Route, expect
+
+    titles_env._run(tmp_path)
+    titles_env._worktree_conflict(tmp_path)
+    page, dialog, sent = _dialog(open_page, port)
+    resumes: list[object] = []
+
+    def resume(route: Route) -> None:
+        resumes.append(route.request.post_data_json)
+        route.fulfill(json={"ok": True, "message": "resuming"})
+
+    page.route(f"**/api/session/{titles_env.SID}/resume", resume)
+    expect(dialog).to_have_accessible_name(f"Merge conflict in session {titles_env.SID}")
+    expect(dialog).to_contain_text("hit conflicts in parser.py")
+    expect(dialog.get_by_role("button", name="Merge", exact=True)).to_have_count(0)
+    captures.save(page, "merge-dialog-conflict")
+    dialog.get_by_role("button", name="Resume and resolve").click()
+    expect(page.locator("#toasts")).to_contain_text(
+        f"resuming {titles_env.SID} with main merged in"
+    )
+    assert (resumes, sent) == ([{"merge": "main"}], [])

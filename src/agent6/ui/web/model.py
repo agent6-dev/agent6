@@ -22,7 +22,7 @@ from agent6.app.machine import listing as machine_listing
 from agent6.config import io, layer, layer_data, layer_presets, validation, write, write_entries
 from agent6.models import choices
 from agent6.sessions import layout, manifest, process
-from agent6.ui import path_completion
+from agent6.ui import path_completion, spawn
 from agent6.ui.web import diff_highlight
 from agent6.vcs.git import history as git_history
 from agent6.vcs.git import tree_read
@@ -386,6 +386,9 @@ def merge_preview_payload(
             or "" when there is none.
         titles: The title of each commit the merge would write, in order, null where the
             model writes it at the merge; empty when the merge writes none.
+        refusal: Why the merge cannot happen, as the merge would say it, or null when it can.
+        resume_merge: The branch a resume merges into the run's work to resolve a conflict;
+            present only on a conflict in a run with its own worktree.
 
     Args:
         cwd: The repository.
@@ -395,10 +398,13 @@ def merge_preview_payload(
     Returns:
         The confirm's facts.
     """
-    return {
+    preview = merge_plan.merge_preview(cwd, session_dir, config_paths=config_paths)
+    payload = {
         "same_paths": merge_plan.same_paths_note(cwd, session_dir),
-        "titles": merge_plan.merge_titles(cwd, session_dir, config_paths=config_paths),
+        "titles": preview.titles,
+        "refusal": None if preview.refusal is None else spawn.capture_message(preview.refusal),
     }
+    return payload | ({"resume_merge": preview.resolve_with} if preview.resolve_with else {})
 
 
 def hub_payload(

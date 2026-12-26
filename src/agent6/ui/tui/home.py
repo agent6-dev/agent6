@@ -562,11 +562,19 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             return
         try:
             same = merge_plan.same_paths_note(self.repo_cwd, session_dir)
-            titles = merge_plan.merge_titles(
+            preview = merge_plan.merge_preview(
                 self.repo_cwd, session_dir, config_paths=self.config_paths
             )
         except errors.GitError as exc:
             self.app.notify(str(exc), severity="error", timeout=15.0)
+            return
+        if preview.refusal is not None:
+            why = spawn.capture_message(preview.refusal)
+            if preview.resolve_with:
+                self._offer_to_resolve(session_dir, preview.resolve_with, why)
+                return
+            title = f"Session {session_dir.name} cannot be merged"
+            self.app.push_screen(modals.MergeModal(title, why, None))
             return
         self.app.push_screen(
             modals.MergeModal(
@@ -575,7 +583,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 " `agent6 sessions merge` does. If the base is checked out, its files are updated"
                 " too; a file with uncommitted changes keeps them. No checkout switches branch."
                 + (f"\n\n{same}" if same else ""),
-                titles,
+                preview.titles,
             ),
             self._on_merge_confirm(session_dir),
         )
@@ -621,22 +629,32 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 return
             end, msg = _merge_run(self.repo_cwd, session_dir, self.config_paths, titles)
             if end.resolve_with:
-                self.app.push_screen(
-                    modals.ConfirmModal(
-                        f"Merge conflict in session {session_dir.name}",
-                        f"{msg.splitlines()[0]}\n\nResume the session to resolve it: agent6 merges"
-                        f" {end.resolve_with} into the session's work in its own worktree, the"
-                        " session resolves the conflicts, and you merge again.",
-                        confirm_label="Resume and resolve",
-                    ),
-                    self._on_resolve_confirm(session_dir, end.resolve_with),
-                )
+                self._offer_to_resolve(session_dir, end.resolve_with, msg)
                 return
             ok = end.code == 0
             self.app.notify(msg, severity="information" if ok else "error", timeout=10.0)
             self.action_refresh()
 
         return cb
+
+    def _offer_to_resolve(self, session_dir: pathlib.Path, branch: str, said: str) -> None:
+        """Ask to resume the session with the branch merged in, for a conflict in its worktree.
+
+        Args:
+            session_dir: The session.
+            branch: The branch its merge conflicts with.
+            said: What the merge says of the conflict; its first line names the paths.
+        """
+        self.app.push_screen(
+            modals.ConfirmModal(
+                f"Merge conflict in session {session_dir.name}",
+                f"{said.splitlines()[0]}\n\nResume the session to resolve it: agent6 merges"
+                f" {branch} into the session's work in its own worktree, the"
+                " session resolves the conflicts, and you merge again.",
+                confirm_label="Resume and resolve",
+            ),
+            self._on_resolve_confirm(session_dir, branch),
+        )
 
     def _on_resolve_confirm(
         self, session_dir: pathlib.Path, branch: str

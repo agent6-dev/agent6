@@ -376,7 +376,7 @@ def merge_titles(
     target: str,
     method: str,
     cfg: config_model.Config,
-) -> tuple[str | None, ...]:
+) -> tuple[str | None, ...] | MergeOutcome:
     """Return the title of each commit `execute_merge` would write, in order.
 
     It calls no model, takes no lock and moves nothing.
@@ -392,7 +392,7 @@ def merge_titles(
 
     Returns:
         One entry per commit, None where a model writes the title at the merge; empty for a
-        merge that writes no commit, conflicts or is refused.
+        merge that writes no commit. The outcome of one that is refused or conflicts.
 
     Raises:
         GitError: git could not read the repository.
@@ -408,7 +408,7 @@ def merge_titles(
             cfg=cfg,
         )
         if isinstance(prepared, MergeOutcome):
-            return ()
+            return prepared
         merge_of = run_branch if method == "merge" else ""
         messages = merge_commits.Messages(cwd, cfg, manifest, merge_of=merge_of)
         return tuple(messages.title(commit) for commit in prepared.commits)

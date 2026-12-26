@@ -1,9 +1,11 @@
-// The titles to merge with, none when the operator changed none; null when they cancel.
+// The titles to merge with, none when the operator changed none; null when they cancel or no merge can happen.
 async function confirmMerge(r) {
   let preview;
   try { preview = await getJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge'); }
   catch (err) { toast(err.message, true); return null; }
-  const { same_paths: same, titles } = preview;
+  const { same_paths: same, titles, refusal, resume_merge: branch } = preview;
+  if (branch) { await resolveConflict(r, refusal, branch); return null; }
+  if (refusal) { await confirmDialog('Session ' + r.session_id + ' cannot be merged', refusal); return null; }
   const one = titles.length === 1, box = el('div');
   if (titles.includes(null)) box.appendChild(el('p', 'muted', one ? 'The model writes the title at the merge.' : 'The model writes each title at the merge.'));
   const fields = titles.map((title, i) => {
@@ -20,13 +22,15 @@ async function postMerge(r, titles) {
   try { const d = await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/merge', titles.length ? { titles } : {}); toast(d.message || 'merged'); route(); return true; }
   catch (err) {
     const branch = err.data?.resume_merge;
-    if (!branch) { toast(err.message, true); return false; }
-    // A conflict in a session with its own worktree: the session can resolve it there.
-    if (!await confirmDialog('Merge conflict in session ' + r.session_id, err.message.split('\n')[0] + '\n\nResume the session to resolve it: agent6 merges `' + branch + '` into the session\'s work in its own worktree, the session resolves the conflicts, and you merge again.', 'Resume and resolve')) return false;
-    try { await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/resume', { merge: branch }); toast('resuming ' + r.session_id + ' with ' + branch + ' merged in'); route(); }
-    catch (err2) { toast(err2.message, true); }
+    if (branch) await resolveConflict(r, err.message, branch); else toast(err.message, true);
     return false;
   }
+}
+// A conflict in a session with its own worktree: the session can resolve it there.
+async function resolveConflict(r, said, branch) {
+  if (!await confirmDialog('Merge conflict in session ' + r.session_id, said.split('\n')[0] + '\n\nResume the session to resolve it: agent6 merges `' + branch + '` into the session\'s work in its own worktree, the session resolves the conflicts, and you merge again.', 'Resume and resolve')) return;
+  try { await postJSON('/api/session/' + encodeURIComponent(r.session_id) + '/resume', { merge: branch }); toast('resuming ' + r.session_id + ' with ' + branch + ' merged in'); route(); }
+  catch (err) { toast(err.message, true); }
 }
 
 // Do not replace a row under a press or selection during a poll.

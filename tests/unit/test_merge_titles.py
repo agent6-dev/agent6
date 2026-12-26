@@ -4,16 +4,20 @@
 
 from __future__ import annotations
 
+import json
+import os
 import pathlib
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from agent6 import paths
 from agent6.app import merge_message, merge_plan
-from agent6.sessions import event_log, journal
+from agent6.sessions import event_log, journal, process
 from agent6.sessions import layout as sessions_layout
 from agent6.vcs.git import ref_read
+from tests import review_helpers
 from tests.unit import test_merge_tasks as tasks_env
 
 SID = "run-TITLE1"
@@ -59,8 +63,12 @@ def _dir(repo: pathlib.Path) -> pathlib.Path:
     return sessions_layout.SessionLayout(paths.state_dir(repo), SID).session_dir
 
 
+def _preview(repo: pathlib.Path) -> merge_plan.MergePreview:
+    return merge_plan.merge_preview(repo, _dir(repo), config_paths=())
+
+
 def _titles(repo: pathlib.Path) -> tuple[str | None, ...]:
-    return merge_plan.merge_titles(repo, _dir(repo), config_paths=())
+    return _preview(repo).titles
 
 
 def _merge(repo: pathlib.Path, *titles: str) -> tuple[int, str]:
@@ -254,3 +262,157 @@ def test_a_preview_adopts_no_orphaned_child(
 
     monkeypatch.setattr(merge_plan.worktrees, "adopt_orphan_child", adopt)
     assert len(_titles(tmp_path)) == 3
+
+
+def _record(repo: pathlib.Path, **changes: object) -> None:
+    path = _dir(repo) / "manifest.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**record, **changes}), encoding="utf-8")
+
+
+def _configure(repo: pathlib.Path, text: str) -> None:
+    paths.repo_config_path(repo).write_text(text, encoding="utf-8")
+
+
+def _journal(repo: pathlib.Path, *rows: dict[str, Any]) -> None:
+    with (_dir(repo) / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.writelines(json.dumps(row) + "\n" for row in rows)
+
+
+def _conflict(repo: pathlib.Path) -> None:
+    (repo / "parser.py").write_text("the operator's own\n", encoding="utf-8")
+    _git(repo, "add", "parser.py")
+    _git(repo, "commit", "-qm", "clash")
+
+
+def _worktree_conflict(repo: pathlib.Path) -> None:
+    _conflict(repo)
+    _record(repo, worktree=str(repo.parent / "tree"))
+
+
+def _no_branch(repo: pathlib.Path) -> None:
+    _git(repo, "update-ref", "-d", ref_read.chain_ref_for(SID))
+    _record(repo, run_branch=None)
+
+
+def _open_blocks(repo: pathlib.Path) -> None:
+    _configure(repo, '[review]\nblock_on = "any"\n')
+    _journal(repo, *review_helpers.panel_rows(block=1))
+
+
+def _moved_target(repo: pathlib.Path) -> None:
+    _configure(repo, '[git]\nmerge_method = "ff_only"\n')
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "main moves on")
+
+
+def _target_without_a_commit(repo: pathlib.Path) -> None:
+    _configure(repo, '[git]\nmerge_method = "merge"\n')
+    _git(repo, "checkout", "-q", "--orphan", "fresh")
+    _record(repo, base_branch="fresh")
+
+
+_REFUSED: dict[str, tuple[Callable[[pathlib.Path], object], str]] = {
+    "a conflict": (_conflict, "CONFLICT: merging refs/agent6/"),
+    "a conflict in a worktree": (_worktree_conflict, f"agent6 resume {SID} --merge main"),
+    "a live worker": (lambda r: process.write_worker_pid(_dir(r), os.getpid()), "is still live"),
+    "an undone session": (
+        lambda r: _journal(r, {"type": "session.stop", "reason": "undone"}),
+        "was taken back by /undo",
+    ),
+    "a model that manages git": (lambda r: _record(r, git_control="model"), "[git].control"),
+    "no branch": (_no_branch, "this session has no branch to merge"),
+    "a detached start": (lambda r: _record(r, base_branch=""), "no base branch"),
+    "a missing target": (lambda r: _record(r, base_branch="gone"), "'gone' does not exist"),
+    "a config that does not load": (lambda r: _configure(r, "[bogus]\n"), "bogus"),
+    "an unreadable manifest": (
+        lambda r: (_dir(r) / "manifest.json").write_text("{", encoding="utf-8"),
+        "could not read manifest",
+    ),
+    "open block findings": (_open_blocks, "open block findings: f0"),
+    "unreadable review evidence": (
+        lambda r: _journal(r, {"type": "review.panel", "panel_id": "broken"}),
+        "cannot read review evidence",
+    ),
+    "ff_only on a branch that moved": (_moved_target, "fast-forward is impossible"),
+    "merge on a branch with no commit": (_target_without_a_commit, "a merge commit is impossible"),
+}
+
+
+def _held(repo: pathlib.Path) -> tuple[str, dict[pathlib.Path, bytes]]:
+    """Return every ref of the repository and every file beside its object store."""
+    roots = (repo, paths.state_dir(repo))
+    files = {p: p.read_bytes() for root in roots for p in root.rglob("*") if p.is_file()}
+    return _git(repo, "for-each-ref"), {p: b for p, b in files.items() if "objects" not in p.parts}
+
+
+@pytest.mark.parametrize("case", _REFUSED)
+def test_the_preview_gives_the_reason_that_the_merge_gives(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A dialog offered these merges, and the reason came only after the click."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    _run(repo)
+    change, words = _REFUSED[case]
+    change(repo)
+    before = _held(repo)
+
+    preview = _preview(repo)
+
+    assert _held(repo) == before, "the preview moves no ref and writes no file"
+    assert preview.refusal is not None and words in preview.refusal and preview.titles == ()
+    end, said = merge_plan.merge_session_dir(repo, _dir(repo), method=None, config_paths=())
+    assert (end.code != 0, said) == (True, preview.refusal)
+    assert preview.resolve_with == end.resolve_with
+    assert bool(preview.resolve_with) == (case == "a conflict in a worktree")
+
+
+def test_the_preview_names_a_missing_identity_and_a_ref_that_went(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two refusals that a repository alone does not set up."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    _run(repo)
+    with monkeypatch.context() as patch:
+
+        def gone(*_args: object) -> merge_plan.CommitsRef:
+            return merge_plan.CommitsRef("agent6/gone", reason="", base="")
+
+        patch.setattr(merge_plan, "commits_ref", gone)
+        ref = _preview(repo).refusal
+        assert ref is not None and "'agent6/gone' no longer exists" in ref
+        assert _merge(repo) == (2, ref)
+    for key in ("user.name", "user.email"):
+        _git(repo, "config", "--unset-all", key)
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.delenv(f"GIT_{role}_NAME")
+        monkeypatch.delenv(f"GIT_{role}_EMAIL")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    identity = _preview(repo).refusal
+    assert identity is not None and "identity" in identity
+    assert _merge(repo) == (2, identity)
+
+
+def test_nothing_to_merge_is_no_refusal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No commit, a merge done before and a child not imported yet leave the dialog as it was."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    _run(repo)
+    chain = ref_read.chain_ref_for(SID)
+    tip = _git(repo, "rev-parse", chain).strip()
+    base = json.loads((_dir(repo) / "manifest.json").read_text(encoding="utf-8"))["base_sha"]
+    _git(repo, "update-ref", chain, base)
+    assert _preview(repo) == merge_plan.MergePreview()  # a chain with no commit
+    _git(repo, "update-ref", chain, tip)
+    assert _merge(repo)[0] == 0
+    _git(repo, "update-ref", "-d", chain)
+    assert _preview(repo) == merge_plan.MergePreview()  # merged, its refs pruned
+    lineage = {"group": "p-p1", "number": 1, "parent": "p"}
+    _record(repo, merged=None, run_branch=f"agent6/{SID}", parallel=lineage)
+    assert _preview(repo) == merge_plan.MergePreview()  # its parent died before the import

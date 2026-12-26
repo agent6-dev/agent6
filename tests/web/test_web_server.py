@@ -3928,7 +3928,11 @@ def test_the_merge_preview_route_answers_for_a_session_and_404s_without_one(
     manifest = paths.state_dir(tmp_path) / "sessions" / "runs" / "run-m" / "manifest.json"
     manifest.write_text(json.dumps({"session_id": "run-m", "mode": "run"}), encoding="utf-8")
     status, body, _ = _get(port, "/api/session/run-m/merge")
-    assert (status, json.loads(body)) == (200, {"same_paths": "", "titles": []})
+    refusal = "REFUSING: this session has no branch to merge (this session recorded no commits)."
+    assert (status, json.loads(body)) == (
+        200,
+        {"same_paths": "", "titles": [], "refusal": refusal},
+    )
     status, body, _ = _get(port, "/api/session/run-none/merge")
     assert (status, json.loads(body)) == (404, {"error": "no session 'run-none'"})
 
@@ -3942,7 +3946,9 @@ def test_the_merge_route_takes_one_title_for_each_commit_of_its_preview(
     path = f"/api/session/{titles_env.SID}/merge"
     status, body, _ = _get(port, path)
     titles = ["Add the parser", "Wire it into the CLI", "The test suite fails"]
-    assert (status, json.loads(body)["titles"]) == (200, titles)
+    preview = json.loads(body)
+    assert (status, preview["titles"], preview["refusal"]) == (200, titles, None)
+    assert "resume_merge" not in preview
 
     status, data = _post(port, path, {"titles": ["a", "b"]})
     refusal = "2 titles for a merge that writes 3 commits; nothing merged"
@@ -4208,3 +4214,22 @@ def test_a_parallel_item_completes_under_the_preset_its_child_would_run_under(
     with_team = sorted([*built_in, "tester"])
     assert values("?preset=team") == values("?session=sample") == with_team
     assert values("?preset=gone") == values("?session=sample&preset=gone") == []
+
+
+@pytest.mark.parametrize("worktree", [False, True])
+def test_the_merge_preview_gives_the_answer_that_the_merge_gives(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path, worktree: bool
+) -> None:
+    """The preview knew of the conflict and dropped it, so the page offered the merge."""
+    _srv, port = server
+    titles_env._run(tmp_path)
+    (titles_env._worktree_conflict if worktree else titles_env._conflict)(tmp_path)
+    path = f"/api/session/{titles_env.SID}/merge"
+    status, body, _ = _get(port, path)
+    preview = json.loads(body)
+    refused, answer = _post(port, path, {})
+    assert (status, refused, preview["titles"]) == (200, 422, [])
+    assert preview["refusal"] == answer["error"] and preview["refusal"].startswith("CONFLICT: ")
+    assert (
+        preview.get("resume_merge") == answer.get("resume_merge") == ("main" if worktree else None)
+    )

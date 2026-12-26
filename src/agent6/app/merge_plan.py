@@ -293,6 +293,44 @@ class MergeEnd:
     resolve_with: str = ""
 
 
+def _report_failure(
+    cwd: pathlib.Path,
+    plan: MergePlan,
+    outcome: merge.MergeOutcome,
+    reporter: app_reporter.Reporter,
+) -> MergeEnd | None:
+    """Say why a merge was refused or conflicts, at the merge and in its preview.
+
+    Args:
+        cwd: The repo.
+        plan: The merge.
+        outcome: What it came to.
+        reporter: Receives the reason.
+
+    Returns:
+        How the merge ended; None for one that went through.
+    """
+    if outcome.status == "error":
+        reporter.error(f"{outcome.error}")
+        return MergeEnd(1)
+    if outcome.status != "conflict":
+        return None
+    worktree = plan.manifest.worktree is not None
+    advice = (
+        "Resolve them in the session's own worktree:\n"
+        f"    agent6 resume {plan.layout.session_id} --merge {plan.target}\n"
+        "Or by hand:\n"
+        if worktree
+        else "Resolve them by hand:\n"
+    )
+    reporter.err(
+        f"CONFLICT: merging {plan.run_branch} into {plan.target} hit conflicts in "
+        f"{', '.join(outcome.conflicts)}. Your checkout is untouched (no partial merge).\n"
+        f"{advice}    {manual_merge_cmd(cwd, plan, outcome)}"
+    )
+    return MergeEnd(1, resolve_with=plan.target if worktree else "")
+
+
 def run_merge(
     cwd: pathlib.Path,
     layout: sessions_layout.SessionLayout,
@@ -362,23 +400,8 @@ def run_merge(
         warn=reporter.note,
         titles=titles,
     )
-    if outcome.status == "error":
-        reporter.error(f"{outcome.error}")
-        return MergeEnd(1)
-    if outcome.status == "conflict":
-        advice = (
-            "Resolve them in the session's own worktree:\n"
-            f"    agent6 resume {plan.layout.session_id} --merge {plan.target}\n"
-            "Or by hand:\n"
-            if plan.manifest.worktree is not None
-            else "Resolve them by hand:\n"
-        )
-        reporter.err(
-            f"CONFLICT: merging {plan.run_branch} into {plan.target} hit conflicts in "
-            f"{', '.join(outcome.conflicts)}. Your checkout is untouched (no partial merge).\n"
-            f"{advice}    {manual_merge_cmd(cwd, plan, outcome)}"
-        )
-        return MergeEnd(1, resolve_with=plan.target if plan.manifest.worktree is not None else "")
+    if (failed := _report_failure(cwd, plan, outcome, reporter)) is not None:
+        return failed
     note = (
         f"\n  (merge record could not be written: {outcome.stamp_error};"
         " `sessions prune` will call this branch unmerged)"
@@ -416,7 +439,7 @@ def merge_session_dir(
         session_dir: The session's directory.
         method: The merge method; None takes `git.merge_method`.
         config_paths: The `--config` files in command-line order, if any.
-        titles: The operator's title for each commit `merge_titles` listed, "" to keep the
+        titles: The operator's title for each commit `merge_preview` listed, "" to keep the
             commit's own; empty for none.
 
     Returns:
@@ -424,10 +447,8 @@ def merge_session_dir(
     """
     said: list[str] = []
     reporter = app_reporter.Reporter(out=said.append, err=said.append)
-    try:
-        manifest = sessions_manifest.read_manifest(session_dir)
-    except sessions_manifest.ManifestError as exc:
-        reporter.error(f"could not read manifest: {exc}")
+    manifest = _read_manifest(session_dir, reporter)
+    if manifest is None:
         return MergeEnd(2), "\n".join(said)
     end = run_merge(
         cwd,
@@ -443,12 +464,41 @@ def merge_session_dir(
     return end, "\n".join(said)
 
 
-def merge_titles(
-    cwd: pathlib.Path, session_dir: pathlib.Path, *, config_paths: tuple[pathlib.Path, ...]
-) -> tuple[str | None, ...]:
-    """Return the title of each commit `merge_session_dir` would write, in order.
+def _read_manifest(
+    session_dir: pathlib.Path, reporter: app_reporter.Reporter
+) -> sessions_manifest.SessionManifest | None:
+    """Return the session's manifest, or None after saying why it cannot be read."""
+    try:
+        return sessions_manifest.read_manifest(session_dir)
+    except sessions_manifest.ManifestError as exc:
+        reporter.error(f"could not read manifest: {exc}")
+        return None
 
-    It calls no model and changes nothing, so a merge confirm can show them.
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MergePreview:
+    """What `merge_session_dir` would do, for a dialog to say before the merge.
+
+    Attributes:
+        titles: The title of each commit, in order, None where a model writes it at the merge;
+            empty for a merge that writes no commit or cannot happen.
+        refusal: Why the merge cannot happen, as the merge would say it; None when it can, and
+            when there is nothing to merge.
+        resolve_with: As in `MergeEnd`.
+    """
+
+    titles: tuple[str | None, ...] = ()
+    refusal: str | None = None
+    resolve_with: str = ""
+
+
+def merge_preview(
+    cwd: pathlib.Path, session_dir: pathlib.Path, *, config_paths: tuple[pathlib.Path, ...]
+) -> MergePreview:
+    """Return what a merge of the session would write, or why it cannot happen.
+
+    It makes the merge's own checks and merges the trees, calls no model and moves nothing.
+    What only the merge can meet, such as a writer that takes the session meanwhile, is not in it.
 
     Args:
         cwd: The repo.
@@ -456,20 +506,16 @@ def merge_titles(
         config_paths: The `--config` files in command-line order, if any.
 
     Returns:
-        One entry per commit, None where a model writes the title at the merge; empty for a
-        merge that writes no commit, conflicts or is refused.
+        The preview.
 
     Raises:
         GitError: git could not read the repository.
     """
-
-    def ignore(_line: str) -> None:
-        """Drop a line: the merge itself says why it is refused."""
-
-    try:
-        manifest = sessions_manifest.read_manifest(session_dir)
-    except sessions_manifest.ManifestError:
-        return ()
+    said: list[str] = []
+    reporter = app_reporter.Reporter(out=said.append, err=said.append)
+    manifest = _read_manifest(session_dir, reporter)
+    if manifest is None:
+        return MergePreview(refusal="\n".join(said))
     plan = plan_merge(
         cwd,
         sessions_layout.layout_of(session_dir),
@@ -477,12 +523,14 @@ def merge_titles(
         None,
         None,
         config_paths=config_paths,
-        reporter=app_reporter.Reporter(out=ignore, err=ignore),
+        reporter=reporter,
         adopt=False,
     )
     if isinstance(plan, int):
-        return ()
-    return merge.merge_titles(
+        return MergePreview(refusal="\n".join(said) if plan else None)
+    if not tree_read.list_run_commits(cwd, plan.base, plan.run_branch):
+        return MergePreview()
+    titles = merge.merge_titles(
         cwd,
         layout=plan.layout,
         manifest=plan.manifest,
@@ -490,6 +538,12 @@ def merge_titles(
         target=plan.target,
         method=plan.method,
         cfg=plan.cfg,
+    )
+    if not isinstance(titles, merge.MergeOutcome):
+        return MergePreview(titles)
+    end = _report_failure(cwd, plan, titles, reporter)
+    return MergePreview(
+        refusal="\n".join(said), resolve_with=end.resolve_with if end is not None else ""
     )
 
 

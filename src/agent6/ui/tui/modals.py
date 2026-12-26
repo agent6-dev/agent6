@@ -112,7 +112,8 @@ class MergeModal(screen.ModalScreen["tuple[str, ...] | None"]):
     """A merge confirmation with a field for each commit's title; focus defaults to Cancel.
 
     The result is the title of each commit, "" where it keeps its own; an empty tuple when
-    none changed; None when cancelled. Enter in a field merges nothing.
+    none changed; None when cancelled. Enter in a field merges nothing. For a merge that cannot
+    happen the dialog says why, and Cancel is its one button.
     """
 
     DEFAULT_CSS = """
@@ -145,25 +146,27 @@ class MergeModal(screen.ModalScreen["tuple[str, ...] | None"]):
         binding.Binding("q", "cancel", "No", show=False),
     ]
 
-    def __init__(self, title: str, body: str, titles: Sequence[str | None]) -> None:
+    def __init__(self, title: str, body: str, titles: Sequence[str | None] | None) -> None:
         """Create the dialog.
 
         Args:
-            title: The question.
-            body: What the merge does.
-            titles: The title of each commit it writes, None where a model writes it.
+            title: The question, or that the merge cannot happen.
+            body: What the merge does, or why it cannot happen.
+            titles: The title of each commit it writes, None where a model writes it; None in
+                place of them all for a merge that cannot happen.
         """
         super().__init__()
         self._title = title
         self._body = body
-        self._titles = titles
+        self._titles = titles or ()
+        self._offered = titles is not None
 
     @override
     def compose(self) -> app.ComposeResult:
         """Lay out the dialog.
 
         Yields:
-            The text, a labelled field for each title and the two buttons.
+            The text, a labelled field for each title and the buttons.
         """
         one = len(self._titles) == 1
         with containers.Container(id="merge-box"):
@@ -179,7 +182,8 @@ class MergeModal(screen.ModalScreen["tuple[str, ...] | None"]):
                     yield widgets.Label("Commit title" if one else f"Commit title {number}")
                     yield widgets.Input(title or "", select_on_focus=False)
             with containers.Horizontal(id="merge-buttons"):
-                yield widgets.Button("Merge", id="yes", variant="success")
+                if self._offered:
+                    yield widgets.Button("Merge", id="yes", variant="success")
                 yield widgets.Button("Cancel (n)", id="no", variant="error")
 
     def on_button_pressed(self, event: widgets.Button.Pressed) -> None:

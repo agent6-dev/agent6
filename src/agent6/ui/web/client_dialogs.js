@@ -58,14 +58,14 @@ async function confirmDialog(title, text, action, danger, fields) {
   dialog.setAttribute('aria-describedby', consequence.id);
   if (fields) dialog.appendChild(fields);
   const row = dialog.appendChild(el('div', 'form-row'));
-  const yes = row.appendChild(el('button', danger ? 'danger' : 'primary', action));
+  const yes = action ? row.appendChild(el('button', danger ? 'danger' : 'primary', action)) : null;
   const no = row.appendChild(el('button', null, 'Cancel'));
   // An Enter held while opening the dialog must not confirm it.
   dialog.onkeydown = (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); };
   // A bare Enter cancels; `danger` only colours the action. Over fields the button is in view already.
   no.focus({ preventScroll: !!fields });
   return new Promise((resolve) => {
-    yes.onclick = () => { resolve(true); dialog.close(); };
+    if (yes) yes.onclick = () => { resolve(true); dialog.close(); };
     no.onclick = () => dialog.close();
     dialog.addEventListener('close', () => resolve(false));
   });
