@@ -177,14 +177,28 @@ class ParallelFailed(journal.Event):
 
 
 class ParallelChildActivity(journal.Event):
-    """A child queued, started, ended or received a steer."""
+    """A child queued, started, ended, received a steer, asked a question or was answered."""
 
     TYPE: ClassVar[str] = "parallel.child_activity"
     child: str = pydantic.Field(description="The child's session id.")
     activity: Literal[
-        "queued", "started", "finished", "failed", "stopped", "never_started", "steered"
+        "queued",
+        "started",
+        "finished",
+        "failed",
+        "stopped",
+        "never_started",
+        "steered",
+        "asked",
+        "answered",
     ] = pydantic.Field(description="What happened to the child.")
-    detail: str = pydantic.Field(default="", description="The steer, summary or failure reason.")
+    detail: str = pydantic.Field(
+        default="",
+        description=(
+            "The steer, summary or failure reason; for `asked` and `answered`, the id of the"
+            " question (`question-3`)."
+        ),
+    )
 
 
 class ParallelChildContinued(journal.Event):

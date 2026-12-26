@@ -95,6 +95,9 @@ class _Work:
     def wait(self, child: str, wait_s: float, interrupted: Any) -> None:
         self.waits.append((child, wait_s))
 
+    def asked(self) -> bool:
+        return False
+
     def stop(self, child: str) -> None:
         self.stopped.append(child)
         self.lines = [

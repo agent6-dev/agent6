@@ -8,6 +8,11 @@ front-end would. A child runs with the away mode `wait`, so a chain relays itsel
 that is a child parks on the prompt it relays, and its own parent relays that. The operator
 of the root answers every prompt.
 
+With `harness.parallel.parent_answers` the parent's model answers the questions its child's
+model asks: the watch journals each one as `asked`, and as `answered` once the child's
+journal holds an answer, and puts none of them to the operator. An approval, and a question
+agent6 itself asks, go to the operator either way.
+
 A parent also counts its child's spend as it grows: the child's journal carries its usage
 so far, its own running children included, and the parent's tracker bounds the sum.
 """
@@ -21,6 +26,7 @@ import pathlib
 import threading
 import time
 from collections.abc import Callable
+from typing import Literal
 
 from agent6 import budget as agent6_budget
 from agent6 import budget_children, budget_usage, json_shape
@@ -30,6 +36,8 @@ from agent6.sessions import (
     ipc_approvals,
     ipc_questions,
     journal,
+    journal_operator,
+    journal_types,
     layout,
     process,
 )
@@ -51,20 +59,40 @@ class ChildStartup:
 
 
 class _PromptJournal:
-    """Fold complete rows for one worker, starting at the launch boundary."""
+    """Fold complete rows for one worker, starting at the launch boundary.
+
+    Args:
+        directory: The child's session dir.
+        worker: The worker whose rows these are.
+        start_at: The end of the journal's rows before the launch.
+        parent_answers: Whether the parent's model answers the questions the child's model
+            asks; `pending` then leaves them out.
+    """
 
     def __init__(
-        self, directory: pathlib.Path, worker: process.WorkerIdentity, start_at: int
+        self,
+        directory: pathlib.Path,
+        worker: process.WorkerIdentity,
+        start_at: int,
+        *,
+        parent_answers: bool = False,
     ) -> None:
         self.binding = directory, worker, start_at
         self.log = directory / layout.LOGS_NAME
         self.position = start_at
         self.seen: os.stat_result | None = None
         self.state = session_fold.initial_state()
+        self.parent_answers = parent_answers
+        # What this execution's rows say of its model's questions, in the journal's order.
+        self.activity: list[tuple[Literal["asked", "answered"], str]] = []
 
-    def pending(self) -> state_types.ApprovalPrompt | state_types.QuestionPrompt | None:
-        """Return the same prompt object only while its journal slot stays open."""
-        directory, _, start_at = self.binding
+    def read(self) -> bool:
+        """Fold the complete rows the journal gained since the last read.
+
+        Returns:
+            False when the journal cannot be read.
+        """
+        start_at = self.binding[2]
         try:
             with self.log.open("rb") as fh:
                 stamp = os.fstat(fh.fileno())
@@ -72,6 +100,7 @@ class _PromptJournal:
                     stamp.st_size < self.position
                 ):
                     self.position, self.state = start_at, session_fold.initial_state()
+                    self.activity.clear()
                 self.seen = stamp
                 fh.seek(self.position)
                 while self.position < stamp.st_size:
@@ -85,14 +114,46 @@ class _PromptJournal:
                         continue
                     if json_shape.is_object(event):
                         self.state = session_fold.apply_event(self.state, event)
+                        if self.parent_answers:
+                            self._note(event)
         except OSError:
-            return None
-        if self.state.finished:
+            return False
+        return True
+
+    def _note(self, event: dict[str, object]) -> None:
+        """Keep a question the child's model asked, and an answer somebody gave, as folded."""
+        kind, question = event.get("type"), str(event.get("id"))
+        if kind in journal_types.SESSION_START_EVENTS:
+            # The rows before this execution's start are an earlier execution's, or a gate's.
+            self.activity.clear()
+        elif kind == journal_operator.QuestionPrompt.TYPE:
+            if any(q.id == question and not q.from_harness for q in self.state.questions):
+                self.activity.append(("asked", question))
+        elif kind == journal_operator.QuestionAnswer.TYPE and event.get("unseen") is False:
+            self.activity.append(("answered", question))
+
+    def take_activity(self) -> list[tuple[Literal["asked", "answered"], str]]:
+        """Return the questions asked and answered since the last call, oldest first."""
+        taken = list(self.activity)
+        self.activity.clear()
+        return taken
+
+    def pending(self) -> state_types.ApprovalPrompt | state_types.QuestionPrompt | None:
+        """Return the same prompt object only while its journal slot stays open."""
+        directory = self.binding[0]
+        if not self.read() or self.state.finished:
             return None
         approval = session_fold.open_approval_of(self.state)
         if approval is not None and not ipc_approvals.answer_written(directory, approval.id):
             return approval
-        question = next((q for q in self.state.questions if q.blocking and not q.answered), None)
+        question = next(
+            (
+                q
+                for q in self.state.questions
+                if q.blocking and not q.answered and (q.from_harness or not self.parent_answers)
+            ),
+            None,
+        )
         if question is not None and not ipc_questions.question_answers_written(
             directory, question.id
         ):
@@ -135,6 +196,11 @@ class ChildWatch:
         self._thread = _WatchThread()
         self._journaled: tuple[float, int, float, int] = (0.0, 0, 0.0, 0)
         self._journaled_at = 0.0
+        # The questions journaled so far, by child and question id: each row is written once,
+        # by a child's watch thread or by the loop's.
+        self._asked: set[tuple[str, str]] = set()
+        self._answered: set[tuple[str, str]] = set()
+        self._questions = threading.Lock()
 
     def __call__(
         self,
@@ -142,6 +208,8 @@ class ChildWatch:
         label: str,
         status: str | ChildStartup,
         interrupted: Callable[[], bool] = operator_prompts.never_interrupted,
+        *,
+        parent_answers: bool = False,
     ) -> bool:
         """Count the child's spend so far, and relay its prompt when it waits on one.
 
@@ -150,6 +218,8 @@ class ChildWatch:
             label: How the parent's operator reads the child, such as `attempt 2 <session id>`.
             status: The launch being watched, or the status after its start report.
             interrupted: Ends a relay on a stop or deadline.
+            parent_answers: Whether the parent's model answers the questions the child's model
+                asks: each is journaled on every poll and none is put to the operator.
 
         Returns:
             Whether the parent's budget is spent, which ends the child.
@@ -164,20 +234,81 @@ class ChildWatch:
             self._journal_meter(self._budget, now=over)
             if over:
                 return True
-        if not owned or worker is None or (startup is None and status != "waiting"):
+        waits = startup is not None or status == "waiting"
+        if not owned or worker is None or not (waits or parent_answers):
             return False
+        reader = self._thread.journal
+        if reader is None or reader.binding[:2] != (child_dir, worker):
+            start_at = startup.start_at if startup is not None else 0
+            reader = self._thread.journal = _PromptJournal(
+                child_dir, worker, start_at, parent_answers=parent_answers
+            )
+        if parent_answers and reader.read():
+            self._journal_questions(reader)
         # Retry next poll rather than block supervision behind a sibling's prompt.
-        if not self._prompts.one_at_a_time.acquire(blocking=False):
+        if not waits or not self._prompts.one_at_a_time.acquire(blocking=False):
             return False
         try:
-            reader = self._thread.journal
-            if reader is None or reader.binding[:2] != (child_dir, worker):
-                start_at = startup.start_at if startup is not None else 0
-                reader = self._thread.journal = _PromptJournal(child_dir, worker, start_at)
             self._relay(reader, label, interrupted)
         finally:
             self._prompts.one_at_a_time.release()
         return False
+
+    def last_read(self, child_dir: pathlib.Path) -> None:
+        """Journal the questions and answers a child wrote between its last poll and its end.
+
+        Called on the child's watch thread once the child has ended.
+
+        Args:
+            child_dir: The child's session dir.
+        """
+        reader = self._thread.journal
+        if (
+            reader is not None
+            and reader.binding[0] == child_dir
+            and reader.parent_answers
+            and reader.read()
+        ):
+            self._journal_questions(reader)
+
+    def journal_asked(self, child: str, question: str) -> None:
+        """Journal that a child's model asked a question, once.
+
+        The child's watch thread calls it on its poll. The loop calls it before it tells the
+        model of the question, so the row never follows the model's answer.
+
+        Args:
+            child: The child's session id.
+            question: The question's id.
+        """
+        with self._questions:
+            if self._emit is None or (child, question) in self._asked:
+                return
+            self._asked.add((child, question))
+            self._emit(
+                journal_operator.ParallelChildActivity(
+                    child=child, activity="asked", detail=question
+                )
+            )
+
+    def _journal_questions(self, reader: _PromptJournal) -> None:
+        """Journal `asked` once per question of the child's model, then `answered` once."""
+        child = reader.binding[0].name
+        for activity, question in reader.take_activity():
+            if activity == "asked":
+                self.journal_asked(child, question)
+                continue
+            key = (child, question)
+            with self._questions:
+                # Only for a question journaled as asked; whoever answered it.
+                if self._emit is None or key not in self._asked or key in self._answered:
+                    continue
+                self._answered.add(key)
+                self._emit(
+                    journal_operator.ParallelChildActivity(
+                        child=child, activity="answered", detail=question
+                    )
+                )
 
     def _journal_meter(self, budget: agent6_budget.BudgetTracker, *, now: bool) -> None:
         """Journal the meter when the running children moved it, `ROW_INTERVAL_S` apart.

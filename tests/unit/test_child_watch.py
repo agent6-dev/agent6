@@ -24,6 +24,7 @@ from agent6.sessions import (
     ipc_steer,
     journal,
     journal_model,
+    journal_operator,
 )
 from agent6.tools import operator_prompts, schema
 from agent6.ui import directive_actions
@@ -618,3 +619,228 @@ def test_a_relayed_prompts_wait_counts_as_the_parents_operator_wait(tmp_path: pa
     other.mkdir()
     parent.watch()(_child(other, _question()), "child 2 child", "waiting")
     assert parent.prompts.waited_s >= after_approval + 0.05
+
+
+# --- the parent's model answers (`harness.parallel.parent_answers`) -------------------------
+
+
+def _answering(parent: _Parent) -> child_watch.ChildWatch:
+    """The watch of a run that journals: the rows land beside the prompts' own."""
+    return child_watch.ChildWatch(parent.prompts, parent.dir, emit=parent.rows.append)
+
+
+def _activity(parent: _Parent) -> list[tuple[str, str, str]]:
+    return [
+        (row.child, row.activity, row.detail)
+        for row in parent.rows
+        if isinstance(row, journal_operator.ParallelChildActivity)
+    ]
+
+
+def _append(child: pathlib.Path, *rows: dict[str, object]) -> None:
+    with (child / "logs.jsonl").open("a") as log:
+        log.write("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def _answered(*, unseen: bool = False, **fields: object) -> dict[str, object]:
+    return {
+        "type": "question.answer",
+        "id": "question-1",
+        "answers": ["8080", "here"],
+        "source": "frontend",
+        "unseen": unseen,
+        **fields,
+    }
+
+
+@pytest.mark.parametrize(("wait", "status"), [(True, "waiting"), (False, "running")])
+def test_a_question_for_the_parents_model_is_journaled_once_and_asked_of_nobody(
+    tmp_path: pathlib.Path, wait: bool, status: str
+) -> None:
+    """With the key on the watch reads on every poll, waiting or not, and relays no question."""
+    child = _child(tmp_path, _question(wait=wait))
+    parent = _Parent(tmp_path)
+    watch = _answering(parent)
+    for _poll in range(3):
+        assert watch(child, "child 1 child", status, parent_answers=True) is False
+    assert _activity(parent) == [("child", "asked", "question-1")]
+    assert parent.questions == [] and _reply(child) is None
+
+
+def test_the_key_off_reads_no_journal_of_a_child_that_does_not_wait(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Without the key a queued question changes nothing on the parent, as before."""
+    child = _child(tmp_path, _question(wait=False))
+    parent = _Parent(tmp_path)
+    watch = _answering(parent)
+    watch(child, "child 1 child", "running")
+    watch(child, "child 1 child", "waiting")
+    assert parent.rows == [] and parent.questions == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "journaled"),
+    [
+        (_answered(), True),
+        (_answered(source="parent", answered_by="parent"), True),
+        (_answered(source="late"), True),
+        # Nobody could answer: the question closed, and no one answered it.
+        (_answered(unseen=True, source="away-deny"), False),
+    ],
+)
+def test_an_answer_in_the_childs_journal_is_journaled_once_whoever_gave_it(
+    tmp_path: pathlib.Path, answer: dict[str, object], journaled: bool
+) -> None:
+    child = _child(tmp_path, _question())
+    parent = _Parent(tmp_path)
+    watch = _answering(parent)
+    watch(child, "child 1 child", "waiting", parent_answers=True)
+    _append(child, answer)
+    for _poll in range(2):
+        watch(child, "child 1 child", "running", parent_answers=True)
+    told = [("child", "asked", "question-1")]
+    assert _activity(parent) == told + [("child", "answered", "question-1")] * journaled
+
+
+def test_a_question_asked_and_answered_between_two_polls_gets_both_rows(
+    tmp_path: pathlib.Path,
+) -> None:
+    child = _child(tmp_path, _question(wait=False), _answered(source="late"))
+    parent = _Parent(tmp_path)
+    _answering(parent)(child, "child 1 child", "running", parent_answers=True)
+    assert _activity(parent) == [
+        ("child", "asked", "question-1"),
+        ("child", "answered", "question-1"),
+    ]
+
+
+def test_two_children_that_ask_at_once_each_get_their_row(tmp_path: pathlib.Path) -> None:
+    """Each child's watch thread reads its own journal; one question id names two questions."""
+    import threading
+
+    parent = _Parent(tmp_path)
+    watch = _answering(parent)
+    children: list[pathlib.Path] = []
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        children.append(_child(tmp_path / name, _question()).rename(tmp_path / f"child-{name}"))
+
+    def poll(child: pathlib.Path) -> None:
+        for _poll in range(2):
+            watch(child, f"child {child.name}", "waiting", parent_answers=True)
+
+    threads = [threading.Thread(target=poll, args=(child,)) for child in children]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(_activity(parent)) == [
+        ("child-one", "asked", "question-1"),
+        ("child-two", "asked", "question-1"),
+    ]
+    assert parent.questions == []
+
+
+def test_an_approval_goes_to_the_operator_while_a_question_is_open(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The model is told of the question; the approval is the operator's, as with the key off."""
+    child = _child(tmp_path, _question(wait=False), _prompt())
+    parent = _Parent(tmp_path, "yes")
+    _answering(parent)(child, "child 2 child", "waiting", parent_answers=True)
+    (asked,) = parent.asked
+    assert asked.prompt == "[child 2 child] Allow run_command: pytest -q"
+    assert _answer(child) == "yes"
+    assert _activity(parent) == [("child", "asked", "question-1")]
+    assert parent.questions == [] and _reply(child) is None
+
+
+def test_a_question_agent6_asks_goes_to_the_operator_with_the_key_on(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A start gate asks before the session starts: no model asked it, so none answers it."""
+    child = tmp_path / "child"
+    child.mkdir()
+    (child / "logs.jsonl").write_text(json.dumps(_question()) + "\n")
+    (child / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": "child"}))
+    (child / "worker.pid").write_text(f"{os.getpid()}\nturn")
+    parent = _Parent(
+        tmp_path, answers=operator_prompts.QuestionAnswer(("8080", "localhost"), "frontend")
+    )
+    startup = child_watch.ChildStartup(os.getpid(), 0)
+    _answering(parent)(child, "child 1 child", startup, parent_answers=True)
+    assert [request.questions[0].question for request in parent.questions] == [
+        "[child 1 child] Which port?"
+    ]
+    assert _reply(child) == ipc_questions.QuestionReply(("8080", "localhost"))
+    assert _activity(parent) == []
+
+
+def test_the_last_read_journals_what_the_child_wrote_before_it_ended(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A child that asks or is answered and ends inside one poll interval loses no row."""
+    child = _child(tmp_path)
+    parent = _Parent(tmp_path)
+    watch = _answering(parent)
+    watch(child, "child 1 child", "running", parent_answers=True)
+    _append(child, _question(wait=False), _answered(source="late"), {"type": "session.stop"})
+    (child / "worker.pid").unlink()
+    watch(child, "child 1 child", "finished", parent_answers=True)
+    assert _activity(parent) == []
+    watch.last_read(child)
+    watch.last_read(child)
+    assert _activity(parent) == [
+        ("child", "asked", "question-1"),
+        ("child", "answered", "question-1"),
+    ]
+
+
+def test_a_continued_child_is_not_journaled_for_what_an_earlier_execution_asked(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The rows are of this execution: an old open question was journaled when it was asked."""
+    child = _child(
+        tmp_path,
+        _question(wait=False),
+        {"type": "session.stop"},
+        {"type": "session.resume", "mode": "run"},
+        {**_question(wait=False), "id": "question-2"},
+    )
+    parent = _Parent(tmp_path)
+    _answering(parent)(child, "child 1 child", "running", parent_answers=True)
+    assert _activity(parent) == [("child", "asked", "question-2")]
+
+
+def test_the_rows_keep_the_order_of_the_childs_journal(tmp_path: pathlib.Path) -> None:
+    """One poll that reads an answer and then a new question journals them in that order."""
+    child = _child(tmp_path, _question(wait=False))
+    parent = _Parent(tmp_path)
+    watch = _answering(parent)
+    watch(child, "child 1 child", "running", parent_answers=True)
+    _append(child, _answered(source="late"), {**_question(wait=False), "id": "question-2"})
+    watch(child, "child 1 child", "running", parent_answers=True)
+    assert _activity(parent) == [
+        ("child", "asked", "question-1"),
+        ("child", "answered", "question-1"),
+        ("child", "asked", "question-2"),
+    ]
+
+
+def test_the_loop_has_a_question_journaled_before_the_watchs_poll_reads_it(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The loop tells the model sooner than a poll comes: the row is written once, first."""
+    child = _child(tmp_path, _question())
+    parent = _Parent(tmp_path)
+    watch = _answering(parent)
+    watch.journal_asked("child", "question-1")
+    watch.journal_asked("child", "question-1")
+    watch(child, "child 1 child", "waiting", parent_answers=True)
+    _append(child, _answered())
+    watch(child, "child 1 child", "running", parent_answers=True)
+    assert _activity(parent) == [
+        ("child", "asked", "question-1"),
+        ("child", "answered", "question-1"),
+    ]

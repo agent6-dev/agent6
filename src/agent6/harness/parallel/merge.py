@@ -19,6 +19,7 @@ from agent6.sessions import child_dispatch
 from agent6.vcs.git import merge_ops, ref_read
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import format
+from agent6.viewmodel.session import records as state_types
 
 
 def merge_ref(
@@ -217,6 +218,31 @@ def end_notice(res: child_records.ChildResult) -> str:
         head += f" {_held(end)}."
     report = res.report.strip()
     return f"{head}\nsummary: " + report.replace("\n", "\n  ") if report else head
+
+
+def question_opening(child: str, question_id: str) -> str:
+    """Return how the question notice opens in both its forms: the child and the question's id."""
+    return f"child {child} asked {question_id} and "
+
+
+def question_notice(child: str, question: state_types.QuestionPrompt) -> str:
+    """Return the notice that tells a parent's model its child asked a question.
+
+    Args:
+        child: The child's session id.
+        question: The prompt, as the child's journal holds it.
+
+    Returns:
+        Whether the child waits for the answer or keeps working, then each question under
+        its number with the options it offers. A later line of a question's own text is
+        indented, so only a question starts a line with its number.
+    """
+    how = "waits for the answer" if question.blocking else "keeps working"
+    lines = [f"[parallel] {question_opening(child, question.id)}{how}."]
+    for number, asked in enumerate(question.questions, start=1):
+        options = f" (options: {' | '.join(asked.options)})" if asked.options else ""
+        lines.append(f"{number}. {asked.question}{options}".replace("\n", "\n  "))
+    return "\n".join(lines)
 
 
 def ranked_by(ranking: child_dispatch.RankRecord) -> str:

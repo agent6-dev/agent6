@@ -23,7 +23,7 @@ import time
 import tomllib
 import types
 from collections.abc import Callable
-from typing import Any
+from typing import Any, override
 
 import pytest
 
@@ -684,6 +684,77 @@ def test_the_launch_file_says_whether_the_parents_model_answers(
     word = "true" if answers else "false"
     assert f'"parent_answers": {word}' in written["parent-p1-l1"]
     assert '"parent_answers": false' in written["parent-p1-l2"]
+
+
+def test_the_watch_of_a_child_its_parent_answers_polls_so_and_reads_once_more_at_its_end(
+    origin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    runtime: child_runtime.ChildRuntime,
+) -> None:
+    """Only the child whose task says so is watched for its questions, to its last row."""
+    seen: list[tuple[str, str, bool]] = []
+
+    class _Watch(child_watch.ChildWatch):
+        @override
+        def __call__(
+            self,
+            child_dir: pathlib.Path,
+            label: str,
+            status: str | child_watch.ChildStartup,
+            interrupted: Callable[[], bool] = operator_prompts.never_interrupted,
+            *,
+            parent_answers: bool = False,
+        ) -> bool:
+            seen.append((child_dir.name, "poll", parent_answers))
+            return False
+
+        @override
+        def last_read(self, child_dir: pathlib.Path) -> None:
+            seen.append((child_dir.name, "last read", True))
+
+        @override
+        def journal_asked(self, child: str, question: str) -> None:
+            seen.append((child, question, True))
+
+    def fake_child(
+        spec: child_records.ChildSpec, task: str, **kwargs: Any
+    ) -> child_records.ChildResult:
+        directory = child_wait.child_dir(paths.state_dir(origin), spec.session_id, mode="run")
+        kwargs["watch"](directory, task, "running", lambda: False)
+        return child_records.ChildResult(
+            spec, spec.worktree, f"agent6/{spec.session_id}", child_records.ChildEnd("finished")
+        )
+
+    monkeypatch.setattr(child_runtime, "run_child_to_completion", fake_child)
+    parent_dir = paths.state_dir(origin) / "sessions" / "runs" / "parent"
+    parent_dir.mkdir(parents=True)
+    dispatch = app_children.build_child_spawner(
+        _provider_cfg(),
+        origin,
+        paths.state_dir(origin),
+        explicit_leaves=frozenset(),
+        parent_session_id="parent",
+        runtime=runtime,
+        watch=_Watch(operator_prompts.OperatorPrompts(), parent_dir),
+    )
+    answered, plain = dispatch(
+        [
+            child_records.ChildTask(task="a", model=None, parent_answers=True),
+            child_records.ChildTask(task="b", model=None),
+        ],
+        "p1",
+    )
+    child_env.results_of([answered, plain])
+    # The loop reaches the watch through the child it started, to journal a question early.
+    assert answered.question_asked is not None and plain.question_asked is None
+    answered.question_asked("question-9")
+    assert sorted(seen) == [
+        ("parent-p1-l1", "last read", True),
+        ("parent-p1-l1", "poll", True),
+        ("parent-p1-l1", "question-9", True),
+        ("parent-p1-l2", "poll", False),
+    ]
 
 
 @pytest.mark.parametrize("value", ["write", "read", "off"])

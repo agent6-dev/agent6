@@ -20,6 +20,7 @@ from agent6.harness.parallel import admission
 from agent6.harness.parallel import continuation as child_continue
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
+from agent6.harness.parallel import questions as child_questions
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.sessions import child_dispatch, ipc_steer
 from agent6.sessions import layout as sessions_layout
@@ -45,7 +46,9 @@ def standing(
         started: The child.
 
     Returns:
-        Its live state, `ended, task pending`, `being ranked`, or a stopped child's words.
+        Its live state, `ended, task pending`, `being ranked`, or a stopped child's words. A
+        running child paused on a question its parent's model answers reads
+        `waiting on question-3`.
     """
     if not started.result.done():
         if started.session_id in dispatcher.stopping:
@@ -59,7 +62,8 @@ def standing(
                 return "starting"
             if not scan.finished and scan.review.in_review(scan.execution_id):
                 return "in review"
-        return "running"
+        question = child_questions.waiting_on(dispatcher, task, started)
+        return child_questions.WAITING_ON + question if question else "running"
     end = dispatcher.result_of(task.record, started).end
     if end.status == "stopped":
         return parallel_merge.stopped_words(end)
@@ -101,6 +105,7 @@ def unmerged(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[tuple[st
             for started in task.children
             if (state := standing(dispatcher, task, started))
             in ("starting", "running", "in review", "ended, task pending", "being ranked")
+            or state.startswith(child_questions.WAITING_ON)
         )
     )
 
@@ -139,7 +144,13 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
                 state = parallel_merge.merge_words(child.returned, record.place(sid))
             title = next((ln.strip() for ln in child.task.splitlines() if ln.strip()), "")
             # A wait has something to wait for: the child itself, or the judges ranking it.
-            running = state in ("starting", "running", "in review", "stopping", "being ranked")
+            running = state in (
+                "starting",
+                "running",
+                "in review",
+                "stopping",
+                "being ranked",
+            ) or state.startswith(child_questions.WAITING_ON)
             mergeable = child_merge.available(child, model_git=not dispatcher.chain.ref)
             if child_merge.pending(child):
                 state = "merge requested"
@@ -266,6 +277,12 @@ def steer(dispatcher: parallel_dispatch.ParallelDispatcher, child: str, text: st
             f"child {child} has not started yet; nothing was sent. Send it again once"
             " read_background shows its transcript."
         )
+    if state.startswith(child_questions.WAITING_ON):
+        question = state.removeprefix(child_questions.WAITING_ON)
+        return (
+            f"[parallel] child {child} waits on {question}; the steer is delivered after"
+            f" {question} is answered."
+        )
     review = " (in review)" if state == "in review" else ""
     return f"[parallel] child {child}{review}: steer queued for another turn, if any."
 
@@ -327,6 +344,11 @@ class ChildWork:
         """Wait up to `wait_s` for the child to end; with "", for the next one to end."""
         if (dispatcher := self.harness.children) is not None:
             wait_for(dispatcher, child, wait_s, interrupted)
+
+    def asked(self) -> bool:
+        """Return whether a child asked a question no notice has told this run's model of."""
+        dispatcher = self.harness.children
+        return dispatcher is not None and bool(child_questions.untold(dispatcher))
 
     def stop(self, child: str) -> None:
         """Ask a running child to stop now; an ended one is left as it is."""

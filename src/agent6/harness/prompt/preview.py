@@ -84,6 +84,9 @@ class _PreviewChildren:
     def roster(self) -> tuple[()]:
         return ()
 
+    def asked(self) -> bool:
+        return False
+
     def _refuse(self, *args: object, **kwargs: object) -> Never:
         raise tool_errors.ToolError("a prompt preview cannot dispatch child tools")
 

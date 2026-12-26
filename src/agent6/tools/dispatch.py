@@ -1042,19 +1042,25 @@ class ToolDispatcher:
         self._check_approval_stop(name)
 
     def _background_wait_interrupted(self) -> bool:
-        """Return whether a pending stop or steer should end a background wait.
+        """Return whether a pending stop or steer, or a child's question, ends a background wait.
 
-        A background wait loses no partial work; the loop reads the request at its boundary.
+        A background wait loses no partial work; the loop reads the request at its boundary,
+        where it also tells the model of the question.
 
         Returns:
-            True for a pending stop, steer or abort; False when no run dir is wired.
+            True for a pending stop, steer or abort, and for a question a child asked that no
+            notice has told this run's model of.
         """
-        return self.stop() is not None or (
-            self._session_dir is not None
-            and (
-                ipc_steer.steer_request_pending(self._session_dir)
-                or bool(ipc.read_background_stops(self._session_dir))
+        return (
+            self.stop() is not None
+            or (
+                self._session_dir is not None
+                and (
+                    ipc_steer.steer_request_pending(self._session_dir)
+                    or bool(ipc.read_background_stops(self._session_dir))
+                )
             )
+            or (self.children is not None and self.children.asked())
         )
 
     def _operator_wants_out_now(self) -> bool:

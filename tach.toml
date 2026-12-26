@@ -329,6 +329,7 @@ depends_on = [
   "agent6.sessions.completion",
   "agent6.sessions.event_log",
   "agent6.sessions.ipc",
+  "agent6.sessions.ipc_questions",  # a child's answer file, which closes its open question
   "agent6.sessions.ipc_requests",
   "agent6.sessions.ipc_steer",
   "agent6.sessions.journal",

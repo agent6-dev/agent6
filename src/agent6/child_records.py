@@ -396,12 +396,15 @@ class StartedChild:
         stop: Asks the child to stop now; its result still resolves, with its work imported
             and never merged.
         workspace: Where a continued child resumed, empty on first launch.
+        question_asked: Journals, once, that the child's model asked the question with this
+            id; None for a child whose parent's model does not answer its questions.
     """
 
     session_id: str
     result: concurrent.futures.Future[ChildResult]
     stop: Callable[[], None] = _no_stop
     workspace: str = ""
+    question_asked: Callable[[str], None] | None = None
 
 
 class SelectionError(Exception):

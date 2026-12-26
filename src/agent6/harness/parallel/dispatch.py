@@ -36,9 +36,11 @@ from agent6.harness import run_chain, run_checkpoint
 from agent6.harness.parallel import admission
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
+from agent6.harness.parallel import questions as child_questions
 from agent6.harness.parallel import rank as parallel_rank
 from agent6.sessions import budget_events, child_dispatch, journal_operator, journal_tools
 from agent6.vcs.git import ref_read
+from agent6.viewmodel import questions as vm_questions
 
 if TYPE_CHECKING:
     from agent6.harness import loop_conversation, loop_state
@@ -121,6 +123,9 @@ class ParallelDispatcher:
         sequence: The next reservation number.
         closed: Why this execution takes no more launches, empty until closed.
         stopping: The running children this execution asked to stop.
+        question_folds: What this execution read of each child's journal for its questions.
+        told_questions: The child and id of each question whose notice this execution sent,
+            or found in its conversation.
     """
 
     chain: run_chain.RunChain
@@ -154,6 +159,10 @@ class ParallelDispatcher:
     closed: str = dataclasses.field(default="", init=False)
     open: dict[str, admission.OpenDispatch] = dataclasses.field(default_factory=dict, init=False)
     stopping: set[str] = dataclasses.field(default_factory=set, init=False)
+    question_folds: vm_questions.Folds = dataclasses.field(
+        default_factory=vm_questions.Folds, init=False
+    )
+    told_questions: set[tuple[str, str]] = dataclasses.field(default_factory=set, init=False)
 
     def dispatch(  # noqa: PLR0911  # one return per refusal
         self,
@@ -422,6 +431,7 @@ class ParallelDispatcher:
     def settle(self, conversation: loop_conversation.Conversation, turn: int) -> bool:
         """Tell the model which children ended, then merge each dispatch whose children all have.
 
+        A question a running child asked its parent's model is told first, once.
         Called at a turn boundary. The finished dispatches merge in the order written; one
         with a child still running merges at a later boundary and holds no other. Attempts
         are ranked first: their judges start here and run in the background, and the task
@@ -434,7 +444,7 @@ class ParallelDispatcher:
         Returns:
             Whether the conversation gained a notice.
         """
-        told = False
+        told = child_questions.tell(self, conversation)
         admission.fill(self)
         for identity, task in list(self.open.items()):
             if task.record.source == "panel" or identity not in self.open:

@@ -104,6 +104,28 @@ def _watch_child(
         result.set_exception(exc)
 
 
+@contextlib.contextmanager
+def _watched(
+    watch: child_watch.ChildWatch | None, child_dir: pathlib.Path, *, parent_answers: bool
+) -> Generator[child_runtime.PollChild | None]:
+    """Give one child's wait its side of the parent's watch.
+
+    Args:
+        watch: The parent's watch, or None when nobody answers the child.
+        child_dir: The child's session dir.
+        parent_answers: Whether the parent's model answers the questions the child's model asks.
+
+    Yields:
+        The watch as each poll calls it. A child its parent's model answers gets a last read
+        once it has ended, so a question or an answer inside the last poll interval is journaled.
+    """
+    if watch is None or not parent_answers:
+        yield watch
+        return
+    yield functools.partial(watch, parent_answers=True)
+    watch.last_read(child_dir)
+
+
 def _end_activity(
     session_id: str, ended: child_records.ChildResult
 ) -> journal_operator.ParallelChildActivity:
@@ -429,8 +451,13 @@ def build_child_spawner(
 
                 with (
                     workspace.attempt.guard(),
+                    _watched(
+                        watch,
+                        child_wait.child_dir(record_state, spec.session_id, mode=spec.mode),
+                        parent_answers=child.parent_answers,
+                    ) as watched,
                     runtime.observing(
-                        spec, record_state, child.continuation is not None, parent_events, watch
+                        spec, record_state, child.continuation is not None, parent_events, watched
                     ) as poll,
                 ):
                     return child_runtime.run_child_to_completion(
@@ -499,7 +526,15 @@ def build_child_spawner(
                     result.set_result(ended)
                 workspaces[index] = None
                 started.append(
-                    child_records.StartedChild(spec.session_id, result, asked.set, workspace.notice)
+                    child_records.StartedChild(
+                        spec.session_id,
+                        result,
+                        asked.set,
+                        workspace.notice,
+                        functools.partial(watch.journal_asked, spec.session_id)
+                        if watch is not None and child.parent_answers
+                        else None,
+                    )
                 )
         return started
 

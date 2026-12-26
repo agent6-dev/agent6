@@ -836,11 +836,11 @@ An ending operation left a `.agent6/pack.json` that `agent6 pack` did not write.
 
 ### parallel.child_activity
 
-A child queued, started, ended or received a steer.
+A child queued, started, ended, received a steer, asked a question or was answered.
 
 - `child` (`str`): The child's session id.
-- `activity` (`Literal['queued', 'started', 'finished', 'failed', 'stopped', 'never_started', 'steered']`): What happened to the child.
-- `detail` (`str, optional`): The steer, summary or failure reason.
+- `activity` (`Literal['queued', 'started', 'finished', 'failed', 'stopped', 'never_started', 'steered', 'asked', 'answered']`): What happened to the child.
+- `detail` (`str, optional`): The steer, summary or failure reason; for `asked` and `answered`, the id of the question (`question-3`).
 
 ### parallel.child_continued
 

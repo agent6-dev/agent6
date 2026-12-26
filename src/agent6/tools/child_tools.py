@@ -80,6 +80,10 @@ class Children(Protocol):
         """Wait up to `wait_s` for the child to end; with "", for the next one to end."""
         ...
 
+    def asked(self) -> bool:
+        """Return whether a child asked a question no notice has told this run's model of."""
+        ...
+
     def stop(self, child: str) -> None:
         """Ask a running child to stop now; an ended one is left as it is."""
         ...

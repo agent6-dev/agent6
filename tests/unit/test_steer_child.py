@@ -60,6 +60,9 @@ class _Work:
     def wait(self, child: str, wait_s: float, interrupted: Any) -> None:
         raise AssertionError((child, wait_s, interrupted))
 
+    def asked(self) -> bool:
+        return False
+
     def stop(self, child: str) -> None:
         raise AssertionError(child)
 
