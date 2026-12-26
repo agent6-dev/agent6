@@ -23,6 +23,7 @@ from agent6.sessions import process
 from agent6.ui.web import model
 from agent6.viewmodel import config_view, wire
 from agent6.viewmodel.session import status as session_status
+from tests import marker_rows
 
 
 def _bucket(cwd: pathlib.Path, sub: str) -> pathlib.Path:
@@ -1217,3 +1218,15 @@ def test_hub_continuation_keeps_original_task(tmp_path: pathlib.Path) -> None:
     (row,) = model.hub_payload(tmp_path)["sessions"]
     assert row["task"] == "original task"
     assert row["task_line"] == "original task\ncontinued: do more"
+
+
+@pytest.mark.parametrize(("row", "line"), marker_rows.ROWS, ids=marker_rows.IDS)
+def test_the_conversation_of_the_server_holds_each_line_whole(
+    tmp_path: pathlib.Path, row: dict[str, Any], line: str
+) -> None:
+    """The rows were pinned through the shared fold alone, not as the web sends them."""
+    start = {"type": "session.start", "mode": "run", "user_task": "t"}
+    (tmp_path / "logs.jsonl").write_text(f"{json.dumps(start)}\n{json.dumps(row)}\n")
+    items = model.conversation_payload(tmp_path)["items"]
+    ((shown,),) = [item["lines"] for item in items if item["kind"] == "marker"]
+    assert "".join(text for text, _style in shown) == f"── {line} ──"

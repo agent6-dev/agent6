@@ -4,13 +4,20 @@
 
 from __future__ import annotations
 
+import pathlib
+import subprocess
 from typing import Any
 
 import pytest
 
+from agent6 import paths
 from agent6.app import execution_harness
 from agent6.sessions import journal, journal_gates
 from agent6.viewmodel import transcript
+from tests.unit import test_driver_change as drivers
+from tests.unit import test_session_role as roles
+from tests.unit.test_driver_change import Endpoint, endpoint  # noqa: F401  # fixture
+from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
 
 def _row(event: journal.Event) -> dict[str, Any]:
@@ -89,3 +96,83 @@ def test_the_gate_of_a_start_prints_no_line() -> None:
         journal_gates.VerifyInferred(command=[], source="disabled"),
     ):
         assert _shown(_row(event)) == ([], [])
+
+
+_GATE = "## Verify command\n\n```bash\n{}\n```\n"
+_STEP = tuple[str, dict[str, Any]]
+
+
+def _configure(endpoint: Endpoint, command: str | None) -> None:  # noqa: F811
+    """Set the gate of the next execution; None leaves it to be inferred."""
+    endpoint.write()
+    config = paths.global_config_path()
+    gate = f"command = {command}" if command is not None else "timeout_s = 60.0"
+    text = config.read_text().replace("[harness.verify]\ncommand = []", f"[harness.verify]\n{gate}")
+    text = text.replace('run_commands = "deny"', 'run_commands = "allow"')
+    config.write_text(text.replace("[models.default]\n", '[models.default]\nverify = "finish"\n'))
+
+
+def _creates(path: str, text: str) -> _STEP:
+    return ("apply_edit", {"path": path, "new_string": text})
+
+
+def _lines(capsys: pytest.CaptureFixture[str]) -> tuple[list[str], list[str]]:
+    """Return the gate's lines in the conversation, and those that the run printed."""
+    fold = transcript.TranscriptFold()
+    items = [item for row in drivers.journal() for item in fold.feed(row)]
+    markers = [i.body for i in items if i.kind == "marker" and "verify gate" in i.body]
+    words = tuple(f"verify gate {word}" for word in ("adopted", "dropped", "overran", "changed"))
+    said = drivers.said(capsys).splitlines()
+    printed = [line for line in said if any(word in line for word in words)]
+    return markers, printed
+
+
+def _agree(found: tuple[list[str], list[str]], *lines: str) -> None:
+    markers, printed = found
+    assert markers == list(lines)
+    for line in lines:
+        assert any(line in shown for shown in printed), (line, printed)
+
+
+def test_a_run_that_writes_its_gate_says_that_it_adopted_it(
+    endpoint: Endpoint,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _configure(endpoint, None)
+    step = _creates("AGENTS.md", _GATE.format("true"))
+    endpoint.script.extend([lambda _r: step, lambda _r: ("list_dir", {})])
+    drivers.run()
+    _agree(_lines(capsys), "verify gate adopted from AGENTS.md: true")
+
+
+def test_a_resume_with_another_gate_says_what_changed(
+    endpoint: Endpoint,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """One added and one removed, each at the resume that changed it."""
+    _configure(endpoint, "[]")
+    drivers.run()
+    assert _lines(capsys) == ([], [])
+    for command, line in (
+        ('["true"]', "verify gate changed on resume: was none, now true"),
+        ("[]", "verify gate changed on resume: was true, now none"),
+    ):
+        _configure(endpoint, command)
+        roles.cli("resume", "s-AAAAAA", "--steer", "Go on")
+        markers, printed = _lines(capsys)
+        _agree((markers[-1:], printed), line)
+
+
+def test_a_start_with_an_inferred_gate_prints_none_of_the_lines(
+    endpoint: Endpoint,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The settings line of the start names that gate."""
+    _configure(endpoint, None)
+    pathlib.Path("AGENTS.md").write_text(_GATE.format("true"))
+    for argv in (["add", "AGENTS.md"], ["commit", "-qm", "gate"]):
+        subprocess.run(["git", *argv], check=True)
+    drivers.run()
+    assert any(row["type"] == "verify.inferred" for row in drivers.journal())
+    markers, printed = _lines(capsys)
+    assert (markers, printed) == ([], [])

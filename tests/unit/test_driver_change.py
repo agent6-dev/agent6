@@ -13,6 +13,7 @@ import functools
 import json
 import pathlib
 import re
+import threading
 import types
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -33,8 +34,9 @@ from agent6.harness import (
     operator_bridge,
     run_chain,
 )
-from agent6.sessions import event_log, ipc_requests
+from agent6.sessions import event_log, ipc_requests, process
 from tests import launch_env
+from tests.unit import test_children_cli as children_cli
 from tests.unit import test_session_role as roles
 from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
@@ -528,3 +530,103 @@ def test_a_machine_state_takes_the_picks_of_its_own_queue(tmp_path: pathlib.Path
     )
     ipc_requests.request_driver(state_dir, model="deep")
     assert bridges.take_pick() == ipc_requests.DriverPick("deep", "", ("model deep",))
+
+
+_CHILD = "CHILD: do the part"
+
+
+def _with_children(endpoint: Endpoint) -> None:
+    """Offer the model the parallel tool and its commands."""
+    config = paths.global_config_path()
+    text = config.read_text().replace("judges = []", "judges = []\ntool = true")
+    config.write_text(text.replace('run_commands = "deny"', 'run_commands = "allow"'))
+
+
+def test_a_running_child_goes_on_across_a_change_of_its_parent(endpoint: Endpoint) -> None:
+    """The same process ends the work, and its result reaches the parent's new driver."""
+    _with_children(endpoint)
+    ready, changed = threading.Event(), threading.Event()
+    pids: list[int | None] = []
+    models: list[str] = []
+    reached: list[bool] = []
+
+    def route(request: dict[str, Any]) -> launch_env.Reply:
+        if _CHILD in children_cli._first_task(request):
+            models.append(request["model"])
+            ready.set()
+            assert changed.wait(60)
+            return ("finish_session", {"summary": "The part is done."})
+        turn, ids = children_cli._turn(request), children_cli._started(request)
+        if turn == 0:
+            return ("parallel", {"task": _CHILD})
+        child = roles.directory(ids[0])
+        if turn == 1:
+            assert ready.wait(60)
+            pids.append(process.read_worker_pid(child))
+            return picking("s-AAAAAA", {"model": "deep"})(request)
+        if turn == 2:
+            models.append(request["model"])
+            pids.append(process.read_worker_pid(child) if process.worker_is_alive(child) else None)
+            changed.set()
+            return ("read_background", {"id": ids[0], "wait_s": 60})
+        reached.append("The part is done." in json.dumps(request["messages"]))
+        return launch_env.FINISH
+
+    endpoint.script.extend([route] * 12)
+    run()  # the task of the child stays open: its parent marks none here
+    assert reached and reached[0]
+    assert pids[0] is not None and pids[0] == pids[1]
+    # A running child keeps its own driver; the parent's next call runs the new one.
+    assert models == ["claude-base", "claude-opus-5-6"]
+    assert [row["model"] for row in journal() if row["type"] == "driver.set"] == ["claude-opus-5-6"]
+
+
+def test_a_background_command_goes_on_across_a_change(endpoint: Endpoint) -> None:
+    """One process prints before and after the change, and the new driver reads both."""
+    _with_children(endpoint)
+    go = pathlib.Path.cwd() / "go"
+    read: list[tuple[str, str]] = []
+    models: list[str] = []
+    script = f"echo before $$; while [ ! -e '{go}' ]; do sleep 0.1; done; echo after $$"
+
+    def route(request: dict[str, Any]) -> launch_env.Reply:
+        turn = children_cli._turn(request)
+        if turn == 0:
+            return ("run_command", {"argv": ["sh", "-c", script], "background": True})
+        if turn == 1:
+            return picking("s-AAAAAA", {"model": "deep"})(request)
+        if turn == 2:
+            models.append(request["model"])
+            go.touch()
+            return ("read_background", {"id": "bg1", "wait_s": 60})
+        text = json.dumps(request["messages"])
+        read.extend((word, pid) for word, pid in re.findall(r"(before|after) (\d+)", text))
+        return launch_env.FINISH
+
+    endpoint.script.extend([route] * 6)
+    assert run() == 0
+    assert models == ["claude-opus-5-6"]
+    assert {word for word, _pid in read} == {"before", "after"}
+    assert len({pid for _word, pid in read}) == 1, "one process printed both"
+    rows = [row for row in journal() if row["type"].startswith("command.")]
+    assert len({row["background_id"] for row in rows}) == 1
+
+
+def test_a_child_that_starts_after_the_change_runs_the_new_driver(endpoint: Endpoint) -> None:
+    _with_children(endpoint)
+    models: list[str] = []
+
+    def route(request: dict[str, Any]) -> launch_env.Reply:
+        if _CHILD in children_cli._first_task(request):
+            models.append(request["model"])
+            return launch_env.FINISH
+        turn, ids = children_cli._turn(request), children_cli._started(request)
+        if turn == 0:
+            return picking("s-AAAAAA", {"model": "deep"})(request)
+        if turn == 1:
+            return ("parallel", {"task": _CHILD})
+        return ("read_background", {"id": ids[0], "wait_s": 60}) if turn == 2 else launch_env.FINISH
+
+    endpoint.script.extend([route] * 8)
+    run()  # the task of the child stays open: its parent marks none here
+    assert models == ["claude-opus-5-6"]

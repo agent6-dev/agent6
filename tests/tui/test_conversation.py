@@ -15,6 +15,7 @@ from textual import containers, widgets
 
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, conversation, menubar
+from tests import marker_rows
 from tests.tui import waits
 
 
@@ -1009,5 +1010,24 @@ def test_find_on_a_live_run_keeps_the_operators_scroll(tmp_path: pathlib.Path) -
             await waits.wait_for(pilot, lambda: str(count.content) == "1 of 2", "the new match")
             await pilot.pause(0.3)
             assert scroll.scroll_y == moved
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("row", "line"), marker_rows.ROWS, ids=marker_rows.IDS)
+def test_the_app_shows_each_line_whole(
+    tmp_path: pathlib.Path, row: dict[str, object], line: str
+) -> None:
+    """The rows were pinned through the shared fold alone, not as the app paints them."""
+    run = tmp_path / "live-AAA111"
+    run.mkdir()
+    start: dict[str, object] = {"type": "session.start", "mode": "run", "user_task": "t"}
+    _write(run / "logs.jsonl", [start, row])
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(160, 40)) as pilot:
+            await pilot.pause()
+            assert line in " ".join(_body_text(app).split())
 
     asyncio.run(scenario())

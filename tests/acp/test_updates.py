@@ -19,6 +19,7 @@ from agent6.ui.acp import model as acp_model
 from agent6.ui.acp import updates as acp_updates
 from agent6.ui.acp import wire
 from agent6.viewmodel import transcript, transcript_items
+from tests import marker_rows
 from tests.acp import v1
 
 
@@ -829,3 +830,12 @@ def test_a_replayed_end_does_not_repeat_the_answer_above_it(tmp_path: pathlib.Pa
     ]
     assert said[:2] == [("c1", "It is fine."), ("c1", "\n\n")]
     assert [text.split(" - ")[0] for _id, text in said[2:]] == ["[agent6] Session answered"]
+
+
+@pytest.mark.parametrize(("row", "line"), marker_rows.ROWS, ids=marker_rows.IDS)
+def test_an_editor_gets_each_line_whole(row: dict[str, Any], line: str) -> None:
+    """The rows were pinned through the shared fold alone, not as an editor gets them."""
+    (sent,) = updates_for_events([row], acp_session_id="s")
+    update = sent["params"]["update"]
+    assert update["sessionUpdate"] == "agent_message_chunk"
+    assert update["content"]["text"].strip() == f"[agent6] {line}"
