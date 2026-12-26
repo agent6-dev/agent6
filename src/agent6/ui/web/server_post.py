@@ -259,6 +259,9 @@ def login(handler: server._Handler) -> None:
         ok: Whether the secret was accepted.
         error: The refusal reason on a failed login.
         token: The bearer token on a successful login.
+
+    Args:
+        handler: The current request handler.
     """
     body = server_bodies.LoginBody.model_validate(handler.read_body())
     token = handler.server.session_token

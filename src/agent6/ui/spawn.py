@@ -237,6 +237,17 @@ def _start(
 ) -> tuple[pathlib.Path | None, str]:
     """Spawn the run, or one child group per `/parallel` segment.
 
+    Args:
+        cwd: The checkout.
+        mode: The session mode.
+        task: The task text; a group's children take their segment's instead.
+        segments: The task's `/parallel` segments, or None when it has none.
+        preset: The `--preset` value, when any.
+        model: The `--model` value, when any.
+        options: The run options beside the preset and model.
+        config_paths: The front-end's explicit config, when any.
+        images: The images sent with the task; a group's children take none.
+
     Returns:
         The new session's dir (the first child's for a group) and "", or None and why.
     """

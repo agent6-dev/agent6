@@ -279,6 +279,9 @@ def send_review_panel(handler: server._Handler, review_id: str, sub: str) -> Non
 def target_kind(handler: server._Handler) -> str:
     """Return the view the CLI target deep-links to, resolved per request.
 
+    Args:
+        handler: The current request handler.
+
     Returns:
         "session", "draft" or "machine", or "" with no target or no match.
     """
