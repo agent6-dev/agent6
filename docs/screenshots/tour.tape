@@ -100,8 +100,6 @@ Sleep 1s
 Enter
 Sleep 3.5s
 PageUp
-Sleep 300ms
-PageUp
 Sleep 1s
 Screenshot docs/screenshots/out/05-transcript.png
 
