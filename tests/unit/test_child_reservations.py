@@ -120,6 +120,53 @@ row = {"type": "session.start", "worker_pid": os.getpid()}
         assert first.end.error == "clone refused" and not root.exists()
 
 
+def test_a_watch_that_cannot_start_leaves_its_started_siblings_in_the_dispatch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A later watch thread's failed start raised out of the dispatch.
+
+    The siblings already watched ran on, with no handle in the parent to count or stop them.
+    """
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    root = worktrees.child_worktree_root(cfg, repo, "co-p1")
+
+    def refuse(
+        origin: pathlib.Path, dest: pathlib.Path, *, holding: str | None, copy_objects: bool
+    ) -> None:
+        raise child_repo.ChildRepoError("clone refused")
+
+    monkeypatch.setattr(child_repo, "clone_worktree", refuse)
+    start = threading.Thread.start
+
+    def no_second_watch(thread: threading.Thread) -> None:
+        if thread.name == "agent6-child-co-p1-l2":
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", no_second_watch)
+    group = children.build_child_spawner(
+        cfg,
+        repo,
+        paths.state_dir(repo),
+        explicit_leaves=frozenset(),
+        parent_session_id="co",
+        runtime=parallel.child_runtime(),
+    )
+    try:
+        handles = group([child_records.ChildTask("work", None)] * 2, "p1")
+        first = handles[0].result.result(timeout=15)
+        second = handles[1].result.result(timeout=15)
+    finally:
+        group.close()
+    assert [handle.session_id for handle in handles] == ["co-p1-l1", "co-p1-l2"]
+    assert first.end.error == "clone refused"
+    assert second.end.status == "never_started"
+    assert "can't start new thread" in second.end.error
+    assert not root.exists()
+
+
 def test_an_imported_child_leaves_the_groups_to_a_sibling_still_launching(
     tmp_path: pathlib.Path,
 ) -> None:

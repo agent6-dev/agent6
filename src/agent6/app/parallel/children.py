@@ -475,7 +475,7 @@ def build_child_spawner(
                     concurrent.futures.Future()
                 )
                 # The kernel ties a child to the thread that forked it: its watch outlives it.
-                threading.Thread(
+                watch_thread = threading.Thread(
                     target=_watch_child,
                     args=(
                         functools.partial(one, spec, child, asked, workspace),
@@ -485,7 +485,16 @@ def build_child_spawner(
                     ),
                     name=f"agent6-child-{spec.session_id}",
                     daemon=True,
-                ).start()
+                )
+                try:
+                    watch_thread.start()
+                except RuntimeError as exc:
+                    # Siblings already watched run on; this child settles as never started.
+                    ended = workspace.attempt.finish(None, 0, f"its watch did not start: {exc}")
+                    assert isinstance(ended, child_records.ChildResult)
+                    if parent_events is not None:
+                        parent_events.emit(_end_activity(spec.session_id, ended))
+                    result.set_result(ended)
                 workspaces[index] = None
                 started.append(
                     child_records.StartedChild(spec.session_id, result, asked.set, workspace.notice)
