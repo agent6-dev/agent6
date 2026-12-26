@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from agent6.prompts import notices
 
-# One call over a finished run's record, markdown out, nothing written back.
-RUN_REVIEW_SYSTEM_PROMPT = """You review the record of one finished agent6 run: what the operator
+# One call over an ended session's record, markdown out, nothing written back.
+RUN_REVIEW_SYSTEM_PROMPT = """You review the record of one ended agent6 session: what the operator
 asked, what the model did, how it ended, and what the operator corrected.
 
 Produce a markdown review with these sections, each omitted when it has

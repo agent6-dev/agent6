@@ -496,6 +496,9 @@ def test_run_review_hands_the_record_and_agents_md_to_the_reviewer() -> None:
     out = review_recap.review_digest(provider, digest="session x: task", agents_md="# rules")  # pyrefly: ignore[bad-argument-type]
     assert out.startswith("## Outcome")
     assert provider.last_user == "AGENTS.md:\n# rules\n\nRUN RECORD:\nsession x: task"
+    # A plan and an ask are reviewed too, and so is a session that was stopped.
+    opening = "You review the record of one ended agent6 session: what the operator\nasked, "
+    assert provider.last_system.startswith(opening)
     assert "Candidate memory facts" in provider.last_system
     assert "Memory entries the record contradicts" in provider.last_system
     # Not a fault: a finish the harness deferred once, a task's own

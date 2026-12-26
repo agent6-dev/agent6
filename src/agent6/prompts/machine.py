@@ -225,13 +225,15 @@ For each script that has a seam, ALSO emit `scripts/<name>_test.py` that:
 
 Structure each script so its core logic is a small function the test calls
 directly and `main()` only does argv/env/stdout — that makes the seam easy to
-patch. `machine create` and `machine test` LINT (ruff), TYPE-CHECK (pyrefly), and run
-these tests in a no-network jail: a script that isn't typed, isn't lint-clean,
-or whose test needs the real network fails the gate. Default to `python3` + the
+patch. Under `full` isolation, `machine create` and `machine test` LINT
+(ruff), TYPE-CHECK (pyrefly), and run these tests in a no-network jail: a test
+that needs the real network fails in both, and `machine create` sends back a
+script that isn't typed or isn't lint-clean. Default to `python3` + the
 standard library; you may name another available interpreter in `command`
 (`["bash", "scripts/x.sh"]`), but Python is validated most thoroughly — reach
-for a third-party package only when stdlib genuinely can't do it, and say in the
-state's comment that the operator must install it in the jail's environment.
+for a third-party package only when stdlib genuinely can't do it, and say in
+the state's comment that the operator must install it in the jail's
+environment.
 
 ## Fault tolerance (machines run for days; transient failures are NORMAL)
 

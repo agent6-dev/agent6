@@ -23,6 +23,17 @@ def test_authoring_guide_attributes_commits_to_the_harness() -> None:
     assert "commit" not in schema.mode_tools("run").names
 
 
+def test_authoring_guide_says_which_script_findings_each_command_refuses() -> None:
+    """It said that lint and type findings fail `machine test`, which only warns of them."""
+    guide = " ".join(authoring.MACHINE_AUTHOR_GUIDE.split())
+    assert (
+        "Under `full` isolation, `machine create` and `machine test` LINT (ruff), TYPE-CHECK"
+        " (pyrefly), and run these tests in a no-network jail: a test that needs the real"
+        " network fails in both, and `machine create` sends back a script that isn't typed or"
+        " isn't lint-clean. Default to `python3`"
+    ) in guide
+
+
 def test_authoring_guide_examples_read_and_type_only_what_the_guide_declares() -> None:
     """The branch example read `items` after the variables example renamed it `scan`."""
     guide = authoring.MACHINE_AUTHOR_GUIDE
