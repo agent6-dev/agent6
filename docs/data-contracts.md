@@ -211,7 +211,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | Field | Type | Default |
 | --- | --- | --- |
 | `version` | `int` | `SNAPSHOT_VERSION` |
-| `observed` | `StartObservations | None` | required |
+| `observed` | `StartObservations \| None` | required |
 | `messages` | `list[dict[str, Any]]` | required |
 | `tool_calls` | `int` | required |
 | `next_turn` | `int` | required |
@@ -257,7 +257,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | `top_level` | `tuple[str, ...]` | required |
 | `top_level_omitted` | `int` | required |
 | `recent_log` | `str` | required |
-| `memory_index` | `str | None` | required |
+| `memory_index` | `str \| None` | required |
 
 - **Written by:** harness/loop_resume, harness/prompt/repo_context
 - **Other importers:** app/{execution, execution_finish, finalize, fork, resume, resume_record, resume_setup, resume_tree, undo}, app/parallel/resume, harness/{advice, finish_gates, guards, loop, loop_advice, loop_drive, loop_finish, loop_opening, loop_prepare, loop_state, loop_steer, loop_tools, metric_rules, quiet_turns, tool_effects}, harness/prompt/blocks
