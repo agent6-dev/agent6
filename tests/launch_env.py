@@ -44,7 +44,7 @@ type Reply = Answer | Reasoned
 
 @contextlib.contextmanager
 def scripted_provider(
-    replies: Sequence[tuple[str, dict[str, Any]] | str] = (FINISH,),
+    replies: Sequence[Reply] = (FINISH,),
     *,
     cost_usd: float | None = None,
     usage: dict[str, Any] | None = None,
@@ -57,7 +57,7 @@ def scripted_provider(
     read what the child sent.
 
     Args:
-        replies: `(tool name, arguments)` or an answer's text per call, in order.
+        replies: One reply per call, in order.
         cost_usd: The reported cost per response; None exercises fallback-token accounting.
         usage: Wire token counts; None uses one input and one output token.
         before_reply: An optional barrier after recording the request and before answering.

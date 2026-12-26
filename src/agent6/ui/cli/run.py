@@ -117,15 +117,9 @@ def session_frontend(
 
         Args:
             events: The run's event sink, whose path names the session dir.
-            mode: The session mode: with no terminal on stderr, a run or a plan is shown on
-                stdout, and an ask, whose stdout is the answer, on stderr.
+            mode: The session mode, which picks the view's stream.
         """
-        terminal = live.streams_to_stderr()
-        view = console_render.ConsoleView(
-            sys.stderr if terminal or mode == "ask" else sys.stdout,
-            session_id=events.path.parent.name,
-            replaces_log=not terminal,
-        )
+        view = live.console_view(mode, session_id=events.path.parent.name)
         console_cell[0] = view
         events.subscribe(view)
 

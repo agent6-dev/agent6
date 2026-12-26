@@ -10,25 +10,14 @@ process, which gives true mid-call cancellation.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import sys
 
 from agent6 import host_path
 from agent6.app.machine import agent
 from agent6.sessions import event_log
-from agent6.ui.cli import common, console_render
-
-
-def _attach_console(events: event_log.EventSink) -> None:
-    """Render the live conversation to stderr at a TTY.
-
-    The console consumes the same events the per-state sink records.
-
-    Args:
-        events: The state's event sink.
-    """
-    if sys.stderr.isatty():
-        events.subscribe(console_render.ConsoleView(sys.stderr))
+from agent6.ui.cli import common, live, terminal_guard
 
 
 def main() -> int:
@@ -39,15 +28,22 @@ def main() -> int:
     """
     req = agent.MachineAgentRequest.model_validate_json(pathlib.Path(sys.argv[1]).read_bytes())
     host_path.drop_workspace(req.root)
+    view = live.console_view("run", session_id="")
     try:
-        out = agent.run_one(req, attach_console=_attach_console)
+        out = agent.run_one(req, attach_console=lambda events: events.subscribe(view))
     except event_log.EventWriteError as exc:
         # Off the CLI dispatch backstop, a raw traceback would leave the engine a bare "error".
         common.error(f"{exc}")
         return 1
     pathlib.Path(sys.argv[2]).write_text(out.model_dump_json(), encoding="utf-8")
+    try:
+        view.close()
+    except OSError:
+        # The flush at exit would fail too: exit 120, which the engine reads as a failed state.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with terminal_guard.guarded_terminal():
+        raise SystemExit(main())

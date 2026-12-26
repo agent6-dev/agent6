@@ -8,6 +8,7 @@ It wrote the loop's own log, and not one word of the model.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import pathlib
 import pty
@@ -23,7 +24,7 @@ import pytest
 from agent6 import paths
 from agent6.ui import spawn
 from agent6.viewmodel import format
-from tests import launch_env
+from tests import child_env, launch_env
 from tests.unit import test_ask_followup
 
 pytestmark = pytest.mark.filterwarnings(
@@ -50,6 +51,34 @@ _CALL = "  → read_file  notes.txt"
 _READING = f"  · The note answers it.\n    So I read it.\n{_CALL}\n"
 _ANSWERING = "  · I think A.\n    Then B.\n  The note says alpha.\n  \n  It has one line.\n"
 _LOG = "LOOP: LOAD_CONTEXT"
+_MACHINE = """\
+machine = "reader"
+version = 1
+initial = "look"
+
+[budget]
+max_transitions = 2
+
+[schemas.reading]
+found = "bool"
+
+[vars.agent]
+reading = { type = "reading" }
+
+[states.look]
+kind = "agent"
+mode = "read_only"
+prompt = "What does notes.txt say?"
+output = "reading"
+timeout_s = 60
+on = { ok = "done", failed = "done", budget_exhausted = "done", timeout = "done" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "read"
+"""
+_ENDING = "OK: reader ended in 'done' after 1 transition (read); spent $? (in=2 tok, out=2 tok)\n"
 _ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -79,10 +108,31 @@ def _served(
         yield calls
 
 
-def _to_files(command: str, code: int = 0) -> dict[str, str]:
+@contextlib.contextmanager
+def _machine(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str = "notes.txt"
+) -> Generator[list[str]]:
+    """Commit a machine of one read-only agent state; yield the arguments that run it afresh.
+
+    The state reads the file at `path` and finishes, with reasoning before each call.
+    """
+    finish = ("finish_session", {"summary": "Read the note.", "result": {"found": True}})
+    replies = (
+        launch_env.Reasoned("The note answers it.\nSo I read it.", ("read_file", {"path": path})),
+        launch_env.Reasoned("I think A.\nThen B.", finish),
+    )
+    with _served(tmp_path, monkeypatch, replies):
+        work = tmp_path / "work"
+        (work / "reader.asm.toml").write_text(_MACHINE, encoding="utf-8")
+        child_env.git(work, "add", "reader.asm.toml")
+        child_env.git(work, "commit", "-qm", "machine")
+        yield ["machine", "run", "--restart", "reader.asm.toml"]
+
+
+def _to_files(*args: str, code: int = 0) -> dict[str, str]:
     """Return what the command writes to each standard stream when neither is a terminal."""
     done = subprocess.run(
-        [spawn.agent6_exe(), command, _TASK],
+        [spawn.agent6_exe(), *args],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -92,6 +142,28 @@ def _to_files(command: str, code: int = 0) -> dict[str, str]:
     )
     assert done.returncode == code, done
     return {"stdout": done.stdout, "stderr": done.stderr}
+
+
+def _stderr_on_a_terminal(*args: str) -> dict[str, str]:
+    """Return what the command writes to each stream when standard error alone is a terminal."""
+    master, slave = pty.openpty()
+    done = subprocess.run(
+        [spawn.agent6_exe(), *args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=slave,
+        text=True,
+        timeout=90,
+        start_new_session=True,
+        check=True,
+    )
+    os.close(slave)
+    shown = b""
+    with contextlib.suppress(OSError):  # the terminal's other side is closed
+        while chunk := os.read(master, 65536):
+            shown += chunk
+    os.close(master)
+    return {"stdout": done.stdout, "stderr": shown.decode()}
 
 
 def _on_a_terminal(command: str) -> str:
@@ -124,7 +196,7 @@ def test_a_session_in_a_file_streams_and_shows_its_reasoning(
 ) -> None:
     """It asked for whole replies, and their reasoning reached no journal row and no view."""
     with _served(tmp_path, monkeypatch, _REPLIES[command]) as calls:
-        written = _to_files(command)
+        written = _to_files(command, _TASK)
     assert [call.get("stream") for call in calls] == [True] * len(_REPLIES[command])
     view = written[_VIEW_STREAM[command]]
     lines = view.splitlines()
@@ -148,7 +220,7 @@ def test_a_helpers_summary_in_such_a_session_asks_for_a_whole_reply(
                 f'[models.helper]\nmodel = "stub/{helper}"\n[compaction]\nsummarizer = "helper"\n'
                 "drop_at_chars = 1\nsummarize_at_chars = 2\nkeep_recent_chars = 0\n"
             )
-        written = _to_files("ask")
+        written = _to_files("ask", _TASK)
     assert written["stdout"] == f"{_ANSWER}\n"
     assert {(call["model"], call.get("stream")) for call in calls} == {("m", True), (helper, None)}
 
@@ -161,7 +233,7 @@ def test_a_file_gets_the_conversation_a_terminal_shows(
     """The same session reads the same on a terminal and in a file, plain in the file."""
     with _served(tmp_path, monkeypatch, _REPLIES[command]):
         shown = _on_a_terminal(command)
-        written = _to_files(command)
+        written = _to_files(command, _TASK)
     view = written[_VIEW_STREAM[command]]
     conversation = _conversation(view)
     assert conversation == _conversation(shown)
@@ -222,7 +294,7 @@ def test_debug_adds_the_loops_log_on_a_terminal_and_in_a_file(
     with _served(tmp_path, monkeypatch, _REPLIES[command]):
         monkeypatch.setenv("AGENT6_DEBUG", "1")
         shown = _on_a_terminal(command)
-        written = _to_files(command)[_VIEW_STREAM[command]]
+        written = _to_files(command, _TASK)[_VIEW_STREAM[command]]
     logs = [[line for line in _plain(text) if "LOOP:" in line] for text in (shown, written)]
     assert logs[0] == logs[1] and any(_LOG in line for line in logs[1])
     assert _CALL in _plain(shown) and _CALL in _plain(written)
@@ -235,7 +307,7 @@ def test_a_session_that_another_surface_watches_keeps_the_log(
     """A background run and a child are read through their journal: their output is the log."""
     with _served(tmp_path, monkeypatch, _REPLIES[command]):
         monkeypatch.setenv("AGENT6_STREAM_TO_LOG", "1")
-        written = _to_files(command)
+        written = _to_files(command, _TASK)
     assert _LOG in written[_VIEW_STREAM[command]]
     assert not any(_CALL in text for text in written.values())
 
@@ -246,25 +318,9 @@ def test_a_view_on_a_terminal_stays_on_standard_error(
 ) -> None:
     """Standard output goes to a file; the view goes there only when standard error does too."""
     with _served(tmp_path, monkeypatch, _REPLIES["run"]):
-        master, slave = pty.openpty()
-        done = subprocess.run(
-            [spawn.agent6_exe(), "run", _TASK],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=slave,
-            text=True,
-            timeout=90,
-            start_new_session=True,
-            check=True,
-        )
-        os.close(slave)
-        shown = b""
-        with contextlib.suppress(OSError):  # the terminal's other side is closed
-            while chunk := os.read(master, 65536):
-                shown += chunk
-        os.close(master)
-    assert _CALL in _conversation(shown.decode())
-    assert _CALL not in done.stdout and "Token + cost summary:" in done.stdout
+        shown = _stderr_on_a_terminal("run", _TASK)
+    assert _CALL in _conversation(shown["stderr"])
+    assert _CALL not in shown["stdout"] and "Token + cost summary:" in shown["stdout"]
 
 
 def test_a_session_of_one_answer_closes_on_that_answer_and_its_total(
@@ -273,7 +329,7 @@ def test_a_session_of_one_answer_closes_on_that_answer_and_its_total(
     """It closed on the answer a second time, and on four lines of counts for one route."""
     closing = "The parser is fine; nothing to change."
     with _served(tmp_path, monkeypatch, (closing,)):
-        lines = _plain(_to_files("plan")["stdout"])
+        lines = _plain(_to_files("plan", _TASK)["stdout"])
     assert lines[lines.index(f"  {closing}") + 1 :] == [
         "",
         "  ● finished · no finish call",
@@ -299,7 +355,7 @@ def test_a_session_written_to_a_file_sends_no_desktop_notice(
     with _served(tmp_path, monkeypatch, _REPLIES["run"]):
         monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setenv("NOTICES", str(quiet))
-        _to_files("run")
+        _to_files("run", _TASK)
         monkeypatch.setenv("NOTICES", str(told))
         _on_a_terminal("run")
         deadline = time.monotonic() + 30
@@ -350,10 +406,70 @@ def test_a_failed_session_says_its_reason_once_on_the_views_stream(
 ) -> None:
     """The log and the end block each said why the provider refused the call."""
     with _served(tmp_path, monkeypatch, (401,)):
-        written = _to_files(command, code=1)
+        written = _to_files(command, _TASK, code=1)
     reason = "provider error at turn 1 (HTTP 401)"
     assert written[_VIEW_STREAM[command]].count(reason) == 1
     assert written[_VIEW_STREAM[command]].count("  ● failed · provider error") == 1
     # An ask's standard output says why it holds no answer.
     other = written["stderr" if command == "run" else "stdout"]
     assert other.count(reason) == (command == "ask")
+
+
+@pytest.mark.needs_pty
+def test_a_machine_in_files_shows_its_agent_state_before_its_ending(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The conversation of an agent state was in neither file; a terminal has it on stderr."""
+    with _machine(tmp_path, monkeypatch) as argv:
+        shown = _stderr_on_a_terminal(*argv)
+        written = _to_files(*argv)
+    assert shown["stdout"] == _ENDING
+    # The loop's log shares the terminal's stream, and stays on standard error in a file.
+    talk = [line for line in _conversation(shown["stderr"]) if not line.startswith("[agent6] ")]
+    out, log = _plain(written["stdout"]), _plain(written["stderr"])
+    assert _conversation(written["stdout"]) == talk and out[-1] == _ENDING.rstrip()
+    assert _READING in written["stdout"] and "  · I think A.\n    Then B.\n" in written["stdout"]
+    assert [line for line in talk if line and (out.count(line), log.count(line)) != (1, 0)] == []
+    assert any(_LOG in line for line in log) and _LOG not in written["stdout"]
+    for text in written.values():
+        assert "\x1b" not in text and "\r" not in text
+
+
+@pytest.mark.needs_pty
+def test_a_machine_state_shows_no_control_sequence_of_the_model(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path the model named wrote the operator's clipboard: no scrubber was on its output."""
+    with _machine(tmp_path, monkeypatch, "no\x1b]52;c;ZXZpbA==\x07tes.txt") as argv:
+        shown = _stderr_on_a_terminal(*argv)["stderr"]
+        written = _to_files(*argv)["stdout"]
+    for text in (shown, written):
+        assert "read_file" in text and "notes.txt" in text and "ZXZpbA" not in text
+    assert "\x1b" not in written
+
+
+@pytest.mark.parametrize("gone", ["reader", "space"])
+def test_the_output_of_a_machine_never_decides_a_states_result(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    """Python exits with 120 when its last flush fails, and the machine read that as an error."""
+    if gone == "space" and not pathlib.Path("/dev/full").exists():
+        pytest.skip("no /dev/full node here to stand in for a full disk")
+    reader, out = (None, os.open("/dev/full", os.O_WRONLY)) if gone == "space" else os.pipe()
+    if reader is not None:
+        os.close(reader)
+    with _machine(tmp_path, monkeypatch) as argv:
+        subprocess.run(
+            [spawn.agent6_exe(), *argv],
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            timeout=90,
+            check=False,
+        )
+    os.close(out)
+    journal = paths.state_dir(tmp_path / "work") / "machines" / "reader" / "journal.jsonl"
+    rows = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+    steps = [(row["state"], row["label"]) for row in rows if row["type"] == "step"]
+    assert steps == [("look", "ok")]

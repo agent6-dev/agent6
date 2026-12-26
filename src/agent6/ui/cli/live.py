@@ -120,9 +120,23 @@ def should_spawn_tui(*, tui: bool, interactive: bool, mode: str) -> bool:
     return True
 
 
-def streams_to_stderr() -> bool:
-    """Return whether stderr is a terminal, where the console view of every mode goes."""
-    return sys.stderr.isatty()
+def console_view(mode: str, *, session_id: str) -> console_render.ConsoleView:
+    """Build the console view of a session or of a machine's agent state.
+
+    Args:
+        mode: The session mode: with no terminal on stderr, a run or a plan is shown on stdout,
+            and an ask, whose stdout is the answer, on stderr.
+        session_id: The session its notices name, or "" for a machine's state.
+
+    Returns:
+        The view, in place of the log where stderr is no terminal.
+    """
+    terminal = sys.stderr.isatty()
+    return console_render.ConsoleView(
+        sys.stderr if terminal or mode == "ask" else sys.stdout,
+        session_id=session_id,
+        replaces_log=not terminal,
+    )
 
 
 def console_stream(*, tui_enabled: bool) -> bool:

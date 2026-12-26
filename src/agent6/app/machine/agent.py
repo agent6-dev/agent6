@@ -27,7 +27,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import IO, Any
 
 import pydantic
 
@@ -753,6 +753,7 @@ def build_machine_agent_runner(
     machine_id: str | None = None,
     clone_root: pathlib.Path | None = None,
     shared_writes: tuple[pathlib.Path, ...] = (),
+    stdout: IO[str] | None = None,
 ) -> Callable[[contracts.AgentRequest, pathlib.Path | None], contracts.AgentExecResult]:
     """Build the host-side runner an `agent` state fires.
 
@@ -773,6 +774,7 @@ def build_machine_agent_runner(
         machine_id: The machine's id, when its states run in clones.
         clone_root: Where the per-state clones live, when they do.
         shared_writes: The regions any state of the machine may write.
+        stdout: The subprocess's standard output; None is this process's own.
 
     Returns:
         The runner: given a request and an optional per-call event log, the result.
@@ -857,6 +859,7 @@ def build_machine_agent_runner(
             try:
                 proc = subprocess.Popen(
                     argv,
+                    stdout=stdout,
                     start_new_session=True,
                     env=host_path.agent6_env() | {"AGENT6_CHILD": "1"},
                     preexec_fn=jail_launcher.die_with_parent(os.getpid()),  # noqa: PLW1509

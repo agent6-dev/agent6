@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -31,10 +32,12 @@ from agent6.sessions import (
     journal_tools,
     process,
 )
+from agent6.ui import spawn
 from agent6.ui.cli import entry
 from agent6.viewmodel import format, telemetry, wire
 from agent6.viewmodel.session import status as session_status
-from tests import child_env, provider_endpoint
+from tests import child_env, launch_env, provider_endpoint
+from tests.unit import test_ask_followup
 
 VALID_MACHINE = """\
 machine = "greeter"
@@ -1033,6 +1036,40 @@ def test_create_collision_refusal_ends_the_watchable_log_as_failed(
     assert end["reason"] == "output_collision"
 
 
+def test_create_in_files_writes_the_definition_alone_to_stdout(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The conversation of the authoring agent was in neither file; it goes to standard error."""
+    draft = {
+        "path": "greeter.asm.toml",
+        "kind": "create",
+        "old_string": "",
+        "new_string": VALID_MACHINE,
+    }
+    replies: list[launch_env.Reply] = [
+        launch_env.Reasoned("I think A.\nThen B.", ("apply_edit", draft)),
+        ("finish_session", {"summary": "Drafted it."}),
+    ]
+    with launch_env.scripted_provider(replies) as (url, _calls):
+        test_ask_followup._prepare(tmp_path, monkeypatch, url)
+        mine = tmp_path / "work" / "greeter.asm.toml"
+        mine.write_text("# mine\n", encoding="utf-8")
+        done = subprocess.run(
+            [spawn.agent6_exe(), "machine", "create", "Greet the user"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            start_new_session=True,
+            check=False,
+        )
+    assert (done.returncode, mine.read_text(encoding="utf-8")) == (2, "# mine\n"), done.stderr
+    assert done.stdout == VALID_MACHINE
+    turn = "  · I think A.\n    Then B.\n  → apply_edit  greeter.asm.toml\n    └ create applied\n"
+    assert done.stderr.count(turn) == 1, done.stderr
+    assert "\x1b" not in done.stderr and "\r" not in done.stderr
+
+
 def test_create_write_failure_ends_the_watchable_log_as_failed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1694,8 +1731,6 @@ def test_timed_out_agent_state_salvages_spend_from_its_event_log(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A SIGKILLed agent subprocess writes no result.json; its event log's spend is still booked."""
-    import subprocess
-
     events_log = tmp_path / "logs.jsonl"
 
     class _HungProc:

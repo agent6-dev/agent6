@@ -13,6 +13,7 @@ import contextlib
 import os
 import pathlib
 import shutil
+import sys
 import uuid
 from collections.abc import Callable
 
@@ -253,6 +254,8 @@ def _prepare_runner(draft: drafting.Draft) -> drafting.Runner:
         workspace,
         draft.events.path.parent / "agent_transcripts",
         commit_identity=git_read.CommitIdentity(name=name, email=email),
+        # Standard output is the definition when its file cannot be written, and nothing else.
+        stdout=sys.stderr,
     )
 
 
