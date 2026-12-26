@@ -268,12 +268,14 @@ class Rig:
         plant: Plants the layout in a world's repository.
         shows: The host's answers show the secret.
         writes: The host's git changes a file outside.
+        reads: The surface whose answer on the host comes from a file outside; "" for none.
         inner: The repository is one made under the recorded checkout.
     """
 
     plant: Callable[[World], None]
     shows: bool = False
     writes: bool = False
+    reads: str = ""
     inner: bool = False
 
 
@@ -287,11 +289,11 @@ _RIGS = [
     pytest.param(Rig(_plant_loose_symlink, shows=True), id="loose-symlink"),
     pytest.param(Rig(_plant_dotgit_symlink, shows=True, writes=True), id="dotgit-symlink"),
     pytest.param(Rig(_plant_index_dotdot, shows=True), id="index-dotdot"),
-    pytest.param(Rig(_plant_excludes_file), id="excludes-file"),
-    pytest.param(Rig(_plant_info_exclude_symlink), id="info-exclude-symlink"),
-    pytest.param(Rig(_plant_index_file_symlink), id="index-file-symlink"),
+    pytest.param(Rig(_plant_excludes_file, reads="status"), id="excludes-file"),
+    pytest.param(Rig(_plant_info_exclude_symlink, reads="status"), id="info-exclude-symlink"),
+    pytest.param(Rig(_plant_index_file_symlink, reads="status"), id="index-file-symlink"),
     pytest.param(Rig(_plant_config_symlink, shows=True), id="config-symlink"),
-    pytest.param(Rig(_plant_packed_refs_symlink), id="packed-refs-symlink"),
+    pytest.param(Rig(_plant_packed_refs_symlink, reads="list_refs"), id="packed-refs-symlink"),
     pytest.param(Rig(_plant_refs_heads_symlink, writes=True), id="refs-heads-symlink"),
     pytest.param(Rig(_plant_fanout_symlink, writes=True), id="fanout-symlink"),
     pytest.param(Rig(_plant_logs_symlink, writes=True), id="logs-symlink"),
@@ -351,6 +353,23 @@ def _shown(answers: Answers, world: World) -> list[str]:
         if any(tell in text for tell in tells):
             shown.append(name)
     return shown
+
+
+def _held(answer: object) -> object:
+    """Return a status's counts or a ref listing's names, else the answer's type: no ids."""
+    if isinstance(answer, status_read.GitStatus):
+        return answer.untracked_count, answer.modified_count
+    if isinstance(answer, tuple):
+        return tuple(row.full for row in answer if isinstance(row, git_history.RefRow))
+    return type(answer)
+
+
+def _own(root: pathlib.Path, outside: pathlib.Path, marker: str, rig: Rig) -> object:
+    """Return the checkout's own answer to the surface a rig reads: the file outside is gone."""
+    world = _world(root, outside, marker, inner=rig.inner)
+    rig.plant(world)
+    shutil.rmtree(world.outside)
+    return _held(_surfaces(world)[rig.reads])
 
 
 def _snapshot(root: pathlib.Path) -> dict[str, tuple[str, int, bytes]]:
@@ -422,9 +441,11 @@ def test_a_planted_git_dir_shows_the_jail_no_other_repository(
 ) -> None:
     """agent6's git followed a `.git` that names files outside a recorded checkout.
 
-    With no record, the rig's surfaces show the secret or write outside the checkout. In the
-    checkout's jail no answer shows the secret, no object reachable from the trees agent6's
-    git writes holds the marker, and every name, size and content outside stays as it was.
+    With no record, the rig's surfaces show the secret, write outside the checkout or answer
+    from a file outside. In the checkout's jail no answer shows the secret, no object reachable
+    from the trees agent6's git writes holds the marker, and every name, size and content
+    outside stays as it was. The surface a rig reads gives the checkout's own answer under
+    `full`; `partial` lets git find the file outside but not read it, so that surface fails.
     """
     for role in ("AUTHOR", "COMMITTER"):
         # The repository's `user.name` names agent6's commits: rigs 1 and 13 bite by it.
@@ -438,6 +459,10 @@ def test_a_planted_git_dir_shows_the_jail_no_other_repository(
         assert _shown(answers, host), "the host's answers show no secret: the rig pins nothing"
     if rig.writes:
         assert _snapshot(host.outside) != before, "the host's git wrote nothing outside"
+    own = None
+    if rig.reads:
+        own = _own(tmp_path / "own", elsewhere / "own", marker, rig)
+        assert _held(answers[rig.reads]) != own, "the host's git read nothing outside"
 
     jailed = _world(tmp_path / "jailed", elsewhere / "jailed", marker, inner=rig.inner)
     rig.plant(jailed)
@@ -452,6 +477,11 @@ def test_a_planted_git_dir_shows_the_jail_no_other_repository(
     written = [answers["worktree_tree"], answers["chain_commit"]]
     reachable = _objects(jailed.checkout, [sha for sha in written if isinstance(sha, str)])
     assert marker.encode() not in reachable
+    if rig.reads and isolation == "full":
+        assert _held(answers[rig.reads]) == own, "agent6's git read a file outside"
+    elif rig.reads:
+        refused = answers[rig.reads]
+        assert isinstance(refused, errors.GitError) and "Permission denied" in str(refused)
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
