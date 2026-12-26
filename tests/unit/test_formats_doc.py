@@ -38,7 +38,7 @@ def test_formats_page_is_not_stale() -> None:
             "`attach --json` approval and commit fields",
             "viewmodel.session.view.session_state_as_dict",
         ),
-        ("`/api/server_metadata` payload", "ui.web.server._Handler._route"),
+        ("`/api/server_metadata` payload", "ui.web.server_get.route"),
         ("`/api/git/diff` payload", "ui.web.git_model.diff_payload"),
         ("`agent6 ps` JSON row", "ui.cli.ps_cmd._Row"),
         ("Token + cost summary", "budget_summary.format_summary"),

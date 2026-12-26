@@ -1850,7 +1850,7 @@ Source: `ui.web.sse._with_idle_age`.
 
 ### `/api/server_metadata` payload
 
-Source: `ui.web.server._Handler._route`.
+Source: `ui.web.server_get.route`.
 
 - `version` (`JSON`): The running agent6 version.
 - `target` (`JSON`): The target selected when the server started.
@@ -1858,7 +1858,7 @@ Source: `ui.web.server._Handler._route`.
 
 ### `/api/config/entry_tables` payload
 
-Source: `ui.web.server._Handler._route`.
+Source: `ui.web.server_get.route`.
 
 - `tables` (`JSON`): The supported named config tables.
 - `tables[].path` (`JSON`): The table's dotted config path.
@@ -1872,7 +1872,7 @@ Source: `ui.web.server._Handler._route`.
 
 ### `/api/config/completion/<key>` payload
 
-Source: `ui.web.server._Handler._route`.
+Source: `ui.web.server_get.route`.
 
 - `values` (`JSON`): Completions for the requested config key.
 

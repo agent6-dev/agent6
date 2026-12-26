@@ -77,7 +77,7 @@ Build the web UI's JSON payloads.
 
 Serialized fields: [Formats](formats.md#web-api).
 
-- **Written by:** ui/web/server
+- **Written by:** ui/web/server_get
 - **Other importers:** ui/cli/web_cmds, ui/web/{actions, server_post, sse}
 - **Guarded by:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py)
 
@@ -267,7 +267,7 @@ The parse boundary of a `.asm.toml` machine file.
 | `config` | `dict[str, Any]` | `factory` |
 
 - **Written by:** machine/semantics
-- **Other importers:** pack, app/machine/{bundle, check, create, draft, host_preflight, listing, run, state_configs}, machine/{contracts, definite_writes, dryrun, engine, execution, graph, journal}, ui/cli/{completers, config_cmds, machine_check, machine_cmds, machine_install, watch}, ui/tui/machines, ui/web/{actions, server, sse}, viewmodel/machine/state
+- **Other importers:** pack, app/machine/{bundle, check, create, draft, host_preflight, listing, run, state_configs}, machine/{contracts, definite_writes, dryrun, engine, execution, graph, journal}, ui/cli/{completers, config_cmds, machine_check, machine_cmds, machine_install, watch}, ui/tui/machines, ui/web/{actions, server_get, sse}, viewmodel/machine/state
 - **Guarded by:** [test_machine_model.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_machine_model.py)
 
 ## JournalEvent

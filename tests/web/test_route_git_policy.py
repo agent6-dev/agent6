@@ -31,7 +31,7 @@ from agent6.config import model as config_model
 from agent6.sessions import layout, manifest
 from agent6.ui import spawn
 from agent6.ui.web import server as web_server
-from agent6.ui.web import server_bodies, server_files, server_post
+from agent6.ui.web import server_bodies, server_files, server_get, server_post
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -54,19 +54,19 @@ PREFIXED = {"path.startswith", "sub.startswith"}
 DISPATCHERS = {
     "do_GET": ("GET", ""),
     "do_POST": ("POST", ""),
-    "_route": ("GET", ""),
-    "_route_draft": ("GET", f"/api/draft/{DRAFT}"),
-    "_route_machine": ("GET", f"/api/machine/{MACHINE}"),
-    "_route_session": ("GET", f"/api/session/{RUN}"),
+    "route": ("GET", ""),
     "route_composer_post": ("POST", ""),
     "route_config_post": ("POST", ""),
+    "route_draft": ("GET", f"/api/draft/{DRAFT}"),
     "route_file_text": ("GET", ""),
     "route_findings_post": ("POST", f"/api/session/{REVIEWED}/findings"),
     "route_git": ("GET", "/api/git"),
     "route_git_post": ("POST", "/api/git"),
+    "route_machine": ("GET", f"/api/machine/{MACHINE}"),
     "route_machine_post": ("POST", f"/api/machine/{MACHINE}"),
     "route_post": ("POST", ""),
     "route_preview": ("GET", ""),
+    "route_session": ("GET", f"/api/session/{RUN}"),
     "route_session_post": ("POST", f"/api/session/{RUN}"),
     "route_sessions_post": ("POST", ""),
 }
@@ -83,7 +83,7 @@ def _names(dispatcher: ast.FunctionDef, module: types.ModuleType) -> set[str]:
     found: set[str] = set()
     for node in ast.walk(dispatcher):
         if isinstance(node, ast.Compare) and ast.unparse(node.left) in ROUTED:
-            # A module table, such as `_SESSION_GIT_VIEWS`, or literals.
+            # A module table, such as `SESSION_GIT_VIEWS`, or literals.
             for right in node.comparators:
                 table = getattr(module, ast.unparse(right), None)
                 found |= set(table) if isinstance(table, frozenset) else _strings(right)
@@ -99,11 +99,11 @@ def _names(dispatcher: ast.FunctionDef, module: types.ModuleType) -> set[str]:
 def _dispatchers() -> dict[str, set[str]]:
     """Resolve each dispatcher's route tables in the module that defines it."""
     found: dict[str, set[str]] = {}
-    for module in (web_server, server_files, server_post):
+    for module in (web_server, server_files, server_get, server_post):
         for node in ast.walk(ast.parse(inspect.getsource(module))):
-            if isinstance(node, ast.FunctionDef) and node.name.startswith(
-                ("do_", "_route", "route_")
-            ):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            if node.name.lstrip("_").startswith(("do_", "route")):
                 assert node.name not in found
                 found[node.name] = _names(node, module)
     return found
@@ -404,9 +404,9 @@ def test_route_sets_name_dispatched_routes(
     assert gets >= web_server.PUBLIC_GET
     assert posts >= web_server.PUBLIC_POST
     assert posts >= server_post.FILES_PREVIEW_PATHS
-    for sub in web_server._DRAFT_GIT_VIEWS:
+    for sub in server_get.DRAFT_GIT_VIEWS:
         assert f"/api/draft/{DRAFT}/{sub}" in gets
-    for sub in web_server._SESSION_GIT_VIEWS:
+    for sub in server_get.SESSION_GIT_VIEWS:
         assert f"/api/session/{RUN}" + (f"/{sub}" if sub else "") in gets
     for verb in (*server_bodies.IMAGE_VERBS, *server_post.SESSION_GIT_VERBS):
         assert f"/api/session/{RUN}/{verb}" in posts

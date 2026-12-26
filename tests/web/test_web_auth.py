@@ -19,7 +19,7 @@ import pytest
 
 from agent6 import paths, words
 from agent6.ui.cli import entry
-from agent6.ui.web import auth, page, server_post
+from agent6.ui.web import auth, page, server_get, server_post
 from agent6.ui.web import server as web_server
 from tests.web import signin
 
@@ -330,7 +330,7 @@ def _routed_paths() -> dict[str, set[str]]:
     found = {
         method: set(re.findall(r'"(/[a-z0-9_./]*)"', inspect.getsource(router)))
         for method, router in (
-            ("GET", web_server._Handler._route),
+            ("GET", server_get.route),
             ("POST", server_post.route_post),
         )
     }

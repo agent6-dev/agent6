@@ -96,7 +96,7 @@ CONTRACTS: tuple[Contract, ...] = (
         title="Web payloads",
         module="agent6.ui.web.model",
         primary=("hub_payload", "conversation_payload", "config_payload"),
-        writers=("ui/web/server.py",),
+        writers=("ui/web/server_get.py",),
         pins=("tests/web/test_web_server.py",),
         public_format="web-api",
     ),
