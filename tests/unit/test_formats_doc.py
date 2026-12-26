@@ -42,6 +42,7 @@ def test_formats_page_is_not_stale() -> None:
         ("`/api/git/diff` payload", "ui.web.git_model.diff_payload"),
         ("`agent6 ps` JSON row", "ui.cli.ps_cmd._Row"),
         ("Token + cost summary", "budget_summary.format_summary"),
+        ("`session.stop`", "app.notify_hook.session_end"),
     ),
 )
 def test_surface_headings_keep_the_producer_on_the_source_line(heading: str, producer: str) -> None:

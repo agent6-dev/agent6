@@ -149,6 +149,11 @@ def build_machine_notify_hook(
     Returns:
         The hook, called with the event (`notify` or `end`), the state, the message and the
         level; None when `on_event` is empty.
+
+    Attributes:
+        AGENT6_MACHINE_ID: The declared machine name.
+        AGENT6_MACHINE_DIR: The absolute path of the instance dir.
+        AGENT6_MACHINE_STATE: The state that emitted the event.
     """
     if not cfg.notify.on_event:
         return None

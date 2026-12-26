@@ -487,6 +487,16 @@ WEB = (
         caption=False,
     ),
 )
+NOTIFY = (
+    Producer("app.notify_hook", "fire", "Every event"),
+    Producer("app.notify_hook", "attention", "`session.waiting`"),
+    Producer("app.notify_hook", "session_end", "`session.stop`"),
+    Producer(
+        "app.machine.host_preflight",
+        "build_machine_notify_hook",
+        "`machine.notify` and `machine.end`",
+    ),
+)
 MODELS = (
     ("ui.web.files_edit", "FileTextBody"),
     ("ui.web.files_preview", "OpenPreviewBody"),
@@ -521,6 +531,31 @@ PRIVATE_MODELS = (
     ("sessions.manifest", "SessionManifest"),
     ("sessions.ipc", "StopRequest"),
 )
+
+
+def _hook_names(node: ast.AST) -> Iterable[str]:
+    for call in ast.walk(node):
+        if isinstance(call, ast.Call):
+            yield from (k.arg for k in call.keywords if k.arg and k.arg.startswith("AGENT6_"))
+
+
+def _notify() -> str:
+    sections = ["## Notify hook environment"]
+    named: set[str] = set()
+    for producer in NOTIFY:
+        node = _node(producer.path, producer.symbol)
+        docs = descriptions(ast.get_docstring(node) or "")
+        names = dict.fromkeys(_hook_names(node))
+        named.update(names)
+        source = f"{producer.path}:{producer.symbol}"
+        sections.append(
+            f"### {producer.surface}\n\nSource: `{producer.module}.{producer.symbol}`.\n\n"
+            + _list(Field(n, "str", _meaning(docs, n, source)) for n in names)
+        )
+    for path in {p.path for p in NOTIFY}:
+        if missed := set(_hook_names(ast.parse(path.read_text(encoding="utf-8")))) - named:
+            raise FormatError(f"{path}: hook variables outside a producer: {sorted(missed)}")
+    return "\n\n".join(sections)
 
 
 def _roots(models: Iterable[tuple[str, str]]) -> list[type[Any]]:
@@ -868,6 +903,7 @@ def build_markdown() -> str:
     machine_cls = importlib.import_module("agent6.viewmodel.machine.state").MachineState
     sections.append(_list(composed_fields(machine_cls, MACHINE)))
     sections.append(_sources(MACHINE))
+    sections.append(_notify())
     sections.append("## Web API\n\n**Support: public.**")
     sections.append(
         "[Web UI](web.md#the-http-api) describes authentication, routes, limits and status codes.\n"

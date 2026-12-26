@@ -85,6 +85,13 @@ def fire(
             `ok` or `failed` for an end.
         note: Receives a failure note.
         **subject: The `AGENT6_SESSION_*` or `AGENT6_MACHINE_*` facts.
+
+    Attributes:
+        AGENT6_NOTIFY_EVENT: The event: `session.waiting` as a prompt opens, `session.stop`,
+            `machine.notify` or `machine.end`.
+        AGENT6_NOTIFY_MESSAGE: The prompt's first line, the end reason or the machine's message.
+        AGENT6_NOTIFY_LEVEL: `info` for a wait, `ok` or `failed` for an end and `info`, `warn`
+            or `error` for a machine notify.
     """
     if not notify.on_event:
         return
@@ -116,6 +123,10 @@ def attention(
 
     Returns:
         The listener for `EventSink.subscribe`; every row that is not a prompt is ignored.
+
+    Attributes:
+        AGENT6_SESSION_ID: The session id under the per-repo state dir.
+        AGENT6_SESSION_DIR: The absolute path of the session dir.
     """
 
     def listen(event: dict[str, Any]) -> None:
@@ -155,6 +166,14 @@ def session_end(
         reason: The end reason.
         verification: What the gate said: passed, failed, unverified or not_applicable.
         note: Receives a failure note.
+
+    Attributes:
+        AGENT6_SESSION_ID: The session id under the per-repo state dir.
+        AGENT6_SESSION_OK: `1` when the agent stopped deliberately, else `0`.
+        AGENT6_SESSION_VERIFIED: What the gate said: `passed`, `failed`, `unverified` or
+            `not_applicable`; a hook that wants "green" reads this, not `OK`.
+        AGENT6_SESSION_REASON: The end reason.
+        AGENT6_SESSION_DIR: The absolute path of the session dir.
     """
     fire(
         notify,

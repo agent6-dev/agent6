@@ -1769,6 +1769,41 @@ A machine's `attach --json` and `/api/machine/<name>` read `MachineState` with t
 
 Sources: `viewmodel.machine.state.machine_state_as_dict`, `viewmodel.wire.machine_snapshot`.
 
+## Notify hook environment
+
+### Every event
+
+Source: `app.notify_hook.fire`.
+
+- `AGENT6_NOTIFY_EVENT` (`str`): The event: `session.waiting` as a prompt opens, `session.stop`, `machine.notify` or `machine.end`.
+- `AGENT6_NOTIFY_MESSAGE` (`str`): The prompt's first line, the end reason or the machine's message.
+- `AGENT6_NOTIFY_LEVEL` (`str`): `info` for a wait, `ok` or `failed` for an end and `info`, `warn` or `error` for a machine notify.
+
+### `session.waiting`
+
+Source: `app.notify_hook.attention`.
+
+- `AGENT6_SESSION_ID` (`str`): The session id under the per-repo state dir.
+- `AGENT6_SESSION_DIR` (`str`): The absolute path of the session dir.
+
+### `session.stop`
+
+Source: `app.notify_hook.session_end`.
+
+- `AGENT6_SESSION_ID` (`str`): The session id under the per-repo state dir.
+- `AGENT6_SESSION_OK` (`str`): `1` when the agent stopped deliberately, else `0`.
+- `AGENT6_SESSION_VERIFIED` (`str`): What the gate said: `passed`, `failed`, `unverified` or `not_applicable`; a hook that wants "green" reads this, not `OK`.
+- `AGENT6_SESSION_REASON` (`str`): The end reason.
+- `AGENT6_SESSION_DIR` (`str`): The absolute path of the session dir.
+
+### `machine.notify` and `machine.end`
+
+Source: `app.machine.host_preflight.build_machine_notify_hook`.
+
+- `AGENT6_MACHINE_ID` (`str`): The declared machine name.
+- `AGENT6_MACHINE_DIR` (`str`): The absolute path of the instance dir.
+- `AGENT6_MACHINE_STATE` (`str`): The state that emitted the event.
+
 ## Web API
 
 **Support: public.**
