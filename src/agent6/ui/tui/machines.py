@@ -174,7 +174,9 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         yield textual_widgets.Static(id="mw-head")
         with containers.Horizontal():
             yield textual_widgets.DataTable(id="mw-states", cursor_type="none")
-            yield textual_widgets.RichLog(id="mw-log", wrap=True, markup=False, highlight=False)
+            yield textual_widgets.RichLog(
+                id="mw-log", wrap=True, min_width=0, markup=False, highlight=False
+            )
         yield screen_chrome.Footer()
 
     def on_mount(self) -> None:

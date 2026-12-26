@@ -1792,6 +1792,33 @@ def test_streamed_reasoning_reads_as_running_text_to_its_last_piece(tmp_path: pa
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+def test_a_reopened_watch_shows_every_word_of_a_long_line(
+    tmp_path: pathlib.Path, size: tuple[int, int]
+) -> None:
+    """The log wrapped at 78 columns whatever its pane had: seven words were cut at 80x24."""
+    pair = _Pair(tmp_path)
+    pair.enter("0000-work")
+    # Lengths that vary, so some row ends at each of the last columns.
+    thought = " ".join(f"{n}{'x' * (n % 7)}" for n in range(300))
+    summary = " ".join(f"{n}{'y' * (n % 7)}" for n in range(300))
+    pair.log(
+        "0000-work",
+        {"type": "model.thinking_delta", "text": thought},
+        {"type": "model.result"},
+        {"type": "tool.result", "ok": True, "summary": summary},
+    )
+
+    async def scenario() -> None:
+        async with _watching(pair, size) as (screen, rows):
+            width = screen.query_one("#mw-log").scrollable_content_region.width
+            assert [row for row in rows() if len(row) > width] == []
+            shown = " ".join(rows()).split()
+            assert [word for word in f"{thought} {summary}".split() if word not in shown] == []
+
+    asyncio.run(scenario())
+
+
 def test_watch_footer_keeps_every_machine_verb_visible_and_gates_it(tmp_path: pathlib.Path) -> None:
     """An ended machine's footer shows Steer, Message and Stop all as unavailable."""
     from textual.widgets._footer import FooterKey
