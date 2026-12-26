@@ -345,6 +345,32 @@ def test_prune_removes_a_clone_whose_model_commits_were_squashed_in_by_hand(
     assert ref_read.chain_tip(repo, chain) is None and not worktree.exists()
 
 
+def test_prune_checks_the_tags_a_clone_copied_in_one_listing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each tag cost a git call of its own: 300 of them added 5 seconds for every clone."""
+    repo = _repo(tmp_path, monkeypatch)
+    _git(repo, "tag", "v1")
+    tagged = _git(repo, "rev-parse", "v1").strip()
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "after the tag")
+    _script(monkeypatch)
+    assert entry.cli_main(["run", "--worktree", "--session-id", "cl-TAGS01", "look around"]) == 0
+    asked: list[str] = []
+    reachable = ref_read.commit_is_reachable
+
+    def ask(path: pathlib.Path, rev: str) -> bool:
+        asked.append(rev)
+        return reachable(path, rev)
+
+    monkeypatch.setattr(ref_read, "commit_is_reachable", ask)
+    capsys.readouterr()
+
+    assert entry.cli_main(["sessions", "prune"]) == 0
+
+    assert "removed cl-TAGS01's worktree (committed nothing)" in capsys.readouterr().out
+    assert tagged not in asked
+
+
 def test_a_failed_sweep_of_one_worktrees_child_clones_does_not_stop_the_others(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

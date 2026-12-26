@@ -150,8 +150,8 @@ def mirror_origin(repo: pathlib.Path, worktree: pathlib.Path) -> pathlib.Path | 
 def _commits_preserved(repo: pathlib.Path, worktree: pathlib.Path, tips: tuple[str, ...]) -> bool:
     """Tell whether the repository keeps every commit that goes with a worktree.
 
-    A linked worktree has only its HEAD. A clone has refs of its own, a stash included; its
-    `origin/` refs are copies of the repository's branches, some deleted there since.
+    A linked worktree has only its HEAD. A clone has refs of its own, a stash included, beside
+    its copies of the repository's: each tag, and each branch as `origin/`, some deleted since.
 
     Args:
         repo: The repository the worktree belongs to.
@@ -167,12 +167,13 @@ def _commits_preserved(repo: pathlib.Path, worktree: pathlib.Path, tips: tuple[s
     if not is_clone(worktree):
         head = status_read.head_commit(worktree)[0]
         return not head or child_trees.commit_preserved(repo, head, tips)
-    copies = [
+    known = {ref.sha for ref in history.list_refs(repo)}
+    known |= {
         ref.sha
         for ref in history.list_refs(worktree)
         if ref.full.startswith("refs/remotes/origin/")
-    ]
-    return child_trees.tips_preserved(repo, worktree, (*tips, *copies))
+    }
+    return child_trees.tips_preserved(repo, worktree, tips, known=known)
 
 
 def remove_fork_worktree(

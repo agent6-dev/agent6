@@ -102,13 +102,20 @@ def commit_preserved(origin: pathlib.Path, commit: str, held: Collection[str] = 
     )
 
 
-def tips_preserved(origin: pathlib.Path, clone: pathlib.Path, held: Collection[str] = ()) -> bool:
+def tips_preserved(
+    origin: pathlib.Path,
+    clone: pathlib.Path,
+    held: Collection[str] = (),
+    *,
+    known: Collection[str] = (),
+) -> bool:
     """Check that the origin reaches each tip or records its squash merge.
 
     Args:
         origin: The repository that must retain the work.
         clone: The checkout being considered for removal.
         held: Commits the caller answers for, each with its history.
+        known: Commits the origin holds or held at its own refs: git is not asked about them.
 
     Returns:
         Whether the clone holds no unique commits at HEAD or on any ref.
@@ -117,7 +124,7 @@ def tips_preserved(origin: pathlib.Path, clone: pathlib.Path, held: Collection[s
         GitError: Git could not check the commits.
     """
     return all(
-        commit_preserved(origin, tip, held) or recorded_merged(origin, clone, tip)
+        tip in known or commit_preserved(origin, tip, held) or recorded_merged(origin, clone, tip)
         for tip in ref_read.commit_tips(clone)
     )
 
