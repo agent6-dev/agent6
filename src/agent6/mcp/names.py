@@ -18,7 +18,7 @@ def server_name_problem(name: str) -> str:
         The broken rule without the submitted name, or an empty string for a valid name.
     """
     if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-        return "[mcp.servers.<name>] keys must be [A-Za-z0-9_-]+"
+        return "MCP server name must match [A-Za-z0-9_-]+"
     if "__" in name or name.endswith("_"):
         return (
             "[mcp] server name must not contain '__' or end in '_' (the model's tool name"
