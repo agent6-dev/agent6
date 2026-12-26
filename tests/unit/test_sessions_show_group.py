@@ -435,7 +435,8 @@ def test_show_names_the_questions_nobody_answered(
         "\n".join([lines[0], *(json.dumps(e) for e in asked), *lines[1:]]) + "\n", encoding="utf-8"
     )
     assert entry.main(["sessions", "show", "asked"]) == 0
-    assert "\nquestions:  1 unanswered: agent6 sessions transcript asked\n" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "\nquestions:  1 unanswered: agent6 sessions transcript asked\n" in out
     assert entry.main(["sessions", "show", "asked", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["unattended_questions"] == 1
 
