@@ -143,7 +143,8 @@ def merge_words(child: child_records.ReturnedChild, rank: str = "") -> str:
         return stopped_words(end) if end.status == "stopped" else _unfinished(end)
     if status == "retained":
         # Under model-owned git the model may have merged its chain ref itself.
-        unknown = "; merge unknown" if end.ref == ref_read.chain_ref_for(child.session_id) else ""
+        models_git = end.ref == ref_read.chain_ref_for(child.session_id)
+        unknown = "; merge unknown" if models_git and end.commits != 0 else ""
         count = f" ({_commits(end.commits)})" if end.commits is not None else ""
         return f"{prefix}retained on {end.ref}{count}{unknown}"
     return f"{prefix}no changes" if status == "no_changes" else "ended, task pending"

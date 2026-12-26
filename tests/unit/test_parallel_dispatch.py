@@ -136,16 +136,25 @@ def test_summary_text_names_every_outcome() -> None:
     )
 
 
-def test_retained_notice_names_the_ref_without_claiming_a_merge() -> None:
-    """The recorded ref says where the work is, not what the model must do next."""
+@pytest.mark.parametrize(
+    ("commits", "work"),
+    [(1, " (1 commit); merge unknown"), (None, "; merge unknown"), (0, " (0 commits)")],
+)
+def test_retained_notice_names_the_ref_without_claiming_a_merge(
+    commits: int | None, work: str
+) -> None:
+    """The recorded ref says where the work is, not what the model must do next.
+
+    A child that committed nothing read "merge unknown", with nothing to merge.
+    """
     retained = child_records.ReturnedChild(
         "one",
-        child_records.ChildEnd("finished", ref="refs/agent6/one/head", commits=1),
+        child_records.ChildEnd("finished", ref="refs/agent6/one/head", commits=commits),
         child_records.ChildMerge("retained"),
     )
     notice = parallel_merge.summary_text(_dispatch(), [retained])
     assert notice.splitlines()[1:] == [
-        "  - one: retained on refs/agent6/one/head (1 commit); merge unknown.",
+        f"  - one: retained on refs/agent6/one/head{work}.",
         "Agent6 made no merge.",
     ]
 
