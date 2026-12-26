@@ -16,6 +16,7 @@ import pathlib
 import pydantic
 import pytest
 
+from agent6 import kinds
 from agent6.sessions import manifest as sessions_manifest
 
 _DATA = pathlib.Path(__file__).parent / "data"
@@ -491,8 +492,8 @@ def test_each_mode_gets_its_own_tool_surface() -> None:
         schema.mode_tools("wat")
 
 
-def test_a_execution_restamps_a_config_selected_preset(tmp_path: pathlib.Path) -> None:
-    """A plain resume replaces the prior execution's preset name with the one it re-resolved."""
+def test_an_execution_stamps_the_preset_it_runs_under(tmp_path: pathlib.Path) -> None:
+    """The config names a preset too; the record takes the applied one with what named it."""
     from agent6.app import stamps
     from agent6.config import model as config_model
 
@@ -502,20 +503,17 @@ def test_a_execution_restamps_a_config_selected_preset(tmp_path: pathlib.Path) -
             "version": sessions_manifest.MANIFEST_VERSION,
             "session_id": "executions-preset-A1",
             "mode": "run",
-            "harness": {"preset": "old-config", "preset_from_flag": False},
+            "harness": {"preset": "old", "preset_source": "global"},
         },
     )
 
-    stamps.stamp_execution(
-        tmp_path,
-        config_model.Config.model_validate({"agent6": {"preset": "new-config"}}),
-        "run",
-        "full",
-    )
-
-    harness = sessions_manifest.read_manifest(tmp_path).harness
-    assert harness.preset == "new-config"
-    assert harness.preset_from_flag is False
+    cfg = config_model.Config.model_validate({"agent6": {"preset": "new"}})
+    stamps.stamp_execution(tmp_path, cfg, "run", "full")
+    kept = sessions_manifest.read_manifest(tmp_path).harness.ranked_preset
+    assert kept == kinds.RankedPreset("old", "global")
+    applied = kinds.RankedPreset("new", "flag")
+    stamps.stamp_execution(tmp_path, cfg, "run", "full", preset=applied)
+    assert sessions_manifest.read_manifest(tmp_path).harness.ranked_preset == applied
 
 
 def test_a_execution_restamps_the_models_and_policy_it_runs_under(tmp_path: pathlib.Path) -> None:

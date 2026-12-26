@@ -183,10 +183,8 @@ def run_task(
     standing_goal: str = "",
     budget_overrides: session_setup.BudgetOverrides | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
-    preset: str = "",
     initial_steer: str = "",
     pins: Sequence[str] = (),
-    preset_stamp: tuple[str, bool] | None = None,
     model: str | kinds.SessionDriver | None = None,
     explicit_leaves: frozenset[str] = frozenset(),
     worktree: bool = False,
@@ -225,20 +223,18 @@ def run_task(
         standing_goal: The standing goal, when set.
         budget_overrides: The budget flags the lifecycle re-reads.
         sandbox_overrides: The sandbox flags the lifecycle re-reads.
-        preset: The `--preset` flag's value.
         initial_steer: An operator follow-up queued for the loop's first boundary,
             seeded after the stale-state clear so it survives it, with the images a
             front-end recorded for it.
         pins: The pinned instructions.
-        preset_stamp: `(name, from_flag)` to stamp in place of deriving from `agent6.preset`,
-            so a parked resume replays the original submission's precedence.
         model: The `--model` value, or the driver a parked session's record holds.
         explicit_leaves: The config leaves the operator wrote, as dotted paths; a
             default this host cannot honour degrades, a written value refuses.
         worktree: Whether the run works in its own worktree (`git.worktree.kind`), added at
             HEAD's commit under `[git.worktree].base_dir`; the checkout is then never touched.
         config_paths: The `--config` files, which an `/undo` fork is stamped under.
-        effective: The config and its file origins before execution policy.
+        effective: The config and its file origins before execution policy, with the preset it
+            applied.
         reporter: Receives every refusal and note.
         contract: The bounded conversation a `reviewer` session drives; None for every
             other mode.
@@ -291,9 +287,7 @@ def run_task(
                 started_at=started_at,
                 source_session_id=source_session_id,
                 metric=metric,
-                preset=preset,
                 initial_steer=initial_steer,
-                preset_stamp=preset_stamp,
                 effective=effective,
                 reporter=reporter,
             )

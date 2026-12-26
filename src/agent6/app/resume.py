@@ -338,7 +338,6 @@ def resume_task(
                 start,
                 tree,
                 chain.base_sha,
-                preset=preset,
                 steer=steer,
                 reporter=reporter,
             )

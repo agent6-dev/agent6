@@ -38,7 +38,7 @@ def describe(
         config_paths: The explicit config files in load order.
         preset: The selected preset.
         new_work: Each task starts its own parent rather than sharing a child limit.
-        session_dir: An existing run replays its flag-selected preset.
+        session_dir: An existing run, whose recorded preset applies where none is selected.
 
     Returns:
         The requested work, or the error in its spec, a selector or the config. Ordinary text has
@@ -48,9 +48,8 @@ def describe(
         tasks = directive.parse_directive(text)
         if tasks is None:
             return None
-        if session_dir is not None and not preset:
-            preset = manifest.replayed_preset(session_dir)
-        cfg = layer.load_effective(cwd, config_paths, preset=preset).config
+        recorded = manifest.recorded_preset(session_dir) if session_dir is not None else ""
+        cfg = layer.load_effective(cwd, config_paths, preset=preset or recorded).config
         groups = directive.parse_specs([t.spec for t in tasks])
         for selector in itertools.chain.from_iterable(groups):
             _, name = directive.split_selector(selector or "")

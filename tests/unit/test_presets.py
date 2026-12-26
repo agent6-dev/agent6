@@ -12,7 +12,7 @@ import pathlib
 
 import pytest
 
-from agent6 import paths
+from agent6 import kinds, paths
 from agent6.config import layer, validation
 
 
@@ -68,16 +68,15 @@ def test_custom_user_preset(repo: pathlib.Path) -> None:
 def test_only_a_flag_selected_preset_is_replayed_on_resume(repo: pathlib.Path) -> None:
     """Only a flag-selected preset is replayed on resume.
 
-    A resumed or forked execution re-applies `--preset` but must not hand a config-selected name
-    back as an override: `_select_preset` would call it a flag, which outranks every config layer,
-    so a run whose repo config beat a global preset would come back from resume with the preset
-    winning, gaining a blocking review veto the original never had. The stamp records which case it
-    was.
+    A resumed or forked execution applies the recorded preset again, but must not hand its name back
+    as a `--preset`, which outranks both configs: a run whose repo config beat a global preset would
+    come back from resume with the preset winning, gaining a blocking review veto the original never
+    had. The stamp records what named it.
     """
     from agent6.sessions import manifest
 
-    assert manifest.HarnessStamp(preset="t", preset_from_flag=True).replay_preset == "t"
-    assert manifest.HarnessStamp(preset="t").replay_preset == ""  # config-selected: re-resolves
+    recorded = manifest.HarnessStamp(preset="t", preset_source="global").ranked_preset
+    assert recorded == kinds.RankedPreset("t", "global")
 
     # Why it matters: the SAME files resolve differently when the name arrives
     # as a flag, which is exactly what the old replay did.
@@ -86,6 +85,8 @@ def test_only_a_flag_selected_preset_is_replayed_on_resume(repo: pathlib.Path) -
     _write_repo_config(repo, f"[review]\nconcurrency = 3\n\n{_PROFILE_T}")
     assert layer.load_effective(repo).config.review.concurrency == 3  # no selection: config wins
     assert layer.load_effective(repo, (), preset="t").config.review.concurrency == 5  # as a flag
+    kept = layer.load_effective(repo, (), preset=recorded)
+    assert (kept.config.review.concurrency, kept.preset) == (3, recorded)  # as recorded
 
 
 def test_user_preset_replaces_the_builtin(repo: pathlib.Path) -> None:

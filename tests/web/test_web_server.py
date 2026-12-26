@@ -3965,10 +3965,10 @@ def test_model_routes_payload_lists_every_route_and_the_modes_default(
     status, body, _ = _get(port, "/api/session/run-r/resume_defaults?preset=fast")
     assert (status, json.loads(body)) == (
         200,
-        {"preset_label": "none (config default)", "model_label": "o/f (config default)"},
+        {"preset_label": "none (as recorded)", "model_label": "o/f (config default)"},
     )
     pinned = {
-        "harness": {"preset": "fast", "preset_from_flag": True},
+        "harness": {"preset": "fast", "preset_source": "flag"},
         "models": {"driver": {"provider": "o", "model": "recorded"}},
     }
     manifest.write_text(json.dumps({"session_id": "run-r", "mode": "run", **pinned}))
@@ -4136,7 +4136,7 @@ def test_a_parallel_item_completes_under_the_preset_its_child_would_run_under(
 
     _, port = server
     run = session_logs.write_run(tmp_path, "sample", [])
-    recorded = {"preset": "team", "preset_from_flag": True}
+    recorded = {"preset": "team", "preset_source": "flag"}
     (run / "manifest.json").write_text(json.dumps({"mode": "run", "harness": recorded}))
     config = paths.global_config_path()
     config.parent.mkdir(exist_ok=True, parents=True)

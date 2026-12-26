@@ -293,7 +293,7 @@ def directive_model_refusal(
     segments: Sequence[agent6_directive.Segment],
     config_paths: tuple[pathlib.Path, ...] = (),
     *,
-    preset: str = "",
+    preset: str | kinds.RankedPreset = "",
     model: str | kinds.SessionDriver = "",
 ) -> str | None:
     """Return the refusal for a `/parallel` directive naming an unlisted model, before any spawn.
@@ -302,7 +302,8 @@ def directive_model_refusal(
         cwd: The repo.
         segments: The directive's segments.
         config_paths: The `--config` files in command-line order.
-        preset: The new run's preset override, so validation uses the child's worker route.
+        preset: The new run's `--preset` or the live run's recorded preset, so validation uses
+            the child's worker route.
         model: The new run's `--model` selector or the live run's recorded driver, likewise.
 
     Returns:

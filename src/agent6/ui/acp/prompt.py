@@ -17,10 +17,10 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
-from agent6 import directive, json_shape
+from agent6 import directive, json_shape, kinds
 from agent6.app import preflight
 from agent6.app.session import setup as session_setup
-from agent6.config import layer
+from agent6.config import layer, validation
 from agent6.context import skills
 from agent6.models import validate
 from agent6.sessions import ipc_steer, manifest
@@ -224,14 +224,13 @@ def surface(session: acp_session.Session, state_dir: pathlib.Path) -> directive.
     return "acp" if session.recorded(state_dir) else "acp start"
 
 
-def _replay_preset(session: acp_session.Session, state_dir: pathlib.Path) -> str:
-    """Return the preset the session's recorded run replays, "" for none."""
+def _recorded_preset(
+    session: acp_session.Session, state_dir: pathlib.Path
+) -> str | kinds.RankedPreset:
+    """Return the preset the session's recorded run keeps, "" before its first prompt."""
     if not session.recorded(state_dir):
         return ""
-    try:
-        return manifest.read_manifest(session.layout(state_dir).session_dir).harness.replay_preset
-    except manifest.ManifestError:
-        return ""
+    return manifest.recorded_preset(session.layout(state_dir).session_dir)
 
 
 def refusal(
@@ -264,8 +263,11 @@ def refusal(
         return problem  # a malformed directive's own sentence shows its form
     if not _SLASH_WORD.fullmatch(text) or word in names:
         return None
-    preset = _replay_preset(session, state_dir)
-    cfg = layer.load_effective(session.cwd, config_paths, preset=preset).config
+    preset = _recorded_preset(session, state_dir)
+    try:
+        cfg = layer.load_effective(session.cwd, config_paths, preset=preset).config
+    except validation.RecordedChoiceError as exc:
+        return f"cannot resume {session.session_id}: {exc}"
     if skills.skill_command(text, skill_tools.configured_skills(cfg)) is not None:
         return None
     return (
@@ -302,7 +304,7 @@ def start_refusal(
     segments = directive.parse_directive(text)
     if segments is None:
         return None
-    preset = _replay_preset(session, state_dir)
+    preset = _recorded_preset(session, state_dir)
     problem = validate.directive_model_refusal(
         session.cwd, segments, config_paths, preset=preset, model=session.model
     )

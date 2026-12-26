@@ -186,7 +186,7 @@ def _open_draft(
         cfg=cfg,
         config_sources={**eff.sources, **eff.applied_sources},
         mode="machine",
-        effective_preset=cfg.agent6.preset,
+        preset=eff.preset,
         isolation=isolation,
     )
     # The draft's watchable log: this process owns session.start, the attempt markers and

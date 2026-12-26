@@ -8,8 +8,9 @@ import contextlib
 import dataclasses
 import pathlib
 from collections.abc import Iterable
+from typing import Literal
 
-from agent6 import json_shape
+from agent6 import json_shape, kinds
 from agent6.config import layer_data, validation
 from agent6.config import model as config_model
 
@@ -88,8 +89,14 @@ def resolve_preset(name: str, user_presets: dict[str, object]) -> dict[str, obje
         return prof
     if name in BUILTIN_PRESETS:
         return BUILTIN_PRESETS[name]
-    known = ", ".join(sorted({"none", *BUILTIN_PRESETS, *user_presets}))
-    raise validation.ConfigError(f"unknown preset {name!r}. Known presets: {known}.")
+    raise validation.ConfigError(
+        f"unknown preset {name!r}. Known presets: {_known_names(user_presets)}."
+    )
+
+
+def _known_names(user_presets: dict[str, object]) -> str:
+    """Return the names a refusal lists, sorted."""
+    return ", ".join(sorted({"none", *BUILTIN_PRESETS, *user_presets}))
 
 
 def preset_names(layers: Iterable[layer_data.Layer]) -> list[str]:
@@ -191,8 +198,8 @@ def preset_catalog(
         for name, body in prof.items():
             _preset_table(name, body)
             origins[name] = f"{origins[name]}+{layer.name}" if name in origins else layer.name
-    selected, source = select_preset(layers, "")
-    resolve_preset(selected, user)
+    selected = select_preset(layers, "")
+    resolve_preset(selected.name, user)
     builtins = tuple(
         PresetInfo(name, _preset_table(name, user[name]), origins[name], replaces_builtin=True)
         if name in user
@@ -204,7 +211,7 @@ def preset_catalog(
         for name in sorted(user)
         if name not in BUILTIN_PRESETS
     )
-    return PresetCatalog((*builtins, *customs), selected, source)
+    return PresetCatalog((*builtins, *customs), selected.name, selected.source)
 
 
 def own_preset(layer: layer_data.Layer) -> str:
@@ -233,57 +240,58 @@ def own_preset(layer: layer_data.Layer) -> str:
     return config_model.preset_name(raw)
 
 
-def select_preset(cleaned: list[layer_data.Layer], preset_override: str) -> tuple[str, str]:
+def select_preset(
+    cleaned: list[layer_data.Layer], preset: str | kinds.RankedPreset
+) -> kinds.RankedPreset:
     """Pick the selected preset, most specific source first, never stacking.
 
     Args:
         cleaned: The layers with their `[presets.*]` tables stripped.
-        preset_override: The `--preset` flag, or "".
+        preset: The `--preset` flag, or the preset that a session's record holds; "" for the
+            layers' own choice.
 
     Returns:
-        `(name, source)`: the flag, else the repo layer's own `agent6.preset`, else the global
-        layer's, else `("none", "default")`.
+        The record's preset, else the flag's, else the repo layer's own `agent6.preset`, else the
+        global layer's, else `none` from `default`.
 
     Raises:
         ConfigError: A layer's `agent6.preset` is not a string.
     """
-    if preset_override:
-        return preset_override, "flag"
+    if isinstance(preset, kinds.RankedPreset):
+        return preset
+    if preset:
+        return kinds.RankedPreset(preset, "flag")
     by_name = {layer.name: layer for layer in cleaned}
-    for source in ("repo", "global"):
+    sources: tuple[Literal["repo", "global"], ...] = ("repo", "global")
+    for source in sources:
         layer = by_name.get(source)
         if layer is not None and (name := own_preset(layer)):
-            return name, source
-    return "none", "default"
+            return kinds.RankedPreset(name, source)
+    return kinds.NO_PRESET
 
 
 def insert_preset(
-    cleaned: list[layer_data.Layer], preset: layer_data.Layer, source: str
+    cleaned: list[layer_data.Layer], preset: layer_data.Layer, source: kinds.PresetSource
 ) -> list[layer_data.Layer]:
     """Splice the preset layer in at the position its source dictates.
 
     Args:
         cleaned: The layers with their `[presets.*]` tables stripped.
         preset: The preset layer.
-        source: `global` or `repo` put it right after that layer; `flag` puts it just below
-            a `--config FILE` or machine overlay, else last.
+        source: `default` puts it below every layer, `global` right above that layer, `repo` and
+            `flag` right above the repo layer; a layer that is absent keeps its place.
 
     Returns:
         The layers with the preset inserted.
     """
-    out: list[layer_data.Layer] = []
-    inserted = False
-    for layer in cleaned:
-        if source == "flag" and not inserted and layer.name in ("flag", "machine", "state"):
-            out.append(preset)
-            inserted = True
-        out.append(layer)
-        if not inserted and layer.name == source:  # source in {"global", "repo"}
-            out.append(preset)
-            inserted = True
-    if not inserted:
-        out.append(preset)
-    return out
+    below: dict[kinds.PresetSource, tuple[layer_data.LayerName, ...]] = {
+        "default": (),
+        "global": ("global",),
+        "repo": ("global", "repo"),
+        "flag": ("global", "repo"),
+    }
+    at = sum(layer.name in below[source] for layer in cleaned)
+    return [*cleaned[:at], preset, *cleaned[at:]]
 
 
 def strip_presets(
@@ -318,7 +326,9 @@ def strip_presets(
     return cleaned, user_presets
 
 
-def apply_preset(layers: list[layer_data.Layer], preset_override: str) -> list[layer_data.Layer]:
+def apply_preset(
+    layers: list[layer_data.Layer], preset: str | kinds.RankedPreset
+) -> tuple[list[layer_data.Layer], kinds.RankedPreset]:
     """Strip the `[presets]` tables and splice the selected preset in above its selector.
 
     The precedence, lowest first: default, global, a global-selected preset, repo, a
@@ -326,21 +336,35 @@ def apply_preset(layers: list[layer_data.Layer], preset_override: str) -> list[l
 
     Args:
         layers: The layers.
-        preset_override: The `--preset` flag, or "".
+        preset: The `--preset` flag, or the preset that a session's record holds; "" for the
+            layers' own choice.
 
     Returns:
-        The layers ready to merge.
+        The layers ready to merge, whose `agent6.preset` names the applied preset; and that
+        preset.
 
     Raises:
+        RecordedChoiceError: No layer defines the record's preset.
         ConfigError: The selected preset is unknown, or a preset value is malformed.
     """
     cleaned, user_presets = strip_presets(layers)
-    name, source = select_preset(cleaned, preset_override)
+    applied = select_preset(cleaned, preset)
+    name = applied.name
+    if preset is applied and name not in {"none", *BUILTIN_PRESETS, *user_presets}:
+        why = (
+            f'the session runs under the preset "{name}", and the config has no such preset'
+            f" (presets: {_known_names(user_presets)})."
+        )
+        table = f"[presets.{name}] to the config."
+        raise validation.RecordedChoiceError(
+            f"{why} Pass --preset NAME (none for no preset), or add {table}",
+            fork=f"{why} Add {table}",
+        )
     overrides = resolve_preset(name, user_presets)
-    if source == "flag":
+    if preset:
         cleaned.append(layer_data.Layer("flag", None, {"agent6": {"preset": name}}))
     if not overrides:
-        return cleaned
+        return cleaned, applied
     fragments: list[layer_data.Layer] = []
     for lyr in layers:
         table = lyr.data.get("presets", {})
@@ -351,4 +375,4 @@ def apply_preset(layers: list[layer_data.Layer], preset_override: str) -> list[l
     by_source = {lyr.source: lyr for lyr in fragments}
     definitions = {leaf: by_source[origin] for leaf, origin in origins.items()}
     selected = layer_data.Layer("preset", None, overrides, definitions=definitions)
-    return insert_preset(cleaned, selected, source)
+    return insert_preset(cleaned, selected, applied.source), applied

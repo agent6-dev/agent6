@@ -55,8 +55,8 @@ def complete_arguments(
         cwd: The repository.
         config_paths: The invocation's `--config` files.
         session_dir: The attached session, absent for new work.
-        preset: The preset picked beside the composer; "" for the one the session replays, else
-            the config's.
+        preset: The preset picked beside the composer; "" for the one the session's record holds,
+            else the config's.
 
     Returns:
         The choices before filtering, empty for an unknown kind and a config that does not load.
@@ -64,10 +64,9 @@ def complete_arguments(
     if kind == "running" and session_dir is not None:
         return stoppable_ids(session_dir)
     if kind == "models":
-        if session_dir is not None and not preset:
-            preset = manifest.replayed_preset(session_dir)
+        recorded = manifest.recorded_preset(session_dir) if session_dir is not None else ""
         try:
-            effective = layer.load_effective(cwd, config_paths, preset=preset)
+            effective = layer.load_effective(cwd, config_paths, preset=preset or recorded)
         except validation.ConfigError:
             return ()
         return tuple(choices.selector_choices(effective.config))

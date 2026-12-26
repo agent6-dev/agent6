@@ -19,6 +19,7 @@ from agent6.app import fork_worktrees, reporter, stamps, undo
 from agent6.harness import loop_snapshot
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import lock, process
+from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import merge_ops, ref_read, worktree_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -265,7 +266,9 @@ def test_undo_commits_under_the_undone_runs_flag_preset(
     """The undo commit used the caller's hooks and identity instead of the run's preset."""
     repo, _, _ = _run_that_moved_on(tmp_path, monkeypatch)
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id="run-AAAA11")
-    stamps.stamp_preset(layout.session_dir, "strict")
+    record = sessions_manifest.read_manifest(layout.session_dir)
+    harness = sessions_manifest.HarnessStamp(preset="strict", preset_source="flag")
+    stamps.write_manifest(layout.manifest_path, record.model_copy(update={"harness": harness}))
     config = tmp_path / "config.toml"
     config.write_text(
         "[presets.strict.git]\nrun_repo_hooks = false\n"

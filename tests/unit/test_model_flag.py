@@ -137,8 +137,8 @@ def test_a_resume_rows_defaults_name_what_a_bare_resume_runs_under(
 ) -> None:
     """A resume row's defaults name what a bare resume runs under.
 
-    The recorded model survives a config or preset change; an unreadable manifest names the
-    config's route.
+    The recorded model and preset survive a config or preset change; an unreadable manifest names
+    the config's.
     """
     config = tmp_path / "xdg" / "config" / "agent6" / "config.toml"
     config.write_text(
@@ -155,19 +155,19 @@ def test_a_resume_rows_defaults_name_what_a_bare_resume_runs_under(
 
     manifest(harness={"preset": "no_review"}, models={"driver": {"provider": "o", "model": "m"}})
     assert choices.resume_defaults(repo, (), run) == (
-        "none (config default)",
+        "no_review (as recorded)",
         "o/m (as recorded)",
     )
     assert choices.resume_defaults(repo, (), run, preset="fast")[1] == "o/m (as recorded)"
     manifest(
-        harness={"preset": "fast", "preset_from_flag": True},
+        harness={"preset": "fast", "preset_source": "flag"},
         models={"driver": {"provider": "o", "model": "m"}},
     )
     assert choices.resume_defaults(repo, (), run, preset="no_review") == (
         "fast (as recorded)",
         "o/m (as recorded)",
     )
-    manifest(harness={"preset": "fast", "preset_from_flag": True})
+    manifest(harness={"preset": "fast", "preset_source": "flag"})
     assert choices.resume_defaults(repo, (), run)[1] == "anthropic/claude-fast (config default)"
     (run / "manifest.json").unlink()
     assert choices.resume_defaults(repo, (), run) == (

@@ -607,7 +607,7 @@ def test_a_sessions_entry_completes_a_role_of_the_preset_its_next_execution_runs
     config = paths.global_config_path()
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('[presets.team.models.tester]\neffort="low"\n')
-    recorded = {"mode": "run", "harness": {"preset": "team", "preset_from_flag": True}}
+    recorded = {"mode": "run", "harness": {"preset": "team", "preset_source": "flag"}}
     for run in (
         session_logs.write_run(tmp_path, "live-AAA111", [], live=True),
         session_logs.write_run(tmp_path, "ended-AAA111", [STOP]),

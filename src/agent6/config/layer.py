@@ -20,7 +20,7 @@ from typing import TypeGuard
 
 import pydantic
 
-from agent6 import json_shape, paths
+from agent6 import json_shape, kinds, paths
 from agent6.config import io, layer_data, layer_presets, provider_config, validation
 from agent6.config import model as config_model
 
@@ -29,7 +29,7 @@ def load_effective(
     repo_root: pathlib.Path,
     explicit_paths: tuple[pathlib.Path, ...] = (),
     *,
-    preset: str = "",
+    preset: str | kinds.RankedPreset = "",
     allow_pack: bool = False,
     candidate: layer_data.Candidate | None = None,
 ) -> layer_data.EffectiveConfig:
@@ -38,7 +38,8 @@ def load_effective(
     Args:
         repo_root: The repo.
         explicit_paths: The `--config FILE` layers in command-line order.
-        preset: The `--preset` flag, or "".
+        preset: The `--preset` flag, or the preset that a session's record holds; "" for the
+            config's own choice.
         allow_pack: Allow config reads while replacing a workspace pack.
         candidate: A global or repo config an edit is about to write, read in place of its file.
 
@@ -46,6 +47,7 @@ def load_effective(
         The effective config.
 
     Raises:
+        RecordedChoiceError: No layer defines the record's preset.
         ConfigError: A layer is unreadable or the merged config is invalid.
     """
     layers = layer_data.discover_layers(
@@ -141,7 +143,7 @@ def load_effective_with_overlay(
 def resolve_layers(
     layers: list[layer_data.Layer],
     *,
-    preset: str = "",
+    preset: str | kinds.RankedPreset = "",
     overlay: dict[str, object] | None = None,
     state_overlay: dict[str, object] | None = None,
 ) -> layer_data.EffectiveConfig:
@@ -149,7 +151,7 @@ def resolve_layers(
 
     Args:
         layers: The operator's file layers in precedence order.
-        preset: The `--preset` flag, or "".
+        preset: The `--preset` flag, or the preset that a session's record holds, or "".
         overlay: The machine's `[config]` table, or None without a machine.
         state_overlay: One state's `config` table above the machine's.
 
@@ -166,13 +168,13 @@ def resolve_layers(
         layer_data.forbid_layer_preset("state overlay", state_overlay)
         layers = [*layers, layer_data.Layer("state", None, state_overlay)]
     presets = layer_presets.preset_names(layers)
-    layers = layer_presets.apply_preset(layers, preset)
+    layers, applied = layer_presets.apply_preset(layers, preset)
     source = (
         "(merged config layers + machine overlay)"
         if overlay is not None
         else "(merged config layers)"
     )
-    return layer_data.effective_from_layers(layers, source=source, presets=presets)
+    return layer_data.effective_from_layers(layers, source=source, presets=presets, preset=applied)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -237,7 +239,7 @@ def _fix_scope_layers(
         if json_shape.is_object(overlay) and overlay:
             layer_data.forbid_layer_preset("machine overlay", overlay)
             layers = [*layers, layer_data.Layer("machine", machine, overlay)]
-    return layer_presets.apply_preset(layers, "")
+    return layer_presets.apply_preset(layers, "")[0]
 
 
 def _merge_with_origin(
@@ -681,7 +683,7 @@ def filled_global(repo_root: pathlib.Path) -> str:
         for lyr in layers
     ]
     layer_data.effective_from_layers(
-        layer_presets.apply_preset(lent, ""), source="(global config)", presets=[]
+        layer_presets.apply_preset(lent, "")[0], source="(global config)", presets=[]
     )
     presets = own.pop("presets", None)
     return _document(

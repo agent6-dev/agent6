@@ -124,7 +124,8 @@ class HarnessStamp(pydantic.BaseModel):
         review_when: `[review].when` at launch.
         preset: The preset in force at launch.
         gate: The pinned gate, its source and this execution's availability.
-        preset_from_flag: The preset came from `--preset` rather than a config file.
+        preset_source: The layer that named the preset, whose place among the config layers the
+            preset keeps: `global`, `repo`, `flag` for `--preset`, or `default` for none of them.
     """
 
     model_config = _MODEL_CONFIG
@@ -132,17 +133,15 @@ class HarnessStamp(pydantic.BaseModel):
     review_when: str = ""
     preset: str = "none"
     gate: GateStamp = GateStamp(availability="pending")
-    preset_from_flag: bool = False
+    preset_source: kinds.PresetSource = "default"
 
     @property
-    def replay_preset(self) -> str:
-        """The `--preset` override a resume or fork re-applies: a flag-selected one only.
+    def ranked_preset(self) -> kinds.RankedPreset:
+        """The preset a resume or a fork without `--preset` applies, at the rank it had.
 
-        A config-selected preset re-resolves from the same files; handed back as an override
-        it would outrank every config layer, and a run whose repo config beat a global preset
-        would resume with the preset winning.
+        The bare name, handed on as a `--preset`, would put a global preset over the repo config.
         """
-        return self.preset if self.preset_from_flag else ""
+        return kinds.RankedPreset(self.preset, self.preset_source)
 
 
 class ReviewStamp(pydantic.BaseModel):
@@ -545,17 +544,17 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
         raise ManifestError("; ".join(": ".join(filter(None, fault)) for fault in faults)) from exc
 
 
-def replayed_preset(session_dir: pathlib.Path) -> str:
-    """Return the `--preset` a live session runs under and an ended one's resume re-applies.
+def recorded_preset(session_dir: pathlib.Path) -> kinds.RankedPreset | Literal[""]:
+    """Return the preset a live session runs under and an ended one's resume applies.
 
     Args:
         session_dir: The session directory.
 
     Returns:
-        The preset; "" when no flag set one or the manifest cannot be read.
+        The preset with its rank; "" when the manifest cannot be read.
     """
     try:
-        return read_manifest(session_dir).harness.replay_preset
+        return read_manifest(session_dir).harness.ranked_preset
     except ManifestError:
         return ""
 

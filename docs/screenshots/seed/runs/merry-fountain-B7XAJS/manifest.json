@@ -37,7 +37,7 @@
       "source": "configured",
       "availability": "ready"
     },
-    "preset_from_flag": false
+    "preset_source": "default"
   },
   "policy": {
     "run_commands": "allow",

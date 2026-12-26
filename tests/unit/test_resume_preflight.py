@@ -13,6 +13,7 @@ import json
 import pathlib
 import subprocess
 import time
+from typing import Any
 
 import pytest
 
@@ -43,15 +44,14 @@ def _git_repo(path: pathlib.Path) -> None:
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=path, check=True)
 
 
-def test_parked_resume_does_not_replay_a_config_selected_profile_as_a_flag(
+def test_parked_resume_applies_a_config_selected_preset_at_its_own_rank(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The parked branch is the SECOND preset replay site.
 
-    It handed the raw stamped name to load_effective, where _select_preset treats it as a flag that
-    outranks every config layer, so a parked submission under a config-selected preset started
-    under a config its original submission never had. The snapshot-resume path already replays via
-    replay_preset.
+    It handed the raw stamped name to load_effective, which took it for a flag that outranks both
+    configs, so a parked submission under a config-selected preset started under a config its
+    original submission never had.
     """
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -67,14 +67,14 @@ def test_parked_resume_does_not_replay_a_config_selected_profile_as_a_flag(
                 "mode": "run",
                 "user_task": "queued work",
                 "parked": {"task": "queued work"},
-                "harness": {"preset": "t", "preset_from_flag": False},
+                "harness": {"preset": "t", "preset_source": "global"},
             }
         ),
         encoding="utf-8",
     )
-    seen: list[str] = []
+    seen: list[object] = []
 
-    def _capture_load_effective(*_a: object, preset: str = "", **_k: object) -> object:
+    def _capture_load_effective(*_a: object, preset: object = "", **_k: object) -> object:
         from agent6.config import validation
 
         seen.append(preset)
@@ -83,9 +83,7 @@ def test_parked_resume_does_not_replay_a_config_selected_profile_as_a_flag(
     monkeypatch.setattr(layer, "load_effective", _capture_load_effective)
     rc = cli_resume._cmd_resume((), "parked-AAAA11", force=False)
     assert rc == 2
-    # A config-selected preset re-resolves from the config files; only a
-    # --preset flag is replayed (HarnessStamp.replay_preset's contract).
-    assert seen == [""]
+    assert seen == [kinds.RankedPreset("t", "global")]
 
 
 def test_resume_refuses_a_malformed_steer_directive_before_any_execution(
@@ -101,7 +99,7 @@ def test_resume_refuses_a_malformed_steer_directive_before_any_execution(
     assert "pin needs an instruction" in capsys.readouterr().err
 
 
-def _park_manifest(session_dir: pathlib.Path, *, preset: str, from_flag: bool) -> None:
+def _park_manifest(session_dir: pathlib.Path, *, preset: str, source: kinds.PresetSource) -> None:
     session_dir.mkdir(parents=True)
     (session_dir / "manifest.json").write_text(
         json.dumps(
@@ -111,7 +109,7 @@ def _park_manifest(session_dir: pathlib.Path, *, preset: str, from_flag: bool) -
                 "mode": "run",
                 "user_task": "queued work",
                 "parked": {"task": "queued work"},
-                "harness": {"preset": preset, "preset_from_flag": from_flag},
+                "harness": {"preset": preset, "preset_source": source},
             }
         ),
         encoding="utf-8",
@@ -120,11 +118,11 @@ def _park_manifest(session_dir: pathlib.Path, *, preset: str, from_flag: bool) -
 
 def _stub_start_of_run(
     resume: object, monkeypatch: pytest.MonkeyPatch, tmp: pathlib.Path
-) -> dict[str, object]:
+) -> dict[str, Any]:
     """Let a parked resume reach `run_task`; capture the kwargs it hands over."""
     _stub_load_effective(monkeypatch, _PLANNER_AND_WORKER, tmp)
     monkeypatch.setattr(session_setup, "check_provider_keys", _nothing)  # no key in a unit test
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def _capture_run_task(*_a: object, **k: object) -> int:
         captured.update(k)
@@ -137,10 +135,10 @@ def _stub_start_of_run(
 def test_parked_resume_carries_the_original_flag_selected_profile_stamp(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A parked execution never ran, but its manifest recorded a FLAG-selected preset.
+    """A parked execution never ran, but its manifest recorded a flag-selected preset.
 
-    Restarting it must re-stamp the SAME (name, from_flag) so a later resume/fork replays the flag
-    precedence; deriving the stamp from the (empty) resume `preset` dropped the from_flag bit and
+    Restarting it must stamp the same name and source, so a later resume or fork keeps the flag's
+    precedence; deriving the stamp from the (empty) resume `preset` dropped the source and
     silently downgraded a flag-selected preset's blocking veto on the next execution.
     """
     repo = tmp_path / "repo"
@@ -150,21 +148,18 @@ def test_parked_resume_carries_the_original_flag_selected_profile_stamp(
     _park_manifest(
         paths.state_dir(repo) / "sessions" / "runs" / "parked-BBBB22",
         preset="strict",
-        from_flag=True,
+        source="flag",
     )
     captured = _stub_start_of_run(resume_mod, monkeypatch, tmp_path)
 
     assert cli_resume._cmd_resume((), "parked-BBBB22", force=False) == 0
-    assert captured["preset_stamp"] == ("strict", True)
+    assert captured["effective"].preset == kinds.RankedPreset("strict", "flag")
 
 
-def test_parked_resume_with_its_own_profile_flag_lets_run_task_derive_the_stamp(
+def test_parked_resume_with_its_own_preset_flag_stamps_that_preset(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A parked resume that passes `--preset` lets run_task derive the stamp from the flag.
-
-    A fresh flag choice for this execution never pins the manifest's old stamp.
-    """
+    """A fresh flag choice for this execution never pins the manifest's old stamp."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git_repo(repo)
@@ -172,24 +167,20 @@ def test_parked_resume_with_its_own_profile_flag_lets_run_task_derive_the_stamp(
     _park_manifest(
         paths.state_dir(repo) / "sessions" / "runs" / "parked-CCCC33",
         preset="strict",
-        from_flag=True,
+        source="flag",
     )
     captured = _stub_start_of_run(resume_mod, monkeypatch, tmp_path)
 
     assert cli_resume._cmd_resume((), "parked-CCCC33", force=False, preset="none") == 0
-    assert captured["preset_stamp"] is None
-    assert captured["preset"] == "none"
+    assert captured["effective"].preset == kinds.RankedPreset("none", "flag")
 
 
-def test_parked_resume_of_a_config_selected_profile_re_derives_the_stamp(
+def test_parked_resume_of_a_config_selected_preset_keeps_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A parked resume of a config-selected preset re-derives the stamp from the current config.
+    """A parked resume of a config-selected preset took the one that the config named by then.
 
-    A config-selected preset (from_flag False) re-resolves on restart, so pinning the manifest's old
-    name would show a stale preset when the config changed since; `preset_stamp=None` lets run_task
-    derive it like a fresh run. Only a flag-selected preset, whose blocking veto must survive, is
-    pinned.
+    Its blocking veto must survive as a flag-selected one's does.
     """
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -198,12 +189,12 @@ def test_parked_resume_of_a_config_selected_profile_re_derives_the_stamp(
     _park_manifest(
         paths.state_dir(repo) / "sessions" / "runs" / "parked-DDDD44",
         preset="hardened",
-        from_flag=False,
+        source="global",
     )
     captured = _stub_start_of_run(resume_mod, monkeypatch, tmp_path)
 
     assert cli_resume._cmd_resume((), "parked-DDDD44", force=False) == 0
-    assert captured["preset_stamp"] is None  # re-derives, not the stale manifest name
+    assert captured["effective"].preset == kinds.RankedPreset("hardened", "global")
 
 
 class _Stop(Exception):  # noqa: N818  # a signal, not an error  # a signal, not an error
@@ -269,7 +260,7 @@ model = "anthropic/worker-model"
 def _stub_load_effective(
     monkeypatch: pytest.MonkeyPatch, toml_body: str, tmp: pathlib.Path
 ) -> None:
-    from agent6.config import layer
+    from agent6.config import layer, layer_presets
     from agent6.config import model as config_model
 
     cfg_path = tmp / "cfg.toml"
@@ -279,8 +270,11 @@ def _stub_load_effective(
     # The real type: preflight reads `explicit_leaves` off it to tell a DEFAULT
     # this host cannot honour (degrade) from a value the operator wrote down
     # (refuse), and a stand-in cannot answer for that.
-    def _load(*_a: object, **_k: object) -> layer_data.EffectiveConfig:
-        return layer_data.EffectiveConfig(config=cfg, sources={}, layers=())
+    def _load(
+        *_a: object, preset: str | kinds.RankedPreset = "", **_k: object
+    ) -> layer_data.EffectiveConfig:
+        applied = layer_presets.select_preset([], preset)
+        return layer_data.EffectiveConfig(config=cfg, sources={}, layers=(), preset=applied)
 
     monkeypatch.setattr(layer, "load_effective", _load)
 
@@ -329,14 +323,10 @@ def test_resume_preset_flag_is_recorded_for_later_executions(
     monkeypatch.setattr(git_read, "verify_git_identity", _nothing)
     monkeypatch.setattr(execution, "run_execution", _finished_execution)
     assert cli_resume._cmd_resume((), "plan-PRESET1", force=False, preset="no_review") == 0
-    stamp = sessions_manifest.read_manifest(session_dir).harness
-    assert (stamp.preset, stamp.preset_from_flag, stamp.replay_preset) == (
-        "no_review",
-        True,
-        "no_review",
-    )
+    picked = kinds.RankedPreset("no_review", "flag")
+    assert sessions_manifest.read_manifest(session_dir).harness.ranked_preset == picked
     assert cli_resume._cmd_resume((), "plan-PRESET1", force=False) == 0
-    assert sessions_manifest.read_manifest(session_dir).harness.replay_preset == "no_review"
+    assert sessions_manifest.read_manifest(session_dir).harness.ranked_preset == picked
 
 
 def test_resume_writes_its_worker_pid_only_after_the_preflight_passed(
@@ -771,7 +761,7 @@ def test_a_parked_resumes_detach_leaves_the_pid_with_the_spawned_child(
     monkeypatch.chdir(repo)
     monkeypatch.delenv("AGENT6_DETACHED_AWAY", raising=False)
     session_dir = paths.state_dir(repo) / "sessions" / "runs" / "parked-DETACH"
-    _park_manifest(session_dir, preset="none", from_flag=False)
+    _park_manifest(session_dir, preset="none", source="default")
     _stub_load_effective(monkeypatch, _PLANNER_AND_WORKER, tmp_path)
     monkeypatch.setattr(session_setup, "check_provider_keys", _nothing)  # no key in a unit test
     child = subprocess.Popen(["sleep", "60"])
@@ -833,7 +823,7 @@ def test_a_parked_resume_hands_run_task_the_explicit_leaves(
     _git_repo(repo)
     monkeypatch.chdir(repo)
     session_dir = paths.state_dir(repo) / "sessions" / "runs" / "parked-LEAVES"
-    _park_manifest(session_dir, preset="none", from_flag=False)
+    _park_manifest(session_dir, preset="none", source="default")
     cfg_path = tmp_path / "cfg.toml"
     cfg_path.write_text(_PLANNER_AND_WORKER + "[harness]\nmax_turns = 7\n", encoding="utf-8")
     cfg = config_model.load_config(cfg_path)
@@ -1384,7 +1374,7 @@ def test_a_parked_resume_with_no_provider_key_refuses_and_stays_parked(
     monkeypatch.delenv("AGENT6_DETACHED_AWAY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     session_dir = paths.state_dir(repo) / "sessions" / "runs" / "parked-NOKEY"
-    _park_manifest(session_dir, preset="none", from_flag=False)
+    _park_manifest(session_dir, preset="none", source="default")
     _stub_load_effective(monkeypatch, _PLANNER_AND_WORKER, tmp_path)
     monkeypatch.setattr(session_runtime, "select_isolation", _unconfined)
 
@@ -1418,7 +1408,7 @@ def test_a_parked_resume_says_it_is_starting_once_it_starts(
     monkeypatch.chdir(repo)
     monkeypatch.delenv("AGENT6_DETACHED_AWAY", raising=False)
     session_dir = paths.state_dir(repo) / "sessions" / "runs" / "parked-STARTS"
-    _park_manifest(session_dir, preset="none", from_flag=False)
+    _park_manifest(session_dir, preset="none", source="default")
     _stub_load_effective(monkeypatch, _PLANNER_AND_WORKER, tmp_path)
     monkeypatch.setattr(session_setup, "check_provider_keys", _nothing)
     monkeypatch.setattr(session_runtime, "select_isolation", _unconfined)
@@ -1507,7 +1497,7 @@ def test_resume_keeps_the_recorded_route_or_reports_its_replacement(
     session_id = "plan-ROUTE1"
     session_dir = paths.state_dir(repo) / "sessions" / "runs" / session_id
     if parked:
-        _park_manifest(session_dir, preset="none", from_flag=False)
+        _park_manifest(session_dir, preset="none", source="default")
     else:
         _plan_session_dir(repo, session_id)
     _stub_load_effective(monkeypatch, _PLANNER_AND_WORKER, tmp_path)
@@ -1558,7 +1548,7 @@ def test_a_parked_resume_hands_run_task_the_config_path(
     _park_manifest(
         paths.state_dir(repo) / "sessions" / "runs" / "parked-AAAA11",
         preset="none",
-        from_flag=False,
+        source="default",
     )
     seen: list[object] = []
 

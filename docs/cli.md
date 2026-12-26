@@ -17,7 +17,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--no-commands`: set `sandbox.run_commands` to `deny`, with no `run_command`, verify gate or background commands.
 - `--preset <name>`: a [strategy preset](config.md#presets) (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset), fixed for the execution.
   Flags, including budget caps, last one command, but even a parked session keeps the work you give it.
-  A session keeps its model, and the preset a flag gave it; without a flag, each start reads the preset from the config.
+  A new session takes its default model and preset from config and keeps them until you change them.
 - `--model SELECTOR`: a role's name runs the session with that role's model, effort, temperature and settings; `provider/model` runs that model with the settings of the mode's own role (`worker`, or `planner` for a plan).
   A word without a slash is always a role, also when a model has the same name (`provider/small`).
   The web and TUI resume composers default to that route and offer the config's routes as choices.

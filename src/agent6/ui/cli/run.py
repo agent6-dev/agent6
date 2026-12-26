@@ -474,7 +474,6 @@ def _cmd_run(
             mode=mode,
             budget_overrides=budget_overrides,
             sandbox_overrides=sandbox_overrides,
-            preset=preset,
             pins=pins,
             metric=metric,
             standing_goal=standing_goal,

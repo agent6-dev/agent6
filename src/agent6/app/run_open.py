@@ -150,9 +150,7 @@ def open_run(
     started_at: float,
     source_session_id: str | None,
     metric: directive.MetricSpec | None,
-    preset: str,
     initial_steer: str,
-    preset_stamp: tuple[str, bool] | None,
     effective: layer_data.EffectiveConfig | None,
     reporter: app_reporter.Reporter,
 ) -> Opened:
@@ -166,9 +164,7 @@ def open_run(
             markers written since.
         source_session_id: The plan session a `run --from` came from.
         metric: The operator's metric for this run, or None.
-        preset: The `--preset` flag's value.
         initial_steer: An operator follow-up queued for the loop's first boundary.
-        preset_stamp: `(name, from_flag)` to stamp in place of deriving from `agent6.preset`.
         effective: The config and its file origins before execution policy.
         reporter: Receives the refusal and the notices.
 
@@ -219,8 +215,9 @@ def open_run(
             if child_gate_source
             else None
         ),
-        effective_preset=(preset_stamp[0] if preset_stamp else (preset or cfg.agent6.preset)),
-        preset_from_flag=(preset_stamp[1] if preset_stamp else bool(preset)),
+        preset=(
+            effective.preset if effective else kinds.RankedPreset(cfg.agent6.preset, "default")
+        ),
         isolation=isolation,
         worktree=start.cwd if start.worktree else None,
         worktree_git_dir=start.worktree_git_dir,

@@ -341,7 +341,7 @@ def steer_refusal(
         cwd,
         segments,
         config_paths,
-        preset=recorded.harness.replay_preset,
+        preset=recorded.harness.ranked_preset,
         model=recorded.recorded_driver,
     )
 

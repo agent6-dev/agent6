@@ -3299,7 +3299,7 @@ Source: `sessions.manifest.HarnessStamp`.
 - `review_when` (`str`): `[review].when` at launch.
 - `preset` (`str`): The preset in force at launch.
 - `gate` (`GateStamp`): The pinned gate, its source and this execution's availability.
-- `preset_from_flag` (`bool`): The preset came from `--preset` rather than a config file.
+- `preset_source` (`Literal['default', 'global', 'repo', 'flag']`): The layer that named the preset, whose place among the config layers the preset keeps: `global`, `repo`, `flag` for `--preset`, or `default` for none of them.
 
 ### PolicyStamp
 

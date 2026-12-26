@@ -326,7 +326,7 @@ def _seed_source_run(
     turns: tuple[int, ...],
     mode: str = "run",
     preset: str = "none",
-    preset_from_flag: bool | None = None,
+    preset_source: kinds.PresetSource | None = None,
 ) -> sessions_layout.SessionLayout:
     """Lay down a source session dir with a manifest, graph DAG, and checkpoints."""
     layout = sessions_layout.SessionLayout(
@@ -346,10 +346,7 @@ def _seed_source_run(
                 "harness": {
                     "review_when": "off",
                     "preset": preset,
-                    # A flag-selected preset the fork replays; False for a config-selected one.
-                    "preset_from_flag": (
-                        preset != "none" if preset_from_flag is None else preset_from_flag
-                    ),
+                    "preset_source": preset_source or ("default" if preset == "none" else "flag"),
                 },
             }
         ),
@@ -691,10 +688,10 @@ def test_a_fork_runs_its_git_under_the_preset_it_replays(
     assert all("core.hooksPath=/dev/null" in argv for argv in seen)
 
 
-def test_fork_of_a_config_selected_profile_stamps_the_current_config_name(
+def test_fork_of_a_config_selected_preset_keeps_its_name_and_its_rank(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A config-selected preset re-resolves on fork; only a flag-selected one is pinned by name."""
+    """A fork of a config-selected preset took the one that the config named by then."""
     paths.global_config_dir().mkdir(parents=True, exist_ok=True)
     (paths.global_config_dir() / "config.toml").write_text(
         '[agent6]\npreset = "no_review"\n', encoding="utf-8"
@@ -703,14 +700,14 @@ def test_fork_of_a_config_selected_profile_stamps_the_current_config_name(
     head = _git_repo(repo)
     monkeypatch.chdir(repo)
     state = paths.state_dir(repo)
-    # A config-selected source whose stamped name is now STALE (config says no_review).
+    # The global config named `deep_review` at the source's start and names `no_review` now.
     _seed_source_run(
         state,
         "src-CFG11",
         head_sha=head,
         turns=(1,),
-        preset="stale-old-name",
-        preset_from_flag=False,
+        preset="deep_review",
+        preset_source="global",
     )
 
     assert fork._cmd_fork((), "src-CFG11", new_session_id="child-CFG22", no_run=True) == 0
@@ -719,8 +716,9 @@ def test_fork_of_a_config_selected_profile_stamps_the_current_config_name(
             state_dir=state, session_id="child-CFG22"
         ).manifest_path.read_text(encoding="utf-8")
     )
-    assert manifest["harness"]["preset"] == "no_review"  # re-derived, not "stale-old-name"
-    assert manifest["harness"]["preset_from_flag"] is False
+    assert manifest["harness"]["preset"] == "deep_review"
+    assert manifest["harness"]["preset_source"] == "global"
+    assert manifest["harness"]["review_when"] == "finish"
 
 
 def test_fork_snapshots_the_dag_under_the_source_curator_lock(

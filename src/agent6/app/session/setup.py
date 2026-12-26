@@ -304,7 +304,7 @@ def load_session_config(
     *,
     mode: str,
     _child_config: layer_data.EffectiveConfig | None = None,
-    preset: str = "",
+    preset: str | kinds.RankedPreset = "",
     budget_overrides: BudgetOverrides | None = None,
     sandbox_overrides: SandboxOverrides | None = None,
     model: str | kinds.SessionDriver | None = None,
@@ -317,7 +317,8 @@ def load_session_config(
         config_paths: The `--config` files the effective config is read under.
         mode: The session mode.
         _child_config: The snapshot the continuing child's Git preflight used.
-        preset: The preset to apply; a child applies its launch file's instead.
+        preset: The `--preset` flag, or a record's preset at its rank; a child applies its launch
+            file's instead.
         budget_overrides: The `--max-*` flags.
         sandbox_overrides: The sandbox and approval flags, landing last.
         model: A typed `--model` selector, parsed once here, or a record's driver applied as is.
@@ -328,7 +329,7 @@ def load_session_config(
 
     Raises:
         ConfigError: The layers do not load, a flag fails validation, or the role cannot run.
-        RecordedChoiceError: The config has no role of the record's name.
+        RecordedChoiceError: The config has no preset or no role of the record's name.
     """
     envelope = child_launch.read()
     sources: dict[str, str] = {}
@@ -343,6 +344,8 @@ def load_session_config(
         )
     else:
         effective = layer.load_effective(cwd, config_paths, preset=preset)
+        if isinstance(preset, kinds.RankedPreset):
+            sources["agent6.preset"] = "execution"
     cfg = effective.config
     apply_git_ops_policy(cfg)
     if budget_overrides is not None:

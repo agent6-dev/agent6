@@ -13,7 +13,7 @@ from typing import Any, Literal, TypeIs
 
 import pydantic
 
-from agent6 import json_shape, paths
+from agent6 import json_shape, kinds, paths
 from agent6.config import io, model_roles, provider_config, validation
 from agent6.config import model as config_model
 
@@ -64,6 +64,7 @@ class EffectiveConfig:
         presets: The preset names this load knew, built-ins and `[presets.*]` tables, sorted.
         applied_sources: Sources of runtime overrides for reporting, not permission checks.
         effort_source: What set the effort of the session's driver; "" for the key of its role.
+        preset: The preset this load applied, with what named it.
     """
 
     config: config_model.Config
@@ -72,6 +73,7 @@ class EffectiveConfig:
     presets: tuple[str, ...] = ()
     applied_sources: dict[str, str] = dataclasses.field(default_factory=dict)
     effort_source: str = ""
+    preset: kinds.RankedPreset = kinds.NO_PRESET
 
     def origin(self, leaf: str) -> Layer | None:
         """Return the layer that supplied the effective leaf, including a preset definition.
@@ -512,7 +514,11 @@ def leaf_fix_hint(
 
 
 def effective_from_layers(
-    layers: list[Layer], *, source: str, presets: list[str]
+    layers: list[Layer],
+    *,
+    source: str,
+    presets: list[str],
+    preset: kinds.RankedPreset = kinds.NO_PRESET,
 ) -> EffectiveConfig:
     """Merge the layers, validate, and attribute every effective leaf to its layer.
 
@@ -520,6 +526,7 @@ def effective_from_layers(
         layers: The layers, lowest precedence first.
         source: The name validation errors report.
         presets: The preset names this load knew.
+        preset: The preset spliced into the layers.
 
     Returns:
         The effective config.
@@ -545,5 +552,9 @@ def effective_from_layers(
 
     sources = {leaf: source_for(leaf) for leaf in effective_leaves}
     return EffectiveConfig(
-        config=config, sources=sources, layers=tuple(layers), presets=tuple(presets)
+        config=config,
+        sources=sources,
+        layers=tuple(layers),
+        presets=tuple(presets),
+        preset=preset,
     )

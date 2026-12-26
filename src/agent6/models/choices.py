@@ -146,7 +146,10 @@ def default_preset(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) ->
 
 
 def default_route(
-    cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], mode: str, preset: str
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    mode: str,
+    preset: str | kinds.RankedPreset,
 ) -> str:
     """Return the route a session of a mode runs under a preset from the config alone.
 
@@ -154,7 +157,7 @@ def default_route(
         cwd: The hub's directory.
         config_paths: The `--config` files in command-line order.
         mode: The session mode.
-        preset: The preset to load under.
+        preset: The picked or recorded preset to load under; "" for the config's choice.
 
     Returns:
         The route, or "" on any config error or an unset role.
@@ -206,7 +209,7 @@ def session_route(
         The route the record holds, which a resume replays, else the config's route for the
         mode; "" on any config error or an unset role.
     """
-    replayed = ""
+    replayed: str | kinds.RankedPreset = ""
     if session_dir is not None:
         try:
             manifest = sessions_manifest.read_manifest(session_dir)
@@ -215,7 +218,7 @@ def session_route(
         else:
             if (driver := manifest.models.driver) is not None:
                 return f"{driver.provider}/{driver.model}"
-            replayed = manifest.harness.replay_preset
+            replayed = manifest.harness.ranked_preset
     return default_route(cwd, config_paths, mode, replayed)
 
 
@@ -241,8 +244,7 @@ def resume_defaults(
 ) -> tuple[str, str]:
     """Return the (preset, model) labels of a resume row's no-flag entries.
 
-    The recorded model and any flag-selected preset are replayed.
-    An unreadable manifest names the config's choices.
+    The recorded model and preset are replayed; an unreadable manifest names the config's choices.
 
     Args:
         cwd: The hub's directory.
@@ -257,16 +259,18 @@ def resume_defaults(
         manifest = sessions_manifest.read_manifest(session_dir)
         mode: str = manifest.session_mode()
     except sessions_manifest.ManifestError:
-        replayed, driver, mode = "", None, "run"
+        recorded, driver, mode = None, None, "run"
     else:
-        replayed, driver = manifest.harness.replay_preset, manifest.models.driver
+        recorded, driver = manifest.harness.ranked_preset, manifest.models.driver
     route = (
         f"{driver.provider}/{driver.model}"
         if driver is not None
-        else default_route(cwd, config_paths, mode, preset or replayed)
+        else default_route(cwd, config_paths, mode, preset or recorded or "")
     )
     return (
-        default_label(replayed or default_preset(cwd, config_paths), recorded=bool(replayed)),
+        default_label(recorded.name, recorded=True)
+        if recorded is not None
+        else default_label(default_preset(cwd, config_paths)),
         default_label(route, recorded=driver is not None),
     )
 

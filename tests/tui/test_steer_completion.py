@@ -281,7 +281,7 @@ def test_a_resume_completes_a_role_of_the_preset_it_runs_under(
     """With no pick the next execution replays the recorded `--preset`; a pick replaces it."""
     monkeypatch.chdir(tmp_path)
     run = session_logs.write_run(tmp_path, "ended", [{"type": "session.stop", "reason": "stopped"}])
-    recorded = {"preset": "team", "preset_from_flag": True}
+    recorded = {"preset": "team", "preset_source": "flag"}
     (run / "manifest.json").write_text(json.dumps({"mode": "run", "harness": recorded}))
     config = _team_config(tmp_path)
 
@@ -344,7 +344,7 @@ def test_a_pick_in_one_run_view_reaches_the_hints_of_the_other(
 def test_a_live_run_completes_the_roles_of_its_own_preset(tmp_path: pathlib.Path) -> None:
     """A child of a live run takes the run's config: a pick left for the next resume is not its."""
     run = session_logs.write_run(tmp_path, "live", [], live=True)
-    recorded = {"preset": "team", "preset_from_flag": True}
+    recorded = {"preset": "team", "preset_source": "flag"}
     (run / "manifest.json").write_text(json.dumps({"mode": "run", "harness": recorded}))
     config = _team_config(tmp_path)
 

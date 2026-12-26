@@ -103,7 +103,7 @@ def test_show_names_the_preset_the_run_continues_under(
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.chdir(repo)
-    _session(repo, "preset", {"harness": {"preset": "deep_review", "preset_from_flag": True}})
+    _session(repo, "preset", {"harness": {"preset": "deep_review", "preset_source": "flag"}})
 
     assert entry.main(["sessions", "show", "preset"]) == 0
     assert "preset:     deep_review" in capsys.readouterr().out

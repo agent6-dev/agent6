@@ -206,8 +206,7 @@ class ForkPlan:
         base_branch: The source's base branch, carried forward.
         user_task: The source's task, carried forward.
         mode: The source's mode, kept.
-        preset: The child's preset as the continuation stamps it.
-        preset_from_flag: Whether the source's preset came from a flag.
+        preset: The source's preset, at the rank it has there.
         cfg: The child's config.
         changed_driver: The note of a `--model` that is not the source's; "" for none.
         gate: The source's inferred or adopted gate, which no config can give again; one with no
@@ -228,8 +227,7 @@ class ForkPlan:
     base_branch: str
     user_task: str
     mode: kinds.ResumableMode
-    preset: str
-    preset_from_flag: bool
+    preset: kinds.RankedPreset
     cfg: config_model.Config
     changed_driver: str
     config_sources: dict[str, str]
@@ -309,14 +307,14 @@ def plan_fork(
         raise ForkRefusedError(1)
 
     try:
-        # The child's stamp derives from the same preset-resolved config resume replays.
-        effective = layer.load_effective(cwd, config_paths, preset=sm.harness.replay_preset)
+        # The child's stamp derives from the config a resume of the source would load.
+        effective = layer.load_effective(cwd, config_paths, preset=sm.harness.ranked_preset)
         own = kinds.session_kind(src_mode).role
         driver = effective.config.session_driver(own, model) if model else sm.recorded_driver
         driven = effective.config.with_session_driver(own, driver)
         cfg = session_setup.session_config(driven, src_mode, sandbox_overrides)
     except validation.RecordedChoiceError as exc:
-        reporter.refuse(f"cannot fork {src.session_id}: {exc}")
+        reporter.refuse(f"cannot fork {src.session_id}: {exc.fork}")
         raise ForkRefusedError(2) from exc
     except validation.ConfigError as exc:
         reporter.error(str(exc))
@@ -356,9 +354,7 @@ def plan_fork(
         base_branch=sm.base_branch,
         user_task=sm.user_task,
         mode=src_mode,
-        # A flag-selected preset replays its name; a config-selected one re-derives.
-        preset=sm.harness.replay_preset or cfg.agent6.preset,
-        preset_from_flag=sm.harness.preset_from_flag,
+        preset=effective.preset,
         cfg=cfg,
         changed_driver=resume_record.changed_driver(cfg, sm),
         config_sources=effective.sources,
@@ -635,8 +631,7 @@ def _materialize_fork(
         cfg=plan.cfg,
         config_sources=plan.config_sources,
         mode=plan.mode,
-        effective_preset=plan.preset,
-        preset_from_flag=plan.preset_from_flag,
+        preset=plan.preset,
         parent_session_id=src.session_id,
         forked_from_turn=plan.forked_from_turn,
         forked_from_sha=plan.forked_from_sha,

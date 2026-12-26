@@ -162,8 +162,6 @@ def test_repeated_undo_follows_the_fork_lineage(tmp_path: pathlib.Path) -> None:
         run_branch=None,
         cfg=config_model.Config(),
         mode="run",
-        effective_preset="none",
-        preset_from_flag=False,
         parent_session_id="run-p",
     )
     target = undo.undo_target(child)
@@ -186,8 +184,6 @@ def test_a_cyclic_lineage_does_not_crash(tmp_path: pathlib.Path) -> None:
         run_branch=None,
         cfg=config_model.Config(),
         mode="run",
-        effective_preset="none",
-        preset_from_flag=False,
         parent_session_id="cyclic-run",  # points at itself
     )
     said: list[str] = []

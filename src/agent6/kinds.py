@@ -775,6 +775,26 @@ class ModelRoute:
         return f"{self.provider}/{self.model}"
 
 
+# What named the preset of a start: the global or the repo config, `--preset`, or nothing.
+PresetSource = Literal["default", "global", "repo", "flag"]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class RankedPreset:
+    """A preset with the source that named it, whose place among the config layers it keeps.
+
+    Attributes:
+        name: The preset; `none` for no preset.
+        source: What named it.
+    """
+
+    name: str
+    source: PresetSource
+
+
+NO_PRESET = RankedPreset("none", "default")
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class SessionDriver:
     """What drives a session: a role by name, on the role's model or on another.

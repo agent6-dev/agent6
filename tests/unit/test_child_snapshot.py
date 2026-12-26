@@ -427,7 +427,7 @@ def test_a_child_of_a_parent_without_a_preset_starts_and_continues_without_the_g
                 layout.bucket_dir(paths.state_dir(repo), kinds.session_bucket("run"))
                 / launch.session_id
             ).harness
-            assert (stamp.preset, stamp.preset_from_flag) == ("none", False)
+            assert (stamp.preset, stamp.preset_source) == ("none", "flag")
     assert len(calls) == 2
 
 

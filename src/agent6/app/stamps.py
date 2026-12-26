@@ -144,8 +144,7 @@ def write_session_manifest(
     config_sources: Mapping[str, str] | None = None,
     effort_source: str = "",
     mode: str = "run",
-    effective_preset: str = "none",
-    preset_from_flag: bool = False,
+    preset: kinds.RankedPreset = kinds.NO_PRESET,
     gate: manifest.GateStamp | None = None,
     isolation: str = "",
     parent_session_id: str | None = None,
@@ -171,8 +170,7 @@ def write_session_manifest(
         config_sources: The layer that supplied each config leaf.
         effort_source: What set the driver's effort; "" for the key of its role.
         mode: The session's mode, a `kinds.SESSION_KINDS` name.
-        effective_preset: The preset the run uses.
-        preset_from_flag: The preset came from `--preset`, so a resume replays it.
+        preset: The preset the run uses and what named it, which a resume applies again.
         gate: A fork's pinned gate record from its source.
         isolation: The resolved isolation level.
         review: What a `/review` session compares, None for any other session.
@@ -207,8 +205,8 @@ def write_session_manifest(
         models=_models_brief(cfg, mode, config_sources or {}, effort_source),
         harness=manifest.HarnessStamp(
             review_when=cfg.review.when,
-            preset=effective_preset,
-            preset_from_flag=preset_from_flag,
+            preset=preset.name,
+            preset_source=preset.source,
             gate=gate,
         ),
         policy=_policy_stamp(cfg, isolation),
@@ -308,6 +306,7 @@ def stamp_execution(
     *,
     config_sources: Mapping[str, str] | None = None,
     effort_source: str = "",
+    preset: kinds.RankedPreset | None = None,
 ) -> None:
     """Re-stamp what an execution owns: the models driving it and the policy it runs under.
 
@@ -315,17 +314,18 @@ def stamp_execution(
 
     Args:
         session_dir: The session directory.
-        cfg: The execution's config; its preset replaces the recorded one unless that came
-            from `--preset`.
+        cfg: The execution's config.
         mode: The session mode, which picks the driving role.
         isolation: The resolved isolation level.
         config_sources: The layer that supplied each config leaf.
         effort_source: What set the driver's effort; "" for the key of its role.
+        preset: The preset the execution runs under; None keeps the recorded one.
     """
     m = manifest.read_manifest(session_dir)
     harness = m.harness
-    if not harness.preset_from_flag:
-        harness = harness.model_copy(update={"preset": cfg.agent6.preset})
+    if preset is not None:
+        named = {"preset": preset.name, "preset_source": preset.source}
+        harness = harness.model_copy(update=named)
     write_manifest(
         session_dir / manifest.MANIFEST_NAME,
         m.model_copy(
@@ -358,13 +358,6 @@ def track_execution_targets(
             note(f"could not record this execution's target in the manifest: {exc}")
 
     events.subscribe(record)
-
-
-def stamp_preset(session_dir: pathlib.Path, name: str) -> None:
-    """Record the preset `--preset` set on a resume; a later resume without the flag replays it."""
-    m = manifest.read_manifest(session_dir)
-    harness = m.harness.model_copy(update={"preset": name, "preset_from_flag": True})
-    write_manifest(session_dir / manifest.MANIFEST_NAME, m.model_copy(update={"harness": harness}))
 
 
 def stamp_continued_from(session_dir: pathlib.Path, sha: str, branch: str) -> None:

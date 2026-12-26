@@ -22,7 +22,15 @@ class ConfigError(errors.OperatorError):
 
 
 class RecordedChoiceError(ConfigError):
-    """The config no longer holds what a session's record names; the caller names the session."""
+    """The config no longer holds what a session's record names; the caller names the session.
+
+    Attributes:
+        fork: The message for a fork, which cannot pick another preset.
+    """
+
+    def __init__(self, message: str, *, fork: str = "") -> None:
+        super().__init__(message)
+        self.fork = fork or message
 
 
 def check_command(config_paths: tuple[pathlib.Path, ...]) -> str:

@@ -94,8 +94,11 @@ def load(
         # A file the clone lacks defined it, and the snapshot holds the values it set.
         layers, _ = layer_presets.strip_presets(layers)
         layers.append(layer_data.Layer("flag", None, {"agent6": {"preset": preset}}))
+        applied = kinds.RankedPreset(preset, "flag")
     else:
-        layers = layer_presets.apply_preset(layers, preset)
+        own = layer_presets.select_preset(layers, "")
+        # A layer of the child that names the parent's preset ranks it, as it does in the parent.
+        layers, applied = layer_presets.apply_preset(layers, "" if own.name == preset else preset)
     layers = [
         source
         if source.name == "flag" and source.path == path
@@ -105,5 +108,5 @@ def load(
         for source in layers
     ]
     return layer_data.effective_from_layers(
-        layers, source="(internal child snapshot)", presets=presets
+        layers, source="(internal child snapshot)", presets=presets, preset=applied
     )

@@ -86,12 +86,11 @@ def load_config(
         preflight.SessionRefusedError: The config does not load or its role cannot run.
     """
     try:
-        # replay_preset: a config-selected preset re-resolves rather than ranking as a flag.
         return session_setup.load_session_config(
             target.repo,
             config_paths,
             mode=target.mode,
-            preset=preset or target.manifest.harness.replay_preset,
+            preset=preset or target.manifest.harness.ranked_preset,
             _child_config=_child_config,
             budget_overrides=budget_overrides,
             sandbox_overrides=sandbox_overrides,
@@ -183,17 +182,9 @@ def start_parked(
         mode=target.mode,
         budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
-        preset=preset,
         model=target.driver,
         explicit_leaves=effective.explicit_leaves,
         effective=effective,
-        # The original stamp survives only for a flag-selected preset this resume
-        # does not override; a config-selected one re-derives.
-        preset_stamp=(
-            (manifest.harness.preset, True)
-            if (not preset and manifest.harness.preset_from_flag)
-            else None
-        ),
         # run_task resets the bridge and seeds the steer itself, with the steer's images.
         initial_steer=steer,
         reporter=reporter,
@@ -463,7 +454,6 @@ def stamp_resume(
     tree: resume_tree.TreeVerdict,
     base_sha: str,
     *,
-    preset: str,
     steer: str,
     reporter: app_reporter.Reporter,
 ) -> None:
@@ -474,16 +464,12 @@ def stamp_resume(
         start: The config and policy the execution starts under.
         tree: Whose the working tree's changes are.
         base_sha: The run's base.
-        preset: The `--preset` flag's value.
         steer: The `--steer` text.
         reporter: Receives the notes.
     """
     layout, manifest, mode, cfg = target.layout, target.manifest, target.mode, start.cfg
     if changed := resume_record.changed_driver(cfg, manifest):
         reporter.note(changed)
-    # Every preflight passed: the operator's new choices are recorded from here.
-    if preset:
-        stamps.stamp_preset(layout.session_dir, preset)
     if steer.strip() and manifest.parent_session_id:
         stamps.stamp_fork_task(
             layout.session_dir,
@@ -492,7 +478,8 @@ def stamp_resume(
         )
     else:
         stamps.stamp_continuation(layout.session_dir, steer.strip())
-    # This execution's models and policy, for `agent6 exec` and the policy surfaces.
+    # The operator's new choices with this execution's models and policy, once every preflight
+    # passed: for a later resume, `agent6 exec` and the policy surfaces.
     stamps.stamp_execution(
         layout.session_dir,
         cfg,
@@ -501,6 +488,7 @@ def stamp_resume(
         # An effort this execution was started with reads as its own, not a layer's.
         config_sources={**start.effective.sources, **start.effective.applied_sources},
         effort_source=start.effective.effort_source,
+        preset=start.effective.preset,
     )
     if tree.carried:
         carried = resume_tree.first_four(tree.carried)

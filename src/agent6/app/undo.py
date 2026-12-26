@@ -22,6 +22,7 @@ from agent6.app import fork, fork_worktrees, resume_record
 from agent6.app import reporter as app_reporter
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
+from agent6.config import model as config_model
 from agent6.graph import storage
 from agent6.harness import loop_snapshot
 from agent6.sessions import event_log, journal, lock, process
@@ -296,6 +297,25 @@ def _manifest_refusal(
     return ""
 
 
+def _recorded_config(
+    config_paths: tuple[pathlib.Path, ...],
+    cwd: pathlib.Path,
+    session_id: str,
+    manifest: sessions_manifest.SessionManifest,
+    *,
+    reporter: app_reporter.Reporter,
+) -> config_model.Config | None:
+    """Return the config under the undone session's preset, or None with the reason printed."""
+    try:
+        preset = manifest.harness.ranked_preset
+        return layer.load_effective(cwd, config_paths, preset=preset).config
+    except validation.RecordedChoiceError as exc:
+        reporter.refuse(f"cannot fork {session_id}: {exc.fork}")
+    except validation.ConfigError as exc:
+        reporter.error(str(exc))
+    return None
+
+
 def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
     config_paths: tuple[pathlib.Path, ...],
     session_id: str,
@@ -334,10 +354,8 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
     target = undo_target(undone, user_task=manifest.user_task, reporter=reporter)
     if target is None:
         return None
-    try:
-        cfg = layer.load_effective(cwd, config_paths, preset=manifest.harness.replay_preset).config
-    except validation.ConfigError as exc:
-        reporter.error(str(exc))
+    cfg = _recorded_config(config_paths, cwd, undone.session_id, manifest, reporter=reporter)
+    if cfg is None:
         return None
     with contextlib.ExitStack() as cleanup:
         cleanup.enter_context(git_policy.use(session_setup.git_ops_policy(cfg)))

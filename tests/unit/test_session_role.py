@@ -811,5 +811,5 @@ def test_no_surface_says_that_a_flag_set_the_model(capsys: pytest.CaptureFixture
     for argv in (["show", "s-AAAAAA"], ["show", "s-AAAAAA", "--json"], ["list", "--json"]):
         assert cli("sessions", *argv) == 0
         out = capsys.readouterr().out
-        assert "from --model" not in out and "from_flag" not in out.replace("preset_from_flag", "")
+        assert "from --model" not in out and "from_flag" not in out
     assert "driver_from_flag" not in (directory() / manifest.MANIFEST_NAME).read_text()
