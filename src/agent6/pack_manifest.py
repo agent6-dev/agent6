@@ -162,12 +162,12 @@ def is_present(root: pathlib.Path) -> bool:
     folder = root / ".agent6"
     try:
         (folder / "pack.json").lstat()
-    except PermissionError as exc:
-        # The system's error names the file, which may not be there.
-        closed = PermissionError(exc.errno, exc.strerror, str(folder))
-        raise errors.PackError(f"Cannot check workspace packs: {closed}") from exc
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return False
+    except OSError as exc:
+        # The system's error names the file, which may not be there.
+        unread = OSError(exc.errno, exc.strerror, str(folder))
+        raise errors.PackError(f"Cannot check workspace packs: {unread}") from exc
     return True
 
 

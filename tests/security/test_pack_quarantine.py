@@ -8,6 +8,7 @@ every later start then refused and named `agent6 unpack`, which installed the fo
 
 from __future__ import annotations
 
+import errno
 import functools
 import json
 import os
@@ -946,6 +947,40 @@ def test_an_agent6_folder_that_cannot_be_looked_into_refuses(
     with pytest.raises(SystemExit) as ended:
         entry.cli_main(["--version"])
     assert ended.value.code == 0
+
+
+@pytest.mark.parametrize("number", [errno.ELOOP, errno.EIO])
+def test_an_agent6_folder_that_gives_a_read_error_refuses(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, number: int
+) -> None:
+    """Every error but a denied access counted as "no pack", and the run started."""
+    repo = _repo(tmp_path, monkeypatch)
+    folder = repo / ".agent6"
+    if number == errno.ELOOP:
+        folder.symlink_to(folder)
+    else:
+        lstat = pathlib.Path.lstat
+
+        def failing(path: pathlib.Path) -> os.stat_result:
+            if path == folder / "pack.json":
+                raise OSError(number, os.strerror(number), str(path))
+            return lstat(path)
+
+        monkeypatch.setattr(pathlib.Path, "lstat", failing)
+    assert confine.check_workspace_packs(repo) == (
+        f"Cannot check workspace packs: [Errno {number}] {os.strerror(number)}: {str(folder)!r}"
+    )
+
+
+def test_a_folder_without_a_pack_is_no_error(tmp_path: pathlib.Path) -> None:
+    """No `.agent6`, an empty one, and a file by that name."""
+    folder = tmp_path / ".agent6"
+    assert confine.check_workspace_packs(tmp_path) is None
+    folder.mkdir()
+    assert confine.check_workspace_packs(tmp_path) is None
+    folder.rmdir()
+    folder.touch()
+    assert confine.check_workspace_packs(tmp_path) is None
 
 
 @_CLOSED
