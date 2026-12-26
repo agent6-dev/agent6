@@ -1495,7 +1495,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - a continuation charges only the usage beyond its recorded baseline
     - the parent's model cannot end the run over a child: `finish_session` is refused until every task has completed and every requested merge has been reported
 - A child's config carries key references, never secret values
-    - the parent writes each child's config snapshot beside its launch file (the resolved `Config`: provider `base_url`, `api_key_env` names)
+    - the parent writes each child's config snapshot beside its launch file (the resolved `Config`: provider `base_url`, `api_key_env` names, the git identity the parent commits as)
     - the child uses its snapshot from the first Git check through execution
     - the child reads the same `secrets.toml` or provider env var as any other run
 - Child clones and fetches go through `vcs/git/worktree_ops.py` and merges through `vcs/git/merge_ops.py`.

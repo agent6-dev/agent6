@@ -30,6 +30,8 @@ from agent6.sessions import event_log, ipc, ipc_approvals, journal, journal_oper
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import policy as tools_policy
+from agent6.vcs.git import policy as git_policy
+from agent6.vcs.git import read as git_read
 from agent6.viewmodel import children as vm_children
 from agent6.viewmodel.session import status as session_status
 
@@ -339,6 +341,35 @@ def resolve(
     ]
 
 
+def _identified(
+    cfg: config_model.Config, origin: pathlib.Path
+) -> tuple[config_model.Config, git_policy.GitPolicy]:
+    """Return the config and the git policy that name the identity the parent commits as.
+
+    A clone holds none of its repository's git config. Where no identity is found neither
+    names one, and the child's own start checks say what is missing.
+
+    Args:
+        cfg: The parent's config.
+        origin: The repository.
+
+    Returns:
+        The config the children start from, and the policy of the parent's git in their clones.
+    """
+    policy, commit = git_policy.current_policy(), cfg.git.commit
+    identity = git_read.CommitIdentity(name=commit.name, email=commit.email)
+    try:
+        name, email = git_read.verify_git_identity(origin, identity)
+    except errors.GitError:
+        return cfg, policy
+    commit = commit.model_copy(update={"name": name, "email": email})
+    identity = git_read.CommitIdentity(name=name, email=email)
+    return (
+        cfg.model_copy(update={"git": cfg.git.model_copy(update={"commit": commit})}),
+        dataclasses.replace(policy, ref_identity=identity),
+    )
+
+
 def build_child_spawner(
     cfg: config_model.Config,
     origin: pathlib.Path,
@@ -392,6 +423,7 @@ def build_child_spawner(
     # One fetch into the repository at a time, across every group this execution starts.
     import_lock = threading.Lock()
     hard_stop = threading.Event()
+    identified = functools.cache(functools.partial(_identified, cfg, origin))
 
     def dispatch(
         children: list[child_records.ChildTask], group: str, *, at: str | None = None
@@ -427,10 +459,14 @@ def build_child_spawner(
             / parent_session_id
         )
         specs = _specs_with_siblings(parent_dir, specs, children)
+        child_cfg, clone_policy = identified()
 
-        with _prepared_workspaces(
-            specs, children, cfg, origin, group_id, parent_session_id, record_state
-        ) as workspaces:
+        with (
+            git_policy.use(clone_policy),
+            _prepared_workspaces(
+                specs, children, cfg, origin, group_id, parent_session_id, record_state
+            ) as workspaces,
+        ):
             # The parent's manifest pins the gate the children's config carries.
             gate_source = ""
             if cfg.harness.verify.argv:
@@ -453,6 +489,7 @@ def build_child_spawner(
                     return hard_stop.is_set() or (request.now if request else asked.is_set())
 
                 with (
+                    git_policy.use(clone_policy),
                     workspace.attempt.guard(),
                     _watched(
                         watch,
@@ -468,7 +505,7 @@ def build_child_spawner(
                         child.task,
                         pins=child.pins,
                         at=at,
-                        cfg=cfg,
+                        cfg=child_cfg,
                         gate_source=gate_source,
                         explicit_leaves=explicit_leaves,
                         origin=origin,

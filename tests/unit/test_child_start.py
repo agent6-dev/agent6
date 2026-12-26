@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -71,7 +72,11 @@ def _repo_on(disk: pathlib.Path) -> pathlib.Path:
 
 
 def _dispatch(
-    cfg: config_model.Config, repo: pathlib.Path, *, prepared: bool = False
+    cfg: config_model.Config,
+    repo: pathlib.Path,
+    *,
+    prepared: bool = False,
+    timeout_s: float = 15,
 ) -> child_records.ChildResult:
     directory = wait.child_dir(paths.state_dir(repo), "co", mode="run")
     directory.mkdir(parents=True, exist_ok=True)
@@ -113,7 +118,7 @@ def _dispatch(
             started = background._start(wf.parallel, ("", "work"))
             assert started.children == ("co-p1-l1",), started.message
         (child,) = wf.parallel.open["co-p1"].children
-        return child.result.result(timeout=15)
+        return child.result.result(timeout=timeout_s)
     finally:
         group.close()
 
@@ -155,11 +160,86 @@ def test_commit_overrides_reach_the_child_checkout(
     assert set(reflog) == {"Configured <configured@example.org>"}
 
 
+@pytest.mark.parametrize(
+    ("source", "identity"),
+    [
+        ("repository", "t <t@example.com>"),
+        ("environment", "Env <env@example.org>"),
+        ("config", "Configured <configured@example.org>"),
+        ("config name", "Configured <t@example.com>"),
+    ],
+)
+def test_a_child_commits_as_the_identity_its_parent_resolves(
+    cfg: config_model.Config,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    identity: str,
+) -> None:
+    """An identity in the repository's own git config alone ended each child before its start."""
+    _clear_identity(tmp_path, monkeypatch)
+    commit: dict[str, str] = {}
+    if source in ("environment", "config"):
+        monkeypatch.setenv("GIT_COMMITTER_NAME", "Env")
+        monkeypatch.setenv("GIT_COMMITTER_EMAIL", "env@example.org")
+    if source.startswith("config"):
+        commit = {"name": "Configured"}
+        if source == "config":
+            commit["email"] = "configured@example.org"
+    repo = tmp_path / "repo"
+    edit = ("apply_edit", {"path": "new.txt", "old_string": "", "new_string": "work\n"})
+    with launch_env.scripted_provider((edit, launch_env.FINISH)) as (url, _calls):
+        config = config_model.Config.model_validate(
+            {
+                **child_env.config(url).model_dump(),
+                "git": {**cfg.git.model_dump(), "commit": commit},
+            }
+        )
+        session_setup.apply_git_ops_policy(config)
+        result = _dispatch(config, repo, timeout_s=60)
+    assert result.end.status == "finished", result.end.error
+    made = background._git(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", result.end.ref)
+    assert made.split("|") == [identity, identity]
+
+
+def test_a_childs_own_commit_and_its_reviewer_carry_the_repositorys_identity(
+    cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under model-owned git the child runs `git commit`; the reviewer is the child's own child."""
+    _clear_identity(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    commit = ["sh", "-c", "echo work > new.txt && git add new.txt && git commit -qm work"]
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        turns = sum(1 for message in body["messages"] if message["role"] == "assistant")
+        if "finish_session" not in json.dumps(body.get("tools", [])):
+            return "No findings."
+        return ("run_command", {"argv": commit}) if turns == 0 else launch_env.FINISH
+
+    with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
+        config = config_model.Config.model_validate(
+            {
+                **child_env.config(url).model_dump(),
+                "git": {**cfg.git.model_dump(), "control": "model"},
+                "review": {"when": "finish"},
+            }
+        )
+        session_setup.apply_git_ops_policy(config)
+        result = _dispatch(config, repo, timeout_s=60)
+    assert (result.end.status, result.end.commits) == ("finished", 1), result.end.error
+    made = background._git(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", result.end.ref)
+    assert made.split("|") == ["t <t@example.com>"] * 2
+    (panel,) = child_dispatch.read_records(result.session_dir)
+    ends = [child.end.status for child in panel.children if child.end is not None]
+    assert (panel.source, ends) == ("panel", ["finished"]), panel
+
+
 def test_missing_identity_does_not_suggest_configuring_a_disposable_clone(
     cfg: config_model.Config, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The parent's repo-local identity does not travel into a fresh checkout."""
+    """A parent whose repository names nobody hands none, and the child says what is missing."""
     _clear_identity(tmp_path, monkeypatch)
+    background._git(tmp_path / "repo", "config", "--remove-section", "user")
     result = _dispatch(cfg, tmp_path / "repo")
     assert result.end.status == "never_started"
     reason = result.end.error
