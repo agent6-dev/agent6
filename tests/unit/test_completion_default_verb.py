@@ -93,6 +93,20 @@ def test_a_flag_after_an_implied_verb_completes(
 @pytest.mark.parametrize(
     ("line", "offered"),
     [
+        ("agent6 config show --nosuch --desc", ["--descriptions"]),
+        ("agent6 sessions show a b --js", ["--json"]),
+    ],
+)
+def test_a_flag_after_an_unknown_argument_completes(
+    workdir: pathlib.Path, line: str, offered: list[str]
+) -> None:
+    """The command that refuses the argument at Enter still offers its flags at Tab."""
+    assert _complete(workdir, line) == offered
+
+
+@pytest.mark.parametrize(
+    ("line", "offered"),
+    [
         ("agent6 plan sh", ["show"]),
         ("agent6 ask ", ["-h", "--help", "query"]),
         ("agent6 ask query --image sh", ["shots/"]),

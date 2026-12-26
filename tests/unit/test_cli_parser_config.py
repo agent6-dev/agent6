@@ -283,6 +283,27 @@ def test_a_mistyped_verb_after_a_bare_group_names_the_choices(
 
 
 @pytest.mark.parametrize(
+    ("argv", "command", "unknown"),
+    [
+        (["config", "fix", "--repo"], "agent6 config fix", "--repo"),
+        (["machine", "install", "x", "--nosuch"], "agent6 machine install", "--nosuch"),
+        (["sessions", "show", "a", "b"], "agent6 sessions show", "b"),
+        (["--nosuch", "config", "show"], "agent6", "--nosuch"),
+    ],
+)
+def test_an_unknown_argument_prints_the_usage_of_the_command_it_was_given_to(
+    argv: list[str], command: str, unknown: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A subparser handed what it did not know to the root, which printed the usage of `agent6`."""
+    with pytest.raises(SystemExit) as exc:
+        cli_parser.build_parser().parse_args(cli_parser._inject_default_verb(argv))
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"usage: {command} [-h]")
+    assert err.endswith(f"\n{command}: error: unrecognized arguments: {unknown}\n")
+
+
+@pytest.mark.parametrize(
     ("argv", "dest", "verb"),
     [
         (["skills"], "skills_command", "list"),

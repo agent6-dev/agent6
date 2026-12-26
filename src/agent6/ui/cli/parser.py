@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import argparse
 import pathlib
-from typing import override
+from collections.abc import Iterable
+from typing import Any, override
 
 import argcomplete
 
@@ -286,9 +287,27 @@ class _GroupedCommandsHelp(argparse.RawDescriptionHelpFormatter):
         return "".join(parts)
 
 
+class _Parser(argparse.ArgumentParser):
+    """A parser whose own usage heads the error for an argument it does not know.
+
+    argparse hands a subparser's leftover arguments up to the root, which reports them under the
+    root's usage. A subparser takes the class of its parent.
+    """
+
+    @override
+    def parse_known_args(
+        self, args: Iterable[str] | None = None, namespace: Any = None
+    ) -> tuple[Any, list[str]]:
+        """Return the namespace and no leftover argument: one is an error, exit 2."""
+        parsed, unknown = super().parse_known_args(args, namespace)
+        if unknown:
+            self.error(f"unrecognized arguments: {' '.join(unknown)}")
+        return parsed, unknown
+
+
 def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     """Return the `agent6` parser."""
-    parser = argparse.ArgumentParser(
+    parser: argparse.ArgumentParser = _Parser(
         prog="agent6",
         description="Sandboxed coding agent.",
         epilog=_directories_epilog(),
