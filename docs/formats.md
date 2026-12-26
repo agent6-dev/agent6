@@ -487,7 +487,7 @@ An event lists the ones it carries on its `Shared fields:` line, where `(optiona
 - `sizing` (`object`): Decision inputs and limits, null in older records.
 - `sizing.chars_per_token` (`float`): The ratio the automatic limits used.
 - `sizing.drop_at_chars` (`int`): The drop limit in force.
-- `sizing.keep_recent_chars` (`int`): The character limit for retained turns.
+- `sizing.keep_recent_chars` (`int`): The character limit in force for retained turns.
 - `sizing.limits` (`Literal['configured', 'window', 'default']`): Where the limits came from: the config, the model's window, or the fixed values.
 - `sizing.prompt_tokens` (`int`): The provider's token count for the last prompt, or null if no count applies.
 - `sizing.ratio_call_id` (`str`): Call ID for the ratio, empty for the default of 4 characters per token.

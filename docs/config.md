@@ -80,7 +80,7 @@ Reaching a cap stops the run (exit 3), but calls already in flight can take usag
 
 | Field | Default | Meaning |
 |---|---|---|
-| `max_usd` | `10.0` | Cap on one execution's metered spend: reported costs (otherwise token costs at the route's rates for the prompt length, including cache tokens) plus observed drops in credit balances; at the cap the run stops but can resume; `-1`: unlimited; `0`: refuses metered calls |
+| `max_usd` | `10.0` | Cap on one execution's metered spend: reported costs (otherwise token costs at the route's rates for the prompt length, including cache tokens) plus observed drops in credit balances; at the cap the run stops but can resume; `-1`: unlimited; `0`: refuses metered calls and calls that would spend purchased credits |
 | `max_tokens_fallback` | `2000000` | Input plus output token cap for calls agent6 cannot price, such as local models and models without price data; `-1`: unlimited; `0`: refuses this usage |
 | `max_plan_points` | `-1.0` | Cap on the plan percentage points one execution moves the account's usage windows, summed across window resets; other users of the account count too; `-1`: unlimited; `0`: refuses this usage |
 | `allow_plan_overage` | `false` | Let a `chatgpt` or `claude_code` plan draw on purchased credits or extra usage past its included window; `false` stops the run at the next boundary, a circuit breaker and not a guarantee |

@@ -75,7 +75,9 @@ class CompactSizing(pydantic.BaseModel, frozen=True, extra="forbid"):
     )
     drop_at_chars: int = pydantic.Field(description="The drop limit in force.")
     summarize_at_chars: int = pydantic.Field(description="The summary limit in force.")
-    keep_recent_chars: int = pydantic.Field(description="The character limit for retained turns.")
+    keep_recent_chars: int = pydantic.Field(
+        description="The character limit in force for retained turns."
+    )
 
 
 class CompactDeduped(journal.Event):
