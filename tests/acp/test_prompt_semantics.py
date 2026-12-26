@@ -121,16 +121,18 @@ def test_a_lone_slash_word_that_names_nothing_is_not_sent(
 
 
 @pytest.mark.parametrize("version", [1, 2])
-def test_a_first_undo_is_refused_and_a_later_one_is_sent_as_text(
-    tmp_path: pathlib.Path, version: int
+@pytest.mark.parametrize("text", ["/undo", "/pin keep it short"])
+def test_a_first_undo_or_pin_is_refused_and_a_later_one_is_sent(
+    tmp_path: pathlib.Path, version: int, text: str
 ) -> None:
-    """A first prompt `/undo` started a run whose task was `/undo`."""
+    """A first prompt `/undo` or `/pin TEXT` became the task of the run it started."""
     cwd = test_session_lifecycle._repo(tmp_path)
-    refusal = "/undo is a composer command, not an instruction; send an instruction in plain text"
-    assert _refused(cwd, version, "/undo") == f"{refusal}, or use /parallel, /review"
+    refusal = f"{text.split(maxsplit=1)[0]} is a composer command, not an instruction"
+    remedy = "send an instruction in plain text, or use /parallel, /review"
+    assert _refused(cwd, version, text) == f"{refusal}; {remedy}"
     bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), io.BytesIO()))
     saved = test_session_lifecycle._record(cwd, "run-BBBBBB", "the task", mtime=1)
-    bridge.check(session.Session(acp_id=saved.name, cwd=cwd, session_id=saved.name), "/undo")
+    bridge.check(session.Session(acp_id=saved.name, cwd=cwd, session_id=saved.name), text)
 
 
 @pytest.mark.parametrize(

@@ -189,7 +189,8 @@ class ACPServer:
 
     def _complete_setup(self, opened: dict[str, Any]) -> None:
         """Send a v1 editor what its setup reply has no field for: skipped servers, commands."""
-        session = self._sessions().get(opened)
+        sessions = self._sessions()
+        session = sessions.get(opened)
         skips = [
             f"mcpServers[{index}]: {entry.reason}"
             for index, entry in enumerate(session.mcp_servers)
@@ -198,8 +199,7 @@ class ACPServer:
         if skips:
             text = "Skipped editor MCP servers: " + "; ".join(skips) + "."
             self.update(session.acp_id, updates.notice(text))
-        commands = updates.available_commands(acp_session.ACP_MODE)
-        self.update(session.acp_id, model.AvailableCommandsUpdate(commands))
+        self.update(session.acp_id, model.AvailableCommandsUpdate(sessions.commands(session)))
 
     def _envelope(  # noqa: PLR0911
         self, line: bytes

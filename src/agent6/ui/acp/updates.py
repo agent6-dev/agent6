@@ -62,11 +62,19 @@ _TOOL_KINDS = {
 }
 
 
-def available_commands(mode: str) -> tuple[model.Command, ...]:
-    """Return the registered commands an editor can offer for a session in this mode."""
+def available_commands(mode: str, surface: directive.Surface) -> tuple[model.Command, ...]:
+    """Return the commands an editor can offer for the next prompt of a session in this mode.
+
+    Args:
+        mode: The session's mode.
+        surface: The registry surface of that prompt (`prompt.surface`).
+
+    Returns:
+        The registered commands the surface accepts.
+    """
     can_dispatch = child_launch.can_dispatch_work(mode)
     offered: list[model.Command] = []
-    for command in directive.commands_for("acp"):
+    for command in directive.commands_for(surface):
         if command.kind == "starts children" and not can_dispatch:
             continue
         word, _, hint = command.usage.partition(" ")
@@ -212,11 +220,11 @@ class RunInfo:
         return []
 
     def _start(self, user_task: str, mode: str) -> list[model.Update]:
-        """Return the title, when the task has a headline, and the commands."""
+        """Return the title, when the task has a headline, and a later prompt's commands."""
         out: list[model.Update] = []
         if title := headline(user_task):
             out.append(model.SessionInfoUpdate(title))
-        out.append(model.AvailableCommandsUpdate(available_commands(mode)))
+        out.append(model.AvailableCommandsUpdate(available_commands(mode, "acp")))
         return out
 
     def _settle(self, arrived: str) -> list[model.Update]:

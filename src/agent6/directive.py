@@ -527,7 +527,8 @@ def _at(*surfaces: Surface) -> frozenset[Surface]:
 _LIVE = _at("pause", "steer", "script")
 _STEER = _LIVE | _at("acp", "resume", "next", "ask -i")
 _VIEW = _at("pause", "steer", "resume")
-_TASK_REFUSAL = _at("start", "plan/ask", "acp start", "acp", "child", "next", "ask -i")
+_FIRST = _at("start", "plan/ask", "acp start", "child")
+_TASK_REFUSAL = _FIRST | _at("acp", "next", "ask -i")
 
 _LIVE_ONLY = _TASK_REFUSAL | _at("resume")
 _VIEW_ONLY = _TASK_REFUSAL | _at("script")
@@ -554,6 +555,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "sets state",
         _STEER,
         "agent6.harness.operator_bridge.Steering.pin",
+        _FIRST,
     ),
     SlashCommand(
         "/answer <question-id> <text>...",
@@ -610,7 +612,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
         "starts a session",
         _VIEW | _at("run -i", "next", "ask -i"),
         "agent6.app.undo.undo_fork",
-        _VIEW_ONLY - _at("acp", "next", "ask -i"),
+        _FIRST | _at("script"),
     ),
     SlashCommand(
         "/btw <question>",

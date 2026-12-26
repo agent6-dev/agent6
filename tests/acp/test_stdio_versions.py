@@ -26,7 +26,7 @@ from typing import Any, override
 
 import pytest
 
-from agent6 import paths
+from agent6 import directive, paths
 from agent6.sessions import layout
 from agent6.ui import spawn
 from tests import mcp_peer
@@ -312,7 +312,6 @@ def _open(editor: _Editor, repo: pathlib.Path) -> str:
     created = editor.reply_to(editor.send("session/new", {"cwd": str(repo)}))["result"]
     if editor.version == 2:
         assert not schema_check.v2_errors("NewSessionResponse", created)
-        assert {"pin", "receipt"} <= {c["name"] for c in created["availableCommands"]}
     return str(created["sessionId"])
 
 
@@ -1031,6 +1030,41 @@ def test_a_v2_editor_drives_a_run_to_each_of_its_ends(
     assert [f.get("id") for f in after] == [retried, listed], "the retry started work"
     assert after[0]["result"] == {"messageId": reply["result"]["messageId"]}
     assert len(provider.requests) == asked
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_editor_is_offered_the_commands_its_next_prompt_can_use(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int
+) -> None:
+    """`/pin`, `/receipt` and others were offered before a first prompt, which refuses them."""
+    _provider, connect = scripted
+    repo = tmp_path / "repo"
+    first, later = (
+        [command.name.removeprefix("/") for command in directive.commands_for(surface)]
+        for surface in ("acp start", "acp")
+    )
+    assert first == ["parallel", "review"] and {"pin", "receipt"} <= set(later)
+
+    def opened(editor: _Editor) -> list[str]:
+        """Return what a setup offers: v2's reply holds it, and v1's is followed by it."""
+        if version == 2:
+            return [c["name"] for c in editor.frames[-1]["result"]["availableCommands"]]
+        (update,) = _updates(editor.until(lambda f: "id" not in f), "available_commands_update")
+        return [c["name"] for c in update["availableCommands"]]
+
+    editor = connect(version)
+    session = _open(editor, repo)
+    assert opened(editor) == first
+    prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text("Finish.")})
+    turn = editor.until(_idle if version == 2 else lambda f: f.get("id") == prompt)
+    (update,) = _updates(turn, "available_commands_update")
+    assert [c["name"] for c in update["availableCommands"]] == later
+
+    reopened = connect(version)
+    reopened.reply_to(reopened.send("initialize", {"protocolVersion": version}))
+    params = {"sessionId": session, "cwd": str(repo)}
+    reopened.reply_to(reopened.send("session/resume", params))
+    assert opened(reopened) == later
 
 
 @pytest.mark.parametrize("scripted", ["ask"], indirect=True)

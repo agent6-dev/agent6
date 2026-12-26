@@ -116,6 +116,10 @@ class Session:
             state_dir=state_dir, session_id=self.session_id, subdir=kinds.session_bucket(ACP_MODE)
         )
 
+    def recorded(self, state_dir: pathlib.Path) -> bool:
+        """Return whether the run id names a recorded run, which no prompt starts again."""
+        return bool(self.session_id) and self.layout(state_dir).manifest_path.exists()
+
 
 @dataclasses.dataclass
 class Sessions:
@@ -278,8 +282,13 @@ class Sessions:
         """Return what a setup reply tells the editor: the config options and the commands."""
         return {
             "configOptions": self._options(session),
-            "availableCommands": updates.available_commands(ACP_MODE),
+            "availableCommands": self.commands(session),
         }
+
+    def commands(self, session: Session) -> tuple[model.Command, ...]:
+        """Return the commands the session's next prompt can use."""
+        surface = prompt.surface(session, self.state_dir_for(session.cwd))
+        return updates.available_commands(ACP_MODE, surface)
 
     def _options(self, session: Session) -> builtins.list[dict[str, Any]]:
         """Return the session's complete config options, recorded as what the editor holds."""

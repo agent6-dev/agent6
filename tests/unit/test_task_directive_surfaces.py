@@ -284,18 +284,21 @@ def test_help_as_a_first_task_lists_its_commands_and_starts_nothing(
 
 
 @pytest.mark.parametrize("command", ["run", "plan", "ask"])
-def test_undo_as_a_first_task_is_refused_and_starts_nothing(
+@pytest.mark.parametrize("task", ["/undo", "/pin keep it short"])
+def test_a_command_for_a_session_is_refused_as_a_first_task(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     command: str,
+    task: str,
 ) -> None:
-    """`agent6 run /undo` started a session whose task was `/undo`."""
+    """`agent6 run /undo` started a session whose task was `/undo`, and `/pin TEXT` one too."""
     from tests.unit import test_run_from_session
 
     repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
-    assert entry.cli_main([command, "/undo"]) == 2
-    assert "ERROR: /undo is a composer command, not an instruction" in capsys.readouterr().err
+    assert entry.cli_main([command, task]) == 2
+    refusal = f"ERROR: {task.split(maxsplit=1)[0]} is a composer command, not an instruction"
+    assert refusal in capsys.readouterr().err
     assert provider.messages == []
     assert not list((paths.state_dir(repo) / "sessions").glob("*/*"))
 

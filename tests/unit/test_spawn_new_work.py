@@ -441,11 +441,11 @@ def test_argv_carries_the_model_route(
 
 
 @pytest.mark.parametrize("mode", ["run", "plan", "ask"])
-@pytest.mark.parametrize("task", ["/task fix the parser", "/undo"])
+@pytest.mark.parametrize("task", ["/task fix the parser", "/undo", "/pin keep it short"])
 def test_a_composer_command_as_the_task_is_refused_before_any_spawn(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str, task: str
 ) -> None:
-    """`/task` typed in the new-work box is named before a run starts, and so is `/undo`.
+    """`/task`, `/undo` or `/pin` typed in the new-work box is named before a run starts.
 
     The child's own refusal would land on a detached process nobody reads.
     """

@@ -3879,6 +3879,24 @@ def test_new_work_carries_the_picked_model(
     assert seen == [("plan", "t", "fast", "o/f")]
 
 
+def test_a_pin_as_the_first_message_is_refused_and_starts_nothing(
+    server: tuple[web_server.WebServer, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`/pin TEXT` became the task of the run it started, and nothing was pinned."""
+    _srv, port = server
+    started: list[object] = []
+
+    def locate(*args: object, **_kwargs: object) -> tuple[pathlib.Path | None, str]:
+        started.append(args)
+        return None, "not started"
+
+    monkeypatch.setattr(spawn, "spawn_and_locate", locate)
+    body: dict[str, object] = {"mode": "run", "task": "/pin keep it short"}
+    status, reply = _post(port, "/api/session/new", body)
+    assert (status, reply["error"]) == (422, "/pin is a composer command, not an instruction")
+    assert started == []
+
+
 def test_review_answers_with_the_cli_review_of_a_finished_run(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,

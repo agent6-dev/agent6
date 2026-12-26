@@ -316,8 +316,8 @@ def test_a_v2_session_setup_carries_the_commands_and_valid_options(tmp_path: pat
     assert not schema_check.v2_errors("SessionOptionsResponse", snapshot["result"])
     assert created["result"] == snapshot["result"] | {"sessionId": created["result"]["sessionId"]}
     assert not schema_check.v2_errors("NewSessionResponse", created["result"])
-    names = {command["name"] for command in created["result"]["availableCommands"]}
-    assert {"pin", "review", "receipt"} <= names
+    names = [command["name"] for command in created["result"]["availableCommands"]]
+    assert names == ["parallel", "review"], "what a first prompt can use"
     assert all(command["type"] == "command" for command in created["result"]["availableCommands"])
     assert created["result"]["configOptions"][0]["configId"] == "effort"
     pick = {"sessionId": created["result"]["sessionId"], "configId": "effort", "value": "high"}

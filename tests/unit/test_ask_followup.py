@@ -301,7 +301,7 @@ def test_a_follow_up_takes_what_the_command_page_lists_for_ask(
     assert sorted(row.name for row in rows) == sorted([*typed, *at_the_prompt])
     assert set(refused) == {
         row.name for row in directive.COMMANDS if {"next", "plan/ask"} & row.refuses
-    } - {"/undo"}
+    } - {"/pin", "/undo"}
     with launch_env.scripted_provider(["An answer."]) as (url, calls):
         asks = _prepare(tmp_path, monkeypatch, url)
         _commit_the_notes(tmp_path / "work")

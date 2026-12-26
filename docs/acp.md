@@ -111,7 +111,7 @@ The worker's text and thinking share the id of their model call.
 Session updates:
 
 - `session_info_update`: the editor's title or, by default, the task's headline
-- `available_commands_update`: the [slash commands](slash-commands.md) the editor can offer, sent after each setup reply and when a run starts.
+- `available_commands_update`: the [slash commands](slash-commands.md) the next prompt can use, sent after each setup reply and when a run starts.
   The front end handles [finding actions](#review-findings) without sending their text to the model.
   `abort`, `exit` and `detach` are task text over ACP, not terminal commands.
   The editor cancels through `session/cancel`.

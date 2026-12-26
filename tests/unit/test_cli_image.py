@@ -73,7 +73,7 @@ def test_ask_refuses_an_image_it_cannot_send_and_keeps_nothing(
     ("argv", "reason"),
     [
         (["ask", "/btw what is this?"], "/btw is a composer command"),
-        (["run", "/pin"], "pin needs an instruction"),
+        (["run", "/pin keep it short"], "/pin is a composer command"),
         (["run", "/review HEAD"], "a directive takes no image"),
         (["run"], "--image needs a task to send the image with"),
         (["run", "--parallel", "2", "fix it"], "--parallel cannot combine with --image"),
@@ -82,7 +82,7 @@ def test_ask_refuses_an_image_it_cannot_send_and_keeps_nothing(
             "--session-id 'taken-AAA111' already names a session",
         ),
     ],
-    ids=["refused-ask", "bare-pin", "directive", "run-without-task", "parallel", "taken-id"],
+    ids=["refused-ask", "refused-run", "directive", "run-without-task", "parallel", "taken-id"],
 )
 def test_a_session_that_does_not_start_keeps_no_image(
     tmp_path: pathlib.Path,

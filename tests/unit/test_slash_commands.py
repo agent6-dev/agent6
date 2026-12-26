@@ -49,11 +49,15 @@ def test_a_task_is_not_a_steer() -> None:
             assert bool(problem) == (surface in row.refuses), (row.name, surface)
 
 
-def test_undo_is_no_first_message_and_acts_in_a_session() -> None:
-    """`/undo` as a first task started a run named `/undo`: no surface refused it but a script."""
-    (undo,) = [row for row in directive.COMMANDS if row.name == "/undo"]
-    assert {"start", "plan/ask", "acp start", "child"} <= undo.refuses
+def test_undo_and_pin_are_no_first_message_and_act_in_a_session() -> None:
+    """A first `/undo` or `/pin TEXT` became the task of the session it started."""
+    undo, pin = (
+        next(row for row in directive.COMMANDS if row.name == name) for name in ("/undo", "/pin")
+    )
+    starts = {"start", "plan/ask", "acp start", "child"}
+    assert starts <= undo.refuses and pin.refuses == starts
     assert {"pause", "steer", "resume", "run -i", "next", "ask -i"} <= undo.accepts
+    assert {"pause", "steer", "script", "resume", "acp", "next", "ask -i"} == pin.accepts
     assert "acp" not in undo.accepts | undo.refuses  # text, as `docs/acp.md` states
 
 

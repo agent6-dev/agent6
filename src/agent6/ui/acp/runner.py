@@ -374,12 +374,6 @@ class RunBridge:
             session.session_id = scan.undone_to
         return False
 
-    def _recorded(self, session: acp_session.Session) -> bool:
-        """Return whether the session's run id names a recorded run, which starts nothing again."""
-        if not session.session_id:
-            return False
-        return session.layout(agent6_paths.state_dir(session.cwd)).manifest_path.exists()
-
     def had_journal(self, session: acp_session.Session) -> bool:
         """Return whether the turn got far enough to write a journal."""
         if not session.session_id:
@@ -423,7 +417,7 @@ class RunBridge:
                 why = "this run has no resume point; Fix cannot start a new run"
                 self.server.update(session.acp_id, updates.notice(why))
                 raise rpc.RpcError(rpc.INVALID_PARAMS, why)
-            if not resuming and self._recorded(session):
+            if not resuming and session.recorded(agent6_paths.state_dir(session.cwd)):
                 # A recorded run with no resume point is refused both ways; a new run says so.
                 self.server.update(
                     session.acp_id,

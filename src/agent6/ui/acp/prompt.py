@@ -216,13 +216,17 @@ def message_id(acp_session_id: str, key: object) -> str:
     return uuid.uuid5(uuid.NAMESPACE_OID, f"agent6.acp.prompt\n{acp_session_id}\n{key}").hex
 
 
-def _replay_preset(session: acp_session.Session, state_dir: pathlib.Path) -> str | None:
-    """Return the preset the session's recorded run replays, or None before it records a run."""
-    saved = session.layout(state_dir)
-    if not session.session_id or not saved.manifest_path.exists():
-        return None
+def surface(session: acp_session.Session, state_dir: pathlib.Path) -> directive.Surface:
+    """Return the registry surface of the session's next prompt: its first, or a later one."""
+    return "acp" if session.recorded(state_dir) else "acp start"
+
+
+def _replay_preset(session: acp_session.Session, state_dir: pathlib.Path) -> str:
+    """Return the preset the session's recorded run replays, "" for none."""
+    if not session.recorded(state_dir):
+        return ""
     try:
-        return manifest.read_manifest(saved.session_dir).harness.replay_preset
+        return manifest.read_manifest(session.layout(state_dir).session_dir).harness.replay_preset
     except manifest.ManifestError:
         return ""
 
@@ -247,19 +251,19 @@ def refusal(
     Raises:
         ConfigError: The config that enables a skill does not load.
     """
-    preset = _replay_preset(session, state_dir)
-    surface: directive.Surface = "acp start" if preset is None else "acp"
-    names = [command.name for command in directive.commands_for(surface)]
+    at = surface(session, state_dir)
+    names = [command.name for command in directive.commands_for(at)]
     offered = ", ".join(names)
     word = text.split(maxsplit=1)[0].lower() if text.strip() else ""
-    if (problem := directive.steer_problem(text, surface)) is not None:
-        if any(surface in c.refuses and c.name == word for c in directive.COMMANDS):
+    if (problem := directive.steer_problem(text, at)) is not None:
+        if any(at in c.refuses and c.name == word for c in directive.COMMANDS):
             return f"{problem}; send an instruction in plain text, or use {offered}"
         return problem  # a malformed directive's own sentence shows its form
     # A later `/undo` is task text over ACP, as `abort` is.
     if not _SLASH_WORD.fullmatch(text) or word in (*names, "/undo"):
         return None
-    cfg = layer.load_effective(session.cwd, config_paths, preset=preset or "").config
+    preset = _replay_preset(session, state_dir)
+    cfg = layer.load_effective(session.cwd, config_paths, preset=preset).config
     if skills.skill_command(text, skill_tools.configured_skills(cfg)) is not None:
         return None
     return (
@@ -296,7 +300,7 @@ def start_refusal(
     segments = directive.parse_directive(text)
     if segments is None:
         return None
-    preset = _replay_preset(session, state_dir) or ""
+    preset = _replay_preset(session, state_dir)
     problem = validate.directive_model_refusal(
         session.cwd, segments, config_paths, preset=preset, model=session.model
     )

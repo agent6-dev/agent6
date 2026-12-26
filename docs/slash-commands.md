@@ -48,7 +48,7 @@ Use the name of an enabled skill in place of `/<skill>`.
 | <code>/metric [off &#124; SPEC]</code> | show, set, or turn off the run metric | sets state | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
 | <code>/now &lt;text&gt;</code> | interrupt the current call | controls the run | pause, script, steer | acp, acp start, ask -i, child, next, plan/ask, resume, start |
 | <code>/parallel [SPEC --] TASK</code> | dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more) | starts children | acp, acp start, next, pause, resume, run -i, script, start, steer | - |
-| <code>/pin &lt;text&gt;</code> | pin an instruction that survives compaction: /pin &lt;text&gt; | sets state | acp, ask -i, next, pause, resume, script, steer | - |
+| <code>/pin &lt;text&gt;</code> | pin an instruction that survives compaction: /pin &lt;text&gt; | sets state | acp, ask -i, next, pause, resume, script, steer | acp start, child, plan/ask, start |
 | <code>/quit</code> | stop at this prompt | controls the run | ask -i, run -i | - |
 | <code>/receipt</code> | inspect recorded testing, review and reversal evidence | opens a view | acp | acp start |
 | <code>/reopen &lt;finding-id&gt; --reason &lt;text&gt;</code> | reopen a finding with a reason | sets state | acp | acp start |

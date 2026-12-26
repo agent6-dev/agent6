@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import errors, kinds, paths
+from agent6 import directive, errors, kinds, paths
 from agent6.app import preflight
 from agent6.models import registry
 from agent6.sessions import ipc_approvals, process
@@ -232,6 +232,8 @@ def test_v1_setup_reply_is_followed_by_the_commands_v2_replies_with(
     assert body["sessionUpdate"] == "available_commands_update"
     newer = opened(2, "session/new" if method == "session/new" else "session/resume")[-1]
     assert offered(body["availableCommands"]) == offered(newer["result"]["availableCommands"])
+    rows = directive.commands_for("acp start" if method == "session/new" else "acp")
+    assert [f"/{name}" for name, *_ in offered(body["availableCommands"])] == [r.name for r in rows]
 
 
 def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) -> None:

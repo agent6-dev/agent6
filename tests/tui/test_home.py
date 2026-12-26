@@ -676,10 +676,11 @@ def test_new_task_view_keeps_the_text_on_a_refusal(
     asyncio.run(scenario())
 
 
-def test_undo_in_the_new_session_box_is_refused_with_the_reason(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("text", ["/undo", "/pin short"])
+def test_a_command_for_a_session_is_refused_in_the_new_session_box(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
-    """`/undo` typed as a first message started a run whose task was `/undo`."""
+    """`/undo` or `/pin TEXT` typed as a first message became the task of a run."""
     from textual import widgets
 
     from agent6.ui.tui import composer
@@ -700,10 +701,11 @@ def test_undo_in_the_new_session_box_is_refused_with_the_reason(
             await pilot.pause()
             app.push_screen(tui_new_work.NewWorkScreen(tmp_path))
             screen = await waits.mounted(pilot, tui_new_work.NewWorkScreen)
-            await pilot.press(*"/undo", "enter")
+            await pilot.press(*("space" if char == " " else char for char in text), "enter")
             notice = screen.query_one("#draft-notice", widgets.Static)
-            await waits.painted(pilot, notice, "/undo is a composer command, not an instruction")
-            assert screen.query_one("#draft-input", composer.SteerInput).text == "/undo"
+            refusal = f"{text.split(maxsplit=1)[0]} is a composer command, not an instruction"
+            await waits.painted(pilot, notice, refusal)
+            assert screen.query_one("#draft-input", composer.SteerInput).text == text
             assert started == []
 
     asyncio.run(scenario())

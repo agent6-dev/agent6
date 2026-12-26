@@ -276,9 +276,7 @@ def test_steer_problem_names_a_malformed_directive_and_passes_the_rest() -> None
 
     The refusal states the problem; the caller supplies any surface-specific advice.
     """
-    assert directive.steer_problem("/pin") is not None and "pin needs an instruction" in (
-        directive.steer_problem("/pin") or ""
-    )
+    assert "pin needs an instruction" in (directive.steer_problem("/pin", "next") or "")
     assert "needs a task after --" in (directive.steer_problem("/parallel 2 --") or "")
     # /now included: the composers parse it and the loop never does.
     for live_only in (
@@ -294,7 +292,7 @@ def test_steer_problem_names_a_malformed_directive_and_passes_the_rest() -> None
         problem = directive.steer_problem(live_only) or ""
         assert "not an instruction" in problem, live_only
         assert problem == f"{live_only.split()[0]} is a composer command, not an instruction"
-    assert directive.steer_problem("/pin keep the API stable") is None
+    assert directive.steer_problem("/pin keep the API stable", "next") is None
     assert directive.steer_problem("/parallel 2 -- try the other design") is None
     assert directive.steer_problem("focus on the parser") is None
 
