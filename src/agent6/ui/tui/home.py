@@ -721,7 +721,7 @@ class Agent6HomeApp(tui_app.Agent6TUI):
 
     @override
     async def on_mount(self) -> None:
-        """Apply the saved theme before the first paint, then push the hub."""
+        """Push the hub."""
         self.push_screen(HomeScreen(self.agent6_dir, self.repo_cwd, self.config_paths))
 
 
