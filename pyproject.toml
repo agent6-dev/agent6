@@ -217,7 +217,7 @@ banned-from = [
 # gen_contracts.py embeds the artifact's CSS/SVG/HTML as strings; line length is moot there.
 # The CLI dispatchers import their command modules lazily, so `--help` and completion
 # start without the engine.
-"src/agent6/ui/cli/entry.py" = ["PLC0415"]
+"src/agent6/ui/cli/{entry,entry_work}.py" = ["PLC0415"]
 "docs/gen_contracts.py" = ["E501"]
 "docs/screenshots/keystroke_overlay.py" = ["PLR0912", "PLR1730"]
 # web_demo.py embeds a block of cursor/animation JS as a string; line length is moot there.

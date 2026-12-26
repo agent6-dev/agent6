@@ -9,7 +9,7 @@ import pathlib
 import pytest
 
 from agent6 import errors, paths
-from agent6.ui.cli import entry
+from agent6.ui.cli import entry, entry_work
 from agent6.viewmodel.session import status as session_status
 
 
@@ -76,9 +76,9 @@ def test_from_plan_title_strips_the_prefix_before_marking_a_cut(length: int) -> 
     """The Plan prefix consumes no title space and a clipped title carries an ellipsis."""
     title = "x" * length
     plan = f"# Plan: {title}\n\n1. implement"
-    task = entry._from_plan_task(plan, "plan-id")
+    task = entry_work.from_plan_task(plan, "plan-id")
     assert task.splitlines()[0] == "Execute the prepared plan: " + title
-    assert entry._plan_title(plan) == session_status.task_snippet(title, max_chars=80)
+    assert entry_work.plan_title(plan) == session_status.task_snippet(title, max_chars=80)
     assert plan in task
 
 
@@ -99,9 +99,8 @@ def test_plan_show_ends_with_one_newline(
 def test_from_plan_task_leads_with_the_plan_title() -> None:
     # The run's task reads as the plan, not the 'The following plan was prepared...' boilerplate.
     from agent6 import task_text
-    from agent6.ui.cli import entry
 
-    task = entry._from_plan_task("# Plan: Add a --count flag\n\n1. do it", "serene-geyser-NP20")
+    task = entry_work.from_plan_task("# Plan: Add a --count flag\n\n1. do it", "serene-geyser-NP20")
     assert task.startswith("Execute the prepared plan: Add a --count flag")
     assert "1. do it" in task  # the full plan is still fed to the agent
     # The recorded task is the headline alone; no session id or plan text reaches a listing.
@@ -211,7 +210,7 @@ def test_run_from_a_plan_with_no_task_runs_that_plan(
         return rc
 
     monkeypatch.setattr("agent6.ui.cli.run._cmd_run", _fake_run)
-    monkeypatch.setattr(entry, "_prompt_for_the_next_input", _no_prompt)
+    monkeypatch.setattr(entry_work, "prompt_for_the_next_input", _no_prompt)
     assert entry.main(["run", "--from", "happy-tree-abcd"]) == 0
     assert "do it" in str(seen["context"]) and "1. step" in str(seen["context"])
     assert seen["task"] == ""
@@ -254,7 +253,7 @@ def _run_from_plan(
         return rc
 
     monkeypatch.setattr("agent6.ui.cli.run._cmd_run", _fake_run)
-    monkeypatch.setattr(entry, "_prompt_for_the_next_input", _no_prompt)
+    monkeypatch.setattr(entry_work, "prompt_for_the_next_input", _no_prompt)
     assert entry.main(["run", "--from", "happy-tree-abcd"]) == 0
     return seen
 
@@ -289,13 +288,13 @@ def test_run_from_a_plan_with_every_question_answered_prints_no_warning(
 
 def test_unanswered_questions_are_the_ones_with_no_answer_text() -> None:
     """A question is unanswered when its `**A:**` line is blank, or missing, with no text below."""
-    assert entry._unanswered_questions(_PLAN_WITH_QUESTIONS) == [
+    assert entry_work.unanswered_questions(_PLAN_WITH_QUESTIONS) == [
         "Should we add a max-size limit or TTL eviction policy?"
     ]
-    assert entry._unanswered_questions(
+    assert entry_work.unanswered_questions(
         "## Open questions\n> **Q:** one?\n> **Q:** two?\n> **A:**\n\n## Verification\nrun it\n"
     ) == ["one?", "two?"]
-    assert entry._unanswered_questions("# Plan: x\n\n1. step\n") == []
+    assert entry_work.unanswered_questions("# Plan: x\n\n1. step\n") == []
 
 
 def test_run_from_a_run_with_no_task_names_what_it_needs(
@@ -405,7 +404,7 @@ def test_plan_takes_tui_like_run(monkeypatch: pytest.MonkeyPatch) -> None:
     def _no_prompt(_args: object, rc: int, _sid: str) -> int:
         return rc
 
-    monkeypatch.setattr(entry, "_prompt_for_the_next_input", _no_prompt)
+    monkeypatch.setattr(entry_work, "prompt_for_the_next_input", _no_prompt)
     assert entry.main(["plan", "--tui", "lay out the work"]) == 0
     assert seen["task"] == "lay out the work"
     assert seen["mode"] == "plan" and seen["tui"] is True

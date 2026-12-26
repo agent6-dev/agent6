@@ -18,7 +18,7 @@ import pytest
 
 from agent6 import errors
 from agent6.config import validation
-from agent6.ui.cli import entry, run
+from agent6.ui.cli import entry, entry_work, run
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,7 @@ def test_run_parallel_first_prompt(
         return 3
 
     monkeypatch.setattr(run, "_cmd_run", cmd_run)
-    monkeypatch.setattr(entry, "_prompt_for_the_next_input", next_input)
+    monkeypatch.setattr(entry_work, "prompt_for_the_next_input", next_input)
     assert entry.main(["run", prompt]) == (3 if expected else 2)
     assert calls == expected
 
@@ -69,7 +69,7 @@ def test_an_opening_message_over_the_child_limit_starts_no_run(
         return 0
 
     monkeypatch.setattr(run, "_cmd_run", cmd_run)
-    monkeypatch.setattr(entry, "_prompt_for_the_next_input", next_input)
+    monkeypatch.setattr(entry_work, "prompt_for_the_next_input", next_input)
     assert entry.main(["run", "/parallel 1024 -- first /parallel second"]) == 2
     assert calls == []
     assert "The limit is 1024 children per request." in capsys.readouterr().err
