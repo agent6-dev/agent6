@@ -604,21 +604,20 @@ def settle(
         return Settled(kept=outside)
     asked = policy == "ask"
     if asked:
-        choice = preflight.dirty_tree_choice(
-            ask(
-                schema.UserQuestion(
-                    question=(
-                        f"{_listing(outside, description=_description(end_tree))}\n"
-                        "How should this run treat them?\n"
-                        "stash: set them aside for the run (applied back over the run's work"
-                        " at the end; a failed apply keeps the stash and prints the restore"
-                        " command)\n"
-                        "include: the run's next commit records them with its own work\n"
-                        "cancel: do not resume; the tree stays as it is"
-                    ),
-                    options=preflight.DIRTY_TREE_OPTIONS,
-                )
-            )
+        choice = preflight.ask_dirty_tree_choice(
+            ask,
+            schema.UserQuestion(
+                question=(
+                    f"{_listing(outside, description=_description(end_tree))}\n"
+                    "How should this run treat them?\n"
+                    "stash: set them aside for the run (applied back over the run's work"
+                    " at the end; a failed apply keeps the stash and prints the restore"
+                    " command)\n"
+                    "include: the run's next commit records them with its own work\n"
+                    "cancel: do not resume; the tree stays as it is"
+                ),
+                options=preflight.DIRTY_TREE_OPTIONS,
+            ),
         )
         if choice == "cancel":
             reporter.refuse("not resuming: the working tree is left as it is")

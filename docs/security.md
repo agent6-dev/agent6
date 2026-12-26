@@ -929,7 +929,7 @@ There is no auto-update or remote control plane.
 - A "deny all" answer to an MCP prompt withdraws that server's tools from the next turn.
 - A tool name matching no tool advertised by a running server is refused before approval.
 - A prompt lists the answers it offers, and the gate takes no other: an answer it did not offer denies.
-  The CLI accepts an offered answer's label as well as its letter or alias.
+  The CLI accepts an offered answer's label as well as its letter or alias, and asks again at a line that matches none.
   Typing "deny" refuses this call only.
   Where the prompt offers "deny all", "never" is its alias.
 - A page left open through a resume or a machine restart cannot answer the new execution's approval.

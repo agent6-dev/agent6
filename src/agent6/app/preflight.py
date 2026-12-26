@@ -304,7 +304,7 @@ def git_preflight(
 
 # What a run does with uncommitted changes to tracked files; untracked files stay out.
 DirtyTreeChoice = Literal["stash", "include", "cancel"]
-DIRTY_TREE_OPTIONS: tuple[str, ...] = ("stash", "include", "cancel")
+DIRTY_TREE_OPTIONS: tuple[DirtyTreeChoice, ...] = ("stash", "include", "cancel")
 
 
 def unmerged_run_holding_the_tree(
@@ -397,7 +397,7 @@ def dirty_tree_question(paths: Sequence[str], *, unmerged_run: str = "") -> sche
         unmerged_run: The earlier run whose branch holds these changes, when one does.
 
     Returns:
-        The question; the answer's first word is the choice, anything else cancels.
+        The question, for `ask_dirty_tree_choice`.
     """
     merge_hint = (
         f"cancel: park this run, merge the changes with `agent6 sessions merge {unmerged_run}`,"
@@ -418,20 +418,24 @@ def dirty_tree_question(paths: Sequence[str], *, unmerged_run: str = "") -> sche
     )
 
 
-def dirty_tree_choice(answer: str) -> DirtyTreeChoice:
-    """Read the choice from an answer's first word.
+def ask_dirty_tree_choice(
+    ask: Callable[[schema.UserQuestion], str], question: schema.UserQuestion
+) -> DirtyTreeChoice:
+    """Ask what to do with uncommitted changes until an answer's first word is a choice.
 
     Args:
-        answer: The operator's answer.
+        ask: Asks the operator one question and returns the answer.
+        question: The question that names the changes.
 
     Returns:
-        The choice; anything unrecognised cancels.
+        The choice; an empty answer, or none at all, cancels.
     """
-    word = answer.strip().split(maxsplit=1)[0].rstrip(":").lower() if answer.strip() else ""
-    if word == "stash":
-        return "stash"
-    if word == "include":
-        return "include"
+    while answer := ask(question).strip():
+        word = answer.split(maxsplit=1)[0].rstrip(":").lower()
+        for option in DIRTY_TREE_OPTIONS:
+            if word == option:
+                return option
+        question = schema.UserQuestion(question="give one option:", options=DIRTY_TREE_OPTIONS)
     return "cancel"
 
 

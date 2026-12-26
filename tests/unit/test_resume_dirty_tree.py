@@ -9,6 +9,7 @@ the operator's and follow `git.dirty_tree`.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 import pathlib
 import shlex
@@ -186,10 +187,14 @@ def _user_texts(messages: list[dict[str, Any]]) -> list[str]:
 
 
 def _answering_frontend(
-    monkeypatch: pytest.MonkeyPatch, answer: str, *, can_ask: bool = True
+    monkeypatch: pytest.MonkeyPatch, *answers: str, can_ask: bool = True
 ) -> list[schema.UserQuestion]:
-    """Make the CLI front-end answer every question with `answer`, and say whether it can ask."""
+    """Make the CLI front-end give the answers in order, the last one from then on.
+
+    `can_ask` is what it says about whether it can ask.
+    """
     asked: list[schema.UserQuestion] = []
+    replies = itertools.chain(answers, itertools.repeat(answers[-1]))
     real = run.session_frontend
 
     def _frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> object:
@@ -201,7 +206,7 @@ def _answering_frontend(
             ) -> operator_prompts.QuestionAnswer:
                 asked.extend(request.questions)
                 return operator_prompts.QuestionAnswer(
-                    tuple(answer for _ in request.questions), "stdin"
+                    tuple(next(replies) for _ in request.questions), "stdin"
                 )
 
             return _ask
@@ -640,6 +645,28 @@ def test_resume_asks_about_an_edit_made_outside_the_run(
     assert (repo / "a.py").read_text(encoding="utf-8") == "x = 2\n"
     if answer == "cancel":
         assert not (_session_dir(repo, "tree-ASK002") / "worker.pid").exists()
+
+
+@pytest.mark.parametrize(
+    ("last", "rc", "chain_a"), [("stash", 0, "x = 1\n"), ("", 2, "x = 1\n")], ids=["stash", "empty"]
+)
+def test_resume_asks_again_at_an_answer_that_names_no_choice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, last: str, rc: int, chain_a: str
+) -> None:
+    """`stahs` at the question about edits made outside the run refused the resume."""
+    repo = _setup(tmp_path, monkeypatch, "")
+    _stopped_run(repo, monkeypatch, "tree-ASK004", _edit("z.txt", "1\n"))
+    (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
+    asked = _answering_frontend(monkeypatch, "stahs", last)
+
+    assert _resume(monkeypatch, "tree-ASK004", [_edit("y.txt", "1\n"), _finish()]) == rc
+
+    assert "a.py" in asked[0].question
+    assert asked[1:] == [
+        schema.UserQuestion(question="give one option:", options=("stash", "include", "cancel"))
+    ]
+    assert _chain_file(repo, "tree-ASK004", "a.py") == chain_a
+    assert (repo / "a.py").read_text(encoding="utf-8") == "x = 2\n"
 
 
 def test_model_git_resume_compares_its_uncommitted_edit_to_the_stop_tree(

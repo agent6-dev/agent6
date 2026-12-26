@@ -62,9 +62,11 @@ def default_stdin_approver(
         until: Ends the wait early once it holds (the answer arrived by another route).
 
     Returns:
-        An offered answer, or "no"; None when nothing was typed.
+        An offered answer, or "no" for an empty line; None at the end of input or once `until`
+        held. A line that matches no answer asks again.
     """
     suffix = keymap.approval_prompt_suffix(choices)
+    again = f"{keymap.ASK_AGAIN} {suffix}"
     bold, dim, yellow, reset = "\033[1m", "\033[2m", "\033[33m", "\033[0m"
     # The text under judgment carries no sequence at all: conceal (SGR 8) hides what it wraps.
     head, payload = state_types.approval_parts(terminal.scrub_terminal_controls(prompt))
@@ -74,15 +76,31 @@ def default_stdin_approver(
         detail = f"\n\n{body}\n\n{policy_text}  "
         rendered = f"{bold}{yellow}?{reset} {bold}{head}:{reset}{detail}{dim}{suffix}{reset}"
         plain = f"? {head}:{detail}{suffix}"
+        rendered_again, plain_again = f"  {dim}{again}{reset}", f"  {again}"
     elif policy_line:
         rendered = plain = f"{head}\n{policy_text}  {suffix}"
+        rendered_again = plain_again = f"  {again}"
     else:
         rendered = plain = f"{prompt} {suffix}"
+        rendered_again = plain_again = again
     # The stdin fallback prints to stdout, which may be a pipe, so it gets no escapes.
-    ans = steer_tty.tty_prompt(rendered, plain=plain, until=until)
-    if ans is None:
-        return None
-    return keymap.answer_for(ans, choices)
+    while (line := steer_tty.tty_prompt(rendered, plain=plain, until=until)) is not None:
+        if (answer := keymap.answer_for(line, choices)) is not None:
+            return answer
+        rendered, plain = rendered_again, plain_again
+    return None
+
+
+# What each line at the detach menu chooses; any other line asks again.
+_AWAY_LINES = {
+    "": "wait",
+    "w": "wait",
+    "wait": "wait",
+    "a": "approve",
+    "approve": "approve",
+    "d": "deny",
+    "deny": "deny",
+}
 
 
 def prompt_detach_away_mode(session_dir: pathlib.Path, scopes: tuple[str, ...]) -> None:
@@ -103,17 +121,20 @@ def prompt_detach_away_mode(session_dir: pathlib.Path, scopes: tuple[str, ...]) 
         "[agent6] Detaching with run_commands=ask; nothing will be watching to approve.",
         file=sys.stderr,
     )
-    ans = steer_tty.tty_prompt(
-        "  While away: [w]ait for a reattached front-end / [a]pprove all / [d]eny all? [w]: ",
-        fall_back_to_stdin=False,
-    )
-    choice = (ans or "").strip().lower()
-    if choice in {"a", "approve"}:
+    lead, choice = "While away:", None
+    while choice is None:
+        line = steer_tty.tty_prompt(
+            f"  {lead} [w]ait for a reattached front-end / [a]pprove all / [d]eny all? [w]: ",
+            fall_back_to_stdin=False,
+        )
+        choice = _AWAY_LINES.get((line or "").strip().lower())
+        lead = keymap.ASK_AGAIN
+    if choice == "approve":
         for scope in scopes:
             ipc_approvals.set_session_allow(session_dir, scope)
         covered = "run_command and MCP tool call" if len(scopes) > 1 else "run_command"
         print(f"  -> approving every {covered}.", file=sys.stderr)
-    elif choice in {"d", "deny"}:
+    elif choice == "deny":
         ipc_approvals.set_away_mode(session_dir, "deny")
         print("  -> denying run_commands until you reattach.", file=sys.stderr)
     else:
@@ -479,14 +500,10 @@ def _ask_series(
         answers = _answer_series(questions, until, drafted, keep)
         if answers is None or any(answers):
             return answers
-        typed = steer_tty.tty_prompt(
-            f"{question} {keymap.approval_prompt_suffix(keymap.YES_NO)}",
-            fall_back_to_stdin=False,
-            until=until,
-        )
-        if typed is None:
+        send = steer_tty.tty_confirm(question, until=until)
+        if send is None:
             return None
-        if keymap.answer_for(typed, keymap.YES_NO) == "yes":
+        if send:
             return answers
 
 

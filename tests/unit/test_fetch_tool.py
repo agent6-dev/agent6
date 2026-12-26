@@ -244,17 +244,18 @@ def test_allowing_every_command_does_not_allow_the_network(
 def test_answering_allow_all_on_a_fetch_prompt_allows_no_commands(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An "a" typed at a fetch prompt grants nothing: the asking side decides what it means."""
+    """An "a" typed at a fetch prompt grants nothing: the prompt asks again for what it offers."""
     from agent6.sessions import event_log, ipc_approvals
     from agent6.ui.cli import interact
 
     session_dir = tmp_path / "run"
     (session_dir / "approvals").mkdir(parents=True)
     shown: list[str] = []
+    lines = iter(["a", "y", "a"])  # the first "allow all" meets a prompt that offers no such thing
 
     def _typed(prompt: str, **_kw: object) -> str:
         shown.append(prompt)
-        return "a"  # "allow all", on a prompt that offers no such thing
+        return next(lines)
 
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
     monkeypatch.setattr(steer_tty, "tty_prompt", _typed)
@@ -264,12 +265,13 @@ def test_answering_allow_all_on_a_fetch_prompt_allows_no_commands(
         session_dir=session_dir,
     ).approve
 
-    approve("Allow fetch: evil.example /x")
+    assert approve("Allow fetch: evil.example /x").approved
     assert not ipc_approvals.session_allow_set(session_dir, ipc_approvals.COMMAND_SCOPE)
     # The prompt never offered it: an "allow all" covering one call would lie about itself.
     approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
     assert "[y/N]" in shown[0] and "allow all" not in shown[0]
-    assert "allow all" in shown[1]
+    assert "give one option: [y/N]: " in shown[1] and "allow all" not in shown[1]
+    assert "allow all" in shown[2]
 
 
 def test_a_hidden_fetch_cannot_still_be_dispatched(tmp_path: pathlib.Path) -> None:

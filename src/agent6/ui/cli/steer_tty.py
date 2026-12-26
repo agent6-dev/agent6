@@ -73,14 +73,30 @@ def delete_confirmed(what: str, question: str) -> bool:
     """
     if not portable.has_controlling_tty():
         return True
-    typed = tty_prompt(
-        f"{what}\n{question} {keymap.approval_prompt_suffix(keymap.YES_NO)}",
-        fall_back_to_stdin=False,
-    )
-    if keymap.answer_for(typed or "", keymap.YES_NO) == "yes":
+    if tty_confirm(f"{what}\n{question}"):
         return True
     print("nothing was deleted")
     return False
+
+
+def tty_confirm(question: str, *, until: Callable[[], bool] | None = None) -> bool | None:
+    """Ask a yes-or-no question on the controlling terminal until a line answers it.
+
+    Args:
+        question: The question, without its `[y/N]` suffix.
+        until: Ends the wait early once it holds.
+
+    Returns:
+        Whether the answer is yes, an empty line being a no; None without a terminal, at the
+        end of input or once `until` held.
+    """
+    suffix = keymap.approval_prompt_suffix(keymap.YES_NO)
+    text = f"{question} {suffix}"
+    while (line := tty_prompt(text, fall_back_to_stdin=False, until=until)) is not None:
+        if (answer := keymap.answer_for(line, keymap.YES_NO)) is not None:
+            return answer == "yes"
+        text = f"{keymap.ASK_AGAIN} {suffix}"
+    return None
 
 
 def tty_prompt(

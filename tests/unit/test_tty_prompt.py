@@ -11,6 +11,7 @@ always returned empty answers, even in a foreground interactive run.
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import pty
@@ -26,7 +27,7 @@ from typing import Any
 import pytest
 
 from agent6 import portable
-from agent6.app import frontend
+from agent6.app import frontend, preflight
 from agent6.app.parallel import relay as child_watch
 from agent6.config import model as config_model
 from agent6.sessions import (
@@ -626,6 +627,238 @@ def test_a_filed_answer_ends_the_terminal_prompt(tmp_path: pathlib.Path) -> None
         assert b"answered elsewhere" in buf
     finally:
         os.close(master)
+
+
+def _type_at_prompts(
+    child: Callable[[], int], *exchange: tuple[bytes, bytes | Callable[[], object]]
+) -> tuple[int | None, bytes]:
+    """Run the child on a pty that stands in for /dev/tty, and answer each text once it shows.
+
+    Args:
+        child: Runs in the fork; its return value is the exit code.
+        exchange: Each text to wait for past the last one, with the bytes to type or the call
+            to make then.
+
+    Returns:
+        The child's exit code, None once killed at the deadline, and what the terminal showed.
+    """
+    pid, master = pty.fork()
+    if pid == 0:  # pragma: no cover - child process
+        code = 1
+        try:
+            steer_tty.TTY_PATH = os.ttyname(0)
+            code = child()
+        finally:
+            os._exit(code)
+    deadline = time.monotonic() + 15
+    shown, seen = b"", 0
+    try:
+        for marker, reply in exchange:
+            while shown.find(marker, seen) < 0 and time.monotonic() < deadline:
+                if select.select([master], [], [], 0.5)[0]:
+                    try:
+                        shown += os.read(master, 4096)
+                    except OSError:
+                        break
+            at = shown.find(marker, seen)
+            assert at >= 0, f"never saw {marker!r} after: {shown[seen:][-500:]!r}"
+            seen = at + len(marker)
+            if isinstance(reply, bytes):
+                os.write(master, reply)
+            else:
+                reply()
+        shown = _read_until(master, b"\0", shown, deadline)  # to the child's exit
+    finally:
+        code = _reap(pid, deadline)
+        os.close(master)
+    return code, shown
+
+
+_SCOPED_SUFFIX = b"[y/N/a/d]  (a = allow all for this session, d = deny all for this session): "
+
+
+def _ask_for_a_command(session_dir: pathlib.Path) -> int:
+    """Put one command approval to the terminal; the exit code is 0 when it was approved."""
+    prompts = operator_prompts.OperatorPrompts(
+        approver=interact.build_approver(session_dir),
+        journal=event_log.EventSink(session_dir / "logs.jsonl").emit,
+        session_dir=session_dir,
+    )
+    return (
+        0
+        if prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE).approved
+        else 13
+    )
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize(
+    ("last", "code"),
+    [(b"y\n", 0), (b"\n", 13), (b"\x04", 13)],
+    ids=["y", "empty-line", "end-of-input"],
+)
+def test_an_approval_asks_again_at_a_line_it_did_not_offer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, last: bytes, code: int
+) -> None:
+    """`use cat instead please` at an approval denied the command as if it were a no."""
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+    again = b"  \x1b[2mgive one option: " + _SCOPED_SUFFIX + b"\x1b[0m"
+
+    ended, shown = _type_at_prompts(
+        lambda: _ask_for_a_command(tmp_path),
+        (_SCOPED_SUFFIX, b"use cat instead please\n"),
+        (again, b"yolo\n"),
+        (again, last),
+    )
+
+    assert ended == code, shown
+    assert shown.count(b"give one option") == 2, shown
+    rows = [json.loads(line) for line in (tmp_path / "logs.jsonl").read_text().splitlines()]
+    assert [row["type"] for row in rows] == ["approval.prompt", "approval.answer"]
+    assert (rows[1]["approved"], rows[1]["standing"]) == (code == 0, False)
+    assert "cat instead" not in json.dumps(rows)
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize(
+    ("stopped", "code", "source"), [(False, 0, "frontend"), (True, 13, "stdin")]
+)
+def test_a_repeated_approval_ends_as_the_first_one_does(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stopped: bool,
+    code: int,
+    source: str,
+) -> None:
+    """An answer from another surface, or a stop, ends the prompt that was asked again."""
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+    process.write_worker_pid(tmp_path, os.getpid(), execution="e1")
+
+    def end_it() -> None:
+        if stopped:
+            sessions_ipc.request_stop(tmp_path, "e1", now=True)
+            return
+        asked = session_state.open_approval(tmp_path)
+        assert asked is not None
+        assert ipc_approvals.write_answer(tmp_path, asked.id, "yes")
+
+    ended, shown = _type_at_prompts(
+        lambda: _ask_for_a_command(tmp_path),
+        (_SCOPED_SUFFIX, b"what does it do?\n"),
+        (b"give one option: " + _SCOPED_SUFFIX, end_it),
+    )
+
+    assert ended == code, shown
+    assert (b"answered elsewhere" in shown) is not stopped, shown
+    rows = [json.loads(line) for line in (tmp_path / "logs.jsonl").read_text().splitlines()]
+    assert rows[-1]["type"] == "approval.answer" and rows[-1]["source"] == source
+
+
+@pytest.mark.parametrize("typed", ["what?\n", "what?"], ids=["line", "no-newline"])
+def test_a_closed_stdin_ends_an_approval_asked_again(typed: str) -> None:
+    """With no terminal to open, the prompt reads stdin: its end answers, and nothing loops."""
+    code = (
+        "from agent6.ui import keymap\n"
+        "from agent6.ui.cli import interact\n"
+        "choices = keymap.offered(('yes', 'session', 'no', 'session-deny'))\n"
+        "answer = interact.default_stdin_approver('Allow run_command: ls', choices)\n"
+        "raise SystemExit(0 if answer is None else 13)\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        input=typed,
+        capture_output=True,
+        start_new_session=True,
+        check=False,
+        text=True,
+        timeout=60,
+    )
+    suffix = _SCOPED_SUFFIX.decode()
+    assert proc.returncode == 0, proc.stderr[-500:]
+    assert proc.stdout == f"? Allow run_command:\n\n    ls\n\n  {suffix}  give one option: {suffix}"
+
+
+@pytest.mark.needs_pty
+def test_a_question_takes_the_text_an_approval_asks_again_at() -> None:
+    """An `ask_user` question with options still takes free text as its answer."""
+
+    def child() -> int:
+        question = schema.UserQuestion(question="Which theme?", options=("alpha", "beta"))
+        return 0 if interact.default_stdin_questioner((question,)) == ("neither",) else 13
+
+    code, shown = _type_at_prompts(child, (b"2) beta", b"neither\n"))
+    assert code == 0 and b"give one option" not in shown, shown
+
+
+@pytest.mark.needs_pty
+def test_a_number_picks_when_the_uncommitted_changes_question_asks_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The question asked again lists the same numbered choices on the terminal."""
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+
+    def child() -> int:
+        prompts = operator_prompts.OperatorPrompts(
+            questioner=interact.build_questioner(tmp_path), session_dir=tmp_path
+        )
+        choice = preflight.ask_dirty_tree_choice(
+            lambda question: prompts.ask((question,)).answers[0],
+            preflight.dirty_tree_question(["a.py"]),
+        )
+        return 0 if choice == "include" else 13
+
+    options = b"  1) stash\r\n  2) include\r\n  3) cancel\r\n> "
+    code, shown = _type_at_prompts(
+        child, (options, b"stahs\n"), (b"\ngive one option:\r\n" + options, b"2\n")
+    )
+    assert code == 0, shown
+
+
+@pytest.mark.needs_pty
+def test_the_empty_answer_question_asks_again_at_another_word() -> None:
+    """`yse` at `Send an empty answer? [y/N]` started the question over, as a no does."""
+
+    def child() -> int:
+        question = schema.UserQuestion(question="Which port?")
+        return 0 if interact.default_stdin_questioner((question,)) == ("",) else 13
+
+    code, shown = _type_at_prompts(
+        child,
+        (b"Which port?", b"\n"),
+        (b"Send an empty answer? [y/N]: ", b"yse\n"),
+        (b"\ngive one option: [y/N]: ", b"y\n"),
+    )
+    assert code == 0 and shown.count(b"Which port?") == 1, shown
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize(
+    ("last", "away", "allowed"),
+    [(b"a\n", "", True), (b"d\n", "deny", False), (b"w\n", "wait", False), (b"\n", "wait", False)],
+    ids=["approve", "deny", "wait", "empty-line"],
+)
+def test_the_detach_menu_asks_again_with_its_own_line(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    last: bytes,
+    away: str,
+    allowed: bool,
+) -> None:
+    """A mistyped away mode at a detach was recorded as `wait`."""
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+    options = b"[w]ait for a reattached front-end / [a]pprove all / [d]eny all? [w]: "
+
+    def child() -> int:
+        interact.prompt_detach_away_mode(tmp_path, (ipc_approvals.COMMAND_SCOPE,))
+        return 0
+
+    code, shown = _type_at_prompts(
+        child, (b"  While away: " + options, b"dney\n"), (b"\n  give one option: " + options, last)
+    )
+
+    assert code == 0, shown
+    assert ipc_approvals.away_mode(tmp_path) == away
+    assert ipc_approvals.session_allow_set(tmp_path, ipc_approvals.COMMAND_SCOPE) is allowed
 
 
 @pytest.mark.needs_dev_tty

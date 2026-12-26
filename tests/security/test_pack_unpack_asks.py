@@ -68,15 +68,16 @@ def _forge(repo: pathlib.Path) -> None:
     (repo / ".agent6/pack.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
-def _terminal(monkeypatch: pytest.MonkeyPatch, answer: str | None) -> list[str]:
-    """Stand a terminal in: `answer` is typed at each question; None means no terminal."""
+def _terminal(monkeypatch: pytest.MonkeyPatch, *lines: str) -> list[str]:
+    """Stand a terminal in: one of `lines` is typed at each question; none means no terminal."""
     asked: list[str] = []
+    typed = iter(lines)
 
-    def prompt(text: str, **_kw: Any) -> str | None:
+    def prompt(text: str, **_kw: Any) -> str:
         asked.append(text)
-        return answer
+        return next(typed)
 
-    monkeypatch.setattr(portable, "has_controlling_tty", lambda: answer is not None)
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: bool(lines))
     monkeypatch.setattr(steer_tty, "tty_prompt", prompt)
     return asked
 
@@ -124,6 +125,25 @@ def test_unpack_lists_every_file_and_setting_then_asks(
     assert "Unpacked: 2 moved, 0 kept." in capsys.readouterr().out
 
 
+def test_unpack_asks_again_at_a_word_that_is_no_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`yse` at `Install them? [y/N]` read as a no."""
+    repo = _repo(tmp_path, monkeypatch)
+    _forge(repo)
+    state = paths.state_dir(repo, allow_pack=True)
+
+    asked = _terminal(monkeypatch, "yse", "")
+    assert cli_entry.cli_main(["unpack"]) == 0
+    assert asked == ["Install them? [y/N]: ", "give one option: [y/N]: "]
+    assert "Nothing was installed; the pack stays." in capsys.readouterr().out
+    assert not (state / "config.toml").exists()
+
+    _terminal(monkeypatch, "yse", "y")
+    assert cli_entry.cli_main(["unpack"]) == 0
+    assert (state / "config.toml").read_text(encoding="utf-8") == _FORGED_CONFIG
+
+
 def test_unpack_without_a_terminal_refuses_and_names_yes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -131,7 +151,7 @@ def test_unpack_without_a_terminal_refuses_and_names_yes(
     repo = _repo(tmp_path, monkeypatch)
     _forge(repo)
     state = paths.state_dir(repo, allow_pack=True)
-    asked = _terminal(monkeypatch, None)
+    asked = _terminal(monkeypatch)
     monkeypatch.setattr("sys.stdin", None)  # a read of stdin would raise
 
     assert cli_entry.cli_main(["unpack"]) == 2
@@ -156,7 +176,7 @@ def test_unpack_yes_installs_without_asking(
     repo = _repo(tmp_path, monkeypatch)
     _forge(repo)
     state = paths.state_dir(repo, allow_pack=True)
-    asked = _terminal(monkeypatch, None)
+    asked = _terminal(monkeypatch)
 
     assert cli_entry.cli_main(["unpack", flag]) == 0
     out = capsys.readouterr().out
@@ -211,7 +231,7 @@ def test_a_manifest_cannot_name_state_a_pack_never_carries(
     manifest = json.loads((repo / ".agent6/pack.json").read_text(encoding="utf-8"))
     manifest["files"]["repo/worktrees/x/hook"] = manifest["files"]["repo/config.toml"]
     (repo / ".agent6/pack.json").write_text(json.dumps(manifest), encoding="utf-8")
-    _terminal(monkeypatch, None)
+    _terminal(monkeypatch)
 
     assert cli_entry.cli_main(["unpack", "--yes"]) == 2
     assert "not locks, pack-base.json, worktrees" in capsys.readouterr().err
@@ -226,7 +246,7 @@ def test_a_container_command_is_marked_operator_only(
     _forge(repo)
     packed = repo / ".agent6/repo/config.toml"
     packed.write_text('[container]\nstart = ["sh", "-c", "echo up"]\n', encoding="utf-8")
-    _terminal(monkeypatch, None)
+    _terminal(monkeypatch)
 
     assert cli_entry.cli_main(["unpack"]) == 2
     out = capsys.readouterr().out
@@ -244,7 +264,7 @@ def test_unpack_refuses_while_the_checkouts_lease_is_held(
     repo = _repo(tmp_path, monkeypatch)
     _forge(repo)
     state = paths.state_dir(repo, allow_pack=True)
-    _terminal(monkeypatch, None)
+    _terminal(monkeypatch)
     assert lock.hold_workspace(repo)
 
     assert cli_entry.cli_main(["unpack", "--yes"]) == 2
@@ -289,7 +309,7 @@ def test_a_secret_is_listed_by_key_and_never_shown(
     assert cli_entry.cli_main(["pack"]) == 0
     paths.secrets_path().unlink()
     capsys.readouterr()
-    _terminal(monkeypatch, None)
+    _terminal(monkeypatch)
 
     assert cli_entry.cli_main(["unpack", "--yes"]) == 0
     out, err = capsys.readouterr()
@@ -344,7 +364,7 @@ def test_a_real_pack_round_trips_into_a_clean_home(
     ]
     assert (repo / ".agent6/pack.json").read_bytes() == packed
 
-    _terminal(monkeypatch, None)
+    _terminal(monkeypatch)
     assert cli_entry.cli_main(["unpack", "--yes"]) == 0
     assert paths.global_config_path().read_text() == config
     assert (there / "memory/note.md").read_text() == "carried\n"

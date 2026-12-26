@@ -84,22 +84,27 @@ def answer_entry(answer: str) -> Answer:
 # A yes-or-no question's rows.
 YES_NO = offered(("yes", "no"))
 
+# What a CLI prompt starts with when it asks again, after a line that matched no answer.
+ASK_AGAIN = "give one option:"
 
-def answer_for(typed: str, choices: tuple[Answer, ...]) -> str:
-    """Match an offered letter, label or alias, else return "no".
+
+def answer_for(typed: str, choices: tuple[Answer, ...]) -> str | None:
+    """Match an offered letter, label or alias.
 
     Args:
         typed: The operator's reply; case and surrounding whitespace are ignored.
-        choices: The rows the prompt offers; an answer it does not offer denies.
+        choices: The rows the prompt offers.
 
     Returns:
-        The bridge value.
+        The bridge value, "no" for an empty line; None for a line that matches no row.
     """
     word = typed.strip().lower()
+    if not word:
+        return "no"
     for entry in choices:
         if word in (entry.key, entry.label, entry.display_label, *entry.aliases):
             return entry.answer
-    return "no"
+    return None
 
 
 def approval_prompt_suffix(choices: tuple[Answer, ...]) -> str:

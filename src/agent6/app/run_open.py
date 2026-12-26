@@ -316,8 +316,10 @@ def settle_dirty_tree(
     elif cfg.git.dirty_tree == "include":
         choice = "include"
     else:
-        question = preflight.dirty_tree_question(dirty.modified, unmerged_run=dirty.unmerged_run)
-        choice = preflight.dirty_tree_choice(prompts.ask((question,)).answers[0])
+        choice = preflight.ask_dirty_tree_choice(
+            lambda question: prompts.ask((question,)).answers[0],
+            preflight.dirty_tree_question(dirty.modified, unmerged_run=dirty.unmerged_run),
+        )
         stash_pop = stash_pop or choice == "stash"
     if choice == "cancel":
         settle = (

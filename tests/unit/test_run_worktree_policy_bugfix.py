@@ -14,6 +14,7 @@ without asking.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import pathlib
 import subprocess
 
@@ -113,12 +114,15 @@ def _patch_common(
         monkeypatch.setattr(session_runtime, "build_session_providers", _stop)
 
 
-def _answering_frontend(monkeypatch: pytest.MonkeyPatch, answer: str) -> list[schema.UserQuestion]:
-    """Return a front-end that can ask and answers every question with the answer.
+def _answering_frontend(
+    monkeypatch: pytest.MonkeyPatch, *answers: str
+) -> list[schema.UserQuestion]:
+    """Return a front-end that can ask and gives the answers in order, the last one from then on.
 
     The list the asked questions land in comes with it.
     """
     asked: list[schema.UserQuestion] = []
+    replies = itertools.chain(answers, itertools.repeat(answers[-1]))
     real = run.session_frontend
 
     def _frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> object:
@@ -130,7 +134,7 @@ def _answering_frontend(monkeypatch: pytest.MonkeyPatch, answer: str) -> list[sc
             ) -> operator_prompts.QuestionAnswer:
                 asked.extend(request.questions)
                 return operator_prompts.QuestionAnswer(
-                    tuple(answer for _ in request.questions), "stdin"
+                    tuple(next(replies) for _ in request.questions), "stdin"
                 )
 
             return _ask
@@ -240,12 +244,36 @@ def test_answer_include_starts_with_the_changes_in_place(
     assert _git(repo, "stash", "list") == ""
 
 
-@pytest.mark.parametrize("answer", ["cancel", "", "no idea"])
+def test_an_answer_that_names_no_choice_is_asked_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`stahs` at the question about uncommitted changes parked the run, as `cancel` does."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+    (repo / "seed.txt").write_text("edited\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+    _patch_common(monkeypatch, _runnable_cfg(git_config.GitConfig()), stop_after_policy=True)
+    asked = _answering_frontend(monkeypatch, "stahs", ":", "stash")
+
+    with pytest.raises(_Stop):
+        run._cmd_run((), "do a thing")
+
+    assert "seed.txt" in asked[0].question
+    again = schema.UserQuestion(question="give one option:", options=("stash", "include", "cancel"))
+    assert asked[1:] == [again, again]
+    assert _seen_at_stop[-1] is True
+    assert (repo / "seed.txt").read_text(encoding="utf-8") == "edited\n"
+
+
+@pytest.mark.parametrize(
+    "answers", [("cancel",), ("",), ("no idea", ""), ("no idea", "cancel")], ids=str
+)
 def test_answer_cancel_parks_the_run_with_its_task(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    answer: str,
+    answers: tuple[str, ...],
 ) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -253,11 +281,11 @@ def test_answer_cancel_parks_the_run_with_its_task(
     (repo / "seed.txt").write_text("edited\n", encoding="utf-8")
     monkeypatch.chdir(repo)
     _patch_common(monkeypatch, _runnable_cfg(git_config.GitConfig()), stop_after_policy=True)
-    _answering_frontend(monkeypatch, answer)
+    asked = _answering_frontend(monkeypatch, *answers)
 
     rc = run._cmd_run((), "do a thing")
 
-    assert rc == 2
+    assert rc == 2 and len(asked) == len(answers)
     err = capsys.readouterr().err
     assert "PARKED: the working tree has uncommitted changes to tracked files" in err
     (session_dir,) = _session_dirs(paths.state_dir(repo))

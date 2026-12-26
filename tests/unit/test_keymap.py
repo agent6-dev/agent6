@@ -41,9 +41,9 @@ def test_stdin_accepts_the_displayed_label_only_where_offered() -> None:
     for choices in (_SCOPED, host):
         for entry in choices:
             assert keymap.answer_for(f" {entry.display_label.upper()} ", choices) == entry.answer
-    assert keymap.answer_for("allow all for this session", host) == "no"
-    assert keymap.answer_for("deny host for this session", _SCOPED) == "no"
-    assert keymap.answer_for("allow all for this session", keymap.YES_NO) == "no"
+    assert keymap.answer_for("allow all for this session", host) is None
+    assert keymap.answer_for("deny host for this session", _SCOPED) is None
+    assert keymap.answer_for("allow all for this session", keymap.YES_NO) is None
 
 
 def test_a_hosts_ask_names_the_host_on_its_standing_answers() -> None:
@@ -57,27 +57,28 @@ def test_a_hosts_ask_names_the_host_on_its_standing_answers() -> None:
     assert keymap.answer_for("allow host", host) == "session"
     assert keymap.answer_for("deny host", host) == "session-deny"
     assert keymap.answer_for("deny unlisted", host) == "deny-unlisted"
-    assert keymap.answer_for("allow all", host) == "no"
-    assert keymap.answer_for("deny all", host) == "no"
+    assert keymap.answer_for("allow all", host) is None
+    assert keymap.answer_for("deny all", host) is None
     assert keymap.answer_for("unlisted", host) == "deny-unlisted"
-    assert keymap.answer_for("unlisted", _SCOPED) == "no"
+    assert keymap.answer_for("unlisted", _SCOPED) is None
 
 
 def test_deny_unlisted_has_no_letter_and_a_bare_enter_never_means_it() -> None:
     """The fifth answer is typed as its word; an empty line stays the safe "no"."""
     host = keymap.offered(fetch.ANSWERS, host=True)
-    for typed in ("u", "", " ", "\n"):
+    assert keymap.answer_for("u", host) is None
+    for typed in ("", " ", "\n"):
         assert keymap.answer_for(typed, host) == "no", repr(typed)
 
 
 def test_a_prompt_offers_only_the_answers_it_lists() -> None:
-    """A prompt with no "allow once" shows no `y`, and its letter denies."""
+    """A prompt with no "allow once" shows no `y`, and its letter answers nothing."""
     choices = keymap.offered(("session", "no", "session-deny"), host=True)
     assert keymap.approval_prompt_suffix(choices) == (
         "[N/a/d]  (a = allow host for this session, d = deny host for this session): "
     )
-    assert keymap.answer_for("y", choices) == "no"
-    assert keymap.answer_for("allow", choices) == "no"
+    assert keymap.answer_for("y", choices) is None
+    assert keymap.answer_for("allow", choices) is None
     assert keymap.answer_for("allow host", choices) == "session"
 
 
@@ -96,24 +97,26 @@ def test_typed_labels_keep_the_scope_of_the_offered_answer() -> None:
     assert keymap.answer_for(" Allow All ", _SCOPED) == "session"
     assert keymap.answer_for("deny", _SCOPED) == "no"
     assert keymap.answer_for("deny all", _SCOPED) == "session-deny"
-    assert keymap.answer_for("deny", keymap.offered(("session-deny",))) == "no"
-    assert keymap.answer_for("allow host", _SCOPED) == "no"
+    assert keymap.answer_for("deny", keymap.offered(("session-deny",))) is None
+    assert keymap.answer_for("allow host", _SCOPED) is None
 
 
-def test_anything_else_denies() -> None:
-    """`[y/N]` says so: the default answer is the safe one."""
-    for typed in ("n", "", "   ", "maybe", "yolo"):
+def test_an_empty_line_denies_and_an_unknown_word_answers_nothing() -> None:
+    """`[y/N]` names the default, the safe answer; a word it does not offer read as that no."""
+    for typed in ("n", "", "   "):
         assert keymap.answer_for(typed, _SCOPED) == "no"
+    for typed in ("maybe", "yolo", "yse", "y please"):
+        assert keymap.answer_for(typed, _SCOPED) is None
 
 
 def test_a_scoped_answer_needs_a_scoped_prompt() -> None:
-    """A prompt nobody may answer for the session takes `a` as the letter it is, which denies."""
-    assert keymap.answer_for("a", keymap.YES_NO) == "no"
-    assert keymap.answer_for("d", keymap.YES_NO) == "no"
+    """At a prompt nobody may answer for the session, `a` and `d` answer nothing."""
+    assert keymap.answer_for("a", keymap.YES_NO) is None
+    assert keymap.answer_for("d", keymap.YES_NO) is None
     assert keymap.answer_for("y", keymap.YES_NO) == "yes"
     assert keymap.answer_for("allow", keymap.YES_NO) == "yes"
-    assert keymap.answer_for("allow all", keymap.YES_NO) == "no"
-    assert keymap.answer_for("deny all", keymap.YES_NO) == "no"
+    assert keymap.answer_for("allow all", keymap.YES_NO) is None
+    assert keymap.answer_for("deny all", keymap.YES_NO) is None
 
 
 def test_the_web_draws_the_answers_from_the_table() -> None:

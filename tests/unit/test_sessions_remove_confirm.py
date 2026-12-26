@@ -81,6 +81,7 @@ def cli_under_pty(argv: list[str], *, stdout: pathlib.Path | None = None) -> tup
         try:
             if stdout is not None:
                 os.dup2(os.open(stdout, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644), 1)
+            steer_tty.TTY_PATH = os.ttyname(0)  # a jail has no /dev/tty node
             # The pty, in place of the streams pytest captured.
             sys.stdin = open(0, closefd=False)  # noqa: SIM115  # held until the child exits
             sys.stdout = open(1, "w", closefd=False)  # noqa: SIM115  # held until the child exits
@@ -147,6 +148,31 @@ def test_a_bare_remove_on_a_terminal_names_the_session_and_asks(
     assert layout.session_dir.exists() is not deleted
     assert bool(ref_read.chain_tip(tmp_path, ref_read.chain_ref_for(_ID))) is not deleted
     assert (f"removed {_ID}" in after) is deleted
+    assert ("nothing was deleted" in after) is not deleted
+
+
+@pytest.mark.parametrize(("last", "deleted"), [(b"\n", False), (b"y\n", True)])
+@pytest.mark.needs_pty
+def test_remove_asks_again_at_a_word_that_is_no_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, last: bytes, deleted: bool
+) -> None:
+    """`yse` at `Delete it? [y/N]` read as a no."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+    layout = _ended_unmerged_run(tmp_path)
+    pid, master = cli_under_pty(["sessions", "remove"])
+    try:
+        assert read_pty(master, b"[y/N]: ").endswith("Delete it? [y/N]: ")
+        os.write(master, b"yse\n")
+        again = read_pty(master, b"[y/N]: ")
+        assert again == "yse\r\ngive one option: [y/N]: "
+        assert layout.session_dir.exists()
+        os.write(master, last)
+        after = read_pty(master, b"\x00", seconds=10.0)  # drain to the child's exit
+        assert reap(pid) == 0
+    finally:
+        os.close(master)
+    assert layout.session_dir.exists() is not deleted
     assert ("nothing was deleted" in after) is not deleted
 
 

@@ -407,14 +407,14 @@ def test_mcp_serve_has_no_operator_and_reads_no_stdin(
 # A `y` pressed on the ask.
 
 
-def test_y_on_the_ask_is_a_deny_at_the_terminal_and_the_bridge() -> None:
+def test_y_on_the_ask_answers_nothing_at_the_terminal_and_denies_at_the_bridge() -> None:
     choices = keymap.offered(host_gate.COMMAND_ANSWERS, host=True)
     assert [c.label for c in choices] == ["allow host", "deny", "deny host", "deny unlisted"]
     assert keymap.approval_prompt_suffix(choices) == (
         "[N/a/d]  (a = allow host for this session, d = deny host for this session, "
         "unlisted = deny unlisted for this session): "
     )
-    assert keymap.answer_for("y", choices) == "no"
+    assert keymap.answer_for("y", choices) is None
     assert ipc_approvals.record_answer(None, "yes", "host.pypi.org", host_gate.COMMAND_ANSWERS) == (
         ipc_approvals.Verdict(approved=False, standing=False)
     )

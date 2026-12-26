@@ -5,7 +5,6 @@ from __future__ import annotations
 import pathlib
 
 from agent6 import errors, grammar, pack, paths, portable
-from agent6.ui import keymap
 from agent6.ui.cli import common, steer_tty
 from agent6.vcs.git import status_read
 
@@ -109,11 +108,7 @@ def cmd_unpack(*, yes: bool = False) -> int:
                 " --yes to install what is listed above."
             )
             return 2
-        typed = steer_tty.tty_prompt(
-            f"Install them? {keymap.approval_prompt_suffix(keymap.YES_NO)}",
-            fall_back_to_stdin=False,
-        )
-        if keymap.answer_for(typed or "", keymap.YES_NO) != "yes":
+        if not steer_tty.tty_confirm("Install them?"):
             print("Nothing was installed; the pack stays.")
             return 0
     result = pack.unpack(root, shown=preview)

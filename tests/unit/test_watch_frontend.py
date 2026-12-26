@@ -447,6 +447,26 @@ def test_an_answer_typed_at_the_attach_prompt_is_written(tmp_path: pathlib.Path)
 
 
 @pytest.mark.needs_dev_tty
+def test_attach_writes_no_answer_for_a_line_it_asks_again_at(tmp_path: pathlib.Path) -> None:
+    """A line the approval did not offer was written as a no, which the worker read."""
+    process.write_worker_pid(tmp_path, os.getpid())
+    _write_log(tmp_path / "logs.jsonl", [{"type": "session.start"}, _OPEN_APPROVAL])
+    answer = ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer"
+    pid, master = _attach_under_pty(tmp_path)
+    try:
+        assert b"[y/N/a/d]" in _read_pty(master, b"[y/N/a/d]")
+        os.write(master, b"use cat instead please\n")
+        assert b"give one option: [y/N/a/d]" in _read_pty(master, b"[y/N/a/d]")
+        assert not answer.exists()
+        os.write(master, b"y\n")
+        tail_out = _read_pty(master, b"DONE")
+        assert _reap(pid) == 0, tail_out[-300:]
+    finally:
+        os.close(master)
+    assert answer.read_text(encoding="utf-8") == "yes"
+
+
+@pytest.mark.needs_dev_tty
 def test_a_worker_that_dies_ends_the_attach_prompt(tmp_path: pathlib.Path) -> None:
     """Attach drops an open prompt once the worker is gone, and writes no answer for it.
 
