@@ -471,6 +471,11 @@ class Group:
             if not entry.current():
                 raise launch.LaunchError(f"launch directory replaced: {entry.path}")
 
+    def launching(self) -> bool:
+        """Return whether an attempt has yet to settle, so it may still write into the groups."""
+        with self._lock:
+            return self.remaining > 0
+
     def settle(self, keep: Callable[[pathlib.Path, str], None]) -> None:
         """Release only empty groups this dispatch made, never shared repo directories."""
         with self._lock:

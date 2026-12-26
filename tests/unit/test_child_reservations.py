@@ -14,9 +14,18 @@ from unittest import mock
 
 import pytest
 
-from agent6 import child_records, paths
+from agent6 import child_records, kinds, paths
 from agent6.app import worktrees
-from agent6.app.parallel import children, directories, launch, trees, wait
+from agent6.app.parallel import (
+    child_runtime,
+    children,
+    directories,
+    launch,
+    preparation,
+    trees,
+    wait,
+)
+from agent6.app.parallel import resume as child_resume
 from agent6.app.session import setup
 from agent6.config import model
 from agent6.harness import loop_snapshot
@@ -109,6 +118,54 @@ row = {"type": "session.start", "worker_pid": os.getpid()}
         assert first.pid and first.spec.worktree.is_dir()
     else:
         assert first.end.error == "clone refused" and not root.exists()
+
+
+def test_an_imported_child_leaves_the_groups_to_a_sibling_still_launching(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A child imported while its sibling still launched removed the emptied launch directory.
+
+    The sibling then failed its group check.
+    """
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    cfg = model.Config.model_validate({"git": {"worktree": {"base_dir": str(tmp_path / "clones")}}})
+    state = paths.state_dir(repo)
+    root = worktrees.child_worktree_root(cfg, repo, "co-p1")
+    private = launch.launch_dir(state, "co-p1")
+    spec = child_records.ChildSpec(1, "co-p1-l1", root / "child-1", None, mode="reviewer")
+    # The second attempt is a sibling that has published nothing yet.
+    owner = directories.Group(2)
+    owner.open(cfg, repo, root, private)
+    session = wait.child_dir(state, spec.session_id, mode=spec.mode)
+    workspace = child_resume.Workspace(preparation.Attempt(spec, session, owner))
+
+    def spawn(
+        argv: list[str], cwd: pathlib.Path, **kwargs: object
+    ) -> tuple[pathlib.Path, int, str]:
+        record = child_env.create_record(repo, spec.session_id, parent="co", mode="reviewer")
+        with (record / "logs.jsonl").open("a") as log:
+            log.write('{"type":"session.stop","reason":"finish_session"}\n')
+        return record, 0, ""
+
+    result = child_runtime.run_child_to_completion(
+        spec,
+        "review",
+        cfg=cfg,
+        explicit_leaves=frozenset(),
+        origin=repo,
+        record_state=state,
+        group="co-p1",
+        parent="co",
+        runtime=child_runtime.ChildRuntime(spawn=spawn),
+        contract=kinds.ConversationContract(system="Review.", opening="Read.", max_turns=2),
+        workspace=workspace,
+    )
+    assert result.end.status == "finished", result
+    assert not spec.worktree.exists()
+    owner.check()
+    owner.settle(lambda path, why: pytest.fail(f"kept {path}: {why}"))
+    assert not root.exists() and not private.exists()
 
 
 def test_another_dispatch_can_use_the_repo_directory(

@@ -1417,6 +1417,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
     - cleanup descends through the open checkout, the state directory named by the receipt and the corresponding jail home, even if a command moves an ancestor during removal
     - cleanup unlinks the child's config and launch file relative to the open private group
     - cleanup then removes the emptied group and its launch directory, never the shared repo directories above them
+    - while a sibling is still starting, cleanup leaves both; the dispatch removes them, if empty, once its last sibling has started or failed to start
     - `sessions prune` looks for child and machine groups under the same worktree base and repo id, without creating either
     - the sweep skips a base or repo directory it cannot open and reports the first refusal
     - it opens each group, its clones and their `.git` directories relative to open parents, refusing links below the launch anchor

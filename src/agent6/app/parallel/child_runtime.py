@@ -556,4 +556,5 @@ def run_child_to_completion(
         origin=origin,
         group=group,
         reporter=reporter,
+        launching=workspace.attempt.group.launching,
     )

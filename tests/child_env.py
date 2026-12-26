@@ -128,9 +128,12 @@ def init_repo(repo: pathlib.Path) -> None:
 def workspace_unopened(
     spec: child_records.ChildSpec, record_state: pathlib.Path
 ) -> child_resume.Workspace:
-    """Return an attempt over no open group, for a stand-in spawner that never reads it."""
+    """Return an attempt over no open group, for a stand-in spawner that never reads it.
+
+    The group has no launch left to settle, as a real launch's group has once it returns.
+    """
     session = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
-    return child_resume.Workspace(preparation.Attempt(spec, session, directories.Group(1)))
+    return child_resume.Workspace(preparation.Attempt(spec, session, directories.Group(0)))
 
 
 def workspace(
@@ -146,7 +149,8 @@ def workspace(
 
     With `parent`, bind the kept clone as a dispatch binds a continuation's.
     """
-    owned = workspace_unopened(spec, record_state)
+    session = child_wait.child_dir(record_state, spec.session_id, mode=spec.mode)
+    owned = child_resume.Workspace(preparation.Attempt(spec, session, directories.Group(1)))
     root = spec.worktree.parent
     private = child_launch.launch_dir(paths.state_dir(origin), group)
     owned.attempt.group.open(cfg, origin, root, private)

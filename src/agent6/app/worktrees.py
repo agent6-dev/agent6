@@ -525,11 +525,13 @@ def cleanup(
     launch_dir: pathlib.Path,
     cfg: config_model.Config,
     note_keep: Callable[[pathlib.Path, str], None] = lambda _path, _why: None,
+    launching: Callable[[], bool] = lambda: False,
 ) -> None:
     """Tear down an imported child's clone, launch files and the state its receipt names.
 
-    Best-effort. The group dir and the group's launch dir go once empty; the directories above
-    them stay, since another dispatch may hold them open.
+    Best-effort. The group dir and the group's launch dir go once empty and no sibling is still
+    launching, else the dispatch's last settle removes them; the directories above them stay,
+    since another dispatch may hold them open.
 
     Args:
         spec: The child whose import succeeded.
@@ -539,6 +541,7 @@ def cleanup(
         note_keep: Receives the path and reason when cleanup stops.
         launch_dir: The group's private launch dir.
         cfg: The run's config.
+        launching: Whether a sibling in the same dispatch has yet to settle its launch.
     """
     records = child_sessions(record_state, spec.session_id)
     if any(process.worker_is_alive(record) for record in records):
@@ -585,10 +588,13 @@ def cleanup(
             for entry in (clone, *files):
                 path = entry.path
                 entry.remove()
-            for level in (private, group):
-                if level is not None:
-                    path = level.path
-                    level.remove_group()
+            # A sibling still launching writes into both groups: the dispatch's last settle
+            # removes them.
+            if not launching():
+                for level in (private, group):
+                    if level is not None:
+                        path = level.path
+                        level.remove_group()
         except errors.GitError as exc:
             note_keep(path, f"git could not check its commits: {exc}")
         except (OSError, child_dispatch.DispatchRecordError, child_launch.LaunchError) as exc:

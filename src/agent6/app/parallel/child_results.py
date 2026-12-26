@@ -7,7 +7,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pathlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from agent6 import budget_usage, child_records, paths, terminal
 from agent6.app import compare as app_compare
@@ -44,6 +44,7 @@ def finish_import(
     origin: pathlib.Path,
     group: str,
     reporter: app_reporter.Reporter,
+    launching: Callable[[], bool] = lambda: False,
 ) -> child_records.ChildResult:
     """Finish an imported child: carry its memory back, clean its clone, read its outcome.
 
@@ -54,6 +55,7 @@ def finish_import(
         origin: The repository.
         group: The group the child belongs to.
         reporter: Receives the notes.
+        launching: Whether a sibling in the same dispatch has yet to settle its launch.
 
     Returns:
         The child's result over the imported dir, its usage read from its record.
@@ -90,6 +92,7 @@ def finish_import(
             record_state=record_state,
             launch_dir=child_launch.launch_dir(own_state, group),
             cfg=cfg,
+            launching=launching,
         )
     scan = session_log.scan_session_log(dest / sessions_layout.LOGS_NAME)
     if scan.stop_reason == "setup_command_failed" and scan.setup_output:
