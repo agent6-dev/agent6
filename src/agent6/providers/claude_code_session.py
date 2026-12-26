@@ -68,6 +68,7 @@ class Session:
     Attributes:
         proc: The child.
         private_dir: The child's cwd, holding the system prompt file.
+        set_model: The command that sets another model, for one the CLI does not accept.
         system: agent6's system prompt at the spawn, without what `system_text` adds.
         tools: The tools the child was spawned with.
         lines: The reader thread's queue; None marks stdout's EOF.
@@ -90,6 +91,7 @@ class Session:
 
     proc: subprocess.Popen[bytes]
     private_dir: pathlib.Path
+    set_model: str
     system: str
     tools: list[provider_types.ToolDefinition]
     lines: queue.Queue[dict[str, Any] | None]

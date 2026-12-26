@@ -216,22 +216,28 @@ def validate_configured_model(cfg: config_model.Config, role: kinds.BuiltinRole)
     )
 
 
-def configured_model_refusal(v: ModelValidation, role: str) -> str:
+def configured_model_refusal(
+    v: ModelValidation, cfg: config_model.Config, role: kinds.BuiltinRole
+) -> str:
     """Return the refusal for a configured role model that its provider does not list.
 
     Args:
         v: A refused `validate_configured_model` outcome.
-        role: The role.
+        cfg: The effective config.
+        role: The role checked. The refusal names the entry that sets its model.
 
     Returns:
-        One line naming the model, its closest known ids and the fix.
+        One line naming the model, its closest known ids and the command that sets another.
     """
     model = v.unknown[0]
+    entry = cfg.models.source_role(role)
+    route = cfg.models.resolve(role)
+    provider = route.provider if route is not None else ""
     close = v.suggestions.get(model, ())
     suffix = f" Closest: {', '.join(close)}." if close else ""
     return (
-        f"configured models.{role}.model {model!r} is not in its provider's model"
-        f" listing (checked live).{suffix} Fix it in your config."
+        f"configured models.{entry}.model {model!r} is not in its provider's model listing"
+        f" (checked live).{suffix} Set one with: agent6 model {entry} {provider}/<model>"
     )
 
 

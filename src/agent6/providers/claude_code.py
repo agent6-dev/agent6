@@ -178,6 +178,7 @@ class ClaudeCodeProvider:
         effort: The reasoning effort passed on argv.
         transcript_sink: Where each round is recorded.
         provider_name: The configured provider entry; empty for an unnamed direct client.
+        role: The `[models]` entry that names the model.
         budget: The run's tracker; None skips metering.
         context_tokens: The model's window; a live context near it restarts the session.
     """
@@ -189,6 +190,7 @@ class ClaudeCodeProvider:
     transcript_sink: provider_types.TranscriptRecorder | None = None
     budget: agent6_budget.BudgetTracker | None = None
     provider_name: str = ""
+    role: str = "default"
     context_tokens: int | None = None
     # The live session; a list, since the dataclass is frozen.
     _cell: list[claude_code_session.Session | None] = dataclasses.field(
@@ -388,6 +390,7 @@ class ClaudeCodeProvider:
         s = claude_code_session.Session(
             proc=proc,
             private_dir=private_dir,
+            set_model=f"agent6 model {self.role} {self.provider_name}/<model>",
             system=system,
             tools=tools,
             lines=queue.Queue(),

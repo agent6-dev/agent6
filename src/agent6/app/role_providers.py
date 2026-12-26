@@ -214,6 +214,7 @@ def build_role_provider(
         entry,
         model,
         rm.level,
+        role=cfg.models.source_role(role),
         setting_keys=transport.SettingKeys(
             temperature=f"models.{cfg.models.source_role(role, 'temperature')}.temperature",
             effort=f"models.{cfg.models.source_role(role, 'effort')}.effort",
@@ -250,6 +251,7 @@ def _provider_from_entry(
     model: str,
     effort: kinds.EffortLevel | None,
     *,
+    role: str,
     setting_keys: transport.SettingKeys,
     transcript_sink: provider_types.TranscriptRecorder | None,
     budget: agent6_budget.BudgetTracker,
@@ -262,6 +264,7 @@ def _provider_from_entry(
         entry: The parsed entry.
         model: The model id.
         effort: The default reasoning effort, or None.
+        role: The `[models]` entry that names the model.
         setting_keys: The sampling keys that supply the role and any panel overrides.
         transcript_sink: The recorder the provider's round-trips go to.
         budget: The tracker the provider bills.
@@ -293,6 +296,7 @@ def _provider_from_entry(
             transcript_sink=transcript_sink,
             budget=budget,
             provider_name=provider_name,
+            role=role,
             context_tokens=models_registry.context_window(provider_name, model),
         )
 

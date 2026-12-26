@@ -1275,10 +1275,11 @@ def test_factory_builds_the_provider_and_refuses_effort_off(tmp_path: pathlib.Pa
         cfg("low"), "worker", transcript_sink=sink, budget=_budget()
     )
     assert isinstance(provider, claude_code.ClaudeCodeProvider)
-    assert (provider.binary, provider.effort, provider.model) == (
+    assert (provider.binary, provider.effort, provider.model, provider.role) == (
         "/opt/claude",
         "low",
         "claude-haiku-4-5",
+        "default",
     )
     assert provider.context_tokens == 200_000
     parent = cfg("high")
@@ -1594,26 +1595,32 @@ def test_result_and_stderr_error_text_is_scrubbed(tmp_path: pathlib.Path) -> Non
     assert email not in str(exc.value) and "<operator-email>" in str(exc.value)
 
 
-def test_a_result_with_an_api_error_status_carries_it(tmp_path: pathlib.Path) -> None:
-    """A result's `api_error_status` rides the ProviderError.
+@pytest.mark.parametrize(
+    ("status", "said", "error"),
+    [
+        (
+            404,
+            "There's an issue with the selected model (claude-nope).",
+            "Claude Code did not accept the model. Set one with: agent6 model reviewer sub/<model>."
+            " There's an issue with the selected model (claude-nope).",
+        ),
+        (529, "API Error: Overloaded", "claude result error (HTTP 529): API Error: Overloaded"),
+    ],
+)
+def test_a_result_with_an_api_error_status_carries_it(
+    tmp_path: pathlib.Path, status: int, said: str, error: str
+) -> None:
+    """A failed result read `claude result success`, and a refused model named no next step.
 
-    The retry ladder skips permanent ones.
+    Its `api_error_status` rides the ProviderError, and the retry ladder skips permanent ones.
     """
-    binary, _ = _install(
-        tmp_path,
-        {
-            "result": {
-                "subtype": "success",
-                "is_error": True,
-                "text": "There's an issue with the selected model (claude-nope).",
-                "api_error_status": 404,
-            },
-            "turns": [[_round(text="x")]],
-        },
-    )
-    with pytest.raises(provider_types.ProviderError, match="HTTP 404") as exc:
-        _provider(binary).call(system="s", messages=USER0, tools=None)
-    assert exc.value.status_code == 404 and not exc.value.fatal
+    result = {"subtype": "success", "is_error": True, "text": said, "api_error_status": status}
+    binary, _ = _install(tmp_path, {"result": result, "turns": [[_round(text="x")]]})
+    provider = _provider(binary, provider_name="sub", role="reviewer")
+    with pytest.raises(provider_types.ProviderError) as exc:
+        provider.call(system="s", messages=USER0, tools=None)
+    assert str(exc.value) == error
+    assert exc.value.status_code == status and not exc.value.fatal
 
 
 def test_an_mcp_ping_is_answered_with_an_empty_result(

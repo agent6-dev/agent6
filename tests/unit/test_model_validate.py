@@ -230,16 +230,16 @@ def test_configured_model_typo_refuses_with_suggestion(
 ) -> None:
     _write_cache(cache_home, "o", ["moonshotai/kimi-k2.6", "z-ai/glm-4.6"])
     _fresh(monkeypatch, ["moonshotai/kimi-k2.6", "z-ai/glm-4.6"])
-    v = validate.validate_configured_model(_cfg("moonshotai/kimi-k2.7"), "worker")
+    cfg = _cfg("moonshotai/kimi-k2.7")
+    v = validate.validate_configured_model(cfg, "worker")
     assert v.refused
     assert v.unknown == ("moonshotai/kimi-k2.7",)
     assert "moonshotai/kimi-k2.6" in v.suggestions["moonshotai/kimi-k2.7"]
-    msg = validate.configured_model_refusal(v, "worker")
-    assert "models.worker.model 'moonshotai/kimi-k2.7'" in msg
+    msg = validate.configured_model_refusal(v, cfg, "worker")
+    assert "models.default.model 'moonshotai/kimi-k2.7'" in msg
     assert "moonshotai/kimi-k2.6" in msg
-    # The listing was re-fetched live before refusing, so the old "refresh the
-    # cache" remediation would be misleading.
-    assert "checked live" in msg and "agent6 model" not in msg
+    # The refusal ended `Fix it in your config.` and named no command.
+    assert "checked live" in msg and msg.endswith("Set one with: agent6 model default o/<model>")
 
 
 def test_refusal_names_the_entry_the_user_wrote_on_default_fallback(
@@ -254,9 +254,9 @@ def test_refusal_names_the_entry_the_user_wrote_on_default_fallback(
     assert cfg.models.source_role("planner") == "default"
     v = validate.validate_configured_model(cfg, "planner")
     assert v.refused
-    msg = validate.configured_model_refusal(v, cfg.models.source_role("planner"))
-    assert "models.default.model" in msg
-    assert "models.planner" not in msg
+    msg = validate.configured_model_refusal(v, cfg, "planner")
+    assert "models.default.model" in msg and "agent6 model default o/<model>" in msg
+    assert "planner" not in msg
 
 
 def test_configured_model_no_cache_never_refuses(cache_home: pathlib.Path) -> None:

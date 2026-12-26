@@ -667,8 +667,7 @@ def route_preflight(
         if model_flag:
             reporter.refuse(validate.flag_model_refusal(verdict, cfg, role, model_flag))
             return False
-        # Name the entry the operator wrote, not the role that fell back to it.
-        reporter.refuse(validate.configured_model_refusal(verdict, cfg.models.source_role(role)))
+        reporter.refuse(validate.configured_model_refusal(verdict, cfg, role))
         return False
     if verdict.warned:
         reporter.warn(validate.warning_message(verdict))
