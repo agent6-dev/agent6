@@ -2083,8 +2083,19 @@ def test_connect_names_a_configured_default_instead_of_prompting(
     _connect_terminal(monkeypatch, "sk-ant-FAKE\n", ["claude-a"])
     assert cli_entry.main(["connect", "anthropic"]) == 0
     out = capsys.readouterr().out
-    assert "Default model: anthropic/claude-x" in out and "No default model yet" not in out
+    assert out.endswith("\nDefault model: anthropic/claude-x.\n")
+    assert "No default model yet" not in out
     assert tomllib.loads(cfg.read_text())["models"] == {"default": {"model": "anthropic/claude-x"}}
+
+
+def test_the_next_step_after_a_connect_is_the_missing_default_alone(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The line named `agent6 config show` too, which no first run needs."""
+    modelmod.offer_default_model((), "anthropic")
+    assert capsys.readouterr().out == (
+        "Next: `agent6 model default anthropic/<model>` to set the required default.\n"
+    )
 
 
 def test_connect_repo_writes_the_picked_default_to_the_repo_config(

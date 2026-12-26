@@ -248,10 +248,7 @@ def offer_default_model(
         provider: The provider that just connected.
         to_repo: Write the route to the repo config instead of the global one.
     """
-    hint = (
-        f"Next: `agent6 model default {provider}/<model>` to set the required default,"
-        " then `agent6 config show`."
-    )
+    hint = f"Next: `agent6 model default {provider}/<model>` to set the required default."
     try:
         configured = layer.load_effective(
             pathlib.Path.cwd(), config_paths
@@ -260,10 +257,7 @@ def offer_default_model(
         print(hint)
         return
     if (route := configured.get("default")) is not None:
-        print(
-            f"Default model: {route.provider}/{route.model}"
-            f" (`agent6 model default {provider}/<model>` changes it)."
-        )
+        print(f"Default model: {route.provider}/{route.model}.")
         return
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         print(hint)
