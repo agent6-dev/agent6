@@ -23,8 +23,8 @@ def prune_artifacts(
     Args:
         state_dir: The repository's state directory.
         older_than_days: The nonnegative age in days.
-        reporter: Receives one line per pruned session, or that there is nothing to prune, and
-            any refusal.
+        reporter: Receives one line per session pruned, or kept for the evidence its journal
+            lacks, or that there is nothing to prune, and any refusal.
 
     Returns:
         Zero on success, two when an age or filesystem operation is refused.
@@ -55,6 +55,7 @@ def prune_artifacts(
                     continue
                 found = True
                 if scan.evidence_notes:
+                    reporter.out(f"[agent6] {session_dir.name}: kept: {scan.evidence_notes[0]}")
                     continue
                 record = retention.Pruned(
                     pruned_at=now,

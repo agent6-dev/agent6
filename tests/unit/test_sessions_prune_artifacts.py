@@ -208,25 +208,30 @@ def test_history_pruning_says_that_nothing_is_old_enough(
 def test_history_pruning_does_not_deny_an_old_session_with_stores(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The line names no session with stores: a pruned, a failed or a kept one would belie it."""
+    """Such a session is pruned, fails or is kept, and the prune says which; it kept in silence."""
     monkeypatch.chdir(tmp_path)
     prune = ["sessions", "prune", "--history", "--older-than", "7"]
-    kept = _session(tmp_path, "damaged-run", age=10)
-    with kept.logs_path.open("a") as log:
+    damaged = _session(tmp_path, "damaged-run", age=10)
+    with damaged.logs_path.open("a") as log:
         log.write("{not json\n")
+    kept = (
+        "[agent6] damaged-run: kept: journal line 3: Expecting property name enclosed in double"
+        " quotes: line 1 column 2 (char 1)\n"
+    )
     assert entry.main(prune) == 0
-    assert capsys.readouterr() == ("", "")
-    assert kept.transcripts_dir.is_dir()
+    assert capsys.readouterr() == (kept, "")
+    assert damaged.transcripts_dir.is_dir()
 
     _session(tmp_path, "old-run", age=10)
     with monkeypatch.context() as patch:
         patch.setattr(session_prune.shutil, "rmtree", _refuse)
         assert entry.main(prune) == 2
-    assert capsys.readouterr() == ("", "ERROR: could not prune old-run: read-only\n")
+    assert capsys.readouterr() == (kept, "ERROR: could not prune old-run: read-only\n")
 
     assert entry.main(prune) == 0
     out = capsys.readouterr().out
-    assert out.startswith("[agent6] old-run: removed ") and out.count("\n") == 1
+    assert out.startswith(f"{kept}[agent6] old-run: removed ") and out.count("\n") == 2
+    assert damaged.transcripts_dir.is_dir()
 
 
 def _refuse(_path: pathlib.Path) -> None:
