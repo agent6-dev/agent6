@@ -57,13 +57,14 @@ def test_cli_replays_one_call_per_arm_and_reports_only_comparable_pairs(
     bug = finding("data-loss", "Loses zero", "Zero becomes null.")
     warning = finding("style", "Wrap line", "Long line.", "warn")
     both = answer(reader, warning, bug)
-    changed = {**reader, "title": "Row visible", "detail": "Reader: an API client."}
+    changed = finding("exposure", "Row visible", "Reader: an API client.")
+    shifted = {**bug, "location": {**bug["location"], "side": "base"}}
     tool = {"type": "function_call", "call_id": "x", "name": "run_command", "arguments": "{}"}
     # Odd pairs: recorded then tree. Even pairs: tree then recorded.
     script = iter(
         [
             both,
-            answer(changed),
+            answer(changed, shifted),
             answer(),
             both,
             [tool],
@@ -145,19 +146,19 @@ def test_cli_replays_one_call_per_arm_and_reports_only_comparable_pairs(
     assert rows[4]["tools_requested"] == ["run_command"]
     assert rows[8]["outcome"] == "invalid reply" and rows[10]["outcome"] == "truncated"
     blocks = rows[0]["blocks"]
-    assert [(b["category"], b["names_reader"]) for b in blocks] == [
-        ("security", True),
-        ("data-loss", False),
+    assert [(b["title"], b["names_reader"]) for b in blocks] == [
+        ("Metadata exposed", True),
+        ("Loses zero", False),
     ]
     assert blocks[0]["reader_evidence"] and blocks[0]["detail"] == reader["detail"]
-    assert "alpha\trecorded\tblock=2, asked for a tool=1" in table
-    assert "alpha\ttree\tblock=2, pass=1" in table
-    assert "data-loss=2, security=2" in table
     assert "compared pairs\tverdict changes\tblocks kept\tblocks lost" in table
     label = json.dumps(second)
     assert second not in table and f"{label}\trecorded\t" in table and f"{label}\ttree\t" in table
     assert "alpha\t2/3\t1\t1\t3" in table and f"{label}\t1/3\t0\t0\t0" in table
     assert "Reviews whose verdict changed: 1/2; blocks kept: 1; blocks lost: 3" in table
+    assert "review\tarm\toutcomes\tname a reader/blocks" in table
+    assert "alpha\trecorded\tblock=2, asked for a tool=1\t2/4" in table
+    assert "alpha\ttree\tblock=2, pass=1\t2/4" in table
 
 
 def test_no_recordings_fail_before_calling_the_provider(
@@ -399,18 +400,3 @@ def test_generic_reader_mentions_do_not_name_one(reader: str) -> None:
 
 def test_a_code_span_can_name_a_reader() -> None:
     assert scoring.reader_evidence("Reader: `build bot`") == "Reader: `build bot`"
-
-
-def test_table_escapes_nonprinting_labels_without_changing_the_reply(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    label = "Time\u200bzone"
-    reply = scoring.score(
-        provider_types.ProviderResponse(
-            answer(finding(label, "Offset", "Lost")), (), "stop", 1, 1, 0, 0
-        )
-    )
-    scoring.print_table({"review": [{"recorded": reply, "tree": reply}]})
-    assert reply.blocks[0].category == label
-    err = capsys.readouterr().err
-    assert label not in err and r"Time\u200bzone" in err

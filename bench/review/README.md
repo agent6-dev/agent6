@@ -17,7 +17,7 @@ They do not measure the prompt with free labels and no vote.
 
 The pre-0.0.4 `reviewer.py` blocked correct work that passed verification despite its instruction not to block on speculation.
 The panel drops findings that do not cite the diff.
-A reviewer blocks on a new grounded `block` finding, regardless of its category or the verify result.
+A reviewer blocks on a new grounded `block` finding, regardless of the verify result.
 Each finding may include a suggested fix for the worker and the operator.
 With `review.block_on = "none"`, block findings prevent neither finish nor merge.
 A finding that passes these checks can still be wrong.

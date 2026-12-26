@@ -88,18 +88,16 @@ def _counts(items: collections.Counter[str]) -> str:
 
 def print_table(results: Results) -> None:
     """Print arm counts and compare blocks only within pairs with two verdicts."""
-    print("review\tarm\toutcomes\tblock categories\tname a reader/blocks", file=sys.stderr)
+    print("review\tarm\toutcomes\tname a reader/blocks", file=sys.stderr)
     for session, pairs in results.items():
         for arm in ARMS:
             outcomes = collections.Counter(p[arm].outcome for p in pairs)
             blocks = [b for p in pairs for b in p[arm].blocks]
-            categories = collections.Counter(sorted(b.category for b in blocks))
             named = sum(reader_evidence(f"{b.title}\n{b.detail}") is not None for b in blocks)
             print(
                 terminal.printable_name(session),
                 arm,
                 _counts(outcomes),
-                _counts(categories),
                 f"{named}/{len(blocks)}",
                 sep="\t",
                 file=sys.stderr,
@@ -115,9 +113,7 @@ def print_table(results: Results) -> None:
                 continue
             compared += 1
             changes += old.outcome != new.outcome
-            before, after = (
-                collections.Counter((b.category, b.location) for b in r.blocks) for r in (old, new)
-            )
+            before, after = (collections.Counter(b.location for b in r.blocks) for r in (old, new))
             kept += (before & after).total()
             lost += (before - after).total()
         print(
