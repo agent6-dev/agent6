@@ -61,6 +61,16 @@ def test_cards_that_link_to_formats_hold_no_field_table() -> None:
     assert all("| Field | Type | Default |" not in card for card in linked_cards)
 
 
+def test_every_table_row_has_as_many_cells_as_its_header() -> None:
+    """GitHub ends a cell at a bar, inside a code span too: `str | None` read as two cells."""
+    page: str = _load_generator().build_markdown()
+    tables = re.findall(r"^\|.*(?:\n\|.*)*", page, re.MULTILINE)
+    assert tables
+    for table in tables:
+        header, *rows = [len(re.findall(r"(?<!\\)\|", line)) for line in table.splitlines()]
+        assert rows and all(row == header for row in rows), table
+
+
 def test_the_html_cards_link_their_fields_without_calling_them_public() -> None:
     """An HTML card linked its fields as a "Public format", that of a private record too."""
     page: str = _load_generator().build_html()

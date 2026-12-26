@@ -156,26 +156,26 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 | `continued_task` | `str` | `''` |
 | `base_sha` | `str` | `''` |
 | `base_branch` | `str` | `''` |
-| `review` | `ReviewStamp | None` | `None` |
-| `run_branch` | `str | None` | `None` |
+| `review` | `ReviewStamp \| None` | `None` |
+| `run_branch` | `str \| None` | `None` |
 | `git_control` | `str` | `'agent6'` |
 | `models` | `ModelsBrief` | `ModelsBrief()` |
 | `harness` | `HarnessStamp` | `HarnessStamp()` |
 | `policy` | `PolicyStamp` | `PolicyStamp()` |
 | `execution_targets` | `dict[str, kinds.ExecutionTargetStamp]` | `factory` |
-| `parked` | `ParkedStamp | None` | `None` |
-| `source_session_id` | `str | None` | `None` |
-| `forked_from_session_id` | `str | None` | `None` |
-| `forked_from_turn` | `int | None` | `None` |
-| `forked_from_sha` | `str | None` | `None` |
-| `worktree` | `pathlib.Path | None` | `None` |
-| `worktree_git_dir` | `pathlib.Path | None` | `None` |
+| `parked` | `ParkedStamp \| None` | `None` |
+| `source_session_id` | `str \| None` | `None` |
+| `forked_from_session_id` | `str \| None` | `None` |
+| `forked_from_turn` | `int \| None` | `None` |
+| `forked_from_sha` | `str \| None` | `None` |
+| `worktree` | `pathlib.Path \| None` | `None` |
+| `worktree_git_dir` | `pathlib.Path \| None` | `None` |
 | `worktree_set_up` | `bool` | `False` |
-| `merged` | `MergeStamp | None` | `None` |
-| `includes` | `IncludedRun | None` | `None` |
-| `parallel` | `ParallelLineage | None` | `None` |
-| `placement` | `PlacementStamp | None` | `None` |
-| `comparison` | `ComparisonStamp | None` | `None` |
+| `merged` | `MergeStamp \| None` | `None` |
+| `includes` | `IncludedRun \| None` | `None` |
+| `parallel` | `ParallelLineage \| None` | `None` |
+| `placement` | `PlacementStamp \| None` | `None` |
+| `comparison` | `ComparisonStamp \| None` | `None` |
 
 - **Written by:** app/stamps
 - **Other importers:** pack, app/{compare, execution, execution_finish, execution_harness, finalize, fork, fork_worktrees, merge, merge_commits, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/prepare, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{directive_actions, directive_completion, mcp_server, parallel_preview, path_completion, spawn, typed_picks}, ui/acp/{history, prompt}, ui/cli/{ask, common, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
@@ -194,7 +194,7 @@ The file bridge between the harness process and a front-end.
 | `execution` | `str` | required |
 | `now` | `bool` | `False` |
 | `by` | `child_records.StoppedBy` | `''` |
-| `live_children` | `tuple[str, ...] | None` | `None` |
+| `live_children` | `tuple[str, ...] \| None` | `None` |
 
 - **Written by:** sessions/ipc
 - **Other importers:** app/{execution_finish, execution_harness, resume_record, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, operator_bridge}, harness/parallel/admission, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{dispatch, operator_prompts, results}, ui/directive_actions, ui/cli/{answer_cmd, child_agent, entry, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, prompts}, ui/web/{actions, page}, viewmodel/session/status
@@ -215,7 +215,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | `messages` | `list[dict[str, Any]]` | required |
 | `tool_calls` | `int` | required |
 | `next_turn` | `int` | required |
-| `root_task_id` | `str | None` | required |
+| `root_task_id` | `str \| None` | required |
 | `original_task` | `str` | required |
 | `task_source` | `loop_conversation.TaskSource` | `'harness'` |
 | `verify_command` | `tuple[str, ...]` | required |
@@ -224,13 +224,13 @@ Hold a session's end and the snapshot a resume re-enters.
 | `verify_ever_failed` | `bool` | `False` |
 | `gateless_ever_edited` | `bool` | `False` |
 | `metric_revision` | `int` | `0` |
-| `metric_best_score` | `float | None` | `None` |
+| `metric_best_score` | `float \| None` | `None` |
 | `metric_at_ceiling` | `bool` | `False` |
-| `final_verify_id` | `str | None` | `None` |
-| `verify_tree` | `str | None` | `None` |
-| `last_verify_ok` | `bool | None` | `None` |
+| `final_verify_id` | `str \| None` | `None` |
+| `verify_tree` | `str \| None` | `None` |
+| `last_verify_ok` | `bool \| None` | `None` |
 | `edited_since_verify` | `bool` | `False` |
-| `baseline_ok` | `bool | None` | `None` |
+| `baseline_ok` | `bool \| None` | `None` |
 | `verify_scoped` | `bool` | `False` |
 | `verify_withheld` | `bool` | `False` |
 | `ok_tool_calls` | `int` | `0` |
@@ -335,7 +335,7 @@ The task-graph nodes and the intents that mutate them.
 | Field | Type | Default |
 | --- | --- | --- |
 | `id` | `str` | required |
-| `parent_id` | `str | None` | required |
+| `parent_id` | `str \| None` | required |
 | `title` | `str` | required |
 | `rationale` | `str` | `''` |
 | `acceptance` | `str` | `''` |

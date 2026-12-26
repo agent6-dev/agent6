@@ -611,7 +611,7 @@ def _md_fields(fields: tuple[tuple[str, str, str], ...]) -> list[str]:
         return []
 
     def cell(text: str) -> str:
-        return f"`{text}`"
+        return "`" + text.replace("|", r"\|") + "`"
 
     rows = [
         "",
