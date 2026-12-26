@@ -121,8 +121,7 @@ MCP is off by default, and locally spawned servers use the command sandbox unles
 
 ### Running agent6 itself in Docker or Podman
 
-- Docker gives `partial` by default and allows `full` with both `--security-opt seccomp=unconfined` and `--security-opt apparmor=unconfined`.
-- Rootless Podman allows `full` with no flags ([rootful Podman][security]).
+- Docker and Podman give `partial` by default; the [flags that allow `full`](https://agent6.dev/security/#known-limitations) differ by engine.
 
 On Ubuntu, `full` under Docker also needs the host to allow the jail launcher to use unprivileged user namespaces ([Installation][installation]).
 
