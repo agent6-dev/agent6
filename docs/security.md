@@ -159,7 +159,7 @@ An explicit command path skips this advisory lookup, not command approval or con
 | `auto` *(default)* | The strongest of `full`, `partial` and `none` this host supports; never `container` |
 
 `full` `sandbox.isolation` needs Linux 5.12.
-Under it a kernel without Landlock skips that layer, warned once per run; under `partial` Landlock is the only filesystem boundary.
+Under `full` a kernel without Landlock skips that layer, warned once per run; under `partial` Landlock is the only filesystem boundary.
 
 **Resolution**
 
