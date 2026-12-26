@@ -32,8 +32,8 @@ SPAN_TURN = "agent6.turn"
 SPAN_VERIFY = "agent6.verify"
 SPAN_REVIEW = "agent6.review_panel"
 SPAN_WAIT = "agent6.wait"
-# OpenTelemetry's GenAI operations (semantic conventions 1.45.0, Development): a model call's
-# span is named `chat {model}` and a tool call's `execute_tool {tool}`.
+# OpenTelemetry's GenAI semantic conventions (version 0.1.0, status Development): a model
+# call's span is named `chat {model}` and a tool call's `execute_tool {tool}`.
 OPERATION_CHAT = "chat"
 OPERATION_EXECUTE_TOOL = "execute_tool"
 # Every content excerpt is cut here.
