@@ -13,6 +13,7 @@ import subprocess
 from typing import TYPE_CHECKING, ClassVar, cast, override
 
 try:
+    import textual
     from rich import markup
     from rich import text as rich_text
     from textual import app, containers, events, screen
@@ -294,6 +295,8 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
         )  # while resuming
         yield composer.SteerInput(
             config_paths=self._tui.config_paths,
+            # A live run has its own preset, whatever is picked for the next execution.
+            preset=lambda: "" if self._tui.session_controllable() else self._tui.resume_preset,
             session=lambda: self._tui.session_dir,
             id="dash-input",
             workspace=lambda: path_completion.session_workspace(
@@ -363,16 +366,17 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             self, self.query_one("#dash-input", composer.SteerInput), self._tui.logs_path
         )
 
-    def on_text_area_changed(self, event: textual_widgets.TextArea.Changed) -> None:
-        """Refresh the command hints as the composer's text changes."""
-        if event.text_area.id != "dash-input":
-            return
+    @textual.on(textual_widgets.TextArea.Changed, "#dash-input")
+    @textual.on(textual_widgets.Select.Changed, "#resume-preset")
+    def _show_hints(self) -> None:
+        """Refresh the hints for the composer's text and the picked preset."""
         with contextlib.suppress(query.NoMatches):
+            bar = self.query_one("#dash-input", composer.SteerInput)
             self.query_one("#dash-completions", composer.SteerCompletions).show_for(
-                event.text_area.text,
+                bar.text,
                 mode="steer" if self._tui.session_controllable() else "resume",
-                arguments=cast(composer.SteerInput, event.text_area).argument_hint(),
-                paths=cast(composer.SteerInput, event.text_area).path_completions(),
+                arguments=bar.argument_hint(),
+                paths=bar.path_completions(),
             )
 
     def action_toggle_dashboard(self) -> None:
@@ -519,6 +523,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
         self.app.sub_title = self._tui.run_title()
         with contextlib.suppress(query.NoMatches):
             self.render_heartbeat()
+        self._show_hints()  # the conversation sets the same preset pick
 
     def on_data_table_row_selected(self, event: textual_widgets.DataTable.RowSelected) -> None:
         """Open a tool row's full args and summary in a modal on Enter."""

@@ -20,6 +20,7 @@ import subprocess
 from collections.abc import Callable
 from typing import TYPE_CHECKING, ClassVar, cast, override
 
+import textual
 from rich import text as rich_text
 from textual import app, containers, geometry, screen, timer, widgets
 from textual.css import query
@@ -302,6 +303,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         )  # while resuming
         yield composer.SteerInput(
             config_paths=self._host.config_paths,
+            preset=self._picked_preset,
             session=lambda: self._logs_path.parent,
             id="conv-input",
             workspace=lambda: path_completion.session_workspace(
@@ -341,11 +343,12 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._timer.pause()
 
     def on_screen_resume(self) -> None:
-        """Re-stamp the title, catch up on events that landed while covered, resume the poll."""
+        """Re-stamp the title, catch up on what changed while covered, resume the poll."""
         self.app.sub_title = self._title("conversation")
         if self._timer is not None:
             self._poll()
             self._timer.resume()
+        self._show_hints()  # the dashboard sets the same preset pick
 
     def _scroll(self) -> containers.VerticalScroll:
         """Return the transcript's scroll container."""
@@ -742,25 +745,30 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self, self.query_one("#conv-input", composer.SteerInput), self._logs_path
         )
 
-    def on_text_area_changed(self, event: widgets.TextArea.Changed) -> None:
-        """Refresh the command hints as the composer's text changes."""
-        if event.text_area.id != "conv-input":
-            return
+    def _picked_preset(self) -> str:
+        """Return the preset picked for the next execution, "" for a live run: it has its own."""
+        return "" if self._host_live() else self._host.resume_preset
+
+    @textual.on(widgets.TextArea.Changed, "#conv-input")
+    @textual.on(widgets.Select.Changed, "#resume-preset")
+    def _show_hints(self) -> None:
+        """Refresh the hints for the composer's text and the picked preset."""
         with contextlib.suppress(query.NoMatches):
+            bar = self.query_one("#conv-input", composer.SteerInput)
             self.query_one("#conv-completions", composer.SteerCompletions).show_for(
-                event.text_area.text,
+                bar.text,
                 mode="steer" if self._host_live() else "resume",
                 preview=parallel_preview.describe(
-                    event.text_area.text,
+                    bar.text,
                     pathlib.Path.cwd(),
                     self._host.config_paths,
-                    preset=self._host.resume_preset if not self._host_live() else "",
+                    preset=self._picked_preset(),
                     session_dir=self._logs_path.parent,
                 )
                 if self._host.mode == "run"
                 else None,
-                arguments=cast(composer.SteerInput, event.text_area).argument_hint(),
-                paths=cast(composer.SteerInput, event.text_area).path_completions(),
+                arguments=bar.argument_hint(),
+                paths=bar.path_completions(),
             )
 
     def _emit(self, seq: str) -> None:

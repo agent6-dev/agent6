@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import itertools
 import pathlib
@@ -50,8 +49,7 @@ def describe(
         if tasks is None:
             return None
         if session_dir is not None and not preset:
-            with contextlib.suppress(manifest.ManifestError):
-                preset = manifest.read_manifest(session_dir).harness.replay_preset
+            preset = manifest.replayed_preset(session_dir)
         cfg = layer.load_effective(cwd, config_paths, preset=preset).config
         groups = directive.parse_specs([t.spec for t in tasks])
         for selector in itertools.chain.from_iterable(groups):

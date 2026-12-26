@@ -4012,3 +4012,32 @@ def test_directive_completions(
     )
     assert values("/api/directive/completion/running") == []
     assert values("/api/directive/completion/running?session=sample") == ["bg1"]
+
+
+def test_a_parallel_item_completes_under_the_preset_its_child_would_run_under(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """The route read the config without a preset, so a role that only one holds had no completion.
+
+    The pick wins, then the `--preset` the session replays; an unknown name gives no choices.
+    """
+    from tests.web import session_logs
+
+    _, port = server
+    run = session_logs.write_run(tmp_path, "sample", [])
+    recorded = {"preset": "team", "preset_from_flag": True}
+    (run / "manifest.json").write_text(json.dumps({"mode": "run", "harness": recorded}))
+    config = paths.global_config_path()
+    config.parent.mkdir(exist_ok=True, parents=True)
+    config.write_text('[presets.team.models.tester]\neffort="low"\n')
+
+    def values(query: str) -> list[str]:
+        status, body, _ = _get(port, f"/api/directive/completion/models{query}")
+        assert status == 200
+        return json.loads(body)["values"]
+
+    built_in = ["default", "helper", "planner", "reviewer", "worker"]
+    assert values("") == values("?preset=") == values("?session=sample&preset=none") == built_in
+    with_team = sorted([*built_in, "tester"])
+    assert values("?preset=team") == values("?session=sample") == with_team
+    assert values("?preset=gone") == values("?session=sample&preset=gone") == []

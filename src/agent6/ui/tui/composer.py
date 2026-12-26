@@ -461,6 +461,7 @@ class SteerInput(widgets.TextArea):
         workspace: WorkspaceSource | None = None,
         config_paths: tuple[pathlib.Path, ...] = (),
         session: Callable[[], pathlib.Path] | None = None,
+        preset: Callable[[], str] = lambda: "",
         **kwargs: Any,
     ) -> None:
         """Build the bar.
@@ -469,13 +470,14 @@ class SteerInput(widgets.TextArea):
             workspace: Where an `@path` completes; None completes none.
             config_paths: The invocation's `--config` files.
             session: The attached directory, absent for new work.
+            preset: The preset picked beside the bar, "" for none.
             **kwargs: The widget's own arguments.
         """
         super().__init__(**kwargs)
         self._workspace = workspace
         self._config_paths = config_paths
         self._session = session
-        self._models: tuple[str, ...] | None = None
+        self._preset = preset
 
     def argument_completions(self) -> tuple[directive_completion.Fragment, list[str]] | None:
         """Return the argument under the caret and the choices matching it."""
@@ -485,17 +487,13 @@ class SteerInput(widgets.TextArea):
         fragment = directive_completion.argument_fragment(self.text, caret, self.mode)
         if fragment is None:
             return None
-        if fragment.kind == "models" and self._models is not None:
-            values = self._models
-        else:
-            values = directive_completion.complete_arguments(
-                fragment.kind,
-                cwd=pathlib.Path.cwd(),
-                config_paths=self._config_paths,
-                session_dir=self._session() if self._session else None,
-            )
-            if fragment.kind == "models":
-                self._models = values
+        values = directive_completion.complete_arguments(
+            fragment.kind,
+            cwd=pathlib.Path.cwd(),
+            config_paths=self._config_paths,
+            session_dir=self._session() if self._session else None,
+            preset=self._preset(),
+        )
         return (fragment, fragment.matches(values)) if values else None
 
     def argument_hint(self) -> rich_text.Text | None:

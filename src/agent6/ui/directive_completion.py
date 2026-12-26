@@ -9,7 +9,7 @@ import re
 from agent6 import directive
 from agent6.config import layer, validation
 from agent6.models import choices
-from agent6.sessions import lineage, process, shells
+from agent6.sessions import lineage, manifest, process, shells
 
 
 def stoppable_ids(session_dir: pathlib.Path) -> tuple[str, ...]:
@@ -32,6 +32,7 @@ def complete_arguments(
     cwd: pathlib.Path,
     config_paths: tuple[pathlib.Path, ...],
     session_dir: pathlib.Path | None,
+    preset: str = "",
 ) -> tuple[str, ...]:
     """Return the choices for a completion kind.
 
@@ -40,17 +41,22 @@ def complete_arguments(
         cwd: The repository.
         config_paths: The invocation's `--config` files.
         session_dir: The attached session, absent for new work.
+        preset: The preset picked beside the composer; "" for the one the session replays, else
+            the config's.
 
     Returns:
-        The choices before filtering, empty for an unknown kind.
+        The choices before filtering, empty for an unknown kind and a config that does not load.
     """
     if kind == "running" and session_dir is not None:
         return stoppable_ids(session_dir)
     if kind == "models":
+        if session_dir is not None and not preset:
+            preset = manifest.replayed_preset(session_dir)
         try:
-            return tuple(choices.selector_choices(layer.load_effective(cwd, config_paths).config))
+            effective = layer.load_effective(cwd, config_paths, preset=preset)
         except validation.ConfigError:
             return ()
+        return tuple(choices.selector_choices(effective.config))
     return ()
 
 

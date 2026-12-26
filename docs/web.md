@@ -380,7 +380,7 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
 - reads: `/api/server_metadata` (version and launch target), `/api/hub`, `/api/questions` (the open question sets), `/api/model_routes?mode=&preset=` (model choices, default and spend cap)
 - completion (`GET`):
     - `/api/path/completion?q=&session=` lists [workspace paths](usage.md#files-and-images-in-a-message) matching the text after `@`
-    - `/api/directive/completion/<kind>?session=` lists roles and model routes for `models` or live child and unfinished command IDs for `running` (only in a session)
+    - `/api/directive/completion/<kind>?session=&preset=` lists roles and model routes for `models` (under the preset, else the one the session runs under) or live child and unfinished command IDs for `running` (only in a session)
     - `/api/config/completion/<key>?provider=<name>` lists config values with an optional provider filter
 - config reads: `/api/config`, `/api/config/entry_tables` and `/api/config/reviewer_choices`
 - session reads: `/api/session/<id>` (what `attach --json` prints; `?commit=<sha>` folds up to that commit) with `/conversation` (`?recent=1` reads the live conversation tail), `/restate`, `/diff` (`?sha=&cumulative=1`), `/events`, `/receipt`, `/findings`, `/merge` (merge preview) and `/resume_defaults?preset=`

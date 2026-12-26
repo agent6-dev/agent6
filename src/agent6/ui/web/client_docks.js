@@ -117,7 +117,7 @@ function newWorkDock(presets, presetDefault, sessions) {
   root.addEventListener('input', save); root.addEventListener('change', save);
   const commandRows = () => mode.value === 'run' ? composerCommands.start : composerCommands['plan/ask'];
   const commands = attachCommandCompletion(task, root, commandRows);
-  const args = attachDirectiveCompletion(task, root, commandRows);
+  const args = attachDirectiveCompletion(task, root, commandRows, undefined, () => preset.value);
   const paths = attachPathCompletion(task, root);
   task.onkeydown = (e) => {
     if (composing(e)) return;

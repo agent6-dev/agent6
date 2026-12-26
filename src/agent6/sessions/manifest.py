@@ -524,6 +524,21 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
         raise ManifestError(str(exc)) from exc
 
 
+def replayed_preset(session_dir: pathlib.Path) -> str:
+    """Return the `--preset` a live session runs under and an ended one's resume re-applies.
+
+    Args:
+        session_dir: The session directory.
+
+    Returns:
+        The preset; "" when no flag set one or the manifest cannot be read.
+    """
+    try:
+        return read_manifest(session_dir).harness.replay_preset
+    except ManifestError:
+        return ""
+
+
 def worktree_blocker(worktree: pathlib.Path | None) -> str:
     """Return the resume refusal for a recorded worktree absent from this home."""
     if worktree is not None and not (worktree / ".git").exists():

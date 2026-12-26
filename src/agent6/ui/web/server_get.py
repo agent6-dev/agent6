@@ -79,7 +79,11 @@ def send_directive_completions(handler: server._Handler, kind: str) -> None:
         handler.send_json({"error": f"no session {session_id!r}"}, status=404)
         return
     values = directive_completion.complete_arguments(
-        kind, cwd=handler.cwd, config_paths=handler.config_paths, session_dir=session_dir
+        kind,
+        cwd=handler.cwd,
+        config_paths=handler.config_paths,
+        session_dir=session_dir,
+        preset=(q.get("preset") or [""])[0],
     )
     handler.send_json({"values": values})
 

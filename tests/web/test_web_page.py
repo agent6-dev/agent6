@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "3121769ec3873cd0129e5c6f5c114be62a45989ae8db724bb2d2193017efda4e"
+PAGE_SHA256 = "1df8a84462d1034260d22dd5b053950973685be10644f83e9fc813c9e0e2c811"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -424,6 +424,7 @@ def test_stop_completion_asks_again_for_the_running_ids() -> None:
     """The running ids were asked for once per fragment.
 
     A command started after an empty answer was never offered, and an ended one stayed on offer.
+    The roles and model ids are asked for again only when the picked preset changes.
     """
     node = shutil.which("node")
     if node is None:
@@ -453,7 +454,8 @@ const task = {
 };
 const root = el('div');
 const rows = [['/stop', 'stop', 'running'], ['/parallel', 'fan out', 'models']];
-const keys = attachDirectiveCompletion(task, root, () => rows, () => 'root');
+let picked = '';
+const keys = attachDirectiveCompletion(task, root, () => rows, () => 'root', () => picked);
 const offered = () =>
   root.children.filter(box => !box.removed).flatMap(box => box.children).map(row => row.text);
 const settled = () => new Promise(resolve => setTimeout(resolve, 150));
@@ -484,7 +486,15 @@ const type = async (text) => {
   assert.deepEqual(offered(), ['small', 'o/smart']);
   assert.equal(keys.onKeyDown({key: 'Tab', preventDefault() {}}), true);
   assert.equal(task.value, '/parallel o/alpha, low:small');
-  assert.deepEqual(asked, ['/api/directive/completion/models']);
+  assert.deepEqual(asked, ['/api/directive/completion/models?session=root']);
+  asked = []; roster = ['tester']; picked = 'a team';
+  await type('/parallel te');
+  assert.deepEqual(offered(), ['tester']);
+  assert.deepEqual(asked, ['/api/directive/completion/models?session=root&preset=a+team']);
+  asked = []; roster = []; picked = '';
+  await type('/parallel t');
+  assert.deepEqual(offered(), []);
+  assert.deepEqual(asked, ['/api/directive/completion/models?session=root']);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run(

@@ -48,7 +48,7 @@ function unpointPopup(entry, box) {
   entry.removeAttribute('aria-controls'); entry.removeAttribute('aria-activedescendant');
 }
 // The fragment matches directive_completion.argument_fragment.
-function attachDirectiveCompletion(task, root, offered, session = () => '') {
+function attachDirectiveCompletion(task, root, offered, session = () => '', preset = () => '') {
   let request = null, box = null, items = [], active = -1, timer;
   task.setAttribute('aria-autocomplete', 'list');
   const frag = () => {
@@ -116,10 +116,12 @@ function attachDirectiveCompletion(task, root, offered, session = () => '') {
     clearTimeout(timer);
     const f = frag();
     if (!f) { close(); return; }
-    const id = f.kind === 'running' ? session() : '';
-    const url = '/api/directive/completion/' + f.kind + (id ? '?session=' + encodeURIComponent(id) : '');
+    const query = new URLSearchParams();
+    if (session()) query.set('session', session());
+    if (f.kind === 'models' && preset()) query.set('preset', preset());
+    const url = '/api/directive/completion/' + f.kind + (query.size ? '?' + query : '');
     if (request?.url !== url) { close(); load(url); return; }
-    // The running ids change while the entry holds the fragment; the model ids do not.
+    // The running ids change while the entry holds the fragment; the roles and model ids do not.
     if (f.kind === 'running') timer = setTimeout(load, 100, url);
     paint();
   };

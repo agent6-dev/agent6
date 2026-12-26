@@ -215,6 +215,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             )
         yield composer.SteerInput(
             config_paths=self.config_paths,
+            preset=lambda: str(self.query_one("#draft-preset", widgets.Select).value),
             id="draft-input",
             workspace=lambda: path_completion.session_workspace(self.repo_cwd, self.config_paths),
         )

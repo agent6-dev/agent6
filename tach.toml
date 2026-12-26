@@ -515,6 +515,7 @@ depends_on = [
   "agent6.directive",
   "agent6.models.choices",
   "agent6.sessions.lineage",
+  "agent6.sessions.manifest",
   "agent6.sessions.process",
   "agent6.sessions.shells",
 ]

@@ -99,8 +99,9 @@ function makeComposer(id) {
       (command !== '/clear' || actions?.clear === true) &&
       (command !== '/compact' || actions?.compact === true));
   };
+  const picked = () => finished ? preset.value : ''; // a live session has its own preset
   const commands = attachCommandCompletion(ta, root, commandRows);
-  const args = attachDirectiveCompletion(ta, root, commandRows, () => id);
+  const args = attachDirectiveCompletion(ta, root, commandRows, () => id, picked);
   const paths = attachPathCompletion(ta, root, () => id);
   const attached = attachImages(ta, root, () => sendBtn.sync());
   const apply = () => {
@@ -232,7 +233,7 @@ function makeComposer(id) {
   }, () => finished !== null && !busy && !closed && (!!ta.value.trim() || attached.count() > 0 || (finished && !needsWork)), ta);
   row.appendChild(ta); row.appendChild(sendBtn);
   root.appendChild(summary); root.appendChild(presetRow); root.appendChild(attached.head(fieldLabel(ta, 'Message to the session'))); root.appendChild(attached.tray); root.appendChild(row); root.appendChild(refusal); root.appendChild(hint);
-  const preview = attachParallelPreview(ta, root, () => closed ? null : {preset: finished ? preset.value : '', session_id: id});
+  const preview = attachParallelPreview(ta, root, () => closed ? null : {preset: picked(), session_id: id});
   preset.addEventListener('change', preview);
   root.quote = (note) => {
     const typed = ta.value.replace(/\s+$/, '');

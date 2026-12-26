@@ -16,7 +16,9 @@ from textual import widgets
 
 from agent6 import directive, paths
 from agent6.ui.tui import app as tui_app
-from agent6.ui.tui import composer, menubar
+from agent6.ui.tui import composer, home, menubar, new_work
+from tests.tui import waits
+from tests.web import session_logs
 
 
 def test_each_composer_offers_its_registered_rows() -> None:
@@ -197,8 +199,6 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
     `small` sits inside `o/mistral-small` and `o` inside `worker`, so Tab on `sm` or `o` held
     the line: no prefix is common to a match by prefix and one by substring.
     """
-    from tests.web import session_logs
-
     run = session_logs.write_run(tmp_path, "sample", [], live=True)
     config = tmp_path / "config.toml"
     config.write_text(
@@ -236,6 +236,125 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
                 bar.load_text(text)
                 bar.move_cursor(bar.document.end)
                 assert bar.argument_completions() is None
+
+    asyncio.run(scenario())
+
+
+def _team_config(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Write a config whose preset `team` holds the role `tester`; no other name holds `te`."""
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[providers.o]\nbackend="openai"\nbase_url="http://localhost"\n'
+        '[models.default]\nmodel="o/alpha"\n[presets.team.models.tester]\neffort="low"\n'
+    )
+    return config
+
+
+def test_a_new_session_completes_a_role_of_the_picked_preset(tmp_path: pathlib.Path) -> None:
+    """The completion read the config without the pick, and kept its first list."""
+    config = _team_config(tmp_path)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(tmp_path / ".agent6", tmp_path)
+        async with app.run_test(size=(120, 35)) as pilot:
+            await pilot.pause()
+            app.push_screen(new_work.NewWorkScreen(tmp_path, (config,), presets=["team"]))
+            screen = await waits.mounted(pilot, new_work.NewWorkScreen)
+            hint = screen.query_one("#draft-completions", composer.SteerCompletions)
+            screen.query_one("#draft-input", composer.SteerInput).insert("/parallel te")
+            for picked, shown in (("team", "models: tester"), ("", "no matching")):
+                screen.query_one("#draft-preset", widgets.Select).value = picked
+                await waits.wait_for(
+                    pilot, lambda want=shown: want in str(hint.render()), f"{shown} for {picked!r}"
+                )
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("view", ["conv", "dash"])
+def test_a_resume_completes_a_role_of_the_preset_it_runs_under(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, view: str
+) -> None:
+    """With no pick the next execution replays the recorded `--preset`; a pick replaces it."""
+    monkeypatch.chdir(tmp_path)
+    run = session_logs.write_run(tmp_path, "ended", [{"type": "session.stop", "reason": "stopped"}])
+    recorded = {"preset": "team", "preset_from_flag": True}
+    (run / "manifest.json").write_text(json.dumps({"mode": "run", "harness": recorded}))
+    config = _team_config(tmp_path)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run, config_paths=(config,))
+        async with app.run_test(size=(120, 40)) as pilot:
+            if view == "dash":
+                app.action_toggle_dashboard()
+            row = app.screen.query_one(f"#{view}-resume", composer.ResumeOptions)
+            await waits.wait_for(pilot, lambda: row.display, "the resume row")
+            await pilot.pause()
+            hint = app.screen.query_one(f"#{view}-completions", composer.SteerCompletions)
+            app.screen.query_one(f"#{view}-input", composer.SteerInput).insert("/parallel te")
+            for picked, shown in (
+                ("", "models: tester"),
+                ("none", "no matching"),
+                ("", "models: tester"),
+            ):
+                row.query_one("#resume-preset", widgets.Select).value = picked
+                await waits.wait_for(
+                    pilot, lambda want=shown: want in str(hint.render()), f"{shown} for {picked!r}"
+                )
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("typed_in", "picked_in"), [("conv", "dash"), ("dash", "conv")])
+def test_a_pick_in_one_run_view_reaches_the_hints_of_the_other(
+    tmp_path: pathlib.Path, typed_in: str, picked_in: str
+) -> None:
+    """The views share the pick, and each keeps its own text and hint line."""
+    run = session_logs.write_run(tmp_path, "ended", [{"type": "session.stop", "reason": "stopped"}])
+    config = _team_config(tmp_path)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run, config_paths=(config,))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            views = {"conv": app._conv, "dash": app._dash}
+            if typed_in == "dash":
+                app.action_toggle_dashboard()
+                await waits.wait_for(pilot, lambda: app.screen is app._dash, "the dashboard")
+            hint = views[typed_in].query_one(f"#{typed_in}-completions", composer.SteerCompletions)
+            views[typed_in].query_one(f"#{typed_in}-input", composer.SteerInput).insert(
+                "/parallel te"
+            )
+            await waits.wait_for(pilot, lambda: "no matching" in str(hint.render()), "no role yet")
+            app.action_toggle_dashboard()
+            await waits.wait_for(pilot, lambda: app.screen is views[picked_in], "the other view")
+            app.screen.query_one("#resume-preset", widgets.Select).value = "team"
+            await waits.wait_for(pilot, lambda: app.resume_preset == "team", "the pick")
+            app.action_toggle_dashboard()
+            await waits.wait_for(
+                pilot, lambda: "models: tester" in str(hint.render()), "the preset's role"
+            )
+
+    asyncio.run(scenario())
+
+
+def test_a_live_run_completes_the_roles_of_its_own_preset(tmp_path: pathlib.Path) -> None:
+    """A child of a live run takes the run's config: a pick left for the next resume is not its."""
+    run = session_logs.write_run(tmp_path, "live", [], live=True)
+    recorded = {"preset": "team", "preset_from_flag": True}
+    (run / "manifest.json").write_text(json.dumps({"mode": "run", "harness": recorded}))
+    config = _team_config(tmp_path)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run, config_paths=(config,))
+        app.resume_preset = "none"
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            app.screen.query_one("#conv-input", composer.SteerInput).insert("/parallel te")
+            hint = app.screen.query_one("#conv-completions", composer.SteerCompletions)
+            await waits.wait_for(
+                pilot, lambda: "models: tester" in str(hint.render()), "the run's own role"
+            )
 
     asyncio.run(scenario())
 

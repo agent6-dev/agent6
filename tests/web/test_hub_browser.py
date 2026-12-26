@@ -1280,6 +1280,34 @@ def test_the_parallel_popup_completes_an_added_role(
     assert not errors
 
 
+def test_the_parallel_popup_completes_a_role_of_the_picked_preset(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int
+) -> None:
+    """The dock offered the config's own roles whatever preset was picked beside the entry."""
+    from playwright.sync_api import expect
+
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('[presets.team.models.tester]\neffort="low"\n')
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/")
+    entry = page.locator(".dock textarea")
+    popup = page.locator(".ac-pop")
+    entry.fill("/parallel ")
+    expect(popup.get_by_role("option")).to_have_text(
+        ["default", "helper", "planner", "reviewer", "worker"]
+    )
+    preset = page.locator(".dock select[title^='config preset']")
+    for picked, offered in (("team", 1), ("", 0)):
+        preset.focus()
+        preset.select_option(picked)
+        expect(popup).to_have_count(0)
+        entry.click()
+        expect(popup.get_by_role("option", name="tester")).to_have_count(offered)
+        expect(popup.get_by_role("option", name="worker")).to_have_count(1)
+    assert not errors
+
+
 def test_the_parallel_model_popup_is_a_listbox_the_entry_points_into(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:

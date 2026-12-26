@@ -592,6 +592,45 @@ def test_an_ended_session_resumes_under_a_picked_preset(
     assert not errors
 
 
+def test_a_sessions_entry_completes_a_role_of_the_preset_its_next_execution_runs_under(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The entry offered the config's own roles, whatever the resume replays and whatever is picked.
+
+    A live session shows no picker and takes the preset it runs under.
+    """
+    from playwright.sync_api import expect
+
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('[presets.team.models.tester]\neffort="low"\n')
+    recorded = {"mode": "run", "harness": {"preset": "team", "preset_from_flag": True}}
+    for run in (
+        session_logs.write_run(tmp_path, "live-AAA111", [], live=True),
+        session_logs.write_run(tmp_path, "ended-AAA111", [STOP]),
+    ):
+        (run / "manifest.json").write_text(json.dumps(recorded))
+    page, errors = open_page(port)
+    entry, popup = page.locator(".composer textarea"), page.locator(".ac-pop")
+    tester = popup.get_by_role("option", name="tester")
+    page.goto(f"http://127.0.0.1:{port}/#/session/live-AAA111")
+    entry.fill("/parallel ")
+    expect(tester).to_have_count(1)
+    page.goto(f"http://127.0.0.1:{port}/#/session/ended-AAA111")
+    preset = page.locator(".composer select").first
+    expect(preset).to_be_visible()  # the live session's page is gone
+    entry.fill("/parallel ")
+    expect(tester).to_have_count(1)
+    for picked, offered in (("none", 0), ("", 1)):
+        preset.focus()
+        preset.select_option(picked)
+        expect(popup).to_have_count(0)
+        entry.click()
+        expect(popup.get_by_role("option", name="worker")).to_have_count(1)
+        expect(tester).to_have_count(offered)
+    assert not errors
+
+
 def test_targeted_stop_never_resumes_an_ended_run(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:
