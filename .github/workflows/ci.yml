@@ -6,6 +6,11 @@ name: ci
 # The macOS job builds the arm64 wheel and runs the macOS tests.
 # The `browser` tests drive the page's script and styles, the same on every
 # Python and architecture: they run once, in their own job.
+#
+# `actions/*` track major tags for patches.
+# `astral-sh/setup-uv` is pinned to a full version.
+# In pypi.yml, `pypa/gh-action-pypi-publish` tracks `release/v1`.
+# Dependabot proposes updates to the action pins.
 
 on:
   push:

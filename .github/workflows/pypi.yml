@@ -15,11 +15,15 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    uses: ./.github/workflows/build.yml
+  linux:
+    uses: ./.github/workflows/linux.yml
+
+  macos:
+    needs: linux
+    uses: ./.github/workflows/macos.yml
 
   publish:
-    needs: build
+    needs: [linux, macos]
     runs-on: ubuntu-24.04
     environment:
       name: pypi
