@@ -9,7 +9,7 @@ import pathlib
 from agent6 import errors, portable
 from agent6.app import merge
 from agent6.sessions import manifest
-from agent6.ui.acp import model
+from agent6.ui.acp import model, updates
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import listing, merges, wire
 
@@ -39,14 +39,15 @@ def flat(rows: list[listing.ListingRow]) -> list[listing.ListingRow]:
 
 
 def info(row: listing.ListingRow, directory: pathlib.Path) -> model.SessionInfoUpdate:
-    """Return the same headline and group activity for listing and reopening."""
+    """Return the title the session had live and its group's activity, to list or reopen it."""
     activity = row.group_last_activity
     when = (
         datetime.datetime.fromtimestamp(activity, tz=datetime.UTC).isoformat(timespec="seconds")
         if activity
         else None
     )
-    return model.SessionInfoUpdate(title(directory) or row.summary.task_label.line(), when)
+    task = row.summary.task_label.task
+    return model.SessionInfoUpdate(title(directory) or updates.headline(task), when)
 
 
 def work(summary: listing.SessionSummary, directory: pathlib.Path, repo: pathlib.Path) -> str:

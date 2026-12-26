@@ -24,6 +24,7 @@ from agent6.ui.acp import model as acp_model
 from agent6.ui.acp import rpc, runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
+from agent6.ui.acp import updates as acp_updates
 from agent6.vcs.git import ref_read
 from tests import review_helpers
 from tests.acp import test_runner
@@ -599,6 +600,29 @@ def test_the_replay_of_a_run_whose_worker_died_ends_by_saying_so(
         ]
     # An editor that keeps messages by id shows the note once, however often it reloads.
     assert _said(_replayed(cwd, saved.name, version))[-1] == _said(replayed)[-1]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_followed_up_run_keeps_the_title_it_had_live(
+    tmp_path: pathlib.Path, version: int
+) -> None:
+    """The follow-up joined the title as a second line, in the listing and on reopening."""
+    cwd = _repo(tmp_path)
+    saved = _record(cwd, "run-AAAAAA", "# Edit it.\n\nIn detail.", mtime=time.time())
+    logs = saved / "logs.jsonl"
+    start = json.loads(logs.read_text(encoding="utf-8").splitlines()[0])
+    follow_up = {"type": "session.resume", "user_task": start["user_task"], "steer": "Again."}
+    with logs.open("a", encoding="utf-8") as log:
+        log.write(json.dumps(follow_up) + "\n" + json.dumps({"type": "session.stop"}) + "\n")
+    live = [
+        u.title
+        for u in acp_updates.RunInfo().feed(start)
+        if isinstance(u, acp_model.SessionInfoUpdate)
+    ]
+    assert live == ["Edit it."]
+    assert [r["title"] for r in _sessions(None).list({"cwd": str(cwd)})["sessions"]] == live
+    reopened = _replayed(cwd, saved.name, version)
+    assert [u["title"] for u in reopened if u["sessionUpdate"] == "session_info_update"] == live
 
 
 @pytest.mark.parametrize("version", [1, 2])

@@ -73,6 +73,11 @@ def available_commands(mode: str) -> tuple[model.Command, ...]:
     return tuple(offered)
 
 
+def headline(user_task: str) -> str:
+    """Return the one-line title a task gives its session until the editor names it, or ""."""
+    return printable(session_status.task_snippet(user_task))
+
+
 def row_id(event: dict[str, Any]) -> str:
     """Return a journal row's id: its `event_id`, or its timestamp in a journal without one."""
     return str(event.get("event_id") or event.get("ts") or "")
@@ -208,7 +213,7 @@ class RunInfo:
     def _start(self, user_task: str, mode: str) -> list[model.Update]:
         """Return the title, when the task has a headline, and the commands."""
         out: list[model.Update] = []
-        if title := printable(session_status.task_snippet(user_task)):
+        if title := headline(user_task):
             out.append(model.SessionInfoUpdate(title))
         out.append(model.AvailableCommandsUpdate(available_commands(mode)))
         return out
