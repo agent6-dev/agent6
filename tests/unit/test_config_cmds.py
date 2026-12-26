@@ -404,7 +404,7 @@ def test_config_set_keeps_a_valid_write_despite_a_stale_value_elsewhere(
 
     gpath = paths.global_config_path()
     gpath.parent.mkdir(parents=True, exist_ok=True)
-    gpath.write_text("[models.default]\ndecompose = true\n", encoding="utf-8")
+    gpath.write_text('[models.default]\ndecompose = "on"\n', encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
     rc = entry.main(["config", "set", "budget.max_usd", "5"])
@@ -416,7 +416,7 @@ def test_config_set_keeps_a_valid_write_despite_a_stale_value_elsewhere(
     assert "config set models.default.decompose <value>" in captured.err  # and how to fix it.
 
     # Overwriting the offending value clears the warning; the write is clean.
-    assert entry.main(["config", "set", "models.default.decompose", "off"]) == 0
+    assert entry.main(["config", "set", "models.default.decompose", "false"]) == 0
     assert "WARNING" not in capsys.readouterr().err
 
 
@@ -483,7 +483,7 @@ def test_config_set_keeps_a_write_on_an_already_invalid_config(
 
     gpath = paths.global_config_path()
     gpath.parent.mkdir(parents=True, exist_ok=True)
-    gpath.write_text("[models.default]\ndecompose = true\n", encoding="utf-8")
+    gpath.write_text('[models.default]\ndecompose = "on"\n', encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
     assert (
@@ -491,7 +491,7 @@ def test_config_set_keeps_a_write_on_an_already_invalid_config(
     )  # invalid value: rejected
     assert "models.default.decompose" in capsys.readouterr().err  # friendly per-field error
     assert (
-        entry.main(["config", "set", "models.default.decompose", "on"]) == 0
+        entry.main(["config", "set", "models.default.decompose", "true"]) == 0
     )  # a valid value clears it
     assert "WARNING" not in capsys.readouterr().err
 
@@ -561,14 +561,14 @@ def test_config_set_global_keeps_a_valid_write_shadowed_by_a_stale_repo_layer(
 
     repo_cfg = paths.repo_config_path(tmp_path)
     repo_cfg.parent.mkdir(parents=True, exist_ok=True)
-    repo_cfg.write_text("[models.default]\ndecompose = true\n", encoding="utf-8")
+    repo_cfg.write_text('[models.default]\ndecompose = "on"\n', encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
-    rc = entry.main(["config", "set", "models.default.decompose", "on"])
+    rc = entry.main(["config", "set", "models.default.decompose", "true"])
     captured = capsys.readouterr()
     assert rc == 0  # the valid global write is KEPT, not reverted over the repo's stale value
     assert "WARNING" in captured.err  # ...but warns the repo layer still shadows it
-    assert '"on"' in paths.global_config_path().read_text(encoding="utf-8")
+    assert "decompose = true\n" in paths.global_config_path().read_text(encoding="utf-8")
 
 
 def test_config_set_sub_leaf_on_an_existing_provider(
@@ -655,7 +655,7 @@ def test_config_fix_drops_a_bad_value_and_keeps_valid_ones(
     gpath = paths.global_config_path()
     gpath.parent.mkdir(parents=True, exist_ok=True)
     gpath.write_text(
-        "[models.default]\ndecompose = true\n[budget]\nmax_usd = 5.0\n", encoding="utf-8"
+        '[models.default]\ndecompose = "on"\n[budget]\nmax_usd = 5.0\n', encoding="utf-8"
     )
     monkeypatch.chdir(tmp_path)
 
@@ -1010,7 +1010,7 @@ def test_config_fix_labels_a_repo_layer_entry(
     monkeypatch.chdir(tmp_path)
     rpath = paths.repo_config_path(tmp_path)
     rpath.parent.mkdir(parents=True, exist_ok=True)
-    rpath.write_text("[models.default]\ndecompose = true\n", encoding="utf-8")
+    rpath.write_text('[models.default]\ndecompose = "on"\n', encoding="utf-8")
 
     rc = entry.main(["config", "fix"])
     out = capsys.readouterr().out
@@ -1044,7 +1044,7 @@ def test_config_fix_repairs_both_layers_and_labels_each(
 
     gpath = paths.global_config_path()
     gpath.parent.mkdir(parents=True, exist_ok=True)
-    gpath.write_text("[models.default]\ndecompose = true\n", encoding="utf-8")
+    gpath.write_text('[models.default]\ndecompose = "on"\n', encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     rpath = paths.repo_config_path(tmp_path)
     rpath.parent.mkdir(parents=True, exist_ok=True)
@@ -1066,7 +1066,7 @@ def test_config_fix_machine_overlay_leaves_the_spec_untouched(
 
     monkeypatch.chdir(tmp_path)
     mfile = tmp_path / "m.asm.toml"
-    mfile.write_text(_GOOD + "[config.models.default]\ndecompose = true\n", encoding="utf-8")
+    mfile.write_text(_GOOD + '[config.models.default]\ndecompose = "on"\n', encoding="utf-8")
 
     rc = entry.main(["config", "fix", "--machine-file", str(mfile)])
     out = capsys.readouterr().out

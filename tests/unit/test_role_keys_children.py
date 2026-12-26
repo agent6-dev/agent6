@@ -28,7 +28,7 @@ from tests.unit import test_children_cli as cli
 
 _OFF: dict[str, Any] = {
     "verify": "finish",
-    "decompose": "on",
+    "decompose": True,
     "task_checkoff": False,
     "settled_notice_after_turns": 5,
     "stagnation_notice_after_s": 60.0,
@@ -82,21 +82,21 @@ def test_a_selector_takes_its_role_s_keys_and_a_route_the_worker_s() -> None:
 def test_a_role_s_line_lists_its_keys_off_their_defaults() -> None:
     """The model reads what a child on the role runs with, whichever table set it."""
     cfg = _cfg(
-        default={"effort": "low", "decompose": "on"},
+        default={"effort": "low", "decompose": True},
         small={"model": "p/tiny", "temperature": 0.3, "verify": "finish"},
-        worker={**_OFF, "decompose": "off", "stagnation_notice_after_s": 2.5},
-        planner={"decompose": "off"},
+        worker={**_OFF, "decompose": False, "stagnation_notice_after_s": 2.5},
+        planner={"decompose": False},
     )
     text = toolset.parallel_description(cfg)
     lines = dict(
         line.split(": ", 1) for line in text.split(" Roles: ")[1].split(". ")[0].split("; ")
     )
     assert lines["small"] == (
-        "p/tiny, effort low, temperature 0.3 (effort from default), decompose on, verify finish"
+        "p/tiny, effort low, temperature 0.3 (effort from default), decompose true, verify finish"
     )
     unset = "effort low, temperature the provider's default"
-    assert lines["default"] == f"p/m, {unset}, decompose on"
-    assert lines["helper"] == f"p/m, {unset} (as default), decompose on"
+    assert lines["default"] == f"p/m, {unset}, decompose true"
+    assert lines["helper"] == f"p/m, {unset} (as default), decompose true"
     assert lines["planner"] == f"p/m, {unset} (as default)"
     assert lines["worker"] == (
         f"p/m, {unset} (as default), settled_notice_after_turns 5, stagnation_notice_after_s 2.5,"
@@ -186,7 +186,7 @@ def test_no_preset_the_child_selects_again_changes_its_keys(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         '[agent6]\npreset = "strict"\n[presets.strict.models.default]\nverify = "turn"\n'
-        '[presets.strict.models.worker]\nverify = "turn"\ndecompose = "on"\n'
+        '[presets.strict.models.worker]\nverify = "turn"\ndecompose = true\n'
         '[presets.strict.models.small]\nverify = "turn"\n'
         "[presets.strict.harness]\nmax_turns = 9\n"
     )
@@ -198,7 +198,7 @@ def test_no_preset_the_child_selects_again_changes_its_keys(
     launch_env.mark_child(monkeypatch, written.parent, config=written, settings=settings)
     loaded = session_setup.load_session_config(spec.worktree, (written,), mode="run")
     assert loaded.config.models.effective("worker").settings == settings
-    assert (settings.verify, settings.decompose) == ("finish" if chosen else "never", "off")
+    assert (settings.verify, settings.decompose) == ("finish" if chosen else "never", False)
     assert loaded.sources["harness.max_turns"] == "preset"
 
 

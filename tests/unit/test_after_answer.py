@@ -51,7 +51,7 @@ def _prepare(
     cfg.write_text(
         f'[providers.test]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
         '[models.default]\nmodel = "test/smoke"\n'
-        f'[models.worker]\ndecompose = "off"\n{verify}'
+        f"[models.worker]\ndecompose = false\n{verify}"
         f'[sandbox]\nisolation = "none"\nprotect_git = "off"\nrun_commands = "{policy}"\n'
         '[git]\ncontrol = "model"\n[review]\nwhen = "never"\n'
         f"[harness.verify]\n{gate}\n"

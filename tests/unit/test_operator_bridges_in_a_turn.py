@@ -101,7 +101,7 @@ def test_a_running_turn_takes_the_task_the_retirement_and_the_goal(tmp_path: pat
                     standing_patience=-1,
                     **turn_context.GUARD_DEFAULTS,
                     verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                    prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
+                    prompt=mock.MagicMock(system_prompt_file="", decompose=False),
                     parallel=types.SimpleNamespace(concurrency=4),
                 ),
             ),

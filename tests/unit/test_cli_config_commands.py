@@ -1267,9 +1267,9 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
         ),
         (
             '[harness.prompt]\nsystem_prompt_file = "/nonexistent"\n'
-            '[models.default]\ndecompose = "off"\n',
+            "[models.default]\ndecompose = false\n",
             ("harness.prompt.system_prompt_file",),
-            {"models": {"default": {"decompose": "off"}}},
+            {"models": {"default": {"decompose": False}}},
         ),
         (
             "[compaction]\ndrop_at_chars = 100000\nkeep_recent_chars = 1000\n",

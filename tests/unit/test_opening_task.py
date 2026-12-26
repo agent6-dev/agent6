@@ -86,7 +86,7 @@ class _Run:
         events = event_log.EventSink(self.session.logs_path)
         config = config_model.Config.model_validate(
             {
-                "models": {"default": {"decompose": "off", **role}},
+                "models": {"default": {"decompose": False, **role}},
                 "sandbox": {"isolation": "none"},
                 "harness": {"went_quiet_max_nudges": went_quiet_max_nudges},
             }

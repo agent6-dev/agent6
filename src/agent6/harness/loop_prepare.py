@@ -396,7 +396,7 @@ def maybe_surface_current_task(
         if current_id == state.focus.surfaced_task_id:
             return ""
     banner = dag_focus.current_task_banner(
-        current_id, node, decompose=harness.parts.driver.decompose == "on"
+        current_id, node, decompose=harness.parts.driver.decompose
     )
     if cleared and current_id == state.focus.surfaced_task_id:
         if conversation.latest_notice(notices.Topic.FOCUS) != banner:

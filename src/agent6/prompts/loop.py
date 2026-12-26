@@ -162,7 +162,7 @@ def dag_rules_block(decompose: bool, task_finish_retries: int) -> str:
     """Return the run-mode DAG rules: decompose-first when on, else the optional-DAG block.
 
     Args:
-        decompose: The role's `decompose` is `on`.
+        decompose: The role's `decompose`.
         task_finish_retries: The role's own, which caps the returns of a finish over open tasks.
 
     Returns:

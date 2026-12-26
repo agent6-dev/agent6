@@ -148,7 +148,7 @@ def test_a_role_brings_its_ten_keys_to_the_modes_own_role(
     """`--model` took a provider/model alone, so no session ran as an added role."""
     keys = (
         '[models.small]\nmodel = "chatgpt/gpt-6.1-terra"\neffort = "low"\ntemperature = 0.5\n'
-        'verify = "turn"\ndecompose = "on"\ntask_checkoff = false\n'
+        'verify = "turn"\ndecompose = true\ntask_checkoff = false\n'
         "settled_notice_after_turns = 7\nstagnation_notice_after_s = 60.0\n"
         "task_finish_retries = 1\ntask_stuck_notice_after_turns = 9\n"
     )
@@ -160,7 +160,7 @@ def test_a_role_brings_its_ten_keys_to_the_modes_own_role(
         effort="low",
         temperature=0.5,
         verify="turn",
-        decompose="on",
+        decompose=True,
         task_checkoff=False,
         settled_notice_after_turns=7,
         stagnation_notice_after_s=60.0,

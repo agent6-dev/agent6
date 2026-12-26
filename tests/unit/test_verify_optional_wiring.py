@@ -993,7 +993,7 @@ def test_the_dag_block_and_tools_follow_the_curator(tmp_path: pathlib.Path) -> N
     from agent6.harness import toolset
 
     repo = _repo(tmp_path)
-    cfg = config_model.Config.model_validate({"models": {"default": {"decompose": "on"}}})
+    cfg = config_model.Config.model_validate({"models": {"default": {"decompose": True}}})
     with_dag = prompt_blocks.build_system_prompt(config=cfg, repo=repo, mode="run", skills=None)
     without = prompt_blocks.build_system_prompt(
         config=cfg, repo=repo, mode="run", skills=None, dag_available=False

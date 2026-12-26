@@ -442,7 +442,7 @@ base_url = "{url}"
 [models.default]
 model = "p/base"
 verify = "never"
-decompose = "off"
+decompose = false
 [sandbox]
 isolation = "none"
 protect_git = "off"

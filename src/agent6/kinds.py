@@ -839,7 +839,7 @@ class ModelSettings:
     effort: EffortLevel | None = None
     temperature: float | None = None
     verify: VerifyWhen = "never"
-    decompose: Literal["off", "on"] = "off"
+    decompose: bool = False
     task_checkoff: bool = True
     settled_notice_after_turns: int = 0
     stagnation_notice_after_s: float = 0.0

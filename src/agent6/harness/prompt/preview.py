@@ -129,7 +129,7 @@ def model_exchange_for(
     hint = dag_focus.initial_dag_hint(
         "<root task id>",
         mode,
-        config.models.effective(kinds.session_kind(mode).role).decompose == "on",
+        config.models.effective(kinds.session_kind(mode).role).decompose,
     )
     return ModelExchange(
         mode=mode,

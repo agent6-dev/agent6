@@ -253,7 +253,7 @@ def _config() -> Any:
                 timeout_s=60.0,
             ),
             metric=None,
-            prompt=types.SimpleNamespace(decompose="off"),
+            prompt=types.SimpleNamespace(decompose=False),
         ),
         git=types.SimpleNamespace(commit=types.SimpleNamespace(checkpoint_message="agent6")),
     )

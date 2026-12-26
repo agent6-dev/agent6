@@ -198,7 +198,7 @@ def resumed(
                 "default": {
                     "model": "anthropic/claude-test",
                     "verify": "finish",
-                    "decompose": "off",
+                    "decompose": False,
                 }
             },
             "sandbox": {"isolation": "none", "network": "host", "run_commands": "allow"},

@@ -34,7 +34,7 @@ from agent6.viewmodel import config_view
 # Each key's old path, its default, and three values off it: `default`'s, `worker`'s, `planner`'s.
 _KEYS: dict[str, tuple[str, object, tuple[object, object, object]]] = {
     "verify": ("harness.verify.when", "never", ("turn", "finish", "turn")),
-    "decompose": ("harness.prompt.decompose", "off", ("on", "off", "on")),
+    "decompose": ("harness.prompt.decompose", False, (True, False, True)),
     "task_checkoff": ("compaction.task_checkoff", True, (False, True, False)),
     "settled_notice_after_turns": ("harness.settled_notice_after_turns", 0, (4, 5, 6)),
     "stagnation_notice_after_s": ("harness.stagnation_notice_after_s", 0.0, (4.0, 5.0, 6.0)),

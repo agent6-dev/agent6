@@ -98,7 +98,7 @@ CONDITIONS: dict[str, str] = {
     # G12: the harness runs the finish gate.
     "verify_finish": 'verify = "finish"\n',
     # Thrust 2: front-loaded decomposition.
-    "decompose": 'decompose = "on"\n',
+    "decompose": "decompose = true\n",
     # The tail must fit below the tier-2 trigger; zero selects a hard restart.
     "compact_tight": (
         "[compaction]\ndrop_at_chars = 18000\nsummarize_at_chars = 36000\nkeep_recent_chars = 0\n"

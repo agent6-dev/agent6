@@ -80,18 +80,12 @@ class RoleModel(pydantic.BaseModel):
             "tree but can show `gate timed out`"
         ),
     )
-    decompose: Literal["off", "on"] = pydantic.Field(
-        json_schema_extra={
-            "choice_meanings": {
-                "off": "Add nothing",
-                "on": "Ask the model to plan subtasks before editing",
-            }
-        },
-        default="off",
+    decompose: bool = pydantic.Field(
+        default=False,
         description=(
-            "`on` replaces `<dag-rules>` with `<decompose-first>` in the run prompt, with "
-            "planning hints in the first message and the focus banner; `bench/coreagent` "
-            "measured a gain on `mistral-small-3.2`"
+            "Ask the model to plan subtasks before editing: `true` replaces `<dag-rules>` with "
+            "`<decompose-first>` in the run prompt, with planning hints in the first message and "
+            "the focus banner; `bench/coreagent` measured a gain on `mistral-small-3.2`"
         ),
     )
     task_checkoff: bool = pydantic.Field(
@@ -134,8 +128,8 @@ class RoleModel(pydantic.BaseModel):
 
     @pydantic.field_validator("decompose", mode="before")
     @classmethod
-    def _refuse_removed_auto(cls, value: object) -> object:
-        """Refuse the removed `auto`, which `config fill` wrote as the default before `off`.
+    def _refuse_replaced_words(cls, value: object) -> object:
+        """Refuse the words `decompose` took; `config fill` wrote `auto`, then `off`, by default.
 
         Args:
             value: The raw setting.
@@ -144,10 +138,13 @@ class RoleModel(pydantic.BaseModel):
             The value unchanged.
 
         Raises:
-            ValueError: The value is `auto`.
+            ValueError: The value is `auto`, `off` or `on`.
         """
         if value == "auto":
-            raise ValueError('removed value "auto"; set "off" (the default) or "on"')
+            raise ValueError('removed value "auto"; set false (the default) or true')
+        if value in ("off", "on"):
+            new = "true" if value == "on" else "false"
+            raise ValueError(f'replaced value "{value}"; use {new}')
         return value
 
     @pydantic.field_serializer("model")

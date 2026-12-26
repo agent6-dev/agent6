@@ -29,7 +29,7 @@ def test_every_condition_loads_with_a_default_route(tmp_path: pathlib.Path, cond
     assert cfg.harness.verify.command == ("bash", "verify.sh")
     worker = cfg.models.effective("worker")
     assert worker.verify == ("finish" if condition == "verify_finish" else "never")
-    assert worker.decompose == ("on" if condition == "decompose" else "off")
+    assert worker.decompose is (condition == "decompose")
 
 
 def test_dry_run_builds_config_without_agent_or_grader(

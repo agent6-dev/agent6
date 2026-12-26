@@ -203,15 +203,15 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
         agents_md="",
         recent_log="",
     )
-    off = config_model.Config.model_validate({"models": {"default": {"decompose": "off"}}})
-    on = config_model.Config.model_validate({"models": {"default": {"decompose": "on"}}})
+    off = config_model.Config.model_validate({"models": {"default": {"decompose": False}}})
+    on = config_model.Config.model_validate({"models": {"default": {"decompose": True}}})
     run_off = prompt_blocks.build_system_prompt(config=off, repo=repo, mode="run", skills=None)
     run_on = prompt_blocks.build_system_prompt(config=on, repo=repo, mode="run", skills=None)
     assert "__DAG_RULES_BLOCK__" not in run_off and "__DAG_RULES_BLOCK__" not in run_on
     assert "<dag-rules>" in run_off and "<decompose-first>" not in run_off
     assert "<decompose-first>" in run_on and "<dag-rules>" not in run_on
     # The count is the driving role's own.
-    models = {"default": {"decompose": "on"}, "worker": {"task_finish_retries": 1}}
+    models = {"default": {"decompose": True}, "worker": {"task_finish_retries": 1}}
     once = config_model.Config.model_validate({"models": models})
     text = prompt_blocks.build_system_prompt(config=once, repo=repo, mode="run", skills=None)
     assert "subtask is open, once, then stands." in text
@@ -222,14 +222,24 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
         assert "__DAG_RULES_BLOCK__" not in text and "<decompose-first>" not in text
 
 
-def test_decompose_defaults_off_and_refuses_auto(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    ("value", "told"),
+    [
+        ("auto", 'removed value "auto"; set false (the default) or true'),
+        ("off", 'replaced value "off"; use false'),
+        ("on", 'replaced value "on"; use true'),
+    ],
+)
+def test_decompose_defaults_to_false_and_refuses_the_words_it_took(
+    tmp_path: pathlib.Path, value: str, told: str
+) -> None:
+    """`config fill` wrote two of them as the default, so each refusal says what to write now."""
     path = tmp_path / "config.toml"
-    path.write_text('[models.default]\ndecompose = "auto"\n')
+    path.write_text(f'[models.default]\ndecompose = "{value}"\n')
     with pytest.raises(validation.ConfigError) as caught:
         config_model.load_config(path)
-    reason = str(caught.value)
-    assert "models.default.decompose" in reason and '"off"' in reason and '"on"' in reason
-    assert config_model.Config().models.effective("worker").decompose == "off"
+    assert f"  - models.default.decompose: {told}\n" in f"{caught.value}\n"
+    assert config_model.Config().models.effective("worker").decompose is False
 
 
 def test_the_decompose_key_alone_adds_all_three_hints(
@@ -252,7 +262,7 @@ def test_the_decompose_key_alone_adds_all_three_hints(
             '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n'
             '[harness.verify]\ncommand = []\n[review]\nwhen = "never"\n'
         )
-        for key in ('[models.worker]\ndecompose = "on"\n', ""):
+        for key in ("[models.worker]\ndecompose = true\n", ""):
             config.write_text(base + key)
             start = len(calls)
             assert entry.main(["--config", str(config), "run", "Inspect x.txt"]) == 0
@@ -827,7 +837,7 @@ def _plan_wf(
                     standing_patience=-1,
                     **turn_context.GUARD_DEFAULTS,
                     verify=mock.MagicMock(command=(), at_start=True, retries=2),
-                    prompt=mock.MagicMock(system_prompt_file="", decompose="off"),
+                    prompt=mock.MagicMock(system_prompt_file="", decompose=False),
                 ),
             ),
             provider=provider,

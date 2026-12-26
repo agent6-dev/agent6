@@ -89,7 +89,7 @@ Every condition measures a single worker per run: `harness.parallel.tool = false
 |-----------|---------|------------|
 | `baseline` | `models.default.verify = "never"` | G12 and B15 control |
 | `verify_finish` | `models.default.verify = "finish"` | G12 treatment: harness runs the finish gate; both arms retain the same tools and verify command |
-| `decompose` | `models.default.decompose = "on"` | Front-loaded decomposition |
+| `decompose` | `models.default.decompose = true` | Front-loaded decomposition |
 | `compact_tight` | Lower compaction thresholds | Force compaction on moderate tasks |
 
 The other prompt and skill conditions are listed in `CONDITIONS`.

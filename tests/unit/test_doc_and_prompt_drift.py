@@ -30,15 +30,11 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 
 def test_decompose_describes_a_prompt_not_a_gate() -> None:
     field = harness_config.RoleModel.model_json_schema()["properties"]["decompose"]
-    assert field["default"] == "off"
-    assert set(field["enum"]) == {"on", "off"}
+    assert (field["type"], field["default"]) == ("boolean", False)
     description = field["description"]
     assert "bench/coreagent" in description and "mistral-small-3.2" in description
-    assert field["choice_meanings"] == {
-        "off": "Add nothing",
-        "on": "Ask the model to plan subtasks before editing",
-    }
-    assert "replaces `<dag-rules>` with `<decompose-first>`" in description
+    assert description.startswith("Ask the model to plan subtasks before editing: ")
+    assert "`true` replaces `<dag-rules>` with `<decompose-first>`" in description
     assert "first message" in description and "focus banner" in description
     assert "require" not in str(field).lower()
 
@@ -47,7 +43,7 @@ def test_decompose_docs_name_the_optional_block() -> None:
     text = (REPO / "bench/coreagent/FINDINGS.md").read_text()
     prefix = "- State: `models.default.decompose`"
     line = next(line for line in text.splitlines() if line.startswith(prefix))
-    assert "<decompose-first>" in line and "`on`" in line
+    assert "<decompose-first>" in line and "`true`" in line
     assert "require" not in line.lower() and "auto" not in line
 
 

@@ -136,7 +136,7 @@ def assert_execution_receipt(session: jail_session.JailSession) -> str:
     )
     cfg = config_model.Config.model_validate(
         {
-            "models": {"default": {"verify": "finish", "decompose": "off"}},
+            "models": {"default": {"verify": "finish", "decompose": False}},
             "sandbox": {"isolation": "none", "network": "host", "run_commands": "allow"},
             "git": {"worktree": {"setup_command": (*observe, "setup")}},
             "harness": {
