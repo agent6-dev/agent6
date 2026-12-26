@@ -29,7 +29,7 @@ from collections.abc import Callable
 from typing import Literal
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_children, budget_usage, json_shape
+from agent6 import budget_children, budget_usage, json_shape, kinds
 from agent6.sessions import (
     budget_events,
     ipc,
@@ -42,6 +42,7 @@ from agent6.sessions import (
     process,
 )
 from agent6.tools import operator_prompts, schema
+from agent6.viewmodel import policy
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_fold
@@ -357,7 +358,11 @@ class ChildWatch:
         if cancelled():
             return
         if isinstance(prompt, state_types.ApprovalPrompt):
-            verdict = self._verdict(label, prompt, cancelled)
+            # A grandchild's passes through; a child's own is in the target its journal binds.
+            sandbox = policy.approval_sandbox(
+                reader.state.targets.current, prompt.prompt, prompt.sandbox
+            )
+            verdict = self._verdict(label, prompt, sandbox, cancelled)
             if not cancelled():
                 ipc_approvals.write_answer(child_dir, prompt.id, verdict)
         else:
@@ -377,6 +382,7 @@ class ChildWatch:
         self,
         label: str,
         prompt: state_types.ApprovalPrompt,
+        sandbox: kinds.ApprovalSandbox | None,
         cancelled: Callable[[], bool],
     ) -> str:
         """Return the parent's verdict, as the standing answer for the scope when one agrees."""
@@ -386,6 +392,7 @@ class ChildWatch:
             scope=scope,
             answers=prompt.answers,
             interrupted=cancelled,
+            sandbox=sandbox,
         ).approved
         standing = ipc_approvals.standing_answer(self.parent_dir, scope) if scope else ""
         if standing and (standing == "session") == approved:

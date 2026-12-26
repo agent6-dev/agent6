@@ -7,7 +7,7 @@ from typing import Any, ClassVar, Literal
 
 import pydantic
 
-from agent6 import operator_input
+from agent6 import kinds, operator_input
 from agent6.graph import models
 from agent6.sessions import journal
 
@@ -54,6 +54,13 @@ class ApprovalPrompt(journal.Event):
     call_id: int | None = pydantic.Field(
         default=None,
         description="The tool call correlated with this event.",
+    )
+    sandbox: kinds.ApprovalSandbox | None = pydantic.Field(
+        default=None,
+        description=(
+            "The sandbox of the child whose approval this relays; null for the session's own"
+            " approval, whose execution target states it."
+        ),
     )
 
 

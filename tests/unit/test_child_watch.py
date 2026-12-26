@@ -14,6 +14,7 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import child_records
+from agent6 import kinds as agent6_kinds
 from agent6.app.parallel import relay as child_watch
 from agent6.app.parallel import wait as child_wait
 from agent6.sessions import (
@@ -117,6 +118,70 @@ def test_a_parent_puts_its_childs_approval_to_its_own_operator(tmp_path: pathlib
     assert _answer(child) == "yes"
     kinds = [type(row).__name__ for row in parent.rows]
     assert kinds == ["ApprovalPrompt", "ApprovalAnswer"]
+
+
+def _target(isolation: str, network: str) -> dict[str, object]:
+    """The row that binds an execution's command sandbox, as the child journals it."""
+    controls = (("isolation", isolation), ("network", network))
+    row = journal.ExecutionTarget(
+        target_id="target",
+        execution_id="first",
+        target=agent6_kinds.ExecutionTargetStamp(
+            transport="local",
+            host_root=pathlib.Path("/work"),
+            command_root=pathlib.Path("/work"),
+            user=None,
+            home=None,
+            environment=agent6_kinds.ExecutionEnvironmentPolicy(inherit=False, variable_names=()),
+            controls=tuple(
+                agent6_kinds.EffectiveControl(f"sandbox.{leaf}", "auto", value, "", "agent6")
+                for leaf, value in controls
+            ),
+        ),
+    )
+    return {"type": "execution.target", **row.model_dump(mode="json")}
+
+
+_OLDER = {"isolation": "container", "network": "container"}
+
+
+@pytest.mark.parametrize(
+    ("rows", "prompt", "expected"),
+    [
+        ([_target("partial", "host")], {}, ("partial", "host")),
+        ([], {}, None),
+        (
+            [_target("partial", "host")],
+            {"prompt": "[reviewer 1 c-rp1-l1] Allow run_command: ls", "sandbox": _OLDER},
+            ("container", "container"),
+        ),
+        (
+            [_target("partial", "host")],
+            {"prompt": "[reviewer 1 c-rp1-l1] Allow run_command: ls"},
+            None,
+        ),
+    ],
+    ids=["child", "child before its target", "grandchild", "grandchild before its target"],
+)
+def test_a_relayed_approval_carries_the_sandbox_of_the_child_that_asks(
+    tmp_path: pathlib.Path,
+    rows: list[dict[str, object]],
+    prompt: dict[str, object],
+    expected: tuple[str, str] | None,
+) -> None:
+    """The relay carried no sandbox, so every surface of the parent read `unknown`.
+
+    What a child relays for its own child is not described by the child's sandbox.
+    """
+    child = _child(tmp_path, *rows, {**_prompt(), **prompt})
+    parent = _Parent(tmp_path)
+    parent.watch()(child, "attempt 1 child", "waiting")
+    (asked,) = parent.asked
+    (row, _) = parent.rows
+    assert isinstance(row, journal_operator.ApprovalPrompt)
+    for carried in (asked.sandbox, row.sandbox):
+        got = None if carried is None else (carried.isolation, carried.network)
+        assert got == expected
 
 
 def test_a_denial_goes_down_as_a_denial(tmp_path: pathlib.Path) -> None:

@@ -450,6 +450,8 @@ class ApprovalPrompt:
         answered: An answer was folded.
         approved: The answer; None until answered.
         asked_at: When it was asked, for the waiting status's age.
+        sandbox: The sandbox of the child whose approval this relays; None for the session's own
+            approval, whose execution target states it.
     """
 
     id: str
@@ -459,6 +461,7 @@ class ApprovalPrompt:
     answered: bool = False
     approved: bool | None = None
     asked_at: float | None = None
+    sandbox: kinds.ApprovalSandbox | None = None
 
     @property
     def head(self) -> str:

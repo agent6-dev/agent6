@@ -27,7 +27,7 @@ from agent6.config import validation
 from agent6.sessions import ipc, ipc_approvals
 from agent6.ui import directive_completion, keymap, parallel_preview, path_completion
 from agent6.ui.tui import forms, menubar, modals, screen_chrome
-from agent6.viewmodel import tail, transcript
+from agent6.viewmodel import policy, tail, transcript
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as viewmodel_state
 
@@ -366,7 +366,7 @@ class ApprovalKeys:
 
         Args:
             current: The open approval; None for none, or a run that takes no answer.
-            policy_line: The command sandbox on screens without a composer policy.
+            policy_line: The command sandbox on screens that name no policy of the session.
         """
         screen = cast(textual_screen.Screen[Any], self)
         if current is None:
@@ -374,6 +374,9 @@ class ApprovalKeys:
                 self._row.remove()
                 self._row, self._row_id = None, ""
             return
+        if policy.relays_child(current.prompt, current.sandbox):
+            # The session's own policy does not describe its child's command.
+            policy_line = policy.approval_line(None, current.scope, current.prompt, current.sandbox)
         if self._row is not None:
             if self._row_id == current.id and self._row.policy_line == policy_line:
                 return

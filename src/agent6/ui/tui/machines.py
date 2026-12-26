@@ -526,7 +526,9 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         state = self._execution_fold.state
         current = self.open_approval(state)
         line = (
-            policy.approval_line(state.targets.current, current.scope, current.prompt)
+            policy.approval_line(
+                state.targets.current, current.scope, current.prompt, current.sandbox
+            )
             if current is not None
             else ""
         )

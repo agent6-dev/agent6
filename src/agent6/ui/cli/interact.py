@@ -233,6 +233,7 @@ def build_approver(
                     session_log.current_target(session_dir / layout.LOGS_NAME),
                     request.scope,
                     request.prompt,
+                    request.sandbox,
                 ),
                 until=lambda: (
                     request.interrupted() or ipc_approvals.answer_written(session_dir, request.id)

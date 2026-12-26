@@ -131,30 +131,58 @@ def short_form(isolation: str, network: str, run_commands: str) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def relays_child(prompt: str, sandbox: kinds.ApprovalSandbox | None) -> bool:
+    """Return whether an approval is a child's: its relay sets a bracketed label and the sandbox."""
+    return sandbox is not None or prompt.startswith("[")
+
+
+def approval_sandbox(
+    target: evidence.ExecutionTargetEvidence | None,
+    prompt: str,
+    sandbox: kinds.ApprovalSandbox | None,
+) -> kinds.ApprovalSandbox | None:
+    """Return the sandbox of the commands an approval is about.
+
+    Args:
+        target: The current target binding of the execution that asks, if recorded.
+        prompt: The approval text, including the relay label for a child.
+        sandbox: What the relay carried of the child's sandbox.
+
+    Returns:
+        A relayed child's own sandbox, else the execution's; None when it is not recorded.
+    """
+    if relays_child(prompt, sandbox) or target is None:
+        return sandbox
+    effective = {control.leaf: control.effective for control in target.target.controls}
+    isolation, network = effective.get("sandbox.isolation"), effective.get("sandbox.network")
+    return kinds.ApprovalSandbox(
+        isolation if isolation in ("full", "partial", "none", "container") else "unknown",
+        network if network in ("session", "listed", "host", "container") else "unknown",
+    )
+
+
 def approval_line(
-    target: evidence.ExecutionTargetEvidence | None, scope: str | None, prompt: str
+    target: evidence.ExecutionTargetEvidence | None,
+    scope: str | None,
+    prompt: str,
+    sandbox: kinds.ApprovalSandbox | None,
 ) -> str:
-    """Describe the current execution's command sandbox at an approval.
+    """Describe the command sandbox at an approval.
 
     Args:
         target: The current target binding, if recorded.
         scope: What a standing answer covers, if offered.
         prompt: The approval text, including the relay label for a child.
+        sandbox: What the relay carried of the child's sandbox.
 
     Returns:
         The effective isolation and network, with unknowns for missing evidence.
     """
-    # The relay prefixes a bracketed label but carries no child target.
-    relayed = prompt.startswith("[")
-    controls = target.target.controls if target is not None and not relayed else ()
-    isolation = network = "unknown"
-    for control in controls:
-        leaf, value = control.leaf, control.effective
-        if leaf == "sandbox.isolation" and value in ("full", "partial", "none", "container"):
-            isolation = value
-        elif leaf == "sandbox.network" and value in ("session", "listed", "host", "container"):
-            network = value
-    if relayed or scope != ipc_approvals.COMMAND_SCOPE:
+    known = approval_sandbox(target, prompt, sandbox)
+    isolation = known.isolation if known is not None else "unknown"
+    network = known.network if known is not None else "unknown"
+    unnamed = known is None and relays_child(prompt, sandbox)
+    if unnamed or scope != ipc_approvals.COMMAND_SCOPE:
         return f"command sandbox: isolation {isolation} · network {network}"
     if isolation == "none":
         return f"runs unsandboxed on this machine · network {network}"

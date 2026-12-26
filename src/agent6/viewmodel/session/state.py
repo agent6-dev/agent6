@@ -296,13 +296,14 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                 ),
             )
 
-        case journal_operator.ApprovalPrompt(id=aid, prompt=prompt, answers=answers, scope=scope):
+        case journal_operator.ApprovalPrompt() as asked:
             ap = state_types.ApprovalPrompt(
-                id=aid,
-                prompt=prompt,
-                answers=answers,
-                scope=scope,
+                id=asked.id,
+                prompt=asked.prompt,
+                answers=asked.answers,
+                scope=asked.scope,
                 asked_at=events.event_epoch(event.get("ts")),
+                sandbox=asked.sandbox,
             )
             # One approval is asked at a time: an open one died with its execution.
             return dataclasses.replace(state, approvals=(*_answered_only(state.approvals), ap))

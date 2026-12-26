@@ -452,23 +452,23 @@ class _CliFrontEnd:
             self._view.notice(answer_cmd.prompt_text(self._session_dir, event))
             return
         prompt_id = str(event.get("id", ""))
-        approval = event.get("type") == "approval.prompt"
+        asked = events.parse_event(event)
+        approval = asked if isinstance(asked, journal_operator.ApprovalPrompt) else None
         watch = _PromptWatch(
             self._session_dir,
             ("approval.answer" if approval else "question.answer", prompt_id),
             self._read_to,
         )
         if approval:
-            prompt = str(event.get("prompt", ""))
-            scope = event.get("scope")
             with self._view.pause():
                 answer = interact.default_stdin_approver(
-                    prompt,
+                    approval.prompt,
                     _choices(event),
                     policy_line=policy.approval_line(
                         session_log.current_target(self._session_dir / sessions_layout.LOGS_NAME),
-                        scope if isinstance(scope, str) else None,
-                        prompt,
+                        approval.scope,
+                        approval.prompt,
+                        approval.sandbox,
                     ),
                     until=watch.closed,
                 )

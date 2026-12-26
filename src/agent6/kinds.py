@@ -526,6 +526,19 @@ class EffectiveControl:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ApprovalSandbox:
+    """The command sandbox of the child whose approval its parent relays.
+
+    Attributes:
+        isolation: The child's effective sandbox.isolation.
+        network: The child's effective sandbox.network.
+    """
+
+    isolation: str
+    network: str
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ExecutionEnvironment:
     """The command environment, independent of the transport that carries it."""
 

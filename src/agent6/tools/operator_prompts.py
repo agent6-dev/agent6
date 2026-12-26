@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Callable
 from typing import Literal, Protocol
 
-from agent6 import portable, terminal
+from agent6 import kinds, portable, terminal
 from agent6.sessions import ipc, ipc_approvals, ipc_questions, journal, journal_operator, process
 from agent6.tools import schema, waits
 
@@ -69,6 +69,8 @@ class ApprovalRequest:
         answers: The answers offered, as the bridge spells them; any other denies.
         call_id: The dispatched tool call the prompt gates; None for a verify the harness runs.
         interrupted: Ends a relay when its child no longer needs an answer.
+        sandbox: The sandbox of the child whose approval this relays; None for the session's own
+            approval, whose execution target states it.
     """
 
     id: str
@@ -77,6 +79,7 @@ class ApprovalRequest:
     answers: tuple[str, ...]
     call_id: int | None
     interrupted: Callable[[], bool] = never_interrupted
+    sandbox: kinds.ApprovalSandbox | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -316,6 +319,7 @@ class OperatorPrompts:
         answers: tuple[str, ...] | None = None,
         call_id: int | None = None,
         interrupted: Callable[[], bool] = never_interrupted,
+        sandbox: kinds.ApprovalSandbox | None = None,
     ) -> ApprovalAnswer:
         """Ask, unless the session's standing answer for the scope already answers.
 
@@ -335,6 +339,7 @@ class OperatorPrompts:
                 without a scope.
             call_id: The tool call the prompt gates.
             interrupted: Ends a relayed prompt without an operator answer.
+            sandbox: The sandbox of the child whose approval this relays, set by the relay alone.
 
         Returns:
             The answer, with the verdict it journaled.
@@ -349,6 +354,7 @@ class OperatorPrompts:
             answers=answers,
             call_id=call_id,
             interrupted=self._interruption(interrupted),
+            sandbox=sandbox,
         )
         if (standing := self._standing(request)) is not None:
             return standing
@@ -366,6 +372,7 @@ class OperatorPrompts:
                         answers=answers,
                         scope=scope,
                         call_id=call_id,
+                        sandbox=sandbox,
                     )
                 )
                 answer = self._approver(request)

@@ -226,8 +226,8 @@ def session_state_as_dict(
         plan_md: A plan session's deliverable when readable.
         head: The question part added to each pending approval.
         payload: The command part added to each pending approval.
-        policy_line: The open approval's command isolation and network for this execution.
-            Missing values and a relayed child's settings read `unknown`.
+        policy_line: The open approval's command isolation and network: a relayed child's own,
+            else this execution's. Missing values read `unknown`.
         label: The picker label added to each commit.
 
     Args:
@@ -260,7 +260,9 @@ def session_state_as_dict(
     for ap, row in zip(state.approvals, d["approvals"], strict=True):
         row["head"], row["payload"] = state_types.approval_parts(ap.prompt)
         if ap is current:
-            row["policy_line"] = policy.approval_line(state.targets.current, ap.scope, ap.prompt)
+            row["policy_line"] = policy.approval_line(
+                state.targets.current, ap.scope, ap.prompt, ap.sandbox
+            )
     for commit, row in zip(state.commits, d["commits"], strict=True):
         row["label"] = commit.label
     d["open_approval"] = None if current is None else current.id

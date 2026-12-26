@@ -168,6 +168,9 @@ Shared fields: `id`, `call_id` (optional).
 - `prompt` (`str`): The words presented to the operator.
 - `answers` (`list`): The answers offered, in order: yes, session, no, session-deny or, on a host's ask, deny-unlisted; any other answer denies.
 - `scope` (`str, optional`): What a standing answer covers: command, mcp.<server>, host.<name>, or host for a literal address, which only deny-unlisted covers; null for none.
+- `sandbox` (`object, optional`): The sandbox of the child whose approval this relays; null for the session's own approval, whose execution target states it.
+- `sandbox.isolation` (`str`): The child's effective sandbox.isolation.
+- `sandbox.network` (`str`): The child's effective sandbox.network.
 
 ### btw.answered
 
@@ -1751,7 +1754,7 @@ Source: `viewmodel.session.view.session_state_as_dict`.
 - `head` (`JSON`): The question part added to each pending approval.
 - `payload` (`JSON`): The command part added to each pending approval.
 - `label` (`JSON`): The picker label added to each commit.
-- `policy_line` (`JSON`): The open approval's command isolation and network for this execution. Missing values and a relayed child's settings read `unknown`.
+- `policy_line` (`JSON`): The open approval's command isolation and network: a relayed child's own, else this execution's. Missing values read `unknown`.
 
 ### `budget` rendered fields
 
@@ -3526,6 +3529,7 @@ Source: `viewmodel.session.records.ApprovalPrompt`.
 - `answered` (`bool`): An answer was folded.
 - `approved` (`bool | None`): The answer; None until answered.
 - `asked_at` (`float | None`): When it was asked, for the waiting status's age.
+- `sandbox` (`ApprovalSandbox | None`): The sandbox of the child whose approval this relays; None for the session's own approval, whose execution target states it.
 
 ### QuestionPrompt
 
@@ -4018,6 +4022,15 @@ Source: `viewmodel.session.records.AccountReading`.
 - `credits_unlimited` (`bool`): Whether the credits are unlimited.
 - `credits_balance` (`str`): The credit balance as the backend sent it; "" when none.
 - `observed_at` (`float`): When agent6 received the reading, as epoch seconds; in an older journal, when it was journaled.
+
+### ApprovalSandbox
+
+The command sandbox of the child whose approval its parent relays.
+
+Source: `kinds.ApprovalSandbox`.
+
+- `isolation` (`str`): The child's effective sandbox.isolation.
+- `network` (`str`): The child's effective sandbox.network.
 
 ### Question
 

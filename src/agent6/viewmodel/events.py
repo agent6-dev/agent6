@@ -356,6 +356,16 @@ def _call_id(raw: dict[str, Any]) -> int | None:
     return cid if isinstance(cid, int) and not isinstance(cid, bool) else None
 
 
+def _approval_sandbox(value: object) -> kinds.ApprovalSandbox | None:
+    """Return the child's sandbox a relayed approval names, or None unless it names both words."""
+    if not json_shape.is_object(value):
+        return None
+    isolation, network = value.get("isolation"), value.get("network")
+    if not isinstance(isolation, str) or not isinstance(network, str):
+        return None
+    return kinds.ApprovalSandbox(isolation, network)
+
+
 def _turn(raw: dict[str, Any]) -> int | None:
     """Return the event's `turn` when it is an int, else None."""
     turn = raw.get("turn")
@@ -605,6 +615,7 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 answers=_strings(raw.get("answers")) or ipc_approvals.ONE_CALL_ANSWERS,
                 scope=raw["scope"] if isinstance(raw.get("scope"), str) else None,
                 call_id=_call_id(raw),
+                sandbox=_approval_sandbox(raw.get("sandbox")),
             )
         case "approval.answer":
             return journal_operator.ApprovalAnswer(

@@ -158,6 +158,66 @@ def test_a_narrow_approval_shows_how_to_answer(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("dashboard", [False, True], ids=["conversation", "dashboard"])
+@pytest.mark.parametrize(
+    ("prompt", "line"),
+    [
+        (
+            {
+                "prompt": "[attempt 1 x-p1-l1] Allow run_command: ls",
+                "sandbox": {"isolation": "full", "network": "session"},
+            },
+            "runs under isolation full · network session",
+        ),
+        (
+            {"prompt": "[attempt 1 x-p1-l1] Allow run_command: ls"},
+            "command sandbox: isolation unknown · network unknown",
+        ),
+        ({"prompt": "Allow run_command: ls"}, ""),
+    ],
+    ids=["child", "child of an older journal", "own"],
+)
+def test_a_childs_approval_names_the_childs_sandbox(
+    tmp_path: pathlib.Path, prompt: dict[str, object], line: str, dashboard: bool
+) -> None:
+    """Both views named the parent's sandbox alone, beside a command that its child runs.
+
+    The session's own approval needs no line: the views show its policy.
+    """
+    run = tmp_path / "live-run-AAAAAA"
+    _live_run(run)
+    _append(
+        run,
+        {
+            "type": "approval.prompt",
+            "id": "ap1",
+            "answers": ["yes", "session", "no", "session-deny"],
+            "scope": "command",
+            **prompt,
+        },
+    )
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            if dashboard:
+                await pilot.press("ctrl+d")
+            shown = app._dash if dashboard else app._conv
+            await waits.wait_for(
+                pilot,
+                lambda: app.screen is shown and waits.answerable(shown),
+                "the approval row of the view",
+                pump=app._tick,
+            )
+            assert shown.query(composer.ApprovalRow).first().policy_line == line
+            painted = [strip.text for strip in shown._compositor.render_strips()]
+            assert sum("network" in text and "isolation" in text for text in painted) == bool(line)
+            assert any(line in text for text in painted)
+
+    asyncio.run(scenario())
+
+
 def test_the_waiting_line_under_an_approval_paints_ansi_yellow(tmp_path: pathlib.Path) -> None:
     """The `waiting · needs answer` line paints the ANSI yellow of the approval's `?`.
 
