@@ -2,7 +2,8 @@ function fileContentSearch(revision) {
   const form = el('form', 'row files-search'); form.setAttribute('role', 'search');
   const field = el('input', 'field'); field.type = 'search'; field.required = true;
   field.placeholder = 'Search file contents'; field.setAttribute('aria-label', field.placeholder);
-  form.append(field, el('button', null, 'Search'));
+  const regex = regexControl();
+  form.append(field, regex.button, el('button', null, 'Search'));
   form.onsubmit = async e => {
     e.preventDefault();
     const rev = revision(), q = field.value;
@@ -12,7 +13,7 @@ function fileContentSearch(revision) {
     dialog.appendChild(el('p', null, `"${q}" in ${where}`));
     const note = el('p', 'muted', 'Searching…'); note.setAttribute('role', 'status'); dialog.appendChild(note);
     try {
-      const d = await getJSON('/api/git/grep?' + new URLSearchParams({rev, q}));
+      const d = await getJSON('/api/git/grep?' + new URLSearchParams({rev, q}) + (regex.on() ? '&regex=1' : ''));
       if (!dialog.open) return;
       const n = d.hits.length;
       note.textContent = d.truncated ? `${n} shown. Results are cut.` : n === 0 ? 'No matches.' : plural(n, 'match', 'matches');

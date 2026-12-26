@@ -310,11 +310,23 @@ function fileCounts(f) {
   return counts;
 }
 
+// A search box's `regex` control: while it is pressed, git reads the box's text as a pattern. A mouse
+// press leaves the focus in the field, where Enter searches and a picker keeps its typed text.
+function regexControl(changed) {
+  let on = false;
+  const button = el('button', null, 'regex'); button.type = 'button';
+  button.setAttribute('aria-pressed', 'false');
+  button.onmousedown = (e) => e.preventDefault();
+  button.onclick = () => { on = !on; button.setAttribute('aria-pressed', String(on)); changed?.(); };
+  return { button, on: () => on };
+}
+
 // A compare picker: typed text searched as you type (/api/git/search lists matching
 // branches, tags and commits), one picked by click or Enter; Enter on free text keeps it
 // as the revision for the server to verify. The results render into `listHost`, a
 // full-width strip under the picker row the two pickers share. `fixed` choices (the
-// working tree) come first whenever the text matches their label.
+// working tree) come first whenever the text matches their label. With `regex` pressed the
+// list holds commits alone, and Enter picks only a row the arrow keys reached.
 function gitPicker(name, initial, onPick, listHost, fixed) {
   const root = el('div', 'gpick');
   const input = el('input', 'field');
@@ -332,7 +344,9 @@ function gitPicker(name, initial, onPick, listHost, fixed) {
   list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', name + ' choices');
   input.setAttribute('role', 'combobox'); input.setAttribute('aria-controls', list.id);
   input.setAttribute('aria-expanded', 'false');
-  let items = [], active = -1, request = 0, timer = null;
+  // `opened` holds from the search that opens the list, before its answer shows, until the close.
+  let items = [], active = -1, request = 0, timer = null, opened = false;
+  const regex = regexControl(() => { if (opened) search(); });
   const show = () => { listHost.innerHTML = ''; listHost.appendChild(list); input.setAttribute('aria-expanded', 'true'); };
   // The reached option reads selected and scrolls into the list's view.
   const reach = (i) => {
@@ -346,7 +360,7 @@ function gitPicker(name, initial, onPick, listHost, fixed) {
   const note = (cls, text) => { const n = el('div', 'ac-item ' + cls, text); n.setAttribute('role', 'option'); n.setAttribute('aria-disabled', 'true'); return n; };
   // Closing drops the search still pending or in flight, so neither can reopen the list.
   const close = () => {
-    clearTimeout(timer); request++; list.remove(); list.innerHTML = ''; items = []; active = -1;
+    opened = false; clearTimeout(timer); request++; list.remove(); list.innerHTML = ''; items = []; active = -1;
     input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant');
     // With nothing chosen the field shows the last pick again, never a revision not applied.
     if (!value) { value = picked; input.value = picked ? picked.label : ''; }
@@ -355,28 +369,31 @@ function gitPicker(name, initial, onPick, listHost, fixed) {
   const paint = (d) => {
     list.innerHTML = ''; items = [];
     const q = query().toLowerCase();
-    for (const f of fixed || []) if (f.label.includes(q)) items.push({ rev: f.rev, label: f.label, node: (() => { const o = el('div', 'ac-item'); o.appendChild(el('span', 'gref wt', f.label)); return o; })() });
+    for (const f of regex.on() ? [] : fixed || []) if (f.label.includes(q)) items.push({ rev: f.rev, label: f.label, node: (() => { const o = el('div', 'ac-item'); o.appendChild(el('span', 'gref wt', f.label)); return o; })() });
     for (const r of d.refs) items.push({ rev: r.full, label: r.name, node: (() => { const o = el('div', 'ac-item'); o.appendChild(refBadge(r)); o.appendChild(el('span', 'muted mono', ' ' + r.sha.slice(0, 7))); return o; })() });
     for (const c of d.commits) items.push({ rev: c.sha, label: shortLabel(c), node: (() => { const o = el('div', 'ac-item'); o.appendChild(el('span', 'mono', c.short)); o.appendChild(el('span', null, ' ' + c.subject)); o.appendChild(el('span', 'muted', ' · ' + c.when)); return o; })() });
     items.forEach((it, i) => {
       it.node.id = list.id + '-' + i; it.node.setAttribute('role', 'option');
       it.node.onmousedown = (e) => { e.preventDefault(); choose(it); }; list.appendChild(it.node);
     });
-    if (!items.length) list.appendChild(note('more-note', '(no match: Enter keeps the text as the revision)'));
+    if (!items.length) list.appendChild(note('more-note', regex.on() ? '(no match)' : '(no match: Enter keeps the text as the revision)'));
     else if (d.truncated) list.appendChild(note('more-note', '… more; type to narrow'));
     show(); reach(-1);
   };
   const search = async () => {
+    opened = true; clearTimeout(timer);
     const n = ++request;
     let d;
-    try { d = await getJSON('/api/git/search?q=' + encodeURIComponent(query())); }
+    try { d = await getJSON('/api/git/search?q=' + encodeURIComponent(query()) + (regex.on() ? '&regex=1' : '')); }
     catch (e) { if (n === request) { list.innerHTML = ''; items = []; list.appendChild(note('err', e.message)); show(); reach(-1); } return; }
     if (n !== request || !root.isConnected) return;
     paint(d);
   };
   input.oninput = () => { value = null; clearTimeout(timer); timer = setTimeout(search, 150); };
   input.onfocus = () => { if (!list.isConnected) search(); };
-  input.onblur = () => setTimeout(close, 150);
+  // The field and its control share the focus: text that picks nothing goes when it leaves both.
+  input.onblur = regex.button.onblur = (e) => { if (e.relatedTarget !== input && e.relatedTarget !== regex.button) setTimeout(close, 150); };
+  regex.button.onkeydown = (e) => { if (e.key === 'Escape' && opened) { e.preventDefault(); close(); } };
   input.onkeydown = (e) => {
     if (composing(e)) return;
     if (e.key === 'ArrowDown' && !list.isConnected) { e.preventDefault(); search(); }
@@ -386,10 +403,10 @@ function gitPicker(name, initial, onPick, listHost, fixed) {
     else if (e.key === 'Enter') {
       e.preventDefault();
       if (active >= 0) choose(items[active]);
-      else { const t = input.value.trim(); if (t) choose({ rev: t, label: t }); }
+      else if (!regex.on()) { const t = input.value.trim(); if (t) choose({ rev: t, label: t }); }
     }
   };
-  root.appendChild(input);
+  root.append(input, regex.button);
   return { root, get: () => value, set: (v) => { value = picked = v; input.value = v ? v.label : ''; } };
 }
 

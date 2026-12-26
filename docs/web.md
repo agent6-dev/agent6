@@ -250,10 +250,14 @@ Start a machine on the State machines page and watch the current state stream, a
 
 - opens on the working tree of the checkout where you started `agent6 web`.
 - choose a commit in the revision box to read its files instead
-- **Search file contents** finds literal, case-sensitive text at the selected revision when you press Enter or choose **Search**.
+- **Search file contents** finds case-sensitive text at the selected revision when you press Enter or choose **Search**.
   A working-tree search includes untracked files but excludes ignored files.
   Open a match to read its source line.
   The results say when the search was cut.
+- **regex**, at that box and at each revision box here and in **Compare**, reads the text as a Perl-compatible pattern, as `git grep -P` does.
+  A revision box then lists only the commits whose message matches, ignoring case.
+  Git matches bytes, so `.` is one byte and only ASCII letters ignore case.
+  A git built without PCRE2 refuses a pattern, and so does `git.backend = "gitoxide"`.
 - a symlink shows its target as a link when the revision lists it and the path is UTF-8
 - a markdown file opens rendered in a sandboxed frame, with any raw HTML shown as its source; **Source** shows the text; **Show ignored** lists the files every exclude rule hides, badged `I`
 - an HTML file opens as **Source**; **Preview** shows it in a sandboxed frame, with repository CSS and images at the listed revision
@@ -383,7 +387,7 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
 - reviews: `/api/reviews/<panel_id>` with `/diff` and `/file`
 - [draft answers](usage.md#answer-questions-and-approvals): `/api/session/<id>/draft?id=` and `/api/machine/<name>/draft?id=&state=`
 - machine reads: `/api/machine/<name>` with `/reasoning`, `/conversation` and `/events`, `/api/draft/<name>` with `/conversation`, `/diff` and `/events`
-- git reads, all of the repository the server runs in: `/api/git/refs`, `/api/git/graph` (`?refs=<full ref name or resolved sha>` repeated, `&limit=&skip=`), `/api/git/commit/<rev>`, `/api/git/compare?base=&head=`, `/api/git/diff?base=&head=&path=&old_path=`, `/api/git/search?q=`, `/api/git/worktree`
+- git reads, all of the repository the server runs in: `/api/git/refs`, `/api/git/graph` (`?refs=<full ref name or resolved sha>` repeated, `&limit=&skip=`), `/api/git/commit/<rev>`, `/api/git/compare?base=&head=`, `/api/git/diff?base=&head=&path=&old_path=`, `/api/git/search?q=` (`&regex=1` reads `q` as a pattern), `/api/git/worktree`
     - ref graph pages return `tips`, the resolved shas to pass as `refs` with the next `skip`. **Refresh** starts from live refs.
     - a revision is a branch, tag, full ref name, sha prefix or expression git resolves to a commit; the empty tree sha is accepted as a `base`
     - `WORKTREE` names the working tree as the `head` of a compare or diff (an untracked file diffs against nothing); as a `base` or a commit it answers `422`
@@ -392,7 +396,7 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
     - regular worktree patches and their digests use the same checked bytes, copied privately before Git compares them; diff blame requests `whole=1` to cover hunks beyond the default text range
     - `/api/git/worktree` lists uncommitted files against HEAD: tracked changes first, then untracked files, with `.gitignore` honoured
     - `/api/git/tree?rev=` lists files at a revision or in the working tree, capped at 20000 files; the working tree includes the index and untracked files `.gitignore` does not exclude, omitting tracked files gone from disk; only mode `160000` entries are submodules, including unpopulated gitlinks
-    - `/api/git/grep?rev=&q=` searches nonbinary files for one nonempty line of literal text (up to 4096 UTF-8 bytes, no NUL).
+    - `/api/git/grep?rev=&q=` searches nonbinary files for one nonempty line of text (up to 4096 UTF-8 bytes, no NUL); `&regex=1` reads it as a pattern.
       The [result](formats.md#apigitgrep-payload) marks truncation at 100 hits or 256 KiB of git output, and when git warns that it could not read part of the tree.
       A grep that takes over three seconds is killed and answers `422`.
     - `/api/git/text?rev=&path=` returns highlighted file text, cut at 1 MiB on a line boundary unless `whole=1`; binary content has no text, and a file over 20 MiB answers `413`

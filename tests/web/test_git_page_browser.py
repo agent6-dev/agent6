@@ -643,6 +643,28 @@ def test_a_revision_picker_lists_refs_in_the_refs_filters_order(
     assert errors == [], errors
 
 
+def test_each_compare_picker_has_its_own_regex_control(open_page: OpenPage, git_port: int) -> None:
+    """A pattern in the head field lists commits alone, and the base's list keeps its refs."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    page.get_by_role("button", name="Compare", exact=True).click()
+    base, head = page.locator(".gpick").first, page.locator(".gpick").last
+    head.get_by_role("button", name="regex", exact=True).click()
+    head.get_by_role("combobox").click()
+    page.keyboard.type("^(merge|main)")
+    rows = page.locator("#gpick-head [role=option]")
+    expect(rows).to_have_text([re.compile("merge feature"), re.compile("main: drop")])
+    expect(page.locator("#gpick-head .gref")).to_have_count(0)
+    rows.first.click()
+    expect(head.get_by_role("combobox")).to_have_value(re.compile("merge feature$"))
+    base.get_by_role("combobox").click()
+    expect(page.locator("#gpick-base .gref").first).to_be_visible()
+    expect(base.get_by_role("button", name="regex")).to_have_attribute("aria-pressed", "false")
+    assert errors == [], errors
+
+
 def test_a_binary_files_diff_offers_no_text_controls(
     open_page: OpenPage, git_port: int, tmp_path: pathlib.Path
 ) -> None:
@@ -1487,6 +1509,8 @@ def test_tab_from_a_revision_field_moves_past_its_list(open_page: OpenPage, git_
     head = page.get_by_role("combobox", name="Head", exact=True)
     head.focus()
     expect(page.locator("#gpick-head [role=option]").first).to_be_visible()
+    page.keyboard.press("Tab")
+    expect(page.locator(".gpick").last.get_by_role("button", name="regex")).to_be_focused()
     page.keyboard.press("Tab")
     expect(page.locator("#gpick-head")).to_have_count(0)
     expect(listed).to_be_focused()

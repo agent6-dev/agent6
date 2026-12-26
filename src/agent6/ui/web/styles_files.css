@@ -6,14 +6,16 @@
 .files-bar { position: relative; margin-bottom: var(--page-top); gap: 0.5rem; } /* .page-pad.row gives --page-top above */
 /* The revision list opens under its field, as wide as the field or up to 480px, and never past
    the bar's end. */
-.files-bar .gpick { flex: 1 1 13.75rem; anchor-name: --files-revision; }
+.files-bar .gpick { flex: 1 1 13.25rem; }
+.files-bar .gpick > .field { anchor-name: --files-revision; }
 .files-bar .gpick-host {
   position: absolute; z-index: 40; position-anchor: --files-revision;
   top: anchor(bottom); left: anchor(left); right: 0; max-width: max(30rem, anchor-size(width));
 }
-.files-bar input.filter { flex: 1 1 10rem; width: auto; min-width: 0; }
-.files-search { flex: 1 1 18rem; min-width: 0; gap: 0.5rem; }
-.files-search input { flex: 1; min-width: 0; }
+/* Beside the buttons a field keeps room for its placeholder, its only visible label. */
+.files-bar input.filter { flex: 1 1 7.75rem; width: auto; min-width: 0; }
+.files-search { flex: 1 1 21rem; min-width: 0; gap: 0.375rem; }
+.files-search input { flex: 1; min-width: 0; text-overflow: ellipsis; }
 .files-matches { overflow-wrap: anywhere; }
 .files-matches ul { list-style: none; padding: 0; }
 .files-matches li { padding-block: 0.375rem; border-top: 1px solid var(--border); }

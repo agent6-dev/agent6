@@ -84,7 +84,12 @@
 .git-img figcaption { font-size: var(--fs-s); margin-bottom: 0.375rem; overflow-wrap: anywhere; }
 .git-img img { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; background: repeating-conic-gradient(var(--surface2) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
 .git-img.one { grid-template-columns: 1fr; }
-.gpick { flex: 1 1 0; min-width: 0; }
+/* A picker's `regex` control stands beside its field. Where the field has a label, the control stands
+   on the label's line, so two pickers in one row keep their fields' width. */
+.gpick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.25rem 0.375rem; flex: 1 1 0; min-width: 0; }
+.gpick > .field-label { margin: 0; }
+.gpick > .field-label + .field { grid-area: 2 / 1 / auto / -1; }
+.gpick > .field-label ~ button { min-height: var(--ctl-h-sm); padding: 0 var(--ctl-px-sm); font-size: var(--fs-m); }
 /* A revision longer than its field ends in an ellipsis until the field takes the focus. */
 .gpick input.field { text-overflow: ellipsis; }
 .gpick-host { position: relative; }

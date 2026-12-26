@@ -258,7 +258,11 @@ def test_the_revision_field_drops_text_it_did_not_apply(
     page.keyboard.press("ArrowDown")  # the whole list again, not a search for the label
     expect(page.locator(".gpick-list .ac-item", has_text="working tree")).to_be_visible()
     page.keyboard.type("mai")
-    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")  # to the picker's own control
+    expect(page.locator(".gpick").get_by_role("button", name="regex")).to_be_focused()
+    page.wait_for_timeout(300)  # a picker that lost the focus drops the text after 150 ms
+    expect(field).to_have_value("HEADmai")
+    page.keyboard.press("Tab")  # out of the picker
     expect(field).to_have_value("HEAD")
     field.click()
     page.keyboard.type("mai")
