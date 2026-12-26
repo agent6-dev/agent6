@@ -22,26 +22,9 @@ agent6 model                         # the role assignments
 An API key lands in `~/.config/agent6/secrets.toml` (mode `0600`), shared across every repository.
 `connect` prompts locally and executes nothing a remote returns.
 On a terminal it ends by offering the default model when none is set, so `agent6 model default` is the second command only off a terminal or when you skip the pick.
-For subscriptions, use [`agent6 connect chatgpt`](config.md#chatgpt-subscription-backend-chatgpt) or, with your installed, signed-in Claude Code binary, [`agent6 connect claude`](config.md#claude-code-subscription-backend-claude_code).
+For subscriptions, use [`agent6 connect chatgpt`](providers.md#chatgpt-subscription) or, with your installed, signed-in Claude Code binary, [`agent6 connect claude`](providers.md#claude-code-subscription).
 
-`agent6 connect --status [NAME]` lists the configured providers' local credential state and a free live check, with the account and access-token expiry for bound sign-ins.
-A ChatGPT sign-in adds the account's plan reading: the binding window's used percent and when it resets.
-It refreshes an expired access token as a run does, spends nothing, and exits 0 even for a refusal.
-With no name, a row `mcp.<name>` follows for each `url` MCP server with a stored sign-in: its state, and the check `agent6 check mcp` makes.
-
-```text
-name        backend      authentication   state                              live                  plan
-openrouter  openai       secrets.toml     ok                                 verified
-chatgpt     chatgpt      ChatGPT sign-in  ok <account-id> expires in 9d 19h  verified              73% · resets in 2h 10min
-claude      claude_code  none             ok                                 verified
-```
-
-For a custom HTTP endpoint, choose `key` (the default), `oauth` to [configure a sign-in](config.md#configured-oauth), or `none` to skip storing credentials.
-With a `[providers.<name>.oauth]` table, `agent6 connect <name>` signs in at that issuer and stores the grant, bound to the entry's settings.
-`--flow browser|device|paste` picks the way in (default `auto`), including for `agent6 connect chatgpt`.
-
-`--logout` attempts revocation only for a bound grant at its issuer's revocation endpoint and removes it locally either way.
-Rebound grants are removed locally only; the provider configuration stays.
+`connect --status`, sign-in flows and `--logout`: [Connect and sign in](providers.md#connect-and-sign-in).
 
 `agent6 check config` reports local credential refusals and exits 1; a passing local check does not verify remote authentication.
 
@@ -849,7 +832,7 @@ It takes precedence over a pending `/compact`.
 
 Both `/clear` and `/compact` require a live run with a readable session manifest.
 See [Slash commands](slash-commands.md) for the prompts that accept them.
-[Strict thinking verification](anthropic.md) can prevent a clear.
+[Strict thinking verification](providers.md#anthropic-messages) can prevent a clear.
 
 **Clear between tasks.** Set `compaction.clear_at_task_start` to `queued` to clear before each task you queue with `/task`.
 Use `top_level` to include the model's own top-level tasks or `all` to include nested steps too.
@@ -867,7 +850,7 @@ With nothing to drop, agent6 skips the clear silently.
 On refusal, agent6 reports why and does not retry that start.
 
 **Who compacts.** The threshold line at startup names `agent6` or `endpoint`.
-With [Anthropic server compaction](anthropic.md), the endpoint clears old tool output and writes a signed summary.
+With [Anthropic server compaction](providers.md#anthropic-messages), the endpoint clears old tool output and writes a signed summary.
 The size settings, `/compact [focus]` and idle limits still apply.
 The cold-start mode, summary writer, gists and history retention settings apply only when agent6 compacts by itself.
 The helper's summary input is cut, oldest first, to fit its known context window.

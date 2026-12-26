@@ -16,7 +16,7 @@ AGENT6_DOC_FILES = (
     "CLI.md",
     "INSTALLATION.md",
     "CONFIG.md",
-    "ANTHROPIC.md",
+    "PROVIDERS.md",
     "MCP.md",
     "FORMATS.md",
     "SECURITY.md",

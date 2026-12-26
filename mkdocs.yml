@@ -138,7 +138,7 @@ nav:
   - Web UI: web.md
   - Editor integration: acp.md
   - Configuration: config.md
-  - Anthropic Messages: anthropic.md
+  - Providers: providers.md
   - MCP: mcp.md
   - Formats: formats.md
   - Security: security.md
