@@ -285,7 +285,9 @@ def session_state_as_dict(
         ).line()
         d["ports"] = process.listening_ports(session_dir)
         # On every frame: the run view streams from this dict.
-        d["shells"] = shells.roster_from_dir(session_dir / shells.SHELLS_DIR)
+        d["shells"] = shells.roster_from_dir(
+            session_dir / shells.SHELLS_DIR, state.stopped_commands
+        )
         if d["mode"] == "plan":
             with contextlib.suppress(OSError):
                 d["plan_md"] = (session_dir / "plan.md").read_text(encoding="utf-8")

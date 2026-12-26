@@ -371,6 +371,14 @@ def _parse_known(raw: dict[str, Any]) -> Event:  # noqa: C901, PLR0911, PLR0912 
                 sha=_text(raw, "sha"),
                 subject=_text(raw, "subject"),
             )
+        case "command.ended":
+            return journal_tools.CommandEnded(
+                background_id=_text(raw, "background_id"),
+                state=raw["state"],
+                exit_code=raw.get("exit_code"),
+                duration_s=raw.get("duration_s"),
+                detail=_text(raw, "detail"),
+            )
         case "model.call":
             return journal_model.ModelCall(
                 actor=_text(raw, "actor"),

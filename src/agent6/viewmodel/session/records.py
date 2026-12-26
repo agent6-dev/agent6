@@ -564,6 +564,7 @@ class SessionState:
         compact_gists_live: The live gists in the current context; a demoted gist is
             back to a bare marker, and a tier-2 restart resets both.
         pins: The operator's /pin instructions in force, most recent last.
+        stopped_commands: The ids of the background commands that a stop ended.
         last_event_at: The last folded event's own ts, the idle anchor every
             "working… Ns" timer measures from, so replayed history reads as its true age.
     """
@@ -610,4 +611,5 @@ class SessionState:
     compact_elided: int = 0
     compact_gists_live: int = 0
     pins: tuple[str, ...] = ()
+    stopped_commands: frozenset[str] = frozenset()
     last_event_at: float | None = None

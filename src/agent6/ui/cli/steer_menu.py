@@ -233,7 +233,13 @@ BtwRunner = Callable[[str, pathlib.Path], tuple[bool, str]]
 
 def _print_shells(session_dir: pathlib.Path) -> None:
     """Print the run's background commands, read off disk like every other surface."""
-    lines = shells.roster_from_dir(session_dir / shells.SHELLS_DIR)
+    # The rows alone: a fold of a long journal takes seconds, and this a tenth of them.
+    stopped = {
+        str(row.get("background_id"))
+        for row in tail.tail_events(session_dir / layout.LOGS_NAME, follow=False)
+        if row.get("type") == "command.ended" and row.get("state") == "stopped"
+    }
+    lines = shells.roster_from_dir(session_dir / shells.SHELLS_DIR, stopped)
     if not lines:
         print("[agent6] no background commands this run")
         return

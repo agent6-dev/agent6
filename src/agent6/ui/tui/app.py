@@ -578,9 +578,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     def _show_shells(self) -> None:
         """Show the background commands."""
-        self.push_screen(
-            modals.TextModal("background commands", shells.shells_text(self.session_dir))
-        )
+        roster = shells.shells_text(self.session_dir, self.state.stopped_commands)
+        self.push_screen(modals.TextModal("background commands", roster))
 
     def _typed_stop(self) -> bool:
         """Stop the live run without a confirm, as `agent6 stop` does.

@@ -14,7 +14,7 @@ import contextlib
 import json
 import pathlib
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 
 from agent6 import path_safety
 from agent6.sessions import process
@@ -29,9 +29,10 @@ def seq_of(name: str) -> int:
     return int(name[2:]) if name.startswith("bg") and name[2:].isdigit() else 0
 
 
-def shells_text(session_dir: pathlib.Path) -> str:
+def shells_text(session_dir: pathlib.Path, stopped: Collection[str]) -> str:
     """Return the roster as one block for a text view, or a line saying there is none."""
-    return "\n".join(roster_from_dir(session_dir / SHELLS_DIR)) or "no background commands this run"
+    lines = roster_from_dir(session_dir / SHELLS_DIR, stopped)
+    return "\n".join(lines) or "no background commands this run"
 
 
 def _read_meta(directory: pathlib.Path) -> dict[str, object] | None:
@@ -124,7 +125,7 @@ def unfinished_ids(root: pathlib.Path) -> tuple[str, ...]:
     )
 
 
-def roster_from_dir(root: pathlib.Path) -> list[str]:
+def roster_from_dir(root: pathlib.Path, stopped: Collection[str] = ()) -> list[str]:
     """Return the run's background commands as lines, read off disk.
 
     For surfaces in another process: liveness needs the owning process, so this reports what
@@ -132,6 +133,7 @@ def roster_from_dir(root: pathlib.Path) -> list[str]:
 
     Args:
         root: The run's shells dir.
+        stopped: The ids the journal says a stop ended; the result record holds only their code.
 
     Returns:
         One line per recorded command, in `bg<N>` order.
@@ -147,8 +149,10 @@ def roster_from_dir(root: pathlib.Path) -> list[str]:
             dict.fromkeys(str(record[key]) for key in ("error", "capture_error") if record.get(key))
         )
         code = record.get("returncode")
-        if isinstance(code, int):
-            detail = f" -- {errors}" if errors else ""
+        detail = f" -- {errors}" if errors else ""
+        if name in stopped:
+            lines.append(f"[{name}] stopped: {command}{detail}")
+        elif isinstance(code, int):
             lines.append(f"[{name}] exited {code}: {command}{detail}")
         elif record.get("stopped"):
             # Historical records can carry a stop without an observed exit code.
