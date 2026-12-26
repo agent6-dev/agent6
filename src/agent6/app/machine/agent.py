@@ -204,7 +204,10 @@ def _task_with_contract(r: contracts.AgentRequest) -> str:
 
 
 def _result(
-    reason: str, payload: dict[str, Any] | None, budget: agent6_budget.BudgetTracker | None
+    reason: str,
+    payload: dict[str, Any] | None,
+    budget: agent6_budget.BudgetTracker | None,
+    turns: int = 0,
 ) -> contracts.AgentExecResult:
     """Build the state's result.
 
@@ -212,6 +215,7 @@ def _result(
         reason: The end reason.
         payload: The finish payload, when the state finished with one.
         budget: The tracker whose spend the result carries; None books zero.
+        turns: The turns the loop reached; 0 for a result from before the loop.
 
     Returns:
         The result.
@@ -233,6 +237,7 @@ def _result(
         input_tokens=inp,
         output_tokens=out,
         plan_observed_points=plan,
+        turns=turns,
     )
 
 
@@ -696,7 +701,7 @@ def _drive_state(
         operator_task=r.operator_task if r.operator_task is not None else r.prompt,
     )
     payload = result.finish_payload if result.reason == "finish_session" else None
-    return _result(result.reason, payload, budget)
+    return _result(result.reason, payload, budget, wf.turns_reached)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -796,6 +801,8 @@ def build_machine_agent_runner(
                 usd_partial=spend.partial,
                 input_tokens=spend.input_tokens,
                 output_tokens=spend.output_tokens,
+                # No result says how many turns the loop reached.
+                turns=None,
             )
 
         resolved = overlays.get(request.state_name)

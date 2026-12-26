@@ -596,6 +596,59 @@ def test_create_logs_the_model_turns_of_every_attempt(
     assert (end["type"], end["turns"]) == ("session.stop", 4)
 
 
+def test_create_counts_a_last_turn_of_two_calls_and_no_tool_call_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A last turn that sent its request twice and called no tool counted as two turns.
+
+    The attempt's result states its turns. An attempt that left no result keeps the count
+    from the log.
+    """
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _stub_preflight(monkeypatch)
+
+    def call(attempt: str) -> journal.Event:
+        return journal_model.ModelCall(
+            execution_id=attempt, actor="worker", model="m", provider="p", model_call_id="c"
+        )
+
+    def tool(attempt: str, turn: int) -> journal.Event:
+        return journal_tools.ToolCall(
+            name="list_dir", args_preview={}, execution_id=attempt, turn=turn
+        )
+
+    attempts = iter(
+        [
+            # No result, so no count: the log's two turns stand.
+            (dict[str, str](), [call("a"), tool("a", 1), call("a"), tool("a", 2)], None),
+            # Two turns, and the log's rows count three.
+            (_draft(VALID_MACHINE), [call("b"), tool("b", 1), call("b"), call("b")], 2),
+        ]
+    )
+
+    def fake_build(
+        overlays: object, root: pathlib.Path, transcript_dir: pathlib.Path, **_kw: object
+    ) -> Callable[[contracts.AgentRequest, pathlib.Path], contracts.AgentExecResult]:
+        def run(
+            _request: contracts.AgentRequest, events_log: pathlib.Path
+        ) -> contracts.AgentExecResult:
+            files, rows, turns = next(attempts)
+            _write_draft(root, files)
+            for row in rows:
+                event_log.EventSink(events_log).emit(row)
+            reason = "error" if turns is None else "finish_session"
+            return contracts.AgentExecResult(payload=None, reason=reason, turns=turns)
+
+        return run
+
+    monkeypatch.setattr(agent, "build_machine_agent_runner", fake_build)
+    assert entry.main(["machine", "create", "Greet the user"]) == 0
+    logs = next((tmp_path / "state").glob("**/sessions/machines/*/logs.jsonl"))
+    end = json.loads(logs.read_text(encoding="utf-8").splitlines()[-1])
+    assert (end["type"], end["turns"]) == ("session.stop", 4)
+
+
 def test_create_logs_the_cumulative_spend_across_attempts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -86,6 +86,30 @@ def attempt_reason(problems: list[str]) -> str:
 type Runner = Callable[[contracts.AgentRequest, pathlib.Path | None], contracts.AgentExecResult]
 
 
+def logged_turns(log: pathlib.Path, start_at: int) -> int:
+    """Count the worker's turns in the rows a draft's log gained past an offset.
+
+    The count for an attempt that left no result. It is one too high for a last turn of two
+    calls and no tool call.
+
+    Args:
+        log: The draft's log, which every attempt appends to.
+        start_at: The log's size before the attempt.
+
+    Returns:
+        The turns counted.
+    """
+    # A summary or a resent request is a call but no turn: a tool row's turn corrects the count.
+    turns = collections.Counter[str]()
+    for row in tail.tail_events(log, follow=False, start_at=start_at):
+        attempt = str(row.get("execution_id"))
+        if row.get("type") == "model.call" and row.get("actor") == "worker":
+            turns[attempt] += 1
+        elif row.get("type") == "tool.call" and (turn := row.get("turn")):
+            turns[attempt] = turn
+    return turns.total()
+
+
 @dataclasses.dataclass(slots=True)
 class Spend:
     """Total cost and tokens across attempts in one draft."""
@@ -122,22 +146,15 @@ class Draft:
     config_paths: tuple[pathlib.Path, ...]
     attempt: int = 0
     spend: Spend = dataclasses.field(default_factory=Spend)
+    turns: int = 0
 
     def stop(self, reason: str, *, verification: str = "unverified") -> None:
         """Journal the outcome with the model turns of every attempt."""
-        # A summary or a resent request is a call but no turn: a tool row's turn corrects the count.
-        turns = collections.Counter[str]()
-        for row in tail.tail_events(self.events.path, follow=False):
-            attempt = str(row.get("execution_id"))
-            if row.get("type") == "model.call" and row.get("actor") == "worker":
-                turns[attempt] += 1
-            elif row.get("type") == "tool.call" and (turn := row.get("turn")):
-                turns[attempt] = turn
         self.events.emit(
             journal.SessionStop(
                 execution_id=self.execution_id,
                 reason=reason,
-                turns=turns.total(),
+                turns=self.turns,
                 verification=verification,
             )
         )
@@ -274,6 +291,7 @@ def try_draft(
         draft.events.emit(journal.LoopNote(text=f"attempt {draft.attempt}/{max_attempts}"))
         remaining = None if create_cap is None else max(create_cap - spend.usd, 0.0)
         remaining_plan = None if plan_cap is None else max(plan_cap - spend.plan, 0.0)
+        logged = draft.events.path.stat().st_size
         result = runner(
             contracts.AgentRequest(
                 prompt=prompt,
@@ -287,6 +305,9 @@ def try_draft(
             draft.events.path,
         )
         spend.add(result)
+        draft.turns += (
+            result.turns if result.turns is not None else logged_turns(draft.events.path, logged)
+        )
         path, missing = machine_file(draft.workspace)
         if path is None:
             diagnostics = [f"{missing} (agent loop reason: {result.reason})"]

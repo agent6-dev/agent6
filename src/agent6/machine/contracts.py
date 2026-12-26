@@ -86,6 +86,8 @@ class AgentExecResult(pydantic.BaseModel):
         input_tokens: The slice's input tokens.
         output_tokens: The slice's output tokens.
         plan_observed_points: The slice's plan points, summed into `machine create`'s ledger.
+        turns: The turns the loop reached, 0 for a result from before the loop; None when the
+            subprocess left no result, so the count is unknown.
     """
 
     model_config = pydantic.ConfigDict(extra="forbid", frozen=True)
@@ -98,6 +100,7 @@ class AgentExecResult(pydantic.BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     plan_observed_points: float = 0.0
+    turns: int | None = None
 
     @pydantic.field_validator("payload")
     @classmethod

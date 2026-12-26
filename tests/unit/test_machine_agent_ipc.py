@@ -62,12 +62,13 @@ _RESULT = contracts.AgentExecResult(
     usd=0.0588752,
     input_tokens=66084,
     output_tokens=838,
+    turns=12,
 )
 
 _RESULT_BYTES = (
     '{"reason":"finish_session","payload":{"ok":true,"notes":"queue drained"},'
     '"usd":0.0588752,"usd_own_calls":null,"usd_partial":false,"input_tokens":66084,"output_tokens":838,'
-    '"plan_observed_points":0.0}'
+    '"plan_observed_points":0.0,"turns":12}'
 )
 
 
@@ -85,6 +86,13 @@ def test_result_serializes_to_pinned_bytes() -> None:
 
 def test_result_bytes_validate_to_same_object() -> None:
     assert contracts.AgentExecResult.model_validate_json(_RESULT_BYTES) == _RESULT
+
+
+def test_a_result_with_no_turn_count_serializes_null_not_zero() -> None:
+    """A salvaged result does not know its turns, and 0 would say that the loop never ran."""
+    salvaged = contracts.AgentExecResult(reason="timeout", payload=None, turns=None)
+    assert salvaged.model_dump_json().endswith('"plan_observed_points":0.0,"turns":null}')
+    assert contracts.AgentExecResult.model_validate_json(salvaged.model_dump_json()) == salvaged
 
 
 def test_result_payload_with_a_lone_surrogate_still_serializes() -> None:
