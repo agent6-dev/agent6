@@ -405,6 +405,7 @@ def test_the_preview_names_a_missing_identity_and_a_ref_that_went(
         monkeypatch.delenv(f"GIT_{role}_NAME")
         monkeypatch.delenv(f"GIT_{role}_EMAIL")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("HOME", str(tmp_path))
     identity = _preview(repo).refusal
     assert identity is not None and "identity" in identity
     assert _merge(repo) == (2, identity)
