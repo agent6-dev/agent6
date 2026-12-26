@@ -423,7 +423,7 @@ def test_the_working_line_counts_down_to_the_next_attempt(
         reads(1045.0, "working… 2s")
         view.feed({**retry, "attempt": 4, "ts": 1045, "delay_s": 30.0})
         reads(1050.0, "retrying in 25s")
-        view.feed({"type": "session.stop", "reason": "steer_abort", "ts": 1050})
+        view.feed({"type": "session.stop", "reason": "steer_abort"})  # a fresh ts sends a notice
         with view._lock:
             now = 1055.0
             del out.chunks[:]
