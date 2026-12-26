@@ -524,6 +524,8 @@ pub fn carve(path: &Path, protect_set: &HashSet<PathBuf>, is_dir: impl FnOnce() 
 const SYS_KEXEC_FILE_LOAD: i64 = 294;
 #[cfg(not(target_arch = "aarch64"))]
 const SYS_KEXEC_FILE_LOAD: i64 = libc::SYS_kexec_file_load;
+// Linux 6.15. libc does not define it for these targets: 467 on both x86_64 and aarch64.
+const SYS_OPEN_TREE_ATTR: i64 = 467;
 
 pub const DENIED_SYSCALLS: &[i64] = &[
     libc::SYS_ptrace,
@@ -568,14 +570,16 @@ pub const DENIED_SYSCALLS: &[i64] = &[
     // the i386 table either -- seccompiler's prologue kills on arch mismatch.
     libc::SYS_umount2,
     libc::SYS_pivot_root,
-    // These seven calls are the new mount API. Under `full`, a
+    // These eight calls are the new mount API. Under `full`, a
     // child that kept CAP_SYS_ADMIN over its mount namespace could clear
     // MOUNT_ATTR_RDONLY on the .git protect bind with mount_setattr(2), or move the
-    // bind with open_tree and move_mount, and defeat protect_git. `drop_capabilities`
+    // bind with open_tree and move_mount, and defeat protect_git. open_tree_attr
+    // does the work of open_tree and mount_setattr in one call. `drop_capabilities`
     // takes that capability from every child. Classic mount(2) is already denied
     // above; these complete the coverage.
     libc::SYS_mount_setattr,
     libc::SYS_open_tree,
+    SYS_OPEN_TREE_ATTR,
     libc::SYS_move_mount,
     libc::SYS_fsopen,
     libc::SYS_fsconfig,
@@ -603,14 +607,15 @@ pub const DENIED_SYSCALLS: &[i64] = &[
     libc::SYS_clock_settime,
     libc::SYS_clock_adjtime,
 ];
-// Deliberately NOT here: clone/clone3 with CLONE_NEWUSER|CLONE_NEWNS. A
-// nested namespace grants no new access -- the whole mount family above is
-// denied, the Landlock domain and this filter are both inherited and
-// irrevocable, and mknod checks caps against the init userns. seccomp can't
-// read clone3's flags (behind a struct pointer) to filter them, and denying
-// clone3 outright would break glibc/Go spawning (they fall back to clone
-// only on ENOSYS). This deny-list is defense-in-depth over namespaces +
-// Landlock, not a boundary; see docs/security.md.
+
+// A command makes no user namespace: inside one it would hold every capability, which opens
+// kernel code that an ordinary user cannot reach. unshare and setns are refused above, and
+// clone by its flags. clone3 keeps its flags behind a pointer that seccomp cannot read, so it
+// answers ENOSYS, and glibc, musl, Go and Rust then use clone.
+/// Syscall, flags argument and refused flag.
+pub const NEW_USER_NAMESPACE: (i64, u8, u64) = (libc::SYS_clone, 0, libc::CLONE_NEWUSER as u64);
+/// Answers `ENOSYS`, as on a kernel that lacks it.
+pub const MISSING_SYSCALL: i64 = libc::SYS_clone3;
 
 // Setuid/setgid bits, denied by ARGUMENT rather than by syscall: an ordinary
 // chmod is normal work, but setting S_ISUID/S_ISGID writes a bit that lands

@@ -356,17 +356,18 @@ Landlock grants `MakeChar` and `MakeBlock` nowhere; seccomp also blocks device c
 Under `full` the user namespace gives no `CAP_MKNOD` in the initial namespace.
 
 **Seccomp.** `jail/src/linux/seccomp.rs` installs the filter from the tables in `jail/src/linux/plan.rs`.
-The filter returns `EPERM` for 36 syscalls:
+The filter returns `EPERM` for 37 syscalls:
 
 - process inspection (`ptrace`, `pidfd_getfd`, `process_vm_readv`, `process_vm_writev`, `kcmp`), `io_uring_setup` and `userfaultfd`
-- `mount`, `umount2`, `pivot_root`, `mount_setattr`, `open_tree`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `setns` and `unshare`
+- `mount`, `umount2`, `pivot_root`, `mount_setattr`, `open_tree`, `open_tree_attr`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `setns` and `unshare`
 - kernel replacement, `bpf`, `perf_event_open`, keyring operations (`keyctl`, `add_key`, `request_key`), module loading and removal, `reboot`, swap and clock setting
 
-Other calls pass the filter except for two argument checks that also return `EPERM`:
+Other calls pass the filter except for three argument checks that also return `EPERM`:
 
 - `mknod` and `mknodat` cannot create character or block devices.
 - Modes with `S_ISUID` or `S_ISGID` fail on chmod calls (including `fchmodat2`), `creat`, `mknod`, `mknodat` and `open` or `openat` with `O_CREAT` or `O_TMPFILE`.
   Ordinary chmod passes.
+- A command cannot make a user namespace: `clone` with `CLONE_NEWUSER` fails, and `clone3`, whose flags the filter cannot read, returns `ENOSYS`; Chromium needs `--no-sandbox` for this reason, and Firefox runs.
 
 `openat2` puts the mode behind a pointer the filter cannot inspect.
 A setuid bit created this way remains on the host inode, owned by the operator, including root with [the root opt-in](#4-commands-and-environment).

@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The syscall filter for both confined levels.
 
+use std::collections::BTreeMap;
 use std::io;
 
-use seccompiler::{BpfProgram, SeccompAction, SeccompFilter, TargetArch};
+use seccompiler::{
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule, TargetArch,
+};
 
 use super::plan;
 
+type Rules = BTreeMap<i64, Vec<SeccompRule>>;
+
+/// Install the filters for good. Where several apply to a call, the kernel takes the refusal.
 pub fn apply_seccomp() -> io::Result<()> {
     // PR_SET_NO_NEW_PRIVS
     let rc = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) };
@@ -27,72 +34,64 @@ pub fn apply_seccomp() -> io::Result<()> {
              x86_64 and aarch64); set isolation = \"none\" to run without one",
         ));
     };
+    // One filter has one answer.
+    refuse(denied()?, libc::EPERM, arch)?;
+    let missing = BTreeMap::from([(plan::MISSING_SYSCALL, vec![])]);
+    refuse(missing, libc::ENOSYS, arch)
+}
 
-    let mut rules: std::collections::BTreeMap<i64, Vec<seccompiler::SeccompRule>> =
-        plan::DENIED_SYSCALLS.iter().map(|s| (*s, vec![])).collect();
+/// The calls that answer `EPERM`. One without rules is refused whole, else where a rule matches.
+fn denied() -> io::Result<Rules> {
+    let mut rules: Rules = plan::DENIED_SYSCALLS.iter().map(|s| (*s, vec![])).collect();
+    let mut refuse_where = |syscall, conditions| {
+        let rule = SeccompRule::new(conditions)
+            .map_err(|e| io::Error::other(format!("seccomp rule: {e}")))?;
+        rules.entry(syscall).or_default().push(rule);
+        io::Result::Ok(())
+    };
 
     // One rule per bit: rules for a syscall are OR-ed, conditions within a rule
     // are AND-ed, so a single MaskedEq(0o6000) would only catch a mode that set
     // BOTH -- `chmod 4755` sets just S_ISUID.
     for (syscall, mode_arg, flags) in plan::setid_writes() {
         for bit in plan::SETID_BITS {
-            let mut conds = vec![seccompiler::SeccompCondition::new(
-                mode_arg,
-                seccompiler::SeccompCmpArgLen::Dword,
-                seccompiler::SeccompCmpOp::MaskedEq(bit),
-                bit,
-            )
-            .map_err(|e| io::Error::other(format!("seccomp cond: {e}")))?];
+            let mut conditions = vec![masked(mode_arg, bit, bit)?];
             if let Some((flags_arg, wanted)) = flags {
-                conds.push(
-                    seccompiler::SeccompCondition::new(
-                        flags_arg,
-                        seccompiler::SeccompCmpArgLen::Dword,
-                        seccompiler::SeccompCmpOp::MaskedEq(wanted as u64),
-                        wanted as u64,
-                    )
-                    .map_err(|e| io::Error::other(format!("seccomp cond: {e}")))?,
-                );
+                conditions.push(masked(flags_arg, wanted as u64, wanted as u64)?);
             }
-            rules.entry(syscall).or_default().push(
-                seccompiler::SeccompRule::new(conds)
-                    .map_err(|e| io::Error::other(format!("seccomp rule: {e}")))?,
-            );
+            refuse_where(syscall, conditions)?;
         }
     }
 
     // One rule per type: rules are OR-ed, conditions
     // AND-ed, so testing both types in one rule would match neither.
     for (syscall, mode_arg) in plan::MKNOD_SYSCALLS {
-        let mut per_type = Vec::new();
         for kind in plan::DEVICE_TYPES {
-            per_type.push(
-                seccompiler::SeccompRule::new(vec![seccompiler::SeccompCondition::new(
-                    mode_arg,
-                    seccompiler::SeccompCmpArgLen::Dword,
-                    seccompiler::SeccompCmpOp::MaskedEq(plan::FILE_TYPE_MASK),
-                    kind,
-                )
-                .map_err(|e| io::Error::other(format!("seccomp cond: {e}")))?])
-                .map_err(|e| io::Error::other(format!("seccomp rule: {e}")))?,
-            );
+            refuse_where(syscall, vec![masked(mode_arg, plan::FILE_TYPE_MASK, kind)?])?;
         }
-        rules.entry(syscall).or_default().append(&mut per_type);
     }
 
-    let filter = SeccompFilter::new(
-        rules,
-        SeccompAction::Allow,                     // default
-        SeccompAction::Errno(libc::EPERM as u32), // matched (denied)
-        arch,
-    )
-    .map_err(|e| io::Error::other(format!("seccomp build: {e}")))?;
+    let (syscall, flags_arg, flag) = plan::NEW_USER_NAMESPACE;
+    refuse_where(syscall, vec![masked(flags_arg, flag, flag)?])?;
+    Ok(rules)
+}
+
+/// Match a call whose argument has `value` in the bits of `mask`.
+fn masked(argument: u8, mask: u64, value: u64) -> io::Result<SeccompCondition> {
+    let test = SeccompCmpOp::MaskedEq(mask);
+    SeccompCondition::new(argument, SeccompCmpArgLen::Dword, test, value)
+        .map_err(|e| io::Error::other(format!("seccomp cond: {e}")))
+}
+
+/// Install a filter that answers `errno` to the calls of `rules` and allows all others.
+fn refuse(rules: Rules, errno: i32, arch: TargetArch) -> io::Result<()> {
+    let refusal = SeccompAction::Errno(errno as u32);
+    let filter = SeccompFilter::new(rules, SeccompAction::Allow, refusal, arch)
+        .map_err(|e| io::Error::other(format!("seccomp build: {e}")))?;
     let program: BpfProgram = filter
         .try_into()
         .map_err(|e| io::Error::other(format!("seccomp compile: {e}")))?;
-    seccompiler::apply_filter(&program)
-        .map_err(|e| io::Error::other(format!("seccomp apply: {e}")))?;
-    Ok(())
+    seccompiler::apply_filter(&program).map_err(|e| io::Error::other(format!("seccomp apply: {e}")))
 }
 
 #[cfg(test)]
@@ -122,6 +121,22 @@ mod tests {
     ];
     /// fchmodat2 on both supported architectures.
     const FCHMODAT2: i64 = 452;
+    /// The mount family and the calls that enter or leave a namespace, named here too.
+    const MOUNTS_AND_NAMESPACES: [i64; 13] = [
+        libc::SYS_fsconfig,
+        libc::SYS_fsmount,
+        libc::SYS_fsopen,
+        libc::SYS_fspick,
+        libc::SYS_mount,
+        libc::SYS_mount_setattr,
+        libc::SYS_move_mount,
+        libc::SYS_open_tree,
+        467, // open_tree_attr on both supported architectures
+        libc::SYS_pivot_root,
+        libc::SYS_setns,
+        libc::SYS_umount2,
+        libc::SYS_unshare,
+    ];
     const OPEN_FLAGS: [i32; 7] = [
         libc::O_RDONLY,
         libc::O_WRONLY | libc::O_TRUNC,
@@ -181,8 +196,10 @@ mod tests {
         denied(nr, mode, flags) || (directory && makes_nodes(nr))
     }
 
-    fn errno(nr: i64, args: [i64; 4]) -> i32 {
-        let rc = unsafe { libc::syscall(nr, args[0], args[1], args[2], args[3]) };
+    /// The error of a call; an argument that is not given is 0.
+    fn errno<const N: usize>(nr: i64, args: [i64; N]) -> i32 {
+        let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+        let rc = unsafe { libc::syscall(nr, arg(0), arg(1), arg(2), arg(3), arg(4)) };
         assert!(rc < 0, "syscall {nr} {args:?} succeeded");
         io::Error::last_os_error().raw_os_error().unwrap_or(0)
     }
@@ -198,7 +215,7 @@ mod tests {
     }
 
     /// docs/security.md, Devices and processes, Seccomp: "Other calls pass the filter
-    /// except for two argument checks that also return `EPERM`".
+    /// except for three argument checks that also return `EPERM`".
     #[test]
     fn a_denied_call_answers_eperm_and_other_calls_reach_the_kernel() {
         let answers = under_filter(|| {
@@ -208,6 +225,41 @@ mod tests {
             ]
         });
         assert_eq!(answers, [libc::EPERM, libc::EBADF]);
+    }
+
+    /// An ordinary user has EPERM from the kernel for some of them too, so this test alone does
+    /// not prove those: `the_unconditional_denials_include_pidfd_getfd_but_not_pidfd_open` does.
+    #[test]
+    fn every_mount_call_and_every_move_between_namespaces_answers_eperm() {
+        // A descriptor of -1, a null path and an unknown flag: the kernel refuses each call to all.
+        const UNKNOWN: i64 = 1 << 31;
+        let answers = under_filter(|| {
+            MOUNTS_AND_NAMESPACES.map(|nr| (nr, errno(nr, [-1, 0, UNKNOWN, 0, UNKNOWN])))
+        });
+        assert_eq!(answers, MOUNTS_AND_NAMESPACES.map(|nr| (nr, libc::EPERM)));
+    }
+
+    /// docs/security.md, Devices and processes, Seccomp: "A command cannot make a user
+    /// namespace".
+    #[test]
+    fn a_new_user_namespace_is_refused_and_every_other_clone_reaches_the_kernel() {
+        let answers = under_filter(|| {
+            // The kernel answers EINVAL to CLONE_FS beside either, so no namespace is made here.
+            let [user, mounts] = [libc::CLONE_NEWUSER, libc::CLONE_NEWNS];
+            let clone = |new| errno(libc::SYS_clone, [i64::from(new | libc::CLONE_FS)]);
+            [clone(user), clone(mounts), errno(libc::SYS_clone3, [0, 0])]
+        });
+        assert_eq!(answers, [libc::EPERM, libc::EINVAL, libc::ENOSYS]);
+    }
+
+    #[test]
+    fn a_thread_and_a_command_start_and_end() {
+        let ended = under_filter(|| {
+            let thread = std::thread::spawn(|| 7).join().unwrap();
+            let command = std::process::Command::new("true").status().unwrap();
+            (thread, command.code())
+        });
+        assert_eq!(ended, (7, Some(0)));
     }
 
     /// docs/security.md, Devices and processes, Seccomp: "Modes with `S_ISUID` or `S_ISGID`

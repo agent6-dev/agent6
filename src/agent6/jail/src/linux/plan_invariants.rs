@@ -211,7 +211,7 @@ fn only_the_holder_and_fresh_user_namespaces_write_id_maps() {
     }
 }
 
-/// docs/security.md, Devices and processes, Seccomp: "The filter returns `EPERM` for 36 syscalls".
+/// docs/security.md, Devices and processes, Seccomp: "The filter returns `EPERM` for 37 syscalls".
 #[test]
 fn the_unconditional_denials_include_pidfd_getfd_but_not_pidfd_open() {
     let mut expected = [
@@ -242,6 +242,7 @@ fn the_unconditional_denials_include_pidfd_getfd_but_not_pidfd_open() {
         libc::SYS_mount_setattr,
         libc::SYS_move_mount,
         libc::SYS_open_tree,
+        467, // open_tree_attr on both supported architectures
         libc::SYS_perf_event_open,
         libc::SYS_pidfd_getfd,
         libc::SYS_pivot_root,
