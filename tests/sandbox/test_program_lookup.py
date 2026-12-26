@@ -221,6 +221,30 @@ def test_a_second_copy_later_on_path_passes_and_is_named(
     )
 
 
+def test_a_path_folder_is_searched_where_the_level_shows_each_link_to_it(
+    level: kinds.IsolationLevel,
+    bins: pathlib.Path,
+    disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`full` kept a folder on the commands' PATH that a link it does not show leads to."""
+    tool = _tool(disk / "opt" / "bin")
+    middle = disk / "links" / "bin"
+    middle.parent.mkdir()
+    middle.symlink_to(tool.parent)
+    folder = pathlib.Path.cwd() / "tools"
+    folder.symlink_to(middle)
+    monkeypatch.setenv("PATH", f"{folder}:/usr/bin:/bin")
+    by_name = _ask(level, "gate-tool", tool.parent)
+    by_path = _ask(level, str(folder / tool.name), tool.parent)
+    if level == "partial":
+        ran = _Told("PASS", f"resolves to {folder / tool.name}", [], "ran\n")
+        assert (by_name, by_path) == (ran, ran)
+        return
+    assert by_name == _Told("FAIL", "not found on the command PATH: 'gate-tool'", [], None)
+    assert by_path == dataclasses.replace(_grantable(folder / tool.name, middle), warnings=[])
+
+
 @pytest.mark.parametrize("linked", [False, True])
 def test_a_link_into_a_read_grant_runs(
     level: kinds.IsolationLevel, bins: pathlib.Path, shm: pathlib.Path, linked: bool
