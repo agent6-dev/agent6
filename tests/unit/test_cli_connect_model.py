@@ -560,7 +560,82 @@ def test_a_blank_key_reads_the_credential_a_run_sends(
     else:
         assert "input masked, blank for none" in output.err
         assert "No key entered; assuming an unauthenticated/local endpoint." in output.out
-        assert "requires one" not in output.err
+        assert "WARNING" not in output.err
+
+
+@pytest.mark.parametrize(
+    ("entry", "refused"),
+    [
+        ('backend = "openai"\napi_key_env = "CST_UNSET_KEY"', True),
+        ('backend = "anthropic"', True),
+        ('backend = "openai"', False),
+    ],
+    ids=["variable-unset", "anthropic", "keyless"],
+)
+def test_a_blank_key_warns_when_a_run_refuses_the_provider(
+    iso: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    entry: str,
+    refused: bool,
+) -> None:
+    """An unset `api_key_env` read as an unauthenticated endpoint, and every run refused it."""
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        f'[providers.work]\n{entry}\nbase_url = "http://127.0.0.1:1/v1"\n'
+        '[models.default]\nmodel = "work/m"\n'
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    monkeypatch.setattr("agent6.models.cache.list_models", _models_stub([]))
+    assert cli_entry.main(["connect", "work"]) == 0
+    output = capsys.readouterr()
+    refusal = session_setup.check_provider_keys(layer.load_effective(pathlib.Path.cwd()).config)
+    assert (refusal is not None) is refused
+    assert output.err.partition("blank for none): ")[2] == (
+        f"[agent6] WARNING: {refusal}\n" if refused else ""
+    )
+    keyless = "No key entered; assuming an unauthenticated/local endpoint."
+    assert (keyless in output.out) is not refused
+
+
+@pytest.mark.parametrize(
+    ("block", "repo_block", "line"),
+    [
+        (
+            '[providers.work]\nbackend = "anthropic"\n[budget]\nbogus_key = 1\n',
+            "",
+            "No key entered. The config does not load; `agent6 check config` says why.",
+        ),
+        (
+            "",
+            '[providers.work]\nbackend = "claude_code"\n',
+            "No key entered; a run here uses Claude Code's own login.",
+        ),
+    ],
+    ids=["config-does-not-load", "claude-code-here"],
+)
+def test_a_blank_key_without_a_keyed_entry_says_what_the_config_holds(
+    iso: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    block: str,
+    repo_block: str,
+    line: str,
+) -> None:
+    """The report read the format just typed, not the entry a run here reads."""
+    repo = paths.repo_config_path(tmp_path)
+    for path, text in ((paths.global_config_path(), block), (repo, repo_block)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    _scripted_input(monkeypatch, "anthropic", "")
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    assert cli_entry.main(["connect", "work"]) == 0
+    output = capsys.readouterr()
+    assert [text for text in output.out.splitlines() if "No key entered" in text] == [line]
+    assert "WARNING" not in output.err
 
 
 def test_model_refuses_a_route_without_any_provider(

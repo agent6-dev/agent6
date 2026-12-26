@@ -429,21 +429,39 @@ _VARIABLE_KEY = (
     "[agent6] WARNING: the variable CST_NONE_KEY still supplies a key for 'work'"
     " (api_key_env in [providers.work])."
 )
-_NEEDS_KEY = "[agent6] WARNING: no key entered, but the Anthropic backend requires one."
+_VARIABLE_UNSET = (
+    "[agent6] WARNING: no API key for [providers.work]: its api_key_env, CST_NONE_KEY, is not set."
+    " Set it, run `agent6 connect`, or remove api_key_env when the endpoint takes no key."
+)
+_NEEDS_KEY = (
+    "[agent6] WARNING: no API key for [providers.work] (Anthropic). Run `agent6 connect` or set"
+    " the API key env var."
+)
 _KEYLESS = "No key entered; assuming an unauthenticated/local endpoint."
 
 
 @pytest.mark.parametrize(
     ("backend", "stored", "variable", "out", "err"),
     [
-        ("openai", "key", False, [_SAVED, _REMOVED], ""),
-        ("openai", "key", True, [_SAVED, _REMOVED], _VARIABLE_KEY),
-        ("openai", "", True, [], _VARIABLE_KEY),
-        ("anthropic", "key", False, [_SAVED, _REMOVED], _NEEDS_KEY),
-        ("openai", "sign-in", False, [_REMOVED], ""),
-        ("openai", "", False, [_KEYLESS], ""),
+        ("openai", "key", None, [_SAVED, _REMOVED], ""),
+        ("openai", "key", "sk-env", [_SAVED, _REMOVED], _VARIABLE_KEY),
+        ("openai", "", "sk-env", [], _VARIABLE_KEY),
+        ("openai", "key", "", [_SAVED, _REMOVED], _VARIABLE_UNSET),
+        ("openai", "", "", [], _VARIABLE_UNSET),
+        ("anthropic", "key", None, [_SAVED, _REMOVED], _NEEDS_KEY),
+        ("openai", "sign-in", None, [_REMOVED], ""),
+        ("openai", "", None, [_KEYLESS], ""),
     ],
-    ids=["key", "key-and-variable", "variable", "key-required", "old-sign-in", "nothing"],
+    ids=[
+        "key",
+        "key-and-variable",
+        "variable",
+        "key-and-unset-variable",
+        "unset-variable",
+        "key-required",
+        "old-sign-in",
+        "nothing",
+    ],
 )
 def test_none_says_what_it_removed_and_what_a_run_still_sends(
     config: pathlib.Path,
@@ -451,16 +469,14 @@ def test_none_says_what_it_removed_and_what_a_run_still_sends(
     capsys: pytest.CaptureFixture[str],
     backend: str,
     stored: str,
-    variable: bool,
+    variable: str | None,
     out: list[str],
     err: str,
 ) -> None:
     """`none` read "No key entered; the key from secrets.toml stays in use." and kept the key."""
-    config.write_text(
-        _WORK.replace("openai", backend) + 'api_key_env = "CST_NONE_KEY"\n' * variable
-    )
-    if variable:
-        monkeypatch.setenv("CST_NONE_KEY", "sk-env")
+    named = 'api_key_env = "CST_NONE_KEY"\n' if variable is not None else ""
+    config.write_text(_WORK.replace("openai", backend) + named)
+    monkeypatch.setenv("CST_NONE_KEY", variable or "")
     if stored == "key":
         secret_store.save_secret("work", "sk-old")
     elif stored:
@@ -472,7 +488,7 @@ def test_none_says_what_it_removed_and_what_a_run_still_sends(
     assert cli_entry.main(["connect", "work"]) == 0
     shown = capsys.readouterr()
     assert shown.out.splitlines()[2:] == out
-    assert shown.err.partition("\n")[0] == err
+    assert shown.err.removesuffix("\n") == err
     assert "work" not in secret_store.load_secrets().get("providers", {})
 
 

@@ -12,6 +12,7 @@ import time
 from urllib import parse
 
 from agent6 import json_shape, paths
+from agent6.app.session import setup as session_setup
 from agent6.config import (
     io,
     layer,
@@ -675,7 +676,7 @@ def _credential_step(
             raise validation.ConfigError(
                 "the provider config does not load; run `agent6 check config`."
             )
-        _store_key(name, backend, entry, verify, sent_to)
+        _store_key(name, entry, verify, sent_to)
         return 0
     if entry.token_command:
         print(f"[providers.{name}] gets its token from its token_command; no key is stored.")
@@ -689,9 +690,9 @@ def _credential_step(
                 name, to_repo=to_repo, config_paths=config_paths
             )
         if choice == "none":
-            return _answer_none(name, backend, entry)
+            return _answer_none(name, entry)
         if choice == "key":
-            _store_key(name, backend, entry, verify, sent_to)
+            _store_key(name, entry, verify, sent_to)
             return 0
         entry = _current_entry(name, config_paths)
         if (
@@ -707,7 +708,6 @@ def _credential_step(
 
 def _answer_none(
     name: str,
-    backend: str,
     entry: provider_config.AnthropicProviderEntry
     | provider_config.OpenAIProviderEntry
     | provider_config.ResponsesProviderEntry,
@@ -716,7 +716,6 @@ def _answer_none(
 
     Args:
         name: The provider name.
-        backend: The format the prompt settled.
         entry: The provider as the config holds it, without a sign-in or a token command.
 
     Returns:
@@ -732,25 +731,28 @@ def _answer_none(
             f"the variable {source} still supplies a key for {name!r}"
             f" (api_key_env in [providers.{name}])."
         )
-    elif outcome == "absent" or backend == "anthropic":
-        _report_blank_key(name, backend, "", state)
+    elif outcome == "absent" or session_setup.key_refusal(name, entry, None) is not None:
+        _report_blank_key(name, entry, "")
     return 0
 
 
 def _store_key(
     name: str,
-    backend: str,
-    entry: provider_config.ProviderEntry | None,
+    entry: provider_config.AnthropicProviderEntry
+    | provider_config.ClaudeCodeProviderEntry
+    | provider_config.OpenAIProviderEntry
+    | provider_config.ResponsesProviderEntry
+    | None,
     verify: bool,
     sent_to: str,
 ) -> None:
     secrets = secret_store.load_secrets()
     if entry is not None:
         source, state = connect_status.credential_status(name, entry, secrets)
+        in_use = source if state == "ok" and source != "none" else ""
     else:  # the config does not load; a saved key still goes out once it does
         saved_key = secret_store.resolve_api_key(name, None, secrets=secrets)
-        source, state = "secrets.toml", "ok" if saved_key else "key unset"
-    in_use = source if state == "ok" and source != "none" else ""
+        in_use = "secrets.toml" if saved_key else ""
     api_key = _prompt_api_key(name, in_use=in_use, sent_to=sent_to)
     if api_key:
         saved = secret_store.save_secret(name, api_key)
@@ -758,27 +760,33 @@ def _store_key(
         if verify:
             _verify_key(entry, api_key)
     else:
-        _report_blank_key(name, backend, in_use, state)
+        _report_blank_key(name, entry, in_use)
 
 
-def _report_blank_key(name: str, backend: str, in_use: str, state: str) -> None:
-    """Print the credential a run sends when no key was entered: the one in use, else none.
+def _report_blank_key(
+    name: str,
+    entry: provider_config.AnthropicProviderEntry
+    | provider_config.ClaudeCodeProviderEntry
+    | provider_config.OpenAIProviderEntry
+    | provider_config.ResponsesProviderEntry
+    | None,
+    in_use: str,
+) -> None:
+    """Print which key a run here sends when none was entered, or why it refuses to start.
 
     Args:
         name: The provider name.
-        backend: The format the prompt settled.
+        entry: The provider as the config holds it; None when the config does not load.
         in_use: Where the key a run sends comes from; "" for none.
-        state: The credential's state, as `connect --status` shows it.
     """
     if in_use:
         print(f"No key entered; the key from {in_use} stays in use.")
-    elif backend == "anthropic" and state != "ok":
-        # The Anthropic backend always sends a key, so a keyless block fails at the first run.
-        common.warn(
-            f"no key entered, but the Anthropic backend requires one.\n"
-            f"  [providers.{name}] is written but not usable yet; rerun"
-            " `agent6 connect`\n  (or set the api_key_env var) before `agent6 run`."
-        )
+    elif entry is None:
+        print("No key entered. The config does not load; `agent6 check config` says why.")
+    elif isinstance(entry, provider_config.ClaudeCodeProviderEntry):
+        print("No key entered; a run here uses Claude Code's own login.")
+    elif (refusal := session_setup.key_refusal(name, entry, None)) is not None:
+        common.warn(refusal)
     else:
         print("No key entered; assuming an unauthenticated/local endpoint.")
 
