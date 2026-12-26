@@ -1499,6 +1499,57 @@ def test_a_dispatched_task_joins_the_task_graph_when_its_work_merges(
     assert [record.parent_node for record in records] == [root.id, root.id]
 
 
+def test_the_operators_dispatch_is_a_task_only_the_operator_retires(
+    tmp_path: pathlib.Path,
+) -> None:
+    """After a `/parallel` the model marked the task obsolete, and the run read `passed`.
+
+    The model reads who asked and the whole task, can stop a child, and cannot retire the
+    task; the dispatch still settles it when its children have ended.
+    """
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    layout = sessions_layout.SessionLayout(state_dir=tmp_path / "state", session_id="run")
+    graph = graph_curator.GraphCurator(layout)
+    children = _Children(repo, "run")
+    child = "run-p1-l1"
+    task = f"fix the parser {'x' * 400}\nand its tests"
+    retire = ("update_task", {"id": "0002", "status": "obsolete", "note": "outside this request"})
+    provider = _Script(
+        (None, _calls(READ)),
+        (None, _calls(retire, ("stop_background", {"id": child}))),
+        (None, _calls(READ)),
+        (None, _calls(retire, ("update_task", {"id": "0002", "status": "failed"}))),
+        (None, _calls(("finish_session", {"summary": "done"}))),
+    )
+    wf = _harness(repo, layout.session_dir, provider, children, max_turns=5, curator=graph)
+    asked = [f"/parallel {task}"]
+    wf.bridge = dataclasses.replace(
+        wf.bridge,
+        steer_requested=lambda: bool(asked),
+        steer_prompt=lambda: asked[0],
+        steer_clear=asked.clear,
+    )
+
+    result = wf.run("start")
+
+    told = json.dumps(
+        '<harness topic="parallel">the operator dispatched child run-p1-l1 (starting).'
+        " A notice arrives when the dispatch completes.\ntask: " + task.replace("\n", "\n  ")
+    )
+    assert told[1:-1] in provider.seen[1]
+    refusal = "0002 was queued by the operator, so it is not yours to retire"
+    assert provider.seen[2].count(refusal) == 1 and provider.seen[4].count(refusal) == 2
+    assert children.stopped == [child]
+    assert "Task 0002 awaits your mark." in provider.seen[3]
+    node = graph.nodes()["0002"]
+    assert (node.status, node.created_by) == ("failed", "user")
+    assert f"{child} stopped by its parent" in node.notes
+    # The focus banner quotes an operator task's rationale as the operator's words.
+    assert node.title.startswith("fix the parser") and node.rationale == task
+    assert result.reason == "finish_session"
+
+
 def _listed_task(
     tmp_path: pathlib.Path,
 ) -> tuple[loop.Harness, _Children, graph_curator.GraphCurator]:

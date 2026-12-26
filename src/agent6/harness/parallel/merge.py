@@ -218,19 +218,24 @@ def delivery(message: str) -> str:
     return notices.render(notices.Topic.PARALLEL, message.removeprefix("[parallel] "))
 
 
-def started_text(children: Sequence[str], *, states: Sequence[str]) -> str:
+def started_text(children: Sequence[str], *, states: Sequence[str], task: str = "") -> str:
     """Return the dispatch notice with each child's session id.
 
     Args:
         children: The dispatched children's session ids, in child order.
         states: Each child's state at admission.
+        task: The task of an operator's dispatch; "" for the model's own, which wrote it.
 
     Returns:
-        The line: the tool's answer, or a steer's notice.
+        The tool's answer, or a steer's notice: who asked, and the whole task under it.
     """
     rows = ", ".join(f"{sid} ({state})" for sid, state in zip(children, states, strict=True))
     what = "child" if len(children) == 1 else f"{len(children)} attempts at one task:"
-    return f"[parallel] dispatched {what} {rows}. A notice arrives when the dispatch completes."
+    who = "the operator " if task else ""
+    line = (
+        f"[parallel] {who}dispatched {what} {rows}. A notice arrives when the dispatch completes."
+    )
+    return f"{line}\ntask: " + task.replace("\n", "\n  ") if task else line
 
 
 def end_notice(res: child_records.ChildResult, reads: Reads | None = None) -> str:
@@ -420,13 +425,14 @@ def add_parallel_node(
     source: child_records.DispatchSource = "operator",
     log: Callable[[str], None],
 ) -> str | None:
-    """Add a steering-created DAG node for one dispatched task.
+    """Add a DAG node for one dispatched task.
 
     Args:
         curator: The graph, or None.
         task: The task text; its first line is the title.
         parent_id: The parent node, or None.
-        source: Who dispatched it, named in the node's rationale.
+        source: Who dispatched it: an operator's task is one the operator queued, which the
+            model cannot retire.
         log: The run's text logger.
 
     Returns:
@@ -436,14 +442,19 @@ def add_parallel_node(
     if curator is None:
         return None
     title = task_text.clip_title(next((ln.strip() for ln in task.splitlines() if ln.strip()), ""))
+    if source == "operator":
+        # The focus banner quotes an operator task's rationale as the operator's words.
+        rationale = task if task.strip() != title else ""
+    else:
+        rationale = f"dispatched through /parallel by the {source}"
     try:
         node = curator.add_subtask(
             graph_models.AddSubtaskIntent(
                 parent_id=parent_id,
                 draft=graph_models.TaskNodeDraft(
                     title=title or "(parallel task)",
-                    rationale=f"dispatched through /parallel by the {source}",
-                    created_by="steering",
+                    rationale=rationale,
+                    created_by="user" if source == "operator" else "steering",
                 ),
             )
         )

@@ -451,6 +451,11 @@ def test_parallel_lookalike_steer_flows_through_as_plain_steer(tmp_path: pathlib
     assert not any(t.startswith('<harness topic="parallel">') for t in texts)
 
 
+def _queued(graph: _FakeGraph) -> list[models.TaskNode]:
+    """Return the tasks of the operator's dispatches, which only the operator retires."""
+    return [node for node in graph.entries.values() if models.queued_by_operator(node)]
+
+
 def _merged(row: dict[str, Any]) -> list[str]:
     """Return each child's merge status in a `parallel.returned` row."""
     return [ln["merge"]["status"] for ln in row["children"]]
@@ -492,11 +497,11 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
     assert "agent6/run-abc-p2-l1" in log
     assert "p1-l1" not in _git(repo, "log", "--oneline")
     assert log.index("p1-l1") > log.index("p2-l1")  # p1 merged first => older => lower in log
-    # Two steering nodes added beside the root, both open with a recorded commit sha.
-    steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert len(steering) == 2
-    assert all(n.status in ("pending", "in_progress") and n.commit_sha for n in steering)
-    assert all(n.rationale == "dispatched through /parallel by the operator" for n in steering)
+    # Two of the operator's tasks beside the root, both open with a recorded commit sha.
+    queued = _queued(graph)
+    assert len(queued) == 2
+    assert all(n.status in ("pending", "in_progress") and n.commit_sha for n in queued)
+    assert not any(n.rationale for n in queued)  # each title is the whole task
     assert len(graph.commit_calls) == 2
     # The dispatch and merge rows name the same group.
     assert events.of("parallel.dispatched") == [
@@ -511,11 +516,11 @@ def test_two_tasks_merge_in_the_order_written_and_record_their_commits(
     assert not events.of("parallel.failed")
     texts = _user_texts(_final_messages(provider))
     # The steer's answer names the dispatch; each child's end and each task's merge follow.
-    (started,) = [t for t in texts if t.startswith('<harness topic="parallel">dispatched')]
-    assert started.splitlines() == [
-        parallel_merge.delivery(parallel_merge.started_text([sid], states=["finished"]))
-        for sid in ("run-abc-p1-l1", "run-abc-p2-l1")
-    ]
+    (started,) = [t for t in texts if "the operator dispatched" in t]
+    assert started == "\n".join(
+        parallel_merge.delivery(parallel_merge.started_text([sid], states=["finished"], task=task))
+        for sid, task in (("run-abc-p1-l1", "task one"), ("run-abc-p2-l1", "task two"))
+    )
     ends = [t for t in texts if t.startswith('<harness topic="parallel">child')]
     assert ends == [
         f'<harness topic="parallel">child {sid} finished. agent6/{sid} holds 1 commit.</harness>'
@@ -568,10 +573,10 @@ def test_a_model_list_starts_one_attempt_per_model_and_merges_the_first_ranked(
         kinds.ModelSettings(kinds.ModelRoute("a", "base"), "max", None),
     ]
     # One DAG node for the task, open with a merge sha, its note naming both children.
-    steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert len(steering) == 1
-    assert steering[0].status in ("pending", "in_progress") and steering[0].commit_sha
-    note = steering[0].notes
+    queued = _queued(graph)
+    assert len(queued) == 1
+    assert queued[0].status in ("pending", "in_progress") and queued[0].commit_sha
+    note = queued[0].notes
     assert f"{parent_id}-p1-l1 finished; merged into parent chain at" in note
     assert f"{parent_id}-p1-l2 finished; rank 2 of 2; retained on agent6/" in note
     # The event names the winner and the attempt that kept its branch.
@@ -608,8 +613,8 @@ def test_a_count_above_one_ranks_its_children_and_merges_one(tmp_path: pathlib.P
 
     children = spawner.calls[0][0]
     assert [(ln.task, ln.model) for ln in children] == [("tidy the imports", None)] * 3
-    steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert len(steering) == 1  # one node for the task, not three
+    queued = _queued(graph)
+    assert len(queued) == 1  # one node for the task, not three
     (merged,) = events.of("parallel.returned")
     assert _merged(merged) == ["retained", "merged", "retained"]
     files = _git(repo, "ls-tree", "--name-only", "refs/agent6/parent").split()
@@ -620,8 +625,10 @@ def test_a_count_above_one_ranks_its_children_and_merges_one(tmp_path: pathlib.P
     assert "run-cnt-p1-l1: rank 3 of 3; retained on agent6/run-cnt-p1-l1 (1 commit)." in merge
     (started,) = [t for t in _user_texts(_final_messages(provider)) if "dispatched" in t]
     assert started.startswith(
-        '<harness topic="parallel">dispatched 3 attempts at one task: run-cnt-p1-l1 (finished), '
+        '<harness topic="parallel">the operator dispatched 3 attempts at one task:'
+        " run-cnt-p1-l1 (finished), "
     )
+    assert started.endswith("\ntask: tidy the imports</harness>")
 
 
 @pytest.mark.parametrize("task", ["src/x.py: add a test", "2 task", "5 task"])
@@ -686,8 +693,8 @@ def test_a_conflict_merges_nothing_and_names_the_files_and_the_branch(
     assert merged[1]["children"][0]["merge"]["conflicts"] == ["conflict.txt"]
     (failed,) = events.of("parallel.failed")
     assert [ln["session_id"] for ln in failed["children"]] == [f"{parent_id}-p2-l1"]
-    steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert len(steering) == 2 and all(n.status in ("pending", "in_progress") for n in steering)
+    queued = _queued(graph)
+    assert len(queued) == 2 and all(n.status in ("pending", "in_progress") for n in queued)
     _clean, conflicted = _merges(provider)
     assert conflicted.splitlines()[1] == (
         "  - run-cf-p2-l1 (agent6/run-cf-p2-l1): CONFLICT -- merge conflict in conflict.txt;"
@@ -730,9 +737,9 @@ def test_tasks_whose_children_change_nothing_stay_open_without_merging(
     merged = events.of("parallel.returned")
     assert [_merged(row) for row in merged] == [["no_changes"], ["no_changes"]]
     assert not events.of("parallel.failed")
-    steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert len(steering) == 2 and all(n.status in ("pending", "in_progress") for n in steering)
-    assert all(not n.commit_sha for n in steering)
+    queued = _queued(graph)
+    assert len(queued) == 2 and all(n.status in ("pending", "in_progress") for n in queued)
+    assert all(not n.commit_sha for n in queued)
     merges = _merges(provider)
     assert [t.count("finished with no changes to merge") for t in merges] == [1, 1]
     assert all("FAILED" not in t and "CONFLICT" not in t for t in merges)
@@ -784,9 +791,9 @@ def test_three_tasks_each_record_their_own_outcome(tmp_path: pathlib.Path) -> No
     assert [ln["session_id"] for ln in failed["children"]] == [f"{parent_id}-p3-l1"]
     assert (repo / "child1.txt").read_text(encoding="utf-8") == "child 1\n"
     assert "agent6/run-mx-p1-l1" in _git(repo, "log", "--oneline", "refs/agent6/parent")
-    steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert all(n.status in ("pending", "in_progress") for n in steering)
-    assert [bool(n.commit_sha) for n in steering] == [True, False, False]
+    queued = _queued(graph)
+    assert all(n.status in ("pending", "in_progress") for n in queued)
+    assert [bool(n.commit_sha) for n in queued] == [True, False, False]
 
 
 def test_the_cap_counts_every_child_a_message_asks_for(tmp_path: pathlib.Path) -> None:
@@ -811,7 +818,7 @@ def test_the_cap_counts_every_child_a_message_asks_for(tmp_path: pathlib.Path) -
     )
     wf.run("start")
     assert spawner.calls == []
-    assert not [n for n in graph.entries.values() if n.created_by == "steering"]
+    assert not _queued(graph)
     texts = _user_texts(_final_messages(provider))
     refusal = "1025 children"
     assert any(refusal in t and "nothing dispatched" in t for t in texts)
@@ -883,9 +890,9 @@ def test_failed_child_is_reported_truthfully(tmp_path: pathlib.Path) -> None:
         ("finished", "merged"),
     ]
     assert merged[0]["children"][0]["end"]["error"] == "child boom"
-    steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert len(steering) == 2 and all(n.status in ("pending", "in_progress") for n in steering)
-    assert "child boom" in steering[0].notes
+    queued = _queued(graph)
+    assert len(queued) == 2 and all(n.status in ("pending", "in_progress") for n in queued)
+    assert "child boom" in queued[0].notes
     transcript = viewmodel_transcript.fold_transcript(
         [{"type": event_type, **fields} for event_type, fields in events.emitted]
     )
@@ -902,7 +909,7 @@ def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
     """A raising group spawner does not abort the parent.
 
     The run continues, parallel.failed fires for each task, truthful feedback is injected, and
-    no steering node is left pending.
+    no task of the dispatch is left pending.
     """
     repo = tmp_path / "repo"
     _init_repo(repo)
@@ -952,8 +959,8 @@ def test_spawner_raising_never_aborts_the_run(tmp_path: pathlib.Path) -> None:
     for i, event in enumerate(feedback, start=1):
         assert f"run-boom-p{i} dispatch failed: disk full" in event["text"]
     # Both accepted tasks are available to retry. Neither record waits on a delivery.
-    steering = [n for n in graph.entries.values() if n.created_by == "steering"]
-    assert len(steering) == 2 and all(not node.held_by for node in steering)
+    queued = _queued(graph)
+    assert len(queued) == 2 and all(not node.held_by for node in queued)
     records = child_dispatch.read_records(tmp_path / parent_id)
     assert [(record.state, record.delivered) for record in records] == [("complete", True)] * 2
 

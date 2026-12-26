@@ -329,6 +329,7 @@ class ParallelDispatcher:
                         "queued" if c.queued else c.end.status if c.end else "starting"
                         for c in record.children
                     ],
+                    task=record.children[0].task if record.source == "operator" else "",
                 )
             )
         return child_records.Started(tuple(ids), tuple(lines), tuple(accepted))

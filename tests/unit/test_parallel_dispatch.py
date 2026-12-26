@@ -271,6 +271,19 @@ def test_started_text_tells_one_child_from_attempts() -> None:
     )
 
 
+def test_an_operators_dispatch_says_who_asked_and_what() -> None:
+    """A model that read neither called the operator's task a stray and stopped its children."""
+    task = "fix the parser\nand its tests"
+    closing = "A notice arrives when the dispatch completes."
+    assert parallel_merge.started_text(["A", "B"], states=["queued", "queued"], task=task) == (
+        "[parallel] the operator dispatched 2 attempts at one task: A (queued), B (queued)."
+        f" {closing}\ntask: fix the parser\n  and its tests"
+    )
+    assert parallel_merge.started_text(["A"], states=["queued"], task="fix it") == (
+        f"[parallel] the operator dispatched child A (queued). {closing}\ntask: fix it"
+    )
+
+
 def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
     """A stopped child's line says what stopped it, that nothing merged, and what holds its work.
 

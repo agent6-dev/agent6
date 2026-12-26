@@ -46,7 +46,7 @@ def owner_note(*, created_by: str, parent_id: str | None, standing: bool) -> str
         standing: The node is the standing goal, which only the operator's steering sets.
 
     Returns:
-        `standing goal`, `queued by you` for a task the operator added to a live run, or ""
+        `standing goal`, `queued by you` for a task the operator queued or dispatched, or ""
         for the model's own tasks and the root.
     """
     if standing:
@@ -57,7 +57,7 @@ def owner_note(*, created_by: str, parent_id: str | None, standing: bool) -> str
 
 
 def queued_by_operator(node: TaskNode) -> bool:
-    """Return whether the operator added the task to a live run.
+    """Return whether the operator queued the task, or dispatched it to children.
 
     Such a task is theirs to withdraw: the model may pass it or leave it open, never retire it.
 
