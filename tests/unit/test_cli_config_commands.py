@@ -1789,7 +1789,8 @@ def test_fix_leaves_an_entry_whose_dropped_key_would_repoint_a_credential(
     gcfg.parent.mkdir(parents=True)
     gcfg.write_text(before, encoding="utf-8")
     assert _run(["config", "fix"]) == 2
-    assert "not an auto-removable entry" in capsys.readouterr().err
+    left = "so config fix drops nothing from it); edit the entry by hand:\n  - providers.p: "
+    assert left in capsys.readouterr().err
     assert gcfg.read_bytes() == before.encode()
 
 
