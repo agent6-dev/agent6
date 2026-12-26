@@ -16,7 +16,8 @@ function openPicker({ title, placeholder, rows, haystack, paint, pick, empty = '
   dialog.append(field, list, note);
   const close = () => dialog.close();
   const choose = (r) => { close(); pick(r); };
-  let loaded = null, items = [], active = 0;
+  // An Enter pressed while the rows load opens the row selected when they arrive.
+  let loaded = null, items = [], active = 0, entered = false;
   const mark = (scroll) => {
     [...list.children].forEach((row, i) => {
       row.classList.toggle('on', i === active);
@@ -55,12 +56,13 @@ function openPicker({ title, placeholder, rows, haystack, paint, pick, empty = '
     note.textContent = !loaded ? 'loading…' : [status, more && '… ' + more + ' more (type to narrow)'].filter(Boolean).join(' · ');
   };
   const move = (step) => { if (items.length) { active = (active + step + items.length) % items.length; mark(true); } };
+  const enter = () => { if (items.length || typed) choose(items.length ? items[active] : field.value); };
   // Leave Enter and Space to a focused row button.
   dialog.onkeydown = (e) => {
     if (composing(e) || e.target.closest('button')) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (loaded && (items.length || typed)) choose(items.length ? items[active] : field.value); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (loaded) enter(); else entered = true; }
   };
   field.oninput = () => {
     const open = prefixes?.[field.value[0]];
@@ -70,7 +72,7 @@ function openPicker({ title, placeholder, rows, haystack, paint, pick, empty = '
   field.focus();
   render();
   Promise.resolve().then(rows).then(
-    (r) => { if (dialog.open) { loaded = r; render(); } },
+    (r) => { if (dialog.open) { loaded = r; render(); if (entered) enter(); } },
     (err) => { if (dialog.open) { close(); toast(err.message, true); } });
 }
 

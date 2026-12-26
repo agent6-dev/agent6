@@ -1020,6 +1020,7 @@ def test_keys_typed_while_the_switchers_rows_load_land_in_its_field(
     """Ctrl+K opened the switcher only once /api/hub answered.
 
     The keys typed meanwhile went into the composer behind it, and Enter started a run with them.
+    Then the switcher dropped an Enter pressed before its rows arrived.
     """
     from playwright.sync_api import Route, expect
 
@@ -1039,7 +1040,7 @@ def test_keys_typed_while_the_switchers_rows_load_land_in_its_field(
     entry.focus()
     page.keyboard.press("Control+K")
     page.keyboard.type("run-1", delay=30)
-    page.keyboard.press("Enter")  # before the rows: picks nothing
+    page.keyboard.press("Enter")  # before the rows: opens the row selected when they arrive
     switcher = page.get_by_role("dialog", name="Switch session")
     expect(switcher.get_by_role("combobox")).to_have_value("run-1")
     expect(switcher).to_contain_text("loading…")
@@ -1047,9 +1048,8 @@ def test_keys_typed_while_the_switchers_rows_load_land_in_its_field(
     while not held:
         page.wait_for_timeout(50)
     held[0].fulfill(json={"sessions": _sessions(3)})
-    expect(switcher.get_by_role("row")).to_have_count(1)
-    page.keyboard.press("Enter")
     page.wait_for_function("location.hash === '#/session/run-1'")
+    expect(switcher).to_have_count(0)
     assert posts == []
     assert [e for e in errors if not e.startswith("Failed to load resource")] == []
 
