@@ -229,15 +229,17 @@ def child_note(
         The line.
     """
     sid, end, merge = child.session_id, child.end, child.merge
+    loose = _uncommitted(end, sid if steers else "")
     if end is None or not end.has_result:
         work = f"{end.ref} not merged" if end is not None and end.ref else "no work imported"
-        return f"{sid} ended; {work}: {end.words if end is not None else 'no end recorded'}"
+        words = end.words if end is not None else "no end recorded"
+        return f"{sid} ended; {work}: {words}{loose}"
     if end.status == "stopped" and (merge is None or merge.status != "merged"):
         stop = child_records.STOP_WORDS[end.stopped_by]
-        return f"{sid} {stop}; {_stop_work(end, reads)}"
+        return f"{sid} {stop}; {_stop_work(end, reads)}{loose}"
     if merge is not None and merge.status == "no_changes":
         ranked = f" ({rank})" if rank else ""
-        return f"{sid} finished with no changes{ranked}"
+        return f"{sid} finished with no changes{ranked}{loose}"
     return f"{sid} finished; {merge_words(child, rank, reads, steers=steers)}"
 
 

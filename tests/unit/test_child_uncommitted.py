@@ -378,3 +378,38 @@ def test_the_texts_name_steer_child_only_where_the_model_is_offered_it(steers: b
     assert kept in words and ("steer_child" in words) is steers
     roster = parallel_merge.stopped_words(stopped, SID if steers else "")
     assert kept in roster and ("steer_child" in roster) is steers
+
+
+@pytest.mark.parametrize("steers", [True, False])
+def test_the_tasks_note_counts_the_files_of_a_child_that_merged_nothing(steers: bool) -> None:
+    """The note of a failed, a stopped and an unchanged child left its uncommitted files out."""
+    kept = KEPT if steers else _PLAIN
+    failed = _returned(_end("failed", error="boom"))
+    stopped = _returned(_end("stopped", stopped_by="parent", commits=2))
+    unchanged = _returned(_end(ref=""), "no_changes")
+    assert parallel_merge.child_note(failed, steers=steers) == (
+        f"{SID} ended; {REF} not merged: no result (boom); {kept}"
+    )
+    assert parallel_merge.child_note(stopped, steers=steers) == (
+        f"{SID} stopped by its parent; not merged; {REF} holds 2 commits; {kept}"
+    )
+    assert parallel_merge.child_note(unchanged, "rank 2 of 3", steers=steers) == (
+        f"{SID} finished with no changes (rank 2 of 3); {kept}"
+    )
+
+
+def test_a_note_without_an_uncommitted_file_reads_as_before() -> None:
+    """With nothing left uncommitted the three lines keep today's words."""
+    clean = {"uncommitted_files": 0}
+    failed = _returned(_end("failed", error="boom", **clean))
+    stopped = _returned(_end("stopped", stopped_by="parent", commits=2, **clean))
+    merged = _returned(_end(commits=1), "merged")
+    assert parallel_merge.child_note(failed) == f"{SID} ended; {REF} not merged: no result (boom)"
+    assert parallel_merge.child_note(stopped) == (
+        f"{SID} stopped by its parent; not merged; {REF} holds 2 commits"
+    )
+    assert parallel_merge.child_note(_returned(_end(ref="", **clean), "no_changes")) == (
+        f"{SID} finished with no changes"
+    )
+    # A merged child's line stays as it is.
+    assert parallel_merge.child_note(merged) == f"{SID} finished; merged into parent chain at "
