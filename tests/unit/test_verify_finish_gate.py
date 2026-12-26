@@ -315,7 +315,7 @@ def _git_seed(tmp_path: pathlib.Path) -> str:
 
 def _snap(**kw: Any) -> Any:
     base: dict[str, Any] = {
-        "system": "s",
+        "observed": None,
         "messages": [],
         "tool_calls": 0,
         "next_turn": 1,

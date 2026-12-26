@@ -19,7 +19,14 @@ from agent6.app import worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
-from agent6.harness import driver_parts, loop, operator_bridge, provider_call, run_chain
+from agent6.harness import (
+    driver_parts,
+    loop,
+    loop_snapshot,
+    operator_bridge,
+    provider_call,
+    run_chain,
+)
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
 from agent6.sessions import completion, journal, layout
@@ -146,6 +153,10 @@ def test_a_contract_handed_no_tools_offers_none_and_records_its_text(
     assert record.text == '{"verdict": "pass"}' and record.stop_reason == "max_turns"
     assert record.calls == 1 and record.output_tokens == 7
     assert "turn limit 1 was reached: apply_edit" in " ".join(record.diagnostics)
+    # Its prompt is the contract's text, which states nothing of the repository.
+    for name in ("loop_state.json", "checkpoints/0001.json"):
+        saved = loop_snapshot.load_session_snapshot(tmp_path / "leaf" / name)
+        assert saved.observed is None
     with pytest.raises(tool_errors.ToolError, match="not available in this conversation contract"):
         disp.dispatch("read_file", {"path": "README.md"})
 

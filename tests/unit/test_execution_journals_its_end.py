@@ -39,7 +39,7 @@ from agent6.viewmodel.session import status as session_status
 # The preflight accepts this snapshot and Conversation.from_wire rejects it: a result with no call.
 TORN: dict[str, Any] = {
     "version": loop_snapshot.SNAPSHOT_VERSION,
-    "system": "s",
+    "observed": None,
     "messages": [
         {"role": "user", "content": [{"type": "text", "text": "TASK:\nx"}]},
         {

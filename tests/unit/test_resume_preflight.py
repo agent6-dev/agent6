@@ -212,7 +212,7 @@ def _plan_session_dir(repo: pathlib.Path, session_id: str) -> None:
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 1,
@@ -543,7 +543,7 @@ def test_a_resume_over_an_in_flight_record_that_does_not_parse_leaves_it_to_the_
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 1,
@@ -608,7 +608,7 @@ def _session_record(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 1,
@@ -905,7 +905,7 @@ def test_the_resume_note_leaves_the_untracked_at_start_files_out(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 1,
@@ -978,7 +978,7 @@ def test_the_resume_note_names_the_files_it_hands_to_the_operator(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 1,
@@ -1290,7 +1290,7 @@ def test_a_steer_that_resumes_a_run_is_its_continuation(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 1,
@@ -1675,7 +1675,7 @@ def _old_session(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 1,

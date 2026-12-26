@@ -131,7 +131,7 @@ def _detaches_at_full(monkeypatch: pytest.MonkeyPatch, *, set_up: bool) -> None:
             layout.manifest_path, record.model_copy(update={"worktree_set_up": set_up})
         )
         snapshot = loop_snapshot.SessionSnapshot(
-            system="system",
+            observed=None,
             messages=[{"role": "user", "content": "look"}],
             tool_calls=0,
             next_turn=1,

@@ -1765,7 +1765,7 @@ class _OneShotSteer:
 
 def _resume_snapshot(**kw: Any) -> Any:
     defaults: dict[str, Any] = {
-        "system": "system",
+        "observed": None,
         "messages": [{"role": "user", "content": [{"type": "text", "text": "TASK:\nmean"}]}],
         "tool_calls": 4,
         "next_turn": 5,
@@ -1836,7 +1836,7 @@ def test_resume_seeded_steer_drives_a_finished_run(tmp_path: pathlib.Path) -> No
     with mock.patch("agent6.vcs.git.merge_ops.chain_commit", return_value="abc1234567890"):
         result = loop_drive.drive_loop(
             wf,
-            system=snapshot.system,
+            system="system",
             conversation=loop_conversation.Conversation.from_wire(snapshot.messages),
             tool_calls=snapshot.tool_calls,
             start_turn=snapshot.next_turn,
@@ -1894,7 +1894,7 @@ def test_resume_without_steer_does_not_poll_up_front(tmp_path: pathlib.Path) -> 
 
     result = loop_drive.drive_loop(
         wf,
-        system=snapshot.system,
+        system="system",
         conversation=loop_conversation.Conversation.from_wire(snapshot.messages),
         tool_calls=snapshot.tool_calls,
         start_turn=snapshot.next_turn,
@@ -5115,13 +5115,13 @@ def test_save_and_load_run_snapshot_round_trip(tmp_path: pathlib.Path) -> None:
     ]
     loop_resume.save_resume_snapshot(
         wf,
-        _state(tool_calls=3, system="SYSTEM PROMPT", root_task_id="task-abc"),
+        _state(tool_calls=3, observed=harness_env.OBSERVED, root_task_id="task-abc"),
         msgs,
         next_turn=7,
     )
     assert snap_path.is_file()
     loaded = loop_snapshot.load_session_snapshot(snap_path)
-    assert loaded.system == "SYSTEM PROMPT"
+    assert loaded.observed == harness_env.OBSERVED
     assert loaded.messages == msgs
     assert loaded.tool_calls == 3
     assert loaded.next_turn == 7
@@ -5227,7 +5227,7 @@ def test_a_commands_disabled_resume_keeps_the_withheld_gate_correction_pending(
 
     snap_path = tmp_path / "loop_state.json"
     snap_path.write_text(
-        f'{{"version": {loop_snapshot.SNAPSHOT_VERSION}, "system": "S", '
+        f'{{"version": {loop_snapshot.SNAPSHOT_VERSION}, "observed": null, '
         '"messages": [{"role": "user", '
         '"content": [{"type": "text", "text": "go"}]}], "tool_calls": 2, '
         '"next_turn": 5, "root_task_id": null, "original_task": "go", '
@@ -5258,7 +5258,7 @@ def test_resume_drives_loop_from_snapshot(tmp_path: pathlib.Path, steer: str) ->
     snap_path = tmp_path / "loop_state.json"
     # The snapshot as a prior run left it: turn 4 done, turn 5 about to start.
     snap_path.write_text(
-        f'{{"version": {loop_snapshot.SNAPSHOT_VERSION}, "system": "S", '
+        f'{{"version": {loop_snapshot.SNAPSHOT_VERSION}, "observed": null, '
         '"messages": [{"role": "user", '
         '"content": [{"type": "text", "text": "go"}]}], "tool_calls": 2, '
         '"next_turn": 5, "root_task_id": null, "original_task": "go", '
@@ -5299,7 +5299,7 @@ def test_resume_restores_root_task_id_on_dispatcher(tmp_path: pathlib.Path) -> N
     """A non-null root_task_id in the snapshot must be re-set on dispatcher."""
     snap_path = tmp_path / "loop_state.json"
     snap_path.write_text(
-        f'{{"version": {loop_snapshot.SNAPSHOT_VERSION}, "system": "S", '
+        f'{{"version": {loop_snapshot.SNAPSHOT_VERSION}, "observed": null, '
         '"messages": [{"role": "user", '
         '"content": [{"type": "text", "text": "go"}]}], "tool_calls": 0, '
         '"next_turn": 1, "root_task_id": "task-xyz", "original_task": "go", '
@@ -5678,10 +5678,9 @@ def test_drive_loop_gateless_run_is_nudged_after_commit(tmp_path: pathlib.Path) 
 
 
 def test_resume_snapshot_carries_verify_command(tmp_path: pathlib.Path) -> None:
-    """The snapshot stores the run's resolved verify_command so resume reuses it.
+    """The snapshot stores the gate the execution ran, so a resume can announce another one.
 
-    Re-inferring could diverge from the frozen prompt; a gateless run stores [] and loads back as
-    ().
+    A gateless run stores [] and loads back as ().
     """
     snap = tmp_path / "loop_state.json"
     config = types.SimpleNamespace(
@@ -8348,6 +8347,7 @@ def _die_in_the_second_call(tmp_path: pathlib.Path) -> pathlib.Path:
     return snapshot_path
 
 
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_a_resume_after_a_death_mid_turn_does_not_run_the_cut_off_call_again(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -8406,6 +8406,7 @@ def test_a_resume_after_a_death_mid_turn_does_not_run_the_cut_off_call_again(
     assert not marker.exists()
 
 
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_a_death_before_the_resumed_call_keeps_the_interrupted_turn(tmp_path: pathlib.Path) -> None:
     """The interrupted turn is in the snapshot before the resumed execution does anything else.
 
@@ -8441,7 +8442,7 @@ def test_a_resume_clears_a_marker_whose_turn_completed(tmp_path: pathlib.Path) -
     snapshot_path = tmp_path / "loop_state.json"
     snapshot_path.write_text(
         loop_snapshot.SessionSnapshot(
-            system="system",
+            observed=None,
             messages=_TASK_WIRE,
             tool_calls=0,
             next_turn=5,
@@ -8475,7 +8476,7 @@ def test_a_resume_names_an_in_flight_record_that_does_not_parse(tmp_path: pathli
     snapshot_path = tmp_path / "loop_state.json"
     snapshot_path.write_text(
         loop_snapshot.SessionSnapshot(
-            system="system",
+            observed=None,
             messages=_TASK_WIRE,
             tool_calls=0,
             next_turn=5,

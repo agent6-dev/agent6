@@ -8,10 +8,41 @@ import functools
 import inspect
 from typing import Any
 
-from agent6.harness import driver_parts, loop
+from agent6.harness import driver_parts, loop, loop_opening, loop_snapshot
 
 # What `driver_parts.assemble` takes beside the harness.
 _ASSEMBLED = frozenset(inspect.signature(driver_parts.assemble).parameters) - {"harness"}
+
+# What a first start saw, for a snapshot that a test writes itself.
+OBSERVED = loop_snapshot.StartObservations(
+    branch="main",
+    head_sha="a" * 40,
+    file_count=3,
+    is_git=True,
+    top_level=("src/", "README.md"),
+    top_level_omitted=2,
+    recent_log="aaaaaaaaa first\n",
+    memory_index="- fact: A fact.",
+)
+
+
+def fixed_prompt(
+    harness: loop.Harness, observed: loop_snapshot.StartObservations | None = None
+) -> loop_opening.Prompt:
+    """Stand in for `loop_opening.prepare_prompt` in a test that is not about the prompt.
+
+    A resume renders its prompt from the config and the dispatcher, which a stand-in for either
+    does not hold in full.
+
+    Args:
+        harness: The execution's harness, unread.
+        observed: What the first start saw, handed back as it came.
+
+    Returns:
+        The one-word prompt.
+    """
+    del harness
+    return loop_opening.Prompt("system", observed)
 
 
 def build(**arguments: Any) -> loop.Harness:

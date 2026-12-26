@@ -129,7 +129,7 @@ def _recorded_run(repo: pathlib.Path, session_id: str, **manifest: Any) -> pathl
     (session_dir / "manifest.json").write_text(json.dumps(record), encoding="utf-8")
     snapshot: dict[str, Any] = {
         "version": loop_snapshot.SNAPSHOT_VERSION,
-        "system": "s",
+        "observed": None,
         "messages": [],
         "tool_calls": 0,
         "next_turn": 1,

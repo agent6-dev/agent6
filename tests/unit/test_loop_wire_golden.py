@@ -30,6 +30,7 @@ from agent6.harness import (
     loop,
     loop_conversation,
     loop_drive,
+    loop_opening,
     loop_prepare,
     operator_bridge,
     run_chain,
@@ -37,6 +38,7 @@ from agent6.harness import (
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
 from agent6.tools import background, mcp_catalog, results
+from tests import harness_env
 from tests.unit import turn_context
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_loop_wire.json"
@@ -292,6 +294,7 @@ def _stopped() -> float:
 # The budget line reads the date and the clock: both stand still, so each run sends the same bytes.
 @mock.patch.object(loop_prepare, "datetime", mock.Mock(date=mock.Mock(today=_today)))
 @mock.patch.object(guards, "time", mock.Mock(monotonic=_stopped))
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def _run_scenario(tmp_dir: pathlib.Path) -> dict[str, Any]:
     snap_path = tmp_dir / "loop_state.json"
     compact_flag = [False]

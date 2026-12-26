@@ -413,7 +413,7 @@ def test_resume_uses_the_gate_pin_newer_than_a_crash_snapshot(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 2,
@@ -510,7 +510,7 @@ def test_a_withheld_resumed_execution_is_not_regated_by_the_restored_gate(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 1,
@@ -1044,7 +1044,7 @@ def test_a_resumes_key_check_precedes_isolation(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 2,
@@ -1124,7 +1124,7 @@ def test_a_gate_withheld_on_resume_is_one_clipped_line(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 2,

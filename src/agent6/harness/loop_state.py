@@ -53,6 +53,7 @@ class LoopState:
         command_cut: An immediate stop ended a running command this execution.
         root_task_id: The DAG root task id, set once by the loop.
         system: The system prompt, set once by the loop.
+        observed: What the session's first start saw, as `system` states it. Persisted.
         last_prompt: The worker's last measured input, local to this execution.
         parallel_groups_dispatched: How many `/parallel` sibling groups this run
             dispatched; names each group's children. Persisted.
@@ -88,6 +89,7 @@ class LoopState:
     command_cut: bool = False
     root_task_id: str | None = None
     system: str = ""
+    observed: loop_snapshot.StartObservations | None = None
     last_prompt: compaction_window.MeasuredPrompt | None = None
     operator_task: str = ""
     last_steer: tuple[int, str] = (0, "")
@@ -141,7 +143,8 @@ def restore_completion_state(state: LoopState, snap: loop_snapshot.SessionSnapsh
     state.parallel_groups_dispatched = snap.parallel_groups_dispatched
     state.last_steer = snap.last_steer
     state.pins = list(snap.pins)
-    state.agents_md.carriers = dict(snap.agents_md)
+    # The files of this execution's prompt are in the state already, and win over the record.
+    state.agents_md.carriers = snap.agents_md | state.agents_md.carriers
     state.delivered_questions = list(snap.delivered_questions)
     if snap.metric_best_score is not None:
         # The saved best counts as one reading toward a plateau.

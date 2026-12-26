@@ -191,7 +191,7 @@ def test_a_later_start_restores_only_a_gate_that_agent6_guessed(
     gate = sessions_manifest.read_manifest(session).harness.gate
     swapped = (
         "This run's verify gate changed between executions: it was `true`, it is now `none`."
-        " The instructions above still name the old one."
+        "</harness>"
     )
     if source == "configured":
         assert (gate.command, gate.source) == ((), "")

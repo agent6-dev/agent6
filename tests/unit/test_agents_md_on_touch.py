@@ -22,6 +22,7 @@ from agent6.harness import (
     driver_parts,
     loop,
     loop_conversation,
+    loop_snapshot,
     operator_bridge,
     provider_call,
     result_fit,
@@ -249,6 +250,23 @@ def test_the_record_survives_a_resume(tmp_path: pathlib.Path) -> None:
 
     assert _loaded(events) == ["packages/web/AGENTS.md"]
     assert sum(_HEADING in text for text in _results(provider).values()) == 1
+
+
+def test_a_resume_records_the_files_of_its_own_prompt(tmp_path: pathlib.Path) -> None:
+    """The saved record replaced that of the prompt, so a file added since was in no record."""
+    repo = _layout(tmp_path)
+    (repo / "AGENTS.md").unlink()
+    session = tmp_path / "session"
+    _drive(repo, session, [[("read_file", {"path": "packages/api/src/server.py"})]])
+    saved = loop_snapshot.load_session_snapshot(session / "loop_state.json").agents_md
+    assert saved.keys() == {"packages/AGENTS.md", _API}
+
+    (repo / "AGENTS.md").write_text("ROOT RULES\n", encoding="utf-8")
+    provider, _ = _drive(repo, session, [], resume=True)
+
+    assert "ROOT RULES" in provider.call.call_args.kwargs["system"]
+    kept = loop_snapshot.load_session_snapshot(session / "loop_state.json").agents_md
+    assert kept == saved | {"AGENTS.md": agents_md.NO_CARRIER}
 
 
 def test_hidden_and_escaping_files_are_never_read(tmp_path: pathlib.Path) -> None:

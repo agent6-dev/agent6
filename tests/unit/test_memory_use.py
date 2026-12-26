@@ -357,7 +357,7 @@ def test_a_execution_that_touched_nothing_writes_no_record(tmp_path: pathlib.Pat
 def test_a_resumed_execution_starts_its_own_count() -> None:
     """A resumed execution records only what it touches itself."""
     snap = loop_snapshot.SessionSnapshot(
-        system="s",
+        observed=None,
         messages=[],
         tool_calls=0,
         next_turn=3,

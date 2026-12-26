@@ -26,6 +26,7 @@ from agent6.harness import (
     loop_advice,
     loop_conversation,
     loop_drive,
+    loop_opening,
     loop_resume,
     loop_snapshot,
     loop_state,
@@ -39,7 +40,7 @@ from agent6.harness.compaction import elision as compaction_elision
 from agent6.sessions import event_log, journal, journal_gates
 from agent6.tools import dispatch, results, tool_errors
 from tests import harness_env
-from tests.unit import turn_context
+from tests.unit import test_harness, turn_context
 
 # The `[git]` surface the loop reads, empty as a real Config carries it unset.
 _GIT_STUB = types.SimpleNamespace(
@@ -323,7 +324,7 @@ def test_malformed_snapshot_shapes_fail_loud(tmp_path: pathlib.Path) -> None:
             loop_snapshot.load_session_snapshot(snap)
     # current version, wrong internals: missing required keys, and a non-list messages
     snap.write_text(
-        json.dumps({"version": loop_snapshot.SNAPSHOT_VERSION, "system": "s"}), encoding="utf-8"
+        json.dumps({"version": loop_snapshot.SNAPSHOT_VERSION, "observed": None}), encoding="utf-8"
     )
     with pytest.raises(ValueError, match="malformed run-state snapshot"):
         loop_snapshot.load_session_snapshot(snap)
@@ -331,7 +332,7 @@ def test_malformed_snapshot_shapes_fail_loud(tmp_path: pathlib.Path) -> None:
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": "oops",
                 "tool_calls": 0,
                 "next_turn": 1,
@@ -341,6 +342,18 @@ def test_malformed_snapshot_shapes_fail_loud(tmp_path: pathlib.Path) -> None:
     )
     with pytest.raises(ValueError, match="messages"):
         loop_snapshot.load_session_snapshot(snap)
+
+
+def test_a_snapshot_that_holds_a_prompt_is_refused_with_both_fields(tmp_path: pathlib.Path) -> None:
+    """A session saved with the text of its prompt has none of what a resume renders one from."""
+    snap = tmp_path / "loop_state.json"
+    record = json.loads(test_harness._resume_snapshot().model_dump_json())
+    del record["observed"]
+    snap.write_text(json.dumps({**record, "system": "You are agent6."}), encoding="utf-8")
+    with pytest.raises(loop_snapshot.SnapshotShapeError) as caught:
+        loop_snapshot.load_session_snapshot(snap)
+    assert caught.value.fields == ("observed", "system")
+    assert str(caught.value).endswith("observed: Field required; system: unknown key")
 
 
 @pytest.mark.parametrize(
@@ -358,7 +371,7 @@ def test_resume_judges_the_saved_best_against_only_the_journal_target(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [],
                 "tool_calls": 0,
                 "next_turn": 3,
@@ -372,6 +385,7 @@ def test_resume_judges_the_saved_best_against_only_the_journal_target(
         )
     )
     wf = _wf(events=events, config=config_model.Config())
+    wf.metrics.restore(events.path)
     state = loop_state.LoopState(original_task="go", tool_calls=0)
     loop_resume.seed_carryover(
         wf, state, loop_conversation.Conversation(), loop_snapshot.load_session_snapshot(path)
@@ -437,7 +451,6 @@ def test_resume_reannounces_restored_pins_for_the_read_model() -> None:
     dispatcher.dispatch.return_value = results.RawResult({"ok": True})
     ev = _EventCapture()
     wf = _wf(
-        metric=directive.parse_metric_spec(r"maximize -- score"),
         provider=provider,
         dispatcher=dispatcher,
         config=config,
@@ -455,7 +468,7 @@ def test_resume_reannounces_restored_pins_for_the_read_model() -> None:
         root_task_id=None,
         original_task="go",
         resume_from=loop_snapshot.SessionSnapshot(
-            system="s",
+            observed=None,
             messages=[],
             tool_calls=0,
             next_turn=3,
@@ -470,6 +483,7 @@ def test_resume_reannounces_restored_pins_for_the_read_model() -> None:
     assert restored[0]["count"] == 2
 
 
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_resume_start_carries_the_execution_identity(tmp_path: pathlib.Path) -> None:
     """session.resume opens a resumed or forked execution's log with session_id and mode."""
     session_dir = tmp_path / "sessions" / "runs" / "tidy-otter-AB12CD"
@@ -477,7 +491,7 @@ def test_resume_start_carries_the_execution_identity(tmp_path: pathlib.Path) -> 
     snap_path = session_dir / "loop_state.json"
     snap_path.write_text(
         loop_snapshot.SessionSnapshot(
-            system="s",
+            observed=None,
             messages=[{"role": "user", "content": [{"type": "text", "text": "go"}]}],
             tool_calls=0,
             next_turn=3,
@@ -579,7 +593,6 @@ def test_resume_with_no_pins_still_corrects_a_stale_pin_added() -> None:
     dispatcher.dispatch.return_value = results.RawResult({"ok": True})
     ev = _EventCapture()
     wf = _wf(
-        metric=directive.parse_metric_spec(r"maximize -- score"),
         provider=provider,
         dispatcher=dispatcher,
         config=config,
@@ -597,7 +610,7 @@ def test_resume_with_no_pins_still_corrects_a_stale_pin_added() -> None:
         root_task_id=None,
         original_task="go",
         resume_from=loop_snapshot.SessionSnapshot(
-            system="s",
+            observed=None,
             messages=[],
             tool_calls=0,
             next_turn=3,
@@ -905,7 +918,6 @@ def test_a_forked_execution_reports_the_elisions_its_context_carries() -> None:
     dispatcher.dispatch.return_value = results.RawResult({"ok": True})
     ev = _EventCapture()
     wf = _wf(
-        metric=directive.parse_metric_spec(r"maximize -- score"),
         provider=provider,
         dispatcher=dispatcher,
         config=config,
@@ -969,7 +981,7 @@ def test_a_forked_execution_reports_the_elisions_its_context_carries() -> None:
         root_task_id=None,
         original_task="go",
         resume_from=loop_snapshot.SessionSnapshot(
-            system="s",
+            observed=None,
             messages=[],
             tool_calls=0,
             next_turn=3,
@@ -1125,20 +1137,20 @@ def test_initial_pins_honor_the_cap_and_skip_empties() -> None:
     }
 
 
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_a_gate_swapped_between_executions_is_announced_to_the_worker(
     tmp_path: pathlib.Path,
 ) -> None:
-    """The system prompt is the run's, frozen at its start.
+    """The prompt names only the gate of its own execution, so the notice alone says it changed.
 
-    Config that gains a verify command between executions swaps what judges the work; the notice
-    says so.
+    Config that gains a verify command between executions swaps what judges the work.
     """
     session_dir = tmp_path / "sessions" / "runs" / "tidy-otter-AB12CD"
     session_dir.mkdir(parents=True)
     snap_path = session_dir / "loop_state.json"
     snap_path.write_text(
         loop_snapshot.SessionSnapshot(
-            system="s",
+            observed=None,
             messages=[{"role": "user", "content": [{"type": "text", "text": "go"}]}],
             tool_calls=0,
             next_turn=3,
@@ -1203,7 +1215,10 @@ def test_a_gate_swapped_between_executions_is_announced_to_the_worker(
     assert swap["was"] == ["pytest", "-q"] and swap["now"] == ["make", "check"]
     sent = provider.call.call_args.kwargs["messages"]
     told = json.dumps(sent)
-    assert "was `pytest -q`" in told and "now `make check`" in told
+    assert (
+        "This run's verify gate changed between executions: it was `pytest -q`,"
+        " it is now `make check`.</harness>"
+    ) in told
 
 
 @pytest.mark.parametrize(("command", "expected"), [("auto", ("true",)), ([], ())])
@@ -1231,7 +1246,7 @@ def test_resume_keeps_the_adopted_gate_only_under_auto(
         gate=manifest.GateStamp(command=("true",), source="adopted", availability="ready"),
     )
     snapshot = loop_snapshot.SessionSnapshot(
-        system="s",
+        observed=None,
         messages=[{"role": "user", "content": [{"type": "text", "text": "go"}]}],
         tool_calls=0,
         next_turn=3,
@@ -1326,7 +1341,7 @@ def test_a_green_verdict_survives_a_resume_after_the_run_committed(tmp_path: pat
     assert merge_ops.chain_commit(repo, "turn 1", ref=chain, fallback_parent=base) is not None
     snap = loop_snapshot.SessionSnapshot.model_validate(
         {
-            "system": "s",
+            "observed": None,
             "messages": [],
             "tool_calls": 3,
             "next_turn": 4,
@@ -1369,7 +1384,7 @@ def test_a_resume_onto_another_tree_keeps_the_verified_tree_as_a_fact(
     )
     snap = loop_snapshot.SessionSnapshot.model_validate(
         {
-            "system": "s",
+            "observed": None,
             "messages": [],
             "tool_calls": 3,
             "next_turn": 4,
@@ -1427,7 +1442,7 @@ def test_a_resume_whose_tree_read_fails_reports_it_and_claims_no_edit(
     )
     snap = loop_snapshot.SessionSnapshot.model_validate(
         {
-            "system": "s",
+            "observed": None,
             "messages": [],
             "tool_calls": 3,
             "next_turn": 4,
@@ -1477,7 +1492,7 @@ def test_a_baseline_verdict_carries_only_onto_the_base_it_describes(
     )
     harness_env.rebuild(wf, chain=dataclasses.replace(wf.parts.chain, base_sha="a" * 40))
     fields: dict[str, Any] = {
-        "system": "s",
+        "observed": None,
         "messages": [],
         "tool_calls": 0,
         "next_turn": 2,
@@ -1508,6 +1523,7 @@ def test_a_baseline_verdict_carries_only_onto_the_base_it_describes(
     assert state.verify.baseline_ok is None
 
 
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_a_gate_withheld_between_executions_is_no_swap_for_the_worker(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -1520,7 +1536,7 @@ def test_a_gate_withheld_between_executions_is_no_swap_for_the_worker(
     snap_path = session_dir / "loop_state.json"
     snap_path.write_text(
         loop_snapshot.SessionSnapshot(
-            system="s",
+            observed=None,
             messages=[{"role": "user", "content": [{"type": "text", "text": "go"}]}],
             tool_calls=0,
             next_turn=3,
@@ -1605,7 +1621,7 @@ def test_resume_restates_execution_local_gate_availability(
     path = tmp_path / "loop_state.json"
     path.write_text(
         loop_snapshot.SessionSnapshot(
-            system="s",
+            observed=None,
             messages=messages,
             tool_calls=0,
             next_turn=1,

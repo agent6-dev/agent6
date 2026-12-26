@@ -51,6 +51,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
     original_task: str,
     operator_task: str = "",
     resume_from: loop_snapshot.SessionSnapshot | None = None,
+    observed: loop_snapshot.StartObservations | None = None,
     agents_md_files: tuple[str, ...] = (),
 ) -> loop_snapshot.SessionResult:
     """Drive the turns of one execution until a phase ends it.
@@ -60,7 +61,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
 
     Args:
         harness: The execution's harness.
-        system: The system prompt, frozen for the session.
+        system: The system prompt, fixed for the execution.
         conversation: The conversation so far.
         tool_calls: Tool calls already made in earlier executions.
         start_turn: The first turn of this execution.
@@ -68,7 +69,9 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         original_task: The task verbatim; the review panel grounds on it.
         operator_task: The operator's words before composition; "" when the same.
         resume_from: The snapshot a resumed execution restores; None for a fresh run.
-        agents_md_files: The AGENTS.md files a fresh run's system prompt holds.
+        observed: What the session's first start saw, as the system prompt states it; None for a
+            contract conversation.
+        agents_md_files: The AGENTS.md files the system prompt holds.
 
     Returns:
         How the execution ended.
@@ -81,6 +84,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
         tool_calls=tool_calls,
         root_task_id=root_task_id,
         system=system,
+        observed=observed,
         agents_md=agents_md.Given(dict.fromkeys(agents_md_files, agents_md.NO_CARRIER)),
     )
     loop_resume.seed_carryover(harness, state, conversation, resume_from)

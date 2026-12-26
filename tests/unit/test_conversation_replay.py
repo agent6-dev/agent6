@@ -118,7 +118,7 @@ def test_resume_with_calls_pending_sends_the_same_request_and_helper_transcript(
         ]
     )
     snapshot = loop_snapshot.SessionSnapshot(
-        system="system",
+        observed=None,
         messages=live.to_wire(snapshot=True),
         tool_calls=0,
         next_turn=2,

@@ -225,7 +225,7 @@ def test_fresh_continuation_fetch(
     base = background._git(repo, "rev-parse", "HEAD")
     manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "base_sha": base}))
     snapshot = loop_snapshot.SessionSnapshot(
-        system="",
+        observed=None,
         messages=[],
         tool_calls=0,
         next_turn=1,

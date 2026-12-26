@@ -63,7 +63,7 @@ def started_fork(
     )
     source.checkpoint_path(1).write_text(
         loop_snapshot.SessionSnapshot(
-            system="system",
+            observed=None,
             messages=[{"role": "user", "content": "source and fork work"}],
             tool_calls=0,
             next_turn=1,

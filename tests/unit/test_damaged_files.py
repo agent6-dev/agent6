@@ -168,7 +168,7 @@ def _panels_of(root: pathlib.Path) -> object:
             json.dumps({"version": loop_snapshot.SNAPSHOT_VERSION, "messages": [], "later": 1}),
             _snapshot_of,
             ValueError,
-            "malformed run-state snapshot at {path}: system: Field required; ",
+            "malformed run-state snapshot at {path}: observed: Field required; ",
             id="snapshot",
         ),
         pytest.param(

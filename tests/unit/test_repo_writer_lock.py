@@ -880,7 +880,7 @@ def test_resume_teardown_raise_still_releases_both_writer_locks(
     )
     (layout.session_dir / "loop_state.json").write_text(
         loop_snapshot.SessionSnapshot(
-            system="s",
+            observed=None,
             messages=[],
             tool_calls=0,
             next_turn=1,
@@ -1151,7 +1151,7 @@ def test_resume_treats_a_file_that_arrived_between_executions_as_the_operators(
         encoding="utf-8",
     )
     snapshot = loop_snapshot.SessionSnapshot(
-        system="s",
+        observed=None,
         messages=[],
         tool_calls=0,
         next_turn=1,
@@ -1252,7 +1252,7 @@ def test_resume_after_a_death_mid_turn_takes_the_files_that_appeared_as_the_runs
         encoding="utf-8",
     )
     snapshot = loop_snapshot.SessionSnapshot(
-        system="s",
+        observed=None,
         messages=[],
         tool_calls=0,
         next_turn=1,
@@ -1325,7 +1325,7 @@ def test_resume_of_a_child_from_the_origin_checkout_refuses(
         encoding="utf-8",
     )
     snapshot = loop_snapshot.SessionSnapshot(
-        system="s",
+        observed=None,
         messages=[],
         tool_calls=0,
         next_turn=1,

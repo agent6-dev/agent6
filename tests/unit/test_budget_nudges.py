@@ -24,6 +24,7 @@ from agent6.harness import (
     guards,
     loop_conversation,
     loop_drive,
+    loop_opening,
     loop_prepare,
     loop_state,
     nudges,
@@ -35,6 +36,7 @@ from agent6.providers import provider_types
 from agent6.sessions import ipc, journal_context
 from agent6.tools import results
 from agent6.ui import directive_actions
+from tests import harness_env
 from tests.unit import test_harness
 from tests.unit.turn_context import turn_context
 
@@ -496,6 +498,7 @@ def test_the_date_and_the_minutes_are_read_for_each_line(
     ]
 
 
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_a_resumed_execution_starts_the_turn_and_the_minutes_again(
     tmp_path: pathlib.Path, clock: _Clock
 ) -> None:

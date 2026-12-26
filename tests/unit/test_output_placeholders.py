@@ -246,7 +246,7 @@ def test_checkpoint_and_resume_load_the_same_references(tmp_path: pathlib.Path) 
     conversation = loop_conversation.Conversation()
     result = _exchange(conversation, result_fit.OutputStore(tmp_path), "x" * 100_000, command=True)
     snapshot = loop_snapshot.SessionSnapshot(
-        system="s",
+        observed=None,
         messages=conversation.to_wire(snapshot=True),
         tool_calls=1,
         next_turn=2,
@@ -269,7 +269,7 @@ def test_recovery_restores_a_returned_result_before_resuming(tmp_path: pathlib.P
     conversation = loop_conversation.Conversation()
     conversation.notice("task")
     snapshot = loop_snapshot.SessionSnapshot(
-        system="s",
+        observed=None,
         messages=conversation.to_wire(snapshot=True),
         tool_calls=0,
         next_turn=1,

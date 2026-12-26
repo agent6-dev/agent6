@@ -164,7 +164,7 @@ class ResumeError(Exception):
 
 
 class StartObservations(pydantic.BaseModel):
-    """Hold what a first start saw of the workspace and the memory, for the system prompt.
+    """Hold what a session's first start saw, for the system prompt of each of its executions.
 
     Attributes:
         branch: The checked-out branch; "" on a detached HEAD or outside git.
@@ -174,8 +174,8 @@ class StartObservations(pydantic.BaseModel):
         top_level: The top-level entries shown in the prompt.
         top_level_omitted: Visible entries left out to fit the listing.
         recent_log: The recent one-line log; "" outside git.
-        memory_index: The rendered memory index, "" for an empty memory; None when no index was
-            drawn (memory off, or a mode without one).
+        memory_index: The rendered memory index, "" for an empty memory; None until an execution
+            that has a memory draws it.
     """
 
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
@@ -203,11 +203,12 @@ class SessionSnapshot(pydantic.BaseModel):
     call, so `fork --at-turn` has one meaning. `loop_state.json` and `turn_in_flight.json` stay
     full, with no reference into `objects/`: they are recovery state. The messages are
     anthropic-shaped, so an OpenAI transcript cannot seed a resume. Every field added since
-    version 1 has an additive default that reads as "nothing observed".
+    version 1 except `observed` has an additive default that reads as "nothing observed".
 
     Attributes:
         version: The snapshot format, refused when it is not `SNAPSHOT_VERSION`.
-        system: The frozen system prompt.
+        observed: What the first start saw, for the system prompt that a resume renders; None for
+            a contract conversation, whose prompt states none of it.
         messages: The conversation, including the origin of operator notices.
         tool_calls: The tool calls made so far.
         next_turn: The turn the snapshot's provider call runs.
@@ -263,7 +264,7 @@ class SessionSnapshot(pydantic.BaseModel):
         return _MESSAGES.validate_python(media.omit_payloads(value), strict=True)
 
     version: int = SNAPSHOT_VERSION
-    system: str
+    observed: StartObservations | None
     messages: list[dict[str, Any]]
     tool_calls: int
     next_turn: int

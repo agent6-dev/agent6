@@ -24,7 +24,7 @@ from agent6.harness.review import panel as review_panel
 from agent6.sessions import event_log, journal
 from agent6.tools import results
 from agent6.vcs.git import tree_read
-from tests import review_env, review_helpers
+from tests import harness_env, review_env, review_helpers
 from tests.unit.test_review_gate import (
     _exec,
     _finish_tool_use,
@@ -173,6 +173,7 @@ def test_panel_blocks_finish_under_veto_then_accepts() -> None:
     ("second_panel", "rejections"), [(_BLOCK, 1), (_BLOCK_AND_NEW, 2)], ids=["duplicate", "new"]
 )
 @pytest.mark.usefixtures("immutable_target")
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_panels_count_and_inject_each_finding_once(
     tmp_path: pathlib.Path, second_panel: str, rejections: int
 ) -> None:
@@ -245,6 +246,7 @@ def test_panels_count_and_inject_each_finding_once(
     assert starts[-1]["execution_id"] != starts[0]["execution_id"]
 
 
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_resumes_match_findings_by_the_cited_git_blob(tmp_path: pathlib.Path) -> None:
     """Keep a finding known across unrelated edits, count it again on a changed blob.
 

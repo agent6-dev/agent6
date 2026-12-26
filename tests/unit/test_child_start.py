@@ -650,7 +650,7 @@ def test_continuation_start_failure(
         )
     )
     snapshot = loop_snapshot.SessionSnapshot(
-        system="",
+        observed=None,
         messages=[],
         tool_calls=0,
         next_turn=1,

@@ -720,9 +720,9 @@ def drop_gate_if_unrunnable(
 
     Every command tool is withheld when the effective policy is `deny`, and the gate is
     a command; keeping it would make the execution unwinnable. Decided once per
-    execution, last at its start, because the system prompt is frozen from the same
-    config; a deny that lands mid-execution withdraws the tools without unmaking a
-    gate that already ran.
+    execution, last at its start, because the system prompt is rendered from the same
+    config and fixed for the execution; a deny that lands mid-execution withdraws the
+    tools without unmaking a gate that already ran.
 
     Args:
         cfg: The execution's config.

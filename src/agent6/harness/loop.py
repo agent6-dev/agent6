@@ -246,6 +246,7 @@ class Harness:
             root_task_id=root_id,
             original_task=user_task,
             operator_task=operator_task,
+            observed=prompt.observed,
             agents_md_files=prompt.agents_md_files,
         )
 
@@ -254,7 +255,8 @@ class Harness:
 
         The snapshot is the one written before the last model call; the root task id is
         reattached to the dispatcher and the loop re-enters at the saved turn with the
-        saved conversation. The budget tracker is fresh per execution.
+        saved conversation, under a system prompt with this execution's rules. The budget
+        tracker is fresh per execution.
 
         Args:
             steer: The operator's steer that started this resumed execution.
@@ -326,7 +328,7 @@ class Harness:
             self.dispatcher.set_run_root_node_id(snapshot.root_task_id)
             self.log(f"LOOP: DAG root task restored: {snapshot.root_task_id}")
 
-        # The system prompt is frozen, so a gate that changed between executions is announced.
+        # The prompt names only this execution's gate, so the notice alone says that it changed.
         gate = self.parts.gate.configured
         withheld = (
             not gate
@@ -340,7 +342,7 @@ class Harness:
                 notices.render(
                     notices.Topic.RESUME,
                     f"This run's verify gate changed between executions: it was `{was}`,"
-                    f" it is now `{now}`. The instructions above still name the old one.",
+                    f" it is now `{now}`.",
                 )
             )
             self.log(f"LOOP: verify gate swapped on resume: {was} -> {now}")
@@ -377,9 +379,12 @@ class Harness:
             )
             self.log(f"LOOP: operator edits kept in the tree: {names}")
 
+        if self.mode == "run" and self.events is not None:
+            self.metrics.restore(self.events.path)
+        prompt = loop_opening.prepare_prompt(self, snapshot.observed)
         return loop_drive.drive_loop(
             self,
-            system=snapshot.system,
+            system=prompt.system,
             conversation=conversation,
             tool_calls=snapshot.tool_calls,
             start_turn=snapshot.next_turn,
@@ -387,6 +392,8 @@ class Harness:
             original_task=snapshot.original_task,
             operator_task=snapshot.operator_task,
             resume_from=snapshot,
+            observed=prompt.observed,
+            agents_md_files=prompt.agents_md_files,
         )
 
     # ---- the run's helpers ---------------------------------------------------

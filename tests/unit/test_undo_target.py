@@ -54,7 +54,7 @@ def _checkpoint(
     ]
     snap = loop_snapshot.SessionSnapshot(
         last_steer=delivery or (len(steers), steers[-1] if steers else ""),
-        system="s",
+        observed=None,
         messages=messages,
         tool_calls=0,
         next_turn=turn,

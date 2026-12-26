@@ -88,7 +88,7 @@ def replay_gate(
     # A resolved pin outranks a snapshot that predates adoption or un-adoption.
     was = pinned.command if pinned.availability != "pending" else snapshot.verify_command
     if was != cfg.harness.verify.argv and not withheld:
-        # Both directions: the frozen system prompt names the old gate either way.
+        # Both directions: a gate that came and one that went each change what judges the work.
         reporter.note(
             "this run's verify gate changed:"
             f" was {preflight.gate_text(was)},"

@@ -168,7 +168,7 @@ graph TD
 
 ## A run
 
-- A run is one conversation: one system prompt, one model driving tool calls, a harness around it.
+- A run is one conversation: one system prompt for each execution, one model driving tool calls, a harness around it.
 - The harness dispatches the tools, snapshots the state and meters the budget.
 - Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
 - `harness/loop.py` starts or resumes the execution and owns its cached services.
@@ -273,7 +273,7 @@ The graph is a side store: it never picks the next tool.
 - Run mode writes, and plan and ask read.
 - `<state-dir>/memory-use.json` records each fact's writes and reads, and `agent6 memory list` prints it.
 - When skills are on, `context/skills.py` discovers them once at execution start.
-- A fresh run's prompt includes the text of `always` skills and an index of other enabled skills.
+- The prompt of every execution of a run includes the text of `always` skills and an index of other enabled skills.
 - `tools/skill_folders.py` prepares [read-only skill grants](security.md#skills) when the jail starts.
 
 ## Tool dispatch

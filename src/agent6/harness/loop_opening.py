@@ -1,4 +1,4 @@
-"""Open tasks and supply the execution's graph, memory and budget facts."""
+"""Render the system prompt, open tasks and supply the execution's graph and budget facts."""
 
 from __future__ import annotations
 
@@ -44,20 +44,25 @@ class Prompt:
     agents_md_files: tuple[str, ...] = ()
 
 
-def prepare_prompt(harness: loop.Harness) -> Prompt:
-    """Observe the workspace and the memory, and render the execution's system prompt.
+def prepare_prompt(
+    harness: loop.Harness, observed: loop_snapshot.StartObservations | None = None
+) -> Prompt:
+    """Render the execution's system prompt: its own rules, and what the first start saw.
 
     Args:
         harness: The execution's harness.
+        observed: What the session's first start saw, from the snapshot; None observes now.
 
     Returns:
         The prompt.
     """
     harness.log("LOOP: LOAD_CONTEXT")
     root, hide = harness.parts.chain.root, harness.parts.config.sandbox.hide_paths
-    observed = repo_context.observe_start(root, hide).model_copy(
-        update={"memory_index": load_memory_index(harness)}
-    )
+    if observed is None:
+        observed = repo_context.observe_start(root, hide)
+    if observed.memory_index is None:
+        # Drawn once per session: a second draw over the cap would show other facts.
+        observed = observed.model_copy(update={"memory_index": load_memory_index(harness)})
     repo = repo_context.load_repo_summary(root, hide, observed)
     if harness.base_rules is not None:
         # The checkout is the reviewed head: its rules are evidence, the base's bind.

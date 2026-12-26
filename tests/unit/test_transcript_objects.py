@@ -14,6 +14,7 @@ from agent6.providers import provider_types
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import history_transcripts, sessions_transcript
 from agent6.viewmodel import transcript_render
+from tests import harness_env
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -217,6 +218,7 @@ def test_forty_compacting_calls_store_each_distinct_value_once(
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
     conversation = loop_conversation.Conversation()
     conversation.notice("task")
+    observed = harness_env.OBSERVED
     values: set[str] = set()
     full_bytes = 0
     elisions = 0
@@ -244,7 +246,7 @@ def test_forty_compacting_calls_store_each_distinct_value_once(
         elisions += len(stats.elided_calls)
         messages = conversation.to_wire()
         body: dict[str, Any] = {"messages": messages, "system": "system prompt " * 100, "tools": []}
-        for value in [*messages, body["system"], body["tools"]]:
+        for value in [*messages, body["system"], body["tools"], observed.model_dump(mode="json")]:
             values.add(json.dumps(value, sort_keys=True, separators=(",", ":")))
         path = sink.record(
             request_headers={}, request_body=body, response_status=200, response_body={}
@@ -252,7 +254,7 @@ def test_forty_compacting_calls_store_each_distinct_value_once(
         full = objects.materialize(json.loads(path.read_text()), tmp_path / "objects")
         full_bytes += len(json.dumps(full, indent=2, sort_keys=True).encode())
         snapshot = loop_snapshot.SessionSnapshot(
-            system=body["system"],
+            observed=observed,
             messages=messages,
             tool_calls=turn,
             next_turn=turn,

@@ -107,7 +107,6 @@ def seed_carryover(
                 now=time.time(),
             )
         if harness.mode == "run" and harness.events is not None:
-            harness.metrics.restore(harness.events.path)
             revision = harness.metrics.revision
             if revision < resume_from.metric_revision:
                 raise loop_snapshot.ResumeError("the journal is missing the saved metric revision")
@@ -289,7 +288,7 @@ def save_resume_snapshot(
         else None
     )
     snapshot = loop_snapshot.SessionSnapshot(
-        system=state.system,
+        observed=state.observed,
         messages=messages,
         tool_calls=state.tool_calls,
         next_turn=next_turn,

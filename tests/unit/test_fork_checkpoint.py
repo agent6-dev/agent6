@@ -360,7 +360,7 @@ def _seed_source_run(
     for turn in turns:
         payload: dict[str, Any] = {
             "version": loop_snapshot.SNAPSHOT_VERSION,
-            "system": "sys",
+            "observed": None,
             "messages": [{"role": "user", "content": f"turn {turn}"}],
             "tool_calls": 0,
             "next_turn": turn,
@@ -895,7 +895,7 @@ def test_latest_fork_uses_loop_state_when_checkpoint_is_missing(
     src = _seed_source_run(state, "src-AAAA11", head_sha=head, turns=(1, 2))
     latest_payload: dict[str, Any] = {
         "version": loop_snapshot.SNAPSHOT_VERSION,
-        "system": "sys",
+        "observed": None,
         "messages": [{"role": "user", "content": "turn 3 from loop_state"}],
         "tool_calls": 0,
         "next_turn": 3,
@@ -1052,7 +1052,7 @@ def test_fork_at_turn_refuses_without_checkpoint_store(
         json.dumps(
             {
                 "version": loop_snapshot.SNAPSHOT_VERSION,
-                "system": "s",
+                "observed": None,
                 "messages": [{"role": "user", "content": "rolling"}],
                 "tool_calls": 0,
                 "next_turn": 4,

@@ -51,13 +51,13 @@ def reference_fields(record: dict[str, object], objects_dir: pathlib.Path) -> di
         objects_dir: The session's object directory.
 
     Returns:
-        A copy with message items and system, instructions and tools values referenced.
+        A copy with message items and system, instructions, tools and observed values referenced.
     """
     out = dict(record)
     for key in ("messages", "input"):
         if _is_list(items := out.get(key)):
             out[key] = [put(item, objects_dir) for item in items]
-    for key in ("system", "instructions", "tools"):
+    for key in ("system", "instructions", "tools", "observed"):
         if key in out:
             out[key] = put(out[key], objects_dir)
     return out

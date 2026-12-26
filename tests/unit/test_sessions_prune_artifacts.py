@@ -39,7 +39,7 @@ def _session(
         json.dumps({"session_id": name, "mode": "run", "user_task": "task"})
     )
     snapshot = loop_snapshot.SessionSnapshot(
-        system="system",
+        observed=None,
         messages=[{"role": "user", "content": "hello"}],
         tool_calls=0,
         next_turn=1,

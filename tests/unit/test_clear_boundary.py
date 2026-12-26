@@ -13,11 +13,12 @@ import pytest
 
 from agent6 import child_records, directive, kinds, media
 from agent6.config import model as config_model
-from agent6.harness import operator_bridge
+from agent6.harness import loop_opening, operator_bridge
 from agent6.harness.compaction import window
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc
 from agent6.tools import results
+from tests import harness_env
 from tests.unit import test_clear as clear
 from tests.unit import test_cold_start as cold
 from tests.unit import test_cold_start_rule as rules
@@ -168,6 +169,7 @@ def test_clear_takes_precedence_over_automatic_summary(tmp_path: pathlib.Path, d
 
 
 @pytest.mark.parametrize("endpoint", [False, True])
+@mock.patch.object(loop_opening, "prepare_prompt", harness_env.fixed_prompt)
 def test_consecutive_clears_preempt_idle_summaries(tmp_path: pathlib.Path, endpoint: bool) -> None:
     requests: list[str] = []
 

@@ -879,7 +879,7 @@ def test_prune_preserves_a_created_fork_at_an_already_reachable_commit(
     )
     source.checkpoint_path(4).write_text(
         loop_snapshot.SessionSnapshot(
-            system="sys",
+            observed=None,
             messages=[{"role": "user", "content": "t"}],
             tool_calls=0,
             next_turn=4,

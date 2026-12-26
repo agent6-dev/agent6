@@ -1,6 +1,6 @@
 {
   "version": 0,
-  "system": "Inspect the repository.",
+  "observed": null,
   "tool_calls": 4,
   "next_turn": 5,
   "root_task_id": null,

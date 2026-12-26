@@ -93,7 +93,7 @@ def _earlier_child(cfg: config_model.Config, repo: pathlib.Path, sid: str) -> pa
     base = routing._git(repo, "rev-parse", "HEAD")
     manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "base_sha": base}))
     snapshot = loop_snapshot.SessionSnapshot(
-        system="",
+        observed=None,
         messages=[],
         tool_calls=0,
         next_turn=1,
