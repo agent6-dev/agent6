@@ -236,7 +236,7 @@ def _journal(layout: sessions_layout.SessionLayout) -> Iterator[dict[str, object
 
 
 @dataclasses.dataclass(slots=True)
-class _Speech:
+class Speech:
     """A journal's settled speech, read row by row in order.
 
     An answer's row holds only the id of its prompt, so the reader keeps the questions.
@@ -260,7 +260,8 @@ class _Speech:
                 if json_shape.is_object(row)
             )
         elif etype == "question.answer":
-            return self._answers(event)
+            given = self.answers(event)
+            return None if given is None else (given[0], "\n".join(given[1]))
         elif said := _SPEAKER.get(etype):
             speaker, field = said
             if etype == "model.result" and kinds.is_side_actor(
@@ -272,7 +273,7 @@ class _Speech:
                 return speaker, body.strip()
         return None
 
-    def _answers(self, event: dict[str, object]) -> tuple[str, str] | None:
+    def answers(self, event: dict[str, object]) -> tuple[str, tuple[str, ...]] | None:
         """Return who answered a prompt and a line for each question, or None if nobody did."""
         rows = event.get("answers")
         answers = [str(row) for row in rows] if json_shape.is_array(rows) else []
@@ -285,7 +286,7 @@ class _Speech:
             given = answer if answer and answer.strip() else "(no answer)"
             lines.append(f"answer to {asked}: {given}")
         speaker = "parent" if event.get("answered_by") == ipc_questions.PARENT else "user"
-        return speaker, "\n".join(lines)
+        return speaker, tuple(lines)
 
 
 def conversation(layout: sessions_layout.SessionLayout, *, max_chars: int) -> str:
@@ -302,7 +303,7 @@ def conversation(layout: sessions_layout.SessionLayout, *, max_chars: int) -> st
         The conversation, or a note when the journal is unreadable or empty.
     """
     lines: list[str] = []
-    speech = _Speech(kinds.bucket_mode(layout.subdir))
+    speech = Speech(kinds.bucket_mode(layout.subdir))
     incomplete = False
     try:
         for event in _journal(layout):
@@ -362,7 +363,7 @@ def _tool_text(event: dict[str, object]) -> str | None:
     return None
 
 
-def _entry(event: dict[str, object], speech: _Speech) -> tuple[str, str] | None:
+def _entry(event: dict[str, object], speech: Speech) -> tuple[str, str] | None:
     """Return the kind and visible text of one numbered journal entry.
 
     The run that started a session is its `parent`: a steer it sent, an answer its model gave,
@@ -420,7 +421,7 @@ class _Scan:
 
     def entries(self) -> Iterator[_NumberedEntry]:
         """Yield the entries, numbered before filtering."""
-        speech = _Speech(kinds.bucket_mode(self.layout.subdir))
+        speech = Speech(kinds.bucket_mode(self.layout.subdir))
         number = 0
         for event in _journal(self.layout):
             if event is None:

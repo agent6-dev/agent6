@@ -119,7 +119,8 @@ class RunDigest:
         tool_calls: The tool calls made.
         tool_errors: The tool calls that failed.
         cost_usd: The session's cost.
-        steers: The operator's instructions and task directives in journal order.
+        steers: The operator's instructions, task directives and answers in journal order; each
+            question of a set is an entry of its own.
         unanswered_questions: The questions nobody saw, across executions.
         verify_runs: The last verify runs.
         errors_by_tool: The (tool, count) failures, most common first.
@@ -128,7 +129,7 @@ class RunDigest:
         memory_wrote: The memory facts this session wrote.
         memory_index: The repo's current memory index for this execution.
         conversation: The conversation's tail.
-        steers_total: The steers the journal holds.
+        steers_total: The steers and answers the journal holds.
         unanswered_total: The unseen questions the journal holds.
         verify_total: The verify runs the journal holds.
     """
@@ -165,7 +166,8 @@ class RunDigest:
             f" {self.tool_calls} tool calls ({self.tool_errors} failed), ${self.cost_usd:.2f}",
         ]
         if self.steers:
-            lines.append(f"\noperator steers ({_shown(self.steers, self.steers_total)}):")
+            shown = _shown(self.steers, self.steers_total)
+            lines.append(f"\noperator steers and answers ({shown}):")
             lines.extend(f"- {s}" for s in self.steers)
         if self.unanswered_questions:
             lines.append(
@@ -292,6 +294,7 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
     """
     summary = listing.summarize_session_dir(layout.session_dir)
     steers: list[str] = []
+    speech = sessions.Speech(summary.mode)
     prompts: dict[str, tuple[str, ...]] = {}
     unanswered: list[str] = []
     verify_runs: list[VerifyRun] = []
@@ -331,6 +334,12 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
                 steers.append(_clip(f"{verb} {value}", _STEER_CHARS))
         elif etype == "steer.injected":
             steers.append(_clip(str(event.get("text", "")), _STEER_CHARS))
+        elif etype == "question.prompt":
+            speech.read(event)  # an answer's row names its prompt by id alone
+        elif etype == "question.answer":
+            speaker, answers = speech.answers(event) or ("", ())
+            if speaker == "user":  # a parent's answer is not the operator's
+                steers.extend(_clip(answer, _STEER_CHARS) for answer in answers)
         elif etype == "verify.end":
             verify_runs.append(_verify_run(event))
         elif etype == "tool.call":

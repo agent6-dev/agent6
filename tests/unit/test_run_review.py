@@ -112,7 +112,7 @@ def test_the_digest_folds_what_the_reviewer_needs(repo: pathlib.Path) -> None:
     assert (d.session_id, d.mode, d.task) == ("run-AAAA11", "run", "fix the parser")
     assert (d.stop_reason, d.verify, d.turns) == ("finish_session", "passed", 6)
     assert (d.tool_calls, d.tool_errors, d.cost_usd) == (2, 1, 0.25)
-    assert d.steers == ("do not touch the lexer",)
+    assert d.steers == ("do not touch the lexer", 'answer to "Keep the API?": yes')
     assert [(v.exit_code, v.tail) for v in d.verify_runs] == [
         (1, "E  assert 1 == 2"),
         (0, "3 passed"),
@@ -131,7 +131,7 @@ def test_the_digest_folds_what_the_reviewer_needs(repo: pathlib.Path) -> None:
         "ended: finish_session; verify passed; 6 turns, 2 tool calls (1 failed), $0.25"
     )
     for heading in (
-        "operator steers (1):",
+        "operator steers and answers (2):",
         "verify runs (2):",
         "tool errors (1 of 2 calls):",
         "harness notices: nudge.no_progress x1",
@@ -386,7 +386,77 @@ def test_the_caps_are_named_not_silent(repo: pathlib.Path) -> None:
     d = review_recap.run_digest(layout)
     assert len(d.steers) == 20
     assert d.steers_total == 25
-    assert "operator steers (20, 5 more not shown):" in d.render()
+    assert "operator steers and answers (20, 5 more not shown):" in d.render()
+
+
+def _asked(prompt_id: str, *questions: str) -> dict[str, Any]:
+    rows = [{"question": question} for question in questions]
+    return {"type": "question.prompt", "id": prompt_id, "questions": rows}
+
+
+def _answered(prompt_id: str, *answers: str, **more: object) -> dict[str, Any]:
+    return {"type": "question.answer", "id": prompt_id, "answers": list(answers), **more}
+
+
+def test_the_digest_lists_the_operators_answers_beside_the_steers(repo: pathlib.Path) -> None:
+    """An answer stood in the conversation alone, which is cut to its end."""
+    events: list[dict[str, Any]] = [
+        {"type": "steer.injected", "text": "Keep the API"},
+        _asked("question-1", "Which port?", "Which host?"),
+        _answered("question-1", "8080", " "),
+        {"type": "pin.added", "text": "Use integers"},
+        _answered("question-7", "blue"),
+        # An answer that nobody gave makes no line.
+        _asked("question-8", "Which colour?"),
+        _answered("question-8", ""),
+        _answered("question-8", "red", unseen=True),
+    ]
+    text = review_recap.run_digest(_write_session(repo, events=events)).render()
+    listed = (
+        "\noperator steers and answers (5):\n"
+        "- Keep the API\n"
+        '- answer to "Which port?": 8080\n'
+        '- answer to "Which host?": (no answer)\n'
+        "- /pin Use integers\n"
+        "- answer to question-7: blue\n"
+    )
+    assert listed in text
+
+
+def test_an_early_answer_reaches_the_reviewer_of_a_long_session(repo: pathlib.Path) -> None:
+    """More than 40,000 characters of conversation after it cut the answer off."""
+    said = [{"type": "model.result", "actor": "worker", "text": "x" * 9_000} for _ in range(6)]
+    events = [_asked("question-1", "Which port?"), _answered("question-1", "8080"), *said]
+    digest = review_recap.run_digest(_write_session(repo, events=events))
+    assert "8080" not in digest.conversation
+    provider = _FakeProvider()
+    review_recap.review_digest(provider, digest=digest.render())  # pyrefly: ignore[bad-argument-type]
+    assert '\n- answer to "Which port?": 8080\n' in provider.last_user
+
+
+def test_each_question_of_a_set_counts_against_the_cap(repo: pathlib.Path) -> None:
+    """The steers and the answers share the first 20 lines, each cut to 500 characters."""
+    steers = [{"type": "steer.injected", "text": f"steer {i}"} for i in range(19)]
+    events = [
+        *steers,
+        _asked("question-1", "One?", "Two?"),
+        _answered("question-1", "1" * 900, "2"),
+    ]
+    digest = review_recap.run_digest(_write_session(repo, events=events))
+    assert "operator steers and answers (20, 1 more not shown):" in digest.render()
+    assert digest.steers[-1].startswith('answer to "One?": 111')
+    assert len(digest.steers[-1]) < 520
+
+
+def test_a_parents_answer_is_none_of_the_operators(repo: pathlib.Path) -> None:
+    """A parent's model answers its child's question; its steers are not in the list either."""
+    events = [
+        _asked("question-1", "Which port?"),
+        _answered("question-1", "80", answered_by="parent"),
+    ]
+    digest = review_recap.run_digest(_write_session(repo, events=events))
+    assert (digest.steers, digest.steers_total) == ((), 0)
+    assert "operator steers" not in digest.render()
 
 
 @dataclasses.dataclass
