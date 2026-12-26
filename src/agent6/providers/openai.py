@@ -471,7 +471,9 @@ class OpenAIProvider:
                 if not data_str:
                     continue
                 try:
-                    evt = provider_types.required_mapping(json_input.loads(data_str))
+                    evt = provider_types.required_mapping(
+                        json_input.loads(data_str), "OpenAI stream event"
+                    )
                 except json.JSONDecodeError:
                     continue
                 call.transcript.observe_serving(evt)
@@ -494,11 +496,8 @@ class OpenAIProvider:
                 choices = evt.get("choices")
                 if not choices or isinstance(choices, str):
                     continue
-                # The stream quotes the failure to index a malformed choices field at zero.
-                if json_shape.is_object(choices):
-                    raise KeyError(0)
                 if not json_shape.is_array(choices):
-                    raise TypeError(f"'{type(choices).__name__}' object is not subscriptable")
+                    raise provider_types.ProviderError("OpenAI stream choices was not an array")
                 choice = choices[0]
                 if not json_shape.is_object(choice):
                     continue
@@ -554,12 +553,14 @@ class OpenAIProvider:
                         )
                     tc_id = raw_id or ""
                     if raw_idx is not None:
-                        if not isinstance(raw_idx, (int, float, str)):
-                            raise TypeError(
-                                "int() argument must be a string, a bytes-like object or a real"
-                                f" number, not '{type(raw_idx).__name__}'"
-                            )
-                        idx = int(raw_idx)
+                        try:
+                            if not isinstance(raw_idx, (int, float, str)):
+                                raise TypeError
+                            idx = int(raw_idx)
+                        except (TypeError, ValueError, OverflowError) as exc:
+                            raise provider_types.ProviderError(
+                                "OpenAI stream tool_call.index was not an integer"
+                            ) from exc
                     elif tc_id and any(s["id"] == tc_id for s in tool_calls.values()):
                         idx = next(i for i, s in tool_calls.items() if s["id"] == tc_id)
                     elif tc_id and tool_calls:

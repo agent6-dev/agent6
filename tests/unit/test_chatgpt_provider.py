@@ -721,7 +721,7 @@ def test_a_malformed_streamed_item_is_a_provider_error_that_books_its_usage(
     with (
         mock.patch.object(transport, "http_request", side_effect=no_preflight),
         mock.patch("httpx2.stream", side_effect=_serve(lines)),
-        pytest.raises(provider_types.ProviderError, match="did not match the wire shape"),
+        pytest.raises(provider_types.ProviderError, match=r"message\.content was not an array"),
     ):
         _provider(signed_in, budget=budget).call(
             system="s", messages=[{"role": "user", "content": "x"}]

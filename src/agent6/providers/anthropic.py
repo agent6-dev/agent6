@@ -159,7 +159,10 @@ def _history_options(
     if isinstance(operation, provider_types.Summarize) or (
         json_shape.is_array(first)
         and first
-        and provider_types.required_mapping(first[0]).get("type") == "compaction"
+        and provider_types.required_mapping(first[0], "Anthropic messages[0].content[0]").get(
+            "type"
+        )
+        == "compaction"
     ):
         betas.append("compact-2026-09-04")
     thinking = body.get("thinking")
@@ -677,14 +680,18 @@ class AnthropicProvider:
                         "Anthropic stream event was not JSON"
                     ) from exc
                 # Named pings, message stops and unknown events do not read the frame's fields.
-                et = event_type or str(provider_types.required_mapping(frame).get("type", ""))
+                et = event_type or str(
+                    provider_types.required_mapping(frame, "Anthropic stream event").get("type", "")
+                )
                 # `message_start` is metadata, so output is marked only once a content block starts.
                 if et != "ping":
                     clock.mark_data()
                 if et in ("content_block_start", "content_block_delta"):
                     clock.mark_output()
                 if et == "message_start":
-                    msg = provider_types.required_mapping(frame).get("message")
+                    msg = provider_types.required_mapping(frame, "Anthropic stream event").get(
+                        "message"
+                    )
                     if not json_shape.is_mapping(msg):
                         raise provider_types.ProviderError(
                             "Anthropic response message_start.message was not an object"
@@ -707,7 +714,7 @@ class AnthropicProvider:
                         if u.get(key) is not None:
                             reported_cache[key] = anthropic_parse.usage_count(u, key)
                 elif et == "content_block_start":
-                    evt = provider_types.required_mapping(frame)
+                    evt = provider_types.required_mapping(frame, "Anthropic stream event")
                     idx = anthropic_parse.non_negative_integer(
                         evt.get("index", 0), "content block index"
                     )
@@ -777,7 +784,7 @@ class AnthropicProvider:
                         # A block type this client does not know is kept as it arrived.
                         unknown_acc[idx] = dict(cb)
                 elif et == "content_block_delta":
-                    evt = provider_types.required_mapping(frame)
+                    evt = provider_types.required_mapping(frame, "Anthropic stream event")
                     idx = anthropic_parse.non_negative_integer(
                         evt.get("index", 0), "content block index"
                     )
@@ -826,7 +833,7 @@ class AnthropicProvider:
                     elif dt == "citations_delta":
                         citations_acc.setdefault(idx, []).append(d.get("citation"))
                 elif et == "content_block_stop":
-                    evt = provider_types.required_mapping(frame)
+                    evt = provider_types.required_mapping(frame, "Anthropic stream event")
                     idx = anthropic_parse.non_negative_integer(
                         evt.get("index", 0), "content block index"
                     )
@@ -871,7 +878,7 @@ class AnthropicProvider:
                     elif idx in unknown_acc:
                         content_blocks.append(unknown_acc.pop(idx))
                 elif et == "message_delta":
-                    evt = provider_types.required_mapping(frame)
+                    evt = provider_types.required_mapping(frame, "Anthropic stream event")
                     d = evt.get("delta")
                     if not json_shape.is_mapping(d):
                         raise provider_types.ProviderError(
@@ -902,7 +909,7 @@ class AnthropicProvider:
                     saw_message_stop = True
                     return
                 elif et == "error":
-                    evt = provider_types.required_mapping(frame)
+                    evt = provider_types.required_mapping(frame, "Anthropic stream event")
                     err = evt.get("error")
                     if json_shape.is_mapping(err):
                         label = err.get("type") or err.get("code") or "error"

@@ -399,7 +399,7 @@ def note_refusals(s: Session, line: Mapping[str, object]) -> None:
         s: The session; each refusal's reason lands in its `refused` map.
         line: A `user` line the CLI echoed.
     """
-    message = provider_types.required_mapping(line.get("message") or {})
+    message = provider_types.required_mapping(line.get("message") or {}, "claude user.message")
     content = message.get("content")
     if not json_shape.is_array(content):
         return

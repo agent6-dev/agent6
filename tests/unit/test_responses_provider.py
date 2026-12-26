@@ -444,15 +444,20 @@ _SEARCH_ITEM = {"type": "web_search_call", "id": "ws_1", "status": "completed"}
 
 
 @pytest.mark.parametrize(
-    ("output", "searches"),
+    ("output", "searches", "field"),
     [
-        ([{"type": "message", "content": 5}], 0),
-        ([_SEARCH_ITEM, {"type": "message", "content": 5}], 1),
-        ([{"type": "reasoning", "summary": 5}], 0),
+        ([{"type": "message", "content": 5}], 0, "message.content"),
+        ([_SEARCH_ITEM, {"type": "message", "content": 5}], 1, "message.content"),
+        ([{"type": "reasoning", "summary": 5}], 0, "reasoning.summary"),
+        (
+            [{"type": "function_call", "name": "f", "arguments": {"a": 1}}],
+            0,
+            "function_call.arguments was not a string",
+        ),
     ],
 )
 def test_a_malformed_streamed_item_is_a_provider_error_that_books_its_usage(
-    output: list[dict[str, Any]], searches: int
+    output: list[dict[str, Any]], searches: int, field: str
 ) -> None:
     """A completed stream's malformed item raised a raw TypeError past the tier check."""
     response = {"status": "completed", "service_tier": "default", "usage": _USAGE, "output": output}
@@ -463,11 +468,12 @@ def test_a_malformed_streamed_item_is_a_provider_error_that_books_its_usage(
             "agent6.providers.stream_lifecycle.http_stream",
             return_value=_FakeStreamResponse(lines=lines),
         ),
-        pytest.raises(provider_types.ProviderError, match="did not match the wire shape") as exc,
+        pytest.raises(provider_types.ProviderError) as exc,
     ):
         _provider(budget=budget, provider_name="work", service_tier="flex").call(
             system="s", messages=[{"role": "user", "content": "go"}], text_delta_callback=print
         )
+    assert field in str(exc.value)
     assert exc.value.fatal and "asked 'flex', served 'default'" in str(exc.value)
     snap = budget.snapshot()
     assert (snap.input_total, snap.output_total, snap.web_searches) == (35, 9, searches)

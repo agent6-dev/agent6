@@ -557,6 +557,31 @@ class _LinesResponse:
         yield from self._lines
 
 
+@pytest.mark.parametrize(
+    ("frame", "message"),
+    [
+        ([], "OpenAI stream event was not an object"),
+        ({"choices": {"item": 1}}, "OpenAI stream choices was not an array"),
+        ({"choices": 1}, "OpenAI stream choices was not an array"),
+        (
+            {"choices": [{"delta": {"tool_calls": [{"index": {}}]}}]},
+            "OpenAI stream tool_call.index was not an integer",
+        ),
+    ],
+)
+def test_malformed_openai_frame_names_the_field(frame: object, message: str) -> None:
+    """A malformed field reported a Python lookup or conversion error."""
+    provider = openai.OpenAIProvider(api_key="", model="m", base_url="https://api.test")
+    lines = [f"data: {json.dumps(frame)}", ""]
+    with (
+        mock.patch("httpx2.stream", side_effect=_serve(_LinesResponse(lines))),
+        pytest.raises(provider_types.ProviderError) as exc,
+    ):
+        provider.call(system="s", messages=[], text_delta_callback=print)
+    assert message in str(exc.value)
+    assert not exc.value.fatal
+
+
 def test_a_malformed_frame_normalizes_to_a_provider_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

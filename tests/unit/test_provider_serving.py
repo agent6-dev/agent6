@@ -530,7 +530,7 @@ def test_malformed_json_output_is_billed_before_checking_the_tier(
     with provider_endpoint.serve(body) as (url, calls):
         worker = _worker(tmp_path, url, "responses", False, service_tier="flex")
         with pytest.raises(
-            provider_types.ProviderError, match="did not match the wire shape"
+            provider_types.ProviderError, match=r"message\.content was not an array"
         ) as exc:
             worker.call(system="s", messages=[])
     mismatch = served != "flex"

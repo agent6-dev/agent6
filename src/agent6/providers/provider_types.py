@@ -256,39 +256,41 @@ class UnreportedUsageError(ProviderError):
 WIRE_SHAPE_ERRORS = (AttributeError, KeyError, TypeError, ValueError, IndexError, OverflowError)
 
 
-def required_mapping(value: object) -> Mapping[str, object]:
-    """Read a required wire object, preserving the diagnostic the transport quotes.
+def required_mapping(value: object, field: str) -> Mapping[str, object]:
+    """Read a required wire object.
 
     Args:
         value: A decoded value whose fields the adapter reads.
+        field: The event or field to name on failure.
 
     Returns:
         The object's fields.
 
     Raises:
-        AttributeError: The value cannot supply fields.
+        ProviderError: The value is not an object.
     """
     if not json_shape.is_mapping(value):
-        raise AttributeError(f"'{type(value).__name__}' object has no attribute 'get'")
+        raise ProviderError(f"{field} was not an object")
     return value
 
 
-def content_parts(value: object) -> list[dict[str, object]]:
+def content_parts(value: object, field: str) -> list[dict[str, object]]:
     """Keep object parts in wire order, treating empty content as absent.
 
     Args:
         value: A message's content or a reasoning item's summary or content.
+        field: The field to name on failure.
 
     Returns:
         The object parts.
 
     Raises:
-        TypeError: A nonzero number or true cannot be iterated.
+        ProviderError: A nonzero number or true cannot supply parts.
     """
     if json_shape.is_sequence(value):
         return [part for part in value if json_shape.is_object(part)]
     if value and isinstance(value, (int, float)):
-        raise TypeError(f"'{type(value).__name__}' object is not iterable")
+        raise ProviderError(f"{field} was not an array")
     return []
 
 

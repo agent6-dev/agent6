@@ -160,7 +160,7 @@ def message_blocks(message: Mapping[str, object]) -> list[dict[str, Any]]:
     content = message.get("content")
     if isinstance(content, str):
         return [{"type": "text", "text": content}]
-    return provider_types.content_parts(content)
+    return provider_types.content_parts(content, "claude message.content")
 
 
 def message_texts(message: Mapping[str, Any]) -> list[str]:
@@ -332,7 +332,7 @@ def mcp_answer(request_id: str, rpc_id: Any, result: dict[str, Any]) -> dict[str
     if json_shape.is_array(blocks := result.get("content")):
         content: list[object] = []
         for item in blocks:
-            block = provider_types.required_mapping(item)
+            block = provider_types.required_mapping(item, "MCP result.content item")
             source = block.get("source")
             if block.get("type") in ("image", "document") and json_shape.is_object(source):
                 if block["type"] == "image":

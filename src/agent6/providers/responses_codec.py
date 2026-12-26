@@ -311,12 +311,13 @@ def web_searches(items: Sequence[object]) -> tuple[provider_types.WebSearch, ...
     return tuple(found.values())
 
 
-def _tool_use_of(item: dict[str, object], *, n: int) -> dict[str, object] | None:
+def _tool_use_of(item: dict[str, object], *, n: int, label: str) -> dict[str, object] | None:
     """Translate a `function_call` item into a tool_use.
 
     Args:
         item: The output item.
         n: The call's ordinal, for a synthesised id.
+        label: The API the error names.
 
     Returns:
         The tool_use, or None for a blank name, which never enters history.
@@ -324,7 +325,7 @@ def _tool_use_of(item: dict[str, object], *, n: int) -> dict[str, object] | None
         sentinel so dispatch can ask for a resend.
 
     Raises:
-        AttributeError: Nonempty arguments are neither text nor bytes.
+        ProviderError: Nonempty arguments are neither text nor bytes.
     """
     name = str(item.get("name", "")).strip()
     if not name:
@@ -333,8 +334,7 @@ def _tool_use_of(item: dict[str, object], *, n: int) -> dict[str, object] | None
     if not args_raw:
         args_raw = ""
     elif not isinstance(args_raw, (str, bytes)):
-        # The transport reports the exception from the decoder's byte order mark check verbatim.
-        raise AttributeError(f"'{type(args_raw).__name__}' object has no attribute 'startswith'")
+        raise provider_types.ProviderError(f"{label} function_call.arguments was not a string")
     try:
         parsed: object = json_input.loads(args_raw) if args_raw else {}
         if not json_shape.is_object(parsed):
@@ -380,16 +380,18 @@ def usage_count(value: object, field_name: str, *, label: str) -> int:
     return count
 
 
-def _parts_text(parts: object) -> str:
+def _parts_text(item: Mapping[str, object], field: str) -> str:
     """Return the text of a reasoning item's summary or content parts, a paragraph each."""
     return "\n\n".join(
-        text for part in provider_types.content_parts(parts) if (text := str(part.get("text", "")))
+        text
+        for part in provider_types.content_parts(item.get(field), f"reasoning.{field}")
+        if (text := str(part.get("text", "")))
     )
 
 
 def reasoning_text(item: Mapping[str, object]) -> str:
     """Return the reasoning an item shows: its summary, else its raw content."""
-    return _parts_text(item.get("summary")) or _parts_text(item.get("content"))
+    return _parts_text(item, "summary") or _parts_text(item, "content")
 
 
 def parse_output_items(
@@ -422,7 +424,7 @@ def parse_output_items(
             continue
         itype = item.get("type")
         if itype == "message":
-            parts = provider_types.content_parts(item.get("content"))
+            parts = provider_types.content_parts(item.get("content"), f"{label} message.content")
             blocks.extend(part for part in parts if part.get("type") == "refusal")
             text = "".join(
                 str(part.get("text", ""))
@@ -445,7 +447,7 @@ def parse_output_items(
                 }
             )
         elif itype == "function_call":
-            tool_use = _tool_use_of(item, n=len(tool_uses))
+            tool_use = _tool_use_of(item, n=len(tool_uses), label=label)
             if tool_use is not None:
                 tool_uses.append(tool_use)
                 blocks.append({"type": "tool_use", **tool_use})
@@ -491,7 +493,9 @@ def stop_reason_of(response: Mapping[str, object], status: str) -> str:
     """
     if status != "incomplete":
         return "end_turn"
-    details = provider_types.required_mapping(response.get("incomplete_details") or {})
+    details = provider_types.required_mapping(
+        response.get("incomplete_details") or {}, "response.incomplete_details"
+    )
     reason = str(details.get("reason") or "")
     return "max_tokens" if reason == "max_output_tokens" else (reason or "incomplete")
 
@@ -634,7 +638,9 @@ def consume_stream(  # noqa: PLR0912
         if not data_str or data_str == "[DONE]":
             continue
         try:
-            evt = provider_types.required_mapping(json_input.loads(data_str))
+            evt = provider_types.required_mapping(
+                json_input.loads(data_str), f"{label} stream event"
+            )
         except json.JSONDecodeError:
             continue
         call.transcript.observe_serving(evt.get("response"))
@@ -700,7 +706,9 @@ def _terminal(
     Raises:
         ProviderError: The response failed or ended with an unknown status.
     """  # `error_of` builds the ProviderError named above
-    response = provider_types.required_mapping(evt.get("response") or {})
+    response = provider_types.required_mapping(
+        evt.get("response") or {}, f"{label} {kind}.response"
+    )
     evt_usage = response.get("usage")
     if json_shape.is_object(evt_usage):
         state.usage = evt_usage
