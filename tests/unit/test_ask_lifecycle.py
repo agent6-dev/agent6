@@ -11,7 +11,11 @@ import pytest
 
 from agent6 import paths
 from agent6.config import model as config_model
-from agent6.sessions import layout, manifest
+from agent6.harness import loop_snapshot, operator_bridge
+from agent6.providers import openai
+from agent6.sessions import ipc_steer, layout, manifest
+from tests import launch_env
+from tests.unit import test_harness
 
 
 def _session(state: pathlib.Path, bucket: str, sid: str, mode: str) -> pathlib.Path:
@@ -67,6 +71,40 @@ def test_an_unknown_mode_is_still_refused(tmp_path: pathlib.Path) -> None:
     d = _session(tmp_path, "asks", "odd-AAAAAA", "wat")
     with pytest.raises(manifest.ManifestError, match="unknown session mode"):
         manifest.read_manifest(d).session_mode()
+
+
+def test_resumed_ask_sends_the_answer_before_the_follow_up(tmp_path: pathlib.Path) -> None:
+    """A direct answer bypassed the post-turn snapshot."""
+    directory = _session(tmp_path, "asks", "quiet-fox-AAAAAA", "ask")
+    snapshot = directory / "snapshot.json"
+    with launch_env.scripted_provider(("Forty-two.", "42")) as (url, calls):
+        provider = openai.OpenAIProvider(api_key="", model="m", base_url=url)
+        worker = test_harness._wf(
+            tmp_path, mode="ask", provider=provider, resume_state_path=snapshot
+        )
+        assert worker.run("Six times seven?").reason == "answered"
+        resumed = test_harness._wf(
+            tmp_path, mode="ask", provider=provider, resume_state_path=snapshot
+        )
+        assert ipc_steer.submit_steer(directory, "Use digits.")
+        resumed.bridge = operator_bridge.OperatorBridge(
+            steer_requested=lambda: ipc_steer.steer_request_pending(directory),
+            steer_clear=lambda: ipc_steer.clear_steer_request(directory),
+            steer_prompt=lambda: ipc_steer.take_steer_answer(directory),
+        )
+        assert resumed.resume(steer="Use digits.").reason == "answered"
+    messages = [m for m in calls[1]["messages"] if m["role"] != "system"]
+    assert [m["role"] for m in messages] == ["user", "assistant", "user"], messages
+    assert "Six times seven?" in str(messages[0])
+    assert "Forty-two." in str(messages[1]) and "Use digits." in str(messages[2])
+    checkpoints = directory / "checkpoints"
+    assert "Forty-two." not in str(
+        loop_snapshot.load_session_snapshot(checkpoints / "0001.json").messages
+    )
+    assert "Forty-two." in str(
+        loop_snapshot.load_session_snapshot(checkpoints / "0002.json").messages
+    )
+    assert json.loads(snapshot.read_text())["next_turn"] == 3
 
 
 def test_a_resumed_ask_is_still_clamped() -> None:

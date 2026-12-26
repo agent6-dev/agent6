@@ -19,6 +19,7 @@ from agent6.harness import (
     loop_advice,
     loop_conversation,
     loop_finish,
+    loop_resume,
     loop_snapshot,
     loop_state,
     loop_steer,
@@ -221,6 +222,9 @@ def handle_silent_finish(
     # In ask mode the prose is the answer, so the end reads "answered".
     reason: loop_snapshot.SessionEndReason = "answered" if wf.mode == "ask" else "silent_finish"
     if wf.mode == "ask":
+        loop_resume.save_resume_snapshot(
+            wf, state, conversation.to_wire(snapshot=True), next_turn=turn.number + 1
+        )
         wf.log(f"  ask answered at turn {turn.number}")
     else:
         wf.log(f"LOOP: silent_finish at turn {turn.number} - agent emitted text but no tool_use")
