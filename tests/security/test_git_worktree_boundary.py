@@ -214,6 +214,26 @@ def test_a_worktrees_folder_linked_elsewhere_gains_no_write(
     assert (_tree(tmp_path, repo, dest), _tree(elsewhere)) == before
 
 
+def _add_in_child(
+    repo: pathlib.Path, dest: pathlib.Path, sha: str, isolation: str
+) -> tuple[str, str]:
+    """Run `_ADD` in a child process; return its output, or fail the test after 60 s."""
+    # Its own process group: a caller that never returns is stopped with all it started.
+    add = subprocess.Popen(
+        [sys.executable, "-P", "-c", _ADD, str(repo), str(dest), sha, isolation],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        return add.communicate(timeout=60)
+    except subprocess.TimeoutExpired:
+        os.killpg(add.pid, signal.SIGKILL)
+        add.communicate()
+        pytest.fail("the add's caller never returned")
+
+
 def test_an_add_whose_git_never_answers_stops_at_git_s_time_limit(
     tmp_path: pathlib.Path, isolation: str
 ) -> None:
@@ -230,23 +250,33 @@ def test_an_add_whose_git_never_answers_stops_at_git_s_time_limit(
     routing._record(repo, isolation)
     dest = tmp_path / "fork"
     started = time.monotonic()
-    # Its own process group: a caller that never returns is stopped with all it started.
-    add = subprocess.Popen(
-        [sys.executable, "-P", "-c", _ADD, str(repo), str(dest), sha, isolation],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
-    try:
-        out, err = add.communicate(timeout=60)
-    except subprocess.TimeoutExpired:
-        os.killpg(add.pid, signal.SIGKILL)
-        add.communicate()
-        pytest.fail("the add's caller never returned")
+
+    out, err = _add_in_child(repo, dest, sha, isolation)
 
     assert "timed out after 2s" in out, out + err
     assert time.monotonic() - started < 30
+    assert not dest.exists()
+
+
+def test_an_add_whose_config_listing_never_answers_is_refused_at_its_limit(
+    tmp_path: pathlib.Path, isolation: str
+) -> None:
+    """The config listing in the jail is stopped at its 10 s limit, and agent6 refuses the add.
+
+    The repository's config file is a FIFO nobody writes, so git never reads it.
+    """
+    repo = routing._repo(tmp_path / "repo")
+    sha = _head(repo)
+    config = repo / ".git" / "config"
+    config.unlink()
+    os.mkfifo(config)
+    routing._record(repo, isolation)
+    dest = tmp_path / "fork"
+
+    out, err = _add_in_child(repo, dest, sha, isolation)
+
+    unlisted = "git could not list the repository's config (no answer within 10s)"
+    assert out == f"agent6 runs no git in {repo}: {unlisted}\n", out + err
     assert not dest.exists()
 
 
