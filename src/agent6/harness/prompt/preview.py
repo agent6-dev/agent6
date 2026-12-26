@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The first exchange a run would send, for inspection."""
+"""Preview the first exchange a run would send."""
 
 from __future__ import annotations
 
@@ -27,10 +27,12 @@ def system_prompt_for(
     *,
     state_dir: pathlib.Path | None = None,
 ) -> str:
-    """Assemble the exact system prompt a run would send for this root, config and mode.
+    """Assemble the system prompt agent6 builds from this root, config and mode.
 
     The memory index, the decisions and the installed skills load on the loop's own rules:
-    no recall in read_only mode, skills in run mode only.
+    no recall in read_only mode, skills in run mode only. A run's metric and its container's
+    paths are left out. So is what a `claude_code` provider adds: agent6's paragraph on the
+    working directory, and Claude Code's own text in the system prompt and the first message.
 
     Args:
         config: The run's config.

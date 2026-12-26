@@ -40,7 +40,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
   Repeat the flag for each image, subject to the [message limits](usage.md#files-and-images-in-a-message).
 - `--session-id ID`: name the new session in `run`, `plan run` or `ask`
 - `agent6 prompt show [--mode run|plan|ask|read_only] [--json]`: preview the system prompt, built-in tools and first message with a task placeholder; MCP tools are discovered at run start and are not included.
-  The paragraph a `claude_code` provider adds to the system prompt is not included either.
+  What a `claude_code` provider adds is not included either: a paragraph of agent6's, and Claude Code's own text in the system prompt and the first message.
   The prompt lists top-level folders before files in up to 4,096 UTF-8 bytes, including the count of entries left out for space.
 
 ### Commands inside a dev container

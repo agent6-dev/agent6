@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""`agent6 prompt` subcommands: inspect what the model receives."""
+"""`agent6 prompt` subcommands: preview a session's first model call."""
 
 from __future__ import annotations
 
