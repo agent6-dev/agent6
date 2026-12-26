@@ -262,6 +262,27 @@ def test_a_composer_command_cannot_be_a_fresh_runs_task(
     assert "composer command" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("command", "surface"), [("run", "start"), ("plan", "plan/ask"), ("ask", "plan/ask")]
+)
+def test_help_as_a_first_task_lists_its_commands_and_starts_nothing(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    surface: directive.Surface,
+) -> None:
+    """`agent6 run /help` sent `/help` to the model as the task, though a first task runs it."""
+    from tests.unit import test_run_from_session
+
+    repo, provider = test_run_from_session._setup(tmp_path, monkeypatch)
+    assert entry.cli_main([command, "/help"]) == 0
+    shown = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
+    assert shown == [row.name for row in directive.commands_for(surface)]
+    assert provider.messages == []
+    assert not list((paths.state_dir(repo) / "sessions").glob("*/*"))
+
+
 @pytest.mark.parametrize("followup", [False, True])
 def test_cli_composer_refusal_keeps_its_remedy(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], followup: bool

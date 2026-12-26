@@ -320,7 +320,26 @@ def _attach_images(  # noqa: PLR0911
     return session_dir, message.text
 
 
-def _cmd_run(  # noqa: PLR0911
+def _ended_before_start(mode: kinds.ResumableMode, task: str) -> int | None:
+    """Return the exit code of a first task that starts no execution, or None to start it."""
+    if task.strip() == "/help":
+        # The commands a first task runs, as a composer's `/help` lists them.
+        rows = directive.commands_for("start" if mode == "run" else "plan/ask")
+        width = max(len(row.name) for row in rows)
+        for row in rows:
+            print(f"  {row.name:<{width}}  {row.help}")
+        return 0
+    # The git wall first, so a scratch dir does not clear every other wall before hitting it.
+    if mode != "ask" and not preflight.require_git_repo(pathlib.Path.cwd()):
+        return 2
+    # The operator's words, before image labels, `--file` text or a seed join them.
+    if (problem := common.steer_problem(task)) is not None:
+        common.error(problem)
+        return 2
+    return None
+
+
+def _cmd_run(
     config_paths: tuple[pathlib.Path, ...],
     task: str,
     *,
@@ -378,15 +397,10 @@ def _cmd_run(  # noqa: PLR0911
     Returns:
         The exit code; 2 on a refusal.
     """
+    if (ended := _ended_before_start(mode, task)) is not None:
+        return ended
     if operator_task is None:
         operator_task = task
-    # The git wall first, so a scratch dir does not clear every other wall before hitting it.
-    if mode != "ask" and not preflight.require_git_repo(pathlib.Path.cwd()):
-        return 2
-    # The operator's words, before image labels, `--file` text or a seed join them.
-    if (problem := common.steer_problem(task)) is not None:
-        common.error(problem)
-        return 2
     reserved: pathlib.Path | None = None
     if images:
         attached = _attach_images(mode, session_id, task, images)
