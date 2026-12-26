@@ -164,6 +164,8 @@ def _plant_gitdir(world: World) -> None:
 def _plant_commondir(world: World) -> None:
     (world.dot_git / "commondir").write_text(f"{world.secret / '.git'}\n", encoding="utf-8")
     (world.dot_git / "HEAD").write_text("ref: refs/heads/secret\n", encoding="utf-8")
+    # Git writes outside for this file in every run; for app.py only when it is as new as the index.
+    (world.checkout / "new.py").write_text("print('new')\n", encoding="utf-8")
 
 
 def _plant_symref(world: World) -> None:
