@@ -788,7 +788,8 @@ For each `branch`, it prints the winning `goto` using declared values, simulated
 ## `machine create`
 
 Describe a loop in plain language.
-`agent6 machine create` gives the worker the machine grammar and uses `apply_edit` to draft the `.asm.toml` file and its scripts.
+`agent6 machine create` keeps the worker's `effort` setting, including when unset.
+It gives the worker the machine grammar and uses `apply_edit` to draft the `.asm.toml` file and its scripts.
 
 - The drafting run uses the worker model's configured effort, or `off` when unset.
 - `sandbox.run_commands` governs the drafting run: the default (`ask`) requires approval; `deny` withholds command tools

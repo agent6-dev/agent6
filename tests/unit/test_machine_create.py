@@ -13,13 +13,15 @@ from typing import Any
 import pytest
 
 from agent6 import budget, kinds, paths
-from agent6.app.machine import agent, draft
+from agent6.app import reporter, role_providers
+from agent6.app.machine import agent, draft, state_configs
 from agent6.app.machine import create as _create
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data
 from agent6.config import model as config_model
 from agent6.machine import authoring, contracts
+from agent6.providers import claude_code
 from agent6.sandbox import detect
 from agent6.sessions import budget_events, event_log
 from agent6.ui.cli import entry
@@ -259,6 +261,44 @@ def test_create_runs_the_authoring_agent_as_a_run_on_the_worker_model(
     assert "model" not in captured[0].model_dump()
     # The authoring agent is a run: it writes the bundle with the edit tools.
     assert captured[0].mode == "run"
+
+
+def test_create_keeps_unset_worker_effort_on_claude_code(tmp_path: pathlib.Path) -> None:
+    """An invented effort of off prevented the author from starting."""
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"claude": {"backend": "claude_code"}},
+            "models": {"default": {"model": "claude/claude-haiku-4-5"}},
+        }
+    )
+    session = draft.Draft(
+        workspace=tmp_path,
+        events=event_log.EventSink(tmp_path / "logs.jsonl"),
+        execution_id="author",
+        reporter=reporter.STDIO_REPORTER,
+        cwd=tmp_path,
+        output=None,
+        cfg=cfg,
+        isolation="none",
+        config_paths=(),
+    )
+
+    def run(
+        request: contracts.AgentRequest, _log: pathlib.Path | None
+    ) -> contracts.AgentExecResult:
+        effective = state_configs.agent_config(cfg, effort=request.effort)
+        provider = role_providers.build_role_provider(
+            effective,
+            "worker",
+            transcript_sink=None,
+            budget=session_setup.budget_tracker(effective),
+        )
+        assert isinstance(provider, claude_code.ClaudeCodeProvider)
+        assert request.effort is None and provider.effort is None
+        _write_draft(tmp_path, _draft(VALID_MACHINE))
+        return contracts.AgentExecResult(payload=None, reason="finish_session", usd=0.0)
+
+    assert draft.try_draft(session, run, "Greet the user", 1) is not None
 
 
 def test_create_carries_an_effective_default_that_resets_the_global_layer(
