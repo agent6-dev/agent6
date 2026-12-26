@@ -479,6 +479,41 @@ def agents_md_loaded_body(event: dict[str, Any]) -> str:
     )
 
 
+def _metric_refusal(event: dict[str, Any]) -> str:
+    """Return the budget share that sent an early finish of a metric run back."""
+    left = event.get("budget_remaining")
+    share = f"{left:.0%}" if isinstance(left, float) else "part"
+    return f"{share} of the metric run's budget is left"
+
+
+# Why a declared end went back to the model, by the row that records it.
+_END_REFUSALS: dict[str, Callable[[dict[str, Any]], str]] = {
+    "finish.refused.children": lambda e: (
+        "pending children: " + ", ".join(str(s) for s in (e.get("children") or ()))
+    ),
+    "finish.refused.contract": lambda e: (
+        "the result does not fit its schema: " + "; ".join(str(p) for p in e.get("problems") or ())
+    ),
+    "finish.refused.metric": _metric_refusal,
+    "finish.refused.review": lambda _e: "the review panel rejected it",
+    "finish.refused.tasks": lambda _e: "tasks are open",
+    "finish.refused.verify": lambda _e: "the gate did not certify the tree",
+    "standing.resumed": lambda _e: "the standing goal goes on",
+}
+
+
+def end_refusal(event: dict[str, Any]) -> str:
+    """Return why a row sent a declared end back to the model, "" for any other row."""
+    why = _END_REFUSALS.get(str(event.get("type", "")))
+    return f"refused: {terminal.scrub_terminal_controls(why(event))}" if why else ""
+
+
+def refused_end_body(event: dict[str, Any]) -> str:
+    """Return the line for a refused end that no finish call declared."""
+    end = event.get("trigger") or event.get("ending") or "finish_session"
+    return f"{end} {end_refusal(event)}"
+
+
 # Events that render as a marker between turns; a builder returning None renders nothing.
 MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "agents_md.loaded": agents_md_loaded_body,
@@ -490,10 +525,12 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "jail.degraded": jail_degraded_body,
     "pack.quarantined": lambda event: f"WARNING: {event.get('warning', '')}",
     "steer.parent": lambda e: f"parent: {e.get('text', '')}",
-    "finish.refused.children": lambda e: (
-        f"{e.get('trigger', 'finish_session')} refused: pending children: "
-        + ", ".join(str(s) for s in (e.get("children") or ()))
-    ),
+    "finish.refused.children": refused_end_body,
+    "finish.refused.contract": refused_end_body,
+    "finish.refused.metric": refused_end_body,
+    "finish.refused.review": refused_end_body,
+    "finish.refused.tasks": refused_end_body,
+    "finish.refused.verify": refused_end_body,
     "parallel.child_activity": child_activity_body,
     "parallel.child_merged": child_merge_body,
     "parallel.child_continued": lambda e: (

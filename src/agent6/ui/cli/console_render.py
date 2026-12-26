@@ -170,7 +170,8 @@ class ConsoleView:
                 self._end_block()
                 self._drain_btw()
                 self._text_streamed = False
-                self._fold.feed(event)
+                for item in self._fold.feed(event):
+                    self._render(item)
                 return
             if etype == "question.prompt" and event.get("wait") is False:
                 self._end_block()

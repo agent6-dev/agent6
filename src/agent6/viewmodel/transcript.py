@@ -268,7 +268,7 @@ class TranscriptFold:
         out.append(transcript_items.TranscriptItem("marker", body="pinned: " + " | ".join(fresh)))
         return out
 
-    def feed(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:  # noqa: PLR0911, PLR0912, PLR0915  # one branch per event type
+    def feed(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:  # noqa: PLR0911, PLR0912  # one branch per event type
         """Fold one event.
 
         Args:
@@ -287,7 +287,9 @@ class TranscriptFold:
             self._text.clear()
             self._spoke = False
             self._retried = None
-            return []
+            if self._is_side_call(event):
+                return []
+            return self._calls.settle_finish("the session went on", ok=True)
         if etype == "provider.retry":
             return self._retry(event)
         # Side streams belong to the live pane, not the driving actor's settled speech.
@@ -299,8 +301,8 @@ class TranscriptFold:
             return self._model_result(event)
         if etype == "tool.call":
             return self._tool_call(event)
-        if (prompted := self._calls.prompt_items(etype, event)) is not None:
-            return prompted
+        if (about_call := self._calls.call_items(etype, event)) is not None:
+            return about_call
         if etype in ("verify.start", "verify.end"):
             return [*self._flush_message(), self._calls.verification(event)]
         if etype == "tool.result":
@@ -342,31 +344,33 @@ class TranscriptFold:
                 if task:
                     out.append(transcript_items.TranscriptItem("task", body=task))
             return out
-        if etype == "session.stop":
-            out = self.settle_open_calls("the run ended")
-            out.extend(self._flush_message())
-            counts = self._receipt_detail()
-            reason = str(event.get("reason", ""))
-            verification = viewmodel_events.verification_word(event.get("verification"))
-            word, detail = self.end_status(event)
-            body = session_status.end_text(reason, str(event.get("summary", "")), self._finish)
-            self._ended = True
-            out.append(
-                transcript_items.TranscriptItem(
-                    "done",
-                    body=session_status.display_end(reason, body, self._provider_error),
-                    # The gate's tri-state: a stop or a gateless finish is neither pass nor fail.
-                    ok=(verification == "passed") if verification in ("passed", "failed") else None,
-                    detail=counts,
-                    name=format.status_label(word, detail),
-                    arg=reason,
-                )
+        return self._stop(event) if etype == "session.stop" else []
+
+    def _stop(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:
+        """Return the calls and the speech still open at `session.stop`, then the end line."""
+        out = self.settle_open_calls("the run ended")
+        out.extend(self._flush_message())
+        counts = self._receipt_detail()
+        reason = str(event.get("reason", ""))
+        verification = viewmodel_events.verification_word(event.get("verification"))
+        word, detail = self.end_status(event)
+        body = session_status.end_text(reason, str(event.get("summary", "")), self._finish)
+        self._ended = True
+        out.append(
+            transcript_items.TranscriptItem(
+                "done",
+                body=session_status.display_end(reason, body, self._provider_error),
+                # The gate's tri-state: a stop or a gateless finish is neither pass nor fail.
+                ok=(verification == "passed") if verification in ("passed", "failed") else None,
+                detail=counts,
+                name=format.status_label(word, detail),
+                arg=reason,
             )
-            return out
-        return []
+        )
+        return out
 
     def _tool_call(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:
-        """Return the speech before a call, then the call in flight; a finish call shows none."""
+        """Return the speech before a call, then the call in flight; a finish call is kept back."""
         out = self._flush_message()
         if str(event.get("name", "")) in viewmodel_events.FINISH_TOOLS:
             args = viewmodel_events.call_args(event)

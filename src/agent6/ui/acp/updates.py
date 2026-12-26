@@ -57,7 +57,7 @@ _TOOL_KINDS = {
     "ask_user": "other",
     "add_task": "think",
     "update_task": "think",
-    "finish_session": "other",  # the finish tools never fold to a call; listed for coverage
+    "finish_session": "other",  # a finish folds to a call only when the session outlives it
     "finish_planning": "other",
 }
 

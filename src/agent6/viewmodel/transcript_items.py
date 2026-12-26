@@ -154,6 +154,8 @@ class PendingItems:
         """Keep question text verbatim except in a terminal view."""
         self._escape_questions = escape_questions
         self._pending: dict[int | str, tuple[TranscriptItem, str]] = {}
+        # A finish call, kept back: the one that ends the session shows as the end line alone.
+        self._finish: TranscriptItem | None = None
         self._gated: dict[str, int | str] = {}
         self._verifications: dict[str, int | str] = {}
         self._next_verify = 0
@@ -170,18 +172,11 @@ class PendingItems:
 
         Returns:
             The in-flight item, after a superseded same-key call's settled item when an
-            id-less journal pairs by name; nothing for a finish tool, whose summary is
-            the done line's.
+            id-less journal pairs by name; nothing for a finish tool, whose call is kept back.
         """
         name = str(event.get("name", ""))
         args = viewmodel_events.call_args(event)
-        if name in viewmodel_events.FINISH_TOOLS:
-            return []
         key = _pending_key(event, name)
-        out: list[TranscriptItem] = []
-        if key in self._pending:
-            first, _preview = self._pending.pop(key)
-            out.append(dataclasses.replace(first, ok=False, detail="no result (superseded)"))
         arg = transcript_text.salient_arg(args)
         detail = (
             ""
@@ -191,23 +186,46 @@ class PendingItems:
         if name == "ask_user":
             arg, detail = self._question_text(arg), self._question_text(detail)
         pending = TranscriptItem("tool", name=name, arg=arg, call_id=str(key), args_detail=detail)
+        if name in viewmodel_events.FINISH_TOOLS:
+            self._finish = pending
+            return []
+        out: list[TranscriptItem] = []
+        if key in self._pending:
+            first, _preview = self._pending.pop(key)
+            out.append(dataclasses.replace(first, ok=False, detail="no result (superseded)"))
         self._pending[key] = (pending, transcript_text.call_preview(name, args))
         out.append(pending)
         return out
 
-    def prompt_items(self, etype: str, event: dict[str, Any]) -> list[TranscriptItem] | None:
-        """Return the items for a prompt or answer event; None for any other event.
+    def settle_finish(self, detail: str, *, ok: bool) -> list[TranscriptItem]:
+        """Settle the finish call kept back, which did not end the session.
+
+        Args:
+            detail: Why the session goes on.
+            ok: Whether the finish was accepted.
+
+        Returns:
+            The settled call; nothing when none is kept back.
+        """
+        call, self._finish = self._finish, None
+        return [dataclasses.replace(call, ok=ok, detail=detail)] if call is not None else []
+
+    def call_items(self, etype: str, event: dict[str, Any]) -> list[TranscriptItem] | None:
+        """Return the items for an event about a call in flight; None for any other event.
 
         A waiting prompt marks the call it gates and its answer releases it; a queued question
-        gates nothing, so it and its late answer read as markers naming them.
+        gates nothing, so it and its late answer read as markers naming them. A refusal settles
+        the finish call it answers.
 
         Args:
             etype: The event type.
             event: The event.
 
         Returns:
-            The items, or None when the event is not a prompt or an answer.
+            The items, or None when the event is about no call.
         """
+        if self._finish is not None and (refusal := transcript_text.end_refusal(event)):
+            return self.settle_finish(refusal, ok=False)
         if etype == "question.prompt" and event.get("wait") is False:
             body = self._question_text(queued_question_line(event))
             return [TranscriptItem("marker", body=body)]
@@ -330,15 +348,19 @@ class PendingItems:
             event: The `tool.result` event.
 
         Returns:
-            The settled item; nothing for a finish tool's result or an unmatched one.
+            The settled item; nothing for a finish that took effect or an unmatched result.
         """
         name = str(event.get("name", ""))
+        ok = viewmodel_events.tool_result_ok(event.get("ok"))
+        detail = str(event.get("summary", "")).strip()
+        if name in viewmodel_events.FINISH_TOOLS:
+            # A later row says whether the finish ends the session or went back to the model.
+            error = terminal.scrub_terminal_controls(detail)
+            return [] if ok else self.settle_finish(error, ok=False)
         key = _pending_key(event, name)
         if key not in self._pending:
             return []
         pending, call_preview = self._pending.pop(key)
-        ok = viewmodel_events.tool_result_ok(event.get("ok"))
-        detail = str(event.get("summary", "")).strip()
         # A failure's tail is why; `ok` says only that the command ran. A pass's is its substance.
         if not ok or event.get("exit_code") not in (None, 0):
             tail = _error_tail(event)
@@ -386,6 +408,7 @@ class PendingItems:
             for pending, _preview in self._pending.values()
         ]
         self._pending.clear()
+        self._finish = None
         self._gated.clear()
         self._verifications.clear()
         return out
