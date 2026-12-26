@@ -219,6 +219,31 @@ def waits_on_question(session_dir: pathlib.Path) -> bool:
     return uncalled and not took_turn
 
 
+def waits_for_worker(session_dir: pathlib.Path, text: str) -> bool:
+    """Return whether the line just sent waits for the session's worker to read it.
+
+    Args:
+        session_dir: The live session.
+        text: The line, as `submit_composer_line` took it.
+
+    Returns:
+        False for a line that showed a value or opened a session of its own, for a stop of the
+        session, which ends any wait, and for the stop of a running child, which reads its own.
+
+    Raises:
+        StopError: The record of the stops that wait is malformed or unreadable.
+    """
+    pick = agent6_directive.parse_pick(text)
+    if pick is not None and not pick[1]:
+        return False
+    if agent6_directive.parse_metric(text) == "" or agent6_directive.parse_btw(text) is not None:
+        return False
+    if (typed := agent6_directive.parse_stop(text)) is not None:
+        return any(held.startswith(typed) for held in ipc.read_background_stops(session_dir))
+    said = agent6_directive.parse_now(text) or text
+    return said.strip().lower() != "abort"
+
+
 def _stop(
     session_dir: pathlib.Path, typed: str, _config_paths: tuple[pathlib.Path, ...]
 ) -> tuple[bool, str]:

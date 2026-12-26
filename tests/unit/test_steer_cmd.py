@@ -18,6 +18,7 @@ from agent6.sessions import ipc, ipc_approvals, ipc_steer, process
 from agent6.ui import directive_actions
 from agent6.ui.cli import entry
 from agent6.viewmodel import listing
+from tests import stop_env
 
 
 def _run_session(tmp_path: pathlib.Path, session_id: str) -> pathlib.Path:
@@ -402,3 +403,49 @@ def test_steer_notes_only_the_wait_that_holds_the_steer(
     assert note.endswith(
         "what you sent stays queued until that is answered: agent6 " + how + " " + session.name
     )
+
+
+@pytest.mark.parametrize(
+    ("line", "queued"),
+    [
+        ("/metric", False),
+        ("/model", False),
+        ("/btw why?", False),
+        ("abort", False),
+        ("/now abort", False),
+        ("/stop root-p1-l1", False),
+        ("/metric off", True),
+        ("/task x", True),
+        ("/standing g", True),
+        ("/stop bg2", True),
+        ("/stop root-p3-l1", True),
+        ("use the staging host", True),
+        ("/now use the staging host", True),
+    ],
+)
+def test_steer_says_that_a_line_stays_queued_only_when_it_does(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+    queued: bool,
+) -> None:
+    """`/metric` printed its value, and then that what was sent stays queued."""
+    monkeypatch.chdir(tmp_path)
+    root = stop_env.family(tmp_path)
+    asked = {
+        "type": "question.prompt",
+        "id": "question-1",
+        "call_id": 1,
+        "questions": [{"question": "Which host?"}],
+    }
+    with (root / "logs.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps({"ts": time.time(), **asked}) + "\n")
+    assert listing.summarize_session_dir(root).status == "waiting"
+
+    def opened(*_args: object, **_kwargs: object) -> tuple[bool, str]:
+        return True, "opened a side ask"
+
+    monkeypatch.setattr(directive_actions.btw, "open_btw", opened)
+    assert entry.main(["steer", root.name, line]) == 0, capsys.readouterr().err
+    assert ("\nnote: the session is waiting (question" in capsys.readouterr().out) is queued

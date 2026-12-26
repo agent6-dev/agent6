@@ -79,8 +79,8 @@ def _cmd_steer(
         common.error(f"{said} ({layout.session_id})")
         return 1
     print(f"{layout.session_id}: {said}.")
-    if (pick := directive.parse_pick(text)) is not None and not pick[1]:
-        return 0  # the line showed a value: nothing waits for the session
+    if not directive_actions.waits_for_worker(layout.session_dir, text):
+        return 0
     summary = listing.summarize_session_dir(layout.session_dir)
     asked = str(summary.detail).startswith("question")
     # A parent takes turns beside its child's question, so that wait holds no steer.
