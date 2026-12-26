@@ -317,6 +317,53 @@ def test_config_profiles_user_shadow_replaces_builtin(
     assert "replaces the built-in" in out
 
 
+def test_config_presets_masks_a_credential_and_nothing_else(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A review focus read `***` while a preset's header, token and URL key printed whole."""
+    (iso / "g" / "agent6").mkdir(parents=True, exist_ok=True)
+    (iso / "g" / "agent6" / "config.toml").write_text(
+        """
+[presets.mine]
+review.reviewers = [{ focus = "error paths", effort = "high" }]
+skills.state = { tdd = "always" }
+
+[presets.mine.providers.acme]
+backend = "openai"
+extra_headers = { X-Api-Key = "secret-header" }
+extra_query = { code = "secret-query" }
+extra_body = { key = "secret-body" }
+
+[presets.mine.mcp.servers.docs]
+url = "https://docs.example/mcp?key=secret-url"
+
+[presets.mine.mcp.servers.local]
+command = ["srv", "--stdio"]
+env = { TOKEN = "secret-env" }
+""",
+        encoding="utf-8",
+    )
+    assert _run(["config", "presets"]) == 0
+    out = capsys.readouterr().out
+    builtin, _, mine = out.partition("\nmine ")
+    assert '{ focus = "' in builtin and "***" not in builtin
+    for shown in (
+        'review.reviewers = [{ focus = "error paths", effort = "high" }]',
+        'skills.state.tdd = "always"',
+        'providers.acme.backend = "openai"',
+        'mcp.servers.local.command = ["srv", "--stdio"]',
+        # What is masked still has its name.
+        'providers.acme.extra_headers.X-Api-Key = "***"',
+        'providers.acme.extra_query.code = "***"',
+        'providers.acme.extra_body.key = "***"',
+        'mcp.servers.docs.url = "***"',
+        # No setting, so nothing says that its value is safe.
+        'mcp.servers.local.env.TOKEN = "***"',
+    ):
+        assert f"  {shown}\n" in mine
+    assert "secret-" not in out
+
+
 # --- repo target ------------------------------------------------------------
 
 

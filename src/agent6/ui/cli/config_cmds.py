@@ -170,7 +170,8 @@ def _cmd_config_presets(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         if not leaves:
             print("  (plain defaults, no overrides)")
         for key, val in leaves.items():
-            print(f"  {key} = {config_view.format_value(val)}")
+            # A preset is validated once selected, so it can hold a table that is no setting.
+            print(f"  {key} = {config_view.format_leaf(key, val, mask_unknown=True)}")
     print(
         "\nSelect per run with --preset <name>;"
         " persist with `agent6 config set agent6.preset <name>` (--repo for this repo)."
