@@ -937,6 +937,8 @@ def test_the_flags_reach_the_agent_subprocess_config_and_not_the_supervisors_env
 
     # The subprocess side: the overlay the supervisor dispatched is the child's effective config.
     class _FakeWf:
+        turns_reached = 1
+
         def __init__(self, **_kw: object) -> None:
             pass
 

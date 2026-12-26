@@ -196,6 +196,8 @@ def test_machine_agent_wires_the_summarizer_actor(
     summarizer = object()
 
     class _FakeWf:
+        turns_reached = 1
+
         def __init__(self, **kw: Any) -> None:
             wf_kwargs.update(kw)
 

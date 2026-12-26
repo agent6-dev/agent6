@@ -125,6 +125,8 @@ def test_run_one_returns_finish_payload(
     from agent6.harness import loop_snapshot
 
     class _FakeWf:
+        turns_reached = 1
+
         def __init__(self, **_kw: object) -> None:
             pass
 
@@ -166,6 +168,8 @@ def _stub_loop(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     from agent6.harness import loop_snapshot
 
     class _FakeWf:
+        turns_reached = 1
+
         def __init__(self, **_kw: object) -> None:
             pass
 
