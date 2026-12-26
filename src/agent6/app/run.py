@@ -275,6 +275,7 @@ def run_task(
             pins=pins,
             standing_goal=standing_goal,
             opening=opening,
+            config_paths=config_paths,
             surface=surface,
             reporter=reporter,
         )

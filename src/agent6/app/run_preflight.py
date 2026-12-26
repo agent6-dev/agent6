@@ -55,6 +55,7 @@ class RunStart:
         pins: The pinned instructions.
         standing_goal: The standing goal, "" for none.
         opening: The tasks the run dispatches in place of its first model call.
+        unsaved_flags: This command's flags that no park saves, each with its value.
     """
 
     cfg: config_model.Config
@@ -74,6 +75,7 @@ class RunStart:
     pins: tuple[str, ...]
     standing_goal: str
     opening: tuple[directive.Segment, ...]
+    unsaved_flags: tuple[tuple[str, ...], ...]
 
     @property
     def run_branch(self) -> str | None:
@@ -317,6 +319,7 @@ def check_run(
     pins: tuple[str, ...],
     standing_goal: str,
     opening: directive.Segment | tuple[directive.Segment, ...] | None,
+    config_paths: tuple[pathlib.Path, ...],
     surface: directive.Surface,
     reporter: app_reporter.Reporter,
 ) -> tuple[RunStart, session_prepare.WorkspaceSelection | None]:
@@ -338,6 +341,7 @@ def check_run(
         pins: The pinned instructions.
         standing_goal: The standing goal, "" for none.
         opening: The tasks the run dispatches in place of its first model call.
+        config_paths: The `--config` files.
         surface: Where the task was sent.
         reporter: Receives the refusal.
 
@@ -449,6 +453,11 @@ def check_run(
                 task=unicode_text.valid_unicode(segment.task),
             )
             for segment in segments
+        ),
+        unsaved_flags=(
+            *((flag,) for flag in (sandbox_overrides.argv() if sandbox_overrides else ())),
+            *(("--config", str(path)) for path in config_paths),
+            *((flag,) for flag, given in (("-i", interactive), ("--tui", tui)) if given),
         ),
     )
     return start, selection

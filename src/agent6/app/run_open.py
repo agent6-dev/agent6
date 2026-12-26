@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import itertools
 import pathlib
+import shlex
 import shutil
 from typing import NoReturn
 
@@ -279,10 +281,18 @@ def park(
     stamps.stamp_parked(start.layout.session_dir, start.parked(reason))
     # No loop read the steer this start was given: it waits with the task, in the inbox.
     ipc_steer.demote_steer(start.layout.session_dir)
-    reporter.err(
-        f"PARKED: {detail}. Your task is saved as session {session_id!r}:\n"
-        f"    agent6 resume {session_id}    (starts it)" + (f"\n{hint}" if hint else "")
-    )
+    resume = shlex.join(("agent6", "resume", session_id, *itertools.chain(*start.unsaved_flags)))
+    lines = [
+        f"PARKED: {detail}. Your task is saved as session {session_id!r}:",
+        f"    {resume}    (starts it)",
+    ]
+    if start.unsaved_flags:
+        # `--config` repeats on the command and is named once.
+        named = ", ".join(dict.fromkeys(flag for flag, *_ in start.unsaved_flags))
+        lines.append(f"Not saved with the task: {named}. The command above gives them again.")
+    if hint:
+        lines.append(hint)
+    reporter.err("\n".join(lines))
     raise preflight.SessionRefusedError(2)
 
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import shlex
 import time
 from collections.abc import Generator, Iterator
 from typing import Any
@@ -242,11 +243,9 @@ def test_a_pin_and_a_parallel_task_that_are_not_utf_8_are_cleaned(
     assert children == [("1", [("Fix \ufffd", ("caf\ufffd",))])]
 
 
-@pytest.mark.usefixtures("calls")
-def test_the_resume_of_a_parked_start_opens_the_terminal_interface(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`resume --tui` on a parked session ran in the plain command line."""
+@pytest.fixture
+def dashboards(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Give the test a terminal without a screen; return whether each start opened its view."""
     opened: list[bool] = []
 
     @contextlib.contextmanager
@@ -257,34 +256,129 @@ def test_the_resume_of_a_parked_start_opens_the_terminal_interface(
         opened.append(enabled)
         yield
 
-    monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
-    monkeypatch.setattr(live, "tui_session", dashboard)
-    park(repo, "Inspect it")
-    assert entry.main(["resume", "parked-AAAAAA", "--tui"]) == 0
-    assert opened == [True]
-
-
-def test_the_resume_of_a_parked_start_pauses_after_its_first_commit(
-    repo: pathlib.Path,
-    calls: list[dict[str, Any]],
-    replies: list[tuple[str, dict[str, Any]] | str],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """`resume -i` on a parked session took no input after a commit."""
-    edit = {"path": "a.txt", "old_string": "", "new_string": "a\n"}
-    replies.insert(0, ("apply_edit", edit))
-
     def stop(*_a: object) -> str:
         return "/stop"
 
     def no_follow_up(*, rc: int, **_k: object) -> int:
         return rc
 
+    monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
+    monkeypatch.setattr(live, "tui_session", dashboard)
     monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
     monkeypatch.setattr(session_prompt, "end_of_session_prompt", no_follow_up)
     monkeypatch.setattr(repl, "_read_command", stop)
+    return opened
+
+
+@pytest.mark.usefixtures("calls")
+def test_the_resume_of_a_parked_start_opens_the_terminal_interface(
+    repo: pathlib.Path, dashboards: list[bool]
+) -> None:
+    """`resume --tui` on a parked session ran in the plain command line."""
+    park(repo, "Inspect it")
+    assert entry.main(["resume", "parked-AAAAAA", "--tui"]) == 0
+    assert dashboards == [True]
+
+
+_EDIT = ("apply_edit", {"path": "a.txt", "old_string": "", "new_string": "a\n"})
+
+
+@pytest.mark.usefixtures("dashboards")
+def test_the_resume_of_a_parked_start_pauses_after_its_first_commit(
+    repo: pathlib.Path,
+    calls: list[dict[str, Any]],
+    replies: list[tuple[str, dict[str, Any]] | str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`resume -i` on a parked session took no input after a commit."""
+    replies.insert(0, _EDIT)
     park(repo, "Inspect it")
     entry.main(["resume", "parked-AAAAAA", "-i"])
     assert "[agent6] turn 1 committed" in capsys.readouterr().err
     assert len(calls) == 1
+
+
+def parked_text(err: str) -> str:
+    """Return what a park printed under its first line, before the other ways to run the task."""
+    _, found, text = err.partition("Your task is saved as session 'parked-AAAAAA':\n")
+    assert found
+    return text.partition("or run it now in its own worktree")[0]
+
+
+@pytest.mark.usefixtures("calls", "dashboards")
+@pytest.mark.parametrize(
+    ("typed", "again", "named"),
+    [
+        ("", "", ""),
+        ("--disable-sandbox", " --disable-sandbox", "--disable-sandbox"),
+        ("--auto-approve", " --auto-approve", "--auto-approve"),
+        ("--no-commands", " --no-commands", "--no-commands"),
+        ("--config over.toml", " --config over.toml", "--config"),
+        ("-i", " -i", "-i"),
+        ("--tui", " --tui", "--tui"),
+        (
+            "--tui --config over.toml --config 'b c.toml' --no-commands --disable-sandbox",
+            " --disable-sandbox --no-commands --config over.toml --config 'b c.toml' --tui",
+            "--disable-sandbox, --no-commands, --config, --tui",
+        ),
+    ],
+    ids=["none", "disable", "approve", "no-commands", "config", "interactive", "tui", "all"],
+)
+def test_a_park_names_each_flag_that_it_does_not_save(
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    typed: str,
+    again: str,
+    named: str,
+) -> None:
+    """A start with one of these flags parked with the text of a start without flags."""
+    for name in ("over.toml", "b c.toml"):
+        (repo / name).write_text("")
+    # The variable holds for every command of the shell: no flag to give again.
+    monkeypatch.setenv("AGENT6_DISABLE_SANDBOX", "1")
+    park(repo, *shlex.split(typed), "Inspect it")
+    line = f"    agent6 resume parked-AAAAAA{again}    (starts it)\n"
+    if named:
+        line += f"Not saved with the task: {named}. The command above gives them again.\n"
+    assert parked_text(capsys.readouterr().err) == line
+    if named:
+        # A resume that parks names its own flags, not the first command's.
+        with busy(repo):
+            assert entry.main(["resume", "parked-AAAAAA"]) == 2
+        text = parked_text(capsys.readouterr().err)
+        assert text == "    agent6 resume parked-AAAAAA    (starts it)\n"
+
+
+@pytest.mark.parametrize("interactive", [True, False], ids=["interactive", "tui"])
+def test_the_resume_line_of_a_park_puts_each_flag_in_force(
+    repo: pathlib.Path,
+    calls: list[dict[str, Any]],
+    replies: list[tuple[str, dict[str, Any]] | str],
+    dashboards: list[bool],
+    capsys: pytest.CaptureFixture[str],
+    interactive: bool,
+) -> None:
+    """The resume then let the model run commands that the first command had withheld."""
+    config = pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "agent6" / "config.toml"
+    standing = "ask" if interactive else "allow"
+    config.write_text(
+        config.read_text()
+        .replace('isolation = "none"', 'isolation = "full"')
+        .replace('run_commands = "deny"', f'run_commands = "{standing}"')
+    )
+    over = repo.parent / "over all.toml"
+    over.write_text("[harness]\nmax_turns = 1\n")
+    replies.insert(0, _EDIT)
+    flags = ["--auto-approve", "-i"] if interactive else ["--no-commands", "--tui"]
+    directory = park(repo, "--disable-sandbox", "--config", str(over), *flags, "Inspect it")
+    line, *_ = parked_text(capsys.readouterr().err).splitlines()
+    program, *argv = shlex.split(line.removesuffix("(starts it)"))
+    assert program == "agent6"
+
+    entry.main(argv)
+    policy = manifest.read_manifest(directory).policy
+    assert (policy.isolation, policy.run_commands) == ("none", "allow" if interactive else "deny")
+    assert dashboards == [not interactive]
+    assert ("[agent6] turn 1 committed" in capsys.readouterr().err) is interactive
+    assert len(calls) == 1, "the cap of --config did not end the run"
