@@ -896,3 +896,98 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
     assert not [row for row in child_rows if row["type"] == "decision.recorded"]
     assert memory.decisions_text(paths.state_dir(repo)) == ""
     assert (repo / "port.txt").read_text(encoding="utf-8") == "8080\n"
+
+
+@pytest.mark.parametrize("parent_answers", [True, False])
+def test_the_waiting_hook_fires_once_from_the_session_that_asks_the_operator(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, parent_answers: bool
+) -> None:
+    """A relayed prompt fired it twice: from its child's journal, then from the parent's.
+
+    The child needs one approval, waits on one question and queues one. Nobody relays a queued
+    question, so with the key off the child itself fires for it.
+    """
+    from agent6.sessions import ipc_approvals, ipc_questions
+    from agent6.viewmodel.session import state as session_state
+
+    repo, fired = tmp_path / "repo", tmp_path / "fired"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    done = threading.Event()
+
+    def operator() -> None:
+        """Answer each prompt that opens on the parent, as an attached front-end does."""
+        while not done.wait(0.1):
+            for parent in [d for d in runs.glob("*") if not _CHILD_ID.search(d.name)]:
+                if (approval := session_state.open_approval(parent)) is not None:
+                    ipc_approvals.write_answer(parent, approval.id, "yes")
+                for question in session_state.pending_questions(parent):
+                    ipc_questions.write_question_answers(parent, question.id, ["8080"])
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        turn = _turn(body)
+        if "PARENT" not in _first_task(body):
+            return [
+                [("run_command", {"argv": ["true"]})],
+                [("ask_user", {"questions": [{"question": "Which port?"}]})],
+                [("ask_user", {"questions": [{"question": "Keep the cache?"}], "wait": False})],
+                [("finish_session", {"summary": "asked"})],
+            ][min(turn, 3)]
+        (child, *_rest) = (*_started(body), "")
+        if not child:
+            return [("parallel", {"task": "CHILD: ask before writing"})]
+        told = "\n".join(_text(m) for m in body["messages"] if m["role"] == "user")
+        if f"child {child} finished" in told:
+            return [
+                ("update_task", {"id": "0002", "status": "passed"}),
+                ("finish_session", {"summary": "done"}),
+            ]
+        called = json.dumps([m for m in body["messages"] if m["role"] == "assistant"])
+        if f"child {child} asked question-1 and " in told and "answer_child" not in called:
+            return [("answer_child", {"id": child, "question": "question-1", "answers": ["80"]})]
+        return [("read_background", {"wait_s": 60})]
+
+    hook = (
+        'test "$AGENT6_NOTIFY_EVENT" = session.waiting || exit 0;'
+        ' echo "$AGENT6_SESSION_ID: $AGENT6_NOTIFY_MESSAGE" >> "$0"'
+    )
+    with launch_env.scripted_provider(reply_for=reply) as (base_url, _calls):
+        cfg = config_model.Config.model_validate(
+            {
+                "providers": {"p": {"backend": "openai", "base_url": base_url}},
+                "models": {"default": {"model": "p/m"}},
+                "git": {"worktree": {"base_dir": str(tmp_path / "clones")}},
+                "sandbox": {"isolation": "none", "run_commands": "ask"},
+                "notify": {"on_event": ["sh", "-c", hook, str(fired)]},
+                "harness": {
+                    "verify": {"command": []},
+                    "parallel": {"parent_answers": parent_answers},
+                },
+                "review": {"when": "never"},
+            }
+        )
+        config = tmp_path / "config.toml"
+        config.write_text(layer.materialize(cfg, explicit_leaves=frozenset({"notify.on_event"})))
+        monkeypatch.chdir(repo)
+        monkeypatch.setenv("AGENT6_DETACHED_AWAY", "wait")
+        front_end = threading.Thread(target=operator, daemon=True)
+        front_end.start()
+        try:
+            assert entry.cli_main(["--config", str(config), "run", "PARENT: delegate"]) == 0
+        finally:
+            done.set()
+            front_end.join()
+
+    (parent,) = [d.name for d in runs.iterdir() if not _CHILD_ID.search(d.name)]
+    child = f"{parent}-p1-l1"
+    asked = [f"{parent}: [attempt 1 {child}] Allow run_command: true"]
+    if not parent_answers:
+        asked += [
+            f"{parent}: [attempt 1 {child}] Which port?",
+            f"{child}: queued question: Keep the cache?",
+        ]
+    assert fired.read_text(encoding="utf-8").splitlines() == asked

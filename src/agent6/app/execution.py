@@ -33,6 +33,7 @@ from agent6.app import (
 from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import children as app_children
+from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import relay as child_watch
 from agent6.app.session import mcp_roster
 from agent6.app.session import runtime as session_runtime
@@ -455,6 +456,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                     cfg.notify,
                     session_id=layout.session_id,
                     session_dir=layout.session_dir,
+                    launch=child_launch.read(),
                     note=reporter.note,
                 )
             )

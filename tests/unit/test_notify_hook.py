@@ -10,8 +10,10 @@ import pathlib
 
 import pytest
 
+from agent6 import kinds
 from agent6.app import notify_hook, reporter
 from agent6.app.machine import host_preflight
+from agent6.app.parallel import launch as child_launch
 from agent6.config import model as config_model
 from agent6.config import surface_config
 
@@ -201,6 +203,7 @@ def test_a_prompt_opening_fires_session_waiting(tmp_path: pathlib.Path) -> None:
         surface_config.NotifyConfig(on_event=("python3", "-c", _DUMP_AGENT6_VARS, str(out))),
         session_id="r1",
         session_dir=tmp_path,
+        launch=None,
         note=reporter.STDIO_REPORTER.note,
     )
     listen({"type": "model.call", "actor": "worker"})
@@ -224,6 +227,60 @@ def test_a_prompt_opening_fires_session_waiting(tmp_path: pathlib.Path) -> None:
     )
     env = json.loads(out.read_text(encoding="utf-8"))
     assert env["AGENT6_NOTIFY_MESSAGE"] == "queued question: Which port?"
+
+
+@pytest.mark.parametrize(
+    ("watched", "parent_answers", "fired"),
+    [
+        (None, False, ["Allow run_command: ls", "Which port?", "queued question: Why?"]),
+        (False, False, ["Allow run_command: ls", "Which port?", "queued question: Why?"]),
+        (True, False, ["queued question: Why?"]),
+        (True, True, []),
+    ],
+    ids=["no parent", "no watch", "watched", "the parent's model answers"],
+)
+def test_a_child_fires_for_no_prompt_its_parent_takes(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    watched: bool | None,
+    parent_answers: bool,
+    fired: list[str],
+) -> None:
+    """A watching parent asks for the child, or its model answers; else the child asks.
+
+    A child that runs with no parent beside it reads no launch file.
+    """
+    launch = child_launch.ChildLaunch(
+        worktree=tmp_path,
+        record_state=tmp_path,
+        session_id="r1-p1-l1",
+        task="t",
+        standing_dir=tmp_path if watched else None,
+        config=tmp_path / "child-1-config.toml",
+        settings=kinds.ModelSettings(kinds.ModelRoute("p", "m")),
+        parent="r1",
+        group="r1-p1",
+        number=1,
+        parent_answers=parent_answers,
+    )
+    calls: list[str] = []
+
+    def run(_argv: object, env: dict[str, str], **_rest: object) -> None:
+        calls.append(env["AGENT6_NOTIFY_MESSAGE"])
+
+    monkeypatch.setattr(notify_hook, "run_notify_hook", run)
+    listen = notify_hook.attention(
+        surface_config.NotifyConfig(on_event=("true",)),
+        session_id="r1-p1-l1",
+        session_dir=tmp_path,
+        launch=None if watched is None else launch,
+        note=reporter.STDIO_REPORTER.note,
+    )
+    listen({"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: ls"})
+    question = {"type": "question.prompt", "id": "question-1"}
+    listen({**question, "questions": [{"question": "Which port?"}], "wait": True})
+    listen({**question, "questions": [{"question": "Why?"}], "wait": False})
+    assert calls == fired
 
 
 def test_notify_hook_env_carries_no_secrets(
