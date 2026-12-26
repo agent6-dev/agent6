@@ -449,24 +449,39 @@ def test_status_of_a_provider_that_is_not_configured_exits_2(
 
 
 @pytest.mark.parametrize(
-    ("name", "code", "said"),
-    [("work", 0, "is not valid TOML"), ("typo", 2, "provider 'typo' is not configured.")],
+    ("name", "said"),
+    [
+        ("work", "is not valid TOML"),
+        ("", "is not valid TOML"),
+        ("typo", "provider 'typo' is not configured."),
+    ],
 )
-def test_status_with_unreadable_secrets_exits_2_only_for_a_typo(
+def test_status_with_unreadable_secrets_exits_2(
     status_config: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     name: str,
-    code: int,
     said: str,
 ) -> None:
-    """An unreadable secrets file hid that a typo names no provider; a configured one exits 0."""
+    """An unreadable secrets file exited 0, and once hid that a typo names no provider."""
     status_config.write_text('[providers.work]\nbackend = "anthropic"\n')
     secret_store.save_secret("work", "stored-secret")
     paths.secrets_path().write_text("not toml")
-    assert cli_entry.main(["connect", name, "--status"]) == code
+    assert cli_entry.main(["connect", *([name] if name else []), "--status"]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert said in captured.err
+    assert captured.err.count("ERROR: ") == 1 and said in captured.err
+
+
+@pytest.mark.parametrize("name", ["work", ""])
+def test_status_with_an_unreadable_config_exits_2(
+    status_config: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """`connect NAME --status` printed the config error and exited 0, so a script read success."""
+    status_config.write_text("not toml")
+    assert cli_entry.main(["connect", *([name] if name else []), "--status"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("ERROR: ") and captured.err.count(str(status_config)) == 1
 
 
 @pytest.mark.parametrize(

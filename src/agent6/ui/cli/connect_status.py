@@ -162,8 +162,8 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
         config_paths: Explicit config overlays.
 
     Returns:
-        2 when the named provider is not configured; else 0, including when a credential or
-        the config cannot be read.
+        2 when the config or secrets.toml cannot be read or the named provider is not
+        configured; else 0, also when a check is refused.
     """
     try:
         cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
@@ -173,22 +173,22 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
         secrets = secret_store.load_secrets()
     except (validation.ConfigError, secret_store.SecretsError) as exc:
         common.error(str(exc))
-    else:
-        rows = [("name", "backend", "authentication", "state", "live", "plan")]
-        for name, entry in sorted(cfg.providers.items(), key=lambda item: item[0]):
-            if not provider or name == provider:
-                source, state = credential_status(name, entry, secrets)
-                live = _live_status(name, entry, secrets, state)
-                plan = _plan_status(name, entry, live)
-                rows.append((name, entry.backend, source, state, live, plan))
-        rows.extend([] if provider else connect_mcp.status_rows(cfg))
-        if len(rows) == 1:
-            print("no providers configured. Set one up with `agent6 connect <provider>`.")
-            return 0
-        widths = [max(len(row[i]) for row in rows) for i in range(5)]
-        for name, backend, source, state, live, plan in rows:
-            print(
-                f"{name:<{widths[0]}}  {backend:<{widths[1]}}  {source:<{widths[2]}}"
-                f"  {state:<{widths[3]}}  {live:<{widths[4]}}  {plan}".rstrip()
-            )
+        return 2
+    rows = [("name", "backend", "authentication", "state", "live", "plan")]
+    for name, entry in sorted(cfg.providers.items(), key=lambda item: item[0]):
+        if not provider or name == provider:
+            source, state = credential_status(name, entry, secrets)
+            live = _live_status(name, entry, secrets, state)
+            plan = _plan_status(name, entry, live)
+            rows.append((name, entry.backend, source, state, live, plan))
+    rows.extend([] if provider else connect_mcp.status_rows(cfg))
+    if len(rows) == 1:
+        print("no providers configured. Set one up with `agent6 connect <provider>`.")
+        return 0
+    widths = [max(len(row[i]) for row in rows) for i in range(5)]
+    for name, backend, source, state, live, plan in rows:
+        print(
+            f"{name:<{widths[0]}}  {backend:<{widths[1]}}  {source:<{widths[2]}}"
+            f"  {state:<{widths[3]}}  {live:<{widths[4]}}  {plan}".rstrip()
+        )
     return 0

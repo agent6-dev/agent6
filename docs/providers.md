@@ -4,7 +4,7 @@
 
 `agent6 connect --status [NAME]` lists the configured providers' local credential state and a free live check, with the account and access-token expiry for bound sign-ins.
 A ChatGPT sign-in adds the account's plan reading: the binding window's used percent and when it resets.
-It refreshes an expired access token as a run does, spends nothing, and exits 0 even for a refusal; a named provider that is not configured exits 2.
+It refreshes an expired access token as a run does, spends nothing, and exits 0 even for a refusal; an unreadable config or `secrets.toml`, or a named provider that is not configured, exits 2.
 With no name, a row `mcp.<name>` follows for each `url` MCP server with a stored sign-in: its state, and the check `agent6 check mcp` makes.
 
 For a custom HTTP endpoint, choose `key` (the default), `oauth` to [configure a sign-in](config.md#configured-oauth), or `none` to send no credential: it removes the saved key, but not one from `api_key_env`.
