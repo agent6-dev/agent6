@@ -484,9 +484,9 @@ def _cmd_config_set(
 
 
 def _config_key_error(key: str, eff: layer_data.EffectiveConfig) -> str:
-    """Return the error for a key that is a section or unknown, with its did-you-mean."""
+    """Return the error for a key that is a table or unknown, with its did-you-mean."""
     if any(candidate.startswith(key + ".") for candidate in layer.leaf_keys(eff)):
-        return f"{key!r} is not a config leaf (see `agent6 config show`)."
+        return f"{key!r} is a table, not a key; its keys: `agent6 config show {key}`."
     return write_validation.unknown_key_error(key, pathlib.Path.cwd(), eff=eff)
 
 
@@ -497,7 +497,7 @@ def _not_a_leaf(
     try:
         eff = _effective_with_overlay(config_paths, machine)
     except validation.ConfigError:
-        return f"{key!r} is not a config leaf (see `agent6 config show`)."
+        return f"{key!r} is not a config key (see `agent6 config show`)."
     parts = io.split_key(key)
     name = parts[-1]
     if parts[:-1] == ["mcp", "servers"] and name in eff.config.mcp.servers:

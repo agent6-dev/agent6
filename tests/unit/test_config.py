@@ -794,11 +794,18 @@ def test_compaction_count_accepts_zero_but_not_negative_two_or_a_bool(
 
 
 def test_compaction_summarize_must_exceed_drop(tmp_path: pathlib.Path) -> None:
-    # Inverted ordering (tier-2 <= tier-1) makes tier-2 unreachable; the loader rejects it.
-    body = _VALID_TOML + "\n[compaction]\ndrop_at_chars = 300000\nsummarize_at_chars = 200000\n"
+    """The refusal ends after the two numbers; it went on about tier-2 and tier-1."""
+    path = _write(
+        tmp_path,
+        _VALID_TOML + "\n[compaction]\ndrop_at_chars = 300000\nsummarize_at_chars = 200000\n",
+    )
     with pytest.raises(validation.ConfigError) as exc:
-        config_model.load_config(_write(tmp_path, body))
-    assert "must be greater than" in str(exc.value)
+        config_model.load_config(path)
+    why = "compaction.summarize_at_chars (200000) must be greater than drop_at_chars (300000)."
+    assert str(exc.value) == (
+        f"Config validation failed: {path}\n"
+        f"  - compaction.drop_at_chars: {why}\n  - compaction.summarize_at_chars: {why}"
+    )
 
 
 def test_compaction_summarize_must_exceed_the_verbatim_tail(tmp_path: pathlib.Path) -> None:

@@ -11,8 +11,8 @@ import pytest
 
 from agent6 import paths
 from agent6.config import layer as config_layer
+from agent6.config import layer_data, validation
 from agent6.config import model as config_model
-from agent6.config import validation
 from agent6.models import choices
 from agent6.ui.cli import config_cmds as cc
 
@@ -325,7 +325,9 @@ def test_config_get_distinguishes_a_section_from_an_unknown_key(
 
     monkeypatch.chdir(tmp_path)
     assert entry.main(["config", "get", "sandbox"]) == 2
-    assert "'sandbox' is not a config leaf" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "ERROR: 'sandbox' is a table, not a key; its keys: `agent6 config show sandbox`.\n"
+    )
     assert entry.main(["config", "get", "sandbox.nope"]) == 2
     assert "unknown config key 'sandbox.nope'" in capsys.readouterr().err
 
@@ -363,21 +365,25 @@ def test_config_refuses_and_fix_drops_the_metric_table(
         assert "--metric" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("key", ["harness", "review", "budget"])
-def test_config_get_calls_a_section_with_no_resolved_leaf_a_section(
+@pytest.mark.parametrize("verb", ["get", "unset"])
+@pytest.mark.parametrize("key", ["harness", "harness.verify", "review", "budget"])
+def test_a_table_named_as_a_key_is_refused_with_the_command_that_lists_its_keys(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    verb: str,
     key: str,
 ) -> None:
-    """Sections with no runtime-resolved leaf were called unknown config keys."""
+    """It read `'budget' is not a config leaf`, and the command it named prints every key."""
     from agent6.ui.cli import entry
 
     monkeypatch.chdir(tmp_path)
-    assert entry.main(["config", "get", key]) == 2
-    err = capsys.readouterr().err
-    assert f"{key!r} is not a config leaf" in err
-    assert "unknown config key" not in err
+    assert entry.main(["config", verb, key]) == 2
+    assert capsys.readouterr().err == (
+        f"ERROR: {key!r} is a table, not a key; its keys: `agent6 config show {key}`.\n"
+    )
+    assert entry.main(["config", "show", key]) == 0
+    assert f"{key}." in capsys.readouterr().out
 
 
 def test_config_set_help_names_inline_tables(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1301,6 +1307,29 @@ def test_config_unset_on_an_unknown_key_matches_show_and_get(
     assert capsys.readouterr().err == (
         "ERROR: unknown config key 'mcp.servers.nope'. Did you mean 'mcp.servers'"
         " or 'mcp.acp_http_servers'? (see `agent6 config show`)\n"
+    )
+
+
+def test_config_unset_names_the_key_when_the_config_breaks_between_its_two_reads(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The second read decides the words; it called the key `not a config leaf`."""
+    monkeypatch.chdir(tmp_path)
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    read = cc._effective_with_overlay
+
+    def _then_broken(
+        config_paths: tuple[pathlib.Path, ...], machine: pathlib.Path | None
+    ) -> layer_data.EffectiveConfig:
+        eff = read(config_paths, machine)
+        path.write_text("bogus = 1\n", encoding="utf-8")
+        return eff
+
+    monkeypatch.setattr(cc, "_effective_with_overlay", _then_broken)
+    assert cc._cmd_config_unset("budget", repo=False, machine=None) == 2
+    assert capsys.readouterr().err == (
+        "ERROR: 'budget' is not a config key (see `agent6 config show`).\n"
     )
 
 

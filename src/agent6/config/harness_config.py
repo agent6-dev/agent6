@@ -644,10 +644,8 @@ class CompactionConfig(pydantic.BaseModel):
         if drop != "auto" and summarize != "auto" and summarize <= drop:
             validation.refuse_at(
                 self,
-                "compaction.summarize_at_chars"
-                f" ({summarize}) must be greater than"
-                f" drop_at_chars ({drop}): tier-2"
-                " summarize must escalate above tier-1 elision.",
+                f"compaction.summarize_at_chars ({summarize}) must be greater than"
+                f" drop_at_chars ({drop}).",
                 "drop_at_chars",
                 "summarize_at_chars",
             )
