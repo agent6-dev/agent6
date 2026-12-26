@@ -47,7 +47,8 @@ def test_the_key_and_its_texts() -> None:
     assert field.description == (
         "Keep the workspace read-only to jailed commands in `ask` and `plan` modes, where "
         "`sandbox.run_commands` then applies as in `run` mode; a command that writes a cache or "
-        "a build folder into the workspace fails; `on` needs `full` isolation"
+        "a build folder into the workspace fails; `auto` leaves it writable for an execution that "
+        "has a worktree setup command to run; `on` needs `full` isolation"
     )
     assert isinstance(field.json_schema_extra, dict)
     assert field.json_schema_extra["choice_meanings"] == {
@@ -187,6 +188,57 @@ def test_a_loaded_session_names_the_mode_as_the_source_of_a_clamped_word(
     assert clamped.config.sandbox.run_commands == "ask"
     assert clamped.applied_sources["sandbox.run_commands"] == "mode"
     assert session_setup.configured_run_commands(clamped, clamped.config) == "auto"
+
+
+# --- an execution with a setup command to run --------------------------------------------------
+
+
+@pytest.mark.parametrize("word", ["auto", "on", "off"])
+@pytest.mark.parametrize("isolation", [*_LEVELS, None])
+@pytest.mark.parametrize("mode", [*_READ_ONLY_MODES, *_OTHER_MODES])
+def test_auto_leaves_the_workspace_writable_and_asks_where_a_setup_command_is_to_run(
+    level: list[kinds.IsolationLevel | None],
+    mode: str,
+    isolation: kinds.IsolationLevel | None,
+    word: str,
+) -> None:
+    """`auto` at `full`, in `ask` and `plan` alone: every other start keeps the config it had."""
+    level[0] = isolation
+    cfg = _cfg(protect_workspace=word)
+    plain = session_setup.session_config(cfg, mode)
+    setting_up = session_setup.session_config(cfg, mode, sets_up=True)
+    if mode not in _READ_ONLY_MODES or isolation != "full" or word != "auto":
+        assert setting_up == plain
+        return
+    assert target_policy.workspace_protected(plain, isolation, mode)
+    assert not target_policy.workspace_protected(setting_up, isolation, mode)
+    assert setting_up.sandbox.protect_workspace == "off"
+    assert setting_up.sandbox.run_commands == "ask"
+    assert cfg.sandbox.protect_workspace == "auto"  # the operator's config is untouched
+
+
+@pytest.mark.parametrize("mode", _READ_ONLY_MODES)
+@pytest.mark.parametrize(
+    ("flags", "protect_workspace", "run_commands"),
+    [
+        (session_setup.SandboxOverrides(auto_approve=True), "off", "allow"),
+        (session_setup.SandboxOverrides(no_commands=True), "off", "deny"),
+        (session_setup.SandboxOverrides(disable_sandbox=True), "auto", "ask"),
+    ],
+    ids=["auto-approve", "no-commands", "disable-sandbox"],
+)
+def test_the_flags_land_last_where_a_setup_command_is_to_run(
+    level: list[kinds.IsolationLevel | None],
+    mode: str,
+    flags: session_setup.SandboxOverrides,
+    protect_workspace: str,
+    run_commands: str,
+) -> None:
+    """A start asks again over the config its first call gave: a flag then lands twice."""
+    assert level == ["full"]
+    loaded = session_setup.session_config(_cfg(), mode, flags)
+    sandbox = session_setup.session_config(loaded, mode, flags, sets_up=True).sandbox
+    assert (sandbox.protect_workspace, sandbox.run_commands) == (protect_workspace, run_commands)
 
 
 # --- the jail ----------------------------------------------------------------------------------

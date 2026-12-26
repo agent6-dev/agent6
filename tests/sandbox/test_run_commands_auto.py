@@ -34,7 +34,8 @@ def start(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[C
     """Return a starter of a session with no terminal, no TUI and no away mode.
 
     Its model runs the given commands in order, `true` alone by default, then finishes. The
-    starter's `results` holds what the model read of each command.
+    starter's `results` holds what the model read of each command. The verb `resume` continues
+    the session: its commands are those of the whole conversation, the ones that ran first.
     """
     repo = tmp_path / "repo"
     child_env.init_repo(repo)
@@ -60,6 +61,7 @@ def start(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[C
             verb: str = "run",
             *flags: str,
             commands: Sequence[list[str]] = (["true"],),
+            task: str = "Run true",
         ) -> int:
             script[:] = commands
             config = paths.global_config_path()
@@ -71,7 +73,9 @@ def start(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[C
                 "[harness]\nmax_turns = 8\n[harness.verify]\ncommand = []\n"
                 '[review]\nwhen = "never"\n'
             )
-            argv = [verb, "--session-id", "s-AAAAAA", *flags, "Run true"]
+            argv = [verb, "--session-id", "s-AAAAAA", *flags, task]
+            if verb == "resume":
+                argv = [verb, "s-AAAAAA", *flags]
             return entry.run_guarded(lambda: entry.main(argv))
 
         run.results = results  # type: ignore[attr-defined]

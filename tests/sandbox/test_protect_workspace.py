@@ -13,7 +13,13 @@ from collections.abc import Callable
 
 import pytest
 
+from agent6 import kinds
+from agent6.app import preflight
+from agent6.app.session import runtime as session_runtime
+from agent6.config import model as config_model
 from agent6.sessions import manifest
+from agent6.tools import policy as tools_policy
+from tests import child_env
 from tests.sandbox.test_run_commands_auto import (
     _REMEDIES,
     _WAITS,
@@ -39,8 +45,35 @@ _CLAMPED = (
 )
 
 
+# A worktree's setup command, in the config and as AGENTS.md states it.
+_SETUP = '[git.worktree]\nsetup_command = ["sh", "-c", "echo built > built.txt"]\n'
+_NO_SETUP = "[git.worktree]\nsetup_command = []\n"
+_SETUP_BLOCK = "## Setup command\n\n```sh\necho built > built.txt\n```\n"
+# The one start that gives an `ask` or a `plan` a worktree: a head that is not checked out.
+_REVIEW = "/review feature"
+
+
 def _approvals(mode: str) -> list[str]:
     return [row["type"] for row in _rows(mode) if row["type"].startswith("approval.")]
+
+
+def _commit_feature(agents_md: str = "") -> None:
+    """Put one commit on a branch `feature`, with an AGENTS.md when given, and return to main."""
+    repo = pathlib.Path.cwd()
+    child_env.git(repo, "switch", "-qc", "feature")
+    (repo / "change.txt").write_text("change\n")
+    if agents_md:
+        (repo / "AGENTS.md").write_text(agents_md)
+    child_env.git(repo, "add", ".")
+    child_env.git(repo, "commit", "-qm", "change")
+    child_env.git(repo, "switch", "-q", "main")
+
+
+def _worktree(mode: str) -> pathlib.Path:
+    """Return the session's own worktree."""
+    worktree = manifest.read_manifest(_session(mode)).worktree
+    assert worktree is not None
+    return worktree
 
 
 @_FULL
@@ -175,3 +208,220 @@ def test_a_run_writes_its_workspace_under_every_value(
     assert start(sandbox, "run", commands=_PROBES[:1]) == 0
     assert _READ_ONLY not in start.results[0]  # type: ignore[attr-defined]
     assert pathlib.Path("probe.txt").read_text() == "probe\n"
+
+
+# --- an execution with a setup command to run --------------------------------------------------
+
+
+@_FULL
+@pytest.mark.parametrize(
+    ("verb", "setup", "agents_md"),
+    [("ask", _SETUP, ""), ("plan", _SETUP, ""), ("ask", "", _SETUP_BLOCK)],
+    ids=["ask", "plan", "agents-md"],
+)
+def test_an_execution_that_sets_up_its_worktree_writes_it_and_asks_for_every_command(
+    start: Callable[..., int],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    verb: str,
+    setup: str,
+    agents_md: str,
+) -> None:
+    """Under `auto` the setup command can write, and it and each later command are asked for."""
+    _commit_feature(agents_md)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    assert start(f'isolation = "full"\n{setup}', verb, commands=_PROBES[:1], task=_REVIEW) == 0
+    assert (_worktree(verb) / "built.txt").read_text() == "built\n"
+    assert (_worktree(verb) / "probe.txt").read_text() == "probe\n"
+    # One answer for the setup command, one for the model's own.
+    assert _approvals(verb) == ["approval.answer", "approval.answer"]
+    assert manifest.read_manifest(_session(verb)).policy.run_commands == "ask"
+    (settings,) = [row["settings"] for row in _rows(verb) if row["type"] == "execution.settings"]
+    shown = {row["key"]: (row["value"], row["source"]) for row in settings}
+    assert shown["sandbox.protect_workspace"] == ("off", "execution")
+    assert shown["sandbox.run_commands"] == ("ask", "execution")
+
+
+@_FULL
+def test_an_execution_that_sets_up_its_worktree_is_refused_where_nobody_answers(
+    start: Callable[..., int],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Refused before anything is created, in the words of every other clamped start."""
+    _commit_feature()
+    assert start(f'isolation = "full"\n{_SETUP}', "ask", task=_REVIEW) == 2
+    assert _CLAMPED in capsys.readouterr().err
+    assert not _session("ask").exists()
+
+
+@_FULL
+def test_auto_approve_answers_for_an_execution_that_sets_up_its_worktree(
+    start: Callable[..., int],  # noqa: F811
+) -> None:
+    _commit_feature()
+    sandbox = f'isolation = "full"\n{_SETUP}'
+    assert start(sandbox, "ask", "--auto-approve", commands=_PROBES[:1], task=_REVIEW) == 0
+    assert (_worktree("ask") / "built.txt").read_text() == "built\n"
+    assert (_worktree("ask") / "probe.txt").read_text() == "probe\n"
+    assert _approvals("ask") == []
+
+
+@_FULL
+def test_the_execution_after_the_setup_is_protected_again(
+    start: Callable[..., int],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The next execution has no setup command to run: its commands run unasked and cannot write."""
+    _commit_feature()
+    sandbox = f'isolation = "full"\n{_SETUP}'
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    assert start(sandbox, "ask", commands=_PROBES[:1], task=_REVIEW) == 0
+    asked = _approvals("ask")
+    monkeypatch.delenv("AGENT6_DETACHED_AWAY")
+    again = ["sh", "-c", "echo again > again.txt"]
+    assert start(sandbox, "resume", "--steer", "again", commands=[_PROBES[0], again]) == 0
+    first, second = start.results  # type: ignore[attr-defined]
+    assert _READ_ONLY not in first and _READ_ONLY in second
+    assert not (_worktree("ask") / "again.txt").exists()
+    assert _approvals("ask") == asked
+    assert manifest.read_manifest(_session("ask")).policy.run_commands == "allow"
+
+
+@_FULL
+def test_a_resume_that_has_the_setup_left_to_run_writes_the_worktree_and_asks(
+    start: Callable[..., int],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`--no-commands` skips the setup, so it is still due at the resume."""
+    _commit_feature()
+    sandbox = f'isolation = "full"\n{_SETUP}'
+    assert start(sandbox, "ask", "--no-commands", task=_REVIEW) == 0
+    assert not (_worktree("ask") / "built.txt").exists()
+    capsys.readouterr()
+    assert start(sandbox, "resume", "--steer", "again") == 2
+    assert _CLAMPED in capsys.readouterr().err
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    assert start(sandbox, "resume", "--steer", "again", commands=_PROBES[:1]) == 0
+    assert (_worktree("ask") / "built.txt").read_text() == "built\n"
+    assert (_worktree("ask") / "probe.txt").read_text() == "probe\n"
+    assert _approvals("ask") == ["approval.answer", "approval.answer"]
+    assert manifest.read_manifest(_session("ask")).policy.run_commands == "ask"
+
+
+@_FULL
+def test_on_protects_an_execution_that_has_a_setup_command_to_run(
+    start: Callable[..., int],  # noqa: F811
+) -> None:
+    """`on` holds in every execution, so a setup command that writes the worktree fails."""
+    _commit_feature()
+    sandbox = f'isolation = "full"\nprotect_workspace = "on"\n{_SETUP}'
+    assert start(sandbox, "ask", task=_REVIEW) == 1
+    (stop,) = [row for row in _rows("ask") if row["type"] == "session.stop"]
+    assert stop["reason"] == "setup_command_failed" and _READ_ONLY in stop["summary"]
+    assert not (_worktree("ask") / "built.txt").exists()
+
+
+@_FULL
+@pytest.mark.parametrize(
+    ("setup", "reviewed", "checkout"),
+    [(_NO_SETUP, _SETUP_BLOCK, ""), ("", "", _SETUP_BLOCK)],
+    ids=["empty", "not-stated-at-the-reviewed-commit"],
+)
+def test_a_worktree_with_no_setup_command_to_run_is_protected(
+    start: Callable[..., int],  # noqa: F811
+    setup: str,
+    reviewed: str,
+    checkout: str,
+) -> None:
+    """`[]` runs none, and a block that only the operator's checkout holds is not the worktree's."""
+    _commit_feature(reviewed)
+    if checkout:
+        pathlib.Path("AGENTS.md").write_text(checkout)
+    assert start(f'isolation = "full"\n{setup}', "ask", commands=_PROBES[:1], task=_REVIEW) == 0
+    assert _READ_ONLY in start.results[0]  # type: ignore[attr-defined]
+    assert not (_worktree("ask") / "probe.txt").exists()
+    assert _approvals("ask") == []
+    assert manifest.read_manifest(_session("ask")).policy.run_commands == "allow"
+
+
+def _end_where_the_level_is_selected(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Make a start read `full` before it selects its level, and end it where it selects one.
+
+    The config names `partial`, which agent6's own git can run under on a host without `full`.
+
+    Returns:
+        What each start brought there: its `protect_workspace` and its `run_commands`.
+    """
+    reached: list[tuple[str, str]] = []
+
+    def full(_requested: str) -> kinds.IsolationLevel:
+        return "full"
+
+    def end(cfg: config_model.Config, **_kwargs: object) -> kinds.IsolationLevel:
+        reached.append((cfg.sandbox.protect_workspace, cfg.sandbox.run_commands))
+        raise preflight.SessionRefusedError(2)
+
+    monkeypatch.setattr(tools_policy, "startup_isolation", full)
+    monkeypatch.setattr(session_runtime, "select_isolation", end)
+    return reached
+
+
+@pytest.mark.parametrize(
+    ("verb", "setup", "reviewed", "checkout", "words"),
+    [
+        ("ask", _SETUP, "", "", ("off", "ask")),
+        ("plan", _SETUP, "", "", ("off", "ask")),
+        ("ask", "", _SETUP_BLOCK, "", ("off", "ask")),
+        ("ask", _NO_SETUP, _SETUP_BLOCK, "", ("auto", "auto")),
+        ("ask", "", "", _SETUP_BLOCK, ("auto", "auto")),
+        ("run", _SETUP, "", "", ("auto", "auto")),
+    ],
+    ids=["ask", "plan", "agents-md", "empty", "not-stated-at-the-reviewed-commit", "run"],
+)
+def test_a_first_execution_at_full_looks_for_the_setup_command_before_its_level_is_selected(
+    start: Callable[..., int],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verb: str,
+    setup: str,
+    reviewed: str,
+    checkout: str,
+    words: tuple[str, str],
+) -> None:
+    """The decision itself, where no `full` jail can start; the look adds no second note."""
+    _commit_feature(reviewed)
+    if checkout:
+        pathlib.Path("AGENTS.md").write_text(checkout)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
+    reached = _end_where_the_level_is_selected(monkeypatch)
+    assert start(f'isolation = "partial"\n{setup}', verb, task=_REVIEW) == 2
+    assert reached == [words]
+    noted = capsys.readouterr().err.count("setup_command not set; read from AGENTS.md")
+    assert noted == (1 if reviewed and not setup else 0)
+
+
+@pytest.mark.parametrize(
+    ("flag", "setup", "reviewed", "words"),
+    [
+        ("--no-commands", _SETUP, "", ("off", "ask")),
+        ("--no-commands", "", _SETUP_BLOCK, ("off", "ask")),
+        ("--no-commands", "", "", ("auto", "auto")),
+        ("--auto-approve", _SETUP, "", ("auto", "auto")),
+    ],
+    ids=["skipped", "skipped-agents-md", "none-stated", "done"],
+)
+def test_a_resume_at_full_looks_for_a_setup_command_left_to_run(
+    start: Callable[..., int],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    flag: str,
+    setup: str,
+    reviewed: str,
+    words: tuple[str, str],
+) -> None:
+    """The first execution, below `full`, skipped the setup, had none to run, or ran it."""
+    _commit_feature(reviewed)
+    sandbox = f'isolation = "partial"\n{setup}'
+    assert start(sandbox, "ask", flag, task=_REVIEW) == 0
+    reached = _end_where_the_level_is_selected(monkeypatch)
+    assert start(sandbox, "resume", "--steer", "again") == 2
+    assert reached == [words]

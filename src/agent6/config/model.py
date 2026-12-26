@@ -910,6 +910,16 @@ class Config(pydantic.BaseModel):
         data.setdefault("sandbox", {})["run_commands"] = "ask"
         return self._validated_copy(data)
 
+    def with_workspace_unprotected(self) -> Config:
+        """Return a copy whose `sandbox.protect_workspace` is `off`: a setup command has to write.
+
+        Returns:
+            The config of an execution whose commands can write its workspace.
+        """
+        data = self.model_dump(mode="python")
+        data.setdefault("sandbox", {})["protect_workspace"] = "off"
+        return self._validated_copy(data)
+
     def with_hidden_in_checkout(self, origin: pathlib.Path, checkout: pathlib.Path) -> Config:
         """Hide each `sandbox.hide_paths` entry under origin at its path under checkout too.
 

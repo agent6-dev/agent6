@@ -921,7 +921,7 @@ There is no auto-update or remote control plane.
 ### 6. Approvals
 
 - `[sandbox].run_commands` gates every command tool: `auto` (the default) runs a command unasked under `full` isolation with a network other than `host`, and asks elsewhere; `ask`, `allow` and `deny` hold everywhere; a prompt shows the argv
-- In `ask` and `plan` modes `allow` and `auto` ask, unless `sandbox.protect_workspace` keeps the workspace read-only to commands: `auto` (the default) does under `full`, `on` refuses elsewhere, `off` never does.
+- In `ask` and `plan` modes `allow` and `auto` ask, unless `sandbox.protect_workspace` keeps the workspace read-only to commands: `auto` (the default) does under `full`, except in an execution that has a worktree setup command to run, `on` refuses elsewhere, `off` never does.
 - Under `ask`, each `mcp__<server>__<tool>` call prompts with its arguments unless a standing answer applies.
   Configured servers take `[mcp.servers.<name>].approve` (default `ask`) and the scope `mcp.<name>`.
   The execution roster reserves every configured name, even for a disabled server.

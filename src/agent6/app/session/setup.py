@@ -237,39 +237,52 @@ def defer_git_ops_policy(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ..
 
 
 def session_config(
-    cfg: config_model.Config, mode: str, overrides: SandboxOverrides | None = None
+    cfg: config_model.Config,
+    mode: str,
+    overrides: SandboxOverrides | None = None,
+    *,
+    sets_up: bool = False,
 ) -> config_model.Config:
     """Return the effective config for a session of the mode.
 
     The interactive-mode clamp catches a standing `run_commands = "allow"` or `"auto"` nobody is
     watching, where a command can write the workspace; the operator's flags land last, so an
     explicit `--auto-approve` stays in force and `--no-commands` still pins "deny".
+    Called again on its own result, it changes only what `sets_up` decides.
 
     Args:
         cfg: The loaded config.
         mode: The session mode.
         overrides: The operator's sandbox and approval flags.
+        sets_up: Whether the execution has a worktree setup command to run.
 
     Returns:
         The config with the mode's clamp, then the flags, applied.
     """
-    clamped = _mode_clamped(cfg, mode, overrides)
+    clamped = _mode_clamped(cfg, mode, overrides, sets_up=sets_up)
     return clamped if overrides is None else overrides.apply(clamped)
 
 
 def _mode_clamped(
-    cfg: config_model.Config, mode: str, overrides: SandboxOverrides | None
+    cfg: config_model.Config,
+    mode: str,
+    overrides: SandboxOverrides | None,
+    *,
+    sets_up: bool = False,
 ) -> config_model.Config:
     """Return the config with the mode's clamp, before the flags land.
 
     The clamp is decided before the start selects its level, so the level is read as the flags
     leave it: `--disable-sandbox` is `none`. A level the host cannot provide protects nothing,
     so the clamp stays and the start refuses at the step that selects the level.
+    One jail serves every command of an execution, and a setup command has to write the worktree:
+    where one is to run, `protect_workspace = "auto"` becomes `off` for the whole execution.
 
     Args:
         cfg: The loaded config.
         mode: The session mode.
         overrides: The operator's sandbox and approval flags.
+        sets_up: Whether the execution has a worktree setup command to run.
 
     Returns:
         The config, its `run_commands` clamped where the mode clamps commands and
@@ -280,7 +293,9 @@ def _mode_clamped(
     flagged = cfg if overrides is None else overrides.apply(cfg)
     level = policy.startup_isolation(flagged.sandbox.isolation)
     if target_policy.workspace_protected(flagged, level, mode):
-        return cfg
+        if not sets_up or cfg.sandbox.protect_workspace != "auto":
+            return cfg
+        cfg = cfg.with_workspace_unprotected()
     return cfg.with_run_commands_clamped()
 
 

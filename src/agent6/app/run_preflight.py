@@ -143,6 +143,11 @@ def resolve_review(
     return review_world
 
 
+def review_commit(review_world: review_directive.ReviewWorld) -> str:
+    """Return the commit a review starts from: its head, else its base, "" with neither."""
+    return review_world.target.head_commit or review_world.target.base_commit or ""
+
+
 def start_base(
     repo: pathlib.Path,
     cfg: config_model.Config,
@@ -183,7 +188,7 @@ def start_base(
     )
     base_sha, base_branch = git.base_sha, git.base_branch
     if review_world is not None:
-        base_sha = review_world.target.head_commit or review_world.target.base_commit or ""
+        base_sha = review_commit(review_world)
         base_branch = review_world.head_branch
     if worktree and not base_sha:
         reporter.refuse(
@@ -384,6 +389,15 @@ def check_run(
             f" {top}. Run it from there, or run without --worktree."
         )
         raise preflight.SessionRefusedError(2)
+    if worktree and kinds.session_kind(mode).clamps_commands:
+        # The review has settled the worktree, so whether a setup command will run is known.
+        at = review_commit(review_world) if review_world is not None else "HEAD"
+        cfg = session_setup.session_config(
+            cfg,
+            mode,
+            sandbox_overrides,
+            sets_up=worktree_setup.has_setup_command(cfg, repo, at=at),
+        )
     # Refuse an unanswerable run before anything is created, so its id stays free. A fresh run
     # has no dir yet, so the env is the only away answer.
     tui_enabled = session_prepare.headless_check(

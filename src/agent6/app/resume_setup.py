@@ -280,6 +280,9 @@ def resume_start(
     cfg = effective.config
     if worktree_setup.session_needs_setup(layout.session_dir):
         cfg = worktree_setup.read_if_unset(cfg, repo, reporter=reporter, at=manifest.base_sha)
+        cfg = session_setup.session_config(
+            cfg, target.mode, sandbox_overrides, sets_up=bool(cfg.git.worktree.setup_argv)
+        )
     # Needs the config: the away grant is per scope, one per configured MCP server.
     app_frontend.settle_away_mode(
         layout.session_dir,

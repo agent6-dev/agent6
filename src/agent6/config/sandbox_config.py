@@ -175,7 +175,8 @@ class SandboxConfig(pydantic.BaseModel):
         description=(
             "Keep the workspace read-only to jailed commands in `ask` and `plan` modes, where "
             "`sandbox.run_commands` then applies as in `run` mode; a command that writes a cache "
-            "or a build folder into the workspace fails; `on` needs `full` isolation"
+            "or a build folder into the workspace fails; `auto` leaves it writable for an "
+            "execution that has a worktree setup command to run; `on` needs `full` isolation"
         ),
     )
     # The cache dir is paths.jail_cache_home, keyed on the repository.

@@ -92,6 +92,24 @@ def stated_setup(
     return verify_infer.nearest_command(chain, verify_infer.setup_from_agents_md)
 
 
+def has_setup_command(
+    cfg: config_model.Config, origin: pathlib.Path, *, at: str | None = None
+) -> bool:
+    """Return whether a new worktree has a setup command to run, configured or stated.
+
+    Args:
+        cfg: The session's config.
+        origin: The checkout the worktree is cut from.
+        at: Read this commit's AGENTS.md files instead of the checkout's copies.
+
+    Returns:
+        Whether `read_if_unset` gives a config with a setup command; nothing is printed.
+    """
+    if cfg.git.worktree.setup_command != "auto":
+        return bool(cfg.git.worktree.setup_argv)
+    return stated_setup(cfg, origin, at=at) is not None
+
+
 def _gate_path(gate: Sequence[str]) -> str:
     """Return the gate's first word as a path into the worktree; "" for a name or a way out."""
     first = gate[0] if gate else ""
@@ -171,9 +189,7 @@ def gate_refusal(
         and when commands are withheld, which leaves the run gateless.
     """
     path = _gate_path(gate)
-    if not path or cfg.sandbox.run_commands == "deny" or cfg.git.worktree.setup_argv:
-        return None
-    if cfg.git.worktree.setup_command == "auto" and stated_setup(cfg, origin, at=at) is not None:
+    if not path or cfg.sandbox.run_commands == "deny" or has_setup_command(cfg, origin, at=at):
         return None
     if path in tree_read.tree_paths(origin, at or "HEAD"):
         return None
