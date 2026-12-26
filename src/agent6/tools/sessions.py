@@ -522,9 +522,17 @@ def _journal_matches(
     words: list[str],
     regex: session_search.Regex | None,
 ) -> tuple[tuple[str, ...] | None, bool]:
-    """Return a matching session's first three previews and its fourth match's number, else None.
+    """Search one session's task, then its journal.
 
-    The task is the first text read; the flag says a record was skipped before the search ended.
+    Args:
+        layout: The session searched.
+        task: The session's task, the first text read.
+        words: Casefolded words, all in one text for a match.
+        regex: The call's pattern, matched in place of the words.
+
+    Returns:
+        The first three previews and the fourth match's number, or None without a match;
+        then whether a record was skipped before the search ended.
     """
     scan = _Scan(layout)
 

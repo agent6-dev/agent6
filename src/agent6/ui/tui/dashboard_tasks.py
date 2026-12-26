@@ -53,9 +53,15 @@ class TaskTree(widgets.Tree[str]):
 
     @override
     def render_line(self, y: int) -> strip.Strip:
-        """Return a row of the pane, ending in an ellipsis where its line goes on past the edge.
+        """Render a row of the pane, marking a line that goes on past the edge.
 
         The label stays whole: the pane scrolls sideways to the rest of it.
+
+        Args:
+            y: The row, counted from the top of the pane.
+
+        Returns:
+            The row, ending in an ellipsis where its line goes on past the edge.
         """
         row = super().render_line(y)
         left, top = self.scroll_offset
