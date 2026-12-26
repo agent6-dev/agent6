@@ -154,7 +154,7 @@ Start a machine on the State machines page and watch the current state stream, a
   Confirm to mark it obsolete at the next step without stopping a worker.
   A graph shown as of a commit is read-only.
 - In **Findings**, choose **Resolve…**, pick a disposition and give a reason.
-  The form keeps your reason and focus while the finding still accepts the same action.
+  The form keeps your reason and focus, and turns read-only while a status set elsewhere stands.
   To request fixes for all eligible findings, choose **Fix all open…** or **Resume to fix all open…**.
   Each [finding](usage.md#review-and-findings) links to its reviewed diff and file version.
   A [rule source](usage.md#agentsmd) link opens the recorded base-tree file, not the checkout.

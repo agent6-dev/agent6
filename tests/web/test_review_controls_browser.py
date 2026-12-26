@@ -12,6 +12,7 @@ from agent6.app.review import actions
 from agent6.sessions import event_log, layout, process
 from agent6.ui import keymap
 from tests.web import (
+    captures,
     geometry,
     test_files_preview_browser,
     test_findings,
@@ -186,3 +187,108 @@ def test_a_fix_to_the_open_finding_keeps_its_resolution_form(
     card.get_by_role("button", name="Submit resolution").click()
     sync_api.expect(page.locator(".card-findings")).to_contain_text("3 block")
     assert not errors
+
+
+def _act(session_dir: pathlib.Path, finding: str, action: str, request_id: str) -> None:
+    """Resolve or reopen a finding as another surface does."""
+    words: dict[str, Any] = {"reason": "Still there."}
+    if action == "resolve":
+        words = {"resolution": {"disposition": "fixed", "reason": "Checked it."}}
+    request = review_records.FindingAction.model_validate(
+        {
+            "request_id": request_id,
+            "expected_version": actions.read_review(session_dir).version,
+            "action": action,
+            **words,
+        }
+    )
+    assert actions.act(session_dir, finding, request, source="cli", wait_s=0).status != "queued"
+
+
+@pytest.mark.parametrize("typed", ["The old format stays.", ""], ids=["typed", "focused"])
+def test_a_reason_stays_in_its_form_when_another_surface_resolves_the_finding(
+    open_page: OpenPage,
+    evidence: tuple[int, dict[str, Any]],
+    tmp_path: pathlib.Path,
+    typed: str,
+) -> None:
+    """The finding left the open filter, and its card went with the reason typed in it.
+
+    The kept form takes no more text and no submit. Closing it gives the finding its new card.
+    """
+    from playwright import sync_api
+
+    expect = sync_api.expect
+    port, _ = evidence
+    run = layout.SessionLayout(paths.state_dir(tmp_path), "review-run").session_dir
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
+    findings = page.locator(".card-findings")
+    card = findings.locator('[data-finding="rename"]')
+    toggle = card.get_by_role("button", name="Resolve…", exact=True)
+    toggle.click()
+    reason = card.get_by_role("textbox", name="Reason")
+    page.keyboard.type(typed)
+    captures.save(page, "finding-form-open")
+    _act(run, "rename", "resolve", "elsewhere-1")
+    title = card.locator(".finding-title")
+    expect(title).to_contain_text(" · resolved · ")
+    expect(card).to_contain_text("Resolved · Fixed: Checked it.")
+    captures.save(page, "finding-form-kept")
+    expect(reason).to_be_focused()
+    page.keyboard.type("more")
+    expect(reason).to_have_value(typed)
+    expect(reason).to_have_attribute("aria-disabled", "true")
+    for name in ("Submit resolution", "Resume to fix…"):
+        expect(card.get_by_role("button", name=name, exact=True)).to_be_disabled()
+    expect(card.get_by_role("combobox", name="Disposition")).to_be_disabled()
+
+    if not typed:
+        toggle.click()  # nothing typed: closing it gives the finding up to the filter
+        expect(card).to_have_count(0)
+        assert not errors
+        return
+    # Open again, the finding takes this form's action, so the form takes the text again.
+    _act(run, "rename", "reopen", "elsewhere-2")
+    expect(title).to_contain_text(" · open · ")
+    expect(reason).to_be_focused()
+    expect(reason).to_have_value(typed)
+    expect(reason).to_be_editable()
+    _act(run, "rename", "resolve", "elsewhere-3")
+    expect(title).to_contain_text(" · resolved · ")
+    expect(reason).to_have_value(typed)
+    page.get_by_label("Finding status").select_option("all")
+    expect(reason).to_have_value(typed)
+    toggle.click()
+    expect(toggle).to_have_count(0)
+    card.get_by_role("button", name="Reopen…", exact=True).click()
+    expect(reason).to_have_value("")
+    expect(reason).to_be_focused()
+    expect(reason).to_be_editable()
+    assert not errors
+
+
+@pytest.mark.parametrize("first", ["frame", "reply"])
+def test_the_operators_own_resolution_takes_its_form_away(
+    open_page: OpenPage, evidence: tuple[int, dict[str, Any]], first: str
+) -> None:
+    """Its frame can land before its reply, while the form still holds the reason it sent."""
+    from playwright import sync_api
+
+    port, _ = evidence
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/review-run")
+    card = page.locator('.card-findings [data-finding="rename"]')
+    card.get_by_role("button", name="Resolve…", exact=True).click()
+    card.get_by_role("textbox", name="Reason").fill("The old format stays.")
+    held: list[sync_api.Route] = []
+    if first == "frame":
+        # The server gets the request; the page does not get the reply.
+        page.route("**/findings/rename/resolve", lambda r: (r.fetch(), held.append(r)))
+    card.get_by_role("button", name="Submit resolution").click()
+    sync_api.expect(page.locator(".card-findings")).to_contain_text("3 block")
+    sync_api.expect(card).to_have_count(0)
+    assert len(held) == (first == "frame")
+    for route in held:
+        route.abort()
+    assert not [e for e in errors if not e.startswith("Failed to load resource")]

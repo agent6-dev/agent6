@@ -220,6 +220,8 @@ assert.equal(reason.maxLength, 2000);
 paintFindings(cards, state);
 assert.equal(cards.findings.querySelector('form'), form, 'SSE wiped an in-progress form');
 e.finding.status = 'resolved'; state.review.version = 2;
+e.finding.actions.push({type: 'review.finding.resolved', request_id: posts[1].body.request_id,
+  resolution: posts[1].body.resolution});
 paintFindings(cards, state);
 const status = cards.findings.querySelector('select'); status.value = 'all'; status.onchange();
 button('Reopen…').onclick();

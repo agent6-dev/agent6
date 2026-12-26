@@ -122,6 +122,7 @@ function findingActions(card, entry, cards) {
     if (button.attempt?.intent !== intent) button.attempt = {intent, body: {
       ...fields, request_id: findingRequestId(), expected_version: cards._review.version,
     }};
+    card.sent = button.attempt.body.request_id;
     try {
       const result = await postJSON(base + '/' + verb, button.attempt.body);
       if (!['queued', 'delivery_unknown'].includes(result.status)) button.attempt = null;
@@ -173,7 +174,21 @@ function findingActions(card, entry, cards) {
   // The button shows and hides its form and says which.
   const show = open => { form.hidden = !open; button.setAttribute('aria-expanded', String(open)); button.classList.toggle('active', open); };
   show(false);
-  button.onclick = () => { show(form.hidden); if (!form.hidden) reason.focus(); };
+  button.onclick = () => {
+    show(form.hidden);
+    if (!form.hidden) reason.focus();
+    else if (reason.readOnly) { card.form = null; cards._paintFindings(); } // the new status has a form of its own
+  };
+  card.form = form;
+  // The form acts on the status it was built for: any other closes it, and that one opens it again.
+  card.closeForm = closed => {
+    for (const field of [duplicate, reason]) closeField(field, closed);
+    for (const control of [submit, disposition]) disableButton(control, closed, reason);
+  };
+}
+// Whether a card keeps its form, for the text or the focus in it. Its own submit takes the form away.
+function keepsForm(card, finding) {
+  return !!card?.form && typedIn(card.form) && !finding.actions.some(a => card.sent && a.request_id === card.sent);
 }
 function reviewPanel(panel) {
   const result = panel.result, block = el('div', 'review-panel');
@@ -221,9 +236,11 @@ function paintSessionFinding(card, entry, cards) {
     }
     if (fresh && !cards._readOnly) findingActions(card, entry, cards);
   }
+  const closed = entry.finding.status !== card.actsOn;
+  card.closeForm?.(closed);
   if (card.fix) {
     card.fix.textContent = cards._reviewDead ? 'Resume to fix…' : 'Fix…';
-    card.fix.disabled = entry.finding.fix_state === 'delivery_unknown';
+    disableButton(card.fix, closed || entry.finding.fix_state === 'delivery_unknown', card.form?.querySelector('textarea'));
   }
 }
 function makeFindings(cards) {
@@ -275,11 +292,16 @@ function makeFindings(cards) {
   const filters = pickerRow([['status', status], ['severity', severity]]);
   host.append(panels, filters, list, empty);
   const paintList = () => {
-    const entries = reviewEntries(cards._review, '').filter(e =>
+    const shown = new Map([...list.children].map(card => [card.rowKey, card]));
+    const kept = e => keepsForm(shown.get(e.finding.finding_id), e.finding);
+    const entries = reviewEntries(cards._review, '').filter(e => kept(e) ||
       (status.value === 'all' || e.finding.status === status.value) &&
       (severity.value === 'all' || e.observation.finding.severity === severity.value));
     // Resolve and Reopen have different forms. Other changes update the record beside the form.
-    patchRows(list, entries.map(e => ({key: e.finding.finding_id, data: e.finding.status, paint: () => el('span', 'finding')})));
+    patchRows(list, entries.map(e => ({
+      key: e.finding.finding_id, data: kept(e) ? shown.get(e.finding.finding_id).actsOn : e.finding.status,
+      paint: () => { const card = el('span', 'finding'); card.actsOn = e.finding.status; return card; },
+    })));
     entries.forEach((e, i) => paintSessionFinding(list.children[i], e, cards));
     list.hidden = !entries.length; empty.hidden = filters.hidden || !!entries.length;
   };
