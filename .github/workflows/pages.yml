@@ -5,7 +5,7 @@ name: pages
 # Heavy by design: it regenerates the TUI screenshots + tour video from the
 # committed seed fixtures (docs/screenshots/seed/) with vhs, so the site's
 # images always match the current UI. Because that is slow, this runs ONLY on a
-# published release or a manual dispatch — NOT on every push. That also lets docs
+# published release or a manual dispatch, NOT on every push. That also lets docs
 # land on master without redeploying the live site until you cut a release.
 #
 # The screenshots are written into the site artifact itself (no release-asset
