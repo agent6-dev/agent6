@@ -575,8 +575,8 @@ def _walk(queue: list[type[Any]]) -> list[type[Any]]:
 
 
 def _bodies() -> list[type[Any]]:
-    server = importlib.import_module("agent6.ui.web.server")
-    return [cls for name, cls in vars(server).items() if name.endswith("Body") and name != "_Body"]
+    bodies = importlib.import_module("agent6.ui.web.server_bodies")
+    return [cls for name, cls in vars(bodies).items() if name.endswith("Body") and name != "Body"]
 
 
 def _models() -> list[type[Any]]:

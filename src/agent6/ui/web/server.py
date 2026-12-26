@@ -22,7 +22,7 @@ import socket
 import sys
 import threading
 from collections.abc import Callable
-from typing import Any, Literal, override
+from typing import Any, override
 from urllib import parse
 
 import pydantic
@@ -32,7 +32,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import layer, provider_templates, surface_config, validation, write_entries
 from agent6.machine import schema
 from agent6.sessions import process
-from agent6.ui import directive_completion, operator_images, parallel_preview, spawn
+from agent6.ui import directive_completion, parallel_preview, spawn
 from agent6.ui.telemetry import export
 from agent6.ui.web import (
     actions,
@@ -44,17 +44,12 @@ from agent6.ui.web import (
     page,
     question_sets,
     review_routes,
+    server_bodies,
     sse,
 )
 from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import questions, wire
 
-# The typed bodies are a few strings; an uncapped Content-Length would buffer arbitrary bytes.
-_MAX_BODY_BYTES = 1 << 20
-# A message's images: 4 MiB of them as base64, beside the megabyte of text.
-_MAX_IMAGE_BODY_BYTES = _MAX_BODY_BYTES + operator_images.ENCODED_TOTAL_MAX
-# The verbs under `/api/session/<id>/` whose body may carry images.
-_IMAGE_VERBS = ("resume", "steer")
 # The public routes hold no state: the page shell, static assets and sign-in.
 PUBLIC_GET = frozenset(
     {"/", "/favicon.svg", "/icon.svg", "/manifest.webmanifest", "/service_worker.js"}
@@ -75,412 +70,6 @@ _FILES_PREVIEW_PATHS = frozenset(
         "/api/files/preview/scripts",
     }
 )
-
-
-def _config_invalid(action: str, exc: validation.ConfigError) -> str:
-    """Return the config page's refusal for a config that does not load, in the TUI's words."""
-    return (
-        f"Config is invalid, so it can't be {action}. Run `agent6 config fix` in a terminal"
-        f" to drop invalid entries, then try again.\n{exc}"
-    )
-
-
-def _body_limit(path: str) -> int:
-    """Return the most bytes a POST to the path may carry."""
-    if path == "/api/files/text":
-        return files_edit.MAX_BODY_BYTES
-    parts = path.strip("/").split("/")
-    session_verb = parts[3] if parts[:2] == ["api", "session"] and len(parts) == 4 else ""
-    carries_images = path == "/api/session/new" or session_verb in _IMAGE_VERBS
-    return _MAX_IMAGE_BODY_BYTES if carries_images else _MAX_BODY_BYTES
-
-
-class _Body(pydantic.BaseModel):
-    """A typed POST body; an extra key is refused so a misspelled field fails loudly."""
-
-    model_config = pydantic.ConfigDict(extra="forbid")
-
-
-class ImageBody(_Body):
-    """One image sent with a message, inline.
-
-    Attributes:
-        media_type: The image's type as the browser read it.
-        data: The image's bytes in base64.
-    """
-
-    media_type: str
-    data: str
-
-
-def _encoded(images: list[ImageBody]) -> list[operator_images.EncodedImage]:
-    """Return a body's images as the intake takes them."""
-    return [(image.media_type, image.data) for image in images]
-
-
-class NewWorkBody(_Body):
-    """The `/api/session/new` body: a session of `mode` on `task`, under a preset and a model.
-
-    Attributes:
-        mode: The session mode to start.
-        task: The operator's task text; empty only with `seed_from` or `images`.
-        preset: The preset override, empty for configured selection.
-        model: The provider/model override, empty for configured selection.
-        worktree: Work in a new git worktree (`run --worktree`); run mode only.
-        seed_from: The session whose context seeds the run (`run --from`); a plan becomes
-            the task when `task` is empty.
-        max_usd: The metered spend ceiling (`--max-usd`), or null for the config's.
-        images: The images sent with the task; a run's or a plan's task carries them.
-    """
-
-    mode: str
-    task: str
-    preset: str = ""
-    model: str = ""
-    worktree: bool = False
-    seed_from: str = ""
-    max_usd: float | None = None
-    images: list[ImageBody] = []
-
-
-class ParallelPreviewBody(_Body):
-    """A composer draft to parse without dispatching its tasks.
-
-    Attributes:
-        text: The unsent text.
-        preset: The selected preset override.
-        session_id: The run to steer or resume. An empty id starts new work.
-    """
-
-    text: str
-    preset: str = ""
-    session_id: str = ""
-
-
-class SteerBody(_Body):
-    """A steer body.
-
-    Attributes:
-        text: The instruction.
-        state: For a machine, the state dir the prompt was rendered from; "" is the newest.
-        images: The images sent with the instruction; a session's ordinary steer carries them.
-    """
-
-    text: str = ""
-    state: str = ""
-    images: list[ImageBody] = []
-
-
-class ApproveBody(_Body):
-    """An approval answer.
-
-    Attributes:
-        id: The prompt's id.
-        answer: The operator's literal choice.
-            The asking side decides what a session answer grants.
-        state: For a machine, the state dir the prompt was rendered from; "" is the newest.
-    """
-
-    id: str
-    answer: Literal["yes", "no", "session", "session-deny", "deny-unlisted"]
-    state: str = ""
-
-
-class AnswerBody(_Body):
-    """An `ask_user` answer: one entry per question, by index.
-
-    Attributes:
-        id: The question prompt identifier.
-        answers: One answer per question in prompt order.
-        state: The machine execution directory, empty to select the newest.
-        images: Refused when present: an answer is text.
-    """
-
-    id: str
-    answers: list[str]
-    state: str = ""
-    images: list[ImageBody] = []
-
-
-class DraftBody(_Body):
-    """An `ask_user` draft: the operator's unsent answers, one entry per question, by index.
-
-    Attributes:
-        id: The question prompt identifier.
-        draft: One entry per question in prompt order, "" for one not drafted.
-        state: The machine execution directory, empty to select the newest.
-    """
-
-    id: str
-    draft: list[str]
-    state: str = ""
-
-
-class MergeBody(_Body):
-    """A merge body; an empty method takes the config's.
-
-    Attributes:
-        method: The merge method override, empty to use config.
-    """
-
-    method: str = ""
-
-
-class PruneBody(_Body):
-    """A prune body; `delete_squashed` is the CLI's own opt-in flag.
-
-    Attributes:
-        delete_squashed: Whether to delete branches confirmed squash-merged by their manifests.
-    """
-
-    delete_squashed: bool = False
-
-
-class StopBody(_Body):
-    """A stop body; `after_turn` lets the current turn's results and auto-commit land.
-
-    Attributes:
-        after_turn: Whether to let the current turn finish before stopping.
-    """
-
-    after_turn: pydantic.StrictBool = False
-
-
-class ResumeBody(_Body):
-    """A resume body; each empty field means as the run recorded.
-
-    Attributes:
-        text: The continuation instruction, empty to continue without new work.
-        preset: The preset override, empty to use the recorded selection.
-        model: The provider/model override, empty to use the recorded selection.
-        merge: The branch to merge into the run's work before its first turn, empty for none.
-        images: The images sent with the instruction.
-    """
-
-    text: str = ""
-    preset: str = ""
-    model: str = ""
-    merge: str = ""
-    images: list[ImageBody] = []
-
-
-class MachineCreateBody(_Body):
-    """A `machine create` body.
-
-    Attributes:
-        task: The machine-authoring task.
-    """
-
-    task: str
-
-
-class MachineRunBody(_Body):
-    """A `machine run` body naming a listed machine file.
-
-    Attributes:
-        file: The path of a listed machine definition.
-        restart: Archive the stopped instance before the run.
-    """
-
-    file: str
-    restart: pydantic.StrictBool = False
-
-
-class MachinePokeBody(_Body):
-    """A poke body; a JSON `data` payload wins over a `message` string.
-
-    Attributes:
-        message: The text message, used when data is null.
-        data: The JSON message payload, or null to use message.
-    """
-
-    message: str = ""
-    data: Any = None
-
-
-class EntryBody(_Body):
-    """The add-entry form's table, name and string fields.
-
-    Attributes:
-        table: The named config table's dotted path.
-        name: The entry name.
-        fields: Entry field values as strings.
-        repo: Whether to write repo config rather than global config.
-    """
-
-    table: str
-    name: str
-    fields: dict[str, str]
-    repo: bool = False
-
-
-class EntryRemoveBody(_Body):
-    """The entry, preset and layer named in the removal confirmation.
-
-    Attributes:
-        table: The named config table's dotted path.
-        name: The entry to remove.
-        preset: The confirmed preset name, or an empty string for no preset.
-        repo: Whether to remove from repo config rather than global config.
-    """
-
-    table: str
-    name: str
-    preset: str
-    repo: bool
-
-
-class ReviewerBody(_Body):
-    """The add-reviewer form's four fields and save target.
-
-    Attributes:
-        focus: The reviewer's required focus text.
-        model: A provider/model route, empty to inherit the reviewer role.
-        effort: The reasoning effort override, empty for the default.
-        temperature: The sampling temperature as text, empty for the default.
-        repo: Whether to write repo config rather than global config.
-    """
-
-    focus: str
-    model: str = ""
-    effort: str = ""
-    temperature: str = ""
-    repo: bool = False
-
-
-class RemoveReviewerBody(_Body):
-    """Remove a reviewer only from the roster and destination the operator confirmed.
-
-    Attributes:
-        index: The zero-based reviewer position to remove.
-        repo: Whether to write repo config rather than global config.
-        preset: The selected preset, or an empty string for no preset.
-        expected: The ordered reviewers and the source shown when confirming.
-    """
-
-    index: int = pydantic.Field(strict=True, ge=0)
-    repo: bool
-    preset: str
-    expected: write_entries.ReviewerSnapshot
-
-
-class LoginBody(_Body):
-    """A sign-in body: the secret as typed, normalized before it is compared.
-
-    Attributes:
-        secret: The server secret as typed, normalized before comparison.
-    """
-
-    secret: str
-
-
-class PresetBody(_Body):
-    """A preset table to create or remove.
-
-    Attributes:
-        name: The preset name.
-        repo: Whether to create it in the repo config rather than the global one.
-    """
-
-    name: str
-    repo: bool = False
-
-
-class FixManyBody(_Body):
-    """A Fix of several findings, or of every open one without a queued Fix.
-
-    Attributes:
-        finding_ids: The findings to fix, in order; empty with `all_open`.
-        all_open: Fix every open finding without a queued Fix.
-        request_id: The caller's retry identity.
-        resume: Whether the operator confirmed resuming an idle session to fix.
-    """
-
-    finding_ids: tuple[str, ...] = ()
-    all_open: bool = False
-    request_id: str
-    resume: bool = False
-
-
-class GitPathsBody(_Body):
-    """Files for a Git page stage or unstage.
-
-    Attributes:
-        paths: The repo-relative paths, at least one.
-    """
-
-    paths: tuple[str, ...] = pydantic.Field(min_length=1)
-
-
-class GitPathBody(_Body):
-    """One tracked file for a Git page discard.
-
-    Attributes:
-        path: The repo-relative path.
-    """
-
-    path: str
-
-
-class GitCommitBody(_Body):
-    """A Git page commit of the index.
-
-    Attributes:
-        message: The commit message.
-    """
-
-    message: str
-
-
-class GitBranchBody(_Body):
-    """A Git page branch to create or switch to.
-
-    Attributes:
-        name: The branch name.
-        start_point: For a new branch, the revision to cut from; "" is HEAD.
-    """
-
-    name: str
-    start_point: str = ""
-
-
-class GitFetchBody(_Body):
-    """A Git page fetch from one remote.
-
-    Attributes:
-        remote: The remote's name.
-        pull: A pull request's number: its `refs/pull/<n>/head` lands at `<remote>/pr/<n>`.
-            None fetches the remote's branches.
-    """
-
-    remote: str
-    pull: int | None = pydantic.Field(default=None, ge=1)
-
-
-class ConfigSetBody(_Body):
-    """A config write; `unset` removes the key from the target layer instead.
-
-    Attributes:
-        key: The dotted config key.
-        value: The string value parsed by the config writer.
-        repo: Whether to write repo config rather than global config.
-        unset: Whether to remove the setting instead of assigning value.
-    """
-
-    key: str
-    value: str = ""
-    repo: bool = False
-    unset: bool = False
-
-
-def _validation_message(exc: pydantic.ValidationError) -> str:
-    """Return the failed fields as one line (`task: field required`)."""
-    clauses: list[str] = []
-    for err in exc.errors():
-        field = ".".join(str(part) for part in err["loc"]) or "body"
-        msg = err["msg"]
-        clauses.append(f"{field}: {msg[:1].lower()}{msg[1:]}")
-    return "; ".join(clauses)
 
 
 class WebServer(http.server.ThreadingHTTPServer):
@@ -723,7 +312,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self.close_connection = True
                 self._send_json({"error": "chunked bodies are not supported"}, status=411)
                 return
-            limit = _body_limit(path)
+            limit = server_bodies.body_limit(path)
             if self._body_length > limit:
                 self.close_connection = True
                 self._send_json({"error": f"body larger than {limit} bytes"}, status=413)
@@ -742,7 +331,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             raise
         except pydantic.ValidationError as exc:
             # The body was read, so the framing is intact and the connection may stay open.
-            self._send_json({"error": _validation_message(exc)}, status=400)
+            self._send_json({"error": server_bodies.validation_message(exc)}, status=400)
         except files_preview.PreviewError as exc:
             self.close_connection = True
             self._send_bytes(str(exc).encode(), "text/plain; charset=utf-8", status=exc.status)
@@ -858,12 +447,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._route_config_post(path)
             return
         if path == "/api/machine/create":
-            body = MachineCreateBody.model_validate(self._read_body())
+            body = server_bodies.MachineCreateBody.model_validate(self._read_body())
             draft, err = actions.spawn_machine_create(self.cwd, body.task, self.config_paths)
             self._ok_or_err(draft is not None, {"draft": draft}, err)
             return
         if path == "/api/machine/run":
-            body = MachineRunBody.model_validate(self._read_body())
+            body = server_bodies.MachineRunBody.model_validate(self._read_body())
             ok, msg = actions.spawn_machine_run(
                 self.cwd, body.file, self.config_paths, restart=body.restart
             )
@@ -891,7 +480,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             path: The requested route path.
         """
         if path == "/api/parallel_preview":
-            draft = ParallelPreviewBody.model_validate(self._read_body())
+            draft = server_bodies.ParallelPreviewBody.model_validate(self._read_body())
             preview = parallel_preview.describe(
                 draft.text,
                 self.cwd,
@@ -904,7 +493,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
             self._send_json({"preview": preview.text if preview is not None else ""})
             return
-        body = NewWorkBody.model_validate(self._read_body())
+        body = server_bodies.NewWorkBody.model_validate(self._read_body())
         session_dir, message = spawn.spawn_new_work(
             self.cwd,
             body.mode,
@@ -915,7 +504,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 worktree=body.worktree, seed_from=body.seed_from, max_usd=body.max_usd
             ),
             config_paths=self.config_paths,
-            images=_encoded(body.images),
+            images=server_bodies.encoded(body.images),
         )
         session_id = session_dir.name if session_dir is not None else None
         payload = {"session_id": session_id}
@@ -930,7 +519,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._post_not_found(f"no session {session_id!r}")
             return
         if rest == ["fix"]:
-            body = FixManyBody.model_validate(self._read_body())
+            body = server_bodies.FixManyBody.model_validate(self._read_body())
             status, payload = review_routes.fix_many(
                 self.cwd,
                 session_dir,
@@ -955,7 +544,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._read_body()  # drains the body for keep-alive framing
             ok, msg = actions.remove_asks(self.cwd, self.config_paths)
         else:
-            body = PruneBody.model_validate(self._read_body())
+            body = server_bodies.PruneBody.model_validate(self._read_body())
             ok, msg = actions.prune_sessions(
                 self.cwd, delete_squashed=body.delete_squashed, config_paths=self.config_paths
             )
@@ -995,23 +584,35 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         cwd = self.cwd
         try:
             if sub == "stage":
-                payload = {"message": git_model.stage(cwd, GitPathsBody.model_validate(body).paths)}
+                payload = {
+                    "message": git_model.stage(
+                        cwd, server_bodies.GitPathsBody.model_validate(body).paths
+                    )
+                }
             elif sub == "unstage":
                 payload = {
-                    "message": git_model.unstage(cwd, GitPathsBody.model_validate(body).paths)
+                    "message": git_model.unstage(
+                        cwd, server_bodies.GitPathsBody.model_validate(body).paths
+                    )
                 }
             elif sub == "discard":
-                payload = {"message": git_model.discard(cwd, GitPathBody.model_validate(body).path)}
+                payload = {
+                    "message": git_model.discard(
+                        cwd, server_bodies.GitPathBody.model_validate(body).path
+                    )
+                }
             elif sub == "commit":
-                payload = git_model.commit(cwd, GitCommitBody.model_validate(body).message)
+                payload = git_model.commit(
+                    cwd, server_bodies.GitCommitBody.model_validate(body).message
+                )
             elif sub == "branch":
-                branch = GitBranchBody.model_validate(body)
+                branch = server_bodies.GitBranchBody.model_validate(body)
                 payload = {"message": git_model.create_branch(cwd, branch.name, branch.start_point)}
             elif sub == "switch":
-                name = GitBranchBody.model_validate(body).name
+                name = server_bodies.GitBranchBody.model_validate(body).name
                 payload = {"message": git_model.switch(cwd, name)}
             elif sub == "fetch":
-                wanted = GitFetchBody.model_validate(body)
+                wanted = server_bodies.GitFetchBody.model_validate(body)
                 payload = {"message": git_model.fetch(cwd, wanted.remote, wanted.pull)}
             else:
                 self._send_json({"error": f"not found: /api/git/{sub}"}, status=404)
@@ -1033,14 +634,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         try:
             ok, msg = self._config_write(path)
         except validation.ConfigError as exc:
-            self._send_json({"ok": False, "error": _config_invalid("saved", exc)}, status=422)
+            self._send_json(
+                {"ok": False, "error": server_bodies.config_invalid("saved", exc)}, status=422
+            )
             return
         self._ok_or_err(ok, {"message": msg}, msg)
 
     def _config_write(self, path: str) -> tuple[bool, str]:
         """Return a config write's outcome: whether it landed, and its message."""
         if path == "/api/config/entry":
-            body = EntryBody.model_validate(self._read_body())
+            body = server_bodies.EntryBody.model_validate(self._read_body())
             ok, msg = actions.add_entry(
                 self.cwd,
                 body.table,
@@ -1050,7 +653,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 config_paths=self.config_paths,
             )
         elif path == "/api/config/entry/remove":
-            body = EntryRemoveBody.model_validate(self._read_body())
+            body = server_bodies.EntryRemoveBody.model_validate(self._read_body())
             ok, msg = actions.remove_entry(
                 self.cwd,
                 body.table,
@@ -1060,7 +663,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 config_paths=self.config_paths,
             )
         elif path == "/api/config/reviewer":
-            rb = ReviewerBody.model_validate(self._read_body())
+            rb = server_bodies.ReviewerBody.model_validate(self._read_body())
             ok, msg = actions.add_reviewer(
                 self.cwd,
                 rb.model_dump(exclude={"repo"}),
@@ -1068,7 +671,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 config_paths=self.config_paths,
             )
         elif path == "/api/config/reviewer/remove":
-            removal = RemoveReviewerBody.model_validate(self._read_body())
+            removal = server_bodies.RemoveReviewerBody.model_validate(self._read_body())
             ok, msg = actions.remove_reviewer(
                 self.cwd,
                 removal.index,
@@ -1078,13 +681,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 config_paths=self.config_paths,
             )
         elif path == "/api/config/preset":
-            pb = PresetBody.model_validate(self._read_body())
+            pb = server_bodies.PresetBody.model_validate(self._read_body())
             ok, msg = actions.add_preset(self.cwd, pb.name, repo=pb.repo)
         elif path == "/api/config/preset/remove":
-            pb = PresetBody.model_validate(self._read_body())
+            pb = server_bodies.PresetBody.model_validate(self._read_body())
             ok, msg = actions.remove_preset(self.cwd, pb.name)
         else:
-            body = ConfigSetBody.model_validate(self._read_body())
+            body = server_bodies.ConfigSetBody.model_validate(self._read_body())
             if body.unset:
                 ok, msg = actions.unset_config(
                     self.cwd, body.key, repo=body.repo, config_paths=self.config_paths
@@ -1103,7 +706,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             error: The refusal reason on a failed login.
             token: The bearer token on a successful login.
         """
-        body = LoginBody.model_validate(self._read_body())
+        body = server_bodies.LoginBody.model_validate(self._read_body())
         token = self.server.session_token
         if not auth.token_matches(auth.session_token(body.secret), token):
             refusal = "that is not the secret this `agent6 web` was started with"
@@ -1125,21 +728,21 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._under_git_policy(functools.partial(self._session_git_verb, session_id, verb))
             return
         if verb == "steer":
-            body = SteerBody.model_validate(self._read_body())
+            body = server_bodies.SteerBody.model_validate(self._read_body())
             ok, msg = actions.steer(
                 self.cwd,
                 session_id,
                 body.text,
                 config_paths=self.config_paths,
-                images=_encoded(body.images),
+                images=server_bodies.encoded(body.images),
             )
         elif verb == "approve":
-            ab = ApproveBody.model_validate(self._read_body())
+            ab = server_bodies.ApproveBody.model_validate(self._read_body())
             ok, msg = actions.approve(self.cwd, session_id, ab.id, ab.answer)
         elif verb in ("answer", "draft"):
             ok, msg = self._question_post(session_id, verb)
         elif verb == "resume":
-            rb = ResumeBody.model_validate(self._read_body())
+            rb = server_bodies.ResumeBody.model_validate(self._read_body())
             ok, msg = actions.resume_run(
                 self.cwd,
                 session_id,
@@ -1148,10 +751,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 route=rb.model,
                 merge=rb.merge,
                 config_paths=self.config_paths,
-                images=_encoded(rb.images),
+                images=server_bodies.encoded(rb.images),
             )
         elif verb == "stop":
-            sb = StopBody.model_validate(self._read_body())
+            sb = server_bodies.StopBody.model_validate(self._read_body())
             ok, msg = actions.stop_run(self.cwd, session_id, after_turn=sb.after_turn)
         elif verb == "compact":
             self._read_body()
@@ -1183,9 +786,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             Whether the write landed, and the note or the refusal.
         """
         if verb == "draft":
-            db = DraftBody.model_validate(self._read_body())
+            db = server_bodies.DraftBody.model_validate(self._read_body())
             return actions.save_question_draft(self.cwd, session_id, db.id, db.draft)
-        qb = AnswerBody.model_validate(self._read_body())
+        qb = server_bodies.AnswerBody.model_validate(self._read_body())
         if qb.images:
             return False, "an answer takes no image; send the image as an instruction"
         return actions.answer_question(self.cwd, session_id, qb.id, qb.answers)
@@ -1209,22 +812,22 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._post_not_found(f"no machine {name!r}")
             return
         if verb == "poke":
-            pb = MachinePokeBody.model_validate(self._read_body())
+            pb = server_bodies.MachinePokeBody.model_validate(self._read_body())
             ok, msg = actions.machine_poke(self.cwd, name, data=pb.data, message=pb.message)
         elif verb == "stop":
             self._read_body()
             ok, msg = actions.machine_stop(self.cwd, name)
         elif verb == "steer":
-            body = SteerBody.model_validate(self._read_body())
+            body = server_bodies.SteerBody.model_validate(self._read_body())
             ok, msg = actions.machine_steer(self.cwd, name, body.text, state=body.state)
         elif verb == "approve":
-            ab = ApproveBody.model_validate(self._read_body())
+            ab = server_bodies.ApproveBody.model_validate(self._read_body())
             ok, msg = actions.machine_approve(self.cwd, name, ab.id, ab.answer, state=ab.state)
         elif verb == "answer":
-            qb = AnswerBody.model_validate(self._read_body())
+            qb = server_bodies.AnswerBody.model_validate(self._read_body())
             ok, msg = actions.machine_answer(self.cwd, name, qb.id, qb.answers, state=qb.state)
         elif verb == "draft":
-            db = DraftBody.model_validate(self._read_body())
+            db = server_bodies.DraftBody.model_validate(self._read_body())
             ok, msg = actions.machine_save_draft(self.cwd, name, db.id, db.draft, state=db.state)
         else:
             self._post_not_found(f"not found: machine/{name}/{verb}")
@@ -1244,7 +847,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         Args:
             session_id: The run.
         """
-        body = MergeBody.model_validate(self._read_body())
+        body = server_bodies.MergeBody.model_validate(self._read_body())
         end, msg = actions.merge_run(
             self.cwd, session_id, body.method, config_paths=self.config_paths
         )
@@ -1466,7 +1069,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         try:
             self._send_json(model.config_payload(self.cwd, self.config_paths))
         except validation.ConfigError as exc:
-            self._send_json({"error": _config_invalid("opened", exc)}, status=422)
+            self._send_json({"error": server_bodies.config_invalid("opened", exc)}, status=422)
 
     def _send_review_panel(self, review_id: str, sub: str) -> None:
         """Send a review panel: its summary, a file's diff, or a file's text."""

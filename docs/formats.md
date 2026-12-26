@@ -2852,7 +2852,7 @@ Source: `vcs.git.files.TreeFile`.
 
 One image sent with a message, inline.
 
-Source: `ui.web.server.ImageBody`.
+Source: `ui.web.server_bodies.ImageBody`.
 
 - `media_type` (`str`): The image's type as the browser read it.
 - `data` (`str`): The image's bytes in base64.
@@ -2861,7 +2861,7 @@ Source: `ui.web.server.ImageBody`.
 
 The `/api/session/new` body: a session of `mode` on `task`, under a preset and a model.
 
-Source: `ui.web.server.NewWorkBody`.
+Source: `ui.web.server_bodies.NewWorkBody`.
 
 - `mode` (`str`): The session mode to start.
 - `task` (`str`): The operator's task text; empty only with `seed_from` or `images`.
@@ -2876,7 +2876,7 @@ Source: `ui.web.server.NewWorkBody`.
 
 A composer draft to parse without dispatching its tasks.
 
-Source: `ui.web.server.ParallelPreviewBody`.
+Source: `ui.web.server_bodies.ParallelPreviewBody`.
 
 - `text` (`str`): The unsent text.
 - `preset` (`str`): The selected preset override.
@@ -2884,7 +2884,7 @@ Source: `ui.web.server.ParallelPreviewBody`.
 
 ### SteerBody
 
-Source: `ui.web.server.SteerBody`.
+Source: `ui.web.server_bodies.SteerBody`.
 
 - `text` (`str`): The instruction.
 - `state` (`str`): For a machine, the state dir the prompt was rendered from; "" is the newest.
@@ -2892,7 +2892,7 @@ Source: `ui.web.server.SteerBody`.
 
 ### ApproveBody
 
-Source: `ui.web.server.ApproveBody`.
+Source: `ui.web.server_bodies.ApproveBody`.
 
 - `id` (`str`): The prompt's id.
 - `answer` (`Literal['yes', 'no', 'session', 'session-deny', 'deny-unlisted']`): The operator's literal choice. The asking side decides what a session answer grants.
@@ -2902,7 +2902,7 @@ Source: `ui.web.server.ApproveBody`.
 
 An `ask_user` answer: one entry per question, by index.
 
-Source: `ui.web.server.AnswerBody`.
+Source: `ui.web.server_bodies.AnswerBody`.
 
 - `id` (`str`): The question prompt identifier.
 - `answers` (`list[str]`): One answer per question in prompt order.
@@ -2913,7 +2913,7 @@ Source: `ui.web.server.AnswerBody`.
 
 An `ask_user` draft: the operator's unsent answers, one entry per question, by index.
 
-Source: `ui.web.server.DraftBody`.
+Source: `ui.web.server_bodies.DraftBody`.
 
 - `id` (`str`): The question prompt identifier.
 - `draft` (`list[str]`): One entry per question in prompt order, "" for one not drafted.
@@ -2921,7 +2921,7 @@ Source: `ui.web.server.DraftBody`.
 
 ### MergeBody
 
-Source: `ui.web.server.MergeBody`.
+Source: `ui.web.server_bodies.MergeBody`.
 
 - `method` (`str`): The merge method override, empty to use config.
 
@@ -2929,7 +2929,7 @@ Source: `ui.web.server.MergeBody`.
 
 A prune body; `delete_squashed` is the CLI's own opt-in flag.
 
-Source: `ui.web.server.PruneBody`.
+Source: `ui.web.server_bodies.PruneBody`.
 
 - `delete_squashed` (`bool`): Whether to delete branches confirmed squash-merged by their manifests.
 
@@ -2937,7 +2937,7 @@ Source: `ui.web.server.PruneBody`.
 
 A stop body; `after_turn` lets the current turn's results and auto-commit land.
 
-Source: `ui.web.server.StopBody`.
+Source: `ui.web.server_bodies.StopBody`.
 
 - `after_turn` (`bool`): Whether to let the current turn finish before stopping.
 
@@ -2945,7 +2945,7 @@ Source: `ui.web.server.StopBody`.
 
 A resume body; each empty field means as the run recorded.
 
-Source: `ui.web.server.ResumeBody`.
+Source: `ui.web.server_bodies.ResumeBody`.
 
 - `text` (`str`): The continuation instruction, empty to continue without new work.
 - `preset` (`str`): The preset override, empty to use the recorded selection.
@@ -2955,7 +2955,7 @@ Source: `ui.web.server.ResumeBody`.
 
 ### MachineCreateBody
 
-Source: `ui.web.server.MachineCreateBody`.
+Source: `ui.web.server_bodies.MachineCreateBody`.
 
 - `task` (`str`): The machine-authoring task.
 
@@ -2963,7 +2963,7 @@ Source: `ui.web.server.MachineCreateBody`.
 
 A `machine run` body naming a listed machine file.
 
-Source: `ui.web.server.MachineRunBody`.
+Source: `ui.web.server_bodies.MachineRunBody`.
 
 - `file` (`str`): The path of a listed machine definition.
 - `restart` (`bool`): Archive the stopped instance before the run.
@@ -2972,7 +2972,7 @@ Source: `ui.web.server.MachineRunBody`.
 
 A poke body; a JSON `data` payload wins over a `message` string.
 
-Source: `ui.web.server.MachinePokeBody`.
+Source: `ui.web.server_bodies.MachinePokeBody`.
 
 - `message` (`str`): The text message, used when data is null.
 - `data` (`Any`): The JSON message payload, or null to use message.
@@ -2981,7 +2981,7 @@ Source: `ui.web.server.MachinePokeBody`.
 
 The add-entry form's table, name and string fields.
 
-Source: `ui.web.server.EntryBody`.
+Source: `ui.web.server_bodies.EntryBody`.
 
 - `table` (`str`): The named config table's dotted path.
 - `name` (`str`): The entry name.
@@ -2992,7 +2992,7 @@ Source: `ui.web.server.EntryBody`.
 
 The entry, preset and layer named in the removal confirmation.
 
-Source: `ui.web.server.EntryRemoveBody`.
+Source: `ui.web.server_bodies.EntryRemoveBody`.
 
 - `table` (`str`): The named config table's dotted path.
 - `name` (`str`): The entry to remove.
@@ -3003,7 +3003,7 @@ Source: `ui.web.server.EntryRemoveBody`.
 
 The add-reviewer form's four fields and save target.
 
-Source: `ui.web.server.ReviewerBody`.
+Source: `ui.web.server_bodies.ReviewerBody`.
 
 - `focus` (`str`): The reviewer's required focus text.
 - `model` (`str`): A provider/model route, empty to inherit the reviewer role.
@@ -3015,7 +3015,7 @@ Source: `ui.web.server.ReviewerBody`.
 
 Remove a reviewer only from the roster and destination the operator confirmed.
 
-Source: `ui.web.server.RemoveReviewerBody`.
+Source: `ui.web.server_bodies.RemoveReviewerBody`.
 
 - `index` (`int`): The zero-based reviewer position to remove.
 - `repo` (`bool`): Whether to write repo config rather than global config.
@@ -3024,7 +3024,7 @@ Source: `ui.web.server.RemoveReviewerBody`.
 
 ### LoginBody
 
-Source: `ui.web.server.LoginBody`.
+Source: `ui.web.server_bodies.LoginBody`.
 
 - `secret` (`str`): The server secret as typed, normalized before comparison.
 
@@ -3032,7 +3032,7 @@ Source: `ui.web.server.LoginBody`.
 
 A preset table to create or remove.
 
-Source: `ui.web.server.PresetBody`.
+Source: `ui.web.server_bodies.PresetBody`.
 
 - `name` (`str`): The preset name.
 - `repo` (`bool`): Whether to create it in the repo config rather than the global one.
@@ -3041,7 +3041,7 @@ Source: `ui.web.server.PresetBody`.
 
 A Fix of several findings, or of every open one without a queued Fix.
 
-Source: `ui.web.server.FixManyBody`.
+Source: `ui.web.server_bodies.FixManyBody`.
 
 - `finding_ids` (`tuple[str, ...]`): The findings to fix, in order; empty with `all_open`.
 - `all_open` (`bool`): Fix every open finding without a queued Fix.
@@ -3052,7 +3052,7 @@ Source: `ui.web.server.FixManyBody`.
 
 Files for a Git page stage or unstage.
 
-Source: `ui.web.server.GitPathsBody`.
+Source: `ui.web.server_bodies.GitPathsBody`.
 
 - `paths` (`tuple[str, ...]`): The repo-relative paths, at least one.
 
@@ -3060,7 +3060,7 @@ Source: `ui.web.server.GitPathsBody`.
 
 One tracked file for a Git page discard.
 
-Source: `ui.web.server.GitPathBody`.
+Source: `ui.web.server_bodies.GitPathBody`.
 
 - `path` (`str`): The repo-relative path.
 
@@ -3068,7 +3068,7 @@ Source: `ui.web.server.GitPathBody`.
 
 A Git page commit of the index.
 
-Source: `ui.web.server.GitCommitBody`.
+Source: `ui.web.server_bodies.GitCommitBody`.
 
 - `message` (`str`): The commit message.
 
@@ -3076,7 +3076,7 @@ Source: `ui.web.server.GitCommitBody`.
 
 A Git page branch to create or switch to.
 
-Source: `ui.web.server.GitBranchBody`.
+Source: `ui.web.server_bodies.GitBranchBody`.
 
 - `name` (`str`): The branch name.
 - `start_point` (`str`): For a new branch, the revision to cut from; "" is HEAD.
@@ -3085,7 +3085,7 @@ Source: `ui.web.server.GitBranchBody`.
 
 A Git page fetch from one remote.
 
-Source: `ui.web.server.GitFetchBody`.
+Source: `ui.web.server_bodies.GitFetchBody`.
 
 - `remote` (`str`): The remote's name.
 - `pull` (`int | None`): A pull request's number: its `refs/pull/<n>/head` lands at `<remote>/pr/<n>`. None fetches the remote's branches.
@@ -3094,7 +3094,7 @@ Source: `ui.web.server.GitFetchBody`.
 
 A config write; `unset` removes the key from the target layer instead.
 
-Source: `ui.web.server.ConfigSetBody`.
+Source: `ui.web.server_bodies.ConfigSetBody`.
 
 - `key` (`str`): The dotted config key.
 - `value` (`str`): The string value parsed by the config writer.

@@ -30,6 +30,7 @@ from agent6.config import model as config_model
 from agent6.sessions import layout, manifest
 from agent6.ui import spawn
 from agent6.ui.web import server as web_server
+from agent6.ui.web import server_bodies
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -404,7 +405,7 @@ def test_route_sets_name_dispatched_routes(
         assert f"/api/draft/{DRAFT}/{sub}" in gets
     for sub in web_server._SESSION_GIT_VIEWS:
         assert f"/api/session/{RUN}" + (f"/{sub}" if sub else "") in gets
-    for verb in (*web_server._IMAGE_VERBS, *web_server._SESSION_GIT_VERBS):
+    for verb in (*server_bodies.IMAGE_VERBS, *web_server._SESSION_GIT_VERBS):
         assert f"/api/session/{RUN}/{verb}" in posts
     assert _unswept(list(routes)) == set()
 

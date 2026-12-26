@@ -32,6 +32,7 @@ from agent6.sessions import process, shells
 from agent6.ui import spawn
 from agent6.ui.cli import entry as cli_entry
 from agent6.ui.web import server as web_server
+from agent6.ui.web import server_bodies
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel import wire
 from tests import child_env, child_patch_env
@@ -3271,7 +3272,7 @@ def test_the_entry_route_refuses_unknown_fields(server: tuple[web_server.WebServ
 
 def test_reviewer_body_has_one_route_field() -> None:
     """The add-reviewer payload carries a qualified model without a provider field."""
-    body = web_server.ReviewerBody.model_validate({"focus": "tests", "model": "p/vendor/id"})
+    body = server_bodies.ReviewerBody.model_validate({"focus": "tests", "model": "p/vendor/id"})
     assert body.model_dump() == {
         "focus": "tests",
         "model": "p/vendor/id",
