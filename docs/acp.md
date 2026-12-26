@@ -283,8 +283,8 @@ The list stays in the ACP conversation: child runs, CLI resumes and detached res
 - Setup accepts `configOptions` in order: each entry names a `configId` and `value` with `type: "id"` (the default in v1).
   A malformed entry or duplicate id rejects setup with `-32602` before any pick applies.
   Unsupported picks are ignored; the reply shows the actual values.
-- `model` (category `model`): the routes the configured providers offer, the list every other front-end's picker offers.
-  Its current value is the route the next prompt runs: the picked one, else the one the run recorded, else the config's.
+- `model` (category `model`): the roles you added, each with its model as the description, then the routes the configured providers offer.
+  Its current value is what the next prompt runs: the picked one, else the role or the route the run recorded, else the config's route.
 - `effort` (category `thought_level`): `inherit`, which picks none (a run keeps the effort it recorded, and a new one takes the config's), then `auto`, `off`, `low`, `medium`, `high`, `xhigh` and `max`
 - `session/set_config_option` picks a value for that session alone and answers with the complete list.
   The pick applies from the next prompt, a prompt that resumes the run included.

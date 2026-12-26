@@ -124,23 +124,6 @@ def added_roles(cfg: config_model.Config) -> dict[str, str]:
     return {role: role_route(cfg, role) for role in added}
 
 
-def available_routes(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> list[str]:
-    """Return `route_choices` for the config a hub at a directory runs under.
-
-    Args:
-        cwd: The hub's directory.
-        config_paths: The `--config` files in command-line order.
-
-    Returns:
-        The routes, or [] on any config error.
-    """
-    try:
-        cfg = layer.load_effective(cwd, config_paths).config
-    except validation.ConfigError:
-        return []
-    return route_choices(cfg)
-
-
 def default_preset(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> str:
     """Return the preset the config at a directory selects.
 
@@ -155,30 +138,6 @@ def default_preset(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) ->
         return layer_presets.preset_catalog(cwd, config_paths).selected
     except validation.ConfigError:
         return ""
-
-
-def default_route(
-    cwd: pathlib.Path,
-    config_paths: tuple[pathlib.Path, ...],
-    mode: str,
-    preset: str | kinds.RankedPreset,
-) -> str:
-    """Return the route a session of a mode runs under a preset from the config alone.
-
-    Args:
-        cwd: The hub's directory.
-        config_paths: The `--config` files in command-line order.
-        mode: The session mode.
-        preset: The picked or recorded preset to load under; "" for the config's choice.
-
-    Returns:
-        The route, or "" on any config error or an unset role.
-    """
-    try:
-        cfg = layer.load_effective(cwd, config_paths, preset=preset).config
-    except validation.ConfigError:
-        return ""
-    return role_route(cfg, kinds.session_kind(mode).role)
 
 
 def cap_label(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], preset: str) -> str:
@@ -201,37 +160,6 @@ def cap_label(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...], preset:
     source = effective.sources["budget.max_usd"]
     origin = "--config" if source.startswith("flag (") else source
     return f"{amount} ({origin})"
-
-
-def session_route(
-    cwd: pathlib.Path,
-    config_paths: tuple[pathlib.Path, ...],
-    mode: str,
-    session_dir: pathlib.Path | None,
-) -> str:
-    """Return the route a session's next execution runs when no flag names one.
-
-    Args:
-        cwd: The session's directory.
-        config_paths: The `--config` files in command-line order.
-        mode: The session mode.
-        session_dir: The session's record; None before its first execution.
-
-    Returns:
-        The route the record holds, which a resume replays, else the config's route for the
-        mode; "" on any config error or an unset role.
-    """
-    replayed: str | kinds.RankedPreset = ""
-    if session_dir is not None:
-        try:
-            manifest = sessions_manifest.read_manifest(session_dir)
-        except sessions_manifest.ManifestError:
-            pass
-        else:
-            if (driver := manifest.models.driver) is not None:
-                return f"{driver.provider}/{driver.model}"
-            replayed = manifest.harness.ranked_preset
-    return default_route(cwd, config_paths, mode, replayed)
 
 
 def default_label(name: str, *, recorded: bool = False) -> str:
@@ -257,6 +185,30 @@ def _resumed(session_dir: pathlib.Path | None) -> sessions_manifest.SessionManif
     except sessions_manifest.ManifestError:
         return None
     return record
+
+
+def _next_config(
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    preset: str,
+    record: sessions_manifest.SessionManifest | None,
+) -> config_model.Config | None:
+    """Return the config a next execution loads, under the picked preset or the recorded one.
+
+    Args:
+        cwd: The session's directory.
+        config_paths: The `--config` files in command-line order.
+        preset: The picked preset, or "".
+        record: The record it replays; None for a new session.
+
+    Returns:
+        The config, or None when it does not load.
+    """
+    under = preset or (record.harness.ranked_preset if record is not None else "")
+    try:
+        return layer.load_effective(cwd, config_paths, preset=under).config
+    except validation.ConfigError:
+        return None
 
 
 def resume_preset_label(
@@ -301,16 +253,73 @@ def model_rows(
         A config that does not load leaves the first row alone.
     """
     record = _resumed(session_dir)
-    under = preset or (record.harness.ranked_preset if record is not None else "")
-    try:
-        cfg = layer.load_effective(cwd, config_paths, preset=under).config
-    except validation.ConfigError:
-        return [Row("", _model_default(None, record, mode))]
+    cfg = _next_config(cwd, config_paths, preset, record)
+    first = Row("", _model_default(cfg, record, mode))
+    if cfg is None:
+        return [first]
     return [
-        Row("", _model_default(cfg, record, mode)),
+        first,
         *(Row(role, f"{role} ({route or 'none'})") for role, route in added_roles(cfg).items()),
         *(Row(route, route) for route in route_choices(cfg)),
     ]
+
+
+def _driver_route(
+    cfg: config_model.Config | None, record: sessions_manifest.SessionManifest | None, mode: str
+) -> str:
+    """Return the `provider/model` an execution runs when no flag names one.
+
+    Args:
+        cfg: The config it loads; None when that does not load.
+        record: The record it replays; None for a new session.
+        mode: The mode of a new session.
+
+    Returns:
+        The recorded route, else the config's for the mode, or "" when neither names one.
+    """
+    if record is not None and (driver := record.models.driver) is not None:
+        return f"{driver.provider}/{driver.model}"
+    role = kinds.session_kind(record.mode if record is not None else mode).role
+    return role_route(cfg, role) if cfg is not None else ""
+
+
+def model_values(
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    *,
+    mode: str,
+    session_dir: pathlib.Path | None,
+    picked: str = "",
+) -> tuple[str, dict[str, str]]:
+    """Return the model a session's next execution runs, and what can be picked in its place.
+
+    Args:
+        cwd: The session's directory.
+        config_paths: The `--config` files in command-line order.
+        mode: The mode of a session without a record.
+        session_dir: The session's record; None before its first execution.
+        picked: The role or route picked for the next execution, or "".
+
+    Returns:
+        What runs: the pick, else the recorded role when that is not the mode's own, else the
+        recorded route, else the config's; "" when none names a model. Then a description of each
+        value to pick: the model of each role the operator added, then "" for each route. What
+        runs is always one of them; a role the config lacks reads `not in the config`.
+    """
+    record = _resumed(session_dir)
+    cfg = _next_config(cwd, config_paths, "", record)
+    ran = record is not None and record.models.driver is not None
+    route = _driver_route(cfg, record, mode)
+    current = picked or (record.picked_role if record is not None and ran else "") or route
+    roles = added_roles(cfg) if cfg is not None else {}
+    routes = set(route_choices(cfg)) if cfg is not None else set[str]()
+    if "/" in current:
+        routes.add(current)
+    elif current and current not in roles:
+        held = cfg is None or current in cfg.models.roles
+        named = role_route(cfg, current) if cfg is not None and held else route
+        roles[current] = named if held else "not in the config"
+    return current, dict(sorted(roles.items())) | dict.fromkeys(sorted(routes), "")
 
 
 def _model_default(
@@ -327,11 +336,9 @@ def _model_default(
         The recorded model, behind the recorded role when that is not the mode's own; without a
         recorded model, the config's.
     """
-    driver = record.models.driver if record is not None else None
-    if record is None or driver is None:
-        role = kinds.session_kind(record.mode if record is not None else mode).role
-        return default_label(role_route(cfg, role) if cfg is not None else "")
-    route = f"{driver.provider}/{driver.model}"
+    route = _driver_route(cfg, record, mode)
+    if record is None or record.models.driver is None:
+        return default_label(route)
     if not (role := record.picked_role):
         return default_label(route, recorded=True)
     if cfg is not None and role not in cfg.models.roles:

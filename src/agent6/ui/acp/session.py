@@ -72,8 +72,8 @@ class Session:
         closed: The editor closed the conversation while a prompt was in flight; the
             cancelled prompt still answers, then the entry goes.
         settled: Called once a closed conversation's execution has ended.
-        model: The route the editor picked for this session's next prompts; "" runs the
-            recorded or configured one.
+        model: The role or route the editor picked for the next prompt; "" runs the recorded or
+            configured one. An execution that starts records it, and it is cleared.
         effort: The effort the editor picked; None takes the config's.
         pending_title: The editor title until the run directory exists.
         title_lock: Orders a rename against the journal tail announcing the title.

@@ -48,16 +48,18 @@ def config_options(
         config_paths: The `--config FILE` layers in command-line order.
         session_dir: The session's recorded run; None before its first prompt.
         mode: The session mode, whose role the options set.
-        model: The route picked for the session, or "".
+        model: The role or route picked for the next prompt, or "".
         effort: The effort picked for the session; None takes the config's.
 
     Returns:
-        Two flat selects. The model's current value is the route the next prompt runs: the
-        picked one, else the run's recorded one, else the config's. No option when none of
-        the three names a route.
+        Two flat selects. The model's current value is what the next prompt runs: the picked
+        role or route, else what the run recorded, else the config's route. No option when
+        none of the three names one.
     """
-    route = model or choices.session_route(cwd, config_paths, mode, session_dir)
-    if not route:
+    current, values = choices.model_values(
+        cwd, config_paths, mode=mode, session_dir=session_dir, picked=model
+    )
+    if not current:
         return []
     schema = config_view.field_schema(harness_config.RoleModel, ["effort"])
     meanings: dict[str, str] = schema.choice_meanings if schema is not None else {}
@@ -65,13 +67,15 @@ def config_options(
         {
             "configId": MODEL,
             "name": "Model",
-            "description": "The worker's provider/model route, from the next prompt.",
+            "description": (
+                "The role you added or the provider/model the session runs, from the next prompt."
+            ),
             "category": "model",
             "type": "select",
-            "currentValue": route,
+            "currentValue": current,
             "options": [
-                {"value": choice, "name": choice}
-                for choice in sorted({*choices.available_routes(cwd, config_paths), route})
+                {"value": value, "name": value} | ({"description": about} if about else {})
+                for value, about in values.items()
             ],
         },
         {

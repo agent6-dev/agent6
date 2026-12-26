@@ -21,8 +21,9 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.models import cache
+from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.ui.acp import runner
+from agent6.ui.acp import rpc, runner
 from agent6.ui.acp import server as acp_server
 from tests.acp import schema_check
 
@@ -471,3 +472,187 @@ def test_an_option_agent6_changed_is_told_to_the_editor(
     assert [o["id"] for o in options] == [o["id"] for o in before]
     assert "anthropic/newly-listed-model" in [c["value"] for c in options[0]["options"]]
     assert editor.set(session_id, "effort", "low")["result"]["configOptions"][0] == options[0]
+
+
+_ROLES = """
+[models.small]
+model = "anthropic/small-model"
+effort = "low"
+
+[models.deep]
+model = "anthropic/deep-model"
+effort = "high"
+"""
+_MODELS = [
+    {"value": f"anthropic/{name}-model", "name": f"anthropic/{name}-model"}
+    for name in ("deep", "default", "other", "small", "worker")
+]
+
+
+class _Runs:
+    """Executions that end at once, after the start row the real one journals.
+
+    Attributes:
+        built: The worker's route and effort of each execution, and the role that names its keys.
+        refuses: End before the start row, as a refusal does.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.built: list[tuple[str, str | None, str]] = []
+        self.refuses = False
+
+        def _execution(
+            cfg: config_model.Config,
+            layout: sessions_layout.SessionLayout,
+            *_a: object,
+            execution_id: str,
+            **_k: object,
+        ) -> execution.ExecutionEnd:
+            self.built.append((*_worker(cfg), cfg.models.driver_role("worker")))
+            if not self.refuses:
+                row = {"type": "session.resume", "mode": "run", "execution_id": execution_id}
+                with layout.logs_path.open("a", encoding="utf-8") as log:
+                    log.write(json.dumps(row) + "\n")
+            return execution.ExecutionEnd(2 if self.refuses else 0)
+
+        monkeypatch.setattr(execution, "run_execution", _execution)
+        monkeypatch.setattr(session_runtime, "select_isolation", _unconfined)
+        monkeypatch.setattr(session_setup, "check_provider_keys", _nothing)
+
+
+def _role(value: str, description: str) -> dict[str, str]:
+    return {"value": value, "name": value, "description": description}
+
+
+def test_the_model_option_lists_the_added_roles_and_a_session_runs_as_a_picked_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The option listed models only, and showed the model of a session that ran as a role."""
+    editor = _Editor(tmp_path, monkeypatch)
+    editor.config.write_text(_CONFIG + _ROLES, encoding="utf-8")
+    runs = _Runs(monkeypatch)
+    repo = _repo(tmp_path / "repo")
+    _recorded_run(repo, "run-AAAA11")
+    params = {"sessionId": "run-AAAA11", "cwd": str(repo)}
+    opened = editor.call("session/resume", params)["result"]
+    assert not schema_check.errors("ResumeSessionResponse", opened), opened
+    roles = [_role("deep", "anthropic/deep-model"), _role("small", "anthropic/small-model")]
+    before = {
+        "id": "model",
+        "name": "Model",
+        "description": (
+            "The role you added or the provider/model the session runs, from the next prompt."
+        ),
+        "category": "model",
+        "type": "select",
+        "currentValue": "anthropic/worker-model",
+        "options": [*roles, *_MODELS],
+    }
+    assert opened["configOptions"][0] == before
+    assert editor.new(repo)[1][0] == before
+
+    picked = editor.set("run-AAAA11", "model", "small")["result"]["configOptions"][0]
+    assert picked == {**before, "currentValue": "small"}
+    session = editor.sessions.get(params)
+    assert editor.bridge.run(session, "carry on") == "end_turn"
+    assert runs.built == [("anthropic/small-model", "low", "small")]
+    assert editor.bridge.config_options(session)[0]["currentValue"] == "small"
+    assert session.model == ""  # the record holds it: no later prompt picks it again
+
+    # The role names another model by now; the session keeps the one it recorded.
+    moved = _ROLES.replace("small-model", "other-model")
+    editor.config.write_text(_CONFIG + moved, encoding="utf-8")
+    assert editor.bridge.run(session, "and again") == "end_turn"
+    assert runs.built[-1] == ("anthropic/small-model", "low", "small")
+    editor.set("run-AAAA11", "model", "small")
+    assert editor.bridge.run(session, "on its new model") == "end_turn"
+    assert runs.built[-1] == ("anthropic/other-model", "low", "small")
+
+
+def test_a_new_run_keeps_the_role_its_first_prompt_picked(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = _Editor(tmp_path, monkeypatch)
+    editor.config.write_text(_CONFIG + _ROLES, encoding="utf-8")
+    runs = _Runs(monkeypatch)
+    session_id, _options = editor.new(_repo(tmp_path / "repo"))
+    editor.set(session_id, "model", "deep")
+    session = editor.sessions.get({"sessionId": session_id})
+
+    assert editor.bridge.run(session, "do the thing") == "end_turn"
+
+    assert runs.built == [("anthropic/deep-model", "high", "deep")]
+    assert session.model == ""
+    assert editor.bridge.config_options(session)[0]["currentValue"] == "deep"
+
+
+def test_a_prompt_refused_before_its_execution_leaves_the_pick(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = _Editor(tmp_path, monkeypatch)
+    editor.config.write_text(_CONFIG + _ROLES, encoding="utf-8")
+    runs = _Runs(monkeypatch)
+    runs.refuses = True
+    repo = _repo(tmp_path / "repo")
+    _recorded_run(repo, "run-AAAA11")
+    params = {"sessionId": "run-AAAA11", "cwd": str(repo)}
+    editor.call("session/resume", params)
+    editor.set("run-AAAA11", "model", "anthropic/other-model")
+    session = editor.sessions.get(params)
+
+    with pytest.raises(rpc.RpcError):
+        editor.bridge.run(session, "carry on")
+
+    assert session.model == "anthropic/other-model"
+    assert editor.bridge.config_options(session)[0]["currentValue"] == "anthropic/other-model"
+    runs.refuses = False
+    assert editor.bridge.run(session, "carry on") == "end_turn"
+    assert session.model == ""
+
+
+@pytest.mark.parametrize(
+    ("role", "config", "description"),
+    [
+        ("tester", _CONFIG + _ROLES, "not in the config"),
+        ("reviewer", _CONFIG + _ROLES, "anthropic/default-model"),
+        ("tester", "[models", "anthropic/recorded-model"),
+    ],
+)
+def test_a_recorded_role_the_list_would_not_hold_is_in_it_as_the_current_value(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    role: str,
+    config: str,
+    description: str,
+) -> None:
+    """One the config lost, a built-in one, and one no config that loads can speak for."""
+    editor = _Editor(tmp_path, monkeypatch)
+    repo = _repo(tmp_path / "repo")
+    driver = {"provider": "anthropic", "model": "recorded-model"}
+    _recorded_run(repo, "run-CCCC33", models={"driver": driver, "driver_role": role})
+    params = {"sessionId": "run-CCCC33", "cwd": str(repo)}
+    editor.call("session/resume", params)
+    editor.config.write_text(config, encoding="utf-8")
+
+    model = editor.bridge.config_options(editor.sessions.get(params))[0]
+
+    assert model["currentValue"] == role
+    entry = next(choice for choice in model["options"] if choice["value"] == role)
+    assert entry == _role(role, description)
+    values = [choice["value"] for choice in model["options"] if "description" in choice]
+    assert values == (["tester"] if config == "[models" else sorted(["deep", "small", role]))
+
+
+def test_a_recorded_session_lists_the_roles_of_its_own_preset(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next prompt runs under the recorded preset, so its roles are the ones to pick."""
+    editor = _Editor(tmp_path, monkeypatch)
+    preset = '[presets.team.models.tester]\nmodel = "anthropic/tester-model"\n'
+    editor.config.write_text(_CONFIG + preset, encoding="utf-8")
+    repo = _repo(tmp_path / "repo")
+    _recorded_run(repo, "run-DDDD44", harness={"preset": "team", "preset_source": "flag"})
+    opened = editor.call("session/resume", {"sessionId": "run-DDDD44", "cwd": str(repo)})
+
+    first = opened["result"]["configOptions"][0]["options"][0]
+    assert first == _role("tester", "anthropic/tester-model")

@@ -38,7 +38,7 @@
     {
      "id": "model",
      "name": "Model",
-     "description": "The worker's provider/model route, from the next prompt.",
+     "description": "The role you added or the provider/model the session runs, from the next prompt.",
      "category": "model",
      "type": "select",
      "currentValue": "local/x",
