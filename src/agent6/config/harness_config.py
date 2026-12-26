@@ -611,8 +611,9 @@ class CompactionConfig(pydantic.BaseModel):
     elision_gists: bool = pydantic.Field(
         default=True,
         description=(
-            "Replace a large `read_file` result with a model-written gist before a bare "
-            "placeholder; gists go too under continued pressure; `false`: placeholders at once"
+            "Replace a large `read_file` result of a text file with a model-written gist before "
+            "a bare placeholder; gists go too under continued pressure; `false`: placeholders at "
+            "once"
         ),
     )
 

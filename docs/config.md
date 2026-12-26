@@ -101,7 +101,7 @@ Only local compaction uses `summarizer`, `elision_gists` and the `keep_` setting
 | `keep_recent_chars` | `80000` | At a local restart, the character cap shared by kept messages and recent turns; the newest turn stays whole even past the cap; `0`: keep nothing optional |
 | `keep_thinking_turns` | `-1` | Newest assistant turns that keep their thinking when local compaction rewrites results or restarts; `-1`: all; else at least `1`, which keeps signed thinking with an in-flight tool call |
 | `summary_max_tokens` | `2048` | Output-token cap for either summary writer and for gist distillation; smaller caps overridden by a reasoning model's per-call floor for reasoning tokens; no cap accepted by the chatgpt backend |
-| `elision_gists` | `true` | Replace a large `read_file` result with a model-written gist before a bare placeholder; gists go too under continued pressure; `false`: placeholders at once |
+| `elision_gists` | `true` | Replace a large `read_file` result of a text file with a model-written gist before a bare placeholder; gists go too under continued pressure; `false`: placeholders at once |
 
 ## `[container]`
 
