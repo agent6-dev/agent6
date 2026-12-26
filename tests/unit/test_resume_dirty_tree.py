@@ -961,8 +961,8 @@ def test_resume_names_the_files_the_operator_kept_in_the_tree_to_the_model(
     assert rc == 0
     told = [t for t in _user_texts(prov.requests[0]) if "since the last execution" in t]
     assert told == [
-        '<harness topic="resume">The operator changed a.py, "b\\nc.py" since the last execution'
-        " and left the edits uncommitted in the working tree.</harness>"
+        '<harness topic="resume">a.py, "b\\nc.py" changed outside this run since the last'
+        " execution; the edits are uncommitted in the working tree.</harness>"
     ]
     assert (repo / "a.py").read_text(encoding="utf-8") == "x = 2\n"
 
@@ -971,16 +971,16 @@ def test_resume_names_the_files_the_operator_kept_in_the_tree_to_the_model(
 @pytest.mark.parametrize(
     ("change", "told"),
     [
-        ("commit a.py", "a.py since the last execution."),
+        ("commit a.py", "a.py changed outside this run since the last execution."),
         (
             "commit a.py, edit b.py",
-            "a.py, b.py since the last execution and left the edits to b.py uncommitted in the"
-            " working tree.",
+            "a.py, b.py changed outside this run since the last execution; the edits to b.py are"
+            " uncommitted in the working tree.",
         ),
         (
             "stage a rename",
-            "b.py, b.rst since the last execution and left the edits uncommitted in the working"
-            " tree.",
+            "b.py, b.rst changed outside this run since the last execution; the edits are"
+            " uncommitted in the working tree.",
         ),
     ],
 )
@@ -1006,7 +1006,7 @@ def test_resume_calls_only_what_differs_from_head_uncommitted(
 
     assert rc == 0
     assert [t for t in _user_texts(prov.requests[0]) if "since the last execution" in t] == [
-        f'<harness topic="resume">The operator changed {told}</harness>'
+        f'<harness topic="resume">{told}</harness>'
     ]
 
 

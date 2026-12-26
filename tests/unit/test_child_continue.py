@@ -8,6 +8,7 @@ import pytest
 
 from agent6 import child_records, directive, kinds
 from agent6.harness import loop_conversation, loop_state
+from agent6.harness.parallel import continuation as child_continuation
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import work as child_work
 from agent6.sessions import child_dispatch
@@ -74,6 +75,26 @@ def test_a_parent_continues_its_stopped_child(tmp_path: pathlib.Path, control: s
         assert (repo / "child.txt").exists()
     assert "test complete" in str(conversation.to_wire())
     assert not dispatcher.settle(conversation, 4)
+
+
+@pytest.mark.parametrize("missing", ["permission", "spawner"])
+def test_a_session_that_starts_no_child_says_that_it_continues_none(
+    tmp_path: pathlib.Path, missing: str
+) -> None:
+    """It said that a continuation was unavailable, not which session refused it."""
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    children = background._Children(repo, "parent")
+    dispatcher = background._harness(
+        repo, tmp_path / "parent", None, children, max_turns=10
+    ).parallel
+    if missing == "permission":
+        dispatcher.authority = dataclasses.replace(dispatcher.authority, work=False)
+    else:
+        dispatcher.child_spawner = None
+    with pytest.raises(tool_errors.ToolError) as refused:
+        child_continuation.start(dispatcher, "root-p1-l1", "go on")
+    assert str(refused.value) == "this session cannot continue a child"
 
 
 @pytest.mark.parametrize("control", ["agent6", "model"])

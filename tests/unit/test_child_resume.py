@@ -176,7 +176,7 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
     )
     assert "its kept clone" in json.dumps(parents[4]["messages"])
     stopped = json.dumps(parents[3]["messages"])
-    assert "conversation at last call: 1 tokens; last ran" in stopped
+    assert "input of its last request: 1 tokens; last ran" in stopped
     assert "last ran: unknown" not in stopped
     if control == "model" and committed:
         # `CHILD_HEAD_RULE` holds for a stopped child: its clone was on a detached HEAD.
@@ -493,6 +493,29 @@ def test_child_launch_requires_a_plain_git_directory(
     (clone / ".git" / "commondir").write_text(".\n", encoding="utf-8")
     with pytest.raises(child_launch.LaunchError, match="independent child clone"):
         child_launch.CloneReceipt.capture(clone)
+
+
+def test_a_child_whose_saved_state_is_unreadable_says_so(
+    tmp_path: pathlib.Path, retained_child: child_records.ChildSpec
+) -> None:
+    """The words behind the child's id called the file a conversation snapshot."""
+    repo = tmp_path / "repo"
+    state = paths.state_dir(repo)
+    directory = child_wait.child_dir(state, retained_child.session_id, mode=retained_child.mode)
+    lineage = {"parent": "root", "group": "root-p1", "number": 1}
+    record = {"version": 0, "session_id": retained_child.session_id, "mode": "run"}
+    (directory / "manifest.json").write_text(json.dumps({**record, "parallel": lineage}))
+    (directory / "loop_state.json").write_text("not json")
+    with pytest.raises(child_launch.LaunchError) as refused:
+        child_resume.inspect(
+            retained_child,
+            child_records.ChildContinuation(1, "go on"),
+            origin=repo,
+            group="root-p1",
+            parent="root",
+            record_state=state,
+        )
+    assert str(refused.value).startswith("its saved run state cannot be read: ")
 
 
 def test_parent_does_not_rebind_a_continuation_to_a_replaced_clone(

@@ -32,7 +32,7 @@ from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as cli
 
 # Only the words for a stopped child hold this clause.
-_STOPPED = "conversation at last call"
+_STOPPED = "input of its last request"
 
 
 @pytest.mark.parametrize("failed_import", [False, True], ids=["stopped", "import failed"])

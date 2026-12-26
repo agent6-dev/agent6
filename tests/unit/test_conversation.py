@@ -134,7 +134,7 @@ def test_trailing_tool_use_message_is_accepted() -> None:
                     "content": [{"type": "tool_result", "tool_use_id": "t9", "content": "x"}],
                 }
             ],
-            "out of order",
+            "which is not the next open call",
         ),
         (
             [
@@ -144,7 +144,7 @@ def test_trailing_tool_use_message_is_accepted() -> None:
                     "content": [{"type": "tool_result", "tool_use_id": "t2", "content": "x"}],
                 },
             ],
-            "out of order",
+            "which is not the next open call",
         ),
         (
             [

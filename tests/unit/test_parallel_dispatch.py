@@ -228,7 +228,7 @@ def test_the_end_notice_gives_the_childs_report_and_the_merge_notice_gives_its_o
     stopped = _res("stopped", stopped_by="budget", commits=2)
     assert parallel_merge.end_notice(stopped) == (
         "[parallel] child child-1 stopped at the run's budget, not merged;"
-        " agent6/child-1 holds 2 commits; conversation at last call: unknown; last ran: unknown."
+        " agent6/child-1 holds 2 commits; input of its last request: unknown; last ran: unknown."
     )
     assert parallel_merge.end_notice(_res("failed", error="failed", ref="", commits=0)) == (
         "[parallel] child child-1 ended without a result (failed);"
@@ -384,9 +384,9 @@ def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
     assert text.splitlines() == [
         "[parallel] group p1 complete (2 child(ren)):",
         "  - a: stopped at the run's budget, not merged; no commit imported;"
-        " conversation at last call: unknown; last ran: unknown.",
+        " input of its last request: unknown; last ran: unknown.",
         "  - b: stopped by its parent, not merged; agent6/b holds 3 commits;"
-        " conversation at last call: unknown; last ran: unknown.",
+        " input of its last request: unknown; last ran: unknown.",
         "Every child stopped: nothing merged.",
     ]
     merged = _merge("merged", "c", sha="abc123def4567")
@@ -395,7 +395,7 @@ def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
     )
     assert parallel_merge.merge_words(busy) == (
         "stopped by its parent, not merged; agent6/b holds 3 commits;"
-        " conversation at last call: unknown; last ran: unknown"
+        " input of its last request: unknown; last ran: unknown"
     )
 
 
@@ -481,12 +481,12 @@ def test_a_children_result_carries_its_finish_summary(tmp_path: pathlib.Path) ->
     assert parallel_merge.end_notice(res).splitlines()[0] == (
         "[parallel] child done stopped, not merged; no commit imported;"
         f" kept clone: {tmp_path};"
-        " conversation at last call: unknown; last ran: unknown."
+        " input of its last request: unknown; last ran: unknown."
     )
     returned = child_records.ReturnedChild("done", res.end, child_records.ChildMerge("no_changes"))
     assert parallel_merge.summary_text(_dispatch(), [returned]).splitlines()[1:] == [
         f"  - done: stopped, not merged; no commit imported; kept clone: {tmp_path};"
-        " conversation at last call: unknown; last ran: unknown.",
+        " input of its last request: unknown; last ran: unknown.",
         "Every child stopped: nothing merged.",
     ]
 

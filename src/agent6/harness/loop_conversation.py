@@ -965,7 +965,7 @@ def _parse_user_block(
 
     Raises:
         ValueError: The block is not a plain text or tool_result block, or answers
-            a tool_use out of order.
+            a tool_use that is not the next open call.
     """
     keys = set(block) - {"cache_control", "outputs"}
     outputs = block.get("outputs", [])
@@ -1022,7 +1022,8 @@ def _parse_user_block(
             raise ValueError(f"malformed conversation: {where} is not a plain tool_result block")
         if not pending or pending[0].id != tool_use_id:
             raise ValueError(
-                f"malformed conversation: {where} answers tool_use {tool_use_id!r} out of order"
+                f"malformed conversation: {where} answers tool_use {tool_use_id!r}, which is not"
+                " the next open call"
             )
         call = pending.pop(0)
         text, image = _parse_result_content(content, call)
@@ -1066,11 +1067,11 @@ def _parse_result_content(
         or not isinstance(encoded := source["data"], str)
         or not isinstance(media_type := source["media_type"], str)
     ):
-        raise ValueError("malformed conversation: invalid image source")
+        raise ValueError("malformed conversation: invalid media source")
     try:
         data = base64.b64decode(encoded, validate=True)
     except ValueError as exc:
-        raise ValueError("malformed conversation: invalid image base64") from exc
+        raise ValueError("malformed conversation: invalid media base64") from exc
     path = str(call.input.get("path", "")) if json_shape.is_object(call.input) else ""
     attachment = kinds.MediaAttachment(data, media_type, path)
     if attachment.modality != media_block["type"]:

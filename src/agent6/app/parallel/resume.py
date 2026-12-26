@@ -184,9 +184,7 @@ def inspect(  # noqa: PLR0912  # each refusal names the missing evidence
     try:
         snapshot = loop_snapshot.load_session_snapshot(directory / "loop_state.json")
     except (ValueError, OSError) as exc:
-        raise child_launch.LaunchError(
-            f"child conversation snapshot missing or unreadable: {exc}"
-        ) from exc
+        raise child_launch.LaunchError(f"its saved run state cannot be read: {exc}") from exc
     logs = directory / sessions_layout.LOGS_NAME
     scan = session_log.scan_session_log(logs)
     if not scan.saw_start:

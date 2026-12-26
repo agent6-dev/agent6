@@ -30,7 +30,7 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
         ToolError: The child cannot continue; no execution was started.
     """
     if not dispatcher.authority.work or dispatcher.child_spawner is None:
-        raise tool_errors.ToolError("child continuation is unavailable in this session")
+        raise tool_errors.ToolError("this session cannot continue a child")
     if dispatcher.session_dir is None:
         raise tool_errors.ToolError("child continuation needs the parent's session record")
     found = next(

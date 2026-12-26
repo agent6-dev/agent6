@@ -808,7 +808,7 @@ def test_reparented_child_reports_what_stopped_it(
     assert returned["children"][0]["end"]["stopped_by"] == "parent_exit"
     cause = "stopped by the end of the execution that started it"
     held = f"imported ref: {ref}" if committed else "no commit imported"
-    outcome = f"{cause}, not merged; {held}; conversation at last call: unknown; last ran"
+    outcome = f"{cause}, not merged; {held}; input of its last request: unknown; last ran"
     assert f"child {child.name} {outcome}" in notices[0]
     assert f"{child.name}: {outcome}" in notices[1]
     assert outcome in line.line()

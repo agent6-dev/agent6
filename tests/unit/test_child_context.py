@@ -44,7 +44,7 @@ def test_stopped_context_survives_completion_and_resume(
     ]
     monkeypatch.setattr(parallel_merge.time, "time", lambda: 1120)
     dispatcher.settle(conversation, 2)
-    expected = "conversation at last call: 1234 tokens; last ran 2m ago"
+    expected = "input of its last request: 1234 tokens; last ran 2m ago"
     assert expected in json.dumps(conversation.to_wire())
     assert expected in child_work.roster(dispatcher)[0].state
     (record,) = child_dispatch.read_records(tmp_path / "parent")
@@ -72,7 +72,7 @@ def test_missing_context_is_not_reported_as_zero() -> None:
         )
     )
     assert "agent6/child holds 0 commits;" in words
-    assert "conversation at last call: unknown; last ran: unknown" in words
+    assert "input of its last request: unknown; last ran: unknown" in words
 
 
 def test_a_run_without_steer_child_is_not_told_which_children_it_can_continue(

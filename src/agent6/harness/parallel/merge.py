@@ -150,7 +150,7 @@ def stopped_words(end: child_records.ChildEnd, steer: str = "", reads: Reads | N
     )
     stop = child_records.STOP_WORDS[end.stopped_by]
     work = _stop_work(end, reads) + _uncommitted(end, steer)
-    return f"{stop}, {work}; conversation at last call: {size}; {age}"
+    return f"{stop}, {work}; input of its last request: {size}; {age}"
 
 
 def _failed_held(end: child_records.ChildEnd) -> str:

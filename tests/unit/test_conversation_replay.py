@@ -184,15 +184,31 @@ def test_resume_with_calls_pending_sends_the_same_request_and_helper_transcript(
 @pytest.mark.parametrize(
     ("source", "error"),
     [
-        (None, "invalid image source"),
-        ({"type": "base64", "data": "eA==", "media_type": 1}, "invalid image source"),
-        ({"type": "base64", "data": b"eA==", "media_type": "image/png"}, "invalid image source"),
-        ({"type": "base64", "data": "!", "media_type": "image/png"}, "invalid image base64"),
+        (None, "invalid media source"),
+        ({"type": "base64", "data": "eA==", "media_type": 1}, "invalid media source"),
+        ({"type": "base64", "data": b"eA==", "media_type": "image/png"}, "invalid media source"),
+        ({"type": "base64", "data": "!", "media_type": "image/png"}, "invalid media base64"),
         ({"type": "base64", "data": "eA==", "media_type": "application/pdf"}, "disagrees"),
     ],
 )
 def test_tool_media_rejects_bad_sources(source: object, error: str) -> None:
-    content = [{"type": "text", "text": "page"}, {"type": "image", "source": source}]
+    _refuses_media("image", source, error)
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        (None, "invalid media source"),
+        ({"type": "base64", "data": "!", "media_type": "application/pdf"}, "invalid media base64"),
+        ({"type": "base64", "data": "eA==", "media_type": "image/png"}, "disagrees"),
+    ],
+)
+def test_a_bad_document_source_is_not_called_an_image(source: object, error: str) -> None:
+    _refuses_media("document", source, error)
+
+
+def _refuses_media(kind: str, source: object, error: str) -> None:
+    content = [{"type": "text", "text": "page"}, {"type": kind, "source": source}]
     with pytest.raises(ValueError, match=error):
         loop_conversation.Conversation.from_wire(
             [
