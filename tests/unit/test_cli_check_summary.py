@@ -250,7 +250,7 @@ def test_run_header_prints_the_inferred_gate_as_check_verify_does(
         ),
     )
     header = capsys.readouterr().err
-    assert f"verify command not set; inferred from AGENTS.md: {command}\n" in header
+    assert f"gate: {command}, inferred from AGENTS.md (harness.verify.command)\n" in header
     assert shlex.split(command) == list(cfg.harness.verify.command)
 
 
@@ -296,8 +296,10 @@ def test_check_verify_and_the_run_header_say_why_a_manifest_was_passed_over(
     )
     header = capsys.readouterr().err
     assert cfg.harness.verify.command == ("make", "test")
-    assert "verify command not set; inferred from Makefile:test: make test\n" in header
-    assert f"\n         {why}\n" in header
+    assert (
+        "gate: make test, inferred from Makefile:test (harness.verify.command)\n"
+        f"         {why}\n" in header
+    )
 
 
 @pytest.mark.usefixtures("jail_bin")
@@ -332,8 +334,30 @@ def test_check_verify_and_the_run_header_name_the_manifests_the_gate_leaves_out(
     )
     header = capsys.readouterr().err
     assert cfg.harness.verify.command == ("npm", "test", "--silent")
-    assert "verify command not set; inferred from package.json: npm test --silent\n" in header
-    assert f"\n         {left_out}\n" in header
+    assert (
+        "gate: npm test --silent, inferred from package.json (harness.verify.command)\n"
+        f"         {left_out}\n" in header
+    )
+
+
+def test_the_run_header_says_in_one_line_that_no_gate_was_found(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Three lines on commits and adoption stood where one names the state and the key."""
+    preflight.infer_verify_if_unset(
+        config_model.Config(),
+        tmp_path,
+        available=lambda _exe: True,
+        mode="run",
+        events=event_log.EventSink(tmp_path / "logs.jsonl"),
+        transcript_sink=mock.MagicMock(),
+        budget=agent6_budget.BudgetTracker(
+            max_usd=-1.0, max_tokens_fallback=-1, max_plan_points=-1.0
+        ),
+    )
+    assert capsys.readouterr().err == (
+        "[agent6] no verify command found: no gate (harness.verify.command)\n"
+    )
 
 
 def test_sandbox_reports_spawned_mcp_as_unconfined_without_a_jail(

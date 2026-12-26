@@ -1503,7 +1503,7 @@ def test_the_gate_is_inferred_in_the_checkout_and_carried_into_the_worktree(
     manifest = sessions_manifest.read_manifest(_run_dir(repo, "wt-GATE02"))
     assert manifest.harness.gate.command == (".venv/bin/python", "-m", "pytest", "-q")
     assert manifest.harness.gate.source == "inferred"
-    assert "inferred from pyproject.toml: .venv/bin/python -m pytest -q" in err
+    assert "gate: .venv/bin/python -m pytest -q, inferred from pyproject.toml (" in err
     assert manifest.worktree is not None and (manifest.worktree / ".venv/bin/python").exists()
 
 

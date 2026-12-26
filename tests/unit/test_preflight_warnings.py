@@ -191,6 +191,8 @@ def test_the_preflight_notices_go_through_the_injected_reporter() -> None:
 # An enabled MCP server that asks; `--auto-approve` would turn its `approve` into "allow".
 _ASKING_MCP: dict[str, object] = {"enabled": True, "servers": {"docs": {"command": ["docs-mcp"]}}}
 
+_MCP_WAITS = "no terminal: an MCP call waits for agent6 attach"
+
 
 def _note(
     sandbox: dict[str, object],
@@ -209,10 +211,7 @@ def _note(
 def test_the_parking_note_says_a_fetch_never_parks_under_hosts_unlisted_deny() -> None:
     """Under `sandbox.hosts_unlisted = "deny"` a fetch never asks, but the note said it parks."""
     note = _note({"hosts_unlisted": "deny", "hosts": ["pypi.org"]}, _ASKING_MCP)
-    assert note is not None
-    assert "an MCP call parks the run" in note
-    assert 'sandbox.hosts_unlisted = "deny" refuses a fetch outside sandbox.hosts' in note
-    assert "fetch approval" not in note and "a fetch outside sandbox.hosts or" not in note
+    assert note == _MCP_WAITS
 
 
 @pytest.mark.parametrize(
@@ -230,9 +229,7 @@ def test_the_parking_note_names_no_mcp_call_when_no_server_asks(
 ) -> None:
     """With no enabled MCP server that asks, the note said an MCP call parks the run."""
     note = _note({"hosts_unlisted": "ask"}, mcp)
-    assert note is not None and "MCP" not in note
-    assert 'sandbox.hosts_unlisted = "ask" parks the run at a fetch outside sandbox.hosts' in note
-    assert "AGENT6_DETACHED_AWAY=approve a fetch approval still waits for an answer" in note
+    assert note == "no terminal: a fetch outside sandbox.hosts waits for agent6 attach"
     assert _note({"hosts_unlisted": "deny"}, mcp) is None, "nothing asks, so nothing parks"
 
 
@@ -251,35 +248,23 @@ def test_the_parking_note_names_no_fetch_when_the_run_has_none(
 ) -> None:
     """A run without `fetch` (host networking, no full isolation) was told a fetch parks it."""
     assert _note(sandbox, isolation=isolation) is None, "nothing asks, so nothing parks"
-    note = _note(sandbox, _ASKING_MCP, isolation=isolation)
-    assert note is not None and "fetch" not in note
-    assert note.endswith(
-        "an MCP call parks the run at its approval until `agent6 attach` answers it."
-        " AGENT6_DETACHED_AWAY=deny auto-denies."
-        " AGENT6_DETACHED_AWAY=approve grants the command and MCP scopes."
-    )
+    assert _note(sandbox, _ASKING_MCP, isolation=isolation) == _MCP_WAITS
 
 
 def test_the_parking_note_names_a_commands_connection_under_listed() -> None:
     """Under `listed` a command's connection asks as a fetch does, but the note named a fetch."""
-    note = _note({"network": "listed"})
-    assert note is not None
-    assert (
-        'sandbox.hosts_unlisted = "ask" parks the run at a fetch or a command\'s connection'
-        " outside sandbox.hosts" in note
+    assert _note({"network": "listed"}) == (
+        "no terminal: a fetch or a command's connection outside sandbox.hosts"
+        " waits for agent6 attach"
     )
-    assert "AGENT6_DETACHED_AWAY=approve a host approval still waits for an answer" in note
-    asks = _note({"network": "listed"}, _ASKING_MCP)
-    assert asks is not None
-    assert "parks a fetch or a command's connection outside sandbox.hosts the same way" in asks
-    assert "but a host approval still waits for an answer" in asks
+    assert _note({"network": "listed"}, _ASKING_MCP) == (
+        "no terminal: an MCP call, or a fetch or a command's connection outside sandbox.hosts,"
+        " waits for agent6 attach"
+    )
     denies = _note(
         {"network": "listed", "hosts_unlisted": "deny", "hosts": ["a.test"]}, _ASKING_MCP
     )
-    assert denies is not None
-    assert (
-        "refuses a fetch or a command's connection outside sandbox.hosts without asking" in denies
-    )
+    assert denies == _MCP_WAITS
     no_commands = _note({"network": "listed", "run_commands": "deny"})
     assert no_commands is not None and "command's connection" not in no_commands
 
@@ -289,8 +274,8 @@ def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> N
 
     `--auto-approve` settles commands, so the refusal lets the run start; a fetch outside
     `sandbox.hosts` or an MCP call still asks, and with nobody to answer it the run
-    parks until a front-end attaches. The start says so and names the away mode that auto-denies;
-    a run that can be asked, or one with an away mode, gets no note.
+    parks until a front-end attaches. The start says so in one line; a run that can be asked, or
+    one with an away mode, gets no note.
     """
     allowed = config_model.Config.model_validate(
         {"sandbox": {"run_commands": "allow"}, "mcp": _ASKING_MCP}
@@ -298,11 +283,9 @@ def test_a_headless_run_with_settled_commands_is_told_what_still_parks_it() -> N
     note = app_preflight.headless_parking_note(
         allowed, isolation="full", tui_enabled=False, away="", can_ask=False
     )
-    assert note is not None
-    assert "an MCP call parks the run" in note and "AGENT6_DETACHED_AWAY=deny" in note
-    assert "=approve grants the command and MCP scopes" in note
-    assert "fetch approval still waits for an answer" in note
-    assert 'sandbox.hosts_unlisted = "ask" parks a fetch outside sandbox.hosts' in note
+    assert note == (
+        "no terminal: an MCP call, or a fetch outside sandbox.hosts, waits for agent6 attach"
+    )
     assert (
         app_preflight.headless_parking_note(
             _ask_cfg(), isolation="full", tui_enabled=False, away="", can_ask=False

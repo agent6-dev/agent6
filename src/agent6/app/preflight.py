@@ -613,32 +613,14 @@ def headless_parking_note(
         and cfg.sandbox.run_commands == "allow"
     )
     reach = "a fetch or a command's connection" if commands_reach else "a fetch"
-    approval = "a host approval" if commands_reach else "a fetch approval"
-    if not mcp_asks:
-        if not has_fetch or cfg.sandbox.hosts_unlisted == "deny":
-            return None
-        return (
-            'no terminal, no front-end and no away-mode: sandbox.hosts_unlisted = "ask" parks'
-            f" the run at {reach} outside sandbox.hosts until `agent6 attach` answers it."
-            f" AGENT6_DETACHED_AWAY=deny auto-denies. Under AGENT6_DETACHED_AWAY=approve {approval}"
-            " still waits for an answer."
-        )
-    if not has_fetch:
-        fetch, approve = "", "grants the command and MCP scopes"
-    elif cfg.sandbox.hosts_unlisted == "deny":
-        fetch = (
-            f' sandbox.hosts_unlisted = "deny" refuses {reach} outside sandbox.hosts'
-            " without asking."
-        )
-        approve = "grants the command and MCP scopes"
+    host_asks = has_fetch and cfg.sandbox.hosts_unlisted == "ask"
+    if mcp_asks:
+        waiting = f"an MCP call, or {reach} outside sandbox.hosts," if host_asks else "an MCP call"
+    elif host_asks:
+        waiting = f"{reach} outside sandbox.hosts"
     else:
-        fetch = f' sandbox.hosts_unlisted = "ask" parks {reach} outside sandbox.hosts the same way.'
-        approve = f"grants the command and MCP scopes, but {approval} still waits for an answer"
-    return (
-        "no terminal, no front-end and no away-mode: an MCP call parks the run at its approval"
-        f" until `agent6 attach` answers it.{fetch} AGENT6_DETACHED_AWAY=deny auto-denies."
-        f" AGENT6_DETACHED_AWAY=approve {approve}."
-    )
+        return None
+    return f"no terminal: {waiting} waits for agent6 attach"
 
 
 def route_preflight(
@@ -805,16 +787,10 @@ def infer_verify_if_unset(
     passed_line = f"\n         passed over: {passed}" if passed else ""
     if not inferred.argv:
         if mode == "run":
-            reporter.note(
-                "no verify command set and none could be inferred; running"
-                " gateless\n         (per-turn commits, no green gate). If the run"
-                " creates a recognizable project, a verify\n         command is"
-                f" adopted mid-run; pin one with harness.verify.command.{passed_line}"
-            )
+            reporter.note(f"no verify command found: no gate (harness.verify.command){passed_line}")
         return cfg
     reporter.note(
-        f"verify command not set; inferred from {inferred.source}:"
-        f" {shlex.join(inferred.argv)}\n         (this run only; pin it with"
-        f" harness.verify.command in your per-repo config){passed_line}"
+        f"gate: {shlex.join(inferred.argv)}, inferred from {inferred.source}"
+        f" (harness.verify.command){passed_line}"
     )
     return cfg.with_verify_command(inferred.argv)
