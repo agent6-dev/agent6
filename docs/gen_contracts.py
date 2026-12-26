@@ -56,7 +56,7 @@ class Contract:
         primary: The classes or aliases whose docstrings drive the invariant.
         writers: The src-relative modules that construct it.
         pins: The repo-relative test files and golden fixtures that guard it.
-        public_format: The Formats anchor when this contract crosses a public boundary.
+        formats_anchor: The Formats anchor that lists its serialized fields, at any support level.
     """
 
     title: str
@@ -64,7 +64,7 @@ class Contract:
     primary: tuple[str, ...]
     writers: tuple[str, ...]
     pins: tuple[str, ...]
-    public_format: str = ""
+    formats_anchor: str = ""
 
 
 CONTRACTS: tuple[Contract, ...] = (
@@ -74,7 +74,7 @@ CONTRACTS: tuple[Contract, ...] = (
         primary=("summary_row", "row_json"),
         writers=("ui/cli/sessions_list.py", "ui/web/model.py"),
         pins=("tests/unit/test_cli_sessions_list.py",),
-        public_format="cli-json",
+        formats_anchor="cli-json",
     ),
     Contract(
         title="CLI session status",
@@ -82,7 +82,7 @@ CONTRACTS: tuple[Contract, ...] = (
         primary=("_cmd_status",),
         writers=("ui/cli/sessions_show.py",),
         pins=("tests/unit/test_sessions_show_group.py",),
-        public_format="cli-json",
+        formats_anchor="cli-json",
     ),
     Contract(
         title="Live process rows",
@@ -90,7 +90,7 @@ CONTRACTS: tuple[Contract, ...] = (
         primary=("_Row",),
         writers=("ui/cli/ps_cmd.py",),
         pins=("tests/unit/test_ps.py",),
-        public_format="agent6-ps-json-row",
+        formats_anchor="agent6-ps-json-row",
     ),
     Contract(
         title="Web payloads",
@@ -98,11 +98,11 @@ CONTRACTS: tuple[Contract, ...] = (
         primary=("hub_payload", "conversation_payload", "config_payload"),
         writers=("ui/web/server_get.py",),
         pins=("tests/web/test_web_server.py",),
-        public_format="web-api",
+        formats_anchor="web-api",
     ),
     Contract(
         title="Review read model",
-        public_format="reviewview",
+        formats_anchor="reviewview",
         module="agent6.viewmodel.review",
         primary=("FindingView", "ReviewView", "MergeReviewGuard"),
         writers=("viewmodel/session/state.py", "viewmodel/session/log.py"),
@@ -110,7 +110,7 @@ CONTRACTS: tuple[Contract, ...] = (
     ),
     Contract(
         title="Review records",
-        public_format="typed-records",
+        formats_anchor="typed-records",
         module="agent6.review_records",
         primary=(
             "ReviewTarget",
@@ -159,7 +159,7 @@ CONTRACTS: tuple[Contract, ...] = (
     ),
     Contract(
         title="SessionManifest",
-        public_format="sessionmanifest",
+        formats_anchor="sessionmanifest",
         module="agent6.sessions.manifest",
         primary=("SessionManifest",),
         writers=("app/stamps.py",),
@@ -167,7 +167,7 @@ CONTRACTS: tuple[Contract, ...] = (
     ),
     Contract(
         title="StopRequest",
-        public_format="stoprequest",
+        formats_anchor="stoprequest",
         module="agent6.sessions.ipc",
         primary=("StopRequest",),
         writers=("sessions/ipc.py",),
@@ -201,7 +201,7 @@ CONTRACTS: tuple[Contract, ...] = (
     ),
     Contract(
         title="Event union",
-        public_format="journal",
+        formats_anchor="journal",
         module="agent6.viewmodel.events",
         primary=("Event",),
         # The typed shape exists only on the read side; the sink writes dicts.
@@ -235,7 +235,7 @@ CONTRACTS: tuple[Contract, ...] = (
     ),
     Contract(
         title="Run/machine wire snapshot",
-        public_format="session-snapshots",
+        formats_anchor="session-snapshots",
         module="agent6.viewmodel.session.view",
         # The dict these builders return IS the payload `attach --json`, the web
         # page, and the SSE stream serialize; their docstrings state the contract.
@@ -521,7 +521,7 @@ class Card:
         readers: The src-relative modules that import it.
         pins: Each pin's basename and repo-relative path.
         guard_count: How many tests guard it.
-        public_format: The Formats anchor, or an empty string for a private contract.
+        formats_anchor: The Formats anchor that lists its serialized fields, or an empty string.
     """
 
     title: str
@@ -534,7 +534,7 @@ class Card:
     readers: tuple[str, ...]
     pins: tuple[tuple[str, str], ...]
     guard_count: int
-    public_format: str
+    formats_anchor: str
 
 
 def _derive(contract: Contract) -> Card:
@@ -560,7 +560,7 @@ def _derive(contract: Contract) -> Card:
         readers=readers,
         pins=tuple((pathlib.Path(p).name, p) for p in contract.pins),
         guard_count=len(_guard_tests(contract)),
-        public_format=contract.public_format,
+        formats_anchor=contract.formats_anchor,
     )
 
 
@@ -644,10 +644,10 @@ def _md_card(card: Card) -> str:
     ]
     for shape in card.shapes:
         lines += ["", f"**`{shape.name}`:** {shape.sentence}"]
-        if not card.public_format:
+        if not card.formats_anchor:
             lines += _md_fields(shape.fields)
-    if card.public_format:
-        lines += ["", f"Serialized fields: [Formats](formats.md#{card.public_format})."]
+    if card.formats_anchor:
+        lines += ["", f"Serialized fields: [Formats](formats.md#{card.formats_anchor})."]
     if card.members:
         lines += ["", "Members: " + ", ".join(f"`{m}`" for m in card.members)]
     lines += [
@@ -860,7 +860,7 @@ def _html_card(card: Card) -> str:
     """Return one card as HTML."""
     shapes = "".join(
         f'<div class="cshape"><b>{html.escape(shape.name)}</b> &mdash; {_inline(shape.sentence)}'
-        f"</div>{_html_fields(()) if card.public_format else _html_fields(shape.fields)}"
+        f"</div>{_html_fields(()) if card.formats_anchor else _html_fields(shape.fields)}"
         for shape in card.shapes
     )
     members = (
@@ -878,8 +878,9 @@ def _html_card(card: Card) -> str:
         f'<div class="cinv">{_inline(card.invariant)}</div>'
         f"{shapes}{members}"
         + (
-            f'<p><a href="https://agent6.dev/formats/#{card.public_format}">Public format</a></p>'
-            if card.public_format
+            "<p>Serialized fields: "
+            f'<a href="https://agent6.dev/formats/#{card.formats_anchor}">Formats</a></p>'
+            if card.formats_anchor
             else ""
         )
         + "<dl>"

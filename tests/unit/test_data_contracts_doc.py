@@ -61,6 +61,14 @@ def test_public_cards_link_to_formats_without_field_tables() -> None:
     assert all("| field | type | default |" not in card for card in public_cards)
 
 
+def test_the_html_cards_link_their_fields_without_calling_them_public() -> None:
+    """The HTML card of the private StopRequest linked its fields as a "Public format"."""
+    page: str = _load_generator().build_html()
+    assert "Public format" not in page
+    link = '<p>Serialized fields: <a href="https://agent6.dev/formats/#stoprequest">Formats</a></p>'
+    assert link in page
+
+
 def test_function_only_module_has_no_class_kind() -> None:
     """A function-only wire builder must not be described as a plain class."""
     generator = _load_generator()
