@@ -95,8 +95,8 @@ def test_configured_call_budget_reaches_the_reviewer(
     assert "review inconclusive: all 1 reviewers abstained" in snapshot
 
 
-@pytest.mark.parametrize("route", [{"provider": "o"}, {"model": "m"}])
-def test_reviewer_refuses_split_or_unqualified_routes(route: dict[str, str]) -> None:
+@pytest.mark.parametrize("route", [{"provider": "o"}, {"model": "o/"}, {"model": "/m"}])
+def test_reviewer_refuses_split_or_partial_routes(route: dict[str, str]) -> None:
     """A partial route is refused with both field names, not silently inherited."""
     with pytest.raises(
         pydantic.ValidationError, match=r"model.*provider/model|provider and model are one setting"

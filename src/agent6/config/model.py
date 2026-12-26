@@ -256,17 +256,17 @@ class Config(pydantic.BaseModel):
         An empty or partial config is valid at load; `require_runnable` checks completeness.
 
         Args:
-            info: Its context is `validation.PART` for a part of a config, whose routes and judges
-                can name a role or a provider that another part holds.
+            info: Its context is `validation.PART` for a part of a config, whose routes, reviewers
+                and judges can name a role or a provider that another part holds.
 
         Returns:
             The model unchanged.
 
         Raises:
-            ValueError: A reviewer route naming an unknown provider.
+            ValueError: A reviewer naming an unknown role or an unknown provider.
             pydantic.ValidationError: A role's route naming an unknown provider, refused at its
                 `model`; an invalid judge selector, a judge route whose backend has no field for
-                the worker's temperature, or an oversized judge roster, refused at
+                the reviewer's temperature, or an oversized judge roster, refused at
                 `harness.parallel.judges`.
         """
         known = ", ".join(sorted(self.providers)) or "(none)"
@@ -294,17 +294,20 @@ class Config(pydantic.BaseModel):
             ],
         )
         for index, entry in enumerate(self.review.reviewers):
-            rm = entry.resolve(None)
+            key = f"review.reviewers.{index}.model"
+            # At the root: the reviewers array is one entry in the file, so dropping
+            # one model would drop every reviewer.
+            if whole and entry.role not in self.models.roles:
+                raise ValueError(f"{key}: {self._no_such_role(entry.role)}")
+            rm = self.models.resolve_reviewer(entry)
             if routed and rm is not None and rm.provider not in self.providers:
-                # At the root: the reviewers array is one entry in the file, so dropping
-                # one route would drop every reviewer.
-                raise ValueError(unknown(f"review.reviewers.{index}.model", rm))
+                raise ValueError(unknown(key, rm))
         try:
             for selector, _ in self.harness.parallel.judge_counts():
                 if whole and selector not in self.models.roles:
                     self._selected_route(selector)  # refuses an effort prefix child_settings takes
-                    # Ranking resolves the judge as a child, with the worker's temperature.
-                    self.child_settings(selector)
+                    # Ranking resolves the judge as a child, with the reviewer's temperature.
+                    self.child_settings(selector, own="reviewer")
         except validation.ConfigError as exc:
             judges = ("harness", "parallel", "judges")
             why = f"harness.parallel.judges: {exc}"
@@ -330,12 +333,11 @@ class Config(pydantic.BaseModel):
                 rm.provider, rm.temperature, rm.level, ("models", source), f"models.{role}"
             ):
                 refusals.append(refusal)
-        reviewer = self.models.resolve("reviewer")
-        source = self.models.source_role("reviewer", "temperature")
         for index, entry in enumerate(self.review.reviewers):
-            rm = entry.resolve(reviewer)
+            rm = self.models.resolve_reviewer(entry)
             if rm is None:
                 continue
+            source = self.models.source_role(entry.role, "temperature")
             if refusal := self._temperature_refusal(
                 rm.provider,
                 rm.temperature,
@@ -456,12 +458,8 @@ class Config(pydantic.BaseModel):
             ValueError: Too few distinct provider/model routes can block.
         """
         if self.review.block_on == "model_quorum":
-            reviewer = self.models.resolve("reviewer")
-            resolved = (
-                [entry.resolve(reviewer) for entry in self.review.reviewers]
-                if self.review.reviewers
-                else [reviewer]
-            )
+            roster = self.review.reviewers or (harness_config.ReviewerConfig(focus="security"),)
+            resolved = [self.models.resolve_reviewer(entry) for entry in roster]
             routes = {(rm.provider, rm.model) for rm in resolved if rm is not None}
             required = self.review.min_blocking_models
             if len(routes) < required:
@@ -540,11 +538,15 @@ class Config(pydantic.BaseModel):
         """
         if "/" in selector:
             return self.model_route(selector)
+        raise validation.ConfigError(self._no_such_role(selector))
+
+    def _no_such_role(self, word: str) -> str:
+        """Return the refusal of a word that names no role, which lists the roles that exist."""
         # As typed, except for a character no terminal shows.
-        word = json.dumps(selector, ensure_ascii=not selector.isprintable())
+        typed = json.dumps(word, ensure_ascii=not word.isprintable())
         known = ", ".join(sorted(self.providers)) or "(none)"
-        raise validation.ConfigError(
-            f"{word}: no such role (roles: {', '.join(self.models.roles)}); name a model as"
+        return (
+            f"{typed}: no such role (roles: {', '.join(self.models.roles)}); name a model as"
             f" provider/model (configured providers: {known})"
         )
 
@@ -567,22 +569,25 @@ class Config(pydantic.BaseModel):
             )
         return resolved.settings
 
-    def child_settings(self, selector: str | None) -> kinds.ModelSettings | None:
+    def child_settings(
+        self, selector: str | None, *, own: kinds.BuiltinRole = "worker"
+    ) -> kinds.ModelSettings | None:
         """Resolve one child selector, the grammar `run --parallel`, `/parallel` and the tool share.
 
         Args:
             selector: None or "" for the worker's own settings, unchanged; a role of this
                 config, built in or added, for that role's settings together; a word with a
-                slash for a `provider/model` route run with the worker's other settings. A
+                slash for a `provider/model` route run with the own role's other settings. A
                 model named like a role is written `provider/reviewer`. Prefix either selector
                 with `EFFORT:` to replace just the effort, `auto:` for the backend's choice.
+            own: The role a `provider/model` runs as: the reviewer for a judge.
 
         Returns:
             The child's complete settings, or None for the worker's own.
 
         Raises:
             ConfigError: The prefix is invalid, a word names no role, no route resolves, or the
-                route cannot take the worker's temperature.
+                route cannot take the own role's temperature.
         """
         text = (selector or "").strip()
         if not text:
@@ -602,23 +607,23 @@ class Config(pydantic.BaseModel):
             source = self.models.source_role(name, "temperature")
         else:
             route = self._selected_route(name)
-            source = self.models.source_role("worker", "temperature")
-            worker = self.models.effective("worker").settings
-            settings = dataclasses.replace(worker, route=route)
+            source = self.models.source_role(own, "temperature")
+            settings = dataclasses.replace(self.models.effective(own).settings, route=route)
         return self._checked_settings(settings, effort, source, text)
 
-    def child_role(self, selector: str | None) -> str:
+    def child_role(self, selector: str | None, *, own: kinds.BuiltinRole = "worker") -> str:
         """Return the role whose keys `child_settings` reads for a selector.
 
         Args:
             selector: The child's selector; None or "" for the worker's own settings.
+            own: The role a `provider/model` runs as.
 
         Returns:
             The role it names, without an effort before the colon; for `worker`, a
-            `provider/model` and no selector, the role that drives this config's worker.
+            `provider/model` and no selector, the role that drives this config's own role.
         """
         _, name = directive.split_selector((selector or "").strip())
-        return self.models.driver_role(name if name in self.models.roles else "worker")
+        return self.models.driver_role(name if name in self.models.roles else own)
 
     def _checked_settings(
         self,
@@ -650,14 +655,17 @@ class Config(pydantic.BaseModel):
             raise validation.ConfigError(refusal[2])
         return settings
 
-    def selected_driver(self, own: kinds.BuiltinRole, selector: str) -> kinds.SessionDriver:
-        """Resolve a `--model` selector to what drives the session.
+    def selected_driver(
+        self, own: kinds.BuiltinRole, selector: str, *, effort_flag: bool = True
+    ) -> kinds.SessionDriver:
+        """Resolve a `--model` selector to what drives the session or the review of one.
 
         Args:
-            own: The role that drives the session's mode.
+            own: The role that drives the session's mode, or the reviewer.
             selector: A role of this config, built in or added; or a word with a slash for a
                 `provider/model` that the own role runs. A model named like a role is written
                 `provider/reviewer`.
+            effort_flag: Whether the command also takes `--effort`, which the refusal names.
 
         Returns:
             The named role on its own model, or the own role on the route.
@@ -668,9 +676,9 @@ class Config(pydantic.BaseModel):
         """
         name = selector.strip()
         if directive.split_selector(name)[0] in _EFFORTS:
+            way_out = "; set the effort with --effort" if effort_flag else ""
             raise validation.ConfigError(
-                f"{selector!r}: --model takes a role or provider/model;"
-                " set the effort with --effort"
+                f"{selector!r}: --model takes a role or provider/model{way_out}"
             )
         if name in self.models.roles:
             return kinds.SessionDriver(name)

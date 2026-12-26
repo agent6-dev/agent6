@@ -42,10 +42,12 @@ class Judge:
     Attributes:
         selector: The entry as written: a role name or `provider/model`.
         settings: What the reviewer runs with.
+        role: The role that names those settings.
     """
 
     selector: str
     settings: kinds.ModelSettings
+    role: str
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -93,7 +95,7 @@ def configured_judges(cfg: config_model.Config, *, log: Callable[[str], None]) -
     Returns:
         The requested judges with a model route, in order.
     """
-    # A judge inherits the configured worker's sampling, not a child driver's.
+    # A judge reads the configured roles, not a child's driver.
     cfg = cfg.model_copy(update={"models": cfg.models.baseline})
     unrouted = {role for role in cfg.models.roles if cfg.models.resolve(role) is None}
     judges: list[Judge] = []
@@ -101,12 +103,13 @@ def configured_judges(cfg: config_model.Config, *, log: Callable[[str], None]) -
         if selector in unrouted:
             continue
         try:
-            settings = cfg.child_settings(selector)
+            settings = cfg.child_settings(selector, own="reviewer")
         except validation.ConfigError as exc:
             log(f"judge {selector} names no model ({exc}); it ranks nothing")
             continue
         if settings is not None:
-            judges.extend([Judge(selector, settings)] * count)
+            role = cfg.child_role(selector, own="reviewer")
+            judges.extend([Judge(selector, settings, role)] * count)
     return tuple(judges)
 
 
@@ -234,6 +237,7 @@ def judge_tasks(
                 task=f"Rank {len(attempts)} attempts",
                 model=judge.selector,
                 settings=judge.settings,
+                role=judge.role,
                 contract=kinds.ConversationContract(
                     system=review.rank_prompt(max_turns=max_turns, commands=commands),
                     opening=first,

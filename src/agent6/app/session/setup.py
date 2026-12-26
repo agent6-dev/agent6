@@ -431,7 +431,9 @@ def check_provider_keys(
         return str(exc)
     needed = {rm.provider for rm in cfg.models.configured().values()}
     needed.update(
-        route.provider for entry in cfg.review.reviewers if (route := entry.resolve(None))
+        rm.provider
+        for entry in cfg.review.reviewers
+        if (rm := cfg.models.resolve_reviewer(entry)) is not None
     )
     needed.update(p for p in extra_providers if p)
     if absent := sorted(needed - cfg.providers.keys()):

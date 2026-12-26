@@ -374,8 +374,9 @@ def test_every_added_role_has_the_one_description() -> None:
     role = schema_of(model.Config, ["models", "small"])
     assert role is not None and (role.py_type, role.default) == ("table", None)
     assert role.description == (
-        "model for a session, child or judge that names this role (`--model`, the `parallel`"
-        " tool, `harness.parallel.judges`); unset fields take `models.default`"
+        "model for a session, reviewer, child or judge that names this role (`--model`,"
+        " `review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`); unset"
+        " fields take `models.default`"
     )
     assert schema_of(model.Config, ["models", "small", "effort"]) == schema_of(
         model.Config, ["models", "worker", "effort"]

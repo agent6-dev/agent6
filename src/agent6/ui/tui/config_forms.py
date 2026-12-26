@@ -255,7 +255,7 @@ class ReviewerModal(FormModal[None]):
         with containers.VerticalScroll(classes="reviewer-box"):
             yield textual_widgets.Static("Add reviewer")
             yield textual_widgets.Static(
-                "Focus is required. Set model to provider/model, or leave it blank.\n"
+                "Focus is required. Set model to a role or provider/model, or leave it blank.\n"
                 "Blank model and effort fields inherit from models.reviewer."
             )
             for field in write_entries.REVIEWER_FIELDS:

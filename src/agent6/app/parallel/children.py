@@ -349,14 +349,9 @@ def driver_role(cfg: config_model.Config, child: child_records.ChildTask) -> str
         child: The child to start, with its selector as given.
 
     Returns:
-        The role its selector reads. A judge reads the configured worker, never the parent's
-        driver, and a child whose task is a review runs the reviewer's keys.
+        The role a reviewer or a judge was given, else the one that the selector of work reads.
     """
-    if child.contract is None:
-        return cfg.child_role(child.model)
-    if child.contract.review_binding is not None or not child.model:
-        return "reviewer"
-    return cfg.model_copy(update={"models": cfg.models.baseline}).child_role(child.model)
+    return child.role or cfg.child_role(child.model)
 
 
 def _identified(

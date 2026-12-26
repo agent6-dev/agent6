@@ -480,7 +480,9 @@ class _Run:
 
 
 def _judge(selector: str = "reviewer") -> parallel_rank.Judge:
-    return parallel_rank.Judge(selector, kinds.ModelSettings(kinds.ModelRoute("p", "critic")))
+    return parallel_rank.Judge(
+        selector, kinds.ModelSettings(kinds.ModelRoute("p", "critic")), "reviewer"
+    )
 
 
 def _dispatcher(

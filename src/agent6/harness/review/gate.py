@@ -54,10 +54,17 @@ class CritiqueResult:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Reviewer:
-    """Resolve one roster entry without holding a live provider."""
+    """Resolve one roster entry without holding a live provider.
+
+    Attributes:
+        focus: The entry's review stance.
+        settings: What the reviewer runs with.
+        role: The role that names those settings.
+    """
 
     focus: str
     settings: kinds.ModelSettings
+    role: str = "reviewer"
 
     @property
     def model(self) -> str:
@@ -162,6 +169,7 @@ def run_panel(
                 task=f"Review: {reviewer.focus}",
                 model=reviewer.model,
                 settings=reviewer.settings,
+                role=reviewer.role,
                 contract=contract,
             )
         )

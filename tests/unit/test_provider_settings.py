@@ -165,7 +165,7 @@ def test_anthropic_child_checks_the_selected_effort() -> None:
             cfg.child_settings(selector)
 
 
-def test_load_refuses_a_judge_route_that_cannot_take_the_worker_temperature() -> None:
+def test_load_refuses_a_judge_route_that_cannot_take_the_reviewer_temperature() -> None:
     """Such a judge loaded, then ranked nothing: ranking logged that it names no model."""
     with pytest.raises(validation.ConfigError) as error:
         model.validate_config(

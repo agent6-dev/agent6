@@ -178,6 +178,8 @@ class ChildTask:
         limits: The child's turn cap and deadline; None for the config's own.
         contract: A harness-owned bounded conversation; None for work.
         settings: Resolved settings for this launch.
+        role: The role that names a reviewer's or a judge's settings; "" for the one that the
+            selector of work reads.
         number: The reserved attempt number, or zero for position in a standalone batch.
         continuation: The existing child and its next instruction; None starts a new child.
         task_source: Who supplied the task.
@@ -191,6 +193,7 @@ class ChildTask:
     limits: ChildLimits | None = None
     contract: kinds.ConversationContract | None = None
     settings: kinds.ModelSettings | None = None
+    role: str = ""
     continuation: ChildContinuation | None = None
     task_source: DispatchSource = "operator"
     number: int = 0

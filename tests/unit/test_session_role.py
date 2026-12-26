@@ -484,14 +484,16 @@ def test_the_judges_and_reviewers_of_a_session_that_runs_as_a_role_keep_theirs(
     assert role_providers.resolve_reviewers(cfg) == role_providers.resolve_reviewers(plain)
     contract = kinds.ConversationContract(system="s", opening="o", max_turns=1)
     tasks = [
-        child_records.ChildTask("Rank", judge.selector, settings=judge.settings, contract=contract)
+        child_records.ChildTask(
+            "Rank", judge.selector, settings=judge.settings, role=judge.role, contract=contract
+        )
         for judge in judges
     ]
     assert [children.driver_role(cfg, task) for task in tasks] == [
         "reviewer",
         "worker",
         "small",
-        "worker",
+        "reviewer",
     ]
 
 

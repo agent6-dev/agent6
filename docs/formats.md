@@ -2547,7 +2547,7 @@ Source: `viewmodel.receipt.as_dict`.
 
 `/api/config/reviewer_choices` returns the enum choices from `config.write_entries.reviewer_choices`, keyed by reviewer field.
 
-- `effort` (`list[str]`): reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override
+- `effort` (`list[str]`): reasoning effort; when unset, the value of the role that `model` names, else the reviewer role's; `effort = "off"` an explicit override
 
 ## Typed records
 
@@ -3060,7 +3060,7 @@ The add-reviewer form's fields and save target.
 Source: `ui.web.server_bodies.ReviewerBody`.
 
 - `focus` (`str`): The reviewer's required focus text.
-- `model` (`str`): A provider/model route, empty to inherit the reviewer role.
+- `model` (`str`): A role's name or a provider/model route, empty to inherit the reviewer role.
 - `effort` (`str`): The reasoning effort override, empty for the default.
 - `repo` (`bool`): Whether to write repo config rather than global config.
 
@@ -4107,8 +4107,8 @@ One reviewer's focus and optional model settings.
 Source: `config.harness_config.ReviewerConfig`.
 
 - `focus` (`str`): A short review stance.
-- `model` (`str | None`): A provider/model route; inherits the reviewer role when unset.
-- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override
+- `model` (`str | None`): A role's name or a provider/model route; inherits the reviewer role when unset.
+- `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; when unset, the value of the role that `model` names, else the reviewer role's; `effort = "off"` an explicit override
 
 ### ReviewerAssignment
 

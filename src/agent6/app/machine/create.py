@@ -184,7 +184,7 @@ def _open_draft(
         base_branch="",
         run_branch=None,
         cfg=cfg,
-        config_sources={**eff.sources, **eff.applied_sources},
+        config_sources=eff.roster_sources,
         mode="machine",
         preset=eff.preset,
         isolation=isolation,

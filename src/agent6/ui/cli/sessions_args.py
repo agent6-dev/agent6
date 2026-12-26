@@ -156,10 +156,14 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
     review_model = sessions_review.add_argument(
         "--model",
         default="",
-        metavar="PROVIDER/MODEL",
-        help="Use this provider/model for the review, over every config file.",
+        metavar="SELECTOR",
+        help=(
+            "Review as SELECTOR, over every config file. A role name takes that role's"
+            " model, effort, temperature and settings. PROVIDER/MODEL takes that model"
+            " with the reviewer role's settings."
+        ),
     )
-    common.bind_completer(review_model, completers._complete_model_routes)
+    common.bind_completer(review_model, completers._complete_selectors)
 
     sessions_compare = common._sub(
         sessions_sub,

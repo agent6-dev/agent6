@@ -291,7 +291,7 @@ class ReviewerBody(Body):
 
     Attributes:
         focus: The reviewer's required focus text.
-        model: A provider/model route, empty to inherit the reviewer role.
+        model: A role's name or a provider/model route, empty to inherit the reviewer role.
         effort: The reasoning effort override, empty for the default.
         repo: Whether to write repo config rather than global config.
     """

@@ -752,6 +752,22 @@ def test_model_completions_use_the_unsaved_provider(
     assert cfg.read_text() == before
 
 
+def test_a_reviewers_model_completes_the_added_roles_then_the_models(
+    tmp_path: pathlib.Path,
+) -> None:
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        '[providers.claude]\nbackend = "claude_code"\n[models.default]\nmodel = "claude/m"\n'
+        '[models.small]\nmodel = "claude/tiny"\n[models.deep]\neffort = "high"\n',
+        encoding="utf-8",
+    )
+    offered = model.config_completions(tmp_path, "review.reviewers.model")
+    assert offered[:2] == ["deep", "small"]
+    assert offered[2:] == model.config_completions(tmp_path, "models.reviewer.model")
+    assert {"claude/m", "claude/tiny"} <= set(offered[2:])
+
+
 def test_config_completions_parallel_models_pseudo_key(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

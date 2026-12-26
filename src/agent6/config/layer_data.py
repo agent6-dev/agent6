@@ -75,6 +75,21 @@ class EffectiveConfig:
     effort_source: str = ""
     preset: kinds.RankedPreset = kinds.NO_PRESET
 
+    @property
+    def roster_sources(self) -> dict[str, str]:
+        """What set each leaf as the configured roles hold it.
+
+        A flag's or a record's pick stands on the keys of the session's own role, which a reviewer
+        can name too; `effort_source` says what set the driver's effort.
+        """
+        picked = {
+            leaf
+            for leaf, source in self.applied_sources.items()
+            if io.split_key(leaf)[0] == "models" and source in ("execution", "flag")
+        }
+        applied = {leaf: s for leaf, s in self.applied_sources.items() if leaf not in picked}
+        return {**self.sources, **applied}
+
     def origin(self, leaf: str) -> Layer | None:
         """Return the layer that supplied the effective leaf, including a preset definition.
 

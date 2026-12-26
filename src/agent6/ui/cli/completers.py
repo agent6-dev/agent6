@@ -178,7 +178,7 @@ def _complete_mcp_servers(prefix: str, **kw: object) -> list[str]:
 
 @_never_raises
 def _complete_model_routes(prefix: str, **kw: object) -> list[str]:
-    """Return every `provider/model` route the config can run, for `sessions review --model`."""
+    """Return every `provider/model` route the config can run, for `agent6 model ROLE`."""
     try:
         cfg = layer.load_effective(pathlib.Path.cwd(), _explicit_config(kw)).config
     except validation.ConfigError:
@@ -196,7 +196,7 @@ def _config_or_defaults(kw: dict[str, object]) -> config_model.Config:
 
 @_never_raises
 def _complete_selectors(prefix: str, **kw: object) -> list[str]:
-    """Return every role, then every `provider/model`, for a session's `--model`."""
+    """Return every role, then every `provider/model`, for `--model`."""
     selectors = models_choices.selector_choices(_config_or_defaults(kw))
     return [s for s in selectors if s.startswith(prefix)]
 

@@ -396,7 +396,12 @@ def run_digest(  # noqa: PLR0912, PLR0915 (linear fold, like scan_session_log)
 
 
 def review_digest(
-    provider: provider_calls.Provider, *, digest: str, agents_md: str = "", max_tokens: int = 4096
+    provider: provider_calls.Provider,
+    *,
+    digest: str,
+    agents_md: str = "",
+    max_tokens: int = 4096,
+    temperature: float | None = None,
 ) -> str:
     """Ask the reviewer model to review a run from its digest.
 
@@ -405,6 +410,7 @@ def review_digest(
         digest: The rendered digest.
         agents_md: The repo's AGENTS.md, given whole so a candidate line is judged against it.
         max_tokens: The output cap of the call.
+        temperature: The reviewer's sampling temperature, or the provider's default.
 
     Returns:
         The review as markdown.
@@ -421,6 +427,7 @@ def review_digest(
             system=review.RUN_REVIEW_SYSTEM_PROMPT,
             messages=[{"role": "user", "content": "\n\n".join(parts)}],
             max_tokens=max_tokens,
+            temperature=temperature,
         )
     except provider_types.ProviderError as exc:
         raise RunReviewError(f"provider call failed: {exc}") from exc
@@ -528,7 +535,7 @@ def recap(
     Args:
         cwd: The repository.
         layout: The session to review.
-        config: Loads the effective config, the reviewer route already overridden.
+        config: Loads the effective config, with what `--model` picked in the reviewer's place.
         reporter: Receives the status lines, the refusals and the review text.
 
     Returns:
@@ -558,6 +565,7 @@ def recap(
             reviewer,
             digest=digest.render(),
             agents_md=repo_context.agents_md_text(cwd, cfg.sandbox.hide_paths),
+            temperature=role_providers.role_temperature(cfg, "reviewer"),
         )
     except RunReviewError as exc:
         reporter.err(f"REVIEW FAILED: {exc}")

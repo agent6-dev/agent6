@@ -30,7 +30,7 @@ def _cmd_sessions_review(
     Args:
         config_paths: The `--config` files in command-line order, if any.
         session_id: The session, or "" for the newest.
-        model: The `--model` override, `provider/model`, applied to the reviewer route.
+        model: The `--model` selector, a role or a `provider/model` that the reviewer role runs.
 
     Returns:
         The exit code: 0 reviewed, 2 refused, 3 budget exceeded.
@@ -50,8 +50,9 @@ def _cmd_sessions_review(
 
     def load() -> config_model.Config:
         cfg = layer.load_effective(cwd, config_paths).config
-        if model:
-            cfg = cfg.with_model_route("reviewer", cfg.model_route(model))
-        return cfg
+        if not model:
+            return cfg
+        driver = cfg.selected_driver("reviewer", model, effort_flag=False)
+        return cfg.with_session_driver("reviewer", driver)
 
     return review_recap.recap(cwd, layout, config=load, reporter=reporter.STDIO_REPORTER)

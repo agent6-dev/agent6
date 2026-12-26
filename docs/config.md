@@ -171,7 +171,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 |---|---|---|
 | `tool` | `true` | Let a top-level run's model start children with `parallel` and steer or continue them with `steer_child`; `run --parallel`, the `/parallel` steer and the review panel work either way |
 | `max_children` | `4` | The most children a run executes at once, `1` to `1024`; additional children wait in order; at most 1024 children per request |
-| `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
+| `judges` | `["reviewer"]` | Who ranks attempts at one task and the candidates of `sessions compare`: per entry a role, a `provider/model` with the reviewer role's other settings, or a reviewer count such as `"2"`; `[]`: a passed gate first, then the lower known cost |
 | `parent_answers` | `false` | Tell this run's model of each question a child asks and offer it `answer_child`; `false`: the operator is asked; a child's approval always goes to the operator |
 
 ### `[harness.prompt]`
@@ -241,7 +241,7 @@ Every model call requires a `models.default.model` route.
 | `worker` | none | model for `agent6 run`, `agent6 ask`, their resumes, machine agent states and the model-written squash message; unset fields take `models.default` |
 | `reviewer` | none | model for in-loop reviewers without a route, the `sessions compare` and `--parallel` judge, and `sessions review`; unset fields take `models.default` |
 | `planner` | none | model for `agent6 plan` and plan resumes; unset fields take `models.default` |
-| `<name>` | none | model for a session, child or judge that names this role (`--model`, the `parallel` tool, `harness.parallel.judges`); unset fields take `models.default` |
+| `<name>` | none | model for a session, reviewer, child or judge that names this role (`--model`, `review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`); unset fields take `models.default` |
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -375,8 +375,8 @@ Each `reviewers` entry has these fields:
 | Field | Default | Meaning |
 |---|---|---|
 | `focus` | *(required)* | A short review stance. |
-| `model` | none | A provider/model route; inherits the reviewer role when unset. |
-| `effort` | none | reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
+| `model` | none | A role's name or a provider/model route; inherits the reviewer role when unset. |
+| `effort` | none | reasoning effort; when unset, the value of the role that `model` names, else the reviewer role's; `effort = "off"` an explicit override<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
 
 ## `[sandbox]`
 

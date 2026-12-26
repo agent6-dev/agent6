@@ -371,17 +371,21 @@ def config_value_choices(eff: layer_data.EffectiveConfig, key: str) -> list[str]
 
     Args:
         eff: The effective config.
-        key: The leaf, or the pseudo-key `parallel.models` for `/parallel` completion.
+        key: The leaf, or a pseudo-key: `parallel.models` for `/parallel` completion,
+            `review.reviewers.model` for the model of a reviewer to add.
 
     Returns:
-        Qualified model routes for a role's model, the selectors for `parallel.models`, else [].
+        Qualified model routes for a role's model, after the roles the operator added for a
+        reviewer's; the selectors for `parallel.models`; else [].
     """
     if key == "parallel.models":
         return selector_choices(eff.config)
-    if model_picker_role(key) is not None:
-        return sorted(
-            f"{provider}/{model}"
-            for provider in eff.config.providers
-            for model in provider_model_choices(eff.config, provider)
-        )
-    return []
+    reviewer = key == "review.reviewers.model"
+    if not reviewer and model_picker_role(key) is None:
+        return []
+    routes = sorted(
+        f"{provider}/{model}"
+        for provider in eff.config.providers
+        for model in provider_model_choices(eff.config, provider)
+    )
+    return [*added_roles(eff.config), *routes] if reviewer else routes

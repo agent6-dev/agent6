@@ -485,8 +485,7 @@ def stamp_resume(
         cfg,
         mode,
         start.selection.isolation,
-        # An effort this execution was started with reads as its own, not a layer's.
-        config_sources={**start.effective.sources, **start.effective.applied_sources},
+        config_sources=start.effective.roster_sources,
         effort_source=start.effective.effort_source,
         preset=start.effective.preset,
     )

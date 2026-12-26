@@ -137,7 +137,7 @@ def test_gitoxide_keeps_reviewers_and_judges(
     contract = kinds.ConversationContract(system="Review only.", opening="Read.", max_turns=2)
     reviewer = child_records.ChildTask("review", "reviewer", contract=contract)
     judges = rank.judge_tasks(
-        [rank.Judge("reviewer", cfg.role_settings("reviewer"))],
+        [rank.Judge("reviewer", cfg.role_settings("reviewer"), "reviewer")],
         [child_records.CandidateBrief(sid, "write", "", None, None) for sid in ("a", "b")],
         base="",
         max_turns=2,

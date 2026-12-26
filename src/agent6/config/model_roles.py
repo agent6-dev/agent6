@@ -15,8 +15,9 @@ ADDED_ROLE = pydantic.fields.FieldInfo(
     annotation=harness_config.RoleModel,
     default=None,
     description=(
-        "model for a session, child or judge that names this role (`--model`, the `parallel` "
-        "tool, `harness.parallel.judges`); unset fields take `models.default`"
+        "model for a session, reviewer, child or judge that names this role (`--model`, "
+        "`review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`); unset fields "
+        "take `models.default`"
     ),
 )
 
@@ -262,6 +263,27 @@ class ModelsConfig(pydantic.BaseModel):
         """Return the effective role, or None when it has no route."""
         found = self.effective(role)
         return found if found.model else None
+
+    def resolve_reviewer(
+        self, entry: harness_config.ReviewerConfig
+    ) -> harness_config.RoleModel | None:
+        """Resolve a roster entry over the configured roles, never over a session's driver.
+
+        Args:
+            entry: The entry, whose own effort stands above its role's.
+
+        Returns:
+            The settings of the entry's role, on the entry's route when it names one; None when
+            no route is named, or when this part of a config lacks the role.
+        """
+        roster = self.baseline
+        found = roster.resolve(entry.role) if entry.role in roster.roles else None
+        own: dict[str, object] = {"effort": entry.effort} if entry.effort is not None else {}
+        if entry.model is not None and "/" in entry.model:
+            route = validation.model_route(entry.model)
+            own |= {"provider": route.provider, "model": route.model}
+            found = found or harness_config.RoleModel()
+        return found.model_copy(update=own) if found is not None else None
 
     def source_role(self, role: str, field: str = "model") -> str:
         """Return the role that supplies a leaf, so provenance names the key written.

@@ -186,21 +186,25 @@ class ReviewerConfig(pydantic.BaseModel):
     model: str | None = pydantic.Field(
         default=None,
         min_length=1,
-        description="A provider/model route; inherits the reviewer role when unset.",
+        description=(
+            "A role's name or a provider/model route; inherits the reviewer role when unset."
+        ),
     )
     effort: kinds.EffortSetting | None = pydantic.Field(
         json_schema_extra={"choice_meanings": _EFFORT_MEANINGS},
         default=None,
         description=(
-            "reasoning effort; the reviewer role's value when unset, `model` pinned or not; "
-            '`effort = "off"` an explicit override'
+            "reasoning effort; when unset, the value of the role that `model` names, else the "
+            'reviewer role\'s; `effort = "off"` an explicit override'
         ),
     )
 
     @pydantic.model_validator(mode="before")
     @classmethod
     def _check_route(cls, data: object) -> object:
-        """Refuse removed keys and validate a qualified model setting.
+        """Refuse removed keys and half of a route.
+
+        A word without a slash is a role, which `Config` looks up: another part can hold it.
 
         Args:
             data: The raw reviewer entry.
@@ -209,7 +213,7 @@ class ReviewerConfig(pydantic.BaseModel):
             The entry unchanged.
 
         Raises:
-            ValueError: A split or unqualified route.
+            ValueError: A split route, or one without its provider or its model.
             pydantic.ValidationError: The entry sets temperature.
         """
         if validation.is_input_dict(data):
@@ -222,25 +226,14 @@ class ReviewerConfig(pydantic.BaseModel):
                     cls.__name__, [(("temperature",), data["temperature"], why)]
                 )
             validation.refuse_split_model(data, "review.reviewers")
-            if isinstance(model := data.get("model"), str):
+            if isinstance(model := data.get("model"), str) and "/" in model:
                 validation.model_route(model)
         return data
 
-    def resolve(self, reviewer: RoleModel | None) -> RoleModel | None:
-        """Resolve the entry's route and effort over the reviewer role.
-
-        Args:
-            reviewer: The resolved reviewer role, or None when unconfigured.
-
-        Returns:
-            The reviewer's settings, or None when neither supplies a route.
-        """
-        route = validation.model_route(self.model) if self.model is not None else reviewer
-        if route is None:
-            return None
-        base = reviewer or RoleModel()
-        own = {"provider": route.provider, "model": route.model, "effort": self.effort}
-        return base.model_copy(update={key: v for key, v in own.items() if v is not None})
+    @property
+    def role(self) -> str:
+        """The role whose settings the entry takes: the one `model` names, else the reviewer."""
+        return self.model if self.model is not None and "/" not in self.model else "reviewer"
 
 
 class ParallelConfig(pydantic.BaseModel):
@@ -272,8 +265,8 @@ class ParallelConfig(pydantic.BaseModel):
         default=("reviewer",),
         description=(
             "Who ranks attempts at one task and the candidates of `sessions compare`: per entry a "
-            'role, a `provider/model` or a reviewer count such as `"2"`; `[]`: a passed gate '
-            "first, then the lower known cost"
+            "role, a `provider/model` with the reviewer role's other settings, or a reviewer count "
+            'such as `"2"`; `[]`: a passed gate first, then the lower known cost'
         ),
     )
 

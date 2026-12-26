@@ -94,8 +94,9 @@ def budget_preflight(
             if role == "default" or route != own.get("default")
         }
         for entry in cfg.review.reviewers:
-            if route := entry.resolve(None):
-                reachable.add((f"reviewer {entry.focus}", route.provider, route.model))
+            # One without a model brings no route beside the reviewer role's.
+            if entry.model and (rm := cfg.models.resolve_reviewer(entry)) is not None:
+                reachable.add((f"reviewer {entry.focus}", rm.provider, rm.model))
     else:
         # A machine's states carry routes with no role of the run's config.
         reachable = {("", prov, m) for prov, m in routes if m}

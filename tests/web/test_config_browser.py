@@ -1411,13 +1411,13 @@ def test_an_empty_reviewer_roster_explains_no_remove(
 def test_add_reviewer_completes_catalog_models(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int
 ) -> None:
-    """Add reviewer's model was a bare text box; the model editor offers the same routes."""
+    """Add reviewer's model was a bare text box; it took no role that the operator added."""
     page, errors = open_page(port)
     asked: list[str] = []
 
     def complete(route: Route) -> None:
         asked.append(route.request.url)
-        route.fulfill(json={"values": ["a/fast", "a/deep", "b/deep"]})
+        route.fulfill(json={"values": ["deep", "small", "a/fast", "a/deep", "b/deep"]})
 
     page.route("**/api/config/completion/**", complete)
     posts: list[str] = []
@@ -1431,18 +1431,20 @@ def test_add_reviewer_completes_catalog_models(
     page.get_by_role("button", name="Add reviewer…").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("focus").fill("security")
+    said = "Set model to a role or provider/model, or leave it blank."
+    assert said in dialog.inner_text()
     model = dialog.get_by_role("combobox", name="model")
     model.fill("deep")
     completions = dialog.get_by_role("listbox", name="Model completions").get_by_role("option")
-    assert completions.all_inner_texts() == ["a/deep", "b/deep"]
+    assert completions.all_inner_texts() == ["deep", "a/deep", "b/deep"]
     model.press("ArrowDown")
     model.press("Enter")
-    assert model.input_value() == "a/deep"
+    assert model.input_value() == "deep"
     assert posts == []
     model.press("Enter")
     dialog.get_by_role("alert").wait_for()
-    assert asked[0].endswith("/api/config/completion/models.reviewer.model")
-    assert [json.loads(body)["model"] for body in posts] == ["a/deep"]
+    assert asked[0].endswith("/api/config/completion/review.reviewers.model")
+    assert [json.loads(body)["model"] for body in posts] == ["deep"]
     assert not [error for error in errors if "400 (Bad Request)" not in error]
 
 

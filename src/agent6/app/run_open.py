@@ -202,8 +202,7 @@ def open_run(
         base_branch=start.base_branch,
         run_branch=start.run_branch,
         cfg=cfg,
-        # An effort this execution was started with reads as its own, not a layer's.
-        config_sources=({**effective.sources, **effective.applied_sources} if effective else None),
+        config_sources=effective.roster_sources if effective else None,
         effort_source=effective.effort_source if effective else "",
         mode=mode,
         gate=(

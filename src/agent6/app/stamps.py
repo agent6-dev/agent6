@@ -82,14 +82,15 @@ def _models_brief(
     effort_source: str,
 ) -> manifest.ModelsBrief:
     """Return the execution's roles and reviewers with each effort's config origin."""
+    # A reviewer reads the configured roles, also the one that a session's driver stands in for.
+    configured = cfg.model_copy(update={"models": cfg.models.baseline})
 
-    def role_source(role: str, leaf: str = "") -> str:
-        key = layer_data.source_key(cfg, f"models.{role}.effort")
+    def role_source(role: str, leaf: str = "", *, of: config_model.Config = configured) -> str:
+        key = layer_data.source_key(of, f"models.{role}.effort")
         return layer_data.source_text(
             leaf or f"models.{role}.effort", key, sources.get(key, "configured")
         )
 
-    reviewer = cfg.models.baseline.resolve("reviewer")
     reviewers: dict[str, manifest.ModelBrief] = {}
     if cfg.review.when != "never":
         roster = cfg.review.reviewers or (harness_config.ReviewerConfig(focus="security"),)
@@ -97,18 +98,20 @@ def _models_brief(
             source = (
                 sources.get("review.reviewers", "configured")
                 if entry.effort is not None
-                else role_source("reviewer", "review.reviewers")
+                else role_source(entry.role, "review.reviewers")
             )
-            brief = _model_brief(cfg, entry.resolve(reviewer), source, sources)
+            brief = _model_brief(cfg, cfg.models.resolve_reviewer(entry), source, sources)
             if brief is not None:
                 reviewers[f"reviewer {index} ({entry.focus})"] = brief
     own = kinds.session_kind(mode).role
     role = cfg.models.driver_role(own)
     return manifest.ModelsBrief(
         driver=_model_brief(
-            cfg, cfg.models.resolve(own), effort_source or role_source(role), sources
+            cfg, cfg.models.resolve(own), effort_source or role_source(role, of=cfg), sources
         ),
-        reviewer=_model_brief(cfg, reviewer, role_source("reviewer"), sources),
+        reviewer=_model_brief(
+            cfg, configured.models.resolve("reviewer"), role_source("reviewer"), sources
+        ),
         helper=_model_brief(cfg, cfg.models.resolve("helper"), role_source("helper"), sources),
         reviewers=reviewers,
         driver_role=role,

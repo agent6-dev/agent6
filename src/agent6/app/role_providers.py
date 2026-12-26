@@ -835,7 +835,8 @@ def side_actor_provider(
 def resolve_reviewers(cfg: config_model.Config) -> list[review_gate.Reviewer]:
     """Resolve the ordered roster without constructing providers.
 
-    Omitted fields inherit the reviewer role, including reviewers with a pinned route.
+    Omitted fields inherit the role an entry names, else the reviewer role, including reviewers
+    with a pinned route.
 
     Args:
         cfg: The effective configuration.
@@ -847,18 +848,19 @@ def resolve_reviewers(cfg: config_model.Config) -> list[review_gate.Reviewer]:
         ProviderError: A reviewer has no route or names a missing provider.
     """
     cfg.require_runnable("reviewer")
-    reviewer = cfg.models.baseline.resolve("reviewer")
     reviewers: list[review_gate.Reviewer] = []
     for entry in cfg.review.reviewers or (harness_config.ReviewerConfig(focus="security"),):
-        rm = entry.resolve(reviewer)
+        rm = cfg.models.resolve_reviewer(entry)
         if rm is None:
             raise provider_types.ProviderError(
-                f"reviewer {entry.focus!r} has no model; configure [models.reviewer]"
+                f"reviewer {entry.focus!r} has no model; configure [models.{entry.role}]"
             )
         if rm.provider not in cfg.providers:
             raise provider_types.ProviderError(
                 f"reviewer {entry.focus!r} names provider {rm.provider!r} but"
                 f" [providers.{rm.provider}] is missing"
             )
-        reviewers.append(review_gate.Reviewer(focus=entry.focus, settings=rm.settings))
+        reviewers.append(
+            review_gate.Reviewer(focus=entry.focus, settings=rm.settings, role=entry.role)
+        )
     return reviewers

@@ -40,13 +40,16 @@ def test_scalar_route_round_trip_and_reviewer_inheritance() -> None:
     """Serialization preserves one route leaf and the slash-containing model id."""
     cfg = model.Config.model_validate(
         {
-            "models": {"worker": {"model": "p/vendor/id", "effort": "high"}},
+            "models": {
+                "worker": {"model": "p/vendor/id", "effort": "high"},
+                "reviewer": {"model": "p/vendor/id", "effort": "high"},
+            },
             "review": {"reviewers": [{"focus": "tests", "model": "p/other"}, {"focus": "api"}]},
         }
     )
     worker = cfg.models.resolve("worker")
     assert worker is not None and (worker.provider, worker.model) == ("p", "vendor/id")
-    pinned, inherited = (reviewer.resolve(worker) for reviewer in cfg.review.reviewers)
+    pinned, inherited = (cfg.models.resolve_reviewer(entry) for entry in cfg.review.reviewers)
     assert pinned is not None and (pinned.provider, pinned.model) == ("p", "other")
     assert inherited == worker
     dumped = cfg.model_dump()
@@ -116,8 +119,8 @@ def test_pinned_reviewer_membership_is_checked_after_merge(tmp_path: pathlib.Pat
     second.write_text('[providers.b]\nbackend = "openai"\n')
     with pytest.raises(validation.ConfigError, match=r"review.reviewers.*providers.b"):
         layer.load_effective(tmp_path, (first,))
-    reviewer = layer.load_effective(tmp_path, (first, second)).config.review.reviewers[0]
-    route = reviewer.resolve(None)
+    cfg = layer.load_effective(tmp_path, (first, second)).config
+    route = cfg.models.resolve_reviewer(cfg.review.reviewers[0])
     assert route is not None and (route.provider, route.model) == ("b", "vendor/id")
 
 
