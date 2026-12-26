@@ -310,10 +310,10 @@ def test_the_bundled_ripgrep_folder_is_a_tool_row_and_the_last_path_row(
     path = out.split("  PATH (searched in order):\n")[1].split("\n\n")[0].splitlines()
     if isolation == "none":
         assert tools == []
-        assert path[-1] == f"              {ripgrep_dir}  (added by agent6)"
+        assert path[-1] == f"                 {ripgrep_dir}  (added by agent6)"
     else:
-        assert tools == [f"    ro  tool  {ripgrep_dir}  (on the jail's PATH)"]
-        assert path[-1] == f"    ro        {ripgrep_dir}  (added by agent6)"
+        assert tools == [f"    ro  tool     {ripgrep_dir}  (on the jail's PATH)"]
+        assert path[-1] == f"    ro           {ripgrep_dir}  (added by agent6)"
 
 
 def _commands_block(out: str) -> list[str]:
@@ -424,15 +424,15 @@ def test_check_sandbox_none_skips_probes(
     user = paths.effective_user()
     rows = _commands_block(out)
     assert rows[0] == (
-        "    rw        /  ! (sandbox disabled: the whole filesystem and network, as"
+        "    rw           /  ! (sandbox disabled: the whole filesystem and network, as"
         f" {user.name} (uid {user.uid}), no syscall filter)"
     )
     assert (
-        f"    rw        {user.home.resolve()}  ! (your home: ~/.ssh, ~/.aws and every credential"
+        f"    rw           {user.home.resolve()}  ! (your home: ~/.ssh, ~/.aws and every credential"
         in out
     )
     assert (
-        f"    rw        {paths.global_config_dir()}  ! (not hidden: secrets.toml is readable)"
+        f"    rw           {paths.global_config_dir()}  ! (not hidden: secrets.toml is readable)"
         in out
     )
     # Nothing is confined under "none", so no tool mount or grant rows.
@@ -455,9 +455,11 @@ def test_check_sandbox_degraded_names_why(
     assert _row(checks, "sandbox").status == "PASS", out
     assert f"'full' is unavailable because {why}" in out
     # Under partial nothing is mounted: the tool dirs are Landlock read grants, one row each.
-    assert "    ro  tool  /opt/tools/bin  (on the jail's PATH)" in out
-    assert "    ro  tool  /opt/tools/lib/x  (/opt/tools/bin/x links into /opt/tools/lib/x)" in out
-    assert "    --        /  (denied except the paths below)" in out
+    assert "    ro  tool     /opt/tools/bin  (on the jail's PATH)" in out
+    assert (
+        "    ro  tool     /opt/tools/lib/x  (/opt/tools/bin/x links into /opt/tools/lib/x)" in out
+    )
+    assert "    --           /  (denied except the paths below)" in out
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial", "none"])
@@ -496,12 +498,12 @@ def test_check_sandbox_lists_the_commands_path_in_search_order(
         ]
     else:
         assert rows == [
-            f"    --        {outside}  ! (sandbox.extra_read_paths adds it)",
-            "    ro        /bin",
-            f"    rw        {root}/tools",
-            f"    rw        {root}",
-            f"              {root}/missing  (missing)",
-            "    ro        /usr/bin  (added by agent6)",
+            f"    --           {outside}  ! (sandbox.extra_read_paths adds it)",
+            "    ro           /bin",
+            f"    rw           {root}/tools",
+            f"    rw           {root}",
+            f"                 {root}/missing  (missing)",
+            "    ro           /usr/bin  (added by agent6)",
         ]
 
 
@@ -514,8 +516,10 @@ def test_every_operator_tool_mount_is_a_row(
     _force_profile(monkeypatch, "full")
     check_sandbox.check_sandbox_section(config_model.Config())
     rows = _commands_block(capsys.readouterr().out)
-    assert "    ro  tool  /opt/tools/bin  (on the jail's PATH)" in rows
-    assert "    ro  tool  /opt/tools/lib/x  (/opt/tools/bin/x links into /opt/tools/lib/x)" in rows
+    assert "    ro  tool     /opt/tools/bin  (on the jail's PATH)" in rows
+    assert (
+        "    ro  tool     /opt/tools/lib/x  (/opt/tools/bin/x links into /opt/tools/lib/x)" in rows
+    )
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial"])
@@ -537,11 +541,11 @@ def test_sibling_install_roots_each_have_a_row(
     in_host_tmp = base.resolve().is_relative_to(pathlib.Path("/tmp").resolve())
     mode = "rw" if isolation == "partial" and in_host_tmp else "ro"
     assert rows == [
-        f"    {mode}  tool  {base}/venvs/bakabakabaka  "
+        f"    {mode}  tool     {base}/venvs/bakabakabaka  "
         f"({base}/bin/baka links into {base}/venvs/bakabakabaka)",
-        f"    {mode}  tool  {base}/venvs/pyxargs  "
+        f"    {mode}  tool     {base}/venvs/pyxargs  "
         f"({base}/bin/pyxargs links into {base}/venvs/pyxargs, 1 more)",
-        f"    {mode}  tool  {base}/venvs/uv  ({base}/bin/uv links into {base}/venvs/uv, 1 more)",
+        f"    {mode}  tool     {base}/venvs/uv  ({base}/bin/uv links into {base}/venvs/uv, 1 more)",
     ]
     files = out.split("  in-process file tools", 1)[1].split("\n\n", 1)[0]
     assert "install roots" not in files and "  tool  " not in files
@@ -559,7 +563,7 @@ def test_lone_install_root_stays_separate(
     check_sandbox.check_sandbox_section(config_model.Config())
     rows = [line for line in _commands_block(capsys.readouterr().out) if f" {base}/tools/" in line]
     assert rows == [
-        f"    ro  tool  {base}/tools/agent6  ({base}/bin/agent6 links into {base}/tools/agent6)"
+        f"    ro  tool     {base}/tools/agent6  ({base}/bin/agent6 links into {base}/tools/agent6)"
     ]
 
 
@@ -582,7 +586,7 @@ def test_path_directory_beside_install_roots_stays_separate(
     rows = [line for line in _commands_block(capsys.readouterr().out) if f" {base}/venvs/" in line]
     assert len(rows) == 4
     assert (
-        f"    ro  tool  {path_dir}  (on the jail's PATH; "
+        f"    ro  tool     {path_dir}  (on the jail's PATH; "
         f"{base}/bin/path-tool links into {path_dir}; "
         f"install root not widened: {base}/venvs holds a PATH directory)"
     ) in rows
@@ -603,15 +607,15 @@ def test_install_roots_keep_distinct_access_modes(
     out = capsys.readouterr().out
     rows = [line for line in _commands_block(out) if f" {base}/venvs/" in line]
     assert rows == [
-        f"    ro  tool  {base}/venvs/bakabakabaka  "
+        f"    ro  tool     {base}/venvs/bakabakabaka  "
         f"({base}/bin/baka links into {base}/venvs/bakabakabaka)",
-        f"    ro  tool  {base}/venvs/pyxargs  "
+        f"    ro  tool     {base}/venvs/pyxargs  "
         f"({base}/bin/pyxargs links into {base}/venvs/pyxargs, 1 more)",
-        f"    rw  tool  {writable}  "
+        f"    rw  tool     {writable}  "
         f"({base}/bin/uv links into {writable}, 1 more; sandbox.extra_write_paths)",
     ]
     files = out.split("  in-process file tools", 1)[1].split("\n\n", 1)[0]
-    assert f"    rw        {writable}  (sandbox.extra_write_paths)" in files
+    assert f"    rw           {writable}  (sandbox.extra_write_paths)" in files
 
 
 def test_link_target_directories_beside_install_roots_stay_separate(
@@ -632,7 +636,8 @@ def test_link_target_directories_beside_install_roots_stay_separate(
     assert len(rows) == 5
     for name in ("lib", "libexec"):
         assert (
-            f"    ro  tool  {base}/venvs/{name}  ({base}/bin/{name} links into {base}/venvs/{name})"
+            f"    ro  tool     {base}/venvs/{name}  "
+            f"({base}/bin/{name} links into {base}/venvs/{name})"
         ) in rows
 
 
@@ -649,7 +654,7 @@ def test_install_roots_keep_other_provenance(
     rows = [line for line in _commands_block(capsys.readouterr().out) if f" {base}/venvs/" in line]
     assert len(rows) == 3
     assert (
-        f"    ro  tool  {root}  "
+        f"    ro  tool     {root}  "
         f"({base}/bin/pyxargs links into {root}, 1 more; sandbox.extra_read_paths)"
     ) in rows
 
@@ -667,13 +672,13 @@ def test_rows_sort_by_path_with_a_root_and_a_home_row(
     home = paths.effective_user().home.resolve()
     files = out.split("  in-process file tools", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
     files = [line for line in files if line.startswith("    ")]
-    assert files[0] == "    --        /  (refused except the paths below)"
-    assert f"    --        {home}  (refused, except the rows under it below)" in files
+    assert files[0] == "    --           /  (refused except the paths below)"
+    assert f"    --           {home}  (refused, except the rows under it below)" in files
     rows = _commands_block(out)
-    assert rows[0] == "    --        /  (empty except /proc, /dev and the paths below)"
-    assert f"    --        {home}  (not mounted, except the rows under it below)" in rows
+    assert rows[0] == "    --           /  (empty except /proc, /dev and the paths below)"
+    assert f"    --           {home}  (not mounted, except the rows under it below)" in rows
     for table in (files, rows):
-        found = [pathlib.Path(line[14:].split("  ", 1)[0]) for line in table]
+        found = [pathlib.Path(line[17:].split("  ", 1)[0]) for line in table]
         assert found == sorted(found, key=lambda p: p.parts)
         assert len(found) == len(set(found)), "one row per path"
 
@@ -697,8 +702,8 @@ def test_a_grant_of_the_home_directory_replaces_its_row(
     assert warn.status == "WARN"
     assert warn.detail.startswith(f"sandbox.extra_read_paths grants {str(tmp_path)!r}")
     assert f"  ! {warn.detail}" in out
-    assert f"    ro        {home}  (sandbox.extra_read_paths)" in out
-    assert f"    --        {home}  (" not in out
+    assert f"    ro           {home}  (sandbox.extra_read_paths)" in out
+    assert f"    --           {home}  (" not in out
 
 
 def test_check_sandbox_warns_for_each_skills_folder_commands_write(
@@ -1043,22 +1048,24 @@ def test_policy_paths_merge_discovery_and_config_without_losing_access(
     out = capsys.readouterr().out
     for scope in ("in-process file tools", "jailed commands"):
         block = out.split(f"  {scope}", 1)[1].split("\n\n", 1)[0]
-        rows = re.findall(r"^    (?:rw|ro|--|dev)\s+(?:(?:sys|net|tool)\s+)?(/\S*)", block, re.M)
+        rows = re.findall(
+            r"^    (?:rw|ro|--|dev)\s+(?:(?:system|network|tool)\s+)?(/\S*)", block, re.M
+        )
         assert rows and all(n == 1 for n in collections.Counter(rows).values()), block
         vendor = next(line for line in block.splitlines() if f"{root}/vendor  " in line)
         assert vendor.lstrip().startswith("rw  "), vendor
         if scope == "jailed commands" and isolation == "partial":
             assert (
-                "    rw        /opt/tools/bin/private  ! "
+                "    rw           /opt/tools/bin/private  ! "
                 "(not hidden: partial cannot mask this grant)" in block
             ), block
         else:
-            assert "    --        /opt/tools/bin/private  (hidden)" in block, block
+            assert "    --           /opt/tools/bin/private  (hidden)" in block, block
     tool = next(line for line in _commands_block(out) if "/opt/tools/bin  " in line)
-    assert tool.startswith("    rw  tool  "), tool
+    assert tool.startswith("    rw  tool     "), tool
     assert "on the jail's PATH" in tool
     assert "sandbox.extra_read_paths" in tool and "sandbox.extra_write_paths" in tool
-    assert "    rw  sys   /dev/random  (sandbox.extra_device_paths)" in out
+    assert "    rw  system   /dev/random  (sandbox.extra_device_paths)" in out
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial"])
@@ -1079,9 +1086,9 @@ def test_device_rows_use_each_nodes_policy_access(
         ("random", "ro"),
         ("full", "rw"),
     ):
-        assert f"    {mode}  sys   /dev/{name}" in rows
+        assert f"    {mode}  system   /dev/{name}" in rows
     shm = next(line for line in rows if " /dev/shm  " in line)
-    assert shm.startswith(f"    {'rw' if isolation == 'full' else '--'}        /dev/shm")
+    assert shm.startswith(f"    {'rw' if isolation == 'full' else '--'}           /dev/shm")
     assert "shared memory" in shm and "multiprocessing" not in shm
 
 
@@ -1110,7 +1117,7 @@ def test_git_row_names_configuration_and_effective_protection(
     rows = _commands_block(capsys.readouterr().out)
     git = pathlib.Path.cwd() / ".git"
     row = next(line for line in rows if f" {git}  " in line)
-    assert row.startswith(f"    {mode}        {git}  ")
+    assert row.startswith(f"    {mode}           {git}  ")
     assert f"sandbox.protect_git: {detail}" in row
 
 
@@ -1205,20 +1212,19 @@ def test_report_colours_and_plain_modes_carry_the_same_words(
     assert "\x1b[32m[PASS]\x1b[0m" in coloured
     assert "\x1b[2m[SKIP]\x1b[0m" in coloured
     assert "\x1b[33m!\x1b[0m" in coloured
-    assert "    ro  \x1b[2msys " in coloured
+    assert "    ro  \x1b[2msystem " in coloured
     plain = re.sub(r"\x1b\[[0-9;]*m", "", coloured)
     in_host_tmp = linked_install_roots.resolve().is_relative_to(pathlib.Path("/tmp").resolve())
     mode = "rw" if in_host_tmp else "ro"
     assert (
-        f"    {mode}  tool  {linked_install_roots}/venvs/uv  "
+        f"    {mode}  tool     {linked_install_roots}/venvs/uv  "
         f"({linked_install_roots}/bin/uv links into {linked_install_roots}/venvs/uv, 1 more)"
     ) in _commands_block(plain)
-    for legend in (
-        "sys: system paths, including granted device nodes",
-        "net: files supporting host name resolution and TLS verification",
-        "tool: operator tools and their runtime dependencies",
-    ):
-        assert legend in plain
+    assert not re.search(r"^  (?:sys|net|tool|skill): ", plain, re.M), "the rows say full words"
+    assert "\n\n\n" not in plain
+    # Each path starts in one column, whatever its purpose.
+    rows = re.findall(r"^(    (?:ro|rw|--|  )  (?:system|network|tool)? *)/", plain, re.M)
+    assert {len(prefix) for prefix in rows} == {17}
     for tty, no_color in ((True, True), (False, False)):
         monkeypatch.setattr(sys.stdout, "isatty", lambda tty=tty: tty)
         if no_color:
@@ -1299,7 +1305,7 @@ def test_regular_path_tools_have_no_install_root_row(
 
     assert rows == [sandbox_paths.Row("ro", bins, "on the jail's PATH", "tool")]
     check_render.rows(rows)
-    assert capsys.readouterr().out.strip() == f"ro  tool  {bins}  (on the jail's PATH)"
+    assert capsys.readouterr().out.strip() == f"ro  tool     {bins}  (on the jail's PATH)"
 
 
 @pytest.mark.parametrize("path_subdir", [".", "bin", "other/bin"])
@@ -1333,7 +1339,7 @@ def test_linked_tool_keeps_bin_when_the_install_root_holds_path(
     )
     assert bin_row == sandbox_paths.Row("ro", target.parent, note, "tool")
     check_render.rows([bin_row])
-    assert capsys.readouterr().out.strip() == f"ro  tool  {target.parent}  ({note})"
+    assert capsys.readouterr().out.strip() == f"ro  tool     {target.parent}  ({note})"
 
 
 @pytest.mark.parametrize("plain_first", [False, True])
@@ -1371,7 +1377,7 @@ def test_linked_tool_row_names_the_directory_link(
         note += ", 1 more"
     assert row == sandbox_paths.Row("ro", pythons, note, "tool")
     check_render.rows([row])
-    assert capsys.readouterr().out.strip() == f"ro  tool  {pythons}  ({note})"
+    assert capsys.readouterr().out.strip() == f"ro  tool     {pythons}  ({note})"
 
 
 @pytest.mark.parametrize("parent_kind", ["ancestor", "home", "path", "private", "private-parent"])
@@ -1420,7 +1426,7 @@ def test_linked_tool_keeps_resolved_root_when_link_parent_is_unsafe(
     note = f"{shim} links into {root}; install root not widened: {refusal}"
     assert rows == [sandbox_paths.Row("ro", root, note, "tool")]
     check_render.rows(rows)
-    assert capsys.readouterr().out.strip() == f"ro  tool  {root}  ({note})"
+    assert capsys.readouterr().out.strip() == f"ro  tool     {root}  ({note})"
 
 
 @pytest.mark.parametrize("target_dir", ["bin", "libexec"])
@@ -1450,7 +1456,7 @@ def test_linked_tools_grant_the_install_root_only_for_bin_targets(
     assert rows == [sandbox_paths.Row("ro", grant, f"{bins}/py links into {grant}, 1 more", "tool")]
     check_render.rows(rows)
     assert capsys.readouterr().out.strip() == (
-        f"ro  tool  {grant}  ({bins}/py links into {grant}, 1 more)"
+        f"ro  tool     {grant}  ({bins}/py links into {grant}, 1 more)"
     )
 
 
@@ -1534,7 +1540,7 @@ def test_resource_annotations_follow_explicit_grants(
     rows = _commands_block(capsys.readouterr().out)
     for path in ("/proc", "/dev/shm"):
         row = next(line for line in rows if f" {path}  " in line)
-        assert row.startswith(f"    ro        {path}  ")
+        assert row.startswith(f"    ro           {path}  ")
         assert "unavailable" not in row
         assert "sandbox.extra_read_paths" in row
 
@@ -1557,7 +1563,7 @@ def test_network_provenance_does_not_override_a_write_grant(
     )
     check_sandbox.check_sandbox_section(cfg)
     rows = [line for line in _commands_block(capsys.readouterr().out) if f" {path}  " in line]
-    assert rows == [f"    rw  net   {path}  (sandbox.extra_write_paths)"]
+    assert rows == [f"    rw  network  {path}  (sandbox.extra_write_paths)"]
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial"])
@@ -1584,9 +1590,9 @@ def test_hidden_symlink_row_uses_the_resolved_target(
     rows = _commands_block(capsys.readouterr().out)
     masked = [line for line in rows if f" {private}  " in line or f" {link}  " in line]
     expected = (
-        f"    --        {private}  (hidden)"
+        f"    --           {private}  (hidden)"
         if isolation == "full"
-        else f"    rw        {private}  ! (not hidden: partial cannot mask this grant)"
+        else f"    rw           {private}  ! (not hidden: partial cannot mask this grant)"
     )
     assert masked == [expected]
 
@@ -1606,7 +1612,7 @@ def test_git_symlink_row_uses_the_protected_metadata_path(
     check_sandbox.check_sandbox_section(config_model.Config())
     rows = _commands_block(capsys.readouterr().out)
     assert (
-        f"    ro        {metadata}  (sandbox.protect_git: configured auto, read-only under full)"
+        f"    ro           {metadata}  (sandbox.protect_git: configured auto, read-only under full)"
         in rows
     )
 
@@ -1623,7 +1629,7 @@ def test_annotations_wrap_without_overflow_or_shortening_paths(
     check_render.rows([sandbox_paths.Row("ro", path, note)])
     lines = capsys.readouterr().out.splitlines()
     assert all(len(line) <= 70 for line in lines), lines
-    assert lines[0] == f"    ro        {path}"
+    assert lines[0] == f"    ro           {path}"
     assert all(line.startswith(" " * 14) for line in lines[1:])
     assert " ".join(line.strip() for line in lines[1:]) == f"({note})"
 

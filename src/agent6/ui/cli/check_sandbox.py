@@ -159,10 +159,9 @@ def _header(
         f"(sandbox.run_commands = {cfg.sandbox.run_commands})",
     )
     net_line = {
-        "session": "the run's own network, no route off this machine;"
-        " reach it with agent6 exec or agent6 forward",
+        "session": "the run's own network, no route off this machine",
         "listed": "the run's own network; its one way out is https to sandbox.hosts through"
-        " agent6's proxy; reach it with agent6 exec or agent6 forward",
+        " agent6's proxy",
         "host": "this machine's network, unconfined",
         "none": "no network at all",
     }.get(net, net)
@@ -700,14 +699,6 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         cfg, ws.root, skill_folders.jail_regions(ws.root, selected, writes), resolved_skills
     )
     _host_programs(cfg)
-    for legend in (
-        "sys: system paths, including granted device nodes",
-        "net: files supporting host name resolution and TLS verification",
-        "tool: operator tools and their runtime dependencies",
-        "skill: the files of a listed skill that use_skill serves",
-    ):
-        check_render.line("  ", legend)
-    print()
     check_render.line(
         f"  {common.sgr('in-process file tools', '1')} ", f"({_FILE_TOOLS}; no approval):"
     )
@@ -740,7 +731,7 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     )
     check_render.line(
         f"  {common.sgr('agent process:', '1')} ",
-        f"its own egress is unbounded (documented in docs/security.md); {command_boundary}",
+        f"its own egress is unbounded; {command_boundary}",
         warning=True,
     )
     check_render.line(

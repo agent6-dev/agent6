@@ -45,11 +45,11 @@ def line(prefix: str, detail: str = "", *, hang: int = 4, warning: bool = False)
 def rows(entries: list[sandbox_paths.Row]) -> None:
     """Print a fixed-width purpose column without aligning annotations to the longest path."""
     for row in entries:
-        prefix = f"    {row.mode:2}  {common.sgr(f'{row.tag:4}', '2')}  {row.path}"
+        prefix = f"    {row.mode:2}  {common.sgr(f'{row.tag:7}', '2')}  {row.path}"
         line(
             prefix + ("  " if row.note else ""),
             f"({row.note})" if row.note else "",
-            hang=14,
+            hang=17,
             warning=row.warning,
         )
 

@@ -168,16 +168,16 @@ def test_boundaries_report_covers_every_actor(
     assert _verdicts(checks) == []
     assert "in-process file tools" in out
     assert "jailed commands" in out
-    assert f"    rw        {pathlib.Path.cwd()}  (workspace)" in out
+    assert f"    rw           {pathlib.Path.cwd()}  (workspace)" in out
     assert (
-        f"    ro        {pathlib.Path.cwd() / '.git'}  "
+        f"    ro           {pathlib.Path.cwd() / '.git'}  "
         "(sandbox.protect_git: configured auto, read-only under full)" in out
     )
     for p in sandbox_paths.FULL_SYSTEM_BINDS:
-        assert f"    ro  sys   {p}" in out
-    assert "rw        /tmp/agent6-home  (HOME" in out
-    assert f"    ro  tool  {_TOOL_DIR}  (on the jail's PATH)" in out
-    assert "    --        /work/secrets  (hidden)" in out
+        assert f"    ro  system   {p}" in out
+    assert "rw           /tmp/agent6-home  (HOME" in out
+    assert f"    ro  tool     {_TOOL_DIR}  (on the jail's PATH)" in out
+    assert "    --           /work/secrets  (hidden)" in out
     assert "  network:   session (sandbox.network = auto)" in out
     assert "  memory:    no cap (sandbox.memory_limit_mib = -1)" in out
     assert "mcp servers: none run" in out
@@ -204,12 +204,12 @@ def test_boundaries_report_names_the_memory_dir_for_the_file_tools_only(
     out = capsys.readouterr().out
     files, commands = out.split("  jailed commands", 1)
     assert _verdicts(checks) == []
-    assert (f"    rw        {mem}  (repo memory, inside the hidden state dir)") in files
-    assert f"    --        {paths.state_base()}  (hidden)" in files
+    assert (f"    rw           {mem}  (repo memory, inside the hidden state dir)") in files
+    assert f"    --           {paths.state_base()}  (hidden)" in files
     assert not any(
         str(mem) in line and "sandbox.extra_write_paths" in line for line in out.splitlines()
     )
-    assert f"rw        {mem}" not in commands
+    assert f"rw           {mem}" not in commands
     assert not state_home.exists(), "reporting the memory exception must not create the store"
 
 
@@ -227,9 +227,9 @@ def test_boundaries_report_is_level_aware(
     assert _verdicts(checks) == []
     assert "'full' is unavailable because userns blocked (test)" in out
     for p in sandbox_paths.PARTIAL_SYSTEM_RO:
-        assert f"    ro  sys   {p}" in out
+        assert f"    ro  system   {p}" in out
     assert (
-        f"rw        {paths.jail_cache_home(pathlib.Path.cwd())}  ! (HOME" in out
+        f"rw           {paths.jail_cache_home(pathlib.Path.cwd())}  ! (HOME" in out
         and "persists" in out
     )
     assert "Filesystem enforcement: Landlock; no mount namespace." in out
@@ -252,13 +252,13 @@ def test_boundaries_report_says_what_partial_leaves_writable(
     out = capsys.readouterr().out
     git = pathlib.Path.cwd() / ".git"
     assert (
-        f"    rw        {git}  ! (sandbox.protect_git: configured auto, writable:"
+        f"    rw           {git}  ! (sandbox.protect_git: configured auto, writable:"
         " protection requires full isolation)" in out
     )
-    assert "    --        /  (denied except the paths below)" in out
-    assert "    rw        /tmp  ! (the host's /tmp, shared with every process of yours)" in out
-    assert "    --        /proc  ! (process filesystem unavailable" in out
-    assert "    --        /dev/shm  ! (host shared memory unavailable" in out
+    assert "    --           /  (denied except the paths below)" in out
+    assert "    rw           /tmp  ! (the host's /tmp, shared with every process of yours)" in out
+    assert "    --           /proc  ! (process filesystem unavailable" in out
+    assert "    --           /dev/shm  ! (host shared memory unavailable" in out
 
 
 def test_boundaries_report_prints_one_row_for_a_hidden_dev_shm(
@@ -271,7 +271,7 @@ def test_boundaries_report_prints_one_row_for_a_hidden_dev_shm(
     )
     jailed = capsys.readouterr().out.partition("jailed commands (")[2]
     assert jailed.count("  /dev/shm  ") == 1, jailed
-    assert "    --        /dev/shm  ! (host shared memory unavailable; hidden)" in jailed
+    assert "    --           /dev/shm  ! (host shared memory unavailable; hidden)" in jailed
 
 
 def test_boundaries_report_drops_the_home_row_under_a_grant_of_its_parent(
@@ -288,7 +288,7 @@ def test_boundaries_report_drops_the_home_row_under_a_grant_of_its_parent(
         )
     )
     out = capsys.readouterr().out
-    assert f"    ro        {tmp_path / 'users'}  (sandbox.extra_read_paths" in out
+    assert f"    ro           {tmp_path / 'users'}  (sandbox.extra_read_paths" in out
     assert f"  {home.resolve()}  (not mounted" not in out
 
 
@@ -315,19 +315,19 @@ def test_boundaries_report_lists_what_the_host_network_reads(
     check_sandbox.check_sandbox_section(host)
     out = capsys.readouterr().out
     for path in reads:
-        assert f"    ro  net   {path}" in out
+        assert f"    ro  network  {path}" in out
     assert "the rest of /etc is empty" not in out
     check_sandbox.check_sandbox_section(config_model.Config())
     out = capsys.readouterr().out
-    assert "    ro  net   /etc/" not in out
-    assert "    ro  sys   /etc/alternatives\n" in out
-    assert "    ro  sys   /etc/fonts  (the rest of /etc is empty)" in out
+    assert "    ro  network  /etc/" not in out
+    assert "    ro  system   /etc/alternatives\n" in out
+    assert "    ro  system   /etc/fonts  (the rest of /etc is empty)" in out
     _force(monkeypatch, "partial")
     check_sandbox.check_sandbox_section(config_model.Config())
     partial = capsys.readouterr().out
-    assert "    ro  sys   /etc\n" in partial
+    assert "    ro  system   /etc\n" in partial
     for path in reads:
-        assert f"    ro  net   {path}" in partial
+        assert f"    ro  network  {path}" in partial
 
 
 def test_boundaries_report_shows_each_grant_as_a_run_binds_it(
@@ -350,15 +350,15 @@ def test_boundaries_report_shows_each_grant_as_a_run_binds_it(
     )
     check_sandbox.check_sandbox_section(cfg)
     out = capsys.readouterr().out
-    bound = f"    ro        {link}  (sandbox.extra_read_paths, bound from {real})"
-    read = f"    ro        {real}  (sandbox.extra_read_paths, configured as {link})"
+    bound = f"    ro           {link}  (sandbox.extra_read_paths, bound from {real})"
+    read = f"    ro           {real}  (sandbox.extra_read_paths, configured as {link})"
     dropped = (
-        f"    rw        {inside}  (sandbox.extra_read_paths: not granted on its own"
+        f"    rw           {inside}  (sandbox.extra_read_paths: not granted on its own"
         " because it sits inside"
         f" {pathlib.Path.cwd()}, which jailed commands write)"
     )
     assert out.count(bound) == 1 and out.count(read) == 1 and out.count(dropped) == 2, out
-    assert f"    ro        {inside}" not in out
+    assert f"    ro           {inside}" not in out
 
 
 def test_boundaries_report_says_when_only_a_link_puts_a_grant_in_the_workspace(
@@ -376,7 +376,7 @@ def test_boundaries_report_says_when_only_a_link_puts_a_grant_in_the_workspace(
     check_sandbox.check_sandbox_section(cfg)
     out = capsys.readouterr().out
     assert (
-        f"    --        {grant}  (sandbox.extra_read_paths: not granted on its own"
+        f"    --           {grant}  (sandbox.extra_read_paths: not granted on its own"
         " because a link on its way"
         f" sits inside {repo}, which jailed commands write)"
     ) in out, out
@@ -396,7 +396,7 @@ def test_boundaries_report_names_the_opted_in_persistent_home(
     )
     out = capsys.readouterr().out
     assert (
-        f"rw        {paths.jail_cache_home(pathlib.Path.cwd())}  ! (HOME" in out
+        f"rw           {paths.jail_cache_home(pathlib.Path.cwd())}  ! (HOME" in out
         and "sandbox.home = 'cache'" in out
     )
     assert "/tmp/agent6-home" not in out
@@ -412,15 +412,15 @@ def test_boundaries_report_names_the_home_under_none(
     _force(monkeypatch, "none")
     check_sandbox.check_sandbox_section(config_model.Config())
     out = capsys.readouterr().out
-    assert "    rw        /  ! (sandbox disabled: the whole filesystem and network, as " in out
+    assert "    rw           /  ! (sandbox disabled: the whole filesystem and network, as " in out
     home = paths.jail_cache_home(pathlib.Path.cwd())
-    assert f"rw        {home}" not in out
+    assert f"rw           {home}" not in out
     check_sandbox.check_sandbox_section(
         config_model.Config(sandbox=sandbox_config.SandboxConfig(home="cache"))
     )
     out = capsys.readouterr().out
     assert (
-        f"rw        {home}  ! (HOME, persists across runs:"
+        f"rw           {home}  ! (HOME, persists across runs:"
         " a directory by convention only, sandbox.isolation = 'none' confines nothing)"
     ) in out
 
@@ -473,13 +473,13 @@ def test_boundaries_report_lists_a_fork_worktrees_git_dir_grant(
     )
     _force(monkeypatch, isolation)
     writable = (
-        f"    rw        {git_dir}  ! (sandbox.protect_git: configured auto, writable:"
+        f"    rw           {git_dir}  ! (sandbox.protect_git: configured auto, writable:"
         " protection requires full isolation)"
     )
     grant = (
         writable
         if isolation == "partial" and git_dir.is_relative_to(pathlib.Path("/tmp").resolve())
-        else f"    ro        {git_dir}  (sandbox.protect_git: configured auto, read-only:"
+        else f"    ro           {git_dir}  (sandbox.protect_git: configured auto, read-only:"
         " repository metadata grant for this linked worktree)"
     )
 
@@ -492,7 +492,7 @@ def test_boundaries_report_lists_a_fork_worktrees_git_dir_grant(
     check_sandbox.check_sandbox_section(config_model.Config())
     out = capsys.readouterr().out
     main_row = (
-        f"    ro        {git_dir}  (sandbox.protect_git: configured auto, read-only under full)"
+        f"    ro           {git_dir}  (sandbox.protect_git: configured auto, read-only under full)"
         if isolation == "full"
         else writable
     )
@@ -591,8 +591,8 @@ def test_private_tmp_does_not_grant_a_skill_in_the_hosts_tmp(
         )
         check_sandbox.check_sandbox_section(cfg)
         commands = capsys.readouterr().out.split("jailed commands (run_command", 1)[1]
-        assert "    rw        /tmp  (a private tmpfs" in commands
-        assert f"    {mode}        {folder}  (skill demo:" in commands, commands
+        assert "    rw           /tmp  (a private tmpfs" in commands
+        assert f"    {mode}           {folder}  (skill demo:" in commands, commands
 
 
 def test_boundaries_report_says_withheld_rather_than_unapproved(

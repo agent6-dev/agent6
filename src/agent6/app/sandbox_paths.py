@@ -274,7 +274,7 @@ def _system_rows(
                 "ro",
                 pathlib.Path(p),
                 "the rest of /etc is empty" if p == "/etc/fonts" and net != "host" else "",
-                "sys",
+                "system",
             )
             for p in FULL_SYSTEM_BINDS
         ]
@@ -301,7 +301,7 @@ def _system_rows(
             ),
         ]
     else:
-        rows = [Row("ro", pathlib.Path(p), tag="sys") for p in PARTIAL_SYSTEM_RO]
+        rows = [Row("ro", pathlib.Path(p), tag="system") for p in PARTIAL_SYSTEM_RO]
         rows += [
             Row(
                 "rw",
@@ -315,7 +315,7 @@ def _system_rows(
         Row(
             "rw" if p in DEVICE_WRITES or (selected == "full" and abi == 0) else "ro",
             pathlib.Path(p),
-            tag="sys",
+            tag="system",
         )
         for p in PARTIAL_DEVICE_NODES
     ]
@@ -341,9 +341,9 @@ def _command_rules(
     rows += [r for r in configured if r.mode != "rw"]
     rows += _skill_rows(cfg, ws.root, grants, selected, resolved_skills)
     if net == "host":
-        rows += [Row("ro", p, tag="net") for p in tools_policy.host_network_reads()]
+        rows += [Row("ro", p, tag="network") for p in tools_policy.host_network_reads()]
     if net == "listed":
-        rows += [Row("ro", p, tag="net") for p in tools_policy.ca_store_reads()]
+        rows += [Row("ro", p, tag="network") for p in tools_policy.ca_store_reads()]
     if git_grant is not None:
         rows.append(Row("ro", git_grant))
     # The launcher binds read grants before write grants, then the workspace and its protections.
@@ -354,7 +354,7 @@ def _command_rules(
             "" if selected == "full" and own_device(p) else "rw",
             p,
             "sandbox.extra_device_paths",
-            "sys",
+            "system",
         )
         for p in map(pathlib.Path, cfg.sandbox.extra_device_paths)
     ]
