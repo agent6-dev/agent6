@@ -595,7 +595,8 @@ def test_mid_run_gate_adoption_uses_the_prepared_target(
         assert d.execution_target is not None
         assert d.execution_target.home == str(target_home)
         assert d.executable_available(tool.name) is target_has_tool
-        assert tool_paths.jail_resolves(tool.name) is not target_has_tool
+        on_host = tool_paths.jail_resolves(tool.name, tool_paths.jail_search_path())
+        assert on_host is not target_has_tool
         gate = verify_gate.VerifyGate(
             configured=(),
             when="finish",
@@ -654,10 +655,10 @@ def test_inference_uses_injected_executable_availability(
 ) -> None:
     """Every inference tier consults the target, not the host tool search path."""
 
-    def absent(_exe: str) -> bool:
+    def absent(_exe: str, _search_path: str = "") -> bool:
         return False
 
-    def present(_exe: str) -> bool:
+    def present(_exe: str, _search_path: str) -> bool:
         return True
 
     helper_calls: list[str] = []

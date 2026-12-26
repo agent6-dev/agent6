@@ -19,6 +19,7 @@ import tree_sitter_language_pack
 from xdist import workermanage
 
 from agent6 import host_path, kinds
+from agent6.app import sandbox_paths
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -194,17 +195,23 @@ def _own_path(monkeypatch: pytest.MonkeyPatch) -> None:
 def jail_bin(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> pathlib.Path:
-    """Pin the jail PATH to one directory holding every runner verify inference names.
+    """Pin the commands' PATH to one directory holding every runner verify inference names.
 
-    Inference passes over a command whose runner the jail PATH lacks, so a test asserting an
-    inferred gate pins the PATH here; unlinking a runner makes it missing.
+    Inference passes over a command whose runner that PATH lacks, so a test asserting an
+    inferred gate pins the PATH here; unlinking a runner makes it missing. `partial` would
+    leave the directory out, so the PATH it gives commands is pinned too.
     """
     bindir = tmp_path_factory.mktemp("jail-bin")
     for name in ("cargo", "go", "make", "node", "npm", "pytest", "python3", "sh"):
         runner = bindir / name
         runner.write_text("#!/bin/sh\n", encoding="utf-8")
         runner.chmod(0o755)
-    monkeypatch.setattr(tool_paths, "jail_search_path", lambda: str(bindir))
+
+    def _path(*_args: object, **_kwargs: object) -> str:
+        return str(bindir)
+
+    monkeypatch.setattr(tool_paths, "jail_search_path", _path)
+    monkeypatch.setattr(sandbox_paths, "command_search_path", _path)
     return bindir
 
 

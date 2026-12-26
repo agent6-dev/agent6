@@ -71,7 +71,8 @@ def test_initial_inference_uses_the_prepared_target_through_run_task(
         assert access.session is not None and access.session.target is not None
         assert access.session.target.home == str(target_home)
         assert access.session.executable_available(tool.name) is target_has_tool
-        assert tool_paths.jail_resolves(tool.name) is not target_has_tool
+        on_host = tool_paths.jail_resolves(tool.name, tool_paths.jail_search_path())
+        assert on_host is not target_has_tool
         return access
 
     expected = ("agent6-preflight-gate", "check") if target_has_tool else ("./verify.sh",)

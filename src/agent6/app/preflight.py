@@ -26,7 +26,6 @@ from agent6.config import provider_config
 from agent6.harness.prompt import repo_context
 from agent6.models import pricing, validate
 from agent6.providers import provider_types
-from agent6.sandbox import tool_paths
 from agent6.sessions import event_log, ipc_approvals, journal_gates, manifest
 from agent6.tools import schema, target_policy, verify_infer
 from agent6.vcs.git import read as git_read
@@ -722,7 +721,7 @@ def infer_verify_if_unset(
     cfg: config_model.Config,
     cwd: pathlib.Path,
     *,
-    available: Callable[[str], bool] = tool_paths.jail_resolves,
+    available: Callable[[str], bool],
     mode: str,
     events: event_log.EventSink,
     transcript_sink: provider_types.TranscriptSink,
@@ -740,7 +739,7 @@ def infer_verify_if_unset(
         cfg: The run's config.
         cwd: The workspace.
         mode: The session mode; only run and plan infer.
-        available: The target executable lookup; passive local callers use the advisory PATH.
+        available: Says whether the run's commands have an executable.
         events: Receives `verify.inferred`.
         transcript_sink: The recorder the inference call goes to.
         budget: The tracker the inference call bills.

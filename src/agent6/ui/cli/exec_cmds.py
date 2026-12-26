@@ -28,7 +28,7 @@ from agent6 import kinds, pack, paths
 from agent6.app import confine, sandbox_paths
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
-from agent6.sandbox import detect, jail, jail_launcher, jail_network, jail_sweep, tool_paths
+from agent6.sandbox import detect, jail, jail_launcher, jail_network, jail_sweep
 from agent6.sessions import lock
 from agent6.tools import host_gate, skill_folders, skill_tools
 from agent6.tools import policy as tools_policy
@@ -38,10 +38,10 @@ from agent6.ui.cli import common
 _RELAY_POLL_S = 0.05
 
 
-def resolve_shell() -> str:
-    """Return the shell `exec --new` opens: `$SHELL` when the jail's PATH holds it, else /bin/sh."""
+def resolve_shell(search_path: str) -> str:
+    """Return the shell `exec --new` opens: `$SHELL`'s name on the commands' PATH, else /bin/sh."""
     name = pathlib.Path(os.environ.get("SHELL", "")).name
-    found = shutil.which(name, path=tool_paths.jail_search_path()) if name else None
+    found = shutil.which(name, path=search_path) if name else None
     return found or "/bin/sh"
 
 
@@ -290,7 +290,8 @@ def exec_new(cfg: config_model.Config, cwd: pathlib.Path, argv: tuple[str, ...])
                 return 2
             confine.warn_sandbox_gaps(isolation, env, cfg, root=cwd)
             if not argv:
-                argv = (resolve_shell(),)
+                search = sandbox_paths.command_search_path(cfg, cwd, selected=isolation)
+                argv = (resolve_shell(search),)
                 common.note(f"{argv[0]} in a fresh sandbox, isolation {isolation}.")
             policy = stack.enter_context(exec_policy(cwd, cfg, isolation, argv))
             # The network a run opens for its commands, for this one command.

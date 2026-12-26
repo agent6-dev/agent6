@@ -505,8 +505,8 @@ def path_rows(
 def command_search_path(
     cfg: config_model.Config,
     root: pathlib.Path,
-    grants: tools_policy.Grants,
-    selected: kinds.IsolationLevel,
+    grants: tools_policy.Grants | None = None,
+    selected: kinds.IsolationLevel | None = None,
     *,
     git_grant: pathlib.Path | None = None,
     resolved_skills: skills.ResolvedSkills | None = None,
@@ -519,8 +519,8 @@ def command_search_path(
     Args:
         cfg: The config.
         root: The workspace.
-        grants: The resolved grants.
-        selected: The resolved isolation level.
+        grants: The resolved grants; resolved here when None, for a lookup with no command.
+        selected: The resolved isolation level; `tools_policy.resolved_isolation` when None.
         git_grant: A fork's read grant on its repository git dir, when there is one.
         resolved_skills: Skills discovered for this execution, if any.
 
@@ -529,14 +529,16 @@ def command_search_path(
         `--`.
     """
     search = tool_paths.jail_search_path()
-    if selected != "partial":
+    if (selected or tools_policy.resolved_isolation(cfg.sandbox.isolation)) != "partial":
         return search
+    if grants is None:
+        grants = tools_policy.resolve_grants(cfg, root)
     ws = tools_policy.workspace_for(cfg, root, grants=grants)
     rows = path_rows(
         cfg,
         ws,
         grants,
-        selected,
+        "partial",
         detect.probe_landlock_abi(),
         git_grant=git_grant,
         resolved_skills=resolved_skills,

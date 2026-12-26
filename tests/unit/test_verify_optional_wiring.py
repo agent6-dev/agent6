@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import pathlib
 import subprocess
@@ -62,18 +63,20 @@ def test_verify_tool_hidden_when_command_unset(tmp_path: pathlib.Path) -> None:
     assert "run_verify_command" not in gateless.available_tool_names()
 
 
-def test_adopt_verify_command_probes_the_jail_path(tmp_path: pathlib.Path) -> None:
-    """Mid-run adoption refuses a bare runner the jail PATH cannot resolve and accepts one it can.
+def test_adopt_verify_command_probes_the_commands_path(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
+) -> None:
+    """Mid-run adoption refuses a bare runner the commands' PATH lacks and accepts one it has.
 
     Adopting an unresolvable runner would turn an honest settle into an unexecutable-verify
     abort; a path-form command resolves against the mounted cwd.
     """
-    d = dispatch.ToolDispatcher(root=tmp_path, config=_cfg(verify=False))
+    d = build_dispatcher(root=tmp_path, config=_cfg(verify=False))
     assert d.adopt_verify_command(("no-such-binary-zq9", "test")) is False
     assert "run_verify_command" not in d.available_tool_names()
     assert d.adopt_verify_command(("sh", "-c", "true")) is True
     assert "run_verify_command" in d.available_tool_names()
-    d2 = dispatch.ToolDispatcher(root=tmp_path, config=_cfg(verify=False))
+    d2 = build_dispatcher(root=tmp_path, config=_cfg(verify=False))
     assert d2.adopt_verify_command(("./scripts/check.sh",)) is True
 
 
@@ -263,7 +266,9 @@ def test_a_gate_is_never_adopted_when_the_worker_cannot_run_one(tmp_path: pathli
     assert d._config.harness.verify.argv == ()
 
 
-def test_the_worker_gets_the_tool_for_a_gate_adopted_mid_run(tmp_path: pathlib.Path) -> None:
+def test_the_worker_gets_the_tool_for_a_gate_adopted_mid_run(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
+) -> None:
     """The tool list was built once per execution.
 
     A gateless run that adopted a gate was TOLD to run run_verify_command while that tool was absent
@@ -272,7 +277,7 @@ def test_the_worker_gets_the_tool_for_a_gate_adopted_mid_run(tmp_path: pathlib.P
     from agent6.config import model as config_model
     from agent6.harness import toolset
 
-    d = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())
+    d = build_dispatcher(root=tmp_path, config=config_model.Config())
     before = {t.name for t in toolset.tool_definitions(d, mode="run")}
     assert "run_verify_command" not in before
 
@@ -757,6 +762,7 @@ def test_an_empty_verify_command_pins_gatelessness_at_preflight(tmp_path: pathli
     cfg_on = preflight.infer_verify_if_unset(
         config_model.Config(),
         tmp_path,
+        available=lambda _exe: True,
         mode="run",
         events=event_log.EventSink(tmp_path / "on.jsonl"),
         transcript_sink=mock.MagicMock(),
@@ -774,6 +780,7 @@ def test_an_empty_verify_command_pins_gatelessness_at_preflight(tmp_path: pathli
             }
         ),
         tmp_path,
+        available=lambda _exe: True,
         mode="run",
         events=event_log.EventSink(off_log),
         transcript_sink=mock.MagicMock(),
@@ -834,7 +841,9 @@ def test_the_decline_line_prints_when_its_reason_changes(
         dispatcher=mock.MagicMock(
             last_verification=None,
             verify_withheld=False,
-            executable_available=tool_paths.jail_resolves,
+            executable_available=functools.partial(
+                tool_paths.jail_resolves, search_path=str(jail_bin)
+            ),
         ),
         logger=lines.append,
     )

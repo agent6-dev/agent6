@@ -21,7 +21,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import provider_config, secret_store
 from agent6.providers import oauth, oauth_protocol, provider_types, transport
-from agent6.sandbox import detect, jail, landlock
+from agent6.sandbox import detect, jail, landlock, tool_paths
 from agent6.sessions import event_log
 from agent6.ui.cli import check_cmds as cli_check_cmds
 from agent6.ui.cli import entry as cli_entry
@@ -162,7 +162,10 @@ def test_check_verify_uses_the_command_path_not_the_current_path(
     monkeypatch.setenv("PATH", str(host_bin if on_start_path else tmp_path))
     host_path.drop_workspace(tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path if on_start_path else host_bin))
-    cfg = config_model.Config.model_validate({"harness": {"verify": {"command": ["host-only"]}}})
+    # `partial` leaves a folder it does not show off the commands' PATH.
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "none"}, "harness": {"verify": {"command": ["host-only"]}}}
+    )
 
     checks = cli_check_cmds._doctor_check_verify(cfg)
 
@@ -238,6 +241,7 @@ def test_run_header_prints_the_inferred_gate_as_check_verify_does(
     cfg = preflight.infer_verify_if_unset(
         config_model.Config(),
         tmp_path,
+        available=lambda _exe: True,
         mode="run",
         events=event_log.EventSink(tmp_path / "logs.jsonl"),
         transcript_sink=mock.MagicMock(),
@@ -282,6 +286,7 @@ def test_check_verify_and_the_run_header_say_why_a_manifest_was_passed_over(
     cfg = preflight.infer_verify_if_unset(
         config_model.Config(),
         tmp_path,
+        available=lambda exe: tool_paths.jail_resolves(exe, str(jail_bin)),
         mode="run",
         events=event_log.EventSink(log),
         transcript_sink=mock.MagicMock(),
@@ -317,6 +322,7 @@ def test_check_verify_and_the_run_header_name_the_manifests_the_gate_leaves_out(
     cfg = preflight.infer_verify_if_unset(
         config_model.Config(),
         tmp_path,
+        available=lambda _exe: True,
         mode="run",
         events=event_log.EventSink(tmp_path / "logs.jsonl"),
         transcript_sink=mock.MagicMock(),

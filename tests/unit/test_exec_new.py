@@ -190,16 +190,16 @@ def test_shell_is_the_operators_when_the_jail_path_holds_it(
 ) -> None:
     on_path = _shell_on_path(tmp_path, monkeypatch, "zsh")
     monkeypatch.setenv("SHELL", "/somewhere/else/zsh")
-    assert exec_cmds.resolve_shell() == on_path
+    assert exec_cmds.resolve_shell(str(tmp_path)) == on_path
 
 
 def test_shell_falls_back_to_sh(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A `$SHELL` the jail's PATH lacks, or none at all, opens /bin/sh, never a 127."""
     _shell_on_path(tmp_path, monkeypatch, "zsh")
     monkeypatch.setenv("SHELL", "/opt/fish/bin/fish")
-    assert exec_cmds.resolve_shell() == "/bin/sh"
+    assert exec_cmds.resolve_shell(str(tmp_path)) == "/bin/sh"
     monkeypatch.delenv("SHELL")
-    assert exec_cmds.resolve_shell() == "/bin/sh"
+    assert exec_cmds.resolve_shell(str(tmp_path)) == "/bin/sh"
 
 
 class _FakeNet:

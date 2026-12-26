@@ -15,6 +15,7 @@ refuses before anything is created.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import os
 import pathlib
 import shlex
@@ -23,6 +24,7 @@ from typing import Protocol
 
 from agent6 import kinds
 from agent6.app import reporter as app_reporter
+from agent6.app import sandbox_paths
 from agent6.config import model as config_model
 from agent6.harness.prompt import repo_context
 from agent6.sandbox import tool_paths
@@ -126,17 +128,18 @@ def inferred_gate(cfg: config_model.Config, origin: pathlib.Path) -> verify_infe
     """Return the gate a run at the origin infers from its files, with no model call.
 
     Args:
-        cfg: The config whose hidden paths the inference skips.
+        cfg: The config whose hidden paths the inference skips and whose commands' PATH it reads.
         origin: The folder a run starts in.
 
     Returns:
         The command and the file it came from; an empty command when none is found.
     """
     hide = cfg.sandbox.hide_paths
+    search = sandbox_paths.command_search_path(cfg, origin)
     return verify_infer.infer_verify_command(
         origin,
         repo_context.agents_md_chain(origin, hide),
-        available=tool_paths.jail_resolves,
+        available=functools.partial(tool_paths.jail_resolves, search_path=search),
         hide=hide,
     )
 

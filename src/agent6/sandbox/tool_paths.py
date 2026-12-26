@@ -274,13 +274,14 @@ def jail_search_path() -> str:
     return os.pathsep.join((start, *tail))
 
 
-def jail_resolves(exe: str) -> bool:
-    """Probe the commands' PATH on the host without checking sandbox visibility.
+def jail_resolves(exe: str, search_path: str) -> bool:
+    """Look a command's first word up from the host, with no command run.
 
     Args:
         exe: The command's first word.
+        search_path: The PATH the command gets.
 
     Returns:
-        True when `exe` contains a slash or names an executable on `jail_search_path()`.
+        True when `exe` contains a slash or names an executable on `search_path`.
     """
-    return "/" in exe or shutil.which(exe, path=jail_search_path()) is not None
+    return "/" in exe or shutil.which(exe, path=search_path) is not None

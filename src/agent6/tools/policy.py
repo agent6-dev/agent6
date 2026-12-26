@@ -317,8 +317,10 @@ def link_region(path: pathlib.Path, regions: tuple[pathlib.Path, ...]) -> pathli
     return next((w for w in regions if any(path_safety.path_within(d, w) for d in dirs)), None)
 
 
-def _resolved_isolation(requested: str) -> str:
+def resolved_isolation(requested: str) -> str:
     """Return the level the run would get on this host; an unhonourable one as requested."""
+    if requested in ("none", "container"):
+        return "none"  # no host probe decides either, so a listing starts nothing
     try:
         return detect.resolve_isolation(requested, detect.probed_environment())
     except (detect.IsolationUnavailableError, jail_launcher.JailUnavailableError):
@@ -369,7 +371,7 @@ def resolve_grants(
             (f"mcp.servers.{name}.sandbox.extra_write_paths", True, writes),
         ]
     fixed = (root.resolve(),)
-    if _resolved_isolation(sb.isolation) != "full":
+    if resolved_isolation(sb.isolation) != "full":
         fixed += (HOST_TMP,)
     # Two passes: a write grant the fixed regions drop is no region for the others, so a
     # grant of its target's child is not shadowed by a region the run never holds.

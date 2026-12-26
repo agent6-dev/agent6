@@ -21,6 +21,8 @@ from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.sessions import journal_tools
 from agent6.tools import dispatch, tool_errors
 
+_CFG = config_model.Config.model_validate({"sandbox": {"isolation": "none"}})
+
 
 def _repo(root: pathlib.Path) -> kinds.RepoSummary:
     return kinds.RepoSummary(
@@ -75,8 +77,7 @@ def test_verify_recovery_sends_no_memory_notice(
     from agent6.tools import results
     from tests.unit import test_harness
 
-    tools, state = _dispatcher(tmp_path, monkeypatch)
-    assert tools.adopt_verify_command(("true",))
+    tools, state = _dispatcher(tmp_path, monkeypatch, _CFG.with_verify_command(("true",)))
     worker = test_harness._wf(
         tmp_path / "repo",
         state_dir=state,
@@ -176,7 +177,7 @@ def test_agent_mode_never_sees_memory(tmp_path: pathlib.Path) -> None:
 
 
 def _dispatcher(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cfg: config_model.Config = _CFG
 ) -> tuple[dispatch.ToolDispatcher, pathlib.Path]:
     """The real topology: the state dir sits under the hidden state home.
 
@@ -190,7 +191,6 @@ def _dispatcher(
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "statehome"))
     state = tmp_path / "statehome" / "repo-id"
     agent6_memory.add(state, "seeded", "a seeded fact")
-    cfg = config_model.Config.model_validate({"sandbox": {"isolation": "none"}})
     return dispatch.ToolDispatcher(root=repo, config=cfg, state_dir=state), state
 
 

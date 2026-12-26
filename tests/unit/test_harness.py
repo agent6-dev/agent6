@@ -115,7 +115,7 @@ class _StubDispatcher:
     output_copier: None = None  # a stub runs no command, so it copies none
 
     def executable_available(self, executable: str) -> bool:
-        return tool_paths.jail_resolves(executable)
+        return tool_paths.jail_resolves(executable, tool_paths.jail_search_path())
 
     def available_tool_names(self) -> tuple[str, ...]:
         return ()

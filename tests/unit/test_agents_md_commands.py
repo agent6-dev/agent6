@@ -40,7 +40,7 @@ def _layout(tmp_path: pathlib.Path) -> pathlib.Path:
     return repo
 
 
-def _resolves(_exe: str) -> bool:
+def _resolves(_exe: str, search_path: str = "") -> bool:
     """Resolve every program, as a jail with the project's tools would."""
     return True
 

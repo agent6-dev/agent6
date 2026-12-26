@@ -285,7 +285,13 @@ def test_helper_jobs_do_not_use_the_reviewer_route(
     assert provider.call.call_args.kwargs["temperature"] == 0.4
     (tmp_path / "AGENTS.md").write_text("Tests use the project's custom runner.\n")
     preflight.infer_verify_if_unset(
-        cfg, tmp_path, mode="run", events=events, transcript_sink=sink, budget=budget
+        cfg,
+        tmp_path,
+        available=lambda _exe: True,
+        mode="run",
+        events=events,
+        transcript_sink=sink,
+        budget=budget,
     )
     assert provider.call.call_args.kwargs["temperature"] == 0.4
     assert built == [("worker", "base"), ("helper", "help"), ("helper", "help")]
