@@ -352,17 +352,17 @@ def run_merge(
         reporter.error(f"{outcome.error}")
         return MergeEnd(1)
     if outcome.status == "conflict":
-        in_worktree = (
+        advice = (
             "Resolve them in the session's own worktree:\n"
             f"    agent6 resume {plan.layout.session_id} --merge {plan.target}\n"
+            "Or by hand:\n"
             if plan.manifest.worktree is not None
-            else ""
+            else "Resolve them by hand:\n"
         )
         reporter.err(
             f"CONFLICT: merging {plan.run_branch} into {plan.target} hit conflicts in "
             f"{', '.join(outcome.conflicts)}. Your checkout is untouched (no partial merge).\n"
-            f"{in_worktree}Or by hand:\n"
-            f"    {manual_merge_cmd(cwd, plan)}"
+            f"{advice}    {manual_merge_cmd(cwd, plan)}"
         )
         return MergeEnd(1, resolve_with=plan.target if plan.manifest.worktree is not None else "")
     note = (

@@ -356,7 +356,11 @@ def test_a_conflicting_merge_prints_a_by_hand_command_that_runs_from_this_checko
     assert entry.main(["sessions", "merge", "run-CONF11"]) == 1
     err = capsys.readouterr().err
     assert "CONFLICT" in err and "README.md" in err
-    assert "    git stash && git merge --squash agent6/run-CONF11" in err
+    # The only option is not introduced as a second one.
+    assert (
+        " Your checkout is untouched (no partial merge).\nResolve them by hand:\n"
+        "    git stash && git merge --squash agent6/run-CONF11\n"
+    ) in err
 
     _git(tmp_path, "checkout", "-q", "--", "README.md")
     _git(tmp_path, "checkout", "-q", "-b", "elsewhere")
@@ -385,8 +389,10 @@ def test_a_conflicting_merge_of_a_worktree_run_names_the_resume_that_resolves_it
     assert entry.main(["sessions", "merge", "run-CONF22"]) == 1
     err = capsys.readouterr().err
     assert "CONFLICT" in err and "README.md" in err
-    assert "    agent6 resume run-CONF22 --merge main" in err
-    assert "    git merge --squash agent6/run-CONF22" in err
+    assert (
+        "    agent6 resume run-CONF22 --merge main\nOr by hand:\n"
+        "    git merge --squash agent6/run-CONF22\n"
+    ) in err
 
 
 def test_runs_merge_refuses_unknown_into_without_creating_it(
