@@ -118,7 +118,16 @@ def test_init_go_uses_go_advice(
 
 @pytest.mark.parametrize(
     ("ecosystem", "advice"),
-    [("py", "uv run"), ("rust", "RUSTUP_HOME"), ("node", "package manager"), ("", "")],
+    [
+        ("py", "uv run"),
+        (
+            "rust",
+            "Use a system Rust toolchain, or explicitly grant the rustup directory.\n"
+            "Keep Cargo dependencies available offline.\n",
+        ),
+        ("node", "package manager"),
+        ("", ""),
+    ],
 )
 def test_init_verify_advice_matches_the_ecosystem(
     tmp_path: pathlib.Path, ecosystem: str, advice: str
@@ -130,6 +139,26 @@ def test_init_verify_advice_matches_the_ecosystem(
     assert advice in text
     if ecosystem != "py":
         assert "uv run" not in text and "python" not in text
+
+
+def test_init_of_a_rust_repository_names_no_rustup_variable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The jail links a granted folder of the home at its place, so a gate needs no RUSTUP_HOME."""
+    from agent6.ui.cli import entry as cli_entry
+
+    repo = _repo(tmp_path)
+    (repo / "Cargo.toml").write_text('[package]\nname = "probe"\n', encoding="utf-8")
+    monkeypatch.chdir(repo)
+    assert cli_entry.main(["init", "--yes"]) == 0
+    text = (repo / "AGENTS.md").read_text(encoding="utf-8")
+    assert (
+        "full isolation has no route off this machine.\n"
+        "Use a system Rust toolchain, or explicitly grant the rustup directory.\n"
+        "Keep Cargo dependencies available offline.\n"
+        "\n```bash\n"
+    ) in text
+    assert "RUSTUP_HOME" not in text
 
 
 @pytest.mark.usefixtures("jail_bin")

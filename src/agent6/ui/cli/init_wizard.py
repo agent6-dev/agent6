@@ -111,8 +111,8 @@ _ECOSYSTEM_VERIFY_ADVICE = {
         "`/usr/bin/python3` with the project's dependencies installed.\n"
     ),
     "rust": (
-        "Use a system Rust toolchain, or explicitly grant the rustup directory and name\n"
-        "it with RUSTUP_HOME in the gate. Keep Cargo dependencies available offline.\n"
+        "Use a system Rust toolchain, or explicitly grant the rustup directory.\n"
+        "Keep Cargo dependencies available offline.\n"
     ),
 }
 
