@@ -682,6 +682,41 @@ def grant_sources(
     return tuple((path, real) for path, real in reals.items() if path != real)
 
 
+def _home_links(
+    config: config_model.Config, isolation: kinds.IsolationLevel, grants: Grants
+) -> tuple[tuple[pathlib.Path, pathlib.Path], ...]:
+    """Return the `JailPolicy.home_links` of the config's grants below the operator's home.
+
+    Args:
+        config: The run's config. An MCP server's own grants are not in its two keys.
+        isolation: The resolved isolation level.
+        grants: The grants the jail holds.
+
+    Returns:
+        Per grant, its place below the home, found by its configured path or else by the path it
+        resolved to, and its configured path. The home itself has none, nor has a grant below
+        another one, which that one's link shows. Empty at `none` and in the operator's own HOME.
+    """
+    if isolation == "none" or target_policy.jail_home_kind(config, isolation) == "host":
+        return ()
+    sb = config.sandbox
+    listed = {pathlib.Path(p) for p in (*sb.extra_read_paths, *sb.extra_write_paths)}
+    home = pathlib.Path.home()
+    real_home = home.resolve()
+    places: dict[pathlib.Path, pathlib.Path] = {}
+    for path, real in (*grants.read, *grants.write):
+        if path not in listed:
+            continue
+        if path.is_relative_to(home):
+            places.setdefault(path.relative_to(home), path)
+        elif real.is_relative_to(real_home):
+            places.setdefault(real.relative_to(real_home), path)
+    places.pop(pathlib.Path(), None)  # the home itself
+    return tuple(
+        (place, path) for place, path in places.items() if places.keys().isdisjoint(place.parents)
+    )
+
+
 def jail_policy(
     root: pathlib.Path,
     config: config_model.Config,
@@ -821,6 +856,7 @@ def jail_policy(
         extra_ro_paths=reads,
         extra_rw_paths=writes,
         grant_sources=grant_sources((*reads, *writes, *tools), dict(checked)),
+        home_links=_home_links(config, isolation, grants),
         extra_device_paths=tuple(pathlib.Path(p) for p in config.sandbox.extra_device_paths),
         tool_paths=tools,
         hide_paths=tuple(pathlib.Path(p) for p in config.sandbox.hide_paths),

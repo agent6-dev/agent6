@@ -73,6 +73,13 @@ struct Policy {
     /// a path not listed here, fails the start.
     #[serde(default)]
     grant_sources: Vec<(PathBuf, PathBuf)>,
+    /// The child's HOME. The links below go there under `full` and `partial`.
+    #[serde(default)]
+    home: PathBuf,
+    /// (a place below `home`, the grant above that a link there leads to). A grant that is absent
+    /// gets no link, and a link that cannot be made is a warning.
+    #[serde(default)]
+    home_links: Vec<(PathBuf, PathBuf)>,
     /// Operator-granted device nodes under /dev ([sandbox].extra_device_paths),
     /// bound into the jail's /dev like the builtin five (plain bind, no nodev
     /// floor -- the floor would make the grant dead). Each must be a character

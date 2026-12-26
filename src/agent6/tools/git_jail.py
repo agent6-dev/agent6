@@ -2,9 +2,10 @@
 # Copyright 2026 Eric Lesiuta
 """The jail agent6's own git gets in a checkout whose commands could write its `.git`.
 
-It is the jail a command in that checkout gets (`policy.workspace_jail`), with three
-differences: `.git` is writable, there is no network, and it has two folders of its own
-under agent6's state. A linked worktree's recorded git dir is the one more grant.
+It is the jail a command in that checkout gets (`policy.workspace_jail`), with four
+differences: `.git` is writable, there is no network, its HOME gets no link to a granted
+folder, and it has two folders of its own under agent6's state. A linked worktree's recorded
+git dir is the one more grant.
 """
 
 from __future__ import annotations
@@ -448,6 +449,7 @@ def for_checkout(
             extra_protect_paths=tuple(p for p in commands.extra_protect_paths if p != dot_git),
             extra_ro_paths=tuple(p for p in commands.extra_ro_paths if p not in git_dirs),
             extra_rw_paths=(*commands.extra_rw_paths, *git_dirs),
+            home_links=(),
         )
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)

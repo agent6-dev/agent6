@@ -22,6 +22,7 @@ use grants::{bind_grant, mask_hidden_paths, seal_masks};
 use mount_points::Root;
 
 mod grants;
+pub mod home_links;
 pub mod mount_calls;
 mod mount_points;
 mod mounts;
@@ -203,6 +204,9 @@ fn build_and_pivot(
             }
             Mask(names, empty) => masks = mask_hidden_paths(&root, names, &empty)?,
             SealMasks => seal_masks(masks.drain(..))?,
+            HomeLinks(home) => {
+                home_links::make(policy, sources, || Ok(root.open(&home)?.handle()?));
+            }
             Pivot(put_old) => {
                 fs::create_dir_all(&put_old)?;
                 pivot_root(new_root, &put_old).map_err(io_err)?;

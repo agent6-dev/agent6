@@ -8,6 +8,7 @@ Grant tables list parents before children. PATH lists folders in search order.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import pathlib
 from collections.abc import Mapping
 from typing import Literal
@@ -218,7 +219,7 @@ def _git_policy(cfg: config_model.Config, git: str) -> kinds.JailPolicy:
         JailUnavailableError: The policy builder refused the checkout or a grant.
     """
     checkout = agent6_paths.checkout_root(pathlib.Path.cwd())
-    return tools_policy.jail_policy(
+    commands = tools_policy.jail_policy(
         checkout,
         cfg,
         tools_policy.workspace_isolation(checkout, cfg),
@@ -226,6 +227,7 @@ def _git_policy(cfg: config_model.Config, git: str) -> kinds.JailPolicy:
         network="none",
         timeout_s=10.0,
     )
+    return dataclasses.replace(commands, home_links=())
 
 
 def _host_programs(cfg: config_model.Config, runtime: str | None = None) -> None:

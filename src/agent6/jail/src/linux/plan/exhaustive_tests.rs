@@ -220,6 +220,7 @@ fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
             }
             "partial" => Ok(vec![
                 OpenSources { mounts: false },
+                HomeLinks,
                 PartialRules,
                 Scopes(Scope::AbstractUnixSocket | Scope::Signal),
                 Seccomp,

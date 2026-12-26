@@ -56,6 +56,7 @@ fn partial_scopes_the_host_without_joining_and_only_none_runs_unconfined() {
         plan.setup_steps(Some(7), Some(5)).unwrap(),
         [
             OpenSources { mounts: false },
+            HomeLinks,
             PartialRules,
             Scopes(Scope::AbstractUnixSocket | Scope::Signal),
             Seccomp
@@ -206,7 +207,8 @@ fn root_mounts_keep_real_paths_and_a_linked_tool_folder_its_name() {
             "tool_paths":["/tmp/bin", "/opt/tool"], "extra_device_paths":["/dev/fuse"],
             "grant_sources":[["/opt/tool", "/opt/tool-1.2"], ["/ws", "/other"], ["/usr", "/other"],
                              ["/dev/fuse", "/other"]],
-            "extra_protect_paths":["/ws/.git", "/ws/file"], "hide_paths":["/ws/private"]}"#,
+            "extra_protect_paths":["/ws/.git", "/ws/file"], "hide_paths":["/ws/private"],
+            "home":"/cache/home", "home_links":[["read", "/ws/read"]]}"#,
     )
     .unwrap();
     let stage = Path::new("/stage");
@@ -280,6 +282,7 @@ fn root_mounts_keep_real_paths_and_a_linked_tool_folder_its_name() {
             Mask(&["/ws/private".into()], root.join(".agent6-hidden-file")),
             Grants(GrantPass::ThroughMasks),
             SealMasks,
+            HomeLinks(root.join("cache/home")),
             Pivot(root.join(".old_root")),
         ]
     );

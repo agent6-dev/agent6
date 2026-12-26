@@ -263,6 +263,7 @@ Built-in tools: <!-- generated: tool-names -->.
   `linux/filesystem/grants.rs` checks each grant or mask target after applying earlier mounts.
   `linux/filesystem/mount_points.rs` opens and makes each mount point below the handle of the jail's root.
   `linux/filesystem/mounts.rs` makes each bind and file system and attaches it to that handle, through the kernel calls in `linux/filesystem/mount_calls.rs`.
+  `linux/filesystem/home_links.rs` links the granted folders of the operator's home into the [command HOME](security.md#command-home).
   `linux/landlock.rs` walks the workspace from handle to handle, opens the system paths and enforces the rules.
   Under `full`, `linux/namespaces.rs` closes each namespace descriptor as soon as its `setns` call returns.
   Under `full` and `partial` the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.

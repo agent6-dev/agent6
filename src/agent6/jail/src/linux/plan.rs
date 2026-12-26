@@ -63,6 +63,8 @@ pub enum SetupStep {
     },
     Root,
     FullRules,
+    /// Under `partial`. The step of `full` is in its root, after the last mount.
+    HomeLinks,
     PartialRules,
     Scopes(BitFlags<Scope>),
     Seccomp,
@@ -96,6 +98,7 @@ impl Plan {
             }
             Isolation::Partial => Ok(vec![
                 OpenSources { mounts: false },
+                HomeLinks,
                 PartialRules,
                 Scopes(partial_scopes()),
                 Seccomp,
@@ -228,6 +231,7 @@ pub enum RootStep<'a> {
     Protect(&'a [PathBuf], PathBuf),
     Mask(&'a [PathBuf], PathBuf),
     SealMasks,
+    HomeLinks(PathBuf),
     Pivot(PathBuf),
 }
 
@@ -322,6 +326,8 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     steps.push(Mask(&policy.hide_paths, root.join(".agent6-hidden-file")));
     steps.push(Grants(paths::GrantPass::ThroughMasks));
     steps.push(SealMasks);
+    // No later mount can cover a link.
+    steps.push(HomeLinks(paths::under_root(root, &policy.home)));
     steps.push(Pivot(root.join(OLD_ROOT.trim_start_matches('/'))));
     steps
 }

@@ -68,6 +68,7 @@ fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
     ];
     let partial = [
         OpenSources { mounts: false },
+        HomeLinks,
         PartialRules,
         Scopes(Scope::AbstractUnixSocket | Scope::Signal),
         Seccomp,
@@ -795,7 +796,8 @@ mod grants {
             "extra_rw_paths": ["/p/ws", "/p/other", "/p/ws/r", "/p/ws2"],
             "grant_sources": [["/p/ws/r", "/real"], ["/p/ws/r", "/later"],
                               ["/p/ws2", "/p/ws/in"], ["/p/ws2", "/later"]],
-            "extra_protect_paths": ["/p/ws/r"], "hide_paths": ["/p/ws/r/secret"]
+            "extra_protect_paths": ["/p/ws/r"], "hide_paths": ["/p/ws/r/secret"],
+            "home": "/tmp/home"
         }));
         plan.prepare_paths("/p/ws".into(), |p| Some(p.to_owned()))
             .unwrap_or_else(|e| panic!("{:?}: {e}", plan.policy));
@@ -815,6 +817,7 @@ mod grants {
             Mask(&["/p/ws/r/secret".into()], root.join(".agent6-hidden-file")),
             Grants(ThroughMasks),
             SealMasks,
+            HomeLinks(root.join("tmp/home")),
             Pivot(root.join(".old_root")),
         ];
         assert!(steps.ends_with(&tail), "{policy:?} {steps:?}");

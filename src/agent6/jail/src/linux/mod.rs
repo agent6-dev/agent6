@@ -9,6 +9,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use ::landlock::RulesetCreated;
+use nix::errno::Errno;
 use nix::sys::resource::{getrlimit, setrlimit, Resource};
 use nix::sys::wait::{waitpid, WaitStatus};
 use nix::unistd::{fork, ForkResult};
@@ -91,6 +92,13 @@ impl Session {
                     rules = Some(Rules::Full(set));
                     // A handle of a host folder leads a command around the jail's root.
                     opened.clear();
+                }
+                HomeLinks => {
+                    // The home is a write grant here, so its handle is open.
+                    let home = plan::paths::grant_source(&plan.policy, &plan.policy.home);
+                    filesystem::home_links::make(&plan.policy, &opened, || {
+                        opened.get(home).ok_or(Errno::ENOENT)?.try_clone()
+                    });
                 }
                 PartialRules => {
                     let set = landlock::landlock_partial(&plan.policy, &opened)
