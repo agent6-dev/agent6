@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Run > Review this session… shells out to `sessions review` off the UI thread into a modal.
+"""Run > Review this session… shells out to `sessions review` off the UI thread.
 
-A live run is refused before any call, as the CLI refuses it.
+The landed review is a notice; the next pick opens it. A live run is refused before any call,
+as the CLI refuses it.
 """
 
 from __future__ import annotations
@@ -35,9 +36,10 @@ def _run_dir(tmp_path: pathlib.Path, name: str, *, ended: bool) -> pathlib.Path:
     return run
 
 
-def test_review_this_run_opens_the_cli_review_in_a_modal(
+def test_a_landed_review_leaves_the_focus_and_opens_on_the_next_pick(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
+    """A review landing up to 900 s later pushed its reader, which took the keyboard focus."""
     calls: list[list[str]] = []
 
     def _fake_output(
@@ -54,10 +56,19 @@ def test_review_this_run_opens_the_cli_review_in_a_modal(
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             await pilot.pause()
+            focused = app.focused
+            assert focused is not None
             app.action_review_run()
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert calls == [["review", "--", "done-run-AAAAAA"]]
+            assert not isinstance(app.screen, modals.TextModal)
+            assert app.focused is focused
+            notice = "review of done-run-AAAAAA landed; Run > Review this session… opens it"
+            assert notice in [n.message for n in app._notifications]
+            app.action_review_run()
+            await pilot.pause()
+            assert calls == [["review", "--", "done-run-AAAAAA"]]  # opened, not reviewed again
             assert isinstance(app.screen, modals.TextModal)
             assert "finished green" in app.screen.query_one("#text-view", widgets.TextArea).text
 
@@ -117,7 +128,7 @@ def test_a_refused_review_is_a_notice_not_a_modal(tmp_path: pathlib.Path, monkey
 def test_a_second_pick_while_a_review_runs_starts_no_second_call(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """Run > Review this session… picked twice during a call ran one reviewer and one modal."""
+    """Run > Review this session… picked twice during a call ran a second reviewer."""
     import threading
 
     gate = threading.Event()
@@ -146,6 +157,6 @@ def test_a_second_pick_while_a_review_runs_starts_no_second_call(
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert calls == [["review", "--", "done-run-CCCCCC"]]
-            assert isinstance(app.screen, modals.TextModal)
+            assert not isinstance(app.screen, modals.TextModal)  # the next pick opens it
 
     asyncio.run(scenario())

@@ -113,6 +113,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._conv: conversation.ConversationScreen
         self.dir_status: tuple[str, format.StatusReason] = ("", "")
         self._review_running = False  # Run > Review this session…: one call at a time
+        self._review_landed = ""  # a landed review the next pick opens
         # The invocation's `--config` files; a detach-resume it spawns re-applies them.
         self.config_paths = config_paths
         # From the hub loop, Esc returns to it and q quits it; standalone, both close the view.
@@ -891,22 +892,26 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._focus_composer()
 
     def action_review_run(self) -> None:
-        """Review a finished run through `sessions review`, its markdown in a modal."""
+        """Open a landed review, else review a finished session through `sessions review`."""
+        if self._review_landed:
+            text, self._review_landed = self._review_landed, ""
+            self.push_screen(modals.TextModal(f"review of {self.session_dir.name}", text))
+            return
         if self.session_controllable():
             self.notify("the session is live; review it once it has ended", severity="warning")
             return
         if self._review_running:
-            self.notify("a review of this session is already running; it opens when it lands")
+            self.notify("a review of this session is already running; a notice says when it lands")
             return
         self._review_running = True
         self.notify(
-            f"reviewing {self.session_dir.name} (a model call; the review opens when it lands)"
+            f"reviewing {self.session_dir.name} (a model call; a notice says when it lands)"
         )
         self._review_run()
 
     @textual.work(thread=True)
     def _review_run(self) -> None:
-        """Run the review off the UI thread; the modal or the refusal lands from here."""
+        """Run the review off the UI thread; its notice or the refusal lands from here."""
         try:
             ok, text = spawn.run_cli_output(
                 [
@@ -924,9 +929,13 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         if not ok:
             self.call_from_thread(self.notify, text or "review failed", severity="error")
             return
-        self.call_from_thread(
-            self.push_screen, modals.TextModal(f"review of {self.session_dir.name}", text)
-        )
+        self.call_from_thread(self._review_ready, text)
+
+    def _review_ready(self, text: str) -> None:
+        """Hold the landed review and say how to open it; the focus stays where the user left it."""
+        self._review_landed = text
+        name = self.session_dir.name
+        self.notify(f"review of {name} landed; Run > Review this session… opens it")
 
     def sync_composer(self, bar: composer.SteerInput, options: composer.ResumeOptions) -> None:
         """Show the run's input mode, policy and resume controls on either screen."""
