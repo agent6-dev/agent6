@@ -167,6 +167,7 @@
       "answered": true,
       "approved": true,
       "asked_at": 1784023209.0,
+      "sandbox": null,
       "head": "Allow run_command",
       "payload": "rm -rf build"
     }
