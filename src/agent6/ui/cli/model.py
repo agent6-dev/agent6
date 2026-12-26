@@ -71,15 +71,12 @@ def _prompt_for_provider(config_paths: tuple[pathlib.Path, ...]) -> str:
 
     Raises:
         ConfigError: No provider is configured.
+        NoInputError: The input ended.
     """
     providers = _connected_providers(config_paths)
     if providers:
         print("Connected providers: " + ", ".join(providers))
-        default = providers[0]
-        choice = common.safe_input(f"Provider [{default}]: ")
-        if choice is None:
-            return ""
-        return choice or default
+        return common.read_line(f"Provider [{providers[0]}]: ") or providers[0]
     raise validation.ConfigError("no configured providers; run `agent6 connect` first.")
 
 
@@ -91,17 +88,18 @@ def _prompt_for_model(config_paths: tuple[pathlib.Path, ...], provider: str) -> 
         provider: The provider whose models are listed.
 
     Returns:
-        The model, "" when nothing was typed, or None after a refusal it printed (a number
+        The model, "" for an empty line, or None after a refusal it printed (a number
         past the list).
+
+    Raises:
+        NoInputError: The input ended.
     """
     options = _models_for(config_paths, provider)
     if options:
         print(f"Models for {provider}:")
         for i, model in enumerate(options, 1):
             print(f"  {i:>2}. {model}")
-        choice = common.safe_input("Model (name or number): ")
-        if choice is None:
-            return ""
+        choice = common.read_line("Model (name or number): ")
         if choice.isascii() and choice.isdigit():
             # A number past 5 digits is past any list; `int` refuses one past 4,300.
             if len(choice) <= 5 and 1 <= int(choice) <= len(options):
@@ -110,7 +108,7 @@ def _prompt_for_model(config_paths: tuple[pathlib.Path, ...], provider: str) -> 
             return None
         return choice
     print(_no_models_text(config_paths, provider))
-    return common.safe_input("Model: ") or ""
+    return common.read_line("Model: ")
 
 
 def _show_assignments(config_paths: tuple[pathlib.Path, ...]) -> int:
@@ -257,6 +255,9 @@ def offer_default_model(
             with them once the route is written.
         provider: The provider that just connected.
         to_repo: Write the route to the repo config instead of the global one.
+
+    Raises:
+        NoInputError: The input ended at the pick; the command is printed first.
     """
     hint = f"Next: `agent6 model default {provider}/<model>` to set the required default."
     try:
@@ -273,7 +274,11 @@ def offer_default_model(
         print(hint)
         return
     print(f"No default model yet; pick one for {provider} (Enter skips).")
-    picked = _prompt_for_model(config_paths, provider)
+    try:
+        picked = _prompt_for_model(config_paths, provider)
+    except common.NoInputError:
+        print(hint)
+        raise
     if not picked:
         print(hint)
         return

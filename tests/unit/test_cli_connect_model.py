@@ -1809,9 +1809,8 @@ def test_connect_eof_at_the_backend_prompt_says_why(
         raise EOFError
 
     monkeypatch.setattr("builtins.input", _eof)
-    rc = cli_entry.main(["connect", "mycustom"])
-    assert rc == 2
-    assert "no input." in capsys.readouterr().err
+    assert cli_entry.cli_main(["connect", "mycustom"]) == 2
+    assert capsys.readouterr().err == "ERROR: no input.\n"
 
 
 _DEFAULT_ONLY = """\

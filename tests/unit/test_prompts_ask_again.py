@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A CLI prompt with a closed set of answers asks again at a word that names none of them.
+"""What a CLI prompt makes of each answer, of Enter, of the end of input and of Ctrl-C.
 
+One with a closed set of answers asks again at a word that names none of them.
 `Execute it now?` has its own tests beside the plan it executes.
 """
 
@@ -10,23 +11,30 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 from collections.abc import Callable, Iterator, Mapping
+from unittest import mock
 
 import pytest
 
+from agent6 import errors, paths
 from agent6.config import model as config_model
 from agent6.config import provider_templates
 from agent6.ui.cli import (
+    answer_cmd,
+    common,
+    connect,
     connect_entry,
     connect_oauth,
     init_wizard,
     mcp_add,
     mcp_sign_in_flow,
+    model,
     preflight_prompts,
     steer_tty,
 )
 
 _BACKENDS = "(anthropic/openai/chatgpt/responses/claude_code)"
 _NOTHING = connect_entry.Leaves("", "")
+_NO_INPUT = "ERROR: no input."
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -36,10 +44,10 @@ class _Prompt:
     Attributes:
         ask: Asks and returns the outcome.
         first: The first line asked.
-        hint: What follows `give one option: ` when it asks again.
+        hint: What follows `give one option: ` when it asks again; "" for a free text.
         outcomes: The outcome of each answer, the empty line among them.
-        end: The outcome at the end of input; an exception class when it leaves as one.
-        interrupt: The outcome at Ctrl-C, in the same form.
+        end: The outcome at the end of input; an `OperatorError` as the line it prints.
+        interrupt: The outcome at Ctrl-C; an exception class when it leaves as one.
         terminal: The prompt reads the controlling terminal rather than standard input.
     """
 
@@ -69,6 +77,24 @@ def _token_command() -> int:
     )
 
 
+def _model_provider() -> str:
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n',
+        encoding="utf-8",
+    )
+    return model._prompt_for_provider(())
+
+
+def _model(options: list[str]) -> str | None:
+    with (
+        mock.patch.object(model, "_models_for", return_value=options),
+        mock.patch.object(model, "_no_models_text", return_value="none known"),
+    ):
+        return model._prompt_for_model((), "p")
+
+
 _NO = {"y": True, "yes": True, "n": False, "no": False, "": False}
 _YES = _NO | {"": True}
 _PROMPTS = {
@@ -85,7 +111,6 @@ _PROMPTS = {
         "Add anyway? [y/N]: ",
         "[y/N]: ",
         _NO,
-        end=EOFError,
     ),
     "mcp sign-in": _Prompt(mcp_sign_in_flow._go_ahead, "Continue? [y/N] ", "[y/N]: ", _NO),
     "token command": _Prompt(
@@ -96,7 +121,6 @@ _PROMPTS = {
         "Create it? [Y/n]: ",
         "[Y/n]: ",
         _YES,
-        end=True,
     ),
     "init, no": _Prompt(
         lambda: init_wizard._ask("Append it?", False), "Append it? [y/N]: ", "[y/N]: ", _NO
@@ -106,14 +130,62 @@ _PROMPTS = {
         "Credential for work (key/oauth/none) [key]: ",
         "(key/oauth/none) [key]: ",
         {"none": "none", "key": "key", "": "key"},
-        end="key",
+        end=_NO_INPUT,
     ),
     "backend": _Prompt(
         lambda: connect_entry.prompt_backend("work", "", "openai"),
         f"Backend for 'work' {_BACKENDS} [openai]: ",
         f"{_BACKENDS} [openai]: ",
         {"anthropic": "anthropic", "claude_code": "claude_code", "": "openai"},
+        end=_NO_INPUT,
+    ),
+    "unpack": _Prompt(
+        lambda: steer_tty.tty_confirm("Install them?"),
+        "Install them? [y/N]: ",
+        "[y/N]: ",
+        _NO,
         end=None,
+        terminal=True,
+    ),
+}
+_LINES = {
+    "provider name": _Prompt(
+        lambda: connect._resolve_provider_name(""),
+        "Provider name [anthropic]: ",
+        "",
+        {"": "anthropic", "work": "work"},
+        end=_NO_INPUT,
+    ),
+    "base url": _Prompt(
+        lambda: connect_entry._prompt_base_url("https://a.example/v1"),
+        "Base URL [https://a.example/v1]: ",
+        "",
+        {
+            "": ("https://a.example/v1", False),
+            "https://b.example/v1": ("https://b.example/v1", True),
+        },
+        end=_NO_INPUT,
+    ),
+    "model provider": _Prompt(
+        _model_provider, "Provider [p]: ", "", {"": "p", "q": "q"}, end=_NO_INPUT
+    ),
+    "listed model": _Prompt(
+        lambda: _model(["big", "tiny"]),
+        "Model (name or number): ",
+        "",
+        {"": "", "2": "tiny", "own": "own"},
+        end=_NO_INPUT,
+    ),
+    "unlisted model": _Prompt(
+        lambda: _model([]), "Model: ", "", {"": "", "own": "own"}, end=_NO_INPUT
+    ),
+    "open question set": _Prompt(
+        lambda: answer_cmd._answer_picked((mock.Mock(),)),
+        "Answer which set? 1-1, Enter for none: ",
+        "",
+        {"": 0, "9": 2},
+        end=_NO_INPUT,
+        terminal=True,
     ),
 }
 
@@ -123,9 +195,23 @@ def prompt(
     request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> _Prompt:
     """Return each prompt in turn, at a terminal and with an empty home."""
+    return _at_a_terminal(_PROMPTS[request.param], tmp_path, monkeypatch)
+
+
+@pytest.fixture(params=[*_PROMPTS, *_LINES])
+def any_prompt(
+    request: pytest.FixtureRequest, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> _Prompt:
+    """Return each prompt in turn, the free texts too, as `prompt` does."""
+    return _at_a_terminal((_PROMPTS | _LINES)[request.param], tmp_path, monkeypatch)
+
+
+def _at_a_terminal(
+    prompt: _Prompt, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> _Prompt:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    return _PROMPTS[request.param]
+    return prompt
 
 
 def _type(
@@ -142,7 +228,7 @@ def _type(
             return line
         raise line
 
-    def read_terminal(text: str) -> str | None:
+    def read_terminal(text: str, **_how: object) -> str | None:
         try:
             return read(text)
         except EOFError:
@@ -159,6 +245,8 @@ def _type(
 def _outcome(prompt: _Prompt) -> object:
     try:
         return prompt.ask()
+    except errors.OperatorError as exc:
+        return f"ERROR: {exc}"
     except (EOFError, KeyboardInterrupt) as exc:
         return type(exc)
 
@@ -184,12 +272,28 @@ def test_the_end_of_input_ends_a_prompt_that_asks_again(
         assert len(asked) == 2
 
 
-def test_the_first_line_and_what_ends_it_stay(
-    prompt: _Prompt, monkeypatch: pytest.MonkeyPatch
+def test_each_first_line_decides_and_its_end_takes_no_default(
+    any_prompt: _Prompt, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An answer, an empty line, the end of input and Ctrl-C each decide at the first line."""
+    """The end of input was a yes at a `[Y/n]`, and Enter at five free texts."""
+    prompt = any_prompt
     ends = ((EOFError, prompt.end), (KeyboardInterrupt, prompt.interrupt))
     for typed, outcome in (*prompt.outcomes.items(), *ends):
         asked = _type(monkeypatch, prompt, typed)
         assert _outcome(prompt) == outcome, typed
         assert asked == [prompt.first]
+
+
+@pytest.mark.parametrize("end", [None, EOFError], ids=["returns None", "raises"])
+@pytest.mark.parametrize(("default", "words"), [("no", ()), ("yes", ()), ("a", ("a", "b"))])
+def test_a_reader_that_raises_and_one_that_returns_none_end_alike(
+    end: type[EOFError] | None, default: str, words: tuple[str, ...]
+) -> None:
+    """An `EOFError` passed through, and each caller made its own of it."""
+
+    def read(_prompt: str) -> str | None:
+        if end is None:
+            return None
+        raise end
+
+    assert common.prompt_choice("? ", read=read, default=default, words=words) is None

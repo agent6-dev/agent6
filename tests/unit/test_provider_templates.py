@@ -269,20 +269,25 @@ cache.fetch_models_live = mock.Mock(return_value=[])
     assert secret_store.resolve_api_key(name, saved["api_key_env"]) == "env-key"
 
 
-@pytest.mark.parametrize("answer", ["\n", ""], ids=["enter", "eof"])
+@pytest.mark.parametrize(
+    ("answer", "refusal"),
+    [("\n", "base_url '{url}' has '{{region}}' in its host"), ("", "no input.")],
+    ids=["enter", "eof"],
+)
 def test_bedrock_refuses_the_placeholder_before_any_write(
     config: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     answer: str,
+    refusal: str,
 ) -> None:
     config.write_text("# keep\n")
     monkeypatch.setattr(sys, "stdin", io.StringIO(answer))
-    assert cli_entry.main(["connect", "bedrock-claude", "--no-verify"]) == 2
+    assert cli_entry.cli_main(["connect", "bedrock-claude", "--no-verify"]) == 2
     output = capsys.readouterr()
     offered = "https://bedrock-runtime.{region}.amazonaws.com/anthropic/v1"
     assert output.out.count("Base URL [") == 1
-    assert output.err == f"ERROR: base_url '{offered}' has '{{region}}' in its host\n"
+    assert output.err == f"ERROR: {refusal.format(url=offered)}\n"
     assert "model default" not in output.out
     assert config.read_text() == "# keep\n"
     assert not config.with_name("secrets.toml").exists()

@@ -28,6 +28,9 @@ def _resolve_provider_name(provider: str) -> str | None:
 
     Returns:
         The name, or None after the error.
+
+    Raises:
+        NoInputError: The input ended at the prompt.
     """
     name = provider.strip()
     if not name:
@@ -36,11 +39,7 @@ def _resolve_provider_name(provider: str) -> str | None:
             + ", ".join(sorted(provider_templates.PROVIDER_TEMPLATES))
             + " (or any custom name)."
         )
-        try:
-            name = input("Provider name [anthropic]: ").strip() or "anthropic"
-        except EOFError:
-            common.error("no input.")
-            return None
+        name = common.read_line("Provider name [anthropic]: ") or "anthropic"
     if refusal := provider_config.provider_name_refusal(name):
         common.error(refusal)
         return None
@@ -75,6 +74,9 @@ def _cmd_connect(  # noqa: PLR0911
 
     Returns:
         The exit code; 2 on a refused name, format or config edit.
+
+    Raises:
+        NoInputError: The input ended at a prompt. What is written before it stays.
     """
     mcp = provider.startswith("mcp.")
     if status:
@@ -122,8 +124,6 @@ def _cmd_connect(  # noqa: PLR0911
         )
     print("agent6 connect: set up a model provider.")
     backend = connect_entry.prompt_backend(name, template_format, current.effective.backend)
-    if backend is None:
-        return 2
     connect_entry.shadow_notice(current, "backend", to_repo, backend)
     try:
         rc = connect_entry.write_shown_values(

@@ -189,10 +189,14 @@ def _answer_picked(sets: tuple[questions.OpenSet, ...]) -> int:
 
     Returns:
         The exit code: 0 when answered, left unanswered or none picked, 2 on a refusal.
+
+    Raises:
+        NoInputError: The input ended at the pick.
     """
-    pick = (
-        steer_tty.tty_prompt(f"Answer which set? 1-{len(sets)}, Enter for none: ") or ""
-    ).strip()
+    typed = steer_tty.tty_prompt(f"Answer which set? 1-{len(sets)}, Enter for none: ")
+    if typed is None:
+        raise common.NoInputError
+    pick = typed.strip()
     if not pick:
         return 0
     if not pick.isdigit() or not 1 <= int(pick) <= len(sets):

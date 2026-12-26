@@ -166,9 +166,10 @@ def _prompt_base_url(offered: str) -> tuple[str, bool]:
         The URL to use and whether the operator typed one.
 
     Raises:
+        NoInputError: The input ended.
         ValueError: The URL is invalid.
     """
-    answer = common.safe_input(f"Base URL [{offered}]: ")
+    answer = common.read_line(f"Base URL [{offered}]: ")
     url = answer or offered
     sandbox_config.validate_base_url(url)
     return url, bool(answer)
@@ -208,7 +209,7 @@ def _write_provider_block(
     return None if err is None else f"that would make the config invalid:\n{err}"
 
 
-def prompt_backend(name: str, template_format: str, current_format: str) -> str | None:
+def prompt_backend(name: str, template_format: str, current_format: str) -> str:
     """Return the backend for the provider: the block's, the template's, or the answer.
 
     An existing block's format wins over a template's; the prompt appears when the two differ
@@ -220,21 +221,23 @@ def prompt_backend(name: str, template_format: str, current_format: str) -> str 
         current_format: The existing block's format; "" for a new block.
 
     Returns:
-        The format, or None (after printing why) on no input.
+        The format.
+
+    Raises:
+        NoInputError: The input ended.
     """
     default = current_format or template_format or "anthropic"
     if default == template_format:
         return default
-    try:
-        return common.prompt_choice(
-            f"Backend for {name!r} ({'/'.join(_BACKENDS)}) [{default}]: ",
-            read=input,
-            default=default,
-            words=_BACKENDS,
-        )
-    except EOFError:
-        common.error("no input.")
-        return None
+    choice = common.prompt_choice(
+        f"Backend for {name!r} ({'/'.join(_BACKENDS)}) [{default}]: ",
+        read=input,
+        default=default,
+        words=_BACKENDS,
+    )
+    if choice is None:
+        raise common.NoInputError
+    return choice
 
 
 def credential_hosts(name: str, current: Current, to_repo: bool, here: str, default: str) -> str:
@@ -293,6 +296,9 @@ def write_shown_values(
 
     Returns:
         0 once written or already held; 2 after an invalid URL or a refused edit.
+
+    Raises:
+        NoInputError: The input ended at the base URL; nothing was written.
     """
     fields: dict[str, io.ConfigLeafValue] = {
         "backend": backend if backend != current.target.backend else None

@@ -194,6 +194,7 @@ def prompt_credential(
 
     Raises:
         ConfigError: The proposed entry is invalid.
+        NoInputError: The input ended; no sign-in setting was written.
     """
     choice = common.prompt_choice(
         f"Credential for {name} (key/oauth/none) [key]: ",
@@ -201,23 +202,24 @@ def prompt_credential(
         default="key",
         words=("key", "oauth", "none"),
     )
+    if choice is None:
+        raise common.NoInputError
     if choice != "oauth":
-        return choice or "key"  # the end of input takes the default too
-    issuer = common.safe_input("issuer (blank for a key): ")
+        return choice
+    issuer = common.read_line("issuer (blank for a key): ")
     if not issuer:
         return "key"
     settings: dict[str, io.ConfigLeafValue] = {
         "issuer": issuer,
-        "client_id": common.safe_input("client_id: ") or "",
-        "token_endpoint": common.safe_input("token_endpoint: ") or "",
-        "authorization_endpoint": common.safe_input("authorization_endpoint (blank for device): ")
+        "client_id": common.read_line("client_id: "),
+        "token_endpoint": common.read_line("token_endpoint: "),
+        "authorization_endpoint": common.read_line("authorization_endpoint (blank for device): ")
         or None,
-        "device_authorization_endpoint": common.safe_input(
+        "device_authorization_endpoint": common.read_line(
             "device_authorization_endpoint (blank for none): "
         )
         or None,
-        "scopes": (common.safe_input("scopes (space-separated, blank for none): ") or "").split()
-        or None,
+        "scopes": common.read_line("scopes (space-separated, blank for none): ").split() or None,
     }
     repo = pathlib.Path.cwd()
     target = paths.repo_config_path(repo) if to_repo else paths.global_config_path()

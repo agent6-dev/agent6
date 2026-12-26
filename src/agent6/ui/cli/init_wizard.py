@@ -144,14 +144,10 @@ def _ask(prompt: str, default: bool) -> bool:
         default: The answer the hint capitalizes.
 
     Returns:
-        The answer; the default on EOF or empty input.
+        The answer: the default for an empty line, no at the end of input.
     """
     word, suffix = ("yes", "[Y/n]") if default else ("no", "[y/N]")
-    try:
-        answer = common.prompt_choice(f"{prompt} {suffix}: ", read=input, default=word)
-    except EOFError:
-        return default
-    return answer == "yes"
+    return common.prompt_choice(f"{prompt} {suffix}: ", read=input, default=word) == "yes"
 
 
 def _accept_default(_prompt: str, default: bool) -> bool:

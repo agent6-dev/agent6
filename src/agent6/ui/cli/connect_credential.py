@@ -36,6 +36,9 @@ def _prompt_api_key(name: str, *, in_use: str = "", sent_to: str = "") -> str:
 
     Returns:
         The key as entered.
+
+    Raises:
+        NoInputError: The input ended.
     """
     blank = f"blank keeps the key from {in_use}" if in_use else "blank for none"
     if in_use and sent_to:
@@ -43,8 +46,8 @@ def _prompt_api_key(name: str, *, in_use: str = "", sent_to: str = "") -> str:
     prompt = f"API key for {name} (input masked, {blank}): "
     try:
         api_key = common.read_secret(prompt).strip()
-    except EOFError:
-        return ""
+    except EOFError as exc:
+        raise common.NoInputError from exc
     if api_key and not sys.stdin.isatty():
         print(f"Captured key: {len(api_key)} chars.")
     return api_key
@@ -290,6 +293,7 @@ def credential_step(
 
     Raises:
         ConfigError: The new issuer is invalid or the sign-in settings do not load.
+        NoInputError: The input ended at a prompt; no key or sign-in setting was stored.
         SecretsError: The secrets file refuses to be read or written.
     """
     entry = connect_entry.current_entry(name, config_paths)

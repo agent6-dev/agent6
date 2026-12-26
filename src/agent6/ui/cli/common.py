@@ -20,7 +20,7 @@ except ImportError:
     termios = None
     tty = None
 
-from agent6 import directive, paths
+from agent6 import directive, errors, paths
 from agent6.app import reporter
 from agent6.sessions import id, manifest
 from agent6.sessions import layout as sessions_layout
@@ -31,6 +31,13 @@ from agent6.viewmodel import format
 crash_session: contextvars.ContextVar[pathlib.Path | None] = contextvars.ContextVar(
     "crash_session", default=None
 )
+
+
+class NoInputError(errors.OperatorError):
+    """The input ended at a prompt that needs an answer: no Enter, so no default."""
+
+    def __init__(self) -> None:
+        super().__init__("no input.")
 
 
 def _sub(
@@ -214,6 +221,23 @@ def safe_input(prompt: str) -> str | None:
         return None
 
 
+def read_line(prompt: str) -> str:
+    """Return the stripped line typed at a free-text prompt, "" for Enter.
+
+    Args:
+        prompt: The prompt.
+
+    Returns:
+        The line.
+
+    Raises:
+        NoInputError: The input ended.
+    """
+    if (line := safe_input(prompt)) is None:
+        raise NoInputError
+    return line
+
+
 def prompt_choice(
     prompt: str,
     *,
@@ -225,13 +249,13 @@ def prompt_choice(
 
     Args:
         prompt: The first line asked, its choices and default included.
-        read: Returns the line typed at a prompt, None at the end of input; an error it raises
-            passes through.
+        read: Returns the line typed at a prompt; None or an `EOFError` is the end of input.
+            Any other error it raises passes through.
         default: The answer of an empty line.
         words: The answers the prompt takes; empty for a yes-or-no question.
 
     Returns:
-        "yes" or "no", or one of the words; None at the end of input.
+        "yes" or "no", or one of the words; None at the end of input, whatever the default.
     """
     if words:
         choices = tuple(keymap.Answer(None, word, word) for word in words)
@@ -239,11 +263,16 @@ def prompt_choice(
     else:
         choices = keymap.YES_NO
         suffix = keymap.approval_prompt_suffix(choices, default)
-    while (line := read(prompt)) is not None:
+    while True:
+        try:
+            line = read(prompt)
+        except EOFError:
+            line = None
+        if line is None:
+            return None
         if (answer := keymap.answer_for(line.strip() or default, choices)) is not None:
             return answer
         prompt = f"{keymap.ASK_AGAIN} {suffix}"
-    return None
 
 
 def recorded_mode(session_id: str) -> str:
