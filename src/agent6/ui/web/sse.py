@@ -242,12 +242,13 @@ def _instance(machine_dir: pathlib.Path) -> int:
         return 0
 
 
-def stream_machine(chan: SseChannel, machine_dir: pathlib.Path) -> None:
-    """Stream one machine until it restarts, it cannot be read or the client leaves.
+def stream_machine(
+    chan: SseChannel, machine_dir: pathlib.Path, *, claim: Callable[[], None]
+) -> None:
+    """Stream a machine, through an end and a restart, until a read fails or the client leaves.
 
     Each poll folds the journal and pushes the snapshot when it changed, heartbeats
-    when it did not. The client asks again after a restart, which makes this server
-    the new instance's front-end. While a restart leaves the name empty, the stream is silent.
+    when it did not. While a restart leaves the machine's name empty, the stream is silent.
 
     Attributes:
         machine: The machine snapshot with its cumulative spend.
@@ -258,6 +259,8 @@ def stream_machine(chan: SseChannel, machine_dir: pathlib.Path) -> None:
     Args:
         chan: The client's socket writes.
         machine_dir: The machine instance's directory.
+        claim: Registers the server as the instance's front-end. A restart moves the claim away,
+            and an approval that the next run asks without one is denied.
     """
     instance = _instance(machine_dir)
     payload: dict[str, Any] = {}
@@ -288,7 +291,10 @@ def stream_machine(chan: SseChannel, machine_dir: pathlib.Path) -> None:
         # After the read: a restart can move the instance away in the middle of it.
         found = _instance(machine_dir)
         if found and (gone or found != instance):
-            return
+            claim()
+            instance, gone, prev, over = found, 0.0, "", False
+            fold = machine_logs.NewestExecutionFold()
+            continue
         if instance and not found and gone < RESTART_GAP_S:
             gone += MACHINE_POLL_S
         elif problem:

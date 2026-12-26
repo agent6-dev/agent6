@@ -1768,8 +1768,8 @@ def test_sse_machine_stream_rides_out_a_real_restart(
 ) -> None:
     """`machine run --restart` empties the machine's name for a moment: the stream sent an error.
 
-    It ends without one, once the next run stands there. The next connection reads that run and
-    claims its prompts.
+    It goes on with the next run, and claims that run's prompts itself: a page that has to ask
+    again first can come after the run's first approval, which is denied by then.
     """
     from agent6.ui.web import sse
 
@@ -1791,14 +1791,12 @@ def test_sse_machine_stream_rides_out_a_real_restart(
         first = cast("dict[str, Any]", _read_until(resp, lambda _frame: True)["machine"])
         assert first["status"] == "stopped"
         assert cli_entry.main([*run, "--restart"]) == 0
-        rest = resp.read()
-        assert b"data:" not in rest, rest
-        assert not process.frontend_is_live(inst)
-        conn.request("GET", "/api/machine/tiny/events")
-        machine = cast(
-            "dict[str, Any]", _read_until(conn.getresponse(), lambda _f: True)["machine"]
-        )
-        assert machine["status"] == "ok"
+
+        def ended(frame: dict[str, Any]) -> bool:
+            return "machine" not in frame or frame["machine"]["ended"] is not None
+
+        frame = _read_until(resp, ended)
+        assert "machine" in frame, frame
         assert process.frontend_is_live(inst)
     finally:
         conn.close()
@@ -1823,8 +1821,8 @@ def test_a_machine_moved_away_in_the_middle_of_a_read_never_reads_stopped(
 
     def read_as_it_moves(self: machine_journal.MachineJournal) -> list[Any]:
         nonlocal reads
-        reads += 1
-        if reads == 2:
+        reads += self.root == inst  # another test's stream can still read its own machine
+        if self.root == inst and reads == 2:
             inst.rename(tmp_path / "archived")
             if found == "no file":
                 (inst / "states").stat()
@@ -1833,7 +1831,7 @@ def test_a_machine_moved_away_in_the_middle_of_a_read_never_reads_stopped(
     monkeypatch.setattr(machine_journal.MachineJournal, "read", read_as_it_moves)
     sent: list[dict[str, Any]] = []
     chan = sse.SseChannel(send=lambda frame: sent.append(frame) or True, ping=lambda: True)
-    sse.stream_machine(chan, inst)
+    sse.stream_machine(chan, inst, claim=lambda: None)
     first, last = sent
     assert first["machine"]["status"] == "running"
     assert last["type"] == "error" and "machine file not found" in last["error"]
@@ -3264,7 +3262,7 @@ def test_the_machine_stream_error_frame_is_typed_like_the_run_streams(
 
     sent: list[Any] = []
     chan = sse.SseChannel(send=lambda frame: sent.append(frame) or True, ping=lambda: True)
-    sse.stream_machine(chan, tmp_path / "no-such-machine")
+    sse.stream_machine(chan, tmp_path / "no-such-machine", claim=lambda: None)
     assert len(sent) == 1
     assert sent[0]["type"] == "error" and sent[0]["error"]
 

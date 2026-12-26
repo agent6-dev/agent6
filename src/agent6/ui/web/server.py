@@ -12,6 +12,7 @@ route requires the secret itself as a bearer header.
 
 from __future__ import annotations
 
+import functools
 import http.server
 import ipaddress
 import json
@@ -483,7 +484,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """
         self.server.claim_session(machine_dir)
         try:
-            sse.stream_machine(self._channel(), machine_dir)
+            claim = functools.partial(process.register_frontend, machine_dir, os.getpid())
+            sse.stream_machine(self._channel(), machine_dir, claim=claim)
         finally:
             self.server.release_session(machine_dir)
 
