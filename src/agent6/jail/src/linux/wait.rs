@@ -6,6 +6,7 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::time::Instant;
 
+use nix::sys::signal::Signal;
 use nix::sys::wait::{waitid, waitpid, Id, WaitPidFlag, WaitStatus};
 use nix::unistd::Pid;
 
@@ -64,6 +65,6 @@ pub fn wait_exec(pid: i32, on_terminal: bool) -> nix::Result<WaitStatus> {
     waitpid(Pid::from_raw(pid), flags)
 }
 
-pub fn kill(pid: i32) {
-    unsafe { libc::kill(pid, libc::SIGKILL) };
+pub fn kill(pid: i32) -> nix::Result<()> {
+    nix::sys::signal::kill(Pid::from_raw(pid), Signal::SIGKILL)
 }

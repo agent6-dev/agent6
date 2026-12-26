@@ -222,7 +222,7 @@ impl Children {
             for pid in pids {
                 // Holding the child unreaped prevents PID reuse between this check and kill.
                 if wait::observe(pid).is_ok() {
-                    wait::kill(pid);
+                    let _ = wait::kill(pid);
                     let _ = wait::reap(pid);
                 }
             }

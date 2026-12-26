@@ -3,10 +3,12 @@
 
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
 
+use nix::sys::signal::{killpg, Signal};
 use nix::sys::wait::WaitStatus;
+use nix::unistd::Pid;
 use serde_json::{json, Value};
 
 use super::{wait, Owner};
@@ -173,16 +175,18 @@ impl CommandOwner for Owner<'_> {
     /// Reap the command before sweeping its descendants so its status remains available.
     fn finish(&mut self, mut child: Child) -> io::Result<Completion> {
         let pid = child.id() as i32;
-        if self.children.is_some() {
+        let signal = if self.children.is_some() {
             // A sibling job can join the group, so target only the held child.
-            wait::kill(pid);
+            wait::kill(pid)
         } else {
-            unsafe { libc::killpg(pid, libc::SIGKILL) };
-        }
+            killpg(Pid::from_raw(pid), Signal::SIGKILL)
+        };
+        // A command that changed its uid can refuse the signal and never exit.
+        let status = reap_within(&mut child, Instant::now() + crate::STOP_TIMEOUT)?;
         Ok(Completion {
-            status: Some(child.wait()?),
+            status,
             survivors: self.cleanup()?,
-            error: None,
+            error: status.is_none().then(|| unconfirmed(pid, signal)),
         })
     }
 
@@ -227,7 +231,7 @@ fn stop_result(pid: i32) -> Value {
         }
         Err(e) => return json!({"stopped": false, "error": e.to_string()}),
     }
-    wait::kill(pid);
+    let signal = wait::kill(pid);
     let deadline = Instant::now() + crate::STOP_TIMEOUT;
     loop {
         match wait::reap(pid) {
@@ -238,11 +242,99 @@ fn stop_result(pid: i32) -> Value {
             Err(e) => return json!({"stopped": false, "error": e.to_string()}),
         }
         if Instant::now() >= deadline {
-            return json!({
-                "stopped": false,
-                "error": format!("pid {pid} did not exit within 5s of SIGKILL"),
-            });
+            return json!({"stopped": false, "error": unconfirmed(pid, signal)});
         }
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn reap_within(child: &mut Child, deadline: Instant) -> io::Result<Option<ExitStatus>> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Name why a signalled command can still run after the bounded wait.
+fn unconfirmed(pid: i32, signal: nix::Result<()>) -> String {
+    match signal {
+        Ok(()) => format!("pid {pid} did not exit within 5s of SIGKILL"),
+        Err(e) => format!("pid {pid} did not exit within 5s: SIGKILL failed: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::io::Read;
+    use std::process::Stdio;
+
+    use seccompiler::{BpfProgram, SeccompAction, SeccompFilter};
+
+    use super::*;
+
+    const DENIED_KILL: &str = "AGENT6_TEST_DENIED_KILL";
+
+    /// Re-exec target: kill(2) answers EPERM, as for a command that changed its uid.
+    #[test]
+    fn denied_kill_worker() {
+        if std::env::var_os(DENIED_KILL).is_none() {
+            return;
+        }
+        let mut sleep = Command::new("sleep");
+        sleep.arg("60").process_group(0);
+        unsafe {
+            sleep.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0);
+                Ok(())
+            });
+        }
+        let child = sleep.spawn().unwrap();
+        let rules = BTreeMap::from([(libc::SYS_kill, vec![])]);
+        let deny = SeccompAction::Errno(libc::EPERM as u32);
+        let arch = std::env::consts::ARCH.try_into().unwrap();
+        let filter = SeccompFilter::new(rules, SeccompAction::Allow, deny, arch).unwrap();
+        let program: BpfProgram = filter.try_into().unwrap();
+        assert_eq!(
+            unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) },
+            0
+        );
+        seccompiler::apply_filter(&program).unwrap();
+        let mut owner = Owner {
+            children: None,
+            clear_capabilities: false,
+        };
+        let done = owner.finish(child).unwrap();
+        println!("finished status={:?} error={:?}", done.status, done.error);
+    }
+
+    #[test]
+    fn teardown_of_a_command_it_cannot_signal_ends_and_names_the_signal_error() {
+        let mut worker = Command::new(std::env::current_exe().unwrap())
+            .args(["denied_kill_worker", "--nocapture"])
+            .env(DENIED_KILL, "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while worker.try_wait().unwrap().is_none() {
+            if Instant::now() > deadline {
+                worker.kill().unwrap();
+                worker.wait().unwrap();
+                panic!("teardown still waits for a command it could not signal");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut out = String::new();
+        let mut stdout = worker.stdout.take().unwrap();
+        stdout.read_to_string(&mut out).unwrap();
+        assert!(out.contains("finished status=None"), "{out}");
+        assert!(out.contains("SIGKILL failed: EPERM"), "{out}");
     }
 }
