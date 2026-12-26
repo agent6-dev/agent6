@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""An answer says who gave it: the file, the journal, the result, the notice, the memory."""
+"""An answer says who gave it: the file, the journal, its reader, the result, the notice, memory."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from agent6.context import memory
 from agent6.harness import loop_conversation as history
 from agent6.harness import loop_state, loop_steer, tool_effects
 from agent6.harness.compaction import rules
-from agent6.sessions import event_log, ipc_questions, journal_operator
-from agent6.tools import dispatch, operator_prompts, results, schema
+from agent6.sessions import event_log, ipc_questions, journal_operator, layout
+from agent6.tools import dispatch, operator_prompts, results, schema, sessions
 from agent6.ui.cli import interact
 from agent6.viewmodel import events, tail
 from agent6.viewmodel.session import state, view
@@ -191,6 +191,29 @@ def test_a_queued_answer_from_the_parent_is_late_and_the_parents(tmp_path: pathl
         }
     ]
     assert not ipc_questions.question_answers_written(session_dir, "question-1")
+
+
+def test_a_reader_of_the_session_gets_each_answer_under_who_gave_it(tmp_path: pathlib.Path) -> None:
+    """The rows are the gate's own; a session's reviewer and a child's parent read this text."""
+    session = layout.SessionLayout(tmp_path, "s")
+    session_dir = session.session_dir
+    questioner = _bridge(
+        session_dir,
+        lambda directory, qid: ipc_questions.write_question_answers(directory, qid, ["pg", ""]),
+        lambda directory, qid: ipc_questions.write_parent_answers(directory, qid, ["8080"]),
+        lambda directory, qid: ipc_questions.write_question_unanswered(directory, qid, "nobody"),
+    )
+    prompts, _sink = _gate(session_dir, questioner=questioner)
+    for texts in (("Which DB?", "Which user?"), ("Which port?",), ("Which host?",)):
+        prompts.ask(tuple(schema.UserQuestion(question=text) for text in texts))
+    prompts.ask((schema.UserQuestion(question="Which cache?"),), wait=False)
+    assert ipc_questions.write_question_answers(session_dir, "question-4", ["redis"])
+    assert prompts.collect_answers()
+    assert sessions.conversation(session, max_chars=10_000) == (
+        'user: answer to "Which DB?": pg\nanswer to "Which user?": (no answer)\n\n'
+        'parent: answer to "Which port?": 8080\n\n'
+        'user: answer to "Which cache?": redis'
+    )
 
 
 def _notices(conversation: history.Conversation) -> list[history.Notice]:

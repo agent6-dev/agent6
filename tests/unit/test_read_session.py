@@ -630,6 +630,121 @@ def test_a_parents_words_read_parent_and_no_kinds_value_selects_them(
     assert read(query="lexer")["conversation"] == steer
 
 
+def _asked(prompt_id: str, *questions: str, wait: bool = True) -> dict[str, Any]:
+    """Return a `question.prompt` row."""
+    return {
+        "type": "question.prompt",
+        "id": prompt_id,
+        "questions": [{"question": question, "options": ["9090"]} for question in questions],
+        "wait": wait,
+    }
+
+
+def _answered(clock: str, prompt_id: str, *answers: str, **fields: Any) -> dict[str, Any]:
+    """Return the `question.answer` row of an operator; `fields` replace or add to it."""
+    row = {"type": "question.answer", "ts": f"2026-07-31T{clock}:00+00:00", "id": prompt_id}
+    return {**row, "answers": answers, "source": "frontend", "unseen": False, **fields}
+
+
+def test_an_answer_reads_with_its_question_under_who_gave_it(tmp_path: pathlib.Path) -> None:
+    """The answer stands in one journal row and its question in an earlier one: one entry says both.
+
+    The tool's own row says only how many questions were answered.
+    """
+    read = _reader(
+        tmp_path,
+        [
+            {
+                "ts": "2026-07-31T14:03:00+00:00",
+                "type": "steer.injected",
+                "text": "keep the old API",
+            },
+            _asked("question-1", "Which\n  port?"),
+            _answered("14:05", "question-1", "8080"),
+            {"type": "tool.result", "name": "ask_user", "summary": "1/1 answered"},
+            _asked("question-2", "Which port?"),
+            _answered("14:07", "question-2", "8080", answered_by="parent"),
+            _asked("question-3", "Which port?", "Which host?"),
+            _answered("14:09", "question-3", "8080", " "),
+            _asked("question-4", "Which DB?", wait=False),
+            {"type": "model.result", "text": "Meanwhile."},
+            _answered("14:11", "question-4", "pg,\nnever sqlite", source="late"),
+        ],
+    )
+    steer, port, both, late = (
+        "#1 14:03 operator: keep the old API",
+        '#2 14:05 operator: answer to "Which port?": 8080',
+        '#5 14:09 operator: answer to "Which port?": 8080\nanswer to "Which host?": (no answer)',
+        '#7 14:11 operator: answer to "Which DB?": pg,\nnever sqlite',
+    )
+    parent = '#4 14:07 parent: answer to "Which port?": 8080'
+    assert read()["conversation"] == "\n".join(
+        [
+            steer,
+            port,
+            "#3 --:-- tool: ask_user result: 1/1 answered",
+            parent,
+            both,
+            "#6 --:-- model: Meanwhile.",
+            late,
+        ]
+    )
+    assert read(kinds=["operator"])["conversation"] == "\n".join([steer, port, both, late])
+    # A word of the question and a word of the answer are in one entry; case is ignored.
+    assert read(query="db SQLITE")["conversation"] == late
+    assert read(query="port db")["conversation"] == "(no matching entries)"
+    found = sessions.roster(tmp_path, "which pg").briefs
+    assert [brief.entries for brief in found] == [
+        ('  #7 14:11 operator: answer to "Which DB?": pg, never sqlite',)
+    ]
+
+
+def test_a_question_that_nobody_answered_makes_no_entry(tmp_path: pathlib.Path) -> None:
+    """The journal closes such a question with a row too, unseen or all blank: no one spoke."""
+    read = _reader(
+        tmp_path,
+        [
+            _asked("question-1", "Which port?"),
+            _answered("14:05", "question-1", "", source="headless-default", unseen=True),
+            _asked("question-2", "Which port?", "Which host?"),
+            _answered("14:07", "question-2", "", " \n"),
+            _asked("question-3", "Which port?"),
+            _answered("14:09", "question-3", "9090", unseen=True),
+            {"type": "model.result", "text": "I choose 8080."},
+        ],
+    )
+    assert read() == {"conversation": "#1 --:-- model: I choose 8080."}
+
+
+def test_an_answer_takes_the_latest_prompt_of_its_id_or_the_id(tmp_path: pathlib.Path) -> None:
+    """An old journal uses an id again; a record over 1 MiB or a torn line can lose a prompt."""
+    read = _reader(
+        tmp_path,
+        [
+            _answered("14:01", "question-1", "8080"),
+            _asked("question-1", "Which port?"),
+            _asked("question-1", "Which host?"),
+            _answered("14:05", "question-1", "localhost"),
+            _answered("14:07", "question-2", "pg", ""),
+        ],
+    )
+    assert read()["conversation"].splitlines() == [
+        "#1 14:01 operator: answer to question-1: 8080",
+        '#2 14:05 operator: answer to "Which host?": localhost',
+        "#3 14:07 operator: answer to question-2: pg",
+        "answer to question-2: (no answer)",
+    ]
+
+
+def test_a_long_question_and_answer_are_cut_only_by_the_page(tmp_path: pathlib.Path) -> None:
+    question, answer = "why " * 400 + "now?", "because " * 400
+    rows = [_asked("question-1", question), _answered("14:05", "question-1", answer)]
+    read = _reader(tmp_path, rows)
+    whole = f'#1 14:05 operator: answer to "{question}": {answer}'
+    assert read()["conversation"] == whole
+    assert read(max_chars=500)["conversation"] == whole[:499] + "…"
+
+
 def test_a_task_whose_journal_names_no_source_reads_task(tmp_path: pathlib.Path) -> None:
     """A journal written before `task_source` says nothing of who gave the task."""
     read = _reader(tmp_path, [{"type": "session.start", "user_task": "Fix the parser."}])

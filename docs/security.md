@@ -90,7 +90,7 @@ The reader skips its own calls and results.
 A search also lists matching facts from the run's own memory store, which the prompt's index already names.
 Under `harness.memory = "off"`, only the run's own session and its direct children are readable: a child is a session whose manifest records that session as its parent.
 This restriction applies to lists, searches and reads by id, including origin ids; a search reads no memory facts.
-Keep credentials out of arguments, summaries and session speech.
+Keep credentials out of arguments, summaries, answers and session speech.
 Other sessions in the project can read them.
 
 Under `backend = "claude_code"` the model runs inside the operator's installed Claude Code binary, unjailed, as the operator, with every built-in tool off (`--tools ""`).

@@ -62,7 +62,7 @@ def _session(
     state: pathlib.Path,
     sid: str,
     task: str,
-    rows: list[dict[str, str]],
+    rows: list[dict[str, Any]],
     *,
     parent: str = "",
     bucket: str = "runs",
@@ -586,6 +586,26 @@ def test_a_regex_matches_within_a_body_line_and_never_the_entry_prefix(
     assert reader.dispatch("read_session", {"query": "^beta", "regex": True}).to_wire() == {
         "sessions": ["[a] run: task", "  #1 --:-- model: alpha beta gamma"]
     }
+
+
+def test_a_regex_matches_an_answer_line_with_its_question(tmp_path: pathlib.Path, rg: str) -> None:
+    """Each question and its answer are one line of the entry, so one pattern spans both."""
+    state = paths.state_dir(tmp_path)
+    reader = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config(), state_dir=state)
+    asked = [{"question": "Which port?"}, {"question": "Which host?"}]
+    rows: list[dict[str, Any]] = [
+        {"type": "question.prompt", "id": "question-1", "questions": asked},
+        {"type": "question.answer", "id": "question-1", "answers": ["8080", "localhost"]},
+    ]
+    _session(state, "a", "task", rows)
+    entry = '#1 --:-- operator: answer to "Which port?": 8080\nanswer to "Which host?": localhost'
+
+    def read(query: str) -> str:
+        call = {"id": "a", "query": query, "regex": True, "kinds": ["operator"]}
+        return reader.dispatch("read_session", call).to_wire()["conversation"]
+
+    assert read(r"port.*8080$") == read("^answer to .*host.*local") == entry
+    assert read("port.*localhost") == "(no matching entries)"
 
 
 def test_regex_previews_show_the_match_and_open_at_the_same_journal_number(

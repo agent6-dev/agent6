@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import datetime
+import itertools
 import json
 import os
 import pathlib
@@ -23,8 +24,8 @@ import pydantic
 
 from agent6 import json_shape, kinds, path_safety, terminal
 from agent6.sandbox import ripgrep
+from agent6.sessions import ipc_questions, manifest, shells
 from agent6.sessions import layout as sessions_layout
-from agent6.sessions import manifest, shells
 from agent6.tools import results, schema, session_search, tool_errors
 
 if TYPE_CHECKING:
@@ -234,17 +235,57 @@ def _journal(layout: sessions_layout.SessionLayout) -> Iterator[dict[str, object
                 yield event
 
 
-def _speech(event: dict[str, object], mode: str) -> tuple[str, str] | None:
-    """Return settled speech, excluding side calls and streaming deltas."""
-    etype = str(event.get("type", ""))
-    if said := _SPEAKER.get(etype):
-        speaker, field = said
-        if etype == "model.result" and kinds.is_side_actor(str(event.get("actor", "")), mode=mode):
+@dataclasses.dataclass(slots=True)
+class _Speech:
+    """A journal's settled speech, read row by row in order.
+
+    An answer's row holds only the id of its prompt, so the reader keeps the questions.
+
+    Attributes:
+        mode: The session's mode.
+        asked: Each prompt's questions by its id; the latest prompt of an id wins.
+    """
+
+    mode: str
+    asked: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+
+    def read(self, event: dict[str, object]) -> tuple[str, str] | None:
+        """Return the next row's speaker and text, excluding side calls and streaming deltas."""
+        etype = str(event.get("type", ""))
+        if etype == "question.prompt":
+            rows = event.get("questions")
+            self.asked[str(event.get("id"))] = tuple(
+                " ".join(str(row.get("question", "")).split())
+                for row in (rows if json_shape.is_array(rows) else [])
+                if json_shape.is_object(row)
+            )
+        elif etype == "question.answer":
+            return self._answers(event)
+        elif said := _SPEAKER.get(etype):
+            speaker, field = said
+            if etype == "model.result" and kinds.is_side_actor(
+                str(event.get("actor", "")), mode=self.mode
+            ):
+                return None
+            body = event.get(field)
+            if isinstance(body, str) and body.strip():
+                return speaker, body.strip()
+        return None
+
+    def _answers(self, event: dict[str, object]) -> tuple[str, str] | None:
+        """Return who answered a prompt and a line for each question, or None if nobody did."""
+        rows = event.get("answers")
+        answers = [str(row) for row in rows] if json_shape.is_array(rows) else []
+        if event.get("unseen") is True or not any(answer.strip() for answer in answers):
             return None
-        body = event.get(field)
-        if isinstance(body, str) and body.strip():
-            return speaker, body.strip()
-    return None
+        prompt_id = str(event.get("id"))
+        lines: list[str] = []
+        for question, answer in itertools.zip_longest(self.asked.get(prompt_id, ()), answers):
+            asked = prompt_id if question is None else f'"{question}"'
+            given = answer if answer and answer.strip() else "(no answer)"
+            lines.append(f"answer to {asked}: {given}")
+        speaker = "parent" if event.get("answered_by") == ipc_questions.PARENT else "user"
+        return speaker, "\n".join(lines)
 
 
 def conversation(layout: sessions_layout.SessionLayout, *, max_chars: int) -> str:
@@ -261,14 +302,14 @@ def conversation(layout: sessions_layout.SessionLayout, *, max_chars: int) -> st
         The conversation, or a note when the journal is unreadable or empty.
     """
     lines: list[str] = []
-    mode = kinds.bucket_mode(layout.subdir)
+    speech = _Speech(kinds.bucket_mode(layout.subdir))
     incomplete = False
     try:
         for event in _journal(layout):
             if event is None:
                 incomplete = True
                 continue
-            if said := _speech(event, mode):
+            if said := speech.read(event):
                 lines.append(f"{said[0]}: {said[1]}")
             elif tool := _tool_text(event):
                 lines.append(f"[tool] {tool}")
@@ -321,20 +362,20 @@ def _tool_text(event: dict[str, object]) -> str | None:
     return None
 
 
-def _entry(event: dict[str, object], mode: str) -> tuple[str, str] | None:
+def _entry(event: dict[str, object], speech: _Speech) -> tuple[str, str] | None:
     """Return the kind and visible text of one numbered journal entry.
 
-    The run that started a session is its `parent`: a steer it sent, and a task its model
-    gave, which the dispatching run's own record calls `model`.
+    The run that started a session is its `parent`: a steer it sent, an answer its model gave,
+    and a task its model gave, which the dispatching run's own record calls `model`.
 
     Args:
         event: The journal row.
-        mode: The session's mode.
+        speech: The journal's reader, which has read every earlier row.
 
     Returns:
         The entry, or None for a row that is no entry.
     """
-    if said := _speech(event, mode):
+    if said := speech.read(event):
         speaker, body = said
         kind = {"user": "operator", "parent": "parent"}.get(speaker, "model")
         if event.get("type") == "session.start":
@@ -379,13 +420,13 @@ class _Scan:
 
     def entries(self) -> Iterator[_NumberedEntry]:
         """Yield the entries, numbered before filtering."""
-        mode = kinds.bucket_mode(self.layout.subdir)
+        speech = _Speech(kinds.bucket_mode(self.layout.subdir))
         number = 0
         for event in _journal(self.layout):
             if event is None:
                 if self.gap is None:
                     self.gap = number
-            elif entry := _entry(event, mode):
+            elif entry := _entry(event, speech):
                 number += 1
                 try:
                     ts = datetime.datetime.fromisoformat(str(event.get("ts", "")))
