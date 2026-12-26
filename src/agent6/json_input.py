@@ -16,7 +16,7 @@ import json
 import re
 import sys
 from collections.abc import Callable, Generator, Iterable
-from typing import Any, NoReturn
+from typing import Any, NoReturn, override
 
 # pydantic reads a journal record 200 levels deep and `copy.deepcopy` overflows near 500.
 MAX_DEPTH = 100
@@ -200,12 +200,43 @@ def _limits_as_malformed(text: str, start: int = 0) -> Generator[None]:
         ) from exc
 
 
-def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = None) -> Any:
+class _WireFloat(float):
+    """A number whose spelling survives rounding and exponent conversion."""
+
+    __slots__ = ("text",)
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    @override
+    def __str__(self) -> str:
+        return self.text
+
+
+class _NegativeZero(int):
+    """The only JSON integer whose spelling int loses."""
+
+    @override
+    def __str__(self) -> str:
+        return "-0"
+
+
+def _wire_int(text: str) -> int:
+    return _NegativeZero(0) if text == "-0" else _parse_int(text)
+
+
+def loads(
+    text: str | bytes,
+    *,
+    parse_constant: Callable[[str], Any] | None = None,
+    preserve_number_text: bool = False,
+) -> Any:
     """Parse JSON as `json.loads` does.
 
     Args:
         text: The JSON text.
         parse_constant: Called for `NaN`, `Infinity` and `-Infinity`, as `json.loads` calls it.
+        preserve_number_text: Make `str(number)` return the input spelling for literal matches.
 
     Returns:
         The value.
@@ -226,7 +257,12 @@ def loads(text: str | bytes, *, parse_constant: Callable[[str], Any] | None = No
     elif text.startswith("\ufeff"):  # Python's own text advises utf-8-sig
         raise json.JSONDecodeError("Unexpected byte order mark (U+FEFF)", text, 0)
     with _limits_as_malformed(text):
-        value = json.loads(text, parse_int=_parse_int, parse_constant=parse_constant)
+        value = json.loads(
+            text,
+            parse_int=_wire_int if preserve_number_text else _parse_int,
+            parse_float=_WireFloat if preserve_number_text else None,
+            parse_constant=parse_constant,
+        )
     return _within_depth(value, text)
 
 

@@ -47,36 +47,54 @@ def content_texts(content: object) -> Iterator[str]:
                 yield text
 
 
-def bounded_result(result: dict[str, Any]) -> dict[str, Any]:
-    """Return the tools/call result with binary blocks summarized before applying the text cap."""
-    content: object = result.get("content")
-    if json_shape.is_array(content):
-        for i, block in enumerate(content):
-            if not json_shape.is_object(block):
-                continue
-            kind = block.get("type")
-            resource = block.get("resource")
-            if kind in ("image", "audio"):
-                mime, data = block.get("mimeType"), block.get("data")
-            elif kind == "resource" and json_shape.is_object(resource) and "blob" in resource:
-                mime, data = resource.get("mimeType"), resource["blob"]
-                kind = "application/octet-stream"
-            else:
-                continue
-            label = (
-                bounded_inline_text(mime)
-                if isinstance(mime, str) and mime and mime.isprintable()
-                else kind
-            )
-            size = "invalid base64"
-            if isinstance(data, str):
-                try:
-                    n = len(base64.b64decode(data, validate=True))
-                except ValueError:
-                    pass  # No decoded size to report.
-                else:
-                    size = f"{n} byte{'' if n == 1 else 's'}"
-            content[i] = {"type": "text", "text": f"[{label}, {size}: not shown]"}
+def _display_block(block: object, credentials: redaction.Redactor) -> object:
+    """Return the filtered block or a summary of its original binary payload."""
+    if not json_shape.is_object(block):
+        return credentials.clean(block)
+    kind = block.get("type")
+    resource = block.get("resource")
+    if kind in ("image", "audio"):
+        mime, data = block.get("mimeType"), block.get("data")
+    elif kind == "resource" and json_shape.is_object(resource) and "blob" in resource:
+        mime, data = resource.get("mimeType"), resource["blob"]
+        kind = "application/octet-stream"
+    else:
+        return credentials.clean(block)
+    label = mime if isinstance(mime, str) and mime and mime.isprintable() else kind
+    label = bounded_inline_text(credentials.text(label))
+    size = "invalid base64"
+    if isinstance(data, str):
+        try:
+            n = len(base64.b64decode(data, validate=True))
+        except ValueError:
+            pass  # No decoded size to report.
+        else:
+            size = f"{n} byte{'' if n == 1 else 's'}"
+    return {"type": "text", "text": f"[{label}, {size}: not shown]"}
+
+
+def bounded_result(
+    result: dict[str, Any], credentials: redaction.Redactor = redaction.EMPTY
+) -> dict[str, Any]:
+    """Return the tools/call result with binary blocks summarized before filtering text.
+
+    Args:
+        result: The server's unfiltered result.
+        credentials: The values to remove before clipping.
+
+    Returns:
+        The bounded result.
+
+    Raises:
+        MCPError: A key contains a credential and cannot be safely rewritten.
+    """
+    if credentials.contains(result, keys_only=True):
+        raise MCPError("MCP tool result withheld: a JSON key contains a credential")
+    for key, value in result.items():
+        if key == "content" and json_shape.is_array(value):
+            result[key] = [_display_block(block, credentials) for block in value]
+        else:
+            result[key] = credentials.clean(value)
     blob = json.dumps(result, ensure_ascii=False, default=str)
     if len(blob) <= MAX_RESULT_CHARS:
         return result
@@ -84,7 +102,7 @@ def bounded_result(result: dict[str, Any]) -> dict[str, Any]:
         f"[agent6: this result was {len(blob)} chars serialized; text content kept up"
         f" to {MAX_RESULT_CHARS} chars, everything else dropped]"
     )
-    kept = "\n".join(content_texts(content))[:MAX_RESULT_CHARS]
+    kept = "\n".join(content_texts(result.get("content")))[:MAX_RESULT_CHARS]
     return {"content": [{"type": "text", "text": f"{note}\n{kept}".rstrip()}]}
 
 
@@ -211,10 +229,10 @@ def result_of(
         else:
             message = err
             code = data = None
-        text = str(redact.clean(message))
+        text = str(redact.diagnostic(message))
         if code == protocol.MISSING_CAPABILITY and json_shape.is_object(data):
             required = data.get("requiredCapabilities", "(not listed)")
-            text += f"; required client capabilities: {redact.clean(required)}"
+            text += f"; required client capabilities: {redact.diagnostic(required)}"
         text = bounded_inline_text(text)
         http = f" (HTTP {status})" if status else ""
         raise ResponseError(

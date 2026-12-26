@@ -48,17 +48,38 @@ class Redactor:
                 parts = [piece for part in parts for piece in part.split(value)]
         return REDACTED.join(parts)
 
+    def contains(self, value: object, *, keys_only: bool = False) -> bool:
+        """Return whether a JSON key or, unless keys_only, a string or number has a match."""
+        if not self.values:
+            return False
+        if json_shape.is_object(value):
+            return any(
+                self.contains(k) or self.contains(v, keys_only=keys_only) for k, v in value.items()
+            )
+        if json_shape.is_array(value):
+            return any(self.contains(item, keys_only=keys_only) for item in value)
+        if keys_only or value is None or isinstance(value, bool):
+            return False
+        text = str(value)
+        return any(v in text for v in self.values)
+
     def clean(self, value: object) -> Any:
-        """Return JSON with strings and keys scrubbed, leaving the wire message intact."""
+        """Return filtered values without changing keys or normalizing number matches."""
         if not self.values:
             return value
         if isinstance(value, str):
             return self.text(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return REDACTED if str(value) in self.values else value
         if json_shape.is_array(value):
             return [self.clean(item) for item in value]
         if json_shape.is_object(value):
-            return {self.text(k): self.clean(v) for k, v in value.items()}
+            return {k: self.clean(v) for k, v in value.items()}
         return value
+
+    def diagnostic(self, value: object) -> Any:
+        """Return a marker for JSON with private keys rather than merging fields."""
+        return REDACTED if self.contains(value, keys_only=True) else self.clean(value)
 
 
 EMPTY = Redactor()

@@ -158,6 +158,7 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
     redact: redaction.Redactor,
     *,
     credentials: redaction.Redactor,
+    editor: bool,
     mirror_headers: bool,
 ) -> tuple[tuple[MCPToolDescriptor, ...], tuple[MCPToolSkip, ...]]:
     """Return the tools of a `tools/list` agent6 offers the model, and the ones it skips.
@@ -173,26 +174,29 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
         mirror_headers: Validate header marks for stateless HTTP.
         redact: Strips both credentials and other inputs from skip notices.
         credentials: Strips only credentials from descriptors.
+        editor: The server came from the editor rather than config.
 
     Returns:
         The offered tools in listing order, then each skipped tool with its reason.
     """
     offered: dict[str, MCPToolDescriptor] = {}
     skipped: list[MCPToolSkip] = []
+    source = "the editor's server" if editor else "the configured server"
     for raw in listed:
         entry = raw if json_shape.is_object(raw) else {}
         raw_name = entry.get("name")
         name = raw_name if isinstance(raw_name, str) else ""
+        schema = entry.get("inputSchema")
         if not name:
             reason = "it has no name"
-        elif credentials.text(name) != name:
-            reason = "its name contains a private value"
+        elif credentials.contains(name):
+            reason = f"{source} listed a tool name containing a credential"
+        elif credentials.contains(schema):
+            reason = f"{source} listed an input schema containing a credential"
         elif not VALID_MCP_TOOL_NAME.fullmatch(name):
             reason = "its name has a character outside A-Z, a-z, 0-9, '_', '-' and '.'"
         else:
-            desc = credentials.clean(entry.get("description"))
-            raw_schema = entry.get("inputSchema")
-            schema = credentials.clean(raw_schema)
+            desc = credentials.diagnostic(entry.get("description"))
             tool = MCPToolDescriptor(
                 server_name=server_name,
                 tool_name=name,
@@ -209,7 +213,10 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
             elif holder is not None and holder.tool_name == name:
                 reason = "the server lists this name twice"
             elif holder is not None:
-                reason = f"tool {holder.tool_name!r} already reaches the model as {qualified}"
+                reason = (
+                    f"tool {redact.text(holder.tool_name)!r} already reaches the model as"
+                    f" {redact.text(qualified)}"
+                )
             elif depth(tool.input_schema) > MAX_SCHEMA_DEPTH:
                 reason = f"its input schema nests more than {MAX_SCHEMA_DEPTH} levels deep"
             elif tool.input_schema.get("type", "object") != "object":
@@ -227,24 +234,14 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
             else:
                 try:
                     marks = mcp_headers.parameters(tool.input_schema) if mirror_headers else ()
-                    changed = (
-                        mirror_headers
-                        and raw_schema != schema
-                        and json_shape.is_object(raw_schema)
-                        and mcp_headers.parameters(raw_schema) != marks
-                    )
                 except mcp_headers.HeaderError as exc:
                     reason = str(exc)
                 else:
-                    if not changed:
-                        offered[qualified] = (
-                            dataclasses.replace(tool, header_marks=marks) if marks else tool
-                        )
-                        continue
-                    reason = "redacting the input schema changes an x-mcp-header mapping"
+                    offered[qualified] = (
+                        dataclasses.replace(tool, header_marks=marks) if marks else tool
+                    )
+                    continue
         skipped.append(
-            MCPToolSkip(
-                server_name, mcp_rpc.bounded_inline_text(redact.text(name)), redact.text(reason)
-            )
+            MCPToolSkip(server_name, mcp_rpc.bounded_inline_text(redact.text(name)), reason)
         )
     return tuple(offered.values()), tuple(skipped)

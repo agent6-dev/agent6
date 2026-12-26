@@ -101,7 +101,7 @@ def _header_value(token: str, where: str) -> str:
 def _response_error(body: bytes, request_id: object) -> dict[str, object] | None:
     """Return a 4xx body's JSON-RPC error only when it answers this request."""
     try:
-        reply: object = json_input.loads(body)
+        reply: object = json_input.loads(body, preserve_number_text=True)
     except json.JSONDecodeError:
         return None
     if (
@@ -448,8 +448,8 @@ class HttpTransport:
             # A non-RPC body can still be JSON, with quotes and newlines escaped.
             if redact.values:
                 with contextlib.suppress(json.JSONDecodeError):
-                    raw = json_input.loads(body)
-                    if (clean := redact.clean(raw)) != raw:
+                    raw = json_input.loads(body, preserve_number_text=True)
+                    if (clean := redact.diagnostic(raw)) != raw:
                         detail = json.dumps(clean, ensure_ascii=False)
         if len(detail) > _MAX_ERROR_DETAIL_CHARS:
             detail = detail[:_MAX_ERROR_DETAIL_CHARS] + _TRUNCATED
@@ -509,7 +509,7 @@ def _parse(raw: bytes, *, name: str) -> list[dict[str, object]]:
     """
     text = raw.decode("utf-8", errors="replace").lstrip("\ufeff")
     try:
-        message: object = json_input.loads(text)
+        message: object = json_input.loads(text, preserve_number_text=True)
     except json.JSONDecodeError as exc:
         raise MCPHttpError(f"server {name!r} sent invalid JSON: {exc}") from exc
     if json_shape.is_object(message):

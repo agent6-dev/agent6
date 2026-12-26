@@ -167,6 +167,7 @@ class _MCPServer:
     session_net: jail_network.SessionNetwork | None = None
     http: mcp_http.HttpTransport | None = None
     version_setting: str = "auto"
+    origin: MCPOrigin = "config"
     protocol_version: str = ""
     logger: Callable[[str], None] | None = None
     probe_notice: str = ""
@@ -484,6 +485,7 @@ class MCPManager:
                 session_net=session_net,
                 logger=logger,
                 version_setting=spec.protocol_version,
+                origin=spec.origin,
                 private=redaction.EMPTY.including(
                     (*spec.env_values, *redaction.arguments(spec.command[1:]))
                 )

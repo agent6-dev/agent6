@@ -28,7 +28,6 @@ MAX_QUEUED_ANSWERS = 64
 JSON_TYPES: dict[type, str] = {
     bool: "a boolean",
     dict: "an object",
-    float: "a number",
     list: "an array",
     str: "a string",
     type(None): "null",
@@ -181,9 +180,9 @@ def exchange(
         if type(reply_id) is not int or reply_id != req_id:
             # Only an integer is shown: any other id could carry a secret the peer echoes.
             shown = (
-                f"to id {reply_id}"
+                f"to id {server.redactor.clean(reply_id)}"
                 if type(reply_id) is int
-                else f"whose id is {JSON_TYPES[type(reply_id)]}"
+                else f"whose id is {JSON_TYPES.get(type(reply_id), 'a number')}"
             )
             raise mcp_rpc.MCPError(
                 f"server {server.name!r} answered {method} with a response {shown}, not to {req_id}"
@@ -332,7 +331,8 @@ def answer_server(
 
 def http_error(server: mcp_client._MCPServer, exc: mcp_http.MCPHttpError) -> mcp_rpc.MCPError:
     """Return a transport failure as the MCPError every caller handles, its text redacted."""
-    text = server.redactor.text(str(exc))
+    # The transport already filtered the body or challenge before adding the HTTP status.
+    text = str(exc) if exc.status is not None else server.redactor.text(str(exc))
     if exc.status is not None and 400 <= exc.status < 500:
         return mcp_rpc.ResponseError(text, code=None, data=None, status=exc.status)
     return mcp_rpc.MCPError(text)
@@ -389,7 +389,9 @@ def read_loop(server: mcp_client._MCPServer) -> None:
                 raw = stream.readline(MAX_LINE_BYTES + 1)
             continue
         try:
-            msg: object = json_input.loads(raw.decode("utf-8", errors="replace"))
+            msg: object = json_input.loads(
+                raw.decode("utf-8", errors="replace"), preserve_number_text=True
+            )
         except json.JSONDecodeError as exc:
             reason = mcp_rpc.bounded_inline_text(server.redactor.text(str(exc)))
             note_dropped_line(server, proc, f"the server's last line was not valid JSON: {reason}")

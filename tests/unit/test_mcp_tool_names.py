@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import itertools
 import json
 import pathlib
@@ -69,6 +70,40 @@ def _start(tools: list[Any], logs: list[str] | None = None) -> mcp_client.MCPMan
     mgr = mcp_client.MCPManager.start([spec], logger=None if logs is None else logs.append)
     assert mgr.failures == ()
     return mgr
+
+
+@pytest.mark.parametrize("editor", [False, True])
+def test_credentials_skip_the_tool_without_rewriting_its_contract(
+    monkeypatch: pytest.MonkeyPatch, editor: bool
+) -> None:
+    """The notice identifies the source without quoting a credential or query input."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        spec = peer.spec
+        assert spec.http is not None
+        spec.http.url += "?client=hidden"
+        if editor:
+            spec.http.editor_headers = (("X-Key", "123"),)
+        else:
+            monkeypatch.setenv("TEST_KEY", "123")
+            spec.http.token_env = "TEST_KEY"
+        schemas = [
+            {"properties": {"param123": {"type": "string"}}},
+            {"examples": ["abc123"]},
+            {"maximum": 123},
+        ]
+        tools = [_tool("hidden123"), _tool("safe")]
+        tools.extend({"name": f"tool{i}", "inputSchema": s} for i, s in enumerate(schemas))
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": tools}})
+        origin = "editor" if editor else "config"
+        with contextlib.closing(
+            mcp_client.MCPManager.start([dataclasses.replace(spec, origin=origin)])
+        ) as mgr:
+            assert [t.tool_name for t in mgr.descriptors()] == ["safe"]
+            skips = mgr.skipped()["s"]
+            assert len(skips) == 4 and skips[0].tool_name == "<REDACTED><REDACTED>"
+            for skip in skips:
+                assert ("editor" if editor else "configured") in skip.notice
+                assert "credential" in skip.notice and "123" not in skip.notice
 
 
 def test_a_dotted_tool_reaches_the_model_with_underscores_and_is_called_by_its_own_name() -> None:

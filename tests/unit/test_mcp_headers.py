@@ -172,15 +172,17 @@ def test_redaction_cannot_redirect_a_request_header_to_another_argument() -> Non
         _offer(
             peer,
             _tool("unsafe", privateKey=_mark("string", "Route")),
-            _tool("safe", route={**_mark("string", "Route"), "description": "privateKey"}),
+            _tool("desc", route={**_mark("string", "Route"), "description": "privateKey"}),
+            _tool("safe", route=_mark("string", "Route")),
         )
         spec = peer.spec
         assert spec.http is not None
         spec.http.editor_headers = (("X-Key", "privateKey"),)
         with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
             assert [d.tool_name for d in manager.descriptors()] == ["safe"]
-            (skipped,) = manager.skipped()["s"]
-            assert "x-mcp-header" in skipped.reason and "privateKey" not in skipped.reason
+            skipped = manager.skipped()["s"]
+            assert [s.tool_name for s in skipped] == ["unsafe", "desc"]
+            assert all("input schema" in s.reason and "privateKey" not in s.reason for s in skipped)
             manager.call("mcp__s__safe", {"route": "privateKey"})
         assert peer.seen[-1][1]["mcp-param-route"] == "privateKey"
 

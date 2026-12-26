@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import threading
@@ -120,6 +121,67 @@ def test_http_query_echoes_are_removed_before_the_error_bound() -> None:
         httpd.shutdown()
 
 
+def test_result_numbers_match_only_their_wire_spelling() -> None:
+    """Neither float conversion nor the sign of integer zero decides a literal match."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        peer.spec.http.editor_headers = tuple(
+            (f"X-Key-{i}", v) for i, v in enumerate(("123456", "1e2", "-0", "true", "null"))
+        )
+
+        def reply(req: mcp_peer.Message) -> mcp_peer.Reply:
+            values = '[123456,"123456",1234567,123456.0,1e2,100.0,1E2,-0,0,true,false,null]'
+            raw = f'{{"id":{req["id"]},"result":{{"structuredContent":{{"values":{values}}}}}}}'
+            return 200, raw.encode()
+
+        peer.answers["tools/call"] = reply
+        with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
+            result = manager.call("mcp__s__add_numbers", {})
+        hidden = "<REDACTED>"
+        assert result["structuredContent"]["values"] == [
+            hidden,
+            hidden,
+            1234567,
+            123456.0,
+            hidden,
+            100.0,
+            100.0,
+            hidden,
+            0,
+            True,
+            False,
+            None,
+        ]
+
+
+def test_a_credential_in_a_result_key_withholds_the_whole_result() -> None:
+    """Distinct keys cannot be replaced with one marker or passed through unfiltered."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        peer.spec.http.editor_headers = (("X-Key", "prod"), ("X-Other", "dev"))
+        result = {"structuredContent": [{"prod": "first", "dev": "last"}], "text": "other"}
+        peer.answers["tools/call"] = lambda _: (200, {"result": result})
+        with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
+            with pytest.raises(mcp_rpc.MCPError, match=r"withheld.*JSON key") as caught:
+                manager.call("mcp__s__add_numbers", {})
+            assert all(v not in str(caught.value) for v in ("prod", "dev", "other"))
+
+
+def test_binary_blocks_are_identified_before_filtering() -> None:
+    """A query in the envelope or a credential in the block type cannot expose base64."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        peer.spec.http.url += "?lang=en"
+        peer.spec.http.editor_headers = (("X-Key", "image"), ("X-Data", "eA=="))
+        block = {"type": "image", "data": "eA==", "mimeType": "image/png"}
+        peer.answers["tools/call"] = lambda _: (200, {"result": {"content": [block]}})
+        with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
+            result = manager.call("mcp__s__add_numbers", {})
+        assert result == {
+            "content": [{"type": "text", "text": "[<REDACTED>/png, 1 byte: not shown]"}]
+        }
+
+
 def test_query_values_leave_successful_tool_lists_and_results_intact() -> None:
     """Even single-character inputs can be part of a tool name, schema or result."""
     schema = {"properties": {"product": {"type": "string"}}, "required": ["product"]}
@@ -188,6 +250,18 @@ def test_private_http_values_are_per_connection_and_leave_requests_intact() -> N
             mgr.close()
     finally:
         httpd.shutdown()
+
+
+def test_http_failure_filters_only_the_body_once() -> None:
+    """A query value can occur in both the HTTP status and the replacement marker."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        peer.spec.http.url += "?v=1&letter=D"
+        peer.answers["tools/call"] = lambda _: (401, b"D1")
+        with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
+            with pytest.raises(mcp_rpc.MCPError) as caught:
+                manager.call("mcp__s__add_numbers", {})
+            assert str(caught.value) == "server 's' returned HTTP 401: <REDACTED><REDACTED>"
 
 
 def test_an_http_error_body_cannot_quote_a_private_value_as_json() -> None:
