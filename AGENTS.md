@@ -35,7 +35,7 @@
 - **Evidence over churn.** A change that could alter model behaviour joins the release candidate, which is measured once against recorded runs; a failed task is traced with one run without the suspected change.
   A change that only removes or simplifies needs no gain, only no measurable regression against the old best baseline.
 - **Structures over scores.** Counts (lines, modules, graph edges) point at where to look.
-- **Decompose proactively.** Past ~600 lines per module, or a few hundred per method, split before it ossifies.
+- **Decompose proactively.** Split a module or a function that has grown past its original purpose or is responsible for too much and can be cleanly separated.
 
 ### Project conventions
 
