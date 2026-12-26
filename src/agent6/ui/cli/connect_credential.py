@@ -289,7 +289,7 @@ def credential_step(
         The exit code.
 
     Raises:
-        ConfigError: The credential choice is invalid or the sign-in settings do not load.
+        ConfigError: The new issuer is invalid or the sign-in settings do not load.
         SecretsError: The secrets file refuses to be read or written.
     """
     entry = connect_entry.current_entry(name, config_paths)

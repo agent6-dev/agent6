@@ -21,6 +21,7 @@ from agent6 import errors, paths
 from agent6.app import worktree_setup
 from agent6.config import layer, write
 from agent6.tools import verify_infer
+from agent6.ui.cli import common
 
 _EMPTY_CONFIG = """\
 # agent6 per-repo config (per-machine, stored under your state dir, never in
@@ -145,12 +146,12 @@ def _ask(prompt: str, default: bool) -> bool:
     Returns:
         The answer; the default on EOF or empty input.
     """
-    suffix = "[Y/n]" if default else "[y/N]"
+    word, suffix = ("yes", "[Y/n]") if default else ("no", "[y/N]")
     try:
-        ans = input(f"{prompt} {suffix}: ").strip().lower()
+        answer = common.prompt_choice(f"{prompt} {suffix}: ", read=input, default=word)
     except EOFError:
         return default
-    return default if not ans else ans in ("y", "yes")
+    return answer == "yes"
 
 
 def _accept_default(_prompt: str, default: bool) -> bool:

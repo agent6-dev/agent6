@@ -107,11 +107,11 @@ def answer_for(typed: str, choices: tuple[Answer, ...]) -> str | None:
     return None
 
 
-def approval_prompt_suffix(choices: tuple[Answer, ...]) -> str:
-    """Return the `[y/N/a/d]` suffix the CLI prompt ends with, built from the offered rows."""
+def approval_prompt_suffix(choices: tuple[Answer, ...], default: str = "no") -> str:
+    """Return the `[y/N/a/d]` suffix the CLI prompt ends with, the default's letter a capital."""
     # The plain answers first, then the standing ones the line goes on to explain.
     ordered = [e for e in choices if not e.standing] + [e for e in choices if e.standing]
-    letters = "/".join(k.upper() if e.answer == "no" else k for e in ordered if (k := e.key))
+    letters = "/".join(k.upper() if e.answer == default else k for e in ordered if (k := e.key))
     # An answer with no letter is explained by the word that answers it.
     scoped = ", ".join(
         f"{e.key or e.aliases[0]} = {e.display_label}" for e in choices if e.standing

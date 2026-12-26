@@ -193,13 +193,16 @@ def prompt_credential(
         The choice: `key`, `none` or `oauth`.
 
     Raises:
-        ConfigError: The choice or the proposed entry is invalid.
+        ConfigError: The proposed entry is invalid.
     """
-    choice = common.safe_input(f"Credential for {name} (key/oauth/none) [key]: ") or "key"
-    if choice in ("key", "none"):
-        return choice
+    choice = common.prompt_choice(
+        f"Credential for {name} (key/oauth/none) [key]: ",
+        read=common.safe_input,
+        default="key",
+        words=("key", "oauth", "none"),
+    )
     if choice != "oauth":
-        raise validation.ConfigError("expected key, oauth or none.")
+        return choice or "key"  # the end of input takes the default too
     issuer = common.safe_input("issuer (blank for a key): ")
     if not issuer:
         return "key"

@@ -24,6 +24,7 @@ from agent6 import directive, paths
 from agent6.app import reporter
 from agent6.sessions import id
 from agent6.sessions import layout as sessions_layout
+from agent6.ui import keymap
 from agent6.ui.cli import terminal_guard
 from agent6.viewmodel import format
 
@@ -214,6 +215,38 @@ def safe_input(prompt: str) -> str | None:
         return input(prompt).strip()
     except (EOFError, OSError):
         return None
+
+
+def prompt_choice(
+    prompt: str,
+    *,
+    read: Callable[[str], str | None],
+    default: str = "no",
+    words: tuple[str, ...] = (),
+) -> str | None:
+    """Ask until a line gives an answer the prompt takes.
+
+    Args:
+        prompt: The first line asked, its choices and default included.
+        read: Returns the line typed at a prompt, None at the end of input; an error it raises
+            passes through.
+        default: The answer of an empty line.
+        words: The answers the prompt takes; empty for a yes-or-no question.
+
+    Returns:
+        "yes" or "no", or one of the words; None at the end of input.
+    """
+    if words:
+        choices = tuple(keymap.Answer(None, word, word) for word in words)
+        suffix = f"({'/'.join(words)}) [{default}]: "
+    else:
+        choices = keymap.YES_NO
+        suffix = keymap.approval_prompt_suffix(choices, default)
+    while (line := read(prompt)) is not None:
+        if (answer := keymap.answer_for(line.strip() or default, choices)) is not None:
+            return answer
+        prompt = f"{keymap.ASK_AGAIN} {suffix}"
+    return None
 
 
 def steer_problem(text: str, surface: directive.Surface = "start") -> str | None:

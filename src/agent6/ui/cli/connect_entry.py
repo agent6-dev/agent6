@@ -8,6 +8,7 @@ import dataclasses
 import pathlib
 import shlex
 import sys
+from typing import get_args
 from urllib import parse
 
 from agent6 import json_shape, paths
@@ -21,6 +22,8 @@ from agent6.config import (
     write,
 )
 from agent6.ui.cli import common
+
+_BACKENDS: tuple[str, ...] = get_args(provider_config.Backend)
 
 
 def current_entry(
@@ -217,29 +220,21 @@ def prompt_backend(name: str, template_format: str, current_format: str) -> str 
         current_format: The existing block's format; "" for a new block.
 
     Returns:
-        The format, or None (after printing why) on no input or an unknown value.
+        The format, or None (after printing why) on no input.
     """
     default = current_format or template_format or "anthropic"
-    backend = default if default == template_format else ""
-    if not backend:
-        try:
-            backend = (
-                input(
-                    f"Backend for {name!r} (anthropic/openai/chatgpt/responses/claude_code)"
-                    f" [{default}]: "
-                ).strip()
-                or default
-            )
-        except EOFError:
-            common.error("no input.")
-            return None
-    if backend not in ("anthropic", "openai", "chatgpt", "responses", "claude_code"):
-        common.error(
-            f"unknown backend {backend!r}"
-            " (expected anthropic, openai, chatgpt, responses or claude_code)."
+    if default == template_format:
+        return default
+    try:
+        return common.prompt_choice(
+            f"Backend for {name!r} ({'/'.join(_BACKENDS)}) [{default}]: ",
+            read=input,
+            default=default,
+            words=_BACKENDS,
         )
+    except EOFError:
+        common.error("no input.")
         return None
-    return backend
 
 
 def credential_hosts(name: str, current: Current, to_repo: bool, here: str, default: str) -> str:
@@ -348,7 +343,7 @@ def write_shown_values(
             f"[providers.{name}] runs this command on this machine, outside the sandbox,"
             f" and sends the token it prints to {hosts}:\n  {shlex.join(command)}"
         )
-        if (common.safe_input("Write it? [y/N]: ") or "").lower() not in ("y", "yes"):
+        if common.prompt_choice("Write it? [y/N]: ", read=common.safe_input) != "yes":
             print(
                 f"[providers.{name}] not written: its token_command was declined.", file=sys.stderr
             )

@@ -11,7 +11,7 @@ import sys
 
 from agent6 import kinds
 from agent6.config import model as config_model
-from agent6.ui.cli import steer_tty
+from agent6.ui.cli import common, steer_tty
 
 
 def confirm_run_on_run_branch(base_branch: str) -> bool:
@@ -33,10 +33,10 @@ def confirm_run_on_run_branch(base_branch: str) -> bool:
         return True
     print(warning, file=sys.stderr)
     try:
-        ans = input("  Start a new run here anyway? [y/N]: ")
+        answer = common.prompt_choice("  Start a new run here anyway? [y/N]: ", read=input)
     except (EOFError, KeyboardInterrupt):
         return False
-    return ans.strip().lower() in {"y", "yes"}
+    return answer == "yes"
 
 
 def confirm_unconfined_autorun(isolation: kinds.IsolationLevel, cfg: config_model.Config) -> bool:
@@ -64,5 +64,4 @@ def confirm_unconfined_autorun(isolation: kinds.IsolationLevel, cfg: config_mode
     if not sys.stdin.isatty():
         print("[agent6] proceeding (non-interactive).", file=sys.stderr)
         return True
-    answer = steer_tty.tty_prompt("Continue? [y/N]: ")
-    return (answer or "").strip().lower() in {"y", "yes"}
+    return common.prompt_choice("Continue? [y/N]: ", read=steer_tty.tty_prompt) == "yes"

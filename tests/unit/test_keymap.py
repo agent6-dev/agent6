@@ -33,6 +33,7 @@ def test_the_cli_names_the_duration_of_each_standing_answer() -> None:
         "[y/N/a/d]  (a = allow all for this session, d = deny all for this session): "
     )
     assert keymap.approval_prompt_suffix(keymap.YES_NO) == "[y/N]: "
+    assert keymap.approval_prompt_suffix(keymap.YES_NO, "yes") == "[Y/n]: "
 
 
 def test_stdin_accepts_the_displayed_label_only_where_offered() -> None:

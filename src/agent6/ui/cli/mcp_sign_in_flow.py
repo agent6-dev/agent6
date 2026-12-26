@@ -222,9 +222,8 @@ def stored_sign_in(name: str, srv: sandbox_config.MCPServerEntry) -> mcp_sign_in
 
 
 def _go_ahead() -> bool:
-    """Return whether the operator answers `y` or `yes` before a new sign-in service is dialled."""
-    answer = common.safe_input("Continue? [y/N] ")
-    return (answer or "").lower() in ("y", "yes")
+    """Return whether the operator answers yes before a new sign-in service is dialled."""
+    return common.prompt_choice("Continue? [y/N] ", read=common.safe_input) == "yes"
 
 
 def _client_secret(client_id: str) -> str:

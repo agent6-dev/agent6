@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 import os
 import pathlib
@@ -19,7 +20,7 @@ from agent6 import portable, terminal
 from agent6.app import frontend
 from agent6.sessions import event_log, ipc, ipc_steer, journal_operator, process
 from agent6.ui import keymap, steer
-from agent6.ui.cli import console_render, menu_input, steer_menu
+from agent6.ui.cli import common, console_render, menu_input, steer_menu
 from agent6.viewmodel import policy
 
 
@@ -90,13 +91,11 @@ def tty_confirm(question: str, *, until: Callable[[], bool] | None = None) -> bo
         Whether the answer is yes, an empty line being a no; None without a terminal, at the
         end of input or once `until` held.
     """
-    suffix = keymap.approval_prompt_suffix(keymap.YES_NO)
-    text = f"{question} {suffix}"
-    while (line := tty_prompt(text, fall_back_to_stdin=False, until=until)) is not None:
-        if (answer := keymap.answer_for(line, keymap.YES_NO)) is not None:
-            return answer == "yes"
-        text = f"{keymap.ASK_AGAIN} {suffix}"
-    return None
+    answer = common.prompt_choice(
+        f"{question} {keymap.approval_prompt_suffix(keymap.YES_NO)}",
+        read=functools.partial(tty_prompt, fall_back_to_stdin=False, until=until),
+    )
+    return None if answer is None else answer == "yes"
 
 
 def tty_prompt(
