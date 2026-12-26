@@ -228,7 +228,8 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
             " one by one. With"
             " no TEXT, list what is pending with its options and any saved draft; else give one"
             " TEXT per question, in order: they are sent as the answer and replace the draft."
-            f" {approval} The command answers the approval first unless you give --question."
+            f" {approval} The command answers the approval first unless you give --question;"
+            " --approval ID answers that approval only while it is the open one."
             " A queued question's answer reaches the session at its next turn; an ended"
             " session's at its resume."
         ),
@@ -240,11 +241,18 @@ def _add_answer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
         help=f"{common.SESSION_ID}; omit it to list every open approval and question set.",
     )
     common.bind_completer(answer_target, completers._complete_answerable_ids)
-    answer_p.add_argument(
+    which = answer_p.add_mutually_exclusive_group()
+    which.add_argument(
         "--question",
         metavar="ID",
         default=None,
         help="The question set to answer when several are pending; a bare call lists them.",
+    )
+    which.add_argument(
+        "--approval",
+        metavar="ID",
+        default=None,
+        help="The approval to answer, refused unless it is the open one; a bare call lists it.",
     )
     answer_p.add_argument(
         "answers",

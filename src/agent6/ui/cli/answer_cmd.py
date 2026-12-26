@@ -99,6 +99,11 @@ def _options(prompt: state_types.ApprovalPrompt) -> str:
     return ", ".join(f"{entry.answer} ({entry.display_label})" for entry in _choices(prompt))
 
 
+def _approval_command(session_id: str, prompt: state_types.ApprovalPrompt) -> str:
+    """Return the `agent6 answer` command that answers this approval and no later one."""
+    return f"agent6 answer {session_id} --approval {prompt.id} OPTION"
+
+
 def _approval_text(asker: str, prompt: state_types.ApprovalPrompt, command: str) -> str:
     """Return an open approval, its options, and the command that answers it."""
     return (
@@ -127,7 +132,7 @@ def prompt_text(answer_dir: pathlib.Path, event: dict[str, object], *, machine: 
     journal = tail.tail_events(answer_dir / sessions_layout.LOGS_NAME, follow=False)
     known = {q.id: q for q in session_state.fold_session(journal).questions}
     return "\n".join(
-        [_approval_text(asker, p, view or f"agent6 answer {name} OPTION") for p in asked.approvals]
+        [_approval_text(asker, p, view or _approval_command(name, p)) for p in asked.approvals]
         + [
             _pending_text(answer_dir, known.get(p.id, p), asker, view or _answer_command(name, p))
             for p in asked.questions
@@ -135,11 +140,12 @@ def prompt_text(answer_dir: pathlib.Path, event: dict[str, object], *, machine: 
     )
 
 
-def _cmd_answer_open(question_id: str | None) -> int:
+def _cmd_answer_open(question_id: str | None, approval_id: str | None = None) -> int:
     """List the repository's open approvals and question sets; on a terminal, answer a picked set.
 
     Args:
         question_id: A `--question` given without a session, which is refused.
+        approval_id: An `--approval` given without a session, which is refused.
 
     Returns:
         The exit code: 0 when listed, answered or left unanswered, 2 on a refusal.
@@ -147,14 +153,21 @@ def _cmd_answer_open(question_id: str | None) -> int:
     if question_id is not None:
         common.refuse("--question needs a session: `agent6 answer ID --question QID`.")
         return 2
+    if approval_id is not None:
+        common.refuse("--approval needs a session: `agent6 answer ID --approval AID`.")
+        return 2
     approvals = questions.open_approvals(pathlib.Path.cwd())
     sets = questions.open_sets(pathlib.Path.cwd(), questions.Folds())
     if not sets and not approvals:
         print("no open question or approval.")
         return 0
     for a in approvals:
-        command = f"answer {a.session_id} OPTION" if a.session_id else f"attach --tui {a.machine}"
-        print(_approval_text(a.asker, a.prompt, f"agent6 {command}"))
+        command = (
+            _approval_command(a.session_id, a.prompt)
+            if a.session_id
+            else f"agent6 attach --tui {a.machine}"
+        )
+        print(_approval_text(a.asker, a.prompt, command))
     now = time.time()
     # On a terminal the prompt below the list takes a set's number; it offers no approval.
     asks = sys.stdin.isatty() and sys.stdout.isatty()
@@ -267,7 +280,7 @@ def _answer_approval(
         The exit code: 0 when answered or printed, 2 on a refusal.
     """
     if not answers:
-        command = f"agent6 answer {layout.session_id} OPTION"
+        command = _approval_command(layout.session_id, prompt)
         print(_approval_text(layout.session_id, prompt, command))
         return 0
     values = {
@@ -286,13 +299,19 @@ def _answer_approval(
     return 0
 
 
-def _cmd_answer(target: str, answers: tuple[str, ...], question_id: str | None = None) -> int:
+def _cmd_answer(
+    target: str,
+    answers: tuple[str, ...],
+    question_id: str | None = None,
+    approval_id: str | None = None,
+) -> int:
     """Answer a pending question or approval, or print them when no answer is given.
 
     Args:
         target: The session id or prefix.
         answers: One answer per question, in order.
         question_id: The set to answer; needed when several are pending.
+        approval_id: The approval to answer; refused unless it is the open one.
 
     Returns:
         The exit code: 0 when answered or printed, 2 on a refusal.
@@ -309,10 +328,38 @@ def _cmd_answer(target: str, answers: tuple[str, ...], question_id: str | None =
         if listing.session_is_live(layout.session_dir)
         else None
     )
+    if approval_id is not None and (approval is None or approval.id != approval_id):
+        if approval is not None or prompts:
+            pending = approval.id if approval is not None else "none"
+            common.refuse(f"{session_id}: no pending approval {approval_id!r}; pending: {pending}.")
+        # Nothing was written: what stays open is listed, as a call with no answer lists it.
+        _cmd_answer(target, ())
+        return 2
     if approval is not None and question_id is None:
         if not answers and prompts:
             _print_pending(layout, prompts)
         return _answer_approval(layout, approval, answers)
+    return _answer_questions(layout, prompts, answers, question_id)
+
+
+def _answer_questions(
+    layout: sessions_layout.SessionLayout,
+    prompts: tuple[state_types.QuestionPrompt, ...],
+    answers: tuple[str, ...],
+    question_id: str | None,
+) -> int:
+    """Answer one of a run's pending question sets, or print them when no answer is given.
+
+    Args:
+        layout: The run.
+        prompts: Its pending sets.
+        answers: One answer per question, in order.
+        question_id: The set to answer; needed when several are pending.
+
+    Returns:
+        The exit code: 0 when answered or printed, 2 on a refusal.
+    """
+    session_id = layout.session_id
     if not prompts:
         common.refuse(f"{session_id} has no pending question or approval.")
         return 2

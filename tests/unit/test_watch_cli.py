@@ -731,7 +731,7 @@ def test_attach_on_a_pipe_names_each_prompt_the_run_waits_on(
     waiting = (
         "waits approval-2 (approval): Allow run_command: second\n"
         "  options: yes (allow), no (deny)\n"
-        "  answer with: agent6 answer waits OPTION\n"
+        "  answer with: agent6 answer waits --approval approval-2 OPTION\n"
         "waits question-1 (waiting): 1 question\n"
         "  1. Port?\n"
         "  answer with: agent6 answer waits --question question-1 TEXT\n"

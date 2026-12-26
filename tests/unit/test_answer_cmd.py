@@ -16,6 +16,7 @@ from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, proces
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import host_gate
 from agent6.ui.cli import answer_cmd as cli_answer_cmd
+from agent6.viewmodel.session import state as session_state
 from tests import launch_env
 
 
@@ -472,7 +473,6 @@ def test_answer_releases_a_headless_approval(
     from agent6.sessions import event_log
     from agent6.tools import operator_prompts
     from agent6.ui.cli import interact
-    from agent6.viewmodel.session import state as session_state
 
     layout = _run_with_events(tmp_path, monkeypatch, [{"type": "session.start", "mode": "ask"}])
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
@@ -610,6 +610,79 @@ def test_a_label_cannot_replace_another_surfaces_approval_answer(
     assert cli_answer_cmd._cmd_answer("curious-fox", ("allow all",)) == 2
     assert ipc.ANSWERED_ELSEWHERE in capsys.readouterr().err
     assert ipc_approvals.read_answer(layout.session_dir, "approval-1", timeout_s=0) == "no"
+
+
+def test_an_answer_that_names_a_replaced_approval_answers_nothing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`agent6 answer ID yes`, typed for one approval, allowed the approval that replaced it."""
+    first = {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: ls"}
+    layout = _run_with_events(
+        tmp_path,
+        monkeypatch,
+        [
+            {"type": "session.start", "mode": "run"},
+            {**first, "answers": ipc_approvals.SCOPE_ANSWERS},
+            {"type": "approval.answer", "id": "approval-1", "approved": False, "source": "web"},
+            {**first, "id": "approval-2", "prompt": "Allow run_command: rm -rf build"},
+        ],
+    )
+    name = layout.session_id
+    second = (
+        f"{name} approval-2 (approval): Allow run_command: rm -rf build\n"
+        "  options: yes (allow), no (deny)\n"
+        f"  answer with: agent6 answer {name} --approval approval-2 OPTION\n"
+    )
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("yes",), approval_id="approval-1") == 2
+    refused = capsys.readouterr()
+    assert refused.err == (
+        f"REFUSING: {name}: no pending approval 'approval-1'; pending: approval-2.\n"
+    )
+    assert refused.out == second
+    assert not list(ipc_approvals.approvals_path(layout.session_dir).glob("*.answer"))
+    open_now = session_state.open_approval(layout.session_dir)
+    assert open_now is not None and open_now.id == "approval-2"
+
+    assert cli_answer_cmd._cmd_answer("curious-fox", (), approval_id="approval-2") == 0
+    assert capsys.readouterr().out == second
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("no",), approval_id="approval-2") == 0
+    assert ipc_approvals.read_answer(layout.session_dir, "approval-2", timeout_s=0) == "no"
+
+
+def test_an_approval_flag_for_a_run_with_no_open_approval_lists_what_is_pending(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--approval` for an approval that is gone says so, then lists what stays pending."""
+    layout = _run_with_question(tmp_path, monkeypatch, questions=[{"question": "Which port?"}])
+    name = layout.session_id
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("yes",), approval_id="approval-1") == 2
+    refused = capsys.readouterr()
+    assert refused.err == f"REFUSING: {name}: no pending approval 'approval-1'; pending: none.\n"
+    assert f"answer with: agent6 answer {name} --question question-1 TEXT" in refused.out
+    assert not ipc_questions.question_answers_written(layout.session_dir, "question-1")
+    layout.logs_path.write_text('{"type": "session.start", "mode": "run"}\n', encoding="utf-8")
+    assert cli_answer_cmd._cmd_answer("curious-fox", ("yes",), approval_id="approval-1") == 2
+    assert capsys.readouterr().err == (f"REFUSING: {name} has no pending question or approval.\n")
+
+
+def test_the_approval_flag_parses_as_printed_and_refuses_the_question_flag(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The printed `agent6 answer ID --approval AID OPTION` parses; both selectors do not."""
+    from agent6.ui.cli import parser as cli_parser
+
+    parser = cli_parser.build_parser()
+    ns = parser.parse_args(["answer", "curious-fox", "--approval", "approval-2", "allow", "all"])
+    assert (ns.target, ns.approval, ns.question) == ("curious-fox", "approval-2", None)
+    assert ns.answers == ["allow", "all"]
+    with pytest.raises(SystemExit) as refused:
+        parser.parse_args(["answer", "curious-fox", "--approval", "a", "--question", "q", "yes"])
+    assert refused.value.code == 2
+    assert "argument --question: not allowed with argument --approval" in capsys.readouterr().err
+    assert cli_answer_cmd._cmd_answer_open(None, "approval-2") == 2
+    assert capsys.readouterr().err == (
+        "REFUSING: --approval needs a session: `agent6 answer ID --approval AID`.\n"
+    )
 
 
 def test_answer_completes_a_live_approval(
@@ -836,7 +909,7 @@ def test_answer_with_no_session_lists_the_approvals_that_wait(
     assert listed.splitlines() == [
         "curious-fox-AAAA11 approval-1 (approval): Allow run_command: pwd",
         f"  options: {_COMMAND_OPTIONS}",
-        "  answer with: agent6 answer curious-fox-AAAA11 OPTION",
+        "  answer with: agent6 answer curious-fox-AAAA11 --approval approval-1 OPTION",
         "machine builder · state work approval-1 (approval): Allow run_command: pwd",
         f"  options: {_COMMAND_OPTIONS}",
         "  answer with: agent6 attach --tui builder",

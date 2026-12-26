@@ -62,8 +62,10 @@ def dispatch_answer(args: argparse.Namespace) -> int:
     from agent6.ui.cli import answer_cmd
 
     if args.target is None:
-        return answer_cmd._cmd_answer_open(args.question)
-    return answer_cmd._cmd_answer(args.target, tuple(args.answers), question_id=args.question)
+        return answer_cmd._cmd_answer_open(args.question, args.approval)
+    return answer_cmd._cmd_answer(
+        args.target, tuple(args.answers), question_id=args.question, approval_id=args.approval
+    )
 
 
 def dispatch_exec_new(args: argparse.Namespace) -> int:

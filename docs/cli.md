@@ -228,6 +228,7 @@ agent6 ps                     # live sessions of every repository on the machine
 - `agent6 answer ID` lists the session's pending questions and live approval, including prompts and options.
   `draft saved` marks a set with drafted answers, shown below their questions.
 - `agent6 answer ID OPTION` answers the approval with `yes`, `no`, `session`, `session-deny` or `deny-unlisted` (the last three only when offered).
+- `agent6 answer ID --approval AID OPTION` answers that approval only while it is the open one.
 - `agent6 answer ID --question QID TEXT...` sends one answer per question, replacing any draft.
   Without `--question QID`, a live approval takes priority.
 
