@@ -4,14 +4,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import queue
+import subprocess
 import time
 from typing import IO, TYPE_CHECKING, Any
 
 from agent6 import json_input, json_shape, portable
-from agent6.mcp import protocol, redaction
+from agent6.mcp import protocol
 from agent6.tools import mcp_http, mcp_rpc
 
 if TYPE_CHECKING:
@@ -72,14 +74,49 @@ def quoted(server: mcp_client._MCPServer, text: str) -> str:
     return mcp_rpc.bounded_inline_text(repr(server.redactor.text(text)))
 
 
-def stderr_tail(server: mcp_client._MCPServer, *, settle: bool = False) -> str:
-    """Return the redacted tail of stderr, after a short join of its drainer when asked."""
-    if settle and server.stderr_reader is not None:
-        server.stderr_reader.join(timeout=0.1)
-    # The drainer can lose the start of a value. A live writer can still hold its end.
-    if server.private.values:
-        return redaction.REDACTED if server.errors else ""
-    return portable.stderr_tail(server.errors)
+def stderr_tail(server: mcp_client._MCPServer, *, limit: int = 400) -> str:
+    """Return complete stderr lines, filtering private values before the display cut."""
+    # Check before the snapshot: the drainer can finish between the two reads.
+    live = server.stderr_reader is not None and server.stderr_reader.is_alive()
+    raw = b"".join(server.errors)
+    if not raw:
+        return ""
+    start = len(raw) - portable.STDERR_KEEP_BYTES
+    clipped = start > 0
+    if start > 0:
+        partial = raw[start - 1] != ord("\n")
+        raw = raw[start:]
+        if partial:
+            raw = raw.partition(b"\n")[2]
+    if live and not raw.endswith(b"\n"):
+        clipped = True
+        raw = raw.rpartition(b"\n")[0]
+    text = server.private.text(raw.decode(errors="replace")).strip()
+    if len(text) > limit:
+        clipped = True
+        start = len(text) - limit
+        text = text[start:] if text[start - 1] == "\n" else text[start:].partition("\n")[2]
+    # Even a complete last line can be the first half of a value while the pipe is open.
+    if (clipped or live) and any("\n" in v or "\r" in v for v in server.private.values):
+        reason = "the capture was clipped" if clipped else "the stream is still open"
+        return f"stderr withheld: {reason} and a private value spans lines"
+    return f"[agent6: stderr clipped]\n{text}".rstrip() if clipped else text
+
+
+def _failure_detail(server: mcp_client._MCPServer, *, settle: bool) -> str:
+    """Return the exit code when available and any stderr, even on a timeout."""
+    proc = server.proc
+    if settle:
+        if proc is not None:
+            # A server can close stdout without exiting.
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.popen.wait(timeout=0.1)
+        if server.stderr_reader is not None:
+            server.stderr_reader.join(timeout=0.1)
+    code = proc.popen.poll() if proc is not None else None
+    status = f" (exit code {code})" if code is not None else ""
+    said = stderr_tail(server)
+    return f"{status}: {said}" if said else status
 
 
 def allocate_id(server: mcp_client._MCPServer) -> int:
@@ -266,8 +303,7 @@ def stdio_response(
                             }
                         )
                     # A server that logs its reason then waits on stdin would read as a timeout.
-                    said = stderr_tail(server)
-                    detail = f": {said}" if said else ""
+                    detail = _failure_detail(server, settle=False)
                     drops, reason = server.last_dropped_line
                     if drops != drops_before:
                         detail += f"; {reason}"
@@ -277,8 +313,7 @@ def stdio_response(
                     )
                 # A server that crashed mid-call would otherwise cost the full timeout.
                 if server.reader is not None and not server.reader.is_alive():
-                    said = stderr_tail(server, settle=True)
-                    detail = f": {said}" if said else ""
+                    detail = _failure_detail(server, settle=True)
                     raise mcp_rpc.EndOfStreamError(
                         f"server {server.name!r} died before responding to {method}{detail}"
                     )

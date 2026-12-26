@@ -297,22 +297,24 @@ def test_manager_times_out_on_hanging_server() -> None:
         mgr.close()
 
 
-def test_a_timeout_carries_the_servers_own_words() -> None:
+def test_a_timeout_carries_the_servers_own_words(monkeypatch: pytest.MonkeyPatch) -> None:
     """A timeout carries the server's own words.
 
     A server that logs its reason and then waits on stdin is the common shape of a misconfigured
     one; with its reason left in the stderr buffer the operator gets a bare timeout and a hint about
     sandbox grants that were not the problem, while the same server exiting says why.
     """
+    monkeypatch.setenv("MCP_TEST_TOKEN", "secretPrefix.secretSuffix")
     logs: list[str] = []
     mgr = tools_mcp_client.MCPManager.start(
         [
             tools_mcp_client.MCPServerSpec(
                 name="errlog",
+                pass_env=("MCP_TEST_TOKEN",),
                 command=(
                     "/bin/sh",
                     "-c",
-                    'echo "FATAL: missing API token" >&2; sleep 30',
+                    'echo "FATAL: missing API token" >&2; printf secretPrefix >&2; sleep 30',
                 ),
                 startup_timeout_s=0.5,
                 call_timeout_s=0.5,
@@ -322,6 +324,7 @@ def test_a_timeout_carries_the_servers_own_words() -> None:
     )
     try:
         assert any("FATAL: missing API token" in m for m in logs), logs
+        assert all("secretPrefix" not in m for m in logs)
     finally:
         mgr.close()
 
@@ -564,6 +567,47 @@ def test_a_stderr_tail_is_cut_at_a_line_and_says_what_was_dropped() -> None:
     )
 
 
+def test_spawn_failure_keeps_the_reason_with_pass_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A configured server's missing executable remains identifiable with pass_env set."""
+    monkeypatch.setenv("NOTES_KEY", "privateKey")
+    spec = tools_mcp_client.MCPServerSpec(
+        "notes", ("/missing/notes-privateKey",), 5, 5, pass_env=("NOTES_KEY",)
+    )
+    with contextlib.closing(tools_mcp_client.MCPManager.start([spec])) as mgr:
+        (failed,) = mgr.failures
+    assert "FileNotFoundError" in failed.error and "/missing/notes-<REDACTED>" in failed.error
+    assert "privateKey" not in failed.error
+
+
+@pytest.mark.parametrize("length", [0, 500, 9000])
+def test_a_failed_server_keeps_the_exit_code_and_complete_lines(
+    monkeypatch: pytest.MonkeyPatch, length: int
+) -> None:
+    """Neither the drain limit nor the display limit can expose the middle of a line."""
+    monkeypatch.setenv("NOTES_KEY", "privateKey ")
+    script = textwrap.dedent(f"""
+        import os, sys
+        sys.stdin.readline()
+        print('x' * {length} + 'cut here', file=sys.stderr)
+        print('missing file: ' + os.environ['NOTES_KEY'], file=sys.stderr)
+        sys.exit(17)
+        """)
+    spec = tools_mcp_client.MCPServerSpec(
+        "notes",
+        (sys.executable, "-c", script),
+        5,
+        5,
+        pass_env=("NOTES_KEY",),
+        protocol_version="2025-11-25",
+    )
+    with contextlib.closing(tools_mcp_client.MCPManager.start([spec])) as mgr:
+        (failed,) = mgr.failures
+    assert "exit code 17" in failed.error and "missing file: <REDACTED>" in failed.error
+    assert "privateKey" not in failed.error
+    assert ("cut here" in failed.error) == (length == 0)
+    assert ("clipped" in failed.error) == (length != 0)
+
+
 @pytest.mark.parametrize("failure", ["spawn", "stderr"])
 def test_private_start_failure_does_not_leak_to_logger_or_event(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], failure: str
@@ -583,7 +627,7 @@ def test_private_start_failure_does_not_leak_to_logger_or_event(
         transport="stdio",
         command='/missing/hiddenStart"\n' if failure == "spawn" else sys.executable,
         args=("-c", script),
-        env=(("TOKEN", value),),
+        env=(("TOKEN", value), ("PREFIX", 'hiddenStart"\n')),
     )
     cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "acp_stdio_servers": True}})
     path = tmp_path / "logs.jsonl"
@@ -598,6 +642,10 @@ def test_private_start_failure_does_not_leak_to_logger_or_event(
     assert event["type"] == "mcp.server_unavailable"
     assert event["error"] == failed.error and failed.error in logged
     assert ("could not spawn" if failure == "spawn" else "died before responding") in failed.error
+    if failure == "spawn":
+        assert "/missing/<REDACTED>" in failed.error
+    else:
+        assert "exit code 1" in failed.error and "spans lines" in failed.error
     for text in (logged, failed.error, path.read_text()):
         assert "hiddenStart" not in text and "hiddenEnd" not in text
 

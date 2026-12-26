@@ -253,13 +253,24 @@ class _MCPServer:
                 self.command, self.policy, self.pass_env, session_net=self.session_net
             )
         except (OSError, jail_launcher.JailUnavailableError) as exc:
-            # The OS can already have quoted a private argument in the exception text.
-            detail = type(exc).__name__ if self.private.values else str(exc)
-            raise mcp_rpc.MCPError(f"could not spawn MCP server {self.name!r}: {detail}") from None
+            # OSError quotes the filename, so filter it before a newline becomes two characters.
+            if isinstance(exc, OSError) and isinstance(exc.filename, str) and exc.strerror:
+                detail = str(
+                    OSError(
+                        exc.errno, self.private.text(exc.strerror), self.private.text(exc.filename)
+                    )
+                )
+            else:
+                detail = self.private.text(str(exc))
+            raise mcp_rpc.MCPError(
+                f"could not spawn MCP server {self.name!r}: {type(exc).__name__}: {detail}"
+            ) from None
         if self.proc.stderr is not None:
             self.stderr_reader = threading.Thread(
                 target=portable.drain_stderr,
                 args=(self.proc.stderr, self.errors),
+                # The preceding byte tells whether the first retained line starts here.
+                kwargs={"limit": portable.STDERR_KEEP_BYTES + 1},
                 name=f"mcp-stderr[{self.name}]",
                 daemon=True,
             )

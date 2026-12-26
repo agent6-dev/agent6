@@ -1368,7 +1368,7 @@ These two commands are the only place agent6 discovers a host: a run never signs
 - Matches are literal, nonempty and longest first in strings, exact in a JSON number's original spelling.
 - agent6 skips a tool with a credential in its name or input schema and never changes arguments.
 - agent6 withholds the whole result if a JSON key contains a credential.
-- For a process with private inputs, agent6 withholds stderr and shows only the exception type on spawn failure.
+- Clipped stderr shows only complete lines, or no text if a private value spans lines.
 - A server can encode a secret or return an environment, query or argument value in a successful reply.
 - Likewise, jailed command output can include `sandbox.pass_env` values.
 

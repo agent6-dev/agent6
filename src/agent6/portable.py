@@ -282,7 +282,9 @@ def _existing_mode(path: pathlib.Path) -> int | None:
 STDERR_KEEP_BYTES = 8192
 
 
-def drain_stderr(pipe: IO[bytes], keep: list[bytes], *, close: bool = False) -> None:
+def drain_stderr(
+    pipe: IO[bytes], keep: list[bytes], *, close: bool = False, limit: int = STDERR_KEEP_BYTES
+) -> None:
     """Read a child's stderr to EOF, keeping only the tail.
 
     A pipe nobody reads stops the writer at 64 KB. Read at the descriptor: a buffered
@@ -291,14 +293,13 @@ def drain_stderr(pipe: IO[bytes], keep: list[bytes], *, close: bool = False) -> 
 
     Args:
         pipe: The child's stderr.
-        keep: Receives the tail, at most `STDERR_KEEP_BYTES`.
+        keep: Receives the tail.
         close: Close the pipe at EOF.
+        limit: Bytes to retain after each read.
     """
     with contextlib.suppress(OSError, ValueError):
         while chunk := os.read(pipe.fileno(), 4096):
-            keep.append(chunk)
-            if len(keep) > 2:
-                keep[:] = [b"".join(keep)[-STDERR_KEEP_BYTES:]]
+            keep[:] = [(b"".join(keep) + chunk)[-limit:]]
     if close:
         pipe.close()
 
