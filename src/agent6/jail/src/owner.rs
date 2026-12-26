@@ -33,4 +33,10 @@ pub trait CommandOwner {
     const STOP_ON_EXIT: bool = false;
     fn background_status(&mut self, pid: i32, stop: bool) -> Value;
     fn cleanup(&mut self) -> io::Result<Vec<i32>>;
+
+    /// Reap the adopted descendants that have ended, never `owed`, whose status its job's
+    /// answer still needs, and say when to reap again.
+    fn reap_adopted(&mut self, _owed: Option<i32>) -> io::Result<Option<Instant>> {
+        Ok(None)
+    }
 }

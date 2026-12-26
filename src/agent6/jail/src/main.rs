@@ -545,7 +545,14 @@ fn run_child<O: CommandOwner>(
             captured.detach();
             return Ok(answer);
         }
-        if let Err(e) = ended.wait(control_fd, wake_at) {
+        let reap_at = match owner.reap_adopted(Some(child_pid)) {
+            Ok(at) => at,
+            Err(e) => {
+                failure = Some(e);
+                break;
+            }
+        };
+        if let Err(e) = ended.wait(control_fd, wake_at.into_iter().chain(reap_at).min()) {
             failure = Some(e);
             break;
         }

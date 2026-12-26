@@ -124,6 +124,49 @@ def test_a_deadline_past_its_range_is_a_failed_start(
     assert not (tmp_path / "ran").exists()
 
 
+def _zombies(parent: int) -> list[int]:
+    """Return the children of `parent` that have ended and wait to be reaped."""
+    ended = []
+    for task in pathlib.Path(f"/proc/{parent}/task").iterdir():
+        for pid in (task / "children").read_text(encoding="ascii").split():
+            try:
+                stat = pathlib.Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if stat.rsplit(")", 1)[1].split()[0] == "Z":
+                ended.append(int(pid))
+    return ended
+
+
+@pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
+def test_a_job_worker_reaps_the_orphans_it_adopts_while_its_command_runs(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A job's worker held each orphan it adopted as a zombie until the job was stopped.
+
+    A long session's background workers held hundreds, each a pid slot against the user's
+    process limit. Each orphan here outlives its parent for a moment; one calls `setsid` first.
+    """
+    session = _session(tmp_path, isolation)
+    orphans = "for i in $(seq 20); do (sleep 0.1 &); done; (setsid sleep 0.1 &)"
+    script = f"echo $PPID > worker; {orphans}; sleep 30"
+    handle = session.start_background(("/bin/sh", "-c", script))
+    try:
+        record = tmp_path / "worker"
+        deadline = time.monotonic() + 10
+        while not (record.exists() and record.read_text(encoding="ascii").strip()):
+            assert time.monotonic() < deadline, "the command did not start"
+            time.sleep(0.05)
+        worker = int(record.read_text(encoding="ascii"))
+        # The orphans end after 0.1 s; the worker reaps what ended at least once a second.
+        time.sleep(2)
+        assert _zombies(worker) == []
+        assert session.status_background(handle).running
+    finally:
+        session.stop_background(handle)
+        assert session.close() == ""
+
+
 @pytest.mark.parametrize("isolation", _NO_NAMESPACE_LEVELS)
 def test_backgrounding_works_without_a_pid_namespace(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel

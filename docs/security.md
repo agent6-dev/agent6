@@ -413,6 +413,7 @@ No cleanup assumes PID 1 or sweeps unrelated processes in a shared namespace.
   Process-group membership grants no cleanup authority: another job can join the same group.
 - Foreground completion includes descendant cleanup; a background job retains its descendants until stop or session close, even after its leader exits.
   Status and repeated stop preserve the observed exit code even when descendant cleanup fails.
+  A job subreaper reaps its ended descendants at least once a second; it reaps the command itself only when it reads the exit status the job reports.
 - Host command-session cleanup closes or kills only the launcher transport, never job pids.
   EOF on the host channel triggers session cleanup; EOF on a private job channel triggers that job's cleanup if the session supervisor dies.
   Host teardown does not kill the transport's process group, which also holds job subreapers.

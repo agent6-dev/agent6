@@ -212,6 +212,17 @@ impl Children {
             .collect()
     }
 
+    /// Reap each child that has ended, except `owed`: its pid must stay reserved until its
+    /// job's answer reports it.
+    pub fn reap_ended(&mut self, owed: Option<i32>) -> io::Result<()> {
+        for pid in self.pids()? {
+            if Some(pid) != owed && !matches!(wait::observe(pid), Ok(WaitStatus::StillAlive)) {
+                let _ = wait::reap(pid);
+            }
+        }
+        Ok(())
+    }
+
     pub fn stop(&mut self) -> io::Result<Vec<i32>> {
         let deadline = Instant::now() + crate::STOP_TIMEOUT;
         loop {

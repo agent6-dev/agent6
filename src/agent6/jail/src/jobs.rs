@@ -391,10 +391,13 @@ fn monitor<O: CommandOwner>(
 ) -> io::Result<()> {
     let mut final_status = None;
     loop {
+        let reap_at = owner.reap_adopted(final_status.is_none().then_some(pid))?;
         // A group owner must notice exit even when nobody asks for status.
-        let requested = !O::STOP_ON_EXIT
-            || final_status.is_some()
-            || crate::poll::until(&[channel.as_raw_fd()], Some(crate::poll::next_check()))?[0];
+        let notice_at = (O::STOP_ON_EXIT && final_status.is_none()).then(crate::poll::next_check);
+        let requested = match notice_at.into_iter().chain(reap_at).min() {
+            Some(at) => crate::poll::until(&[channel.as_raw_fd()], Some(at))?[0],
+            None => true,
+        };
         let mut command = [0];
         if requested && channel.read(&mut command)? == 0 {
             return Ok(());
@@ -402,7 +405,7 @@ fn monitor<O: CommandOwner>(
         if command[0] == b'c' {
             continue;
         }
-        if final_status.is_none() {
+        if final_status.is_none() && (requested || O::STOP_ON_EXIT) {
             let status = owner.background_status(pid, false);
             if status["running"] == false {
                 // The last output can still be in a pipe when the leader exits.

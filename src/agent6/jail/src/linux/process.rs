@@ -204,7 +204,19 @@ impl CommandOwner for Owner<'_> {
             None => Ok(Vec::new()),
         }
     }
+
+    /// Each zombie holds a pid slot against the user's process limit until its reaper waits.
+    fn reap_adopted(&mut self, owed: Option<i32>) -> io::Result<Option<Instant>> {
+        let Some(children) = self.children.as_deref_mut() else {
+            return Ok(None);
+        };
+        children.reap_ended(owed)?;
+        Ok(Some(Instant::now() + REAP_INTERVAL))
+    }
 }
+
+/// How often a job worker reaps the adopted descendants that have ended.
+const REAP_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Reap once. The worker retains the terminal answer for every later request.
 fn status_result(pid: i32) -> Value {
