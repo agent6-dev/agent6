@@ -75,6 +75,8 @@ function attachDirectiveCompletion(task, root, offered, session = () => '') {
     while (start < end && /\s/.test(v[start])) start++;
     if (caret < start || caret > end) return null;
     if (/^\p{Decimal_Number}+$/u.test(v.slice(start, end).trim())) return null;
+    // A selector is one word: words a space separates are task text.
+    if (v.slice(start, end).split(',').some(item => /\S\s+\S/.test(item))) return null;
     let fragStart = start + v.slice(start, caret).lastIndexOf(',') + 1;
     let fragEnd = caret;
     while (fragEnd < end && v[fragEnd] !== ',') fragEnd++;

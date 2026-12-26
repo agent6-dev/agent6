@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "1c7ea2634647a1d9ad730c5029234eeddbddd7878f7a87f37e930a820e9be3db"
+PAGE_SHA256 = "075da8c7bcc71fbdcb7d28eb3b0e2fe89b552ce374c83e744cb5d62a41fba0f8"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -354,7 +354,7 @@ def test_the_resume_row_asks_what_a_bare_resume_runs_under() -> None:
 
 
 def test_parallel_model_completion_handles_each_whole_fragment() -> None:
-    """Model completion replaces a comma fragment before `--`, never task text after it."""
+    """Model completion replaces a comma fragment before `--`, never task text."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is needed to exercise the web composer")
@@ -407,6 +407,8 @@ async function check(text, wanted, caret = text.length, replacement = null) {
   const spaced = '/parallel o/beta -- task';
   await check(spaced, ['o/beta'], spaced.indexOf(' --') + 1, spaced);
   await check('  /PARALLEL o/b', ['o/beta']);
+  await check('/parallel fix the parser', [], '/parallel '.length);
+  await check('/parallel fix the login, o/', []);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run(

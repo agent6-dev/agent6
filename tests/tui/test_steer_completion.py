@@ -214,7 +214,11 @@ def test_tab_completes_the_model_under_the_caret(tmp_path: pathlib.Path) -> None
             bar.move_cursor((0, bar.text.index("TAIL")))
             await pilot.press("tab")
             assert bar.text == "/parallel o/alpha, low:o/beta -- task"
-            for text in ("/parallel 2 ", "/parallel o/alpha -- o/b"):
+            bar.load_text("/parallel fix the parser")
+            bar.move_cursor((0, len("/parallel ")))
+            await pilot.press("tab")
+            assert bar.text == "/parallel fix the parser"
+            for text in ("/parallel 2 ", "/parallel o/alpha -- o/b", "/parallel fix the bug"):
                 bar.load_text(text)
                 bar.move_cursor(bar.document.end)
                 assert bar.argument_completions() is None

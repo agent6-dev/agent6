@@ -31,8 +31,9 @@ def test_argument_completers_never_name_a_command() -> None:
             assert row.name not in source
 
 
-def _fragment(text: str) -> str | None:
-    fragment = directive_completion.argument_fragment(text, len(text), "steer")
+def _fragment(text: str, caret: int | None = None) -> str | None:
+    at = len(text) if caret is None else caret
+    fragment = directive_completion.argument_fragment(text, at, "steer")
     return fragment.text if fragment else None
 
 
@@ -77,6 +78,21 @@ def test_argument_fragment_keeps_completing_until_separator(text: str, fragment:
 )
 def test_argument_fragment_none_after_separator_or_for_child_count(text: str) -> None:
     assert _fragment(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "caret"),
+    [
+        ("/parallel fix the parser in foo.py", len("/parallel ")),
+        ("/parallel fix the bug", None),
+        ("/parallel fix the login, then test", None),
+        ("/parallel fix the login, then", None),
+        ("/parallel fix the bug -- now", len("/parallel fix")),
+    ],
+)
+def test_argument_fragment_none_in_task_text(text: str, caret: int | None) -> None:
+    """Words a space separates are task text: Tab before a task replaced it with a model."""
+    assert _fragment(text, caret) is None
 
 
 def test_argument_fragment_none_without_a_leading_directive() -> None:
