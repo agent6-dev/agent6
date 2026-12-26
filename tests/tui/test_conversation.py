@@ -688,6 +688,52 @@ def test_an_in_flight_tool_call_shows_in_the_live_pane_then_settles(tmp_path: pa
     asyncio.run(scenario())
 
 
+def test_a_retried_call_shows_its_error_and_the_latest_attempt(tmp_path: pathlib.Path) -> None:
+    """A provider that refused every connection left the screen at `working…` for ten minutes.
+
+    A repeat of the error takes the line's place; a line sealed into a full chunk stays.
+    """
+    run = tmp_path / "run"
+    child: dict[str, object] = {
+        "type": "parallel.child_activity",
+        "child": "kid",
+        "activity": "started",
+    }
+
+    def retry(attempt: int) -> dict[str, object]:
+        return {"type": "provider.retry", "attempt": attempt, "error": "after 0 s: refused"}
+
+    async def scenario() -> None:
+        app = _hosted(run, [_EVENTS[0], _EVENTS[1]], live=True)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+
+            async def shown_after(*rows: dict[str, object]) -> list[str]:
+                with (run / "logs.jsonl").open("a", encoding="utf-8") as fh:
+                    fh.write("".join(json.dumps(row) + "\n" for row in rows))
+                last = f"attempt {rows[-1]['attempt']}"
+                await waits.wait_for(pilot, lambda: last in _body_text(app), last)
+                return [ln for ln in _body_text(app).splitlines() if "refused" in ln]
+
+            (line,) = await shown_after(retry(1))
+            assert "attempt 1" in line
+            assert "working…" in str(app.screen.query_one("#conv-live", widgets.Static).render())
+            (line,) = await shown_after(retry(2), retry(3))
+            assert "attempt 3" in line
+            lines = len(app._conv._content.plain.splitlines())
+            assert lines == app._conv._content_lines
+            # A line that landed in between keeps its place, and so does the retry above it.
+            above, line = await shown_after(child, retry(4))
+            assert "attempt 3" in above and "attempt 4" in line
+            assert "child kid started" in _body_text(app)
+            app._conv._tail_lines = conversation._CHUNK_LINES
+            sealed, line = (await shown_after(retry(5)))[-2:]
+            sealed, line = (await shown_after(retry(6)))[-2:]
+            assert "attempt 5" in sealed and "attempt 6" in line
+
+    asyncio.run(scenario())
+
+
 def test_verification_updates_one_item_in_both_tui_views(tmp_path: pathlib.Path) -> None:
     """Baseline approval, execution and result share one visible marker in both TUI views.
 

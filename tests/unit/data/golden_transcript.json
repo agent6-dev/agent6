@@ -120,6 +120,21 @@
     "finding_spans": []
   },
   {
+    "kind": "marker",
+    "body": "retrying after a provider error (attempt 2): upstream 502",
+    "name": "",
+    "arg": "",
+    "ok": null,
+    "detail": "",
+    "tail": "",
+    "network": [],
+    "call_id": "retry:1",
+    "args_detail": "",
+    "changes": [],
+    "sha": "",
+    "finding_spans": []
+  },
+  {
     "kind": "operator",
     "body": "also add a -n alias",
     "name": "",

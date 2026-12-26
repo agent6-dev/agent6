@@ -104,7 +104,8 @@ class TranscriptItem:
             metadata; for a call in flight, why it waits ("awaiting approval").
         tail: A tool's captured output tail.
         network: The connections a command's proxy refused, as its result names them.
-        call_id: The tool call or verification attempt identity, retained through its result.
+        call_id: The tool call or verification attempt identity, retained through its result; a
+            retried provider error's identity, retained while the error repeats.
         changes: The files a settled edit or patch wrote, with references to their text.
         sha: A commit's full hash, which `detail` shows cut; empty when the journal holds it cut.
         finding_spans: Ordered half-open ranges of finding IDs in a review marker's body.

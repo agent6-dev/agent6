@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import difflib
+import re
 import shlex
 from collections.abc import Callable
 from typing import Any
@@ -14,6 +15,9 @@ from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, review
 
 PRIMARY_ARGS = ("path", "file", "pattern", "query", "command", "cmd", "url", "title", "summary")
+
+# `provider.retry` starts its error with how long the failed attempt took.
+_ATTEMPT_TOOK = re.compile(r"\Aafter \d+ s: ")
 
 
 def verify_body(command: str, detail: str = "") -> str:
@@ -352,6 +356,26 @@ def web_search_body(event: dict[str, Any]) -> str:
     )
     line = " · ".join(part for part in (head, " ".join(urls)) if part)
     return " ".join(terminal.scrub_terminal_controls(line).split())
+
+
+def retry_error(event: dict[str, Any]) -> str:
+    """Return a retried provider error on one line, without how long the attempt took."""
+    error = terminal.scrub_terminal_controls(str(event.get("error", "")))
+    return _ATTEMPT_TOOK.sub("", " ".join(error.split()))
+
+
+def provider_retry_body(event: dict[str, Any], *, repeats: bool = False) -> str:
+    """Word a provider error the run retries.
+
+    Args:
+        event: The `provider.retry` event.
+        repeats: An earlier line names the same error, so this one names the attempt alone.
+
+    Returns:
+        One line with the attempt that failed and its error.
+    """
+    error = "same error" if repeats else retry_error(event)
+    return f"retrying after a provider error (attempt {event.get('attempt', '?')}): {error}"
 
 
 def compact_requested_body(event: dict[str, Any]) -> str:

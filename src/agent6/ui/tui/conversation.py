@@ -256,10 +256,12 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             "collapsed"  # one shortcut cycles hidden/collapsed/expanded
         )
         self._tail = viewmodel_tail.LogTail(logs_path)
-        self._fold = transcript.TranscriptFold(escape_questions=True)
+        self._fold = transcript.TranscriptFold(escape_questions=True, replaces_markers=True)
         self._content = rich_text.Text()  # the whole transcript, for copy and anchors
         self._item_starts: list[int] = []  # the logical start line of each rendered item
         self._content_lines = 0
+        # The last item's call id and length while a later marker under that id can replace it.
+        self._replaceable = ("", 0)
         # The unsealed tail: the only widget content the live appends re-render.
         self._tail_text = rich_text.Text()
         self._tail_lines = 0
@@ -368,7 +370,10 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             # A row that lands mid-call, such as a child's end, takes the words before it along.
             self._live_think.clear()
             self._live_text.clear()
+        if item.kind == "marker" and item.call_id and item.call_id == self._replaceable[0]:
+            self._drop_last_item()
         self._item_starts.append(self._content_lines)
+        start = len(self._content)
         wrote = False
         lines = _item_renderables(item, detail="expanded" if self._find.display else self._detail)
         if item.kind == "task":
@@ -384,8 +389,17 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._tail_text.append("\n")
             self._tail_lines += 1
             wrote = True
+        self._replaceable = (item.call_id, len(self._content) - start)
         self._has_reply = self._has_reply or (wrote and item.kind != "task")
         return wrote
+
+    def _drop_last_item(self) -> None:
+        """Take the last item back from the transcript and the tail, which still holds it."""
+        lines = self._content_lines - self._item_starts.pop()
+        self._content.right_crop(self._replaceable[1])
+        self._content_lines -= lines
+        self._tail_text.right_crop(self._replaceable[1])
+        self._tail_lines -= lines
 
     def _tail_widget(self) -> widgets.Static:
         """Return the unsealed tail chunk's widget."""
@@ -399,6 +413,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._scroll().mount(sealed, before=tail)
             self._tail_text = rich_text.Text()
             self._tail_lines = 0
+            self._replaceable = ("", 0)
         self._ending = self._state_ending()
         note, plan = self._ending
         tail.update(self._tail_text + rich_text.Text(note, style="dim italic") + plan)
@@ -610,10 +625,11 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
     def _reload(self) -> None:
         """Re-read the whole log from scratch: on mount, a reload, a detail cycle."""
         self._tail = viewmodel_tail.LogTail(self._logs_path)
-        self._fold = transcript.TranscriptFold(escape_questions=True)
+        self._fold = transcript.TranscriptFold(escape_questions=True, replaces_markers=True)
         self._content = rich_text.Text()
         self._item_starts = []
         self._content_lines = 0
+        self._replaceable = ("", 0)
         self._tail_text = rich_text.Text()
         self._tail_lines = 0
         self._has_items = self._has_reply = False

@@ -195,16 +195,6 @@ class ConsoleView:
             if etype == "graph.update":
                 self._render_plan(event)
                 return
-            if etype == "provider.retry":
-                # A retry resets the idle clock; unsaid, a run wedged on failures reads as fresh.
-                self._end_block()
-                attempt = event.get("attempt")
-                self._line(
-                    self._c("dim", f"  retrying after a provider error (attempt {attempt}): ")
-                    + self._c("dim", str(event.get("error", "")))
-                    + "\n"
-                )
-                return
             # An ask's answer is the model's text, printed above as it came.
             answered = event.get("reason") == "answered"
             for item in self._fold.feed(event):

@@ -94,8 +94,18 @@ class TranscriptFold:
     reader that knows the worker died calls `settle_open_calls` itself.
     """
 
-    def __init__(self, *, escape_questions: bool = False) -> None:
-        """Start a conversation, escaping question text for terminal views only."""
+    def __init__(self, *, escape_questions: bool = False, replaces_markers: bool = False) -> None:
+        """Start a conversation for one kind of view.
+
+        Args:
+            escape_questions: Escape question text, for a terminal.
+            replaces_markers: The view drops a marker for a later one under its `call_id`; for
+                one that only appends, a repeated provider error is short.
+        """
+        self._replaces_markers = replaces_markers
+        # The provider error the call in flight last retried, and its number, which names it.
+        self._retried: str | None = None
+        self._retries = 0
         self._thinking: list[str] = []
         self._text: list[str] = []
         # The call in flight already emitted streamed text, so its result adds none.
@@ -269,7 +279,10 @@ class TranscriptFold:
             self._thinking.clear()
             self._text.clear()
             self._spoke = False
+            self._retried = None
             return []
+        if etype == "provider.retry":
+            return self._retry(event)
         # Side streams belong to the live pane, not the driving actor's settled speech.
         if etype in ("model.thinking_delta", "model.text_delta") and not self._is_side_call(event):
             buffer = self._thinking if etype == "model.thinking_delta" else self._text
@@ -278,15 +291,7 @@ class TranscriptFold:
         if etype == "model.result":
             return self._model_result(event)
         if etype == "tool.call":
-            out = self._flush_message()
-            name = str(event.get("name", ""))
-            if name in viewmodel_events.FINISH_TOOLS:
-                args = viewmodel_events.call_args(event)
-                self._finish = str(args.get("summary", "")).strip()
-            else:
-                self._tools += 1
-            out.extend(self._calls.start_tool(event))
-            return out
+            return self._tool_call(event)
         if (prompted := self._calls.prompt_items(etype, event)) is not None:
             return prompted
         if etype in ("verify.start", "verify.end"):
@@ -353,6 +358,41 @@ class TranscriptFold:
             return out
         return []
 
+    def _tool_call(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:
+        """Return the speech before a call, then the call in flight; a finish call shows none."""
+        out = self._flush_message()
+        if str(event.get("name", "")) in viewmodel_events.FINISH_TOOLS:
+            args = viewmodel_events.call_args(event)
+            self._finish = str(args.get("summary", "")).strip()
+        else:
+            self._tools += 1
+        out.extend(self._calls.start_tool(event))
+        return out
+
+    def _retry(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:
+        """Return what the failed attempt streamed, then the marker naming its error.
+
+        Args:
+            event: The `provider.retry` event.
+
+        Returns:
+            The items; the marker of an error that repeats keeps the `call_id` of the one before.
+        """
+        out = self._flush_message()
+        self._spoke = False  # the next attempt starts its reply over
+        error = transcript_text.retry_error(event)
+        repeats = not out and error == self._retried
+        if not repeats:
+            self._retried = error
+            self._retries += 1
+        body = transcript_text.provider_retry_body(
+            event, repeats=repeats and not self._replaces_markers
+        )
+        return [
+            *out,
+            transcript_items.TranscriptItem("marker", body=body, call_id=f"retry:{self._retries}"),
+        ]
+
     def _model_result(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:
         # Only the driving actor speaks: a side call's answer would read as the agent's.
         # A marker inside the stream already flushed the speech this result repeats.
@@ -395,15 +435,11 @@ class TranscriptFold:
 def _land(
     out: list[transcript_items.TranscriptItem], item: transcript_items.TranscriptItem
 ) -> None:
-    """Replace a verification in place, or append an item after dropping its pending call."""
-    if item.kind in ("tool", "verify"):
+    """Replace a verification in place, or append an item after dropping the one it supersedes."""
+    if item.call_id:
         for i in range(len(out) - 1, -1, -1):
             earlier = out[i]
-            if (
-                earlier.kind in ("tool", "verify")
-                and earlier.ok is None
-                and earlier.call_id == item.call_id
-            ):
+            if earlier.ok is None and earlier.call_id == item.call_id:
                 if item.kind == "verify":
                     out[i] = item
                     return
@@ -425,7 +461,7 @@ def fold_transcript(
     Returns:
         The items, in landing order.
     """
-    fold = TranscriptFold()
+    fold = TranscriptFold(replaces_markers=True)
     out: list[transcript_items.TranscriptItem] = []
     for event in events:
         for item in fold.feed(event):

@@ -478,6 +478,21 @@
   "params": {
    "sessionId": "<session>",
    "update": {
+    "sessionUpdate": "agent_message_chunk",
+    "content": {
+     "type": "text",
+     "text": "[agent6] retrying after a provider error (attempt 2): upstream 502\n"
+    },
+    "messageId": "2026-07-14T10:00:07.500000+00:00"
+   }
+  }
+ },
+ {
+  "jsonrpc": "2.0",
+  "method": "session/update",
+  "params": {
+   "sessionId": "<session>",
+   "update": {
     "sessionUpdate": "user_message_chunk",
     "content": {
      "type": "text",
