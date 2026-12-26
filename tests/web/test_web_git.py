@@ -1008,6 +1008,38 @@ def test_search_takes_a_dash_led_query_as_text(
     assert [c["subject"] for c in body["commits"]] == ["refuse --force on a shared branch"]
 
 
+def test_a_commit_search_git_fails_answers_with_gits_message(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int
+) -> None:
+    """A failed `git log` read as no match, and the picker offered the text as a revision."""
+    root, shas = repo
+    lost = shas["main"]  # no ref points at it, so the refs still list
+    (root / ".git" / "objects" / lost[:2] / lost[2:]).unlink()
+    failed = subprocess.run(
+        ["git", "-C", str(root), "log", "--all"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    assert failed.returncode != 0 and lost in failed.stderr
+    assert _refused(port, "/api/git/search?q=feat") == f"git log: {failed.stderr.strip()}"
+
+
+def test_a_commit_search_in_a_repository_without_commits_finds_nothing(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An unborn branch is no failure: git prints nothing and exits 0."""
+    _git(tmp_path, "init", "-q")
+    for port in _serve(tmp_path):
+        for query in ("", "feat"):
+            assert _ok(port, f"/api/git/search?q={query}") == {
+                "refs": [],
+                "commits": [],
+                "truncated": False,
+            }
+
+
 def test_search_caps_its_lists_and_says_so(
     repo: tuple[pathlib.Path, dict[str, str]], port: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

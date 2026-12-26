@@ -259,6 +259,9 @@ def search_log(path: pathlib.Path, text: str, *, limit: int) -> tuple[LogCommit,
 
     Returns:
         The matching commits, newest first.
+
+    Raises:
+        GitError: git failed; the message is its stderr.
     """
     grep = ("-i", "--fixed-strings", f"--grep={text}") if text else ()
     res = git_command.run(
@@ -272,7 +275,9 @@ def search_log(path: pathlib.Path, text: str, *, limit: int) -> tuple[LogCommit,
         *grep,
         check=False,
     )
-    return _parse_log(res.stdout) if res.ok else ()
+    if not res.ok:
+        raise errors.GitError(f"git log: {res.stderr.strip() or f'exit {res.returncode}'}")
+    return _parse_log(res.stdout)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
