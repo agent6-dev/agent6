@@ -18,6 +18,7 @@ from agent6.config import provider_config, secret_store
 from agent6.providers import oauth, oauth_protocol, transport
 from agent6.ui.cli import connect_status
 from agent6.ui.cli import entry as cli_entry
+from agent6.ui.cli import parser as cli_parser
 
 
 @pytest.fixture
@@ -195,6 +196,18 @@ def test_status_renews_an_expired_sign_in_before_the_live_check(
     assert stored is not None and stored.refresh_token == "fresh-refresh"
     for secret in ("access-secret", "refresh-secret", "exchanged-secret", "fresh-"):
         assert secret not in output.out + output.err
+
+
+def test_status_help_does_not_deny_the_renewal() -> None:
+    """The `--status` help said "without refreshing" while the status renews an expired sign-in."""
+    connect = next(
+        action.choices["connect"]
+        for action in cli_parser.build_parser()._actions
+        if isinstance(action.choices, dict) and "connect" in action.choices
+    )
+    status = next(a.help or "" for a in connect._actions if "--status" in a.option_strings)
+    assert "without refreshing" not in status
+    assert status.startswith("List local credential state and a free live check, without spending.")
 
 
 @pytest.mark.parametrize("second", [200, 401])

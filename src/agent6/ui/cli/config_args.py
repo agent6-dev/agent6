@@ -207,7 +207,7 @@ def _add_connect_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
         "--status",
         action="store_true",
         help=(
-            "List local credential state and a free live check, without refreshing or spending."
+            "List local credential state and a free live check, without spending."
             " Omit the name to list all configured providers."
             " Cannot combine with sign-in options or --logout."
         ),
