@@ -1264,6 +1264,64 @@ def test_a_replay_says_where_the_work_is_now(
     assert "sessions merge" not in "".join(after)
 
 
+@pytest.mark.parametrize("scripted", ["ask"], indirect=True)
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_replay_says_what_each_execution_said_of_its_final_tree(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path, version: int
+) -> None:
+    """A reopened thread lost whether the gate passed on the tree each prompt ended with."""
+    provider, connect = scripted
+    repo = tmp_path / "repo"
+    with (tmp_path / "config.toml").open("a", encoding="utf-8") as config:
+        config.write('[harness.verify]\ncommand = ["test", "!", "-e", "bad.txt"]\n')
+        config.write('[models.worker]\nverify = "finish"\n')
+    editor = connect(version)
+    session = _open(editor, repo)
+
+    def said(frames: list[Frame]) -> list[tuple[str, str]]:
+        """Return agent6's own lines, each with its message id."""
+        bodies = [f["params"]["update"] for f in frames if f.get("method") == "session/update"]
+        lines: list[tuple[str, str]] = []
+        for body in bodies:
+            if body["sessionUpdate"] in ("agent_message", "agent_message_chunk"):
+                content = body["content"]
+                text = content[0]["text"] if isinstance(content, list) else content["text"]
+                lines.append((body["messageId"], text))
+        return [(message_id, text) for message_id, text in lines if text.startswith("[agent6] ")]
+
+    def verdicts(lines: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        return [line for line in lines if line[1].startswith("[agent6] Final tree ")]
+
+    live: list[tuple[str, str]] = []
+    counts: list[int] = []
+    for path in ("good.txt", "", "bad.txt"):
+        if path:
+            edit = {"path": path, "new_string": "x\n", "kind": "create"}
+            provider.script.append(_chunk("apply_edit", edit))
+        before = len(editor.frames)
+        _gated_turn(editor, session, "Go on.")
+        turn = said(editor.frames[before:])
+        counts.append(len(verdicts(turn)))
+        live += turn
+    assert counts == [1, 0, 1], "one for each execution that ran the gate"
+    assert [text.splitlines()[0] for _id, text in verdicts(live)] == [
+        "[agent6] Final tree passed",
+        "[agent6] Final tree not certified",
+    ]
+
+    method = "session/load" if version == 1 else "session/resume"
+    cursor = {"sessionId": session, "cwd": str(repo), "replayFrom": {"type": "start"}}
+    request = editor.send(method, cursor)
+    frames = editor.until(lambda f: f.get("id") == request)
+    replayed = said(frames)
+    assert verdicts(replayed) == verdicts(live)
+    # In its place: the lines both carry come in one order.
+    both = set(live) & set(replayed)
+    assert [line for line in replayed if line in both] == [line for line in live if line in both]
+    assert not _updates(frames, "available_commands_update"), "the setup sends the list"
+    assert len(_updates(frames, "session_info_update")) == 1, "the setup sends the title"
+
+
 def test_a_waiting_steer_precedes_the_next_prompt_on_its_first_model_call(
     scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
 ) -> None:

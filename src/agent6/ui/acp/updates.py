@@ -148,6 +148,7 @@ class RunInfo:
 
     window: Callable[[str, str], int | None] = state_view.cached_context_window
     banked_usd: float = 0.0
+    # The current execution's last gate.
     _verification: evidence.VerificationEvidence | None = dataclasses.field(
         default=None, init=False
     )
@@ -167,11 +168,13 @@ class RunInfo:
 
         Returns:
             The title and the commands at `session.start`; the usage once a call's
-            `model.result` and `budget.update` have both landed.
+            `model.result` and `budget.update` have both landed; at `session.stop`, whether
+            the execution's last gate or a child's covers the final tree.
         """
         kind = str(event.get("type", ""))
         if kind in journal_types.SESSION_START_EVENTS:
             self.banked_usd, self._spent = self.banked_usd + self._spent, 0.0
+            self._verification = None
         match kind:
             case "session.start":
                 return self._start(str(event.get("user_task", "")), str(event.get("mode", "")))
@@ -385,7 +388,12 @@ def replay(
         event_type = event.get("type")
         last = row_id(event)
         ids.feed(event)
-        usage = next((u for u in info.feed(event) if isinstance(u, model.UsageUpdate)), usage)
+        for update in info.feed(event):
+            # The setup sends the title and the commands.
+            if isinstance(update, model.UsageUpdate):
+                usage = update
+            elif isinstance(update, model.Message):
+                notify(update)
         for update in plan.feed(event):
             notify(update)
         paths = result_paths(event) if event_type == "tool.result" else ()

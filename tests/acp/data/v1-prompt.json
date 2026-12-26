@@ -522,21 +522,6 @@
     "sessionUpdate": "agent_message_chunk",
     "content": {
      "type": "text",
-     "text": "[agent6] Final tree not certified\nunrecorded id: failed, exit 1, full gate\nCommand: pytest -x -q\nTested tree: unknown; after: unknown\nSelected paths: none\nDuration: 1.71s; timeout: 600s\nOutput: capture completeness unknown\n"
-    },
-    "messageId": "2026-07-14T10:00:18.500000+00:00:tree"
-   }
-  }
- },
- {
-  "jsonrpc": "2.0",
-  "method": "session/update",
-  "params": {
-   "sessionId": "<session>",
-   "update": {
-    "sessionUpdate": "agent_message_chunk",
-    "content": {
-     "type": "text",
      "text": "all green\n\n"
     },
     "messageId": "2026-07-14T10:00:18.500000+00:00"
