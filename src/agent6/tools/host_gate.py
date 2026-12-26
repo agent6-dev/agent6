@@ -41,7 +41,8 @@ class Verdict:
 
     Attributes:
         allowed: The host may be reached.
-        refusal: Why it may not, as the tool's error says it; "" when allowed or answered no.
+        refusal: Why it may not, as the tool's error says it; "" when allowed, and when no
+            setting or standing answer refuses it.
         stopped: A stop ended the ask before the operator answered.
     """
 

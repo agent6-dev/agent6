@@ -110,7 +110,7 @@ class ApprovalAnswer:
         source: Who answered, or who was asked when nobody did.
         id: The prompt's id.
         approved: The answer approves the call.
-        standing: The answer covers the scope's later calls.
+        standing: The gate recorded the answer for the scope's later calls.
         stopped: The request's `interrupted` ended the wait before anyone answered.
     """
 
