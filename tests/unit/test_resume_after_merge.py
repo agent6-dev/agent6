@@ -21,6 +21,7 @@ from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
 from agent6.vcs.git import ref_read
+from agent6.vcs.gitoxide import helper
 
 _CONFIG = """
 [sandbox]
@@ -243,6 +244,104 @@ def test_a_resume_resolves_a_conflict_by_merging_the_target_branch_in(
     assert entry.cli_main(["sessions", "merge", "merge-MERGEIN"]) == 0
     assert _git(repo, "show", "main:a.py") == "x = 23"
     assert _changed(repo, main_tip, "main") == ["a.py"]
+
+
+@pytest.mark.parametrize(
+    ("feature", "dirty_tree", "where"),
+    [
+        ("", "stash", []),
+        ("", "stash", ["--worktree"]),
+        ("unrelated", "stash", []),
+        ("extra.txt", "include", []),
+        ("a.py", "include", []),
+    ],
+    ids=["no-branch", "no-branch-worktree", "unrelated", "untracked-in-the-way", "edited"],
+)
+def test_a_refused_merge_leaves_a_merged_run_as_it_was(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    feature: str,
+    dirty_tree: str,
+    where: list[str],
+) -> None:
+    """A refused `resume --merge` moved the run's refs, base and merge record to HEAD first.
+
+    `sessions diff` then showed no changes. A branch git cannot merge into any tree also left the
+    operator's edit in a stash.
+    """
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))  # the worktree's home
+    repo = _setup(tmp_path, monkeypatch)
+    config = tmp_path / "cfg" / "agent6" / "config.toml"
+    config.write_text(_CONFIG.replace('"include"', f'"{dirty_tree}"'), encoding="utf-8")
+    run = ["run", *where, "--session-id", "merge-REFUSE", "t"]
+    assert _play(monkeypatch, run, [_edit("z.txt", "1\n"), _finish()]) == 0
+    assert entry.cli_main(["sessions", "merge", "merge-REFUSE"]) == 0
+    _commit_on_main(repo, "r.md")
+    if feature == "unrelated":
+        _git(repo, "branch", "feature", _git(repo, "commit-tree", "HEAD^{tree}", "-m", "root"))
+    elif feature:
+        _git(repo, "switch", "-q", "-c", "feature")
+        _commit_on_main(repo, feature)
+        _git(repo, "switch", "-q", "main")
+    checkout = _manifest(repo, "merge-REFUSE").worktree or repo
+    (checkout / (feature if feature == "extra.txt" else "a.py")).write_text("mine\n", "utf-8")
+
+    def state() -> tuple[str, str, str, sessions_manifest.SessionManifest]:
+        capfd.readouterr()
+        assert entry.cli_main(["sessions", "diff", "merge-REFUSE"]) == 0
+        diff = capfd.readouterr().out
+        refs, status = _git(checkout, "for-each-ref"), _git(checkout, "status", "--short")
+        return diff, refs, status, _manifest(repo, "merge-REFUSE")
+
+    before = state()
+    assert "z.txt" in before[0]
+    assert _play(monkeypatch, ["resume", "merge-REFUSE", "--merge", "feature"], [_finish()]) == 2
+    err = capfd.readouterr().err
+    assert "ERROR: cannot merge feature into this session's work: " in err
+    assert "continuing from HEAD" not in err
+    assert state() == before
+
+
+@pytest.mark.parametrize("backend", ["git", "gitoxide"])
+def test_a_merged_run_takes_a_branch_in_where_it_continues(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    backend: str,
+) -> None:
+    """The branch merges onto the commit the run continues from, and its refs move there once."""
+    if backend == "gitoxide" and not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+    repo = _setup(tmp_path, monkeypatch)
+    config = tmp_path / "cfg" / "agent6" / "config.toml"
+    config.write_text(f'{_CONFIG}backend = "{backend}"\n', encoding="utf-8")
+    run = ["run", "--session-id", "merge-TAKEIN", "t"]
+    assert _play(monkeypatch, run, [_edit("z.txt", "1\n"), _finish()]) == 0
+    assert entry.cli_main(["sessions", "merge", "merge-TAKEIN"]) == 0
+    chain = ref_read.chain_ref_for("merge-TAKEIN")
+    merged_tip = _git(repo, "rev-parse", chain)
+    _commit_on_main(repo, "r.md")
+    head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "switch", "-q", "-c", "feature")
+    _commit_on_main(repo, "f.md")
+    _git(repo, "switch", "-q", "main")
+    capfd.readouterr()
+
+    resume = ["resume", "merge-TAKEIN", "--merge", "feature"]
+    assert _play(monkeypatch, resume, [_edit("y.txt", "1\n"), _finish()]) == 0
+
+    err = capfd.readouterr().err
+    assert err.index("continuing from HEAD") < err.index("merged feature into the session's work")
+    manifest = _manifest(repo, "merge-TAKEIN")
+    base, merge = manifest.base_sha, _git(repo, "rev-parse", f"{chain}~1")
+    assert manifest.merged is not None and manifest.merged.tip == base
+    assert _git(repo, "rev-parse", f"{base}^1", f"{base}^2").split() == [merged_tip, head]
+    parents = _git(repo, "rev-parse", f"{merge}^1", f"{merge}^2").split()
+    assert parents == [base, _git(repo, "rev-parse", "feature")]
+    assert _git(repo, "rev-parse", "agent6/merge-TAKEIN") == _git(repo, "rev-parse", chain)
+    assert _changed(repo, base, chain) == ["f.md", "y.txt"]
+    assert (repo / "f.md").is_file()
 
 
 def test_a_resumed_run_merges_cleanly_after_prune_delete_squashed(

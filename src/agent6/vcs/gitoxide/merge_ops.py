@@ -56,18 +56,23 @@ def chain_merge(
     identity: git_read.CommitIdentity | None = None,
     also_branch: str | None = None,
 ) -> str | None:
-    """Return the chain's sha after a rev merges into it, or None on a conflict."""
-    merged = gitoxide_ops._chain_merge(
-        path,
-        merge_rev,
-        message,
-        ref=ref,
-        fallback_parent=fallback_parent,
-        identity=identity,
-        also_branch=also_branch,
-        keep_conflicts=False,
+    """Return the chain's sha after a rev merges into it, or None on a conflict.
+
+    Raises:
+        GitError: The ref does not exist and no fallback parent was given.
+    """
+    ours = ref_read.chain_tip(path, ref) or fallback_parent
+    if ours is None:
+        raise errors.GitError(f"chain ref {ref} does not exist and no fallback parent was given")
+    merged = gitoxide_ops._merge_onto(
+        path, ours, merge_rev, message, identity=identity, keep_conflicts=False
     )
-    return None if merged is None else merged.sha
+    if merged is None:
+        return None
+    if merged.merged:
+        gitoxide_ops.sync_worktree(path, ours, merged.sha)
+        chain_move(path, merged.sha, ref=ref, tip=ours, identity=identity, also_branch=also_branch)
+    return merged.sha
 
 
 def merge_conflicts(path: pathlib.Path, ours: str, theirs: str) -> tuple[str, ...]:
@@ -77,24 +82,15 @@ def merge_conflicts(path: pathlib.Path, ours: str, theirs: str) -> tuple[str, ..
 
 def chain_merge_with_markers(
     path: pathlib.Path,
+    parent: str,
     merge_rev: str,
     message: str,
     *,
-    ref: str,
-    fallback_parent: str | None = None,
     identity: git_read.CommitIdentity | None = None,
-    also_branch: str | None = None,
 ) -> commit_data.ChainMerge:
-    """Return a rev's merge into the chain, a conflict's markers committed."""
-    merged = gitoxide_ops._chain_merge(
-        path,
-        merge_rev,
-        message,
-        ref=ref,
-        fallback_parent=fallback_parent,
-        identity=identity,
-        also_branch=also_branch,
-        keep_conflicts=True,
+    """Return a rev's merge onto a chain's commit, a conflict's markers committed."""
+    merged = gitoxide_ops._merge_onto(
+        path, parent, merge_rev, message, identity=identity, keep_conflicts=True
     )
     assert merged is not None
     return merged
@@ -105,23 +101,32 @@ def chain_continue_from(
     head: str,
     message: str,
     *,
+    tip: str,
+    identity: git_read.CommitIdentity | None = None,
+) -> str:
+    """Return the commit a chain continues from once a commit holds its merged work."""
+    if ref_read.is_ancestor(path, head, tip):
+        return tip
+    if ref_read.is_ancestor(path, tip, head):
+        return head
+    who = gitoxide_read.request_identity(path, identity)
+    text = gitoxide_ops._full_message(message, None, identity)
+    return gitoxide_ops._commit_tree(path, who, f"{head}^{{tree}}", [tip, head], text)
+
+
+def chain_move(
+    path: pathlib.Path,
+    sha: str,
+    *,
     ref: str,
     tip: str,
     identity: git_read.CommitIdentity | None = None,
     also_branch: str | None = None,
-) -> str:
-    """Return the chain's sha, continued from a commit holding its merged work."""
+) -> None:
+    """Move the chain, and the visible branch still at the tip, to a commit made on that tip."""
     who = gitoxide_read.request_identity(path, identity)
-    if ref_read.is_ancestor(path, head, tip):
-        sha = tip
-    elif ref_read.is_ancestor(path, tip, head):
-        sha = head
-    else:
-        text = gitoxide_ops._full_message(message, None, identity)
-        sha = gitoxide_ops._commit_tree(path, who, f"{head}^{{tree}}", [tip, head], text)
     gitoxide_ops._update_ref(path, who, ref, sha)
     gitoxide_ops._advance_run_branch(path, who, also_branch, sha, expected=tip)
-    return sha
 
 
 def holds_content(

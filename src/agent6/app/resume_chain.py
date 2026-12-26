@@ -12,15 +12,19 @@ A run branch the operator committed on is off the chain, and the resume refuses.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import functools
 import pathlib
+from collections.abc import Generator
 
-from agent6 import errors, kinds, terminal
+from agent6 import errors, terminal
 from agent6.app import merge, preflight, stamps
 from agent6.app import reporter as app_reporter
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import commit_data, merge_ops, ref_read, status_read
+from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import read as git_read
 from agent6.viewmodel import wire
 
@@ -77,26 +81,36 @@ def merged_start(
     return MergedStart(head=status.head_sha, branch=branch, tip=tip, into=stamp.into)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class ChainStart:
+    """Where a resumed run's work starts: its commits exist, and no ref or file moved to them.
+
+    Attributes:
+        base_sha: The commit the run's diff and next merge start at.
+        parent: The commit the chain continues from.
+        merged: Where the run continues from when HEAD holds its merged work, else None.
+        merged_in: The `--merge` branch's merge onto `parent`; None without a branch.
+    """
+
+    base_sha: str
+    parent: str
+    merged: MergedStart | None = None
+    merged_in: commit_data.ChainMerge | None = None
+
+
 def continue_from_head(
-    cwd: pathlib.Path,
-    merged: MergedStart,
-    manifest: sessions_manifest.SessionManifest,
-    identity: git_read.CommitIdentity,
+    cwd: pathlib.Path, merged: MergedStart, identity: git_read.CommitIdentity
 ) -> str:
-    """Move the run's refs so its chain continues from the checkout's HEAD.
+    """Return the commit a merged run's chain continues from, moving no ref.
 
     Args:
         cwd: The checkout.
         merged: Where the run continues from.
-        manifest: The session's manifest.
         identity: The author of the continuation commit, if one is needed.
 
     Returns:
         HEAD when the refs were pruned. Otherwise, the descendant of the run tip and HEAD
         if one contains the other, or a two-parent commit with HEAD's tree.
-
-    Raises:
-        GitError: A ref could not be moved.
     """
     if merged.tip is None:
         return merged.head
@@ -104,10 +118,8 @@ def continue_from_head(
         cwd,
         merged.head,
         f"agent6: continue from {merged.into} after the merge",
-        ref=ref_read.chain_ref_for(manifest.session_id),
         tip=merged.tip,
         identity=identity,
-        also_branch=wire.existing_run_branch(manifest, cwd) or None,
     )
 
 
@@ -144,17 +156,34 @@ def unmerged_base(
     return base if ref_read.is_ancestor(cwd, manifest.base_sha, base) else None
 
 
-def move_base(
+@contextlib.contextmanager
+def refusing(what: str, *, reporter: app_reporter.Reporter) -> Generator[None]:
+    """Refuse the resume when git fails, naming what it could not do.
+
+    Args:
+        what: What the block does, worded to follow "cannot".
+        reporter: Receives the refusal.
+
+    Raises:
+        preflight.SessionRefusedError: git failed.
+    """
+    try:
+        yield
+    except errors.GitError as exc:
+        reporter.error(f"cannot {what}: {exc}")
+        raise preflight.SessionRefusedError(2) from exc
+
+
+def move_chain(
     cwd: pathlib.Path,
     layout: sessions_layout.SessionLayout,
     manifest: sessions_manifest.SessionManifest,
-    merged: MergedStart | None,
+    start: ChainStart,
     identity: git_read.CommitIdentity,
     *,
-    mode: kinds.LoopMode,
     reporter: app_reporter.Reporter,
-) -> str:
-    """Move the run's base to where this execution's work starts, and record it.
+) -> None:
+    """Move the run to where this execution's work starts, and record its base.
 
     A merged run continues from HEAD. A run whose base branch holds its earlier work keeps
     its chain and starts its diff and next merge past that work.
@@ -163,40 +192,44 @@ def move_base(
         cwd: The checkout.
         layout: The session's directory layout.
         manifest: The session's manifest.
-        merged: Where the run continues from when HEAD holds its merged work.
-        identity: The author of the continuation commit, if one is needed.
-        mode: The session mode; only a run's base moves.
-        reporter: Receives the refusal and the note.
-
-    Returns:
-        The base this execution runs with: the moved one, else the one the manifest records.
-
-    Raises:
-        preflight.SessionRefusedError: The run's refs could not be moved to HEAD.
+        start: Where the work starts.
+        identity: The identity the reflogs record.
+        reporter: Receives the refusal and the notes.
     """
+    merged, merged_in = start.merged, start.merged_in
+    move = functools.partial(
+        merge_ops.chain_move,
+        cwd,
+        ref=ref_read.chain_ref_for(manifest.session_id),
+        tip=(merged.tip if merged is not None else None) or start.parent,
+        identity=identity,
+    )
+    if merged_in is not None and merged_in.merged:
+        with refusing(f"merge {merged_in.branch} into this session's work", reporter=reporter):
+            # The files first: git refuses to write over an edit no commit has, and no ref moved.
+            git_ops.sync_worktree(cwd, start.parent, merged_in.sha)
+            move(merged_in.sha, also_branch=manifest.run_branch)
+    elif merged is not None and merged.tip is not None:
+        with refusing("continue this session from HEAD", reporter=reporter):
+            # A pruned branch stays pruned until the run commits.
+            move(start.parent, also_branch=wire.existing_run_branch(manifest, cwd))
     if merged is not None:
-        try:
-            base = continue_from_head(cwd, merged, manifest, identity)
-        except errors.GitError as exc:
-            reporter.error(f"cannot continue this session from HEAD: {exc}")
-            raise preflight.SessionRefusedError(2) from exc
-        stamps.stamp_continued_from(layout.session_dir, base, merged.branch)
+        stamps.stamp_continued_from(layout.session_dir, start.base_sha, merged.branch)
         reporter.note(
             f"this session's earlier work was merged into {merged.into}; continuing from HEAD"
             f" ({merged.head[:12]})"
         )
-        return base
-    moved = unmerged_base(cwd, layout, manifest) if mode == "run" else None
-    if not moved:
-        return manifest.base_sha
-    # The run's base moves to where its unmerged work starts; its chain stays.
-    current = sessions_manifest.read_manifest(layout.session_dir)
-    stamps.write_manifest(layout.manifest_path, current.model_copy(update={"base_sha": moved}))
-    reporter.note(
-        f"this session's earlier work was merged into {manifest.base_branch}; its diff and"
-        f" next merge start at {moved[:12]}"
-    )
-    return moved
+    elif start.base_sha != manifest.base_sha:
+        current = sessions_manifest.read_manifest(layout.session_dir)
+        stamps.write_manifest(
+            layout.manifest_path, current.model_copy(update={"base_sha": start.base_sha})
+        )
+        reporter.note(
+            f"this session's earlier work was merged into {manifest.base_branch}; its diff and"
+            f" next merge start at {start.base_sha[:12]}"
+        )
+    if merged_in is not None:
+        reporter.note(merged_in_line(merged_in))
 
 
 def branch_off_the_chain(

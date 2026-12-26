@@ -108,17 +108,20 @@ def chain_merge(
     Raises:
         GitError: The ref does not exist and no fallback parent was given.
     """
-    merged = git_ops._chain_merge(
-        path,
-        merge_rev,
-        message,
-        ref=ref,
-        fallback_parent=fallback_parent,
-        identity=identity,
-        also_branch=also_branch,
-        keep_conflicts=False,
+    ours = ref_read.chain_tip(path, ref) or fallback_parent
+    if ours is None:
+        raise errors.GitError(f"chain ref {ref} does not exist and no fallback parent was given")
+    merged = git_ops._merge_onto(
+        path, ours, merge_rev, message, identity=identity, keep_conflicts=False
     )
-    return None if merged is None else merged.sha
+    if merged is None:
+        return None
+    if merged.merged:
+        # The worktree first: a file it cannot move (an edit the run never committed) refuses
+        # here and leaves the refs where they were.
+        git_ops.sync_worktree(path, ours, merged.sha)
+        chain_move(path, merged.sha, ref=ref, tip=ours, identity=identity, also_branch=also_branch)
+    return merged.sha
 
 
 @backend.routed
@@ -139,46 +142,35 @@ def merge_conflicts(path: pathlib.Path, ours: str, theirs: str) -> tuple[str, ..
 @backend.routed
 def chain_merge_with_markers(
     path: pathlib.Path,
+    parent: str,
     merge_rev: str,
     message: str,
     *,
-    ref: str,
-    fallback_parent: str | None = None,
     identity: git_read.CommitIdentity | None = None,
-    also_branch: str | None = None,
 ) -> commit_data.ChainMerge:
-    """Merge a rev into the chain, committing a conflict's markers for the run to resolve.
+    """Merge a rev onto a chain's commit, keeping a conflict's markers for the run to resolve.
 
     The merge commit's tree is what `git merge` would leave in a worktree: the clean merge
     where it merges, both sides between markers where it does not (one side for a binary or
-    a modify/delete, named in the notes). The worktree follows it, so the resumed run's first
-    task is the conflicts.
+    a modify/delete, named in the notes). No ref and no file moves: `sync_worktree` brings the
+    worktree to the merge and `chain_move` the refs.
 
     Args:
         path: The repository.
+        parent: The commit merged onto.
         merge_rev: The commit to merge in.
         message: The merge commit's message.
-        ref: The chain ref, advanced to the result.
-        fallback_parent: The base when the ref does not exist yet.
         identity: The author and committer overrides.
-        also_branch: A visible branch moved with the ref.
 
     Returns:
-        The tip, whether a merge commit was made and the conflicted paths.
+        The commit the chain moves to, whether the merge added anything and the conflicted
+        paths.
 
     Raises:
-        GitError: The ref does not exist and no fallback parent was given, or the worktree
-            holds an edit in a file the merge changes (nothing moves then).
+        GitError: The rev names no commit, or git cannot merge the two.
     """
-    merged = git_ops._chain_merge(
-        path,
-        merge_rev,
-        message,
-        ref=ref,
-        fallback_parent=fallback_parent,
-        identity=identity,
-        also_branch=also_branch,
-        keep_conflicts=True,
+    merged = git_ops._merge_onto(
+        path, parent, merge_rev, message, identity=identity, keep_conflicts=True
     )
     assert merged is not None  # a kept conflict is a result, never None
     return merged
@@ -190,50 +182,66 @@ def chain_continue_from(
     head: str,
     message: str,
     *,
-    ref: str,
     tip: str,
     identity: git_read.CommitIdentity | None = None,
-    also_branch: str | None = None,
 ) -> str:
-    """Make the chain continue from a commit that already holds its merged work.
+    """Return the commit a chain continues from once a commit holds its merged work.
 
-    Refs only move forward: a tip the commit descends from fast-forwards to it, and any other
-    tip gets a commit with the head's tree and both as parents, so the run's earlier commits
-    stay reachable. No checkout and no working tree is touched.
+    Refs only move forward: a tip the commit descends from continues at the commit, and any
+    other tip at a new commit with the head's tree and both as parents, so the run's earlier
+    commits stay reachable. No ref and no file moves: `chain_move` moves the refs.
 
     Args:
         path: The repository.
         head: The commit to continue from.
         message: The two-parent commit's message, if one is needed.
-        ref: The chain ref, moved to the result.
         tip: The run's merged tip.
         identity: The author and committer overrides.
-        also_branch: A visible branch moved with the ref.
 
     Returns:
-        The commit the chain continues from; the tip itself when it already holds the head.
+        The commit; the tip itself when it already holds the head.
+    """
+    if ref_read.is_ancestor(path, head, tip):
+        return tip
+    if ref_read.is_ancestor(path, tip, head):
+        return head
+    return git_command.run(
+        path,
+        "commit-tree",
+        f"{head}^{{tree}}",
+        "-p",
+        tip,
+        "-p",
+        head,
+        "-m",
+        commit_data.full_message(message, None, identity),
+        env_extra=git_policy.identity_env(identity),
+    ).stdout.strip()
+
+
+@backend.routed
+def chain_move(
+    path: pathlib.Path,
+    sha: str,
+    *,
+    ref: str,
+    tip: str,
+    identity: git_read.CommitIdentity | None = None,
+    also_branch: str | None = None,
+) -> None:
+    """Move the chain forward to a commit made on its tip.
+
+    Args:
+        path: The repository.
+        sha: The commit.
+        ref: The chain ref.
+        tip: The tip the commit was made on; a visible branch no longer there keeps its own.
+        identity: The identity the reflogs record.
+        also_branch: A visible branch moved with the ref.
     """
     env = git_policy.identity_env(identity)
-    if ref_read.is_ancestor(path, head, tip):
-        sha = tip
-    elif ref_read.is_ancestor(path, tip, head):
-        sha = head
-    else:
-        sha = git_command.run(
-            path,
-            "commit-tree",
-            f"{head}^{{tree}}",
-            "-p",
-            tip,
-            "-p",
-            head,
-            "-m",
-            commit_data.full_message(message, None, identity),
-            env_extra=env,
-        ).stdout.strip()
     git_command.run(path, "update-ref", ref, sha, env_extra=env)
     git_ops._advance_run_branch(path, also_branch, sha, expected=tip, env=env)
-    return sha
 
 
 @backend.routed

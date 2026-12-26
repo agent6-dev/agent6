@@ -174,68 +174,52 @@ def _advance_run_branch(
         _bring_index_forward(path, branch, expected, sha)
 
 
-def _chain_merge(
+def _merge_onto(
     path: pathlib.Path,
+    ours: str,
     merge_rev: str,
     message: str,
     *,
-    ref: str,
-    fallback_parent: str | None,
     identity: git_read.CommitIdentity | None,
-    also_branch: str | None,
     keep_conflicts: bool,
 ) -> commit_data.ChainMerge | None:
-    """Merge a rev into the chain; a conflict is kept as markers or returned as None.
+    """Merge a rev onto a commit; a conflict is kept as markers or returned as None.
+
+    No ref and no file moves: the new commit dangles until the caller moves the chain to it.
 
     Args:
         path: The repository.
+        ours: The commit merged onto.
         merge_rev: The commit to merge in.
         message: The merge commit's message.
-        ref: The chain ref, advanced to the result.
-        fallback_parent: The base when the ref does not exist yet.
         identity: The author and committer overrides.
-        also_branch: A visible branch moved with the ref.
         keep_conflicts: Commit a conflicted tree with its markers instead of returning None.
 
     Returns:
         The merge, or None for a conflict not kept.
-
-    Raises:
-        GitError: The ref does not exist and no fallback parent was given.
     """
-    ours = ref_read.chain_tip(path, ref) or fallback_parent
-    if ours is None:
-        raise errors.GitError(f"chain ref {ref} does not exist and no fallback parent was given")
     theirs = git_command.run(
         path, "rev-parse", "--verify", f"{merge_rev}^{{commit}}"
     ).stdout.strip()
     if ref_read.is_ancestor(path, theirs, ours):
         return commit_data.ChainMerge(merge_rev, ours, merged=False)
-    merged = commit_data.MergedTree("", False)
-    env = git_policy.identity_env(identity)
     if ref_read.is_ancestor(path, ours, theirs):
-        sha = theirs
-    else:
-        merged = _merge_tree(path, ours, theirs, merge_base=None)
-        if merged.conflicted and not keep_conflicts:
-            return None
-        sha = git_command.run(
-            path,
-            "commit-tree",
-            merged.tree,
-            "-p",
-            ours,
-            "-p",
-            theirs,
-            "-m",
-            commit_data.full_message(message, None, identity),
-            env_extra=env,
-        ).stdout.strip()
-    # The worktree first: a file it cannot move (an edit the run never committed) refuses
-    # here and leaves the refs where they were; the new commit dangles until they move.
-    sync_worktree(path, ours, sha)
-    git_command.run(path, "update-ref", ref, sha, env_extra=env)
-    _advance_run_branch(path, also_branch, sha, expected=ours, env=env)
+        return commit_data.ChainMerge(merge_rev, theirs, merged=True)
+    merged = _merge_tree(path, ours, theirs, merge_base=None)
+    if merged.conflicted and not keep_conflicts:
+        return None
+    sha = git_command.run(
+        path,
+        "commit-tree",
+        merged.tree,
+        "-p",
+        ours,
+        "-p",
+        theirs,
+        "-m",
+        commit_data.full_message(message, None, identity),
+        env_extra=git_policy.identity_env(identity),
+    ).stdout.strip()
     return commit_data.ChainMerge(
         merge_rev, sha, merged=True, conflicts=merged.paths, notes=merged.notes
     )

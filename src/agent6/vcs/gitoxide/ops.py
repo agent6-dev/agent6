@@ -148,36 +148,26 @@ def _ref_identity(path: pathlib.Path) -> tuple[bytes, bytes]:
     return gitoxide_read.request_identity(path, git_policy.current_policy().ref_identity)
 
 
-def _chain_merge(
+def _merge_onto(
     path: pathlib.Path,
+    ours: str,
     merge_rev: str,
     message: str,
     *,
-    ref: str,
-    fallback_parent: str | None,
     identity: git_read.CommitIdentity | None,
-    also_branch: str | None,
     keep_conflicts: bool,
 ) -> commit_data.ChainMerge | None:
-    ours = ref_read.chain_tip(path, ref) or fallback_parent
-    if ours is None:
-        raise errors.GitError(f"chain ref {ref} does not exist and no fallback parent was given")
     theirs = _commit_of(path, merge_rev)
     if ref_read.is_ancestor(path, theirs, ours):
         return commit_data.ChainMerge(merge_rev, ours, merged=False)
-    who = gitoxide_read.request_identity(path, identity)
-    merged = commit_data.MergedTree("", False)
     if ref_read.is_ancestor(path, ours, theirs):
-        sha = theirs
-    else:
-        merged = _merge_tree(path, ours, theirs, merge_base=None)
-        if merged.conflicted and not keep_conflicts:
-            return None
-        text = _full_message(message, None, identity)
-        sha = _commit_tree(path, who, merged.tree, [ours, theirs], text)
-    sync_worktree(path, ours, sha)
-    _update_ref(path, who, ref, sha)
-    _advance_run_branch(path, who, also_branch, sha, expected=ours)
+        return commit_data.ChainMerge(merge_rev, theirs, merged=True)
+    merged = _merge_tree(path, ours, theirs, merge_base=None)
+    if merged.conflicted and not keep_conflicts:
+        return None
+    who = gitoxide_read.request_identity(path, identity)
+    text = _full_message(message, None, identity)
+    sha = _commit_tree(path, who, merged.tree, [ours, theirs], text)
     return commit_data.ChainMerge(
         merge_rev, sha, merged=True, conflicts=merged.paths, notes=merged.notes
     )

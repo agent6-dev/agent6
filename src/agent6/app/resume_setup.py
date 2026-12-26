@@ -31,7 +31,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.sessions import ipc_approvals, journal, lock
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data, merge_ops, ref_read, tree_read, worktree_ops
+from agent6.vcs.git import merge_ops, ref_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
 
 
@@ -390,56 +390,62 @@ def settle_tree(
     return settled.kept
 
 
-def merge_in(
+def chain_start(
     target: resume_record.ResumeTarget,
-    base_sha: str,
+    merged: resume_chain.MergedStart | None,
     identity: git_read.CommitIdentity,
     *,
     merge_from: str,
     reporter: app_reporter.Reporter,
-) -> commit_data.ChainMerge | None:
-    """Merge the `--merge` branch into the run's chain, its conflicts left as markers.
+) -> resume_chain.ChainStart:
+    """Decide where this execution's work starts, and make the commits it starts from.
+
+    Made before the operator is asked about the tree: a merge git cannot make refuses here, and
+    `resume_chain.move_chain` moves the run once the tree is settled.
 
     Args:
         target: The session.
-        base_sha: The run's base, the merge's parent when the chain is unborn.
-        identity: The author of the merge commit.
-        merge_from: The branch; "" merges nothing.
-        reporter: Receives the refusal and the merge's line.
+        merged: Where the run continues from when HEAD holds its merged work.
+        identity: The author of the continuation commit and the merge.
+        merge_from: The `--merge` branch, its conflicts left as markers; "" merges nothing.
+        reporter: Receives the refusal.
 
     Returns:
-        The merge, or None without a branch.
+        The start.
 
     Raises:
-        preflight.SessionRefusedError: The session is no run, or git could not merge.
+        preflight.SessionRefusedError: `--merge` was given for a session that is no run, or git
+            could not make a commit.
     """
+    cwd, manifest, session_id = target.cwd, target.manifest, target.layout.session_id
+    if target.mode != "run":
+        if merge_from:
+            reporter.refuse(f"--merge continues a run's work; {session_id} is a {target.mode}")
+            raise preflight.SessionRefusedError(2)
+        return resume_chain.ChainStart(base_sha=manifest.base_sha, parent=manifest.base_sha)
+    if merged is not None:
+        with resume_chain.refusing("continue this session from HEAD", reporter=reporter):
+            base = parent = resume_chain.continue_from_head(cwd, merged, identity)
+    else:
+        base = resume_chain.unmerged_base(cwd, target.layout, manifest) or manifest.base_sha
+        parent = ref_read.chain_tip(cwd, ref_read.chain_ref_for(session_id)) or base
     if not merge_from:
-        return None
-    cwd, session_id = target.cwd, target.layout.session_id
+        return resume_chain.ChainStart(base_sha=base, parent=parent, merged=merged)
     if fork_worktrees.mirror_origin(target.repo, cwd) is not None:
         # The branch is the repository's; a clone's copy of it is as old as the clone.
         with contextlib.suppress(errors.GitError):
             worktree_ops.fetch_branch(
                 cwd, target.repo, f"+refs/heads/{merge_from}:refs/heads/{merge_from}", sender=None
             )
-    if target.mode != "run":
-        reporter.refuse(f"--merge continues a run's work; {session_id} is a {target.mode}")
-        raise preflight.SessionRefusedError(2)
-    try:
+    with resume_chain.refusing(f"merge {merge_from} into this session's work", reporter=reporter):
         merged_in = merge_ops.chain_merge_with_markers(
             cwd,
+            parent,
             merge_from,
             f"agent6: merge {merge_from} into the run's work",
-            ref=ref_read.chain_ref_for(session_id),
-            fallback_parent=base_sha,
             identity=identity,
-            also_branch=target.manifest.run_branch or None,
         )
-    except errors.GitError as exc:
-        reporter.error(f"cannot merge {merge_from} into this session's work: {exc}")
-        raise preflight.SessionRefusedError(2) from exc
-    reporter.note(resume_chain.merged_in_line(merged_in))
-    return merged_in
+    return resume_chain.ChainStart(base_sha=base, parent=parent, merged=merged, merged_in=merged_in)
 
 
 def stamp_resume(

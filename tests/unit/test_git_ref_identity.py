@@ -70,7 +70,7 @@ def test_git_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Con
     )
 
 
-@pytest.mark.parametrize("operation", ["commit", "merge", "continue", "plumb"])
+@pytest.mark.parametrize("operation", ["commit", "merge", "move", "plumb"])
 def test_chain_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Config) -> None:
     """A run's commit carried the run's identity, and the reflogs of the refs it moved the host's.
 
@@ -98,10 +98,8 @@ def test_chain_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.C
         assert made == "Configured <configured@example.org>"
     elif operation == "merge":
         merge_ops.chain_merge(repo, side, "merge", ref=chain, identity=who, also_branch=branch)
-    elif operation == "continue":
-        merge_ops.chain_continue_from(
-            repo, side, "continue", ref=chain, tip=base, identity=who, also_branch=branch
-        )
+    elif operation == "move":
+        merge_ops.chain_move(repo, side, ref=chain, tip=base, identity=who, also_branch=branch)
     else:
         merge_ops.plumb_merge(repo, branch, side, method="ff_only", identity=who)
 

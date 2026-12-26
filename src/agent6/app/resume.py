@@ -37,7 +37,6 @@ from agent6.harness.prompt import repo_context
 from agent6.sessions import event_log, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.vcs.git import commit_data
 
 
 def replay_gate(
@@ -100,9 +99,8 @@ def resume_inputs(
     tree: resume_tree.TreeVerdict,
     held: session_prepare.Held,
     *,
-    base_sha: str,
+    chain: resume_chain.ChainStart,
     kept: tuple[str, ...],
-    merged_in: commit_data.ChainMerge | None,
     config_paths: tuple[pathlib.Path, ...],
     steer: str,
     interactive: bool,
@@ -117,9 +115,8 @@ def resume_inputs(
         start: The config and policy the execution starts under.
         tree: Whose the working tree's changes are.
         held: The teardown record, for the writer lock the auto-merge shares.
-        base_sha: The run's base.
+        chain: Where the execution's work starts, and the branch merged into the run's chain.
         kept: The outside paths left in the tree for the run.
-        merged_in: The branch merged into the run's chain.
         config_paths: The `--config` files an `/undo` fork is stamped under.
         steer: The `--steer` text.
         interactive: Whether the ask REPL drives the session.
@@ -158,7 +155,7 @@ def resume_inputs(
             reporter=reporter,
         ),
         chain_branch=manifest.run_branch or None,
-        base_sha=base_sha,
+        base_sha=chain.base_sha,
         untracked_at_start=tree.untracked_at_start,
         resume_state_path=target.snapshot_path,
         undo_forker=session_prepare.undo_forker(
@@ -169,7 +166,7 @@ def resume_inputs(
         ask_transcript_task=steer.strip() or manifest.user_task,
         resume_steer=steer,
         operator_edits=kept,
-        merged_in=merged_in,
+        merged_in=chain.merged_in,
         budget_overrides=target.budget,
         sandbox_overrides=sandbox_overrides,
         resuming=True,
@@ -295,6 +292,9 @@ def resume_task(
                 effort=effort,
                 reporter=reporter,
             )
+            chain = resume_setup.chain_start(
+                target, merged, start.identity, merge_from=merge_from, reporter=reporter
+            )
             tree = resume_tree.classify(
                 target.cwd,
                 layout,
@@ -319,17 +319,8 @@ def resume_task(
             )
             frontend.worker_registered()
             kept = resume_setup.settle_tree(target, start, tree, held, reporter=reporter)
-            base_sha = resume_chain.move_base(
-                target.cwd,
-                layout,
-                target.manifest,
-                merged,
-                start.identity,
-                mode=target.mode,
-                reporter=reporter,
-            )
-            merged_in = resume_setup.merge_in(
-                target, base_sha, start.identity, merge_from=merge_from, reporter=reporter
+            resume_chain.move_chain(
+                target.cwd, layout, target.manifest, chain, start.identity, reporter=reporter
             )
             resume_record.queue_resume_steer(
                 layout, steer, allow_task=allow_task, reporter=reporter
@@ -338,7 +329,7 @@ def resume_task(
                 target,
                 start,
                 tree,
-                base_sha,
+                chain.base_sha,
                 preset=preset,
                 model=model,
                 steer=steer,
@@ -353,9 +344,8 @@ def resume_task(
                     start,
                     tree,
                     held,
-                    base_sha=base_sha,
+                    chain=chain,
                     kept=kept,
-                    merged_in=merged_in,
                     config_paths=config_paths,
                     steer=steer,
                     interactive=interactive,

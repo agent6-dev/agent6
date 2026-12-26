@@ -1660,6 +1660,12 @@ def _rev(path: pathlib.Path, ref: str) -> str:
     ).stdout.strip()
 
 
+def _show(path: pathlib.Path, blob: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(path), "show", blob], capture_output=True, text=True, check=True
+    ).stdout
+
+
 def test_chain_commit_touches_no_head_index_or_checkout(tmp_path: pathlib.Path) -> None:
     """The detached chain records commits without moving HEAD, the shared index or the checkout.
 
@@ -1924,7 +1930,10 @@ def test_merge_conflicts_names_the_paths_and_moves_nothing(tmp_path: pathlib.Pat
 def test_chain_merge_with_markers_commits_the_conflict_for_the_run_to_resolve(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A kept conflict creates a two-parent commit whose tree carries git's markers."""
+    """A kept conflict creates a two-parent commit whose tree carries git's markers.
+
+    No ref and no file moves to it: a resume can still refuse.
+    """
     _init_repo(tmp_path)
     head0 = _rev(tmp_path, "HEAD")
     (tmp_path / "b.txt").write_text("ours\n", encoding="utf-8")
@@ -1934,11 +1943,10 @@ def test_chain_merge_with_markers_commits_the_conflict_for_the_run_to_resolve(
     assert s1 is not None
     child = _child_commit(tmp_path, head0, "b.txt", "theirs\n")
 
-    merged = merge_ops.chain_merge_with_markers(
-        tmp_path, child, "merge child", ref="refs/agent6/t6", also_branch=None
-    )
+    merged = merge_ops.chain_merge_with_markers(tmp_path, s1, child, "merge child")
     assert merged.merged and merged.conflicts == ("b.txt",) and merged.branch == child
-    assert _rev(tmp_path, "refs/agent6/t6") == merged.sha
+    assert _rev(tmp_path, "refs/agent6/t6") == s1
+    assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "ours\n"
     parents = subprocess.run(
         ["git", "-C", str(tmp_path), "rev-list", "--parents", "-n", "1", merged.sha],
         capture_output=True,
@@ -1946,12 +1954,12 @@ def test_chain_merge_with_markers_commits_the_conflict_for_the_run_to_resolve(
         check=True,
     ).stdout.split()
     assert parents[1:] == [s1, child]
-    text = (tmp_path / "b.txt").read_text(encoding="utf-8")
+    text = _show(tmp_path, f"{merged.sha}:b.txt")
     assert "<<<<<<<" in text and "ours" in text and "theirs" in text and ">>>>>>>" in text
     assert len(merged.notes) == 1 and merged.notes[0].startswith("CONFLICT (add/add)")
     assert "b.txt" in merged.notes[0]
-    # The chain now holds the child: merging it again is nothing new.
-    again = merge_ops.chain_merge_with_markers(tmp_path, child, "again", ref="refs/agent6/t6")
+    # The merge holds the child: merging it again is nothing new.
+    again = merge_ops.chain_merge_with_markers(tmp_path, merged.sha, child, "again")
     assert not again.merged and again.sha == merged.sha and again.conflicts == ()
 
 
@@ -1969,16 +1977,11 @@ def test_a_chain_merge_moves_no_ref_when_the_worktree_cannot_follow(
     child = _child_commit(tmp_path, head0, "README.md", "hi\nchild\n")
     (tmp_path / "README.md").write_text("hi\nuncommitted\n", encoding="utf-8")
     with pytest.raises(errors.GitError):
-        merge_ops.chain_merge_with_markers(
+        merge_ops.chain_merge(
             tmp_path, child, "merge child", ref="refs/agent6/t7", also_branch="run"
         )
     assert _rev(tmp_path, "refs/agent6/t7") == s1 and _rev(tmp_path, "run") == s1
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "hi\nuncommitted\n"
-    with pytest.raises(errors.GitError):
-        merge_ops.chain_merge(
-            tmp_path, child, "merge child", ref="refs/agent6/t7", also_branch="run"
-        )
-    assert _rev(tmp_path, "refs/agent6/t7") == s1
 
 
 def test_a_modify_delete_conflict_is_kept_with_its_note(tmp_path: pathlib.Path) -> None:
@@ -2010,10 +2013,10 @@ def test_a_modify_delete_conflict_is_kept_with_its_note(tmp_path: pathlib.Path) 
         text=True,
         check=True,
     ).stdout.strip()
-    merged = merge_ops.chain_merge_with_markers(tmp_path, deleted, "merge", ref="refs/agent6/t8")
+    merged = merge_ops.chain_merge_with_markers(tmp_path, s1, deleted, "merge")
     assert merged.conflicts == ("README.md",)
     assert len(merged.notes) == 1 and merged.notes[0].startswith("CONFLICT (modify/delete)")
-    assert (tmp_path / "README.md").read_text(encoding="utf-8") == "hi\nours\n"
+    assert _show(tmp_path, f"{merged.sha}:README.md") == "hi\nours\n"
     assert (
         merge_ops.chain_merge(tmp_path, deleted, "merge", ref="refs/agent6/t9", fallback_parent=s1)
         is None
