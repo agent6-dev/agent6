@@ -2,9 +2,9 @@
 # Copyright 2026 Eric Lesiuta
 """Model facts for the run path.
 
-Context windows (they size adaptive compaction) and the effort
-each role sends. Entries change only with bench evidence; the live cache covers windows the
-table omits. Lookups never raise and never touch the network.
+Context windows (they size adaptive compaction) and the effort each role sends. A window
+comes from the provider's cached listing, and from the bundled table where the listing has
+none. Lookups never raise and never touch the network.
 """
 
 from __future__ import annotations
@@ -22,9 +22,9 @@ from agent6.providers import openai, wire
 __all__ = [
     "BUNDLED_CONTEXT_WINDOWS",
     "CHARS_PER_TOKEN",
-    "bundled_context_key",
     "compaction_thresholds",
     "context_window",
+    "family_fallback",
     "model_effort",
     "replacement",
     "resolved_adaptive_values",
@@ -32,7 +32,8 @@ __all__ = [
 
 # Context windows in tokens, canonical ids only (`normalize_model_id` strips a date or `:tag`).
 # Claude minor ids fall back to their family-major key; specific entries win.
-# The table wins over the live cache; Anthropic's listing reports no window.
+# The provider's cached listing wins over the table; Anthropic's listing reports no window.
+# An entry rests on a published window: Anthropic's model pages, or OpenRouter's listing.
 BUNDLED_CONTEXT_WINDOWS: dict[str, int] = {
     # The 4.x window is 200k with a 1M beta opt-in: pin [compaction] when enabling that beta.
     "claude-fable-5": 1_000_000,
@@ -45,11 +46,10 @@ BUNDLED_CONTEXT_WINDOWS: dict[str, int] = {
     "claude-haiku-4-5": 200_000,
     "claude-3-5-sonnet": 200_000,
     "claude-3-5-haiku": 200_000,
-    # The open-weights models the bench runs, cross-checked against the live listing.
+    # The open-weights models the bench runs, by OpenRouter's `context_length`.
     "moonshotai/kimi-k2.6": 262_144,
-    "moonshotai/kimi-k2": 131_072,
-    "qwen/qwen3-coder": 1_048_576,
-    "qwen/qwen3-coder-30b-a3b-instruct": 160_000,
+    "qwen/qwen3-coder": 262_144,
+    "qwen/qwen3-coder-30b-a3b-instruct": 262_144,
     "z-ai/glm-4.6": 202_752,
     "z-ai/glm-5.2": 1_048_576,
     "deepseek/deepseek-v3.2-exp": 163_840,
@@ -72,7 +72,7 @@ def normalize_model_id(model_id: str) -> str:
     return re.sub(r"-\d{8}$", "", base)
 
 
-def bundled_context_key(model_id: str) -> str | None:
+def _bundled_key(model_id: str) -> str | None:
     """Return the matched exact, normalized, or Claude family-major table key.
 
     Args:
@@ -94,29 +94,57 @@ def bundled_context_key(model_id: str) -> str | None:
     return None
 
 
-def context_window(provider_name: str, model_id: str) -> int | None:
+def _live_window(
+    provider_name: str, entry: provider_config.ProviderEntry | None, model_id: str
+) -> int | None:
+    """Return the window the provider's cached listing gives the model, or None."""
+    keys = (model_id, normalize_model_id(model_id))
+    return cache.cached_context_window(provider_name, entry, keys)
+
+
+def context_window(
+    provider_name: str, entry: provider_config.ProviderEntry | None, model_id: str
+) -> int | None:
     """Return the context window in tokens for a configured model.
 
-    The bundled table first, then the live model cache; reads only, never a fetch.
+    The provider's cached listing first, then the bundled table; reads only, never a fetch.
 
     Args:
         provider_name: The provider's config name.
+        entry: The provider's current entry; None when the config holds none.
         model_id: The model id.
 
     Returns:
         The window, or None when neither source knows it.
     """
-    if key := bundled_context_key(model_id):
-        return BUNDLED_CONTEXT_WINDOWS[key]
-    return cache.cached_context_window(provider_name, (model_id, normalize_model_id(model_id)))
+    if (live := _live_window(provider_name, entry, model_id)) is not None:
+        return live
+    key = _bundled_key(model_id)
+    return BUNDLED_CONTEXT_WINDOWS[key] if key is not None else None
+
+
+def family_fallback(
+    provider_name: str, entry: provider_config.ProviderEntry | None, model_id: str
+) -> str | None:
+    """Return the Claude family whose bundled window stands in for the model's own.
+
+    Args:
+        provider_name: The provider's config name.
+        entry: The provider's current entry; None when the config holds none.
+        model_id: The model id.
+
+    Returns:
+        The family's table key; None when the listing or the model's own row gives the
+        window, or nothing does.
+    """
+    key = _bundled_key(model_id)
+    if key in (model_id, normalize_model_id(model_id)):
+        return None
+    return key if _live_window(provider_name, entry, model_id) is None else None
 
 
 def compaction_thresholds(
-    provider_name: str,
-    model_id: str,
-    *,
-    drop_override: int | None,
-    summarize_override: int | None,
+    ctx: int | None, *, drop_override: int | None, summarize_override: int | None
 ) -> tuple[int, int]:
     """Return the effective (drop_at_chars, summarize_at_chars) thresholds.
 
@@ -124,8 +152,7 @@ def compaction_thresholds(
     window sizes them, and an unknown window takes the fixed defaults.
 
     Args:
-        provider_name: The provider's config name.
-        model_id: The model id.
+        ctx: The model's context window in tokens, or None when unknown.
         drop_override: The configured `compaction.drop_at_chars`, or None.
         summarize_override: The configured `compaction.summarize_at_chars`, or None.
 
@@ -134,7 +161,6 @@ def compaction_thresholds(
     """
     if drop_override is not None and summarize_override is not None:
         return drop_override, summarize_override
-    ctx = context_window(provider_name, model_id)
     if ctx is None or ctx <= 0:
         return _FALLBACK_DROP_CHARS, _FALLBACK_SUMMARIZE_CHARS
     drop = int(ctx * CHARS_PER_TOKEN * _DROP_FRACTION)

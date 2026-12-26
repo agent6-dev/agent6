@@ -421,7 +421,8 @@ class Harness:
         route = self.media_input.route
         if self.contract is not None or not route.model:
             return None
-        return models_registry.context_window(route.provider, route.model)
+        entry = self.config.providers.get(route.provider)
+        return models_registry.context_window(route.provider, entry, route.model)
 
     @functools.cached_property
     def output_store(self) -> result_fit.OutputStore:

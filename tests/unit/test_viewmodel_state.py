@@ -236,10 +236,10 @@ def test_context_fill_is_the_one_rule_and_rides_the_wire(monkeypatch: pytest.Mon
     The last completed call's prompt tokens over the model's window; None until both are known.
     """
 
-    def _known(_provider: str, _model: str) -> int | None:
+    def _known(_provider: str, _model: str, **_config: object) -> int | None:
         return 100_000
 
-    def _unknown(_provider: str, _model: str) -> int | None:
+    def _unknown(_provider: str, _model: str, **_config: object) -> int | None:
         return None
 
     monkeypatch.setattr("agent6.viewmodel.session.view.cached_context_window", _known)

@@ -679,7 +679,7 @@ def test_a_followed_up_run_keeps_the_title_it_had_live(
         log.write(json.dumps(follow_up) + "\n" + json.dumps({"type": "session.stop"}) + "\n")
     live = [
         u.title
-        for u in acp_updates.RunInfo().feed(start)
+        for u in acp_updates.RunInfo(lambda _p, _m: None).feed(start)
         if isinstance(u, acp_model.SessionInfoUpdate)
     ]
     assert live == ["Edit it."]
@@ -694,7 +694,7 @@ def test_a_replay_ends_with_the_usage_of_every_execution(
 ) -> None:
     """A reopened thread showed no context use or spend until its next prompt's first call."""
 
-    def window(_provider: str, _model: str) -> int:
+    def window(_provider: str, _entry: object, _model: str) -> int:
         return 1000
 
     monkeypatch.setattr(registry, "context_window", window)

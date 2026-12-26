@@ -234,7 +234,11 @@ class UnknownCommitError(ValueError):
 
 
 def session_snapshot(
-    session_dir: pathlib.Path, *, repo: pathlib.Path | None = None, commit: str = ""
+    session_dir: pathlib.Path,
+    *,
+    repo: pathlib.Path | None = None,
+    commit: str = "",
+    config_paths: tuple[pathlib.Path, ...] = (),
 ) -> dict[str, Any]:
     """Fold a session's state into the wire dict.
 
@@ -253,6 +257,7 @@ def session_snapshot(
         session_dir: The session's state dir.
         repo: The repository, or None to take the manifest's word on branches.
         commit: A commit sha of the run; folds only up to that commit and stamps `as_of`.
+        config_paths: The front-end's `--config` files, for the context window.
 
     Returns:
         The session snapshot.
@@ -274,7 +279,9 @@ def session_snapshot(
         session_dir, state_view.status_facts(state)
     )
     header = manifest_header(session_dir, repo=repo, status=word)
-    snap = state_view.session_state_as_dict(state, session_dir, header=header)
+    snap = state_view.session_state_as_dict(
+        state, session_dir, header=header, config_paths=config_paths
+    )
     snap["as_of"] = as_of
     return snap
 

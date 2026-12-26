@@ -469,7 +469,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """Stream a run, registered as its answer front-end while connected."""
         self.server.claim_session(session_dir)
         try:
-            sse.stream_session(self._channel(), session_dir, repo=self.cwd)
+            sse.stream_session(
+                self._channel(), session_dir, repo=self.cwd, config_paths=self.config_paths
+            )
         finally:
             self.server.release_session(session_dir)
 
@@ -485,7 +487,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.server.claim_session(machine_dir)
         try:
             claim = functools.partial(process.register_frontend, machine_dir, os.getpid())
-            sse.stream_machine(self._channel(), machine_dir, claim=claim)
+            sse.stream_machine(
+                self._channel(), machine_dir, claim=claim, config_paths=self.config_paths
+            )
         finally:
             self.server.release_session(machine_dir)
 

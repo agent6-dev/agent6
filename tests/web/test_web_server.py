@@ -53,7 +53,7 @@ from agent6.ui.web import server as web_server
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel import wire
 from agent6.viewmodel.session import state as session_state
-from tests import child_env, child_patch_env, stop_env
+from tests import child_env, child_patch_env, stop_env, window_env
 from tests.unit import test_cli_sessions_list
 from tests.web import session_logs, signin
 
@@ -206,6 +206,37 @@ def test_run_snapshot_matches_watch_json(
     assert from_web["tool_calls"][0]["name"] == "grep"
     # Both surfaces stamp the id from the dir, even for a session.start that predates the field.
     assert from_web["session_id"] == "willing-glen-001"
+
+
+def test_context_use_is_read_under_the_servers_config_files(
+    server: tuple[web_server.WebServer, int],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run's and a machine state's context use, for a provider only the `--config` file holds."""
+    srv, port = server
+    monkeypatch.chdir(tmp_path)
+    srv.config_paths = (window_env.write(tmp_path),)
+    _make_run(tmp_path, "windowed-run", window_env.EVENTS)
+    _inst, state = _make_machine_with_state(tmp_path, "windowed", "0001-work")
+    rows = "".join(json.dumps(event) + "\n" for event in window_env.EVENTS)
+    (state / "logs.jsonl").write_text(rows, encoding="utf-8")
+
+    def streamed(path: str) -> dict[str, Any]:
+        conn = signin.SignedIn(port, timeout=5)
+        try:
+            conn.request("GET", path)
+            return _read_until(conn.getresponse(), lambda _frame: True)
+        finally:
+            conn.close()
+
+    shown = [
+        json.loads(_get(port, "/api/session/windowed-run")[1]),
+        json.loads(_get(port, "/api/machine/windowed/reasoning")[1]),
+        streamed("/api/session/windowed-run/events"),
+        streamed("/api/machine/windowed/events")["reasoning"],
+    ]
+    assert [snap["context_used_percent"] for snap in shown] == [window_env.PERCENT] * 4
 
 
 def test_hub_lists_runs(server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path) -> None:

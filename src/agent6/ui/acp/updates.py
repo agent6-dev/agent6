@@ -9,6 +9,7 @@ disagreeing about what happened. The updates are `model`'s; `wire` renders them.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import pathlib
 import uuid
 from collections.abc import Callable, Iterable
@@ -146,7 +147,7 @@ class RunInfo:
             starts at 0.
     """
 
-    window: Callable[[str, str], int | None] = state_view.cached_context_window
+    window: Callable[[str, str], int | None]
     banked_usd: float = 0.0
     # The current execution's last gate.
     _verification: evidence.VerificationEvidence | None = dataclasses.field(
@@ -341,15 +342,17 @@ def replay(
     cwd: pathlib.Path,
     objects_dir: pathlib.Path,
     notify: Callable[[model.Update], None],
+    config_paths: tuple[pathlib.Path, ...] = (),
 ) -> str:
     """Replay a recorded run through the shared fold and ACP projection, its last usage at the end.
 
     Args:
         rows: The run's events in emission order.
         session_id: The recorded run's id.
-        cwd: The working directory for tool locations.
+        cwd: The working directory for tool locations and the config.
         objects_dir: The run's object directory, holding the text of each edit's diff.
         notify: Sends each update before the replay returns.
+        config_paths: The server's `--config` files, for the context window.
 
     Returns:
         The last row's id, which names what the caller says after the replay; "" without one.
@@ -358,7 +361,9 @@ def replay(
     plan = TaskPlan()
     refusals = Refusals()
     ids = MessageIds()
-    info = RunInfo()
+    info = RunInfo(
+        functools.partial(state_view.cached_context_window, cwd=cwd, config_paths=config_paths)
+    )
     usage: model.UsageUpdate | None = None
     execution, executions, last = "", 0, ""
     announced: set[str] = set()

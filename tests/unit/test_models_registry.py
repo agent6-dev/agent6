@@ -11,7 +11,15 @@ import pytest
 
 from agent6.app import role_providers
 from agent6.config import model as config_model
+from agent6.config import provider_config
+from agent6.models import cache as models_cache
+from agent6.models import listing_store
 from agent6.models import registry as models_registry
+
+_GATEWAY = provider_config.OpenAIProviderEntry(
+    backend="openai", base_url="https://gateway.example/v1"
+)
+_CLAUDE_CODE = provider_config.ClaudeCodeProviderEntry(backend="claude_code")
 
 
 @pytest.fixture
@@ -20,17 +28,72 @@ def cache_home(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathl
     return tmp_path / "cache"
 
 
+def _cache_listing(windows: dict[str, int]) -> None:
+    """Cache the gateway's live listing, bound to its entry as a fetch binds it."""
+    listing = models_cache.Listing(list(windows), {}, windows, {})
+    models_cache._write_cache(listing_store.cache_path("gateway"), listing, _GATEWAY)
+
+
 def test_context_window_bundled_and_normalized(cache_home: pathlib.Path) -> None:
     # Bundled table: exact + a dated/tagged id normalised to the canonical key.
-    assert models_registry.context_window("anthropic", "claude-sonnet-4-6") == 200_000
+    window = models_registry.context_window
+    assert window("gateway", _GATEWAY, "claude-sonnet-4-6") == 200_000
     # The 5-family's 1M default: a missing row silently fell back to the fixed
     # 256k thresholds, over-compacting flagship models (caught live on a
     # sonnet-5 dogfood run).
-    assert models_registry.context_window("anthropic", "claude-sonnet-5") == 1_000_000
-    assert models_registry.context_window("anthropic", "claude-fable-5") == 1_000_000
-    assert models_registry.context_window("anthropic", "claude-haiku-4-5-20251001") == 200_000
-    assert models_registry.context_window("openrouter", "qwen/qwen3-coder:free") == 1_048_576
-    assert models_registry.context_window("openrouter", "vendor/totally-unknown") is None
+    assert window("gateway", _GATEWAY, "claude-sonnet-5") == 1_000_000
+    assert window("gateway", _GATEWAY, "claude-fable-5") == 1_000_000
+    assert window("gateway", _GATEWAY, "claude-haiku-4-5-20251001") == 200_000
+    assert window("gateway", _GATEWAY, "qwen/qwen3-coder:free") == 262_144
+    assert window("gateway", _GATEWAY, "vendor/totally-unknown") is None
+
+
+def test_a_live_window_wins_over_the_bundled_one(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The table's 1,048,576 beat the listing's 262,144, so compaction came far too late."""
+    monkeypatch.setitem(models_registry.BUNDLED_CONTEXT_WINDOWS, "vendor/m", 1_048_576)
+    window = models_registry.context_window
+    assert window("gateway", _GATEWAY, "vendor/m") == 1_048_576  # nothing is cached yet
+    _cache_listing({"vendor/m": 262_144, "vendor/m:exacto": 131_072})
+    assert window("gateway", _GATEWAY, "vendor/m") == 262_144
+    assert window("gateway", _GATEWAY, "vendor/m-20260101:free") == 262_144
+    assert window("gateway", _GATEWAY, "vendor/m:exacto") == 131_072
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [_GATEWAY.model_copy(update={"base_url": "https://moved.example/v1"}), None],
+    ids=["moved", "removed"],
+)
+def test_a_listing_not_bound_to_the_providers_settings_gives_no_window(
+    cache_home: pathlib.Path, entry: provider_config.ProviderEntry | None
+) -> None:
+    """After a changed `base_url`, the old endpoint's window sized the new one's compaction."""
+    _cache_listing({"vendor/m": 262_144, "z-ai/glm-4.6": 32_768})
+    assert models_registry.context_window("gateway", entry, "vendor/m") is None
+    assert models_registry.context_window("gateway", entry, "z-ai/glm-4.6") == 202_752
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_the_compaction_line_names_a_family_only_for_a_bundled_window(
+    cache_home: pathlib.Path, live: bool
+) -> None:
+    """The line named `claude-opus-5` beside a window that the live listing gave."""
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"gateway": _GATEWAY.model_dump()},
+            "models": {"default": {"model": "gateway/claude-opus-5-6"}},
+        }
+    )
+    if live:
+        _cache_listing({"claude-opus-5-6": 500_000})
+    logs: list[str] = []
+    role_providers.resolve_compaction_thresholds(cfg, cfg.models.resolve("worker"), log=logs.append)
+    window = "500,000" if live else "1,000,000"
+    family = "" if live else "; family fallback from claude-opus-5"
+    (line,) = logs
+    assert line.endswith(f"[adaptive from claude-opus-5-6 (context {window} tok){family}]")
 
 
 @pytest.mark.parametrize(
@@ -55,7 +118,7 @@ def test_claude_minor_versions_size_compaction_from_family(
         }
     )
     logs: list[str] = []
-    assert models_registry.context_window("claude", model + suffix) == 1_000_000
+    assert models_registry.context_window("claude", _CLAUDE_CODE, model + suffix) == 1_000_000
     drop, summarize, _ = role_providers.resolve_compaction_thresholds(
         cfg, cfg.models.resolve("worker"), log=logs.append
     )
@@ -69,7 +132,8 @@ def test_specific_claude_window_wins_over_family(
 ) -> None:
     """Specific minor windows beat family windows even with date and tag suffixes."""
     monkeypatch.setitem(models_registry.BUNDLED_CONTEXT_WINDOWS, "claude-fable-5-1", 200_000)
-    assert models_registry.context_window("claude", "claude-fable-5-1" + suffix) == 200_000
+    model = "claude-fable-5-1" + suffix
+    assert models_registry.context_window("claude", _CLAUDE_CODE, model) == 200_000
 
 
 @pytest.mark.parametrize(
@@ -85,18 +149,18 @@ def test_family_fallback_does_not_guess_unknown_windows(
     cache_home: pathlib.Path, model: str
 ) -> None:
     """Family fallback requires a known table key and a numeric minor suffix."""
-    assert models_registry.context_window("claude", model) is None
+    assert models_registry.context_window("claude", _CLAUDE_CODE, model) is None
 
 
-def test_compaction_thresholds_explicit_override_wins(cache_home: pathlib.Path) -> None:
+def test_compaction_thresholds_explicit_override_wins() -> None:
     assert models_registry.compaction_thresholds(
-        "openrouter", "moonshotai/kimi-k2.6", drop_override=111, summarize_override=222
+        262_144, drop_override=111, summarize_override=222
     ) == (111, 222)
 
 
-def test_compaction_thresholds_adaptive_from_window(cache_home: pathlib.Path) -> None:
+def test_compaction_thresholds_adaptive_from_window() -> None:
     drop, summarize = models_registry.compaction_thresholds(
-        "openrouter", "moonshotai/kimi-k2.6", drop_override=None, summarize_override=None
+        262_144, drop_override=None, summarize_override=None
     )
     assert drop == int(262_144 * 4 * 0.45)
     # Tier-2 is a near-edge valve: the window minus a 16k-token reserve
@@ -105,10 +169,10 @@ def test_compaction_thresholds_adaptive_from_window(cache_home: pathlib.Path) ->
     assert drop < summarize  # tier-2 escalates above tier-1
 
 
-def _window(tokens: int) -> Callable[[str, str], int]:
+def _window(tokens: int) -> Callable[[str, provider_config.ProviderEntry | None, str], int]:
     """A stand-in for the live model listing's context window."""
 
-    def window(_provider: str, _model: str) -> int:
+    def window(_provider: str, _entry: provider_config.ProviderEntry | None, _model: str) -> int:
         return tokens
 
     return window
@@ -146,10 +210,10 @@ def test_a_small_window_clamps_the_verbatim_tail_and_says_so(
     )
 
 
-def test_compaction_thresholds_fixed_fallback_when_unknown(cache_home: pathlib.Path) -> None:
-    # No bundled entry, empty cache -> historical 256k/768k (behaviour preserved).
+def test_compaction_thresholds_fixed_fallback_when_unknown() -> None:
+    # An unknown window -> historical 256k/768k (behaviour preserved).
     assert models_registry.compaction_thresholds(
-        "openrouter", "vendor/totally-unknown", drop_override=None, summarize_override=None
+        None, drop_override=None, summarize_override=None
     ) == (256_000, 768_000)
 
 

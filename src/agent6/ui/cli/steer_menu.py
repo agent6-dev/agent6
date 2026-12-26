@@ -106,7 +106,7 @@ def _fold(session_dir: pathlib.Path) -> state_types.SessionState:
     )
 
 
-def _print_status(session_dir: pathlib.Path) -> None:
+def _print_status(session_dir: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> None:
     """Print the run's status line: tasks, tools, cost, context and preset."""
     s = _fold(session_dir)
     # The dir's probes too: a gone worker reads as running from the fold alone.
@@ -126,7 +126,7 @@ def _print_status(session_dir: pathlib.Path) -> None:
     )
     ctx = ""
     if call is not None and call.context_tokens > 0:
-        fill = state_view.context_fill(s)
+        fill = state_view.context_fill(s, config_paths)
         pct = f" ({fill}%)" if fill is not None else ""
         ctx = f" · ctx {call.context_tokens:,} tok{pct}"
     if s.compact_elided:
@@ -271,12 +271,13 @@ def _run_info_command(
     cmd: str,
     session_dir: pathlib.Path,
     btw_runner: BtwRunner | None = None,
+    config_paths: tuple[pathlib.Path, ...] = (),
 ) -> None:
     """Run a command that prints and re-prompts (everything not in `_ACTIONS`)."""
     if cmd == "/help":
         _print_help(_offered(session_dir, btw_runner))
     elif cmd == "/status":
-        _print_status(session_dir)
+        _print_status(session_dir, config_paths)
     elif cmd == "/tasks":
         _print_tasks(session_dir)
     elif cmd == "/pin":
@@ -381,7 +382,7 @@ def pause_menu(
                 return None
             print("[agent6] a steer arrived from a front-end; taking it")
             return ipc_steer.take_steer_answer(session_dir) or ""
-        answer = _answer_line(line, session_dir, btw_runner, skills)
+        answer = _answer_line(line, session_dir, btw_runner, skills, config_paths)
         if not isinstance(answer, _Again):
             return answer
 
@@ -401,6 +402,7 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     session_dir: pathlib.Path,
     btw_runner: BtwRunner | None,
     skills: dict[str, tuple[str, str]],
+    config_paths: tuple[pathlib.Path, ...],
 ) -> str | _Again:
     """Return one typed line's answer, the same at both prompts; `pause_menu` has the contract."""
     stripped = line.strip()
@@ -455,7 +457,7 @@ def _answer_line(  # noqa: PLR0911, PLR0912
         return _ACTIONS[word]
     if word in skills:
         return word
-    _run_info_command(word, session_dir, btw_runner)
+    _run_info_command(word, session_dir, btw_runner, config_paths)
     return AGAIN
 
 
@@ -479,5 +481,6 @@ def pause_line(
     """
     if line is None:
         return None
-    answer = _answer_line(line, session_dir, btw_runner, menu_choices(config_paths)[0])
+    skills, _models = menu_choices(config_paths)
+    answer = _answer_line(line, session_dir, btw_runner, skills, config_paths)
     return "" if isinstance(answer, _Again) else answer

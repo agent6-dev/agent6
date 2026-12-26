@@ -1533,7 +1533,7 @@ def test_context_used_percent_readout_in_top_line_and_bar(
 ) -> None:
     """With the context window known, the composer subtitle shows `ctx NN%`, once on the screen."""
 
-    def _window(_provider: str, _model: str) -> int:
+    def _window(_provider: str, _model: str, **_config: object) -> int:
         return 100_000
 
     monkeypatch.setattr("agent6.viewmodel.session.view.cached_context_window", _window)
@@ -1607,7 +1607,7 @@ def test_subscription_header_separates_every_segment(
     """A subscription run keeps the same gap around status, cost and budget segments."""
     from agent6.viewmodel.session import view as state_view
 
-    def cached_context_window(_provider: str, _model: str) -> int | None:
+    def cached_context_window(_provider: str, _model: str, **_config: object) -> int | None:
         return context_window
 
     monkeypatch.setattr(state_view, "cached_context_window", cached_context_window)

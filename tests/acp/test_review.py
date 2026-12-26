@@ -60,7 +60,8 @@ def test_review_commands_are_advertised() -> None:
     commands = next(
         update["params"]["update"]["availableCommands"]
         for update in v1.frames(
-            "editor", updates.RunInfo().feed(dict(type="session.start", user_task="task"))
+            "editor",
+            updates.RunInfo(lambda _p, _m: None).feed(dict(type="session.start", user_task="task")),
         )
         if update["params"]["update"]["sessionUpdate"] == "available_commands_update"
     )
@@ -376,7 +377,8 @@ def test_answer_writes_the_pending_questions_file_and_never_reaches_the_model(
     commands = next(
         update["params"]["update"]["availableCommands"]
         for update in v1.frames(
-            "editor", updates.RunInfo().feed(dict(type="session.start", user_task="task"))
+            "editor",
+            updates.RunInfo(lambda _p, _m: None).feed(dict(type="session.start", user_task="task")),
         )
         if update["params"]["update"]["sessionUpdate"] == "available_commands_update"
     )

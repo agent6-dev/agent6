@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import pathlib
 import sys
 import threading
@@ -38,6 +39,7 @@ from agent6.ui.acp import session as acp_session
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
+from agent6.viewmodel.session import view as state_view
 
 # Bounds the join on a tail wedged on a filesystem; `_stop` ends it one read pass after the run.
 DRAIN_S = 5.0
@@ -538,7 +540,10 @@ class RunBridge:
         banked = (
             session_log.scan_session_log(layout.logs_path).budget.session.usd if resuming else 0.0
         )
-        info = updates.RunInfo(banked_usd=banked)
+        window = functools.partial(
+            state_view.cached_context_window, cwd=session.cwd, config_paths=self.config_paths
+        )
+        info = updates.RunInfo(window, banked_usd=banked)
         tail = threading.Thread(
             target=stream.project,
             args=(self.server, session, layout.logs_path, _stop, start_at, announced, order),

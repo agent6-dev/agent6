@@ -221,6 +221,7 @@ def _wf(
             git=_GIT_STUB,
             budget=types.SimpleNamespace(max_usd=10.0, max_tokens_fallback=2_000_000),
             models=turn_context.role_models(task_stuck_notice_after_turns=20),
+            providers={},
             harness=mock.MagicMock(
                 standing_patience=-1,
                 **turn_context.GUARD_DEFAULTS,

@@ -327,5 +327,5 @@ Render session status, context usage, and the wire snapshot.
 Serialized fields: [Formats](formats.md#session-snapshots).
 
 - **Written by:** viewmodel/machine/state, viewmodel/session/view
-- **Other importers:** ui/acp/updates, ui/cli/{sessions_show, steer_menu}, ui/tui/app, ui/web/{model, sse}, viewmodel/{questions, wire}
+- **Other importers:** ui/acp/{runner, updates}, ui/cli/{sessions_show, steer_menu}, ui/tui/app, ui/web/{model, sse}, viewmodel/{questions, wire}
 - **Guarded by:** [golden_session_state.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_state.json), [test_viewmodel_state.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_viewmodel_state.py)

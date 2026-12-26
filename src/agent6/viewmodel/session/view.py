@@ -17,6 +17,8 @@ import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from agent6 import errors
+from agent6.config import layer
 from agent6.models import registry
 from agent6.sessions import ipc_questions, process, shells
 from agent6.sessions import manifest as sessions_manifest
@@ -108,18 +110,42 @@ def status_facts(state: state_types.SessionState) -> session_status.StatusFacts:
 
 
 @functools.lru_cache(maxsize=64)
-def cached_context_window(provider: str, model: str) -> int | None:
-    """Return the model's context window, memoised since every surface asks per heartbeat."""
-    return registry.context_window(provider, model)
+def cached_context_window(
+    provider: str,
+    model: str,
+    *,
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+) -> int | None:
+    """Return the model's context window, memoised since every surface asks per heartbeat.
+
+    Args:
+        provider: The provider's config name.
+        model: The model id.
+        cwd: The directory whose config holds the provider's settings.
+        config_paths: The front-end's `--config` files.
+
+    Returns:
+        The window in tokens, or None when unknown. A config that does not load leaves
+        only the bundled windows.
+    """
+    try:
+        entry = layer.load_effective(cwd, config_paths).config.providers.get(provider)
+    except errors.OperatorError:
+        entry = None
+    return registry.context_window(provider, entry, model)
 
 
-def context_fill(state: state_types.SessionState) -> int | None:
+def context_fill(
+    state: state_types.SessionState, config_paths: tuple[pathlib.Path, ...] = ()
+) -> int | None:
     """Return the context-window fill in percent at the last completed model call.
 
     The one rule behind every surface's `ctx N%` readout.
 
     Args:
         state: The folded state.
+        config_paths: The front-end's `--config` files, which can hold the provider.
 
     Returns:
         The call's full prompt tokens over the model's window, capped at 100; None
@@ -128,7 +154,9 @@ def context_fill(state: state_types.SessionState) -> int | None:
     call = state.last_model_call
     if call is None or call.context_tokens <= 0 or not call.model:
         return None
-    window = cached_context_window(call.provider, call.model)
+    window = cached_context_window(
+        call.provider, call.model, cwd=pathlib.Path.cwd(), config_paths=config_paths
+    )
     if not window:
         return None
     return min(100, round(100 * call.context_tokens / window))
@@ -204,6 +232,7 @@ def session_state_as_dict(
     session_dir: pathlib.Path | None = None,
     *,
     header: Mapping[str, Any] | None = None,
+    config_paths: tuple[pathlib.Path, ...] = (),
 ) -> dict[str, Any]:
     """Return the wire form of a `SessionState`, what `attach --json` and the web serialize.
 
@@ -244,6 +273,7 @@ def session_state_as_dict(
             `shells` are live probes, a plan's `plan_md` is its deliverable, and the
             dir fills the identity the fold left empty. Without it `live` is None,
             right only for a dir-less stream (the machine reasoning snapshot).
+        config_paths: The front-end's `--config` files, for the context window.
 
     Returns:
         The state's fields with tuples as lists, plus the computed `context_used_percent`,
@@ -254,7 +284,7 @@ def session_state_as_dict(
     """
     d = {name: _wire_value(getattr(state, name)) for name in PUBLIC_STATE_FIELDS}
     d["review"] = review.as_dict(state.review)
-    d["context_used_percent"] = context_fill(state)
+    d["context_used_percent"] = context_fill(state, config_paths)
     d["needs_new_work"] = listing.needs_new_work(
         finished=state.finished,
         stop_reason=state.stop_reason,

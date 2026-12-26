@@ -454,9 +454,9 @@ def test_caches_context_length_and_reads_it_back(
     cached = json.loads((cache_home / "models" / "vendorx.json").read_text())
     assert cached["context"] == {"vendor/big": 200000, "vendor/small": 8192}
     # The narrow reader and the registry both see the write (no network).
-    assert models_cache.cached_context_window("vendorx", ("vendor/big",)) == 200000
-    assert models_registry.context_window("vendorx", "vendor/big") == 200000
-    assert models_registry.context_window("vendorx", "vendor/nocontext") is None
+    assert models_cache.cached_context_window("vendorx", entry, ("vendor/big",)) == 200000
+    assert models_registry.context_window("vendorx", entry, "vendor/big") == 200000
+    assert models_registry.context_window("vendorx", entry, "vendor/nocontext") is None
 
 
 def test_fetch_models_live_bypasses_ttl_and_signals_failure(
@@ -593,7 +593,7 @@ def test_chatgpt_listing_fetches_with_the_sign_in(
     assert isinstance(headers, dict)
     assert headers["authorization"] == "Bearer AT"
     assert headers["chatgpt-account-id"] == "acct-1"
-    assert models_cache.cached_context_window("chatgpt", ("gpt-5.6-sol",)) == 272000
+    assert models_cache.cached_context_window("chatgpt", entry, ("gpt-5.6-sol",)) == 272000
     assert listing_store.read(cache_home / "models/chatgpt.json")["context"] == {
         "gpt-5.6-sol": 272000
     }

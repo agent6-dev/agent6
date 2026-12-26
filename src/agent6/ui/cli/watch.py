@@ -143,7 +143,7 @@ def _cmd_watch_target(  # noqa: PLR0911
             return 2
         session_dir = layout.session_dir
         # The wire form the web serves, the merged claim checked against the repo.
-        print(json.dumps(wire.session_snapshot(session_dir, repo=cwd)))
+        print(json.dumps(wire.session_snapshot(session_dir, repo=cwd, config_paths=config_paths)))
         return 0
 
     # Else a machine by name.

@@ -60,23 +60,20 @@ def resolve_compaction_thresholds(
     summarize_override = None if summarize == "auto" else summarize
     provider = rm.provider if rm is not None else ""
     model = rm.model if rm is not None else ""
+    entry = cfg.providers.get(provider)
+    ctx = models_registry.context_window(provider, entry, model)
     drop, summarize = models_registry.compaction_thresholds(
-        provider,
-        model,
-        drop_override=drop_override,
-        summarize_override=summarize_override,
+        ctx, drop_override=drop_override, summarize_override=summarize_override
     )
     endpoint = endpoint_compaction(cfg, rm)
     if log is not None:
-        ctx = models_registry.context_window(provider, model) if model else None
         src = (
             f"adaptive from {model} (context {ctx:,} tok)"
             if ctx
             else "fixed default (context window unknown)"
         )
-        key = models_registry.bundled_context_key(model)
-        if key is not None and key not in (model, models_registry.normalize_model_id(model)):
-            src += f"; family fallback from {key}"
+        if family := models_registry.family_fallback(provider, entry, model):
+            src += f"; family fallback from {family}"
         writer = "endpoint" if endpoint.writes_summary else "agent6"
         source = src if drop_override is None else "configured"
         log(
@@ -105,7 +102,10 @@ def helper_context_window(cfg: config_model.Config) -> int | None:
         The context window in tokens, or None when unknown.
     """
     role = cfg.models.resolve("helper")
-    return models_registry.context_window(role.provider, role.model) if role else None
+    if role is None:
+        return None
+    entry = cfg.providers.get(role.provider)
+    return models_registry.context_window(role.provider, entry, role.model)
 
 
 def idle_compaction(
@@ -300,7 +300,7 @@ def _provider_from_entry(
             budget=budget,
             provider_name=provider_name,
             role=role,
-            context_tokens=models_registry.context_window(provider_name, model),
+            context_tokens=models_registry.context_window(provider_name, entry, model),
             container=container,
         )
 

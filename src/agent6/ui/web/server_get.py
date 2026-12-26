@@ -357,7 +357,11 @@ def send_session_snapshot(
         return
     commit = (query.get("commit") or [""])[0]
     try:
-        handler.send_json(wire.session_snapshot(session_dir, repo=repo, commit=commit))
+        handler.send_json(
+            wire.session_snapshot(
+                session_dir, repo=repo, commit=commit, config_paths=handler.config_paths
+            )
+        )
     except wire.UnknownCommitError as exc:
         handler.send_json({"error": str(exc)}, status=422)
 
@@ -433,7 +437,9 @@ def route_machine(handler: server._Handler, name: str, sub: str) -> None:
         if sub == "":
             handler.send_json(wire.machine_snapshot(machine_dir))
         elif sub == "reasoning":
-            handler.send_json(model.machine_reasoning_snapshot(machine_dir))
+            handler.send_json(
+                model.machine_reasoning_snapshot(machine_dir, config_paths=handler.config_paths)
+            )
         elif sub == "conversation":
             handler.send_json(model.machine_conversation_payload(machine_dir))
         elif sub == "events":

@@ -776,11 +776,13 @@ depends_on = [
 # transcript_items and transcript use transcript_text for previews and marker bodies.
 # state and session_log share review's finding and disposition fold.
 # comparison resolves group records through sessions.layout and sessions.manifest.
+# session.view checks a cached context window against the provider settings config.layer loads.
 path = "agent6.viewmodel"
 depends_on = [
   "agent6.budget_usage",
   "agent6.child_records",
   "agent6.config.io",
+  "agent6.config.layer",
   "agent6.config.layer_data",
   "agent6.config.layer_presets",
   "agent6.config.model",

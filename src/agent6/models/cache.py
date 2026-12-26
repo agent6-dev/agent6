@@ -548,17 +548,22 @@ def cached_models(provider_name: str) -> list[str]:
     )
 
 
-def cached_context_window(provider_name: str, keys: tuple[str, ...]) -> int | None:
-    """Return the cached context window of the first key that has one.
+def cached_context_window(
+    provider_name: str, entry: provider_config.ProviderEntry | None, keys: tuple[str, ...]
+) -> int | None:
+    """Return the bound listing's context window of the first key that has one.
 
     Args:
         provider_name: The provider's config name.
+        entry: The provider's current entry; None when the config holds none.
         keys: The raw and normalized model ids, as `models.registry` passes them.
 
     Returns:
-        The window in tokens, or None on any miss.
+        The window in tokens, or None on any miss and for a listing bound to other settings.
     """
     data = listing_store.read(listing_store.cache_path(provider_name))
+    if entry is None or data.get("binding") != listing_store.binding(entry):
+        return None
     ctx = listing_store.fields(data.get("context"))
     for key in keys:
         window = _context_window(ctx.get(key))

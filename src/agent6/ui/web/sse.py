@@ -98,7 +98,13 @@ def _fold_log(src: pathlib.Path) -> tuple[state_types.SessionState, int]:
     return state, read_to
 
 
-def stream_session(chan: SseChannel, session_dir: pathlib.Path, *, repo: pathlib.Path) -> None:  # noqa: PLR0915
+def stream_session(  # noqa: PLR0915
+    chan: SseChannel,
+    session_dir: pathlib.Path,
+    *,
+    repo: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...] = (),
+) -> None:
     """Stream one run until the worker dies without an end or the client leaves.
 
     The first frame folds the log as it stands at connect. A tailer thread then feeds a
@@ -109,6 +115,7 @@ def stream_session(chan: SseChannel, session_dir: pathlib.Path, *, repo: pathlib
         chan: The client's socket writes.
         session_dir: The run's directory.
         repo: The repository the run worked in.
+        config_paths: The server's `--config` files.
     """
     src = session_dir / layout.LOGS_NAME
     events: queue.Queue[dict[str, Any] | None] = queue.Queue()
@@ -148,7 +155,9 @@ def stream_session(chan: SseChannel, session_dir: pathlib.Path, *, repo: pathlib
         """
         nonlocal previous
         # The dir is read per frame: a resumed parked run changes the label and `live`.
-        d = session_view.session_state_as_dict(state, session_dir, header=header)
+        d = session_view.session_state_as_dict(
+            state, session_dir, header=header, config_paths=config_paths
+        )
         if dead:
             # A transport signal, distinct from `finished`: the client closes instead of retrying.
             d["stream_dead"] = True
@@ -243,7 +252,11 @@ def _instance(machine_dir: pathlib.Path) -> int:
 
 
 def stream_machine(
-    chan: SseChannel, machine_dir: pathlib.Path, *, claim: Callable[[], None]
+    chan: SseChannel,
+    machine_dir: pathlib.Path,
+    *,
+    claim: Callable[[], None],
+    config_paths: tuple[pathlib.Path, ...] = (),
 ) -> None:
     """Stream a machine, through an end and a restart, until a read fails or the client leaves.
 
@@ -261,6 +274,7 @@ def stream_machine(
         machine_dir: The machine instance's directory.
         claim: Registers the server as the instance's front-end. A restart moves the claim away;
             without one, the next run denies an approval, or waits under the away mode `wait`.
+        config_paths: The server's `--config` files.
     """
     instance = _instance(machine_dir)
     payload: dict[str, Any] = {}
@@ -274,7 +288,9 @@ def stream_machine(
         problem = ""
         if not over or gone:
             try:
-                reasoning = model.machine_reasoning_snapshot(machine_dir, fold=fold)
+                reasoning = model.machine_reasoning_snapshot(
+                    machine_dir, fold=fold, config_paths=config_paths
+                )
                 payload = {
                     "machine": wire.machine_snapshot(machine_dir, execution=fold.execution()),
                     "reasoning": reasoning,

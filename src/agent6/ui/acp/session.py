@@ -486,6 +486,7 @@ class Sessions:
             cwd=session.cwd,
             objects_dir=saved.objects_dir,
             notify=notify,
+            config_paths=self.config_paths,
         )
         with self.git_under_config(session.cwd):
             work = history.work(summary, saved.session_dir, session.cwd)

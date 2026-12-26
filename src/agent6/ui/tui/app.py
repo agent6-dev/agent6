@@ -1052,7 +1052,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     def context_used_percent(self) -> int | None:
         """Return the context-window fill in percent at the last completed model call."""
-        return state_view.context_fill(self.state)
+        return state_view.context_fill(self.state, self.config_paths)
 
     @override
     def action_focus_next(self) -> None:

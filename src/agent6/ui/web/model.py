@@ -527,7 +527,10 @@ def machine_conversation_payload(machine_dir: pathlib.Path) -> dict[str, Any]:
 
 
 def machine_reasoning_snapshot(
-    machine_dir: pathlib.Path, *, fold: machine_logs.NewestExecutionFold | None = None
+    machine_dir: pathlib.Path,
+    *,
+    fold: machine_logs.NewestExecutionFold | None = None,
+    config_paths: tuple[pathlib.Path, ...] = (),
 ) -> dict[str, Any]:
     """Return the session state of the machine's newest agent-state execution.
 
@@ -541,6 +544,7 @@ def machine_reasoning_snapshot(
     Args:
         machine_dir: The machine instance's directory.
         fold: A fold to refresh, or None to fold the newest log afresh.
+        config_paths: The server's `--config` files.
 
     Returns:
         The wire form plus `state_dir`, or empty before any agent state has a log.
@@ -556,7 +560,7 @@ def machine_reasoning_snapshot(
         )
     if log is None or state is None:
         return {}
-    snap = session_view.session_state_as_dict(state)
+    snap = session_view.session_state_as_dict(state, config_paths=config_paths)
     session_view.mark_saved_answers(snap["questions"], log.parent)
     snap["state_dir"] = log.parent.name
     return snap
