@@ -595,8 +595,9 @@ Outside a container, commands search the `PATH` agent6 started with.
 They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`, then the wheel's `rg` folder.
 Under `partial` and `full`, commands see a folder only if a grant or tool mount covers it.
 Both keep any other folder off the commands' `PATH`.
-A run warns at startup for each existing `PATH` folder the sandbox leaves out, and for each linked tool in the folders from `/usr/local/bin` to `/snap/bin` that leads to a path commands cannot see.
+A run warns once at startup for each existing `PATH` folder the sandbox leaves out.
 `agent6 check sandbox` marks those folders `--` and labels the folders it appends `added by agent6`.
+A run also warns for each linked tool in the folders from `/usr/local/bin` to `/snap/bin` that leads to a path commands cannot see.
 
 Start agent6 from a shell where the tool is active.
 Add the settings once per installation or environment.

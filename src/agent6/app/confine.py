@@ -122,7 +122,8 @@ def warn_sandbox_gaps(
     run leaves out, or a PATH entry agent6 or its commands cannot use. An explicit setting the
     host cannot honor refuses earlier and never reaches here. The warnings are once per run
     rather than per spawn, since a stderr line in every tool result would prompt the model to
-    fight the sandbox. A PATH folder is named once per command or ACP session.
+    fight the sandbox. A PATH folder, and a tool that a read grant would show, is named once per
+    command or ACP session.
 
     Args:
         isolation: The resolved isolation level.

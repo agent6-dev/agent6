@@ -42,7 +42,10 @@ _OWN_DEVICES = (pathlib.Path("/dev/ptmx"), _DEV_PTS, _DEV_SHM)
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Row:
-    """A report path with effective access, purpose tags and provenance."""
+    """A report path with effective access, purpose tags and provenance.
+
+    A rule with no mode opens nothing itself: its row stays only where another rule opens the path.
+    """
 
     mode: str
     path: pathlib.Path
