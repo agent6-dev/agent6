@@ -113,18 +113,21 @@ class SandboxConfig(pydantic.BaseModel):
             The entries unchanged.
 
         Raises:
-            ValueError: An entry is not `*`, a host name, or a dot and a host name.
+            ValueError: An entry is not `*`, a host name, or a dot and a host name. The message
+                quotes `validation.shown_url`.
         """
         for entry in v:
             if net_safety.is_entry(entry):
                 continue
+            shown = validation.shown_url(entry)
+            quoted = "an entry (not shown)" if shown is None else repr(shown)
             dot = "." if entry.startswith(".") else ""
             ascii_form = dot + (net_safety.ascii_host(entry.removeprefix(".")) or "")
             if not entry.isascii() and net_safety.is_entry(ascii_form):
                 # A fetch matches the ASCII host it sends.
-                raise ValueError(f"{entry!r} is not a host: write its ASCII form {ascii_form!r}")
+                raise ValueError(f"{quoted} is not a host: write its ASCII form {ascii_form!r}")
             raise ValueError(
-                f"{entry!r} is not a host: an entry is '*', a host name such as 'pypi.org',"
+                f"{quoted} is not a host: an entry is '*', a host name such as 'pypi.org',"
                 " or a dot and a host name such as '.pypi.org' for the domain and its"
                 " subdomains"
             )

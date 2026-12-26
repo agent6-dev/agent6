@@ -356,7 +356,7 @@ def test_only_a_vendors_own_api_defaults_to_the_public_price_list() -> None:
     "address", ["https://prices.example/v1", "prices.example/models", "ftp://prices.example/models"]
 )
 def test_a_price_list_address_must_name_a_models_listing(address: str) -> None:
-    with pytest.raises(ValueError, match=r"price_list_fallback|base_url|http"):
+    with pytest.raises(ValueError, match="Value error, price_list_fallback "):
         provider_config.OpenAIProviderEntry(
             backend="openai", base_url="https://gateway.example/v1", price_list_fallback=address
         )

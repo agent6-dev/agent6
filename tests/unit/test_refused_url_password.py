@@ -22,8 +22,16 @@ from tests.web import signin
 
 _PROVIDER = '[providers.p]\nbackend = "openai"\nbase_url = "{base_url}"\n'
 _LOCAL = _PROVIDER.format(base_url="http://127.0.0.1:9/v1")
+_OAUTH = (
+    _LOCAL + '[providers.p.oauth]\nissuer = "https://auth.example.com"\nclient_id = "c"\n'
+    'token_endpoint = "https://auth.example.com/token"\n'
+)
 _NO_USERINFO = "carries userinfo (not shown); credentials never ride a URL"
 _NO_PORT = ": not a URL with a valid port"
+_NOT_A_HOST = (
+    "is not a host: an entry is '*', a host name such as 'pypi.org', or a dot and a host name"
+    " such as '.pypi.org' for the domain and its subdomains"
+)
 _REDIRECT = "http://127.0.0.1:0/cb"
 
 
@@ -83,12 +91,65 @@ def _editor(root: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> str:
             id="oauth",
         ),
         pytest.param(
-            _LOCAL + '[providers.p.oauth]\nissuer = "https://auth.example.com"\nclient_id = "c"\n'
-            'token_endpoint = "https://auth.example.com/token"\n'
-            'redirect_uri = "http://ana:made-up-pw@127.0.0.1:0/cb"\n',
+            _OAUTH + 'redirect_uri = "http://ana:made-up-pw@127.0.0.1:0/cb"\n',
             "providers.p.oauth.redirect_uri: oauth.redirect_uri 'http://127.0.0.1:0/cb'"
             f" {_NO_USERINFO}\n",
             id="oauth-redirect",
+        ),
+        pytest.param(
+            _LOCAL + '[providers.p.oauth]\nissuer = "https://ana:made-up-pw@auth.example.com"\n'
+            'client_id = "c"\ntoken_endpoint = "https://auth.example.com/token"\n',
+            f"providers.p.oauth.issuer: oauth.issuer 'https://auth.example.com' {_NO_USERINFO}\n",
+            id="oauth-issuer",
+        ),
+        pytest.param(
+            _OAUTH + 'authorization_endpoint = "https://ana:made-up-pw@auth.example.com/a"\n',
+            "providers.p.oauth.authorization_endpoint: oauth.authorization_endpoint"
+            f" 'https://auth.example.com/a' {_NO_USERINFO}\n",
+            id="oauth-authorization",
+        ),
+        pytest.param(
+            _OAUTH + "authorization_endpoint = "
+            '"https://auth.example.com/a?client_secret=made-up-pw&audience=x"\n',
+            "providers.p.oauth.authorization_endpoint: oauth.authorization_endpoint sets the"
+            " sign-in's own parameters in its query: client_secret\n",
+            id="oauth-authorization-query",
+        ),
+        pytest.param(
+            _OAUTH
+            + 'device_authorization_endpoint = "https://ana:made-up-pw@auth.example.com/d"\n',
+            "providers.p.oauth.device_authorization_endpoint: oauth.device_authorization_endpoint"
+            f" 'https://auth.example.com/d' {_NO_USERINFO}\n",
+            id="oauth-device",
+        ),
+        pytest.param(
+            _OAUTH + 'revocation_endpoint = "https://ana:made-up-pw@auth.example.com/r"\n',
+            "providers.p.oauth.revocation_endpoint: oauth.revocation_endpoint"
+            f" 'https://auth.example.com/r' {_NO_USERINFO}\n",
+            id="oauth-revocation",
+        ),
+        pytest.param(
+            _OAUTH + 'device_authorization_endpoint = "https://auth.example.com/d"\n'
+            '[providers.p.oauth.exchange]\nendpoint = "https://ana:made-up-pw@api.example.com/x"\n',
+            "providers.p.oauth.exchange.endpoint: oauth.exchange.endpoint"
+            f" 'https://api.example.com/x' {_NO_USERINFO}\n",
+            id="oauth-exchange",
+        ),
+        pytest.param(
+            _LOCAL + 'price_list_fallback = "ftp://ana:made-up-pw@prices.example.com/models"\n',
+            "providers.p.price_list_fallback: price_list_fallback"
+            " 'ftp://prices.example.com/models' must start with http:// or https://\n",
+            id="price-list",
+        ),
+        pytest.param(
+            '[sandbox]\nhosts = ["https://ana:made-up-pw@pypi.org"]\n',
+            f"sandbox.hosts: 'https://pypi.org' {_NOT_A_HOST}\n",
+            id="hosts",
+        ),
+        pytest.param(
+            '[sandbox]\nhosts = ["https://ana:made/up-pw@pypi.org"]\n',
+            f"sandbox.hosts: an entry (not shown) {_NOT_A_HOST}\n",
+            id="hosts-no-port",
         ),
         pytest.param(
             '[telemetry]\nendpoint = "ftp://ana:made-up-pw@telemetry.example.com"\n',
@@ -194,18 +255,21 @@ def test_each_refusal_of_a_credential_url_shows_it_without_userinfo(url: str, sa
             " 'http://127.0.0.1:0' needs a path, such as /auth/callback",
         ),
         ("redirect_uri", f"{_REDIRECT}?a@b", f" '{_REDIRECT}?a@b' takes no query or fragment"),
+        # A query is where a secret stands: the refusal names the parameters and quotes no URL.
         (
             "authorization_endpoint",
-            "https://auth.example.com/a?scope=x",
-            " 'https://auth.example.com/a?scope=x' sets the sign-in's own parameters in its"
-            " query: scope",
+            "https://auth.example.com/a?state=x&client_secret=made-up-pw",
+            " sets the sign-in's own parameters in its query: client_secret, state",
         ),
     ],
 )
 def test_each_refusal_of_a_sign_in_address_shows_it_without_userinfo(
     key: str, url: str, said: str
 ) -> None:
-    """The refusals of `redirect_uri` quoted the password whole, and a part of it as the port."""
+    """The refusals of `redirect_uri` quoted the password whole, and a part of it as the port.
+
+    The refusal of a query quoted the secret in it.
+    """
     table = {
         "issuer": "https://auth.example.com",
         "client_id": "c",

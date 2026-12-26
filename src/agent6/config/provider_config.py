@@ -624,7 +624,7 @@ class PricedProviderEntry(_ProviderBase):
                 `/models` listing.
         """
         if v:
-            sandbox_config.validate_base_url(v)
+            sandbox_config.validate_base_url(v, "price_list_fallback")
             if not v.endswith("/models"):
                 raise ValueError("price_list_fallback must end in /models, or be empty")
         return v

@@ -281,7 +281,8 @@ class OAuthConfig(pydantic.BaseModel):
             The URL unchanged.
 
         Raises:
-            ValueError: The query names one of `RESERVED_AUTHORIZATION_PARAMS`.
+            ValueError: The query names one of `RESERVED_AUTHORIZATION_PARAMS`. The message quotes
+                no URL: the query can hold a secret.
         """
         if v is None:
             return None
@@ -289,8 +290,8 @@ class OAuthConfig(pydantic.BaseModel):
         clash = sorted(keys & RESERVED_AUTHORIZATION_PARAMS)
         if clash:
             raise ValueError(
-                f"oauth.authorization_endpoint {validation.shown_url(v)!r} sets the sign-in's own"
-                f" parameters in its query: {', '.join(clash)}"
+                "oauth.authorization_endpoint sets the sign-in's own parameters in its query:"
+                f" {', '.join(clash)}"
             )
         return v
 
