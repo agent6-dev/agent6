@@ -24,7 +24,7 @@ from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.graph import order
 from agent6.harness import toolset
-from agent6.tools import dispatch, fs_tools
+from agent6.tools import dispatch, fs_tools, text_pages
 from agent6.tools import schema as tools_schema
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_tool_schemas.json"
@@ -145,13 +145,21 @@ def test_run_command_does_not_claim_full_isolation_gives_the_run_its_own_network
     assert "run's own" not in tools_schema.RunCommandInput.TOOL_DESCRIPTION
 
 
-def test_read_file_names_the_text_cutoff_before_line_selection() -> None:
+def test_read_file_names_the_text_cutoff_before_line_selection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model saw fixed numbers and no clear distinction between files and saved outputs."""
+    monkeypatch.setattr(fs_tools, "MAX_READ_CHARS", 123_456)
+    monkeypatch.setattr(tools_schema, "DOCS_PAGE_BYTES", 12_345)
+    monkeypatch.setattr(text_pages, "_OUTPUT_LINE_CHARS", 1_234)
+    dispatcher = dispatch.ToolDispatcher(root=tmp_path, config=config_model.Config())
+    (read,) = [t for t in toolset.tool_definitions(dispatcher) if t.name == "read_file"]
     assert (
-        f"first {fs_tools.MAX_READ_CHARS:,} characters of any other file are read,"
-        " and `truncated: true`" in tools_schema.ReadFileInput.TOOL_DESCRIPTION
+        "For workspace and granted text files, `read_file` selects lines from the first"
+        " 123,456 characters. `truncated: true` marks a longer file." in read.description
     )
-
-    assert "whole lines up to 32,000 bytes per call" in tools_schema.ReadFileInput.TOOL_DESCRIPTION
+    assert "12,345 bytes of JSON-escaped text per call" in read.description
+    assert "every 1,234 characters" in read.description
 
 
 def test_add_task_describes_title_and_acceptance_without_prescribing_a_format() -> None:

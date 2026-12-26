@@ -11,6 +11,7 @@ from agent6 import kinds
 from agent6.config import model as config_model
 from agent6.providers import provider_types
 from agent6.tools import dispatch as tools_dispatch
+from agent6.tools import fs_tools, output_copies, text_pages
 from agent6.tools import schema as tools_schema
 
 # The tools that start and steer children, offered together.
@@ -39,6 +40,19 @@ def tool_definitions(
     """
     available = set(dispatcher.available_tool_names())
     surface = tools_schema.mode_tools(mode)
+    descriptions = {
+        tools_schema.ReadFileInput.TOOL_NAME: tools_schema.ReadFileInput.TOOL_DESCRIPTION.format(
+            file_chars=fs_tools.MAX_READ_CHARS,
+            folder=output_copies.DIR_NAME,
+            page_bytes=tools_schema.DOCS_PAGE_BYTES,
+            line_chars=text_pages._OUTPUT_LINE_CHARS,
+        ),
+        tools_schema.ReadSessionInput.TOOL_NAME: (
+            tools_schema.ReadSessionInput.FAMILY_DESCRIPTION
+            if dispatcher.config.harness.memory == "off"
+            else tools_schema.ReadSessionInput.TOOL_DESCRIPTION
+        ),
+    }
     out: list[provider_types.ToolDefinition] = []
     for cls in (*surface.base, *surface.extras):
         if cls.TOOL_NAME not in available and cls not in surface.extras:
@@ -61,11 +75,7 @@ def tool_definitions(
             cls is tools_schema.MergeChildInput and not dispatcher.merge_child_available()
         ):
             continue
-        description = (
-            tools_schema.ReadSessionInput.FAMILY_DESCRIPTION
-            if cls is tools_schema.ReadSessionInput and dispatcher.config.harness.memory == "off"
-            else cls.TOOL_DESCRIPTION
-        ).replace(
+        description = descriptions.get(cls.TOOL_NAME, cls.TOOL_DESCRIPTION).replace(
             "the run's configured check-in interval",
             f"`harness.command_checkin_s` ({dispatcher.config.harness.command_checkin_s:g}s)",
         )
