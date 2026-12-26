@@ -155,7 +155,7 @@ def open_run(
     preset: str,
     initial_steer: str,
     preset_stamp: tuple[str, bool] | None,
-    model: str | kinds.ModelRoute | None,
+    driver_from_flag: bool,
     effective: layer_data.EffectiveConfig | None,
     reporter: app_reporter.Reporter,
 ) -> Opened:
@@ -173,7 +173,7 @@ def open_run(
         preset: The `--preset` flag's value.
         initial_steer: An operator follow-up queued for the loop's first boundary.
         preset_stamp: `(name, from_flag)` to stamp in place of deriving from `agent6.preset`.
-        model: The `--model` value that set the driving role.
+        driver_from_flag: Whether a `--model` set the driving role.
         effective: The config and its file origins before execution policy.
         reporter: Receives the refusal and the notices.
 
@@ -225,7 +225,7 @@ def open_run(
         ),
         effective_preset=(preset_stamp[0] if preset_stamp else (preset or cfg.agent6.preset)),
         preset_from_flag=(preset_stamp[1] if preset_stamp else bool(preset)),
-        driver_from_flag=bool(model),
+        driver_from_flag=driver_from_flag,
         isolation=isolation,
         worktree=start.cwd if start.worktree else None,
         worktree_git_dir=start.worktree_git_dir,

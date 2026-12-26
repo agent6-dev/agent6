@@ -14,16 +14,17 @@ import os
 import pathlib
 import shlex
 import time
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterator, Sequence
 from typing import Any
 
 import pytest
 
 from agent6 import directive, paths
-from agent6.app import role_providers, run, stamps
+from agent6.app import execution, role_providers, run, stamps
 from agent6.config import layer
 from agent6.graph import storage
-from agent6.sessions import child_dispatch, layout, lock, manifest
+from agent6.sessions import child_dispatch, journal, layout, lock, manifest
+from agent6.ui import spawn
 from agent6.ui.cli import entry, live, repl, session_prompt
 from agent6.ui.cli import run as cli_run
 from tests import child_env, launch_env
@@ -309,6 +310,53 @@ def test_a_parked_start_keeps_the_session_it_was_seeded_from(
     capsys.readouterr()
     assert entry.main(["sessions", "show", "parked-AAAAAA"]) == 0
     assert "seeded from: source-AAAAAA" in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("first", "again", "model", "mark"),
+    [
+        ([], [], "m", ""),
+        (["--model", "p/other"], [], "other", " (from --model)"),
+        ([], ["--model", "p/other"], "other", " (from --model)"),
+    ],
+    ids=["neither", "start", "resume"],
+)
+def test_a_parked_start_names_a_model_flag_only_where_one_was_given(
+    repo: pathlib.Path,
+    calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    first: list[str],
+    again: list[str],
+    model: str,
+    mark: str,
+) -> None:
+    """Every parked start read `(from --model)` after its resume, and its forks kept the model.
+
+    A start sent to the background hands the model on as a flag, which sets the mark again.
+    """
+    left_out = journal.SessionStop(execution_id="e", reason="detached", turns=1)
+    handed: list[list[str]] = []
+
+    def detached(*_a: object, **_k: object) -> execution.ExecutionEnd:
+        return execution.ExecutionEnd(0, detached=left_out)
+
+    def hand_over(_cwd: object, _sid: str, *, flags: Sequence[str], **_k: object) -> str:
+        handed.append(list(flags))
+        return ""
+
+    park(repo, *first, "Inspect it")
+    with monkeypatch.context() as patched:
+        patched.setattr(execution, "run_execution", detached)
+        patched.setattr(spawn, "spawn_detached_resume", hand_over)
+        assert entry.main(["resume", "parked-AAAAAA", *again]) == 0
+    assert handed == [["--model", "p/other"] if mark else []]
+
+    assert entry.main(["resume", "parked-AAAAAA", *again]) == 0
+    assert [call["model"] for call in calls] == [model]
+    capsys.readouterr()
+    assert entry.main(["sessions", "show", "parked-AAAAAA"]) == 0
+    assert f"model:      p/{model}{mark}" in capsys.readouterr().out.splitlines()
 
 
 @pytest.fixture

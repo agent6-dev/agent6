@@ -130,6 +130,7 @@ def start_parked(
     interactive: bool,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
+    model: str,
     steer: str,
     effort: kinds.EffortSetting | None,
     reporter: app_reporter.Reporter,
@@ -147,6 +148,7 @@ def start_parked(
         interactive: Whether `-i` was given.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
+        model: The `--model` value.
         steer: The `--steer` text, which rides the start as its initial steer.
         effort: The reasoning effort of this execution's role.
         reporter: Receives the refusal and the notes.
@@ -193,6 +195,7 @@ def start_parked(
         sandbox_overrides=sandbox_overrides,
         preset=preset,
         model=target.route,
+        driver_from_flag=bool(model) or manifest.models.driver_from_flag,
         explicit_leaves=effective.explicit_leaves,
         effective=effective,
         # The original stamp survives only for a flag-selected preset this resume
