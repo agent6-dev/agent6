@@ -83,6 +83,10 @@ def _cmd_history_search(query: str, *, fixed: bool, session_id: str) -> int:
         capture_output=True,
         text=True,
     )
+    # `--json` ends every search with a summary, so no output is a pattern ripgrep refused.
+    if completed.returncode == 2 and not completed.stdout:
+        common.error(completed.stderr.rstrip("\n"))
+        return 2
     hits = _parse_rg_matches(completed.stdout)
     transcript_hits, errors = _search_transcripts([*argv, "--", query], targets)
     hits.extend(transcript_hits)

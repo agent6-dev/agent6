@@ -67,6 +67,32 @@ def test_search_read_error_keeps_hits_and_reports_incomplete(
     assert "No such file or directory" in output.err
 
 
+@needs_rg
+def test_search_reports_a_bad_pattern_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bad pattern read as unread files, and a second ripgrep refused it again."""
+    monkeypatch.chdir(tmp_path)
+    layout = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "bad-pattern")
+    layout.ensure()
+    layout.logs_path.write_text('{"type": "session.start"}\n', encoding="utf-8")
+    transcript = layout.session_dir / "transcripts" / "0001.json"
+    transcript.parent.mkdir(exist_ok=True)
+    transcript.write_text('{"text": "n(eed"}\n' * 10_000, encoding="utf-8")
+    starts, real = tmp_path / "starts", ripgrep.path()
+    counted = tmp_path / "counted-rg"
+    counted.write_text(f'#!/bin/sh\necho start >> {starts}\nexec {real} "$@"\n', encoding="utf-8")
+    counted.chmod(0o755)
+    monkeypatch.setattr(ripgrep, "path", lambda: str(counted))
+    assert history_cmds._cmd_history_search("n(eed", fixed=False, session_id="") == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err == (
+        "ERROR: rg: regex parse error:\n    (?:n(eed)\n    ^\nerror: unclosed group\n"
+    )
+    assert starts.read_text(encoding="utf-8") == "start\n"
+
+
 def test_search_starts_the_bundled_rg_where_path_has_none(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
