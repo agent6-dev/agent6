@@ -94,11 +94,6 @@ _BACKGROUND_TOOLS = frozenset(
 _CHILD_TOOLS = frozenset({schema.ParallelInput.TOOL_NAME, schema.SteerChildInput.TOOL_NAME})
 
 
-def _in_container(target: kinds.ExecutionTarget | None) -> bool:
-    """Return whether commands run inside a container, unconfined there by design."""
-    return target is not None and target.transport == "container"
-
-
 @dataclasses.dataclass(frozen=True, slots=True)
 class ToolContext:
     """Run state and dispatcher gates for one built-in tool call."""
@@ -262,7 +257,7 @@ class ToolDispatcher:
         if (
             command_access is not None
             and command_access.session.startup_stderr
-            and not _in_container(command_access.session.target)
+            and not command_tools.in_container(command_access.session.target)
         ):
             self._emit(journal.JailDegraded(detail=command_access.session.startup_stderr))
         # A bare dispatcher has no command preparation and discovers on first use.
@@ -1008,7 +1003,7 @@ class ToolDispatcher:
         if res.exec_failed:
             raise tool_errors.OperatorCommandUnexecutableError(
                 f"verify_command {list(argv)} could not be executed in the sandbox: "
-                f"{res.stderr}. {command_tools.COMMAND_PATH_NOTE}"
+                f"{res.stderr}{command_tools.search_path_note(access)}"
             )
         return res
 

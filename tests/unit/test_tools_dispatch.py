@@ -13,6 +13,7 @@ import socket
 import tempfile
 import time
 from collections.abc import Callable
+from typing import Literal
 from unittest import mock
 
 import pydantic
@@ -136,12 +137,42 @@ def test_verify_command_unexecutable_raises_loud(
     assert out["returncode"] == 1
 
 
+_SEARCHED = ". Commands search agent6's startup PATH, then any standard bin folders it lacks"
+_NOT_SHOWN = (
+    ", except the folders the sandbox does not show; sandbox.tool_paths adds an installation the"
+    " sandbox does not show."
+)
+
+
 @pytest.mark.parametrize("name", ["verify_command", "metric_command"])
-def test_a_command_that_cannot_start_names_the_key_that_adds_its_installation(
-    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher], name: str
+@pytest.mark.parametrize(
+    ("level", "note"),
+    [
+        ("full", _SEARCHED + _NOT_SHOWN),
+        ("partial", _SEARCHED + _NOT_SHOWN),
+        ("none", _SEARCHED + "."),
+        ("container", ""),
+    ],
+)
+def test_a_command_that_cannot_start_names_the_path_of_its_level(
+    tmp_path: pathlib.Path,
+    build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    name: str,
+    level: kinds.IsolationLevel | Literal["container"],
+    note: str,
 ) -> None:
-    """The error named the key that lets the file tools read the folder as well."""
+    """The error named agent6's PATH and the tool folders in a container, which uses neither."""
     d = build_dispatcher(root=tmp_path, config=_config_with_run_commands(tmp_path, "allow"))
+    access = d._jail_access("test")
+    target = access.session.target
+    assert target is not None
+    if level == "container":
+        # The launcher runs at `none` inside a container.
+        assert access.policy.isolation == "none"
+        access.session.target = dataclasses.replace(target, transport="container")
+    else:
+        held = dataclasses.replace(access.policy, isolation=level)
+        d._command_access = dataclasses.replace(access, policy=held)
     d.metric = directive.parse_metric_spec("maximize -- true")
     failed = kinds.CommandResult(
         argv=("true",),
@@ -158,8 +189,7 @@ def test_a_command_that_cannot_start_names_the_key_that_adds_its_installation(
         d.dispatch(f"run_{name}", {})
     assert str(raised.value) == (
         f"{name} ['true'] could not be executed in the sandbox: execution failed: No such file or"
-        " directory. Commands search the PATH agent6 was started with, then the standard bin"
-        " folders not on it; sandbox.tool_paths adds an installation the sandbox does not show."
+        f" directory{note}"
     )
 
 

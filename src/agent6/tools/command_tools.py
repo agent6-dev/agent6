@@ -31,11 +31,6 @@ from agent6.tools import (
 if TYPE_CHECKING:
     from agent6.tools import dispatch
 
-COMMAND_PATH_NOTE = (
-    "Commands search the PATH agent6 was started with, then the standard bin folders not on it;"
-    " sandbox.tool_paths adds an installation the sandbox does not show."
-)
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class JailAccess:
@@ -102,6 +97,32 @@ class JailAccess:
                 "not_applicable", "Local host lifecycle is not managed by agent6."
             )
         return kinds.EnvironmentOutcome("unknown", "No lifecycle observation recorded.")
+
+
+def in_container(target: kinds.ExecutionTarget | None) -> bool:
+    """Return whether commands run inside a container, unconfined there by design."""
+    return target is not None and target.transport == "container"
+
+
+def search_path_note(access: JailAccess) -> str:
+    """Return the end of the error for a command that could not be executed: the PATH it searched.
+
+    Args:
+        access: The resolved command policy and session.
+
+    Returns:
+        The sentence with the period that ends the text before it; "" in a container, whose own
+        PATH its commands use.
+    """
+    if in_container(access.session.target):
+        return ""
+    note = ". Commands search agent6's startup PATH, then any standard bin folders it lacks"
+    if access.policy.isolation == "none":
+        return f"{note}."
+    return (
+        f"{note}, except the folders the sandbox does not show; sandbox.tool_paths adds an"
+        " installation the sandbox does not show."
+    )
 
 
 def start_detached(
@@ -393,7 +414,7 @@ def run_metric_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> result
     if outcome.exec_failed:
         raise tool_errors.OperatorCommandUnexecutableError(
             f"metric_command {list(argv)} could not be executed in the sandbox: "
-            f"{outcome.stderr}. {COMMAND_PATH_NOTE}"
+            f"{outcome.stderr}{search_path_note(access)}"
         )
     # The operator's pattern can match terminal escapes.
     score = result_format.parse_metric_score(outcome.stdout, outcome.stderr, pattern=metric.pattern)
