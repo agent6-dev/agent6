@@ -33,14 +33,10 @@
 .gf-acts > [data-act=unstage] { grid-column: 2; }
 .gf-acts > [data-act=discard] { grid-column: 3; }
 .gf-index { font: var(--fs-s) system-ui, sans-serif; color: var(--muted); white-space: nowrap; }
-/* A file row's path is a button whose box covers the row, so a click anywhere on the row opens the
+/* A file row's path is a link whose box covers the row, so a click anywhere on the row opens the
    diff; the row's own buttons sit above it, and its focus ring goes round the row. */
 .gfiles .gf { position: relative; }
-.gf-open {
-  display: flex; flex: 1; min-width: 0; min-height: 0; padding: 0; border: 0; background: none;
-  font: inherit; line-height: inherit; color: inherit; text-align: start; cursor: pointer;
-}
-.gf-open:hover { background: none; }
+.gf-open { display: flex; flex: 1; min-width: 0; color: inherit; }
 .gf-open::after { content: ""; position: absolute; inset: 0; }
 .gf-open:focus-visible { outline: none; }
 .gf-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -48,7 +44,8 @@
 .gf-copy { display: flex; flex: none; }
 .git-counts { font-size: var(--fs-s); }
 /* --row-bg is the colour a row shows, which a hollow dot is filled with. */
-.gc-row { --row-bg: var(--bg); display: flex; align-items: center; gap: 0.625rem; height: 1.875rem; padding-right: 0.75rem; cursor: pointer; background: var(--row-bg); }
+.gc-row { --row-bg: var(--bg); display: flex; align-items: center; gap: 0.625rem; height: 1.875rem; padding-right: 0.75rem; color: inherit; background: var(--row-bg); }
+.gc-row:focus-visible { outline-offset: -2px; } /* the graph clips what is outside the row */
 @media (hover: hover) { .gc-row:hover { --row-bg: var(--surface2); } }
 .gc-row[aria-current=true] { --row-bg: var(--surface2); box-shadow: inset 2px 0 0 var(--accent); }
 /* The commits Compare counts take an accent tint, hovered or not, and a bar down their left edge.

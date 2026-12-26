@@ -11,7 +11,6 @@ function readFileTree(rev, showIgnored = recall('a6-files-ignored', 'off') === '
 function fileHash(rev, path = '') {
   return '#/files/' + encodeURIComponent(rev) + (path && '/' + path.split('/').map(encodeURIComponent).join('/'));
 }
-function plainFileClick(e) { return e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey; }
 
 function closeFilePreview() { filesState.closePreview?.(); }
 
@@ -409,18 +408,12 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
   const fileRow = (f) => {
     const linked = f.path.isWellFormed(), note = linked ? '' : ' (path is not UTF-8)';
     const row = el(linked ? 'a' : 'div', 'gf'); row.dataset.path = f.path;
-    row.setAttribute('aria-label', f.path + note);
     row.setAttribute('aria-selected', String(shown === f.path));
     const mark = stateMark([f]); if (mark) row.appendChild(mark);
     row.appendChild(el('span', 'gf-path', f.path.slice(f.path.lastIndexOf('/') + 1) + note));
     row.appendChild(el('span', 'gf-counts muted', f.kind === 'file' ? fmtBytes(f.size) : f.kind));
-    if (!linked) { row.setAttribute('aria-disabled', 'true'); row.title = f.path + note; return row; }
-    row.href = filesHash(f.path);
-    row.onclick = e => {
-      if (!plainFileClick(e)) return;
-      e.preventDefault(); return showFile(f);
-    };
-    row.onkeydown = e => { if (e.key === ' ') { e.preventDefault(); row.click(); } };
+    if (linked) rowLink(row, filesHash(f.path), f.path, () => showFile(f));
+    else { row.setAttribute('aria-disabled', 'true'); row.title = f.path + note; row.setAttribute('aria-label', row.title); }
     return row;
   };
   // A folder of a cut listing can hold more files than are listed.

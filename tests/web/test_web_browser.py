@@ -1327,21 +1327,22 @@ def test_a_file_whose_path_is_not_utf8_opens_without_an_address(
     open_page: Callable[[int], tuple[Page, list[str]]], dirty_git_port: int, tmp_path: pathlib.Path
 ) -> None:
     """A click on it left an empty pane with no way back: `URI malformed`."""
-    from playwright.sync_api import expect
-
     (tmp_path / os.fsdecode(b"bad\xff.txt")).write_text("one\n", encoding="utf-8")
     page, errors = open_page(dirty_git_port)
     listed = f"http://127.0.0.1:{dirty_git_port}/#/git/worktree"
     page.goto(listed)
-    row = page.locator(".git-side .gf").filter(has_text="bad").locator(".gf-open")
-    row.click()
-    note = page.locator(".git-diff-body .err")
-    expect(note).to_have_text("path is not UTF-8: the page cannot read its diff")
-    expect(page.get_by_role("button", name="Open in Files")).to_be_disabled()
-    expect(page).to_have_url(listed)
-    page.get_by_role("button", name="Files", exact=True).click()
-    expect(row).to_be_focused()
-    expect(page).to_have_url(listed)
+    # No `expect`: its failure quotes the name, which the test runner's workers cannot send.
+    row = page.locator(".git-side .gf:has(.st-U) .gf-open").first
+    assert row.evaluate("r => [r.getAttribute('role'), r.hasAttribute('href')]") == ["link", False]
+    said = "t => document.querySelector('.git-diff-body .err')?.textContent === t"
+    for open_it in (row.click, lambda: row.press("Enter"), lambda: row.press("Space")):
+        open_it()
+        page.wait_for_function(said, arg="path is not UTF-8: the page cannot read its diff")
+        assert page.get_by_role("button", name="Open in Files").is_disabled()
+        assert page.url == listed
+        page.get_by_role("button", name="Files", exact=True).click()
+        assert row.evaluate("r => r === document.activeElement")
+        assert page.url == listed
     assert errors == [], errors
 
 

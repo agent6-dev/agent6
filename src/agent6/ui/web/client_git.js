@@ -126,7 +126,7 @@ function rovingRows(list, selector, entry) {
     e.preventDefault();
     const row = rows[Math.max(0, Math.min(rows.length - 1, to))];
     row.focus({ preventScroll: true });
-    // A file's button sits inside the row that draws its ring: the whole row scrolls into view.
+    // A file's link sits inside the row that draws its ring: the whole row scrolls into view.
     (row.closest('.gf') || row).scrollIntoView({ block: 'nearest' });
   });
   return stop;
@@ -218,11 +218,12 @@ function imagePair(ctx, f) {
 }
 
 // A changed-file list shared by the commit, working-tree and compare views, as a flat
-// list or a folder tree (the choice kept per browser): a row per file, reachable by
-// `data-path`; a click opens the file's diff over the whole tab. `total` counts the files that a
-// cut list leaves out too.
+// list or a folder tree (the choice kept per browser): a row per file of the view's context,
+// reachable by `data-path`; a click opens the file's diff over the whole tab, `open(ctx, i)`.
+// `total` counts the files that a cut list leaves out too.
 const FILES_VIEW_KEY = 'a6-files-view';
-function fileList({files, total, truncated}, open, actions) {
+function fileList(ctx, {total, truncated}, open, actions) {
+  const files = ctx.files;
   const root = el('div', 'gfiles');
   const head = el('div', 'row gf-head'); root.appendChild(head);
   head.appendChild(el('div', 'muted gf-count', plural(total, 'file') + ' changed'));
@@ -239,18 +240,17 @@ function fileList({files, total, truncated}, open, actions) {
     row.dataset.path = f.path;
     const status = f.untracked ? 'U' : f.status;
     const index = f.staged ? (f.unstaged ? 'partly staged' : 'staged') : '';
-    // The button's name says the letter's word, so the letter stays out of the accessibility tree.
+    // The link's name says the letter's word, so the letter stays out of the accessibility tree.
     const badge = statusBadge(status); badge.setAttribute('aria-hidden', 'true');
     row.appendChild(badge);
     const path = filePath(f, short);
     if (index) { path.appendChild(document.createTextNode(' ')); path.appendChild(el('span', 'gf-index', index)); }
-    const button = el('button', 'gf-open');
-    button.setAttribute('aria-label', badge.title + ' ' + f.path + (f.old_path ? ' from ' + f.old_path : '') + (index ? ', ' + index : ''));
-    button.title = badge.title + (index ? ', ' + index : '');
-    button.onclick = () => open(files.indexOf(f));
-    button.appendChild(path);
-    row.appendChild(button);
-    // The row opens the diff, so its paths copy from buttons of their own, over the row's button.
+    const link = row.appendChild(el('a', 'gf-open'));
+    rowLink(link, f.path.isWellFormed() && diffHash(ctx, f),
+      badge.title + ' ' + f.path + (f.old_path ? ' from ' + f.old_path : '') + (index ? ', ' + index : ''), () => open(ctx, files.indexOf(f)));
+    link.title = badge.title + (index ? ', ' + index : '');
+    link.appendChild(path);
+    // The row opens the diff, so its paths copy from buttons of their own, over the row's link.
     const copies = row.appendChild(el('span', 'gf-copy'));
     if (f.old_path) copyButton(copies, 'old path', f.old_path);
     copyButton(copies, 'path', f.path);
@@ -599,19 +599,19 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     for (const l of lays) cols = Math.max(cols, l.before.length, l.after.length, l.column + 1);
     cols = Math.min(cols, GIT_COLUMNS_MAX);
     if (dirty) {
-      const row = el('div', 'gc-row gc-wt');
+      const row = el('a', 'gc-row gc-wt');
       row.dataset.sha = GIT_WORKTREE;
       row.appendChild(gitColumnsSvg(lays.shift(), cols, 'wt', false));
       const n = plural(wt.total, 'uncommitted file');
       const subj = el('div', 'gc-subj');
       subj.appendChild(el('span', 'gc-text', 'Working tree · ' + n));
       row.appendChild(subj);
-      actionable(row, (e) => e.shiftKey ? pickRange(GIT_WORKTREE) : showWorktree(), 'working tree, ' + n);
+      rowLink(row, '#/git/worktree', 'working tree, ' + n, () => showWorktree(), () => pickRange(GIT_WORKTREE));
       markCompared(row, GIT_WORKTREE, counted);
       graph.appendChild(row);
     }
     commits.forEach((c, i) => {
-      const row = el('div', 'gc-row');
+      const row = el('a', 'gc-row');
       row.dataset.sha = c.sha;
       row.appendChild(gitColumnsSvg(lays[i], cols, c.is_merge ? 'merge' : '', c.sha === head.sha));
       const subj = el('div', 'gc-subj');
@@ -627,9 +627,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       row.appendChild(el('span', 'gc-author muted', c.author));
       row.appendChild(el('span', 'gc-when muted mono', c.when));
       row.appendChild(el('span', 'gc-sha muted mono', c.short));
-      actionable(row, (e) => e.shiftKey ? pickRange(c.sha, c) : showCommit(c.sha), named.map(r => r.name).concat(c.subject, c.author, c.when, c.short).join(', '));
+      rowLink(row, '#/git/commit/' + c.sha, named.map(r => r.name).concat(c.subject, c.author, c.when, c.short).join(', '),
+        () => showCommit(c.sha), () => pickRange(c.sha, c));
       markCompared(row, c.sha, counted);
-      // The row is a button, so its copy button sits beside it in one entry.
+      // The row is a link, so its copy button sits beside it in one entry.
       const entry = graph.appendChild(el('div', 'gc-entry'));
       entry.appendChild(row);
       copyButton(entry, 'commit hash', c.sha);
@@ -872,7 +873,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       });
       return row.children.length ? row : null;
     };
-    pad.appendChild(fileList(wt, (i) => showDiff(ctx, i), fileActions));
+    pad.appendChild(fileList(ctx, wt, showDiff, fileActions));
     openSide();
     refocus(held === msg ? msg : [...pad.querySelectorAll('.gf')].find(r => r.dataset.path === path)?.querySelector('.gf-open'));
     return openLinked(ctx, pad, 'The working tree');
@@ -935,7 +936,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     acts.appendChild(asBase); acts.appendChild(asHead);
     pad.appendChild(acts);
     if (c.body) pad.appendChild(commitBody(c.body));
-    pad.appendChild(fileList(c, (i) => showDiff(ctx, i)));
+    pad.appendChild(fileList(ctx, c, showDiff));
     await openLinked(ctx, pad, 'This commit');
   };
 
@@ -992,7 +993,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
           ctx.linked = {path, status: 'M', old_path: '', additions: 0, deletions: 0, unlisted: true};
           d.files.push(ctx.linked);
         }
-        result.appendChild(fileList(d, (i) => showDiff(ctx, i)));
+        result.appendChild(fileList(ctx, d, showDiff));
         reveal = { sha: d.head.sha, top };
         // Without a range (an empty-tree base or a recorded review tree), the head may still be a commit.
         const r = d.commit_range, tips = r ? [r.base, r.head] : reviewed || d.head.sha === GIT_WORKTREE ? [] : [d.head.sha];

@@ -139,6 +139,120 @@ def test_arrow_keys_move_between_graph_rows_and_tab_stops_at_one(
     assert errors == [], errors
 
 
+# A view of the Git page, a row in it, and the address the row opens. SHA is the merge's.
+LINKED_ROWS = [
+    pytest.param("", ".gc-row[data-sha='SHA']", "/commit/SHA", id="a commit"),
+    pytest.param("", ".gc-wt", "/worktree", id="the working tree"),
+    pytest.param(
+        "/commit/SHA",
+        ".gf[data-path='b.txt'] .gf-open",
+        "/commit/SHA?path=b.txt",
+        id="a commit's file",
+    ),
+    pytest.param(
+        "/worktree",
+        ".gf[data-path='dir/g.txt'] .gf-open",
+        "/worktree?path=dir%2Fg.txt",
+        id="a working-tree file",
+    ),
+    pytest.param(
+        "/compare/v1..v2",
+        ".gf[data-path='b.txt'] .gf-open",
+        "/compare/v1..v2?path=b.txt",
+        id="a comparison's file",
+    ),
+]
+
+
+@pytest.mark.parametrize("files", ["list", "tree"])
+@pytest.mark.parametrize(("view", "row", "address"), LINKED_ROWS)
+def test_a_row_opens_in_a_new_tab_as_a_link_does(
+    open_page: OpenPage,
+    dirty_git_port: int,
+    tmp_path: pathlib.Path,
+    view: str,
+    row: str,
+    address: str,
+    files: str,
+) -> None:
+    """Ctrl+click opened the row in the same tab, and a middle click did nothing."""
+    from playwright.sync_api import expect
+
+    sha = _git(tmp_path, "rev-parse", "HEAD")
+    view, row, address = (text.replace("SHA", sha) for text in (view, row, address))
+    git = f"http://127.0.0.1:{dirty_git_port}/#/git"
+    page, errors = open_page(dirty_git_port)
+    page.add_init_script(f"localStorage.setItem('a6-files-view', '{files}')")
+    page.goto(git + view)
+    link = page.locator(row)
+    expect(link).to_have_role("link")
+    clicks: tuple[Callable[[], None], ...] = (
+        lambda: link.click(modifiers=["ControlOrMeta"]),
+        lambda: link.click(button="middle"),
+    )
+    for click in clicks:
+        with page.context.expect_page() as opened:
+            click()
+        expect(opened.value).to_have_url(git + address)
+        opened.value.close()
+        expect(page).to_have_url(git + view)
+        expect(page.locator(".git-diff-head")).to_have_count(0)
+        opens_a_row = view.startswith(("/commit", "/worktree"))
+        expect(page.locator(".gc-row[aria-current]")).to_have_count(int(opens_a_row))
+    assert errors == [], errors
+
+
+@pytest.mark.parametrize("key", ["Enter", "Space"])
+@pytest.mark.parametrize(("view", "row", "address"), LINKED_ROWS)
+def test_enter_and_space_open_a_row_in_place(
+    open_page: OpenPage,
+    dirty_git_port: int,
+    tmp_path: pathlib.Path,
+    view: str,
+    row: str,
+    address: str,
+    key: str,
+) -> None:
+    """A link takes Enter by itself; the page scrolls on Space unless the row takes it."""
+    from playwright.sync_api import expect
+
+    sha = _git(tmp_path, "rev-parse", "HEAD")
+    view, row, address = (text.replace("SHA", sha) for text in (view, row, address))
+    git = f"http://127.0.0.1:{dirty_git_port}/#/git"
+    page, errors = open_page(dirty_git_port)
+    page.goto(git + view)
+    graph = page.locator(".git-graph").element_handle()
+    page.locator(row).focus()
+    page.keyboard.press(key)
+    expect(page).to_have_url(git + address)
+    shown = page.locator(".git-diff-head" if "path=" in address else ".git-side-head")
+    expect(shown).to_be_visible()
+    assert graph.evaluate("g => g.isConnected")  # the page was not built anew
+    assert len(page.context.pages) == 1
+    assert errors == [], errors
+
+
+def test_a_row_that_is_a_link_looks_like_a_row(open_page: OpenPage, dirty_git_port: int) -> None:
+    """A link takes the accent colour, and a focus ring outside its box, which the graph clips."""
+    page, errors = open_page(dirty_git_port)
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/worktree")
+    page.wait_for_selector(".git-side .gf")
+    text = page.evaluate("getComputedStyle(document.body).color")
+    look = """r => { const s = getComputedStyle(r);
+      return [s.color, s.textDecorationLine, s.cursor, r.getBoundingClientRect().height]; }"""
+    for row, height in ((page.locator(".gc-row").nth(1), 30), (page.locator(".gc-wt"), 30)):
+        row.hover()
+        assert row.evaluate(look) == [text, "none", "pointer", height]
+    link = page.locator(".git-side .gf-open").first
+    link.hover()
+    assert link.evaluate(look)[:3] == [text, "none", "pointer"]
+    page.keyboard.press("Shift")  # a key first, so the focus below is a keyboard user's
+    page.locator(".gc-row").nth(1).focus()
+    ring = "getComputedStyle(document.activeElement).outlineOffset"
+    assert page.evaluate(ring) == "-2px"
+    assert errors == [], errors
+
+
 def test_arrow_keys_keep_a_phones_rows_in_view(
     open_page: OpenPage, git_port: int, tmp_path: pathlib.Path
 ) -> None:
@@ -181,8 +295,8 @@ def test_a_working_tree_rows_buttons_sit_beside_its_path_not_inside_a_button(
     page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/worktree")
     row = page.locator(".git-side .gf[data-path='b.txt']")
     row.get_by_role("button", name="Stage", exact=True).wait_for()
-    expect(page.locator(".git-side [role=button] button")).to_have_count(0)
-    expect(row.get_by_role("button", name="modified b.txt", exact=True)).to_have_count(1)
+    expect(page.locator(".git-side :is(a, [role=button]) button")).to_have_count(0)
+    expect(row.get_by_role("link", name="modified b.txt", exact=True)).to_have_count(1)
     row.click(position={"x": 4, "y": 4})  # the row's corner, away from the path
     page.wait_for_selector(".git-diff .diff")
     assert errors == [], errors
@@ -194,9 +308,9 @@ def test_the_file_steps_and_rows_are_named_in_words(open_page: OpenPage, git_por
 
     page, errors = open_page(git_port)
     page.goto(f"http://127.0.0.1:{git_port}/#/git/commit/main")
-    renamed = page.get_by_role("button", name="renamed b.txt from a.txt", exact=True)
+    renamed = page.get_by_role("link", name="renamed b.txt from a.txt", exact=True)
     expect(renamed).to_be_visible()
-    expect(page.get_by_role("button", name="modified img.bin", exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="modified img.bin", exact=True)).to_be_visible()
     hidden = "ms => ms.map(m => m.closest('[aria-hidden=true]') !== null)"
     assert page.locator(".git-side .gf .gf-st").evaluate_all(hidden) == [True, True]
     renamed.click()

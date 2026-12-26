@@ -283,7 +283,7 @@ location.hash = '#/git';
 await route(); await tick();
 assert.equal(view.querySelector('.gcmp-result'), null, 'a bare #/git restored the comparison');
 const graph = view.querySelector('.git-graph');
-await view.querySelector('.gc-row').onclick();
+await view.querySelector('.gc-row').click();
 assert.equal(location.hash, '#/git/commit/' + sha);
 assert.equal(view.querySelector('.git-graph'), graph, 'selection replaced the graph');
 location.hash = '#/git/commit/missing';
@@ -755,7 +755,7 @@ getJSON = async url => {
 location.hash = '#/git';
 await route(); await tick();
 holdRefs = true;
-const opening = view.querySelector('.gc-row').onclick();
+const opening = view.querySelector('.gc-row').click();
 await tick();
 assert.equal(location.hash, '#/git/commit/' + sha);
 assert.equal(pending.length, 1, 'the commit request did not go out');

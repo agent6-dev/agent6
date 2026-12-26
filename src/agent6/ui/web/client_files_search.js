@@ -25,7 +25,7 @@ function fileContentSearch(revision) {
         if (linked) {
           row.href = fileHash(d.rev, hit.path) + '?line=' + hit.line;
           row.onclick = event => {
-            if (!plainFileClick(event)) return;
+            if (!plainClick(event)) return;
             dialog.close();
             if (location.hash === row.hash) { event.preventDefault(); route(); }
           };

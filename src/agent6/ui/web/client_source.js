@@ -5,6 +5,24 @@
 // elements; the tabs own the state. Every rendered line carries its numbers as data
 // attributes (`data-old` and `data-new` on a diff line, `data-line` on a file line).
 
+// Whether a click has the primary button and no key, or with `shift` the Shift key alone.
+function plainClick(e, shift = false) { return e.button === 0 && !!e.shiftKey === shift && !e.ctrlKey && !e.metaKey && !e.altKey; }
+// Make a row a link, which the browser can open in a new tab: a plain click, Enter and Space `open`
+// it in place. `shifted` takes each of them with Shift. Every other click is the browser's. A row
+// without an address only opens in place.
+function rowLink(row, href, name, open, shifted) {
+  if (href) row.href = href; else row.setAttribute('role', 'link');
+  row.setAttribute('aria-label', name);
+  row.onclick = (e) => {
+    const act = plainClick(e) ? open : plainClick(e, true) ? shifted : null;
+    if (act) { e.preventDefault(); return act(); }
+  };
+  row.onkeydown = (e) => {
+    const act = e.shiftKey && shifted || open;
+    if (e.key === ' ' || e.key === 'Enter' && (act === shifted || !href)) { e.preventDefault(); return act(); }
+  };
+}
+
 // A folder tree from entries that carry a `path`. A node is { name, path, dirs: Map(name →
 // node), files: [entry] }; folders and files keep the order the entries came in.
 function buildTree(entries) {
