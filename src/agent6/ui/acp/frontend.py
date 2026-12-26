@@ -87,6 +87,70 @@ def _options(answers: tuple[str, ...], scope: str | None) -> tuple[dict[str, str
     return {entry.label: entry.answer for entry in choices}, True
 
 
+def _ask_each(
+    ask: Asker, request: operator_prompts.QuestionRequest, session_dir: pathlib.Path
+) -> operator_prompts.QuestionAnswer:
+    """Put a set of option questions to the editor, one at a time, under one deadline.
+
+    A stop or the time limit ends the set: no later question is put to the editor. A set the
+    operator had begun, with a choice or a dismissal, then keeps its answers; one that ended
+    before any answer is unanswered. A dismissed question goes on to the next one.
+
+    Args:
+        ask: The editor's prompt.
+        request: The question set, each question with options.
+        session_dir: The session directory, where another front-end files its answers.
+
+    Returns:
+        Another front-end's answers when it filed some; else the editor's, a dismissed or
+        unasked question as ""; else the unanswered outcome, whose note the model reads.
+    """
+    empty = tuple("" for _ in request.questions)
+    # One deadline for the request, or N questions wait N times the bound.
+    deadline = time.monotonic() + PERMISSION_TIMEOUT_S
+    answers: list[str] = []
+    for question in request.questions:
+        timed_out = False
+        try:
+            answer = ask(
+                question.question,
+                question.options,
+                None,
+                request.call_id,
+                lambda: (
+                    request.interrupted()
+                    or ipc_questions.question_answers_written(session_dir, request.id)
+                    or time.monotonic() >= deadline
+                ),
+            )
+        except TimeoutError:
+            answer, timed_out = None, True
+        if answer is None:
+            filed = ipc_questions.read_question_answers(session_dir, request.id, timeout_s=0.0)
+            if filed is not None:
+                return operator_prompts.QuestionAnswer(filed, "frontend")
+            stopped = request.interrupted()
+            if stopped or timed_out or time.monotonic() >= deadline:
+                if answers:
+                    break
+                if stopped:
+                    return operator_prompts.QuestionAnswer(
+                        empty,
+                        "acp",
+                        status="unanswered",
+                        note="the wait for the editor was stopped: no answer",
+                    )
+                return operator_prompts.QuestionAnswer(
+                    empty,
+                    "timeout",
+                    status="unanswered",
+                    note=f"the editor gave no answer within {PERMISSION_TIMEOUT_S:g} s:"
+                    " not queued, no answer",
+                )
+        answers.append(answer or "")
+    return operator_prompts.QuestionAnswer(tuple(answers), "acp")
+
+
 def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one place
     *,
     ask: Asker,
@@ -193,32 +257,7 @@ def acp_frontend(  # noqa: C901  # one callable per ACP capability, built in one
                     note="the editor answers only with an option, and a question offers none:"
                     " not queued, no answer",
                 )
-            # One deadline for the request, or N questions wait N times the bound.
-            deadline = time.monotonic() + PERMISSION_TIMEOUT_S
-            answers: list[str] = []
-            for question in request.questions:
-                try:
-                    answer = ask(
-                        question.question,
-                        question.options,
-                        None,
-                        request.call_id,
-                        lambda: (
-                            request.interrupted()
-                            or ipc_questions.question_answers_written(session_dir, request.id)
-                            or time.monotonic() >= deadline
-                        ),
-                    )
-                except TimeoutError:
-                    answer = None
-                if answer is None:
-                    filed = ipc_questions.read_question_answers(
-                        session_dir, request.id, timeout_s=0.0
-                    )
-                    if filed is not None:
-                        return operator_prompts.QuestionAnswer(filed, "frontend")
-                answers.append(answer or "")
-            return operator_prompts.QuestionAnswer(tuple(answers), "acp")
+            return _ask_each(ask, request, session_dir)
 
         return ask_questions
 

@@ -21,7 +21,15 @@ from agent6.app import frontend
 from agent6.app.parallel import relay
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import event_log, ipc, ipc_approvals, ipc_steer, journal_tools, process
+from agent6.sessions import (
+    event_log,
+    ipc,
+    ipc_approvals,
+    ipc_questions,
+    ipc_steer,
+    journal_tools,
+    process,
+)
 from agent6.tools import dispatch, fetch, operator_prompts, schema, tool_errors
 from agent6.ui.acp import frontend as acp_frontend
 
@@ -442,8 +450,168 @@ def test_a_multi_question_ask_shares_one_deadline(
             call_id=1,
         )
     )
-    assert held == [True, True]
-    assert (answer.answers, answer.source) == (("", ""), "acp")
+    # The time limit ends the set: the second question is not put to the editor.
+    assert held == [True]
+    assert (answer.answers, answer.source, answer.status) == (("", ""), "timeout", "unanswered")
+    assert answer.note == "the editor gave no answer within 0 s: not queued, no answer"
+
+
+_THEME: dict[str, object] = {"question": "Theme?", "options": ["dark", "light"]}
+_FONT: dict[str, object] = {"question": "Font?", "options": ["mono", "serif"]}
+
+
+def _questions(
+    tmp_path: pathlib.Path, *steps: object, asked: tuple[dict[str, object], ...] = (_THEME,)
+) -> tuple[dict[str, object], dict[str, object], int]:
+    """Put questions to an editor through the real gate, as the `ask_user` tool does.
+
+    Each step is what the editor does with one question: a string chooses that option, None
+    dismisses the question, an exception class is raised, and a callable runs and then
+    dismisses.
+
+    Returns:
+        The tool result the model reads, the journal's `question.answer` row, and how many
+        questions reached the editor.
+    """
+    script = list(steps)
+    reached = 0
+
+    def _ask(
+        _prompt: str,
+        _options: tuple[str, ...],
+        _standing: bool | None,
+        _call_id: int | None,
+        until: Callable[[], bool] | None = None,
+    ) -> str | None:
+        nonlocal reached
+        reached += 1
+        step = script.pop(0)
+        if isinstance(step, type) and issubclass(step, Exception):
+            raise step
+        if callable(step):
+            step()
+            assert until is not None and until()
+            return None
+        assert step is None or isinstance(step, str)
+        return step
+
+    front = acp_frontend.acp_frontend(
+        say=lambda _line: None,
+        ask=_ask,
+        capabilities=frontend.FrontendCapabilities(can_ask=True),
+        agent6_exe=lambda: "agent6",
+        spawn_detached_resume=lambda _cwd, _rid, _flags: "",
+    )
+    process.write_worker_pid(tmp_path, os.getpid(), execution="e1")
+    dispatcher = dispatch.ToolDispatcher(
+        root=tmp_path,
+        config=config_model.Config(),
+        session_dir=tmp_path,
+        prompts=_prompts(front, tmp_path),
+        execution_id="e1",
+    )
+    result = dispatcher.dispatch("ask_user", {"questions": list(asked)}).to_wire()
+    (row,) = [r for r in _journal(tmp_path / "logs.jsonl") if r["type"] == "question.answer"]
+    return result, row, reached
+
+
+def test_a_dismissed_question_is_an_answer_with_a_blank(tmp_path: pathlib.Path) -> None:
+    """The operator saw the question and chose nothing: `answered`, as a skip elsewhere is."""
+    result, row, _ = _questions(tmp_path, None)
+    assert result == {"id": "question-1", "status": "answered", "answers": [""]}
+    assert (row["source"], row["unseen"], row["answers"]) == ("acp", False, [""])
+
+
+def test_a_question_a_stop_ended_is_unanswered(tmp_path: pathlib.Path) -> None:
+    """A stop read `answered` with a blank, as if the operator had chosen to say nothing."""
+
+    def stop() -> None:
+        assert ipc.request_stop(tmp_path, "e1", now=True)
+
+    result, row, _ = _questions(tmp_path, stop)
+    assert result == {
+        "id": "question-1",
+        "status": "unanswered",
+        "answers": [""],
+        "note": "the wait for the editor was stopped: no answer",
+    }
+    assert (row["source"], row["unseen"], row["answers"]) == ("acp", True, [""])
+
+
+@pytest.mark.parametrize("limit", ["the editor's own", "the shared deadline"])
+def test_a_question_the_time_limit_ended_is_unanswered(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    """A timeout read `answered` with a blank and `source: acp`; an approval's reads `timeout`."""
+    seconds = "300"
+    step: object = TimeoutError
+    if limit == "the shared deadline":
+        monkeypatch.setattr(acp_frontend, "PERMISSION_TIMEOUT_S", 0.0)
+        seconds, step = "0", lambda: None
+    result, row, _ = _questions(tmp_path, step)
+    assert result == {
+        "id": "question-1",
+        "status": "unanswered",
+        "answers": [""],
+        "note": f"the editor gave no answer within {seconds} s: not queued, no answer",
+    }
+    assert (row["source"], row["unseen"], row["answers"]) == ("timeout", True, [""])
+
+
+@pytest.mark.parametrize("first", ["dark", None], ids=["a choice", "a dismissal"])
+@pytest.mark.parametrize("ended_by", ["time limit", "stop"])
+def test_a_set_the_operator_had_begun_keeps_its_answers(
+    tmp_path: pathlib.Path, first: str | None, ended_by: str
+) -> None:
+    """A stop or the time limit after a first answer leaves the row an answered set had."""
+
+    def stop() -> None:
+        assert ipc.request_stop(tmp_path, "e1", now=True)
+
+    second: object = TimeoutError if ended_by == "time limit" else stop
+    result, row, reached = _questions(tmp_path, first, second, asked=(_THEME, _FONT, _THEME))
+    answers = [first or "", "", ""]
+    assert result == {"id": "question-1", "status": "answered", "answers": answers}
+    assert (row["source"], row["unseen"], row["answers"]) == ("acp", False, answers)
+    # The stop or the time limit ended the set: the third question reached nobody.
+    assert reached == 2
+
+
+def test_a_dismissal_and_then_a_choice_are_both_answers(tmp_path: pathlib.Path) -> None:
+    result, row, reached = _questions(tmp_path, None, "serif", asked=(_THEME, _FONT))
+    assert result == {"id": "question-1", "status": "answered", "answers": ["", "serif"]}
+    assert (row["source"], row["unseen"], reached) == ("acp", False, 2)
+
+
+@pytest.mark.parametrize("ended_by", ["time limit", "stop"])
+def test_a_stop_or_the_time_limit_ends_the_set_at_its_first_question(
+    tmp_path: pathlib.Path, ended_by: str
+) -> None:
+    """No later question is put to the editor, and every answer is a blank."""
+
+    def stop() -> None:
+        assert ipc.request_stop(tmp_path, "e1", now=True)
+
+    step: object = TimeoutError if ended_by == "time limit" else stop
+    result, row, reached = _questions(tmp_path, step, asked=(_THEME, _FONT))
+    assert (result["status"], result["answers"], reached) == ("unanswered", ["", ""], 1)
+    assert (row["source"], row["unseen"]) == (
+        ("timeout", True) if ended_by == "time limit" else ("acp", True)
+    )
+
+
+def test_an_answer_from_another_front_end_wins_at_the_moment_of_a_stop(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The web's answer and a stop land together: the answer stands, as before."""
+
+    def answer_then_stop() -> None:
+        assert ipc_questions.write_question_answers(tmp_path, "question-1", ["light"])
+        assert ipc.request_stop(tmp_path, "e1", now=True)
+
+    result, row, _ = _questions(tmp_path, answer_then_stop)
+    assert result == {"id": "question-1", "status": "answered", "answers": ["light"]}
+    assert (row["source"], row["unseen"]) == ("frontend", False)
 
 
 def test_the_editor_is_the_attached_front_end_while_the_run_executes(
