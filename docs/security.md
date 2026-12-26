@@ -357,6 +357,7 @@ Each must be a character or block device on the host, named with no link on its 
   PID 1 runs with an empty environment; dumpable 0 and the capability drop protect sensitive entries such as `/proc/1/environ`.
 - `partial` grants no `/proc`, `/dev/shm` or `/dev/pts` by default.
   Tools that need them (`ps`, Python multiprocessing using shared memory, pseudo-terminal allocation) lack the corresponding facilities.
+  Firefox and Chromium do not start without `/proc`.
 
 Both levels clear command capabilities between fork and exec, even with `--allow-root`.
 Landlock grants `MakeChar` and `MakeBlock` nowhere; seccomp also blocks device creation.
@@ -375,7 +376,7 @@ Other calls pass the filter except for three argument checks that also return `E
 - `mknod` and `mknodat` cannot create character or block devices.
 - Modes with `S_ISUID` or `S_ISGID` fail on chmod calls (including `fchmodat2`), `creat`, `mknod`, `mknodat` and `open` or `openat` with `O_CREAT` or `O_TMPFILE`.
   Ordinary chmod passes.
-- A command cannot make a user namespace: `clone` with `CLONE_NEWUSER` fails, and `clone3`, whose flags the filter cannot read, returns `ENOSYS`; Chromium needs `--no-sandbox` for this reason, and Firefox runs.
+- A command cannot make a user namespace: `clone` with `CLONE_NEWUSER` fails, and `clone3`, whose flags the filter cannot read, returns `ENOSYS`; Chromium needs `--no-sandbox` for this reason, and Firefox needs no flag.
 
 `openat2` puts the mode behind a pointer the filter cannot inspect.
 A setuid bit created this way remains on the host inode, owned by the operator, including root with [the root opt-in](#4-commands-and-environment).
