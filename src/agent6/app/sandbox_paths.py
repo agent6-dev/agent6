@@ -101,8 +101,7 @@ def _grant_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row
         Row(
             "--",
             d.path,
-            f"{d.key}: not granted on its own because"
-            f" {'a link on its way sits' if d.via_link else 'it sits'} inside {d.region},"
+            f"{d.key}: not granted on its own because it sits inside {d.region},"
             " which jailed commands write",
         )
         for d in grants.dropped

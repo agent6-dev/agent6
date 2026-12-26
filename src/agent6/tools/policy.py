@@ -12,7 +12,7 @@ import os
 import pathlib
 import stat
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from agent6 import child_env, kinds, path_safety, paths
@@ -167,6 +167,103 @@ def jail_home_refusal(home: pathlib.Path) -> str | None:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class LinkStop:
+    """The link that stopped a walk.
+
+    Attributes:
+        link: The link, in the folder the walk met it in.
+        target: The path it names, made absolute.
+    """
+
+    link: pathlib.Path
+    target: pathlib.Path
+
+
+def system_link(folder: pathlib.Path, link: pathlib.Path) -> bool:
+    """Return whether the system keeps the user from changing a link.
+
+    `os.access` is the kernel's own answer: it covers group membership, access lists and a
+    read-only mount. It says root can write, so a run as root follows no link.
+
+    Args:
+        folder: The folder that holds the link, every link on its own path followed.
+        link: The link.
+
+    Returns:
+        True when root owns the link and the folder, and the user cannot write the folder.
+    """
+    try:
+        owners = (os.lstat(link).st_uid, os.lstat(folder).st_uid)
+    except OSError:
+        return False
+    return owners == (0, 0) and not os.access(folder, os.W_OK)
+
+
+def walk_links(
+    path: pathlib.Path, follows: Callable[[pathlib.Path, pathlib.Path], bool] = system_link
+) -> pathlib.Path | LinkStop:
+    """Resolve a path from its root, part by part, through each link `follows` accepts.
+
+    Args:
+        path: The path, `~` expanded.
+        follows: Whether to follow a link, asked with its folder and the link.
+
+    Returns:
+        The resolved path, a part that does not exist kept as spelled; or the first link that
+        `follows` refuses, or the 41st link met.
+    """
+    at = pathlib.Path(path.anchor)
+    ahead = [*reversed(path.parts[1:] if path.anchor else path.parts)]
+    followed = 0
+    while ahead:
+        name = ahead.pop()
+        if name == "..":
+            at = at.parent
+            continue
+        step = at / name
+        try:
+            target = pathlib.PurePosixPath(step.readlink())
+        except OSError:
+            at = step  # no link
+            continue
+        # The kernel gives up after 40 links too.
+        if followed == 40 or not follows(at, step):
+            return LinkStop(step, pathlib.Path(os.path.normpath(at / target)))
+        followed += 1
+        if target.is_absolute():
+            at = pathlib.Path(target.anchor)
+        ahead += reversed(target.parts[1:] if target.is_absolute() else target.parts)
+    return at
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class StoppedGrant:
+    """A configured path in no grant, because the user can change a link on its way.
+
+    Attributes:
+        key: The dotted config key that lists it.
+        entry: The entry as configured.
+        link: The link.
+        target: The path the link names, made absolute.
+        real: The path the whole entry resolves to.
+    """
+
+    key: str
+    entry: str
+    link: pathlib.Path
+    target: pathlib.Path
+    real: pathlib.Path
+
+    def line(self) -> str:
+        """Return the refusal a start gives for the entry."""
+        return (
+            f"{self.key} entry {self.entry} goes through a link you can change: {self.link} ->"
+            f" {self.target}. A changed link would decide what commands reach. Set the entry to"
+            f" the path it leads to: {self.real}."
+        )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class DroppedGrant:
     """A configured grant a run leaves out.
 
@@ -175,7 +272,6 @@ class DroppedGrant:
         path: The configured path.
         real: The path it resolves to.
         region: The writable region it sits inside, where a jailed command can re-point it.
-        via_link: Only a link on the way to it sits in the region; the grant ends outside.
         shared: The region is one another state of the machine writes, not this run's own.
     """
 
@@ -183,7 +279,6 @@ class DroppedGrant:
     path: pathlib.Path
     real: pathlib.Path
     region: pathlib.Path
-    via_link: bool = False
     shared: bool = False
 
     def line(self) -> str:
@@ -194,12 +289,6 @@ class DroppedGrant:
         else:
             who = "this run's commands" if self.region == HOST_TMP else "jailed commands"
         pin = " Set sandbox.isolation = 'full' to keep it." if self.region == HOST_TMP else ""
-        if self.via_link:
-            return (
-                f"{self.key} entry {self.path}{where} is not granted: a link on its"
-                f" way sits inside {self.region}, which {who} write, so a command"
-                f" could point it anywhere. Grant {self.real} by its own path.{pin}"
-            )
         if self.real == self.region:
             return (
                 f"{self.key} entry {self.path}{where} is not granted on its own: it is"
@@ -234,11 +323,13 @@ class Grants:
         read: Each read grant kept, as (configured path, resolved path).
         write: Each write grant kept, the same way.
         dropped: The grants left out.
+        stopped: The entries in no grant, which a start refuses.
     """
 
     read: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
     write: tuple[tuple[pathlib.Path, pathlib.Path], ...] = ()
     dropped: tuple[DroppedGrant, ...] = ()
+    stopped: tuple[StoppedGrant, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -286,37 +377,6 @@ def write_grants(
     return tuple(out)
 
 
-def link_region(path: pathlib.Path, regions: tuple[pathlib.Path, ...]) -> pathlib.Path | None:
-    """Return the first writable region holding a link on the way to a path.
-
-    Args:
-        path: The configured path, `~` expanded.
-        regions: The resolved writable regions.
-
-    Returns:
-        The region, or None if commands cannot redirect a link.
-    """
-    dirs: list[pathlib.Path] = []
-    current = pathlib.Path(path.anchor)
-    pending = list(path.parts[1:])
-    # The kernel gives up after 40 links too.
-    while pending and len(dirs) <= 40:
-        name = pending.pop(0)
-        step = current.parent if name == ".." else current / name
-        if not step.is_symlink():
-            current = step
-            continue
-        try:
-            target = pathlib.PurePosixPath(step.readlink())
-        except OSError:
-            break
-        dirs.append(current)
-        if target.is_absolute():
-            current = pathlib.Path(target.anchor)
-        pending = [*(target.parts[1:] if target.is_absolute() else target.parts), *pending]
-    return next((w for w in regions if any(path_safety.path_within(d, w) for d in dirs)), None)
-
-
 def resolved_isolation(requested: str) -> str:
     """Return the level the run would get on this host; an unhonourable one as requested."""
     if requested in ("none", "container"):
@@ -336,13 +396,15 @@ def resolve_grants(
 ) -> Grants:
     """Resolve `sandbox.extra_read_paths` and `extra_write_paths`, once for a run.
 
+    An entry resolves through `walk_links`. One that goes through a link the user can change is
+    stopped, and is in no grant: whoever changes the link would decide what the grant names.
+
     A grant spelled or resolving inside a region the run writes (the workspace root, a write
-    grant), or that is one of them under another name, or reached through a link that sits in
-    one, is dropped: a jailed command can swap a component there for a symlink out of every
-    grant, and an alias of the workspace would be bound without its read-only `.git`. `/tmp`
-    is such a region unless the run would be `full` on this host, where `/tmp` is private.
-    Jailed commands still reach a dropped grant's contents through `/tmp`; file tools do not.
-    A grant elsewhere resolves as the operator linked it.
+    grant), or that is one of them under another name, is dropped: a jailed command can swap a
+    component there for a symlink out of every grant, and an alias of the workspace would be
+    bound without its read-only `.git`. `/tmp` is such a region unless the run would be `full`
+    on this host, where `/tmp` is private. Jailed commands still reach a dropped grant's
+    contents through `/tmp`; file tools do not.
 
     A region another state of the same machine writes counts the same way, since that state's
     commands plant links there too; the region itself stays grantable, because replacing it
@@ -356,7 +418,7 @@ def resolve_grants(
         shared_writes: The write regions the machine's other states hold.
 
     Returns:
-        The grants kept, each with its resolved path, and the grants dropped.
+        The grants kept, each with its resolved path, the grants dropped and the entries stopped.
     """
     sb = config.sandbox
     # Each group: the dotted key that lists it, whether it grants writes, its entries.
@@ -373,32 +435,49 @@ def resolve_grants(
     fixed = (root.resolve(),)
     if resolved_isolation(sb.isolation) != "full":
         fixed += (HOST_TMP,)
+    stopped: list[StoppedGrant] = []
+    # Per entry that stands: key, writes, path, what the path and each folder above it resolve to.
+    walked: list[tuple[str, bool, pathlib.Path, tuple[pathlib.Path, ...]]] = []
+    for key, writes, listed in groups:
+        for entry in listed:
+            path = pathlib.Path(entry).expanduser()
+            ends = [walk_links(step) for step in (path, *path.parents)]
+            if isinstance(stop := ends[0], LinkStop):
+                # The advice alone follows the link: the path to write in the entry's place.
+                stopped.append(StoppedGrant(key, entry, stop.link, stop.target, path.resolve()))
+            else:
+                reals = tuple(end for end in ends if isinstance(end, pathlib.Path))
+                walked.append((key, writes, path, reals))
     # Two passes: a write grant the fixed regions drop is no region for the others, so a
     # grant of its target's child is not shadowed by a region the run never holds.
-    write_grants = [
-        pathlib.Path(p).expanduser() for _key, writes, entries in groups if writes for p in entries
-    ]
-    surviving = tuple(w.resolve() for w in write_grants if dropped_by(w, True, fixed, root) is None)
+    surviving = tuple(
+        inside[0]
+        for _key, writes, path, inside in walked
+        if writes and dropped_by(path, inside, True, fixed) is None
+    )
     own = (*fixed, *surviving)
     shared = tuple(s for s in (p.resolve() for p in shared_writes) if s not in own)
     regions = (*own, *shared)
     kept: dict[bool, list[tuple[pathlib.Path, pathlib.Path]]] = {False: [], True: []}
     dropped: list[DroppedGrant] = []
-    for key, writes, listed in groups:
-        for grant in listed:
-            path = pathlib.Path(grant).expanduser()
-            if (drop := dropped_by(path, writes, regions, root, shared=shared)) is not None:
-                dropped.append(dataclasses.replace(drop, key=key))
-            else:
-                kept[writes].append((path, path.resolve()))
-    return Grants(read=tuple(kept[False]), write=tuple(kept[True]), dropped=tuple(dropped))
+    for key, writes, path, inside in walked:
+        if (drop := dropped_by(path, inside, writes, regions, shared=shared)) is not None:
+            dropped.append(dataclasses.replace(drop, key=key))
+        else:
+            kept[writes].append((path, inside[0]))
+    return Grants(
+        read=tuple(kept[False]),
+        write=tuple(kept[True]),
+        dropped=tuple(dropped),
+        stopped=tuple(stopped),
+    )
 
 
 def dropped_by(
     path: pathlib.Path,
+    inside: Sequence[pathlib.Path],
     writes: bool,
     regions: tuple[pathlib.Path, ...],
-    root: pathlib.Path,
     *,
     shared: tuple[pathlib.Path, ...] = (),
 ) -> DroppedGrant | None:
@@ -406,30 +485,26 @@ def dropped_by(
 
     Args:
         path: The configured grant, `~` expanded.
+        inside: The path it resolves to, then the path each folder above it, as spelled,
+            resolves to.
         writes: The grant is a write grant.
         regions: The resolved writable regions, the workspace root first.
-        root: The workspace root, named when a link's region is unknown.
         shared: The regions among them that other states write, not this run.
 
     Returns:
         The drop with an empty key, which the caller fills; None when the grant stands.
     """
-    real = path.resolve()
+    real = inside[0]
     # Inside a region by its spelling (an ancestor resolves into one) or by its target, or
     # the region itself under another name; a write grant is not inside itself, and a grant
     # of a region another state writes is that region.
-    inside = (real, *(step.resolve() for step in path.parents))
     others = tuple(
         w for w in regions if not (w == real and w != regions[0] and (writes or w in shared))
     )
     region = next((w for w in others if any(path_safety.path_within(p, w) for p in inside)), None)
-    linked = None if region is not None else link_region(path, regions)
-    if region is None and linked is None:
+    if region is None:
         return None
-    hit = region or linked or root
-    return DroppedGrant(
-        key="", path=path, real=real, region=hit, via_link=region is None, shared=hit in shared
-    )
+    return DroppedGrant(key="", path=path, real=real, region=region, shared=region in shared)
 
 
 def workspace_for(

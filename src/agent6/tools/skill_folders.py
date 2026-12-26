@@ -159,7 +159,6 @@ def _reach(
     denied: Sequence[pathlib.Path],
     regions: tuple[pathlib.Path, ...],
     shared: tuple[pathlib.Path, ...],
-    root: pathlib.Path,
 ) -> Reach:
     """Return one skill's reach under a jail.
 
@@ -168,7 +167,6 @@ def _reach(
         denied: The resolved trees hidden from the run.
         regions: The resolved writable regions, the workspace first.
         shared: The regions among them that other states write, not this session.
-        root: The workspace root.
 
     Returns:
         The folder and its grants, or the reason commands cannot reach it.
@@ -176,18 +174,40 @@ def _reach(
     folder = spelled.resolve()
     if any(path_safety.path_within(folder, tree) for tree in denied):
         return Reach(note=_NO_REACH + "it is under a path hidden from this run")
-    # A grant on a way commands can re-point follows the link they plant, as a config grant would.
-    drop = policy.dropped_by(spelled, False, regions, root, shared=shared)
-    if drop is None:
+    inside = (folder, *(step.resolve() for step in spelled.parents))
+    drop = policy.dropped_by(spelled, inside, False, regions, shared=shared)
+    # A grant on a way commands can re-point follows the link they plant.
+    through = drop.region if drop is not None else _link_region(spelled, regions)
+    if through is None:
         # Under `full` a grant on a region inside the folder would bind it read-only.
         return _granted(folder, (*denied, *regions))
-    if not (drop.via_link or drop.shared) and path_safety.path_within(folder, drop.region):
+    if drop is not None and not drop.shared and path_safety.path_within(folder, drop.region):
         # Part of a region the session's commands hold, under that region's own rule.
         return Reach(dir=folder)
     return Reach(
-        note=f"{_NO_REACH}its path passes through {drop.region}, which commands write, so it"
+        note=f"{_NO_REACH}its path passes through {through}, which commands write, so it"
         " gets no grant of its own"
     )
+
+
+def _link_region(path: pathlib.Path, regions: tuple[pathlib.Path, ...]) -> pathlib.Path | None:
+    """Return the first writable region holding a link on the way to a path.
+
+    Args:
+        path: The path as spelled, `~` expanded.
+        regions: The resolved writable regions.
+
+    Returns:
+        The region, or None if commands cannot redirect a link.
+    """
+    folders: list[pathlib.Path] = []
+
+    def follow(folder: pathlib.Path, _link: pathlib.Path) -> bool:
+        folders.append(folder)
+        return True
+
+    policy.walk_links(path, follow)
+    return next((w for w in regions if any(path_safety.path_within(d, w) for d in folders)), None)
 
 
 def resolve(
@@ -228,7 +248,7 @@ def resolve(
     shared = tuple(s for s in (p.resolve() for p in shared_writes) if s not in own)
     denied, regions = _denied(config), (*own, *shared)
     return SessionReach(
-        {skill.name: _reach(skill.dir, denied, regions, shared, root) for skill in listed}
+        {skill.name: _reach(skill.dir, denied, regions, shared) for skill in listed}
     )
 
 
@@ -373,7 +393,7 @@ def write_warnings(
         folder = pathlib.Path(spelled).expanduser()
         if any(path_safety.path_within(folder.resolve(), tree) for tree in denied):
             continue
-        if (reason := _written(folder, regions, root)) is not None:
+        if (reason := _written(folder, regions)) is not None:
             whole, why = reason
             part, there = ("", "") if whole else ("part of ", " there")
             out.append(
@@ -389,9 +409,7 @@ def write_warnings(
             (noun, line)
             for found_dir, marker, kind in found
             if folder in (found_dir, found_dir.parent)
-            for line in _item_warnings(
-                found_dir, marker, kind, folder, later, regions, denied, root
-            )
+            for line in _item_warnings(found_dir, marker, kind, folder, later, regions, denied)
         ]
     return tuple(out)
 
@@ -404,7 +422,6 @@ def _item_warnings(
     later: str,
     regions: Mapping[pathlib.Path, tuple[str, str]],
     denied: Sequence[pathlib.Path],
-    root: pathlib.Path,
 ) -> list[str]:
     """Return a warning for each link discovery follows to an item that leads where commands write.
 
@@ -418,7 +435,6 @@ def _item_warnings(
         later: What a later run does with what a command wrote.
         regions: The writable regions, as `_written` takes them.
         denied: The resolved trees hidden from the run.
-        root: The workspace root.
 
     Returns:
         The warnings, the item's folder first.
@@ -430,7 +446,7 @@ def _item_warnings(
         real = path.resolve()
         if any(path_safety.path_within(real, tree) for tree in denied):
             continue
-        if (reason := _written(path, regions, root)) is None:
+        if (reason := _written(path, regions)) is None:
             continue
         whole, why = reason
         part = "" if whole else "part of "
@@ -444,9 +460,7 @@ def _item_warnings(
 
 
 def _written(
-    folder: pathlib.Path,
-    regions: Mapping[pathlib.Path, tuple[str, str]],
-    root: pathlib.Path,
+    folder: pathlib.Path, regions: Mapping[pathlib.Path, tuple[str, str]]
 ) -> tuple[bool, str] | None:
     """Return whether commands write a folder whole, and why; None when they write none of it.
 
@@ -457,7 +471,6 @@ def _written(
         folder: The folder as configured, `~` expanded.
         regions: Each resolved writable region, the workspace first, with the reason it gives
             for a folder inside it and for a folder it lies inside.
-        root: The workspace root.
 
     Returns:
         True with the reason for a folder written whole, False with it for one written in part.
@@ -465,9 +478,9 @@ def _written(
     reals = tuple(regions)
     # Spelling a sibling as workspace/../skills can rule out a grant without making it writable.
     real = folder.resolve()
-    if (drop := policy.dropped_by(real, False, reals, root)) is not None:
+    if (drop := policy.dropped_by(real, (real, *real.parents), False, reals)) is not None:
         return True, regions[drop.region][0]
-    if folder != real and (linked := policy.link_region(folder, reals)) is not None:
+    if folder != real and (linked := _link_region(folder, reals)) is not None:
         return True, f"a link on its way sits inside {linked}"
     held = _inside(real, reals)
     return (False, regions[held[0]][1]) if held else None

@@ -253,14 +253,17 @@ def test_a_grant_repointed_below_a_write_grant_is_dropped(tmp_path: pathlib.Path
             ws.resolve_read(str(path))
 
 
-def test_a_grant_through_an_operator_link_outside_every_writable_region_resolves(
-    tmp_path: pathlib.Path,
+def test_a_grant_through_a_link_of_the_systems_outside_every_writable_region_resolves(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Dropping a re-pointable grant must not cost a grant at a symlinked toolchain dir."""
+    from tests import link_env
+
     real, link = tmp_path / "toolchain-1.2", tmp_path / "toolchain"
     real.mkdir()
     (real / "VERSION").write_text("1.2\n", encoding="utf-8")
     link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
     (tmp_path / "shared").mkdir()
     ws = _granted(tmp_path, link, tmp_path / "shared")
     assert path_safety.read_contained(ws.resolve_read(str(link / "VERSION"))) == "1.2\n"

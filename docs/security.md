@@ -256,6 +256,9 @@ Under `partial` a command can still pass work to a host daemon ([threat model](#
 
 `sandbox.extra_read_paths` and `sandbox.extra_write_paths` add paths to the corresponding sets.
 [File access](#3-file-access) explains which grants survive resolution at run start.
+agent6 follows a link in a granted path only where root owns the link and its folder and you cannot write that folder.
+Any other link refuses the start, which names the link and the path to set in the entry's place.
+A path inside a folder that another running session can write can become a link between agent6's check and the mount.
 Repointing a link during the run cannot redirect a grant: `partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name on each launch.
 For example, under `full`, `/opt/tool` still shows `/opt/tool-1.2` after the link changes.
 
@@ -475,12 +478,11 @@ All other paths resolve through `Workspace`:
 - The boundary comes from config values
     - a degradation (`auto` falling back to `partial` or `none`, a host with no jail) never widens it; under `none` `sandbox.isolation` it is the only boundary
 - A grant is resolved once per run, and the file tools and every jail launch hold that resolved path
+    - a grant whose path goes through a link you can change refuses the start, at every `sandbox.isolation` ([Grants and precedence](#grants-and-precedence))
     - a grant spelled inside the workspace root or a write grant, or resolving into one, is dropped: a jailed command can re-point it there.
-      The run names each dropped grant in one line at its start, and the region still covers what the grant held
-    - a grant reached through a link that sits in one of those regions is dropped too, though it ends outside: a command of one run could point the link elsewhere for the next.
-      Its line says to grant the target by its own path.
+      The run names each dropped grant in one line at its start, and the region still covers what the grant held.
       `/tmp` counts as one of those regions under any `sandbox.isolation` but `full`, and the file tools then lose what a grant there held
-    - an MCP server's own `extra_read_paths` and `extra_write_paths` (`[mcp.servers.<name>.sandbox]`) follow the same rule, resolved once when the server is spawned; a dropped one is named at run start under its own key
+    - an MCP server's own `extra_read_paths` and `extra_write_paths` (`[mcp.servers.<name>.sandbox]`) follow the same rules, resolved once when the server is spawned; a dropped one is named at run start under its own key
     - `agent6 check sandbox` lists each grant by its resolved path, with the configured spelling when the two differ, and each dropped grant with the region it sits in
 - A denied path is refused with the reason
     - `list_dir` drops the entry and reports `hidden: N`
@@ -1518,7 +1520,8 @@ A machine can keep agents on the provider API while one reviewed, fixed-argv `to
     - the ceiling is read from one load of your layers (defaults, global, repo, preset, `--config FILE`), never from a config the machine file has merged into
     - a path grant is at or below one of yours, compared by real path, so a symlink out of your tree is refused
     - a state's grants are judged against the workspace, the union of the machine's and states' resolved write grants, and host `/tmp` if any runs off `full` `sandbox.isolation`, not the operator ceiling.
-      A grant below such a region, or reached through a link inside one, refuses `machine check` and machine start, since a state writing the region can point it anywhere; the region itself may be granted.
+      A grant below such a region refuses `machine check` and machine start, since a state writing the region can point it anywhere; the region itself may be granted.
+      A grant through a link you can change refuses them too ([Grants and precedence](#grants-and-precedence)).
     - a wider value refuses at `machine check` and at machine start, naming the state and the key
     - the other operator-only tables and leaves are rejected at load ([the list](state-machines.md#machine-config-overlay-config))
 - One resolved config per state feeds both enforcement sites: a `tool` state's jail, and an `agent` state's subprocess (its in-process file tools and its jailed commands)

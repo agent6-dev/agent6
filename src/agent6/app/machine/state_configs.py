@@ -30,7 +30,7 @@ class ConfigWidenedError(validation.ConfigError):
     """A machine config exceeds an operator bound.
 
     A key set wider than the operator's config, or a grant the machine cannot bind safely: one
-    below a region another state writes, or reached through a link inside one.
+    that goes through a link the user can change, or one below a region another state writes.
 
     Attributes:
         problems: One line per key or grant, each naming its table, the values and the remedy.
@@ -512,8 +512,9 @@ def shared_write_regions(configs: MachineConfigs, cwd: pathlib.Path) -> tuple[pa
 def unsafe_grants(configs: MachineConfigs, cwd: pathlib.Path) -> list[str]:
     """Return one line per state grant the machine cannot bind safely.
 
-    A run drops such a grant with a warning at its start; a machine runs unattended, so it
-    refuses before any state runs.
+    A run refuses an entry that goes through a link the user can change, and drops a grant
+    inside a region its commands write with a warning at its start; a machine runs unattended,
+    so it refuses both before any state runs.
 
     Args:
         configs: The run's resolved configs.
@@ -524,12 +525,11 @@ def unsafe_grants(configs: MachineConfigs, cwd: pathlib.Path) -> list[str]:
     """
     shared = shared_write_regions(configs, cwd)
     return [
-        f"{label}{dropped.line()}"
+        f"{label}{unsafe.line()}"
         for label, resolved in labelled_configs(configs)
         if resolved is not configs.operator
-        for dropped in tools_policy.resolve_grants(
-            resolved.config, cwd, shared_writes=shared
-        ).dropped
+        for grants in (tools_policy.resolve_grants(resolved.config, cwd, shared_writes=shared),)
+        for unsafe in (*grants.stopped, *grants.dropped)
     ]
 
 

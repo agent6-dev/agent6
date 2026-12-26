@@ -20,6 +20,7 @@ from agent6.config import git_config, sandbox_config
 from agent6.config import model as config_model
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy
+from tests import link_env
 
 
 @pytest.fixture(autouse=True)
@@ -255,6 +256,7 @@ def test_run_checks_path_folders_of_a_linked_grant_where_full_binds_it(
     real, link = home / "tool-1.2", home / "tool"
     (real / "bin").mkdir(parents=True)
     link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", f"/usr/bin:{link / 'bin'}:{real / 'bin'}")
     granted = sandbox_config.SandboxConfig(isolation="full", extra_read_paths=(str(link),))
@@ -946,7 +948,7 @@ def test_a_run_start_prints_the_home_grant_warning(
 def test_a_grant_whose_target_sits_in_the_workspace_is_dropped_and_the_run_says_so(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An operator's link outside the workspace, pointing into it, was bound as it resolved.
+    """A link outside the workspace, pointing into it, was bound as it resolved.
 
     A jailed command writes the workspace, so it can swap the target for a link out of every
     grant. The grant is dropped from the file tools and the jail, and the run names it once.
@@ -955,6 +957,7 @@ def test_a_grant_whose_target_sits_in_the_workspace_is_dropped_and_the_run_says_
     repo, link = tmp_path / "repo", tmp_path / "link"
     (repo / "data").mkdir(parents=True)
     link.symlink_to(repo / "data", target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
     cfg = config_model.Config.model_validate({"sandbox": {"extra_read_paths": [str(link)]}})
     built = policy.jail_policy(repo, cfg, "full", ("true",))
     assert link not in built.extra_ro_paths

@@ -721,6 +721,28 @@ def test_a_state_grant_under_a_region_the_machine_writes_is_refused_by_name(
     assert state_configs.shared_write_regions(configs, tmp_path) == (pathlib.Path("/srv/outbox"),)
 
 
+def test_a_state_grant_through_a_link_the_user_can_change_is_refused_by_name(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`scan` read through the operator's own link, and bound where it led at each start."""
+    monkeypatch.chdir(tmp_path)
+    env = dataclasses.replace(detect.probed_environment(), userns_supported=True)
+    real, link = tmp_path / "srv" / "real", tmp_path / "srv" / "inbox"
+    real.mkdir(parents=True)
+    link.symlink_to(real, target_is_directory=True)
+    _operator(OPERATOR.replace('"/srv/inbox"', f'"{link}"'))
+    linked = MACHINE.replace('extra_read_paths = ["/srv/inbox"]', f'extra_read_paths = ["{link}"]')
+    with pytest.raises(state_configs.ConfigWidenedError) as refused:
+        state_configs.resolve_configs(
+            semantics.load_machine(_write(tmp_path, linked)), tmp_path, env
+        )
+    assert str(refused.value) == (
+        f"[states.scan.config]: sandbox.extra_read_paths entry {link} goes through a link you"
+        f" can change: {link} -> {real}. A changed link would decide what commands reach. Set"
+        f" the entry to the path it leads to: {real}."
+    )
+
+
 def test_a_grant_under_the_hosts_tmp_is_refused_when_any_state_writes_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -23,7 +23,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import detect, jail
 from agent6.tools import policy
 from agent6.ui.cli import check_cmds
-from tests import jail_cases
+from tests import jail_cases, link_env
 
 pytestmark = pytest.mark.parametrize("level", jail_cases.CONFINED)
 
@@ -247,7 +247,11 @@ def test_a_path_folder_is_searched_where_the_level_shows_each_link_to_it(
 
 @pytest.mark.parametrize("linked", [False, True])
 def test_a_link_into_a_read_grant_runs(
-    level: kinds.IsolationLevel, bins: pathlib.Path, shm: pathlib.Path, linked: bool
+    level: kinds.IsolationLevel,
+    bins: pathlib.Path,
+    shm: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    linked: bool,
 ) -> None:
     """A linked grant has its configured name in a `full` jail, and that name is no link there."""
     real = _tool(shm / "tool-1.2" / "bin").parents[1]
@@ -255,18 +259,23 @@ def test_a_link_into_a_read_grant_runs(
     if linked:
         grant = shm / "tool"
         grant.symlink_to(real, target_is_directory=True)
+        link_env.system_links(monkeypatch, grant)
     link = bins / "gate-tool"
     link.symlink_to(grant / "bin" / "gate-tool")
     assert _ask(level, "gate-tool", grant) == _Told("PASS", f"resolves to {link}", [], "ran\n")
 
 
 def test_a_link_inside_a_linked_grant_to_its_real_name_runs_where_that_name_shows(
-    level: kinds.IsolationLevel, bins: pathlib.Path, shm: pathlib.Path
+    level: kinds.IsolationLevel,
+    bins: pathlib.Path,
+    shm: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`full` binds a linked grant at its configured name alone, and the check read the host's."""
     target = _tool(shm / "tool-1.2" / "libexec")
     grant = shm / "tool"
     grant.symlink_to(shm / "tool-1.2", target_is_directory=True)
+    link_env.system_links(monkeypatch, grant)
     link = bins / "gate-tool"
     link.symlink_to(grant / "gate-tool")
     (shm / "tool-1.2" / "gate-tool").symlink_to(target)

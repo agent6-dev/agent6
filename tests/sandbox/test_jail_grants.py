@@ -19,7 +19,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_launcher, jail_session
 from agent6.tools import dispatch
 from agent6.tools import policy as tools_policy
-from tests import jail_cases
+from tests import jail_cases, link_env
 
 
 @pytest.fixture
@@ -117,13 +117,13 @@ def test_a_grant_repointed_between_two_launches_keeps_the_tree_the_run_started_w
     scratch: pathlib.Path,
     isolation: kinds.IsolationLevel,
     build_dispatcher: Callable[..., dispatch.ToolDispatcher],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A symlinked grant is the same tree for every launch of a run, whoever re-points it.
 
     The policy re-read the grant on each launch and the launcher's bind followed the link, so
-    a link re-pointed mid-run gave the next command a directory outside every grant. A grant
-    that links through the workspace or a write grant is dropped, so the link is re-pointed
-    here from outside the jail.
+    a link re-pointed mid-run gave the next command a directory outside every grant. A start
+    follows a link of the system's alone, so the link is re-pointed here from outside the jail.
     """
     repo, first, secret = scratch / "repo", scratch / "first", scratch / "secret"
     for made, said in ((first, "first"), (secret, "secret")):
@@ -132,6 +132,7 @@ def test_a_grant_repointed_between_two_launches_keeps_the_tree_the_run_started_w
     repo.mkdir()
     grant = scratch / "grant"
     grant.symlink_to(first)
+    link_env.system_links(monkeypatch, grant)
     cfg = config_model.Config.model_validate(
         {
             "sandbox": {
@@ -163,7 +164,7 @@ def test_a_grant_repointed_between_two_launches_keeps_the_tree_the_run_started_w
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_symlinked_grant_is_readable_at_its_spelled_name(
-    scratch: pathlib.Path, isolation: kinds.IsolationLevel
+    scratch: pathlib.Path, isolation: kinds.IsolationLevel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A grant on a symlinked toolchain directory works through the name the config gives.
 
@@ -174,6 +175,7 @@ def test_a_symlinked_grant_is_readable_at_its_spelled_name(
     real.mkdir()
     (real / "VERSION").write_text("1.2\n", encoding="utf-8")
     link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
     repo.mkdir()
     cfg = config_model.Config.model_validate({"sandbox": {"extra_read_paths": [str(link)]}})
     built = tools_policy.jail_policy(
@@ -241,7 +243,9 @@ def test_a_grant_is_never_mounted_through_a_link_an_earlier_grant_shows(
 
 
 @pytest.mark.needs_namespaces
-def test_a_hidden_path_is_masked_under_a_grants_spelled_name_too(scratch: pathlib.Path) -> None:
+def test_a_hidden_path_is_masked_under_a_grants_spelled_name_too(
+    scratch: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A hidden path inside a symlinked grant stayed readable through the grant's name.
 
     The grant is bound from its resolved tree at its spelled name, and the mask sat only where
@@ -252,6 +256,7 @@ def test_a_hidden_path_is_masked_under_a_grants_spelled_name_too(scratch: pathli
     (real / "secret" / "key").write_text("HIDDEN\n", encoding="utf-8")
     (real / "VERSION").write_text("1.2\n", encoding="utf-8")
     link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
     repo.mkdir()
     cfg = config_model.Config.model_validate(
         {

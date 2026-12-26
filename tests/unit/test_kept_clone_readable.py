@@ -26,7 +26,7 @@ from agent6.harness import loop, run_chain
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.sandbox import detect
 from agent6.tools import command_tools, dispatch, policy
-from tests import launch_env
+from tests import launch_env, link_env
 from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as cli
 
@@ -55,11 +55,12 @@ def test_a_tasks_note_names_the_kept_clone_only_where_the_parents_commands_read_
 
 @pytest.fixture
 def host(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """Lay out a workspace, a clone base beside it, a link to that base and the host's `/tmp`."""
+    """Lay out a workspace, a clone base beside it, a system link to it and the host's `/tmp`."""
     monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "tmp")
     for name in ("repo", "base/child-1", "tmp/child-1"):
         (tmp_path / name).mkdir(parents=True)
     (tmp_path / "link").symlink_to("base")
+    link_env.system_links(monkeypatch, tmp_path / "link")
     return tmp_path
 
 

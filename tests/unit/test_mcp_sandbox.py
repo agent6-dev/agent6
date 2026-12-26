@@ -512,6 +512,7 @@ def test_a_servers_grant_follows_the_rule_the_runs_grants_do(
     from agent6.app import confine
     from agent6.app.session import setup as session_setup
     from agent6.sandbox import detect, tool_paths
+    from tests import link_env
 
     monkeypatch.setattr(tool_paths, "linked_tools", tuple)
     repo, real, tool = tmp_path / "repo", tmp_path / "tool-1.2", tmp_path / "tool"
@@ -520,6 +521,7 @@ def test_a_servers_grant_follows_the_rule_the_runs_grants_do(
     tool.symlink_to(real, target_is_directory=True)
     into = tmp_path / "into"
     into.symlink_to(repo / "data", target_is_directory=True)
+    link_env.system_links(monkeypatch, tool, into)
     spec = {"command": ["npx", "server"], "sandbox": {"extra_read_paths": [str(tool), str(into)]}}
     # Pinned to `full`: pytest's tmp_path sits in /tmp, where a link counts under auto.
     cfg = config_model.Config.model_validate(

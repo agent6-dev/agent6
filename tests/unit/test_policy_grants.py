@@ -12,6 +12,7 @@ from agent6 import kinds, path_safety
 from agent6.config import model as config_model
 from agent6.sandbox import jail_launcher
 from agent6.tools import policy
+from tests import link_env
 
 
 def _host_cfg() -> config_model.Config:
@@ -93,7 +94,9 @@ def test_a_workspace_or_write_grant_of_root_is_refused(
     assert refusal(tmp_path, plain, (link,)).startswith(f"write grant {link} ")
 
 
-def test_a_symlinked_grant_reaches_the_launcher_under_both_names(tmp_path: pathlib.Path) -> None:
+def test_a_symlinked_grant_reaches_the_launcher_under_both_names(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The launcher bound whatever a symlinked grant pointed to at each launch.
 
     The policy carries the path the grant resolved to, so the launcher follows no link.
@@ -102,6 +105,7 @@ def test_a_symlinked_grant_reaches_the_launcher_under_both_names(tmp_path: pathl
     real.mkdir()
     plain.mkdir()
     link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
     # Pinned to `full`: pytest's tmp_path sits in /tmp, where a link counts under auto.
     grants = {
         "isolation": "full",
@@ -114,11 +118,13 @@ def test_a_symlinked_grant_reaches_the_launcher_under_both_names(tmp_path: pathl
     assert built.grant_sources == ((link, real),)
 
 
-def test_a_grant_that_links_through_the_workspace_is_dropped(tmp_path: pathlib.Path) -> None:
+def test_a_grant_that_links_through_the_workspace_is_in_no_grant(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A grant resolved through a link inside the workspace was kept when it ended outside.
 
     A jailed command of one run can re-point that link, and the next run would bind wherever
-    it then leads. The grant is dropped; a chain that never enters a writable region is kept.
+    it then leads. The walk stops at it; a chain of the system's own links is kept.
     """
     repo, tools, real = tmp_path / "repo", tmp_path / "tools", tmp_path / "real"
     for made in (repo, tools, real):
@@ -126,7 +132,8 @@ def test_a_grant_that_links_through_the_workspace_is_dropped(tmp_path: pathlib.P
     (repo / "current").symlink_to(real, target_is_directory=True)
     (tools / "through").symlink_to(repo / "current", target_is_directory=True)
     (tools / "direct").symlink_to(real, target_is_directory=True)
-    # Pinned to `full`: pytest's tmp_path sits in /tmp, where a link counts under auto.
+    link_env.system_links(monkeypatch, tools / "through", tools / "direct")
+    # Pinned to `full`: pytest's tmp_path sits in /tmp, where a grant is dropped under auto.
     cfg = config_model.Config.model_validate(
         {
             "sandbox": {
@@ -139,10 +146,12 @@ def test_a_grant_that_links_through_the_workspace_is_dropped(tmp_path: pathlib.P
     grants = policy.resolve_grants(cfg, repo)
 
     assert grants.read == ((tools / "direct", real),)
-    (dropped,) = grants.dropped
-    assert (dropped.path, dropped.real, dropped.region) == (tools / "through", real, repo)
-    assert f"it sits inside {repo}" not in dropped.line(), "the grant itself is outside"
-    assert f"a link on its way sits inside {repo}, which jailed commands write" in dropped.line()
+    assert grants.dropped == ()
+    assert grants.stopped == (
+        policy.StoppedGrant(
+            "sandbox.extra_read_paths", str(tools / "through"), repo / "current", real, real
+        ),
+    )
 
 
 def test_dropped_tmp_grant_names_command_reach_and_file_tool_refusal(
@@ -174,11 +183,14 @@ def test_dropped_tmp_grant_names_command_reach_and_file_tool_refusal(
     )
 
 
-def test_a_grant_that_links_through_tmp_is_dropped(tmp_path: pathlib.Path) -> None:
+def test_a_grant_in_tmp_is_dropped_and_one_through_a_link_there_is_in_no_grant(
+    tmp_path: pathlib.Path,
+) -> None:
     """Commands under `partial` write the host's `/tmp`, so a grant there is re-pointable.
 
-    Spelled inside it or reached through a link there, the grant is dropped; jailed commands
-    still reach it through `/tmp`, but file tools do not. Under `full`, both grants are kept.
+    Spelled inside it, the grant is dropped; jailed commands still reach it through `/tmp`, but
+    file tools do not. Under `full` it is kept. A link there stops the walk at both levels: a
+    session at another level, or another user's, writes that `/tmp`.
     """
     import os
 
@@ -204,18 +216,21 @@ def test_a_grant_that_links_through_tmp_is_dropped(tmp_path: pathlib.Path) -> No
         link.unlink()
         spelled.rmdir()
     assert grants.read == ()
-    linked, inside = grants.dropped
+    (inside,) = grants.dropped
     tmp = pathlib.Path("/tmp").resolve()
-    assert (linked.path, linked.region) == (link / "data", tmp)
-    assert (inside.path, inside.region, inside.via_link) == (spelled, tmp, False)
+    assert (inside.path, inside.region) == (spelled, tmp)
     assert "which this run's commands write" in inside.line()
     assert "'full' to keep it" in inside.line()
-    assert kept.read == ((link / "data", real / "data"), (spelled, spelled.resolve()))
+    assert kept.read == ((spelled, spelled.resolve()),)
     assert not kept.dropped
+    linked = policy.StoppedGrant(
+        "sandbox.extra_read_paths", str(link / "data"), link, real, real / "data"
+    )
+    assert grants.stopped == kept.stopped == (linked,)
 
 
 def test_a_grant_that_is_the_workspace_under_another_name_is_dropped(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A write grant whose link resolves to the workspace root was bound as a second copy.
 
@@ -225,6 +240,7 @@ def test_a_grant_that_is_the_workspace_under_another_name_is_dropped(
     repo, alias = tmp_path / "repo", tmp_path / "alias"
     repo.mkdir()
     alias.symlink_to(repo, target_is_directory=True)
+    link_env.system_links(monkeypatch, alias)
     cfg = config_model.Config.model_validate(
         {"sandbox": {"isolation": "full", "extra_write_paths": [str(alias)]}}
     )
@@ -233,18 +249,19 @@ def test_a_grant_that_is_the_workspace_under_another_name_is_dropped(
 
     assert grants.write == ()
     (dropped,) = grants.dropped
-    assert (dropped.real, dropped.region, dropped.via_link) == (repo, repo, False)
+    assert (dropped.real, dropped.region) == (repo, repo)
     assert f"it is {repo} itself" in dropped.line()
 
 
 def test_a_dropped_link_that_leads_out_of_its_region_names_the_targets_own_path(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The region does not hold what the grant held, so the line says to grant the target."""
     repo, outside = tmp_path / "repo", tmp_path / "outside"
     repo.mkdir()
     outside.mkdir()
     (repo / "out").symlink_to(outside, target_is_directory=True)
+    link_env.system_links(monkeypatch, repo / "out")
     cfg = config_model.Config.model_validate(
         {"sandbox": {"isolation": "full", "extra_read_paths": [str(repo / "out")]}}
     )
@@ -255,10 +272,14 @@ def test_a_dropped_link_that_leads_out_of_its_region_names_the_targets_own_path(
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial"])
-def test_a_dropped_write_grant_is_no_region_for_the_others(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel
+@pytest.mark.parametrize("left_out", ["dropped", "stopped"])
+def test_a_write_grant_the_run_leaves_out_is_no_region_for_the_others(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolation: kinds.IsolationLevel,
+    left_out: str,
 ) -> None:
-    """An alias dropped for a link in the workspace shadowed a grant of its target's child.
+    """A grant left out for a link in the workspace shadowed a grant of its target's child.
 
     `/data/subdir` was dropped as "inside /data, which jailed commands write", a region the
     run never held.
@@ -270,27 +291,30 @@ def test_a_dropped_write_grant_is_no_region_for_the_others(
     repo.mkdir()
     (tmp_path / "data" / "subdir").mkdir(parents=True)
     (repo / "hop").symlink_to(tmp_path / "data")
-    (tmp_path / "alias").symlink_to(repo / "hop")
+    if left_out == "dropped":
+        # The system's own link: the walk follows it, and the entry is spelled in the workspace.
+        link_env.system_links(monkeypatch, repo / "hop")
     cfg = config_model.Config.model_validate(
         {
             "sandbox": {
                 "isolation": isolation,
-                "extra_write_paths": [str(tmp_path / "alias"), str(tmp_path / "data" / "subdir")],
+                "extra_write_paths": [str(repo / "hop"), str(tmp_path / "data" / "subdir")],
             }
         }
     )
     grants = policy.resolve_grants(cfg, repo)
     assert [str(real) for _p, real in grants.write] == [str(tmp_path / "data" / "subdir")]
-    assert [str(d.path) for d in grants.dropped] == [str(tmp_path / "alias")]
+    assert [str(d.path) for d in grants.dropped] == [str(repo / "hop")] * (left_out == "dropped")
+    assert [s.entry for s in grants.stopped] == [str(repo / "hop")] * (left_out == "stopped")
 
 
 def test_a_grant_inside_a_region_another_state_writes_is_dropped(tmp_path: pathlib.Path) -> None:
     """A machine state's grant under a folder another state writes followed that state's link.
 
     State A writes `shared`; state B reads `shared/inbox`. A's jailed command replaced `inbox`
-    with a link to `private`, and B's bind followed it. A grant below a shared write region is
-    dropped, exists or not; the region itself stays grantable, since replacing it needs a write
-    on its parent.
+    with a link to `private`, and B's bind followed it. The planted link stops the walk, and a
+    grant below a shared write region is dropped, exists or not; the region itself stays
+    grantable, since replacing it needs a write on its parent.
     """
     repo, shared, private = tmp_path / "repo", tmp_path / "shared", tmp_path / "private"
     for made in (repo, shared, private):
@@ -308,14 +332,18 @@ def test_a_grant_inside_a_region_another_state_writes_is_dropped(tmp_path: pathl
     grants = policy.resolve_grants(cfg, repo, shared_writes=(shared,))
 
     assert grants.read == ((shared, shared),)
-    planted, later = grants.dropped
-    assert (planted.path, planted.real, planted.region) == (shared / "inbox", private, shared)
-    assert (later.path, later.region, later.via_link) == (shared / "later", shared, False)
-    assert planted.shared and later.shared
-    assert "which the machine's jailed commands write" in planted.line()
-    assert f"Grant {shared} itself to this state instead." in planted.line()
-    assert "stays reachable" not in planted.line()
-    assert policy.resolve_grants(cfg, repo).dropped == (), "one run alone drops nothing here"
+    planted = policy.StoppedGrant(
+        "sandbox.extra_read_paths", str(shared / "inbox"), shared / "inbox", private, private
+    )
+    assert grants.stopped == (planted,)
+    (later,) = grants.dropped
+    assert (later.path, later.region, later.shared) == (shared / "later", shared, True)
+    assert "which the machine's jailed commands write" in later.line()
+    assert f"Grant {shared} itself to this state instead." in later.line()
+    assert "stays reachable" not in later.line()
+    alone = policy.resolve_grants(cfg, repo)
+    assert alone.dropped == (), "one run alone drops nothing here"
+    assert alone.stopped == (planted,), "and stops at the link all the same"
 
 
 def test_a_shared_region_this_run_writes_is_its_own(tmp_path: pathlib.Path) -> None:

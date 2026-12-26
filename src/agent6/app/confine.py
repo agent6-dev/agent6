@@ -416,6 +416,27 @@ def home_grant_warnings(cfg: config_model.Config) -> tuple[str, ...]:
     return tuple(out)
 
 
+def check_grant_links(cfg: config_model.Config, root: pathlib.Path) -> str | None:
+    """Return the refusal for a granted path that goes through a link the user can change.
+
+    The file tools hold the same grants, so the refusal stands at every isolation level.
+
+    Args:
+        cfg: The resolved config.
+        root: The workspace.
+
+    Returns:
+        The refusal for the first such entry of `[sandbox]`, else of the first jailed MCP
+        server by name that has one; None when no granted path has such a link.
+    """
+    stopped = list(tools_policy.resolve_grants(cfg, root).stopped)
+    for name, srv in sorted(cfg.mcp.enabled_servers.items()):
+        if srv.jailed:
+            own = session_setup.mcp_server_grants(cfg, root, srv, name).stopped
+            stopped += [entry for entry in own if entry.key.startswith("mcp.")]
+    return stopped[0].line() if stopped else None
+
+
 def check_workspace_outside_private_dirs(root: pathlib.Path) -> str | None:
     """Return the refusal when the workspace and a private dir overlap, or it holds a store.
 
@@ -986,6 +1007,8 @@ def config_refusal(
         ),
         # Before `check_hide_paths_support`, so a workspace under an entry gets its own refusal.
         lambda: check_workspace_outside_hidden_paths(cfg, workspace),
+        # Before `check_hide_paths_support`, which builds a policy from the grants.
+        lambda: check_grant_links(cfg, workspace),
         lambda: check_hide_paths_support(cfg, isolation, workspace, worktree_git_dir),
         lambda: check_write_grants_outside_git_dir(cfg, workspace, worktree_git_dir),
         lambda: check_workspace_outside_private_dirs(workspace),

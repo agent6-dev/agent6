@@ -23,6 +23,7 @@ from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail, landlock, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import check_sandbox
+from tests import link_env
 
 _LINUX = pathlib.Path(__file__).resolve().parents[2] / "src" / "agent6" / "jail" / "src" / "linux"
 _ENV = detect.Environment(
@@ -343,6 +344,7 @@ def test_boundaries_report_shows_each_grant_as_a_run_binds_it(
     real, link = tmp_path / "tool-1.2", tmp_path / "tool"
     real.mkdir()
     link.symlink_to(real, target_is_directory=True)
+    link_env.system_links(monkeypatch, link)
     inside = pathlib.Path.cwd() / "vendored"
     # Pinned to `full`: pytest's tmp_path sits in /tmp, where a link counts under auto.
     cfg = config_model.Config(
@@ -363,10 +365,10 @@ def test_boundaries_report_shows_each_grant_as_a_run_binds_it(
     assert f"    ro           {inside}" not in out
 
 
-def test_boundaries_report_says_when_only_a_link_puts_a_grant_in_the_workspace(
+def test_boundaries_report_refuses_a_grant_that_a_link_in_the_workspace_leads_to(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
 ) -> None:
-    """A grant dropped for a link on its way would read "it sits inside" the workspace, falsely."""
+    """A grant behind a link in the workspace read as left out, and no row said a run refuses."""
     _force(monkeypatch, "full")
     repo, real, grant = tmp_path / "repo", tmp_path / "real", tmp_path / "grant"
     repo.mkdir()
@@ -374,14 +376,22 @@ def test_boundaries_report_says_when_only_a_link_puts_a_grant_in_the_workspace(
     monkeypatch.chdir(repo)
     (repo / "hop").symlink_to(real, target_is_directory=True)
     grant.symlink_to(repo / "hop", target_is_directory=True)
+    # The first link is the system's own; the one it leads to lies in the workspace.
+    link_env.system_links(monkeypatch, grant)
     cfg = config_model.Config(sandbox=sandbox_config.SandboxConfig(extra_read_paths=(str(grant),)))
-    check_sandbox.check_sandbox_section(cfg)
+    checks = check_sandbox.check_sandbox_section(cfg)
     out = capsys.readouterr().out
-    assert (
-        f"    --           {grant}  (sandbox.extra_read_paths: not granted on its own"
-        " because a link on its way"
-        f" sits inside {repo}, which jailed commands write)"
-    ) in out, out
+    refusal = (
+        f"sandbox.extra_read_paths entry {grant} goes through a link you can change:"
+        f" {repo / 'hop'} -> {real}. A changed link would decide what commands reach. Set the"
+        f" entry to the path it leads to: {real}."
+    )
+    assert f"[FAIL] a run would refuse: {refusal}\n" in out, out
+    row = kinds.DoctorCheck(
+        name="sandbox.refusal", status="FAIL", detail=f"a run would refuse: {refusal}"
+    )
+    assert row in checks
+    assert f"  {grant}  " not in out and f"  {real}  " not in out, "no row shows it as granted"
 
 
 def test_boundaries_report_names_the_opted_in_persistent_home(
