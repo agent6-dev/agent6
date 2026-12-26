@@ -30,7 +30,7 @@ from agent6.config import model as config_model
 from agent6.sessions import layout, manifest
 from agent6.ui import spawn
 from agent6.ui.web import server as web_server
-from agent6.ui.web import server_bodies
+from agent6.ui.web import server_bodies, server_files
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -49,7 +49,7 @@ SERVER_CONFIG = ("/api/hub", "/api/files/text", "/api/files/preview", "/preview/
 # The names a dispatcher routes by, and the prefix tests it routes with.
 ROUTED = {"path", "sub", "verb", "rest"}
 PREFIXED = {"path.startswith", "sub.startswith"}
-# Each dispatcher of `_Handler`: the method, and the path below which it routes by the rest.
+# Each dispatcher: the method, and the path below which it routes by the rest.
 DISPATCHERS = {
     "do_GET": ("GET", ""),
     "do_POST": ("POST", ""),
@@ -57,17 +57,17 @@ DISPATCHERS = {
     "_route_composer_post": ("POST", ""),
     "_route_config_post": ("POST", ""),
     "_route_draft": ("GET", f"/api/draft/{DRAFT}"),
-    "_route_file_text": ("GET", ""),
     "_route_findings_post": ("POST", f"/api/session/{REVIEWED}/findings"),
-    "_route_git": ("GET", "/api/git"),
-    "_route_git_post": ("POST", "/api/git"),
     "_route_machine": ("GET", f"/api/machine/{MACHINE}"),
     "_route_machine_post": ("POST", f"/api/machine/{MACHINE}"),
     "_route_post": ("POST", ""),
-    "_route_preview": ("GET", ""),
     "_route_session": ("GET", f"/api/session/{RUN}"),
     "_route_session_post": ("POST", f"/api/session/{RUN}"),
     "_route_sessions_post": ("POST", ""),
+    "route_file_text": ("GET", ""),
+    "route_git": ("GET", "/api/git"),
+    "route_git_post": ("POST", "/api/git"),
+    "route_preview": ("GET", ""),
 }
 
 
@@ -96,13 +96,14 @@ def _names(dispatcher: ast.FunctionDef) -> set[str]:
 
 
 def _dispatchers() -> dict[str, ast.FunctionDef]:
-    """Return the handler's `do_*` and `_route*` methods as its source spells them."""
+    """Return the dispatchers defined on the handler and in server_files."""
     handler = ast.parse(inspect.getsource(web_server._Handler)).body[0]
     assert isinstance(handler, ast.ClassDef)
+    files = ast.parse(inspect.getsource(server_files))
     return {
         node.name: node
-        for node in handler.body
-        if isinstance(node, ast.FunctionDef) and node.name.startswith(("do_", "_route"))
+        for node in (*handler.body, *files.body)
+        if isinstance(node, ast.FunctionDef) and node.name.startswith(("do_", "_route", "route_"))
     }
 
 

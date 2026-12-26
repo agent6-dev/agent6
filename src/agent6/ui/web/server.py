@@ -21,14 +21,12 @@ import pathlib
 import socket
 import sys
 import threading
-from collections.abc import Callable
 from typing import Any, override
 from urllib import parse
 
 import pydantic
 
 from agent6 import __version__, errors, grammar, json_input, json_shape, kinds, pack
-from agent6.app.session import setup as session_setup
 from agent6.config import layer, provider_templates, surface_config, validation, write_entries
 from agent6.machine import schema
 from agent6.sessions import process
@@ -37,17 +35,15 @@ from agent6.ui.telemetry import export
 from agent6.ui.web import (
     actions,
     auth,
-    files_edit,
     files_preview,
-    git_model,
     model,
     page,
     question_sets,
     review_routes,
     server_bodies,
+    server_files,
     sse,
 )
-from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import questions, wire
 
 # The public routes hold no state: the page shell, static assets and sign-in.
@@ -194,7 +190,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     _streaming = False  # the SSE headers went out; an error is a frame now
     _pack_warning = ""
-    _body_length = 0  # this request's Content-Length, parsed once per request
+    body_length = 0  # this request's Content-Length, parsed once per request
     protocol_version = "HTTP/1.1"
     # Seconds one socket read or one response write may block; an idle event stream is in neither.
     timeout = 60.0
@@ -242,9 +238,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         raw = "0" if not lengths else (lengths[0].strip() if len(lengths) == 1 else "")
         if not (raw.isascii() and raw.isdigit() and len(raw) <= 19):
             self.close_connection = True
-            self._send_json({"error": "bad Content-Length"}, status=400)
+            self.send_json({"error": "bad Content-Length"}, status=400)
             return False
-        self._body_length = int(raw)
+        self.body_length = int(raw)
         return True
 
     @override
@@ -252,9 +248,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """Keep preview refusals sandboxed even for unsupported HTTP methods."""
         if parse.unquote(parse.urlsplit(getattr(self, "path", "")).path).startswith("/preview/"):
             self.close_connection = True
-            self._send_bytes(
-                files_preview.REFUSAL.encode(), "text/plain; charset=utf-8", status=403
-            )
+            self.send_bytes(files_preview.REFUSAL.encode(), "text/plain; charset=utf-8", status=403)
         else:
             super().send_error(code, message, explain)
 
@@ -268,14 +262,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         path = parse.unquote(parse.urlsplit(self.path).path)
         if not self._parse_body_length():
             return
-        if self._body_length:
+        if self.body_length:
             # A GET body is never read; on keep-alive it would parse as the next request.
             self.close_connection = True
-            self._send_json({"error": "a GET carries no body"}, status=400)
+            self.send_json({"error": "a GET carries no body"}, status=400)
             return
         try:
             if path.startswith("/preview/"):
-                self._route_preview(path)
+                server_files.route_preview(self, path)
             elif path == "/metrics":
                 self._send_metrics()
             elif path not in PUBLIC_GET and not self._signed_in():
@@ -283,7 +277,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self._route(path)
         except errors.PackError as exc:
-            self._send_json({"error": str(exc)}, status=409)
+            self.send_json({"error": str(exc)}, status=409)
         except (BrokenPipeError, ConnectionResetError):
             pass  # client went away mid-response
         except TimeoutError:
@@ -293,7 +287,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 # The status line went out; a second one would land inside the event body.
                 self._sse_send({"type": "error", "error": str(exc)})
             else:
-                self._send_json({"error": str(exc)}, status=500)
+                self.send_json({"error": str(exc)}, status=500)
 
     def do_POST(self) -> None:
         """Route a POST; the method name is the stdlib's dispatch contract.
@@ -310,15 +304,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             if self.headers.get("Transfer-Encoding"):
                 # Only Content-Length bodies are read; a chunked one would sit unread.
                 self.close_connection = True
-                self._send_json({"error": "chunked bodies are not supported"}, status=411)
+                self.send_json({"error": "chunked bodies are not supported"}, status=411)
                 return
             limit = server_bodies.body_limit(path)
-            if self._body_length > limit:
+            if self.body_length > limit:
                 self.close_connection = True
-                self._send_json({"error": f"body larger than {limit} bytes"}, status=413)
+                self.send_json({"error": f"body larger than {limit} bytes"}, status=413)
                 return
             if path.startswith("/preview/"):
-                self._preview_form(path)
+                server_files.preview_form(self, path)
                 return
             if path not in PUBLIC_POST and not self._signed_in():
                 self.close_connection = True
@@ -331,34 +325,34 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             raise
         except pydantic.ValidationError as exc:
             # The body was read, so the framing is intact and the connection may stay open.
-            self._send_json({"error": server_bodies.validation_message(exc)}, status=400)
+            self.send_json({"error": server_bodies.validation_message(exc)}, status=400)
         except files_preview.PreviewError as exc:
             self.close_connection = True
-            self._send_bytes(str(exc).encode(), "text/plain; charset=utf-8", status=exc.status)
+            self.send_bytes(str(exc).encode(), "text/plain; charset=utf-8", status=exc.status)
         except ValueError as exc:
             # Not JSON or not an object; the body was consumed, so the connection may stay open.
-            self._send_json({"error": f"bad request: {exc}"}, status=400)
+            self.send_json({"error": f"bad request: {exc}"}, status=400)
         except Exception as exc:  # one bad request never takes the server down
             # The body may be unread; a keep-alive reuse would parse it as the next request.
             self.close_connection = True
-            self._send_json({"error": str(exc)}, status=500)
+            self.send_json({"error": str(exc)}, status=500)
 
     def _send_metrics(self) -> None:
         """Serve a fresh Prometheus reading with the web opt-in and a bearer secret."""
         config = layer.load_effective(self.cwd, self.config_paths).config
         if not config.web.metrics_route:
-            self._send_json({"error": "not found: /metrics"}, status=404)
+            self.send_json({"error": "not found: /metrics"}, status=404)
             return
         scheme, _, secret = (self.headers.get("Authorization") or "").strip().partition(" ")
         if scheme.lower() != "bearer" or not auth.token_matches(
             auth.session_token(secret), self.server.session_token
         ):
-            self._send_json(
+            self.send_json(
                 {"error": "metrics requires Authorization: Bearer <secret> with the web secret"},
                 status=401,
             )
             return
-        self._send_bytes(
+        self.send_bytes(
             export.prometheus_text(self.cwd).encode("utf-8"),
             "text/plain; version=0.0.4; charset=utf-8",
         )
@@ -384,9 +378,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             login: Whether the client must sign in.
         """
         error = "not signed in: this server needs the secret `agent6 web` printed (POST /api/login)"
-        self._send_json({"error": error, "login": True}, status=401)
+        self.send_json({"error": error, "login": True}, status=401)
 
-    def _read_body(self) -> dict[str, Any]:
+    def read_body(self) -> dict[str, Any]:
         """Read the request body as a JSON object.
 
         Returns:
@@ -395,7 +389,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         Raises:
             ValueError: The body is not a JSON object.
         """
-        n = self._body_length
+        n = self.body_length
         raw = self.rfile.read(n) if n > 0 else b""
         if not raw:
             return {}
@@ -419,14 +413,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._login()
             return
         if path in _FILES_PREVIEW_PATHS:
-            self._preview_action(path)
+            server_files.preview_action(self, path)
             return
         if path == "/api/files/text":
-            self._route_file_text(write=True)
+            server_files.route_file_text(self, write=True)
             return
         if path.startswith("/api/git/"):
-            self._under_git_policy(
-                functools.partial(self._route_git_post, path.removeprefix("/api/git/"))
+            server_files.under_git_policy(
+                self,
+                functools.partial(
+                    server_files.route_git_post, self, path.removeprefix("/api/git/")
+                ),
             )
             return
         if path in ("/api/parallel_preview", "/api/session/new"):
@@ -447,12 +444,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._route_config_post(path)
             return
         if path == "/api/machine/create":
-            body = server_bodies.MachineCreateBody.model_validate(self._read_body())
+            body = server_bodies.MachineCreateBody.model_validate(self.read_body())
             draft, err = actions.spawn_machine_create(self.cwd, body.task, self.config_paths)
             self._ok_or_err(draft is not None, {"draft": draft}, err)
             return
         if path == "/api/machine/run":
-            body = server_bodies.MachineRunBody.model_validate(self._read_body())
+            body = server_bodies.MachineRunBody.model_validate(self.read_body())
             ok, msg = actions.spawn_machine_run(
                 self.cwd, body.file, self.config_paths, restart=body.restart
             )
@@ -480,7 +477,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             path: The requested route path.
         """
         if path == "/api/parallel_preview":
-            draft = server_bodies.ParallelPreviewBody.model_validate(self._read_body())
+            draft = server_bodies.ParallelPreviewBody.model_validate(self.read_body())
             preview = parallel_preview.describe(
                 draft.text,
                 self.cwd,
@@ -491,9 +488,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 if draft.session_id
                 else None,
             )
-            self._send_json({"preview": preview.text if preview is not None else ""})
+            self.send_json({"preview": preview.text if preview is not None else ""})
             return
-        body = server_bodies.NewWorkBody.model_validate(self._read_body())
+        body = server_bodies.NewWorkBody.model_validate(self.read_body())
         session_dir, message = spawn.spawn_new_work(
             self.cwd,
             body.mode,
@@ -519,7 +516,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._post_not_found(f"no session {session_id!r}")
             return
         if rest == ["fix"]:
-            body = server_bodies.FixManyBody.model_validate(self._read_body())
+            body = server_bodies.FixManyBody.model_validate(self.read_body())
             status, payload = review_routes.fix_many(
                 self.cwd,
                 session_dir,
@@ -531,110 +528,31 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
         elif len(rest) == 2:
             status, payload = review_routes.act(
-                self.cwd, session_dir, rest[0], rest[1], self._read_body(), self.config_paths
+                self.cwd, session_dir, rest[0], rest[1], self.read_body(), self.config_paths
             )
         else:
             self._post_not_found(f"not found: /api/session/{session_id}/findings/{'/'.join(rest)}")
             return
-        self._send_json(payload, status=status)
+        self.send_json(payload, status=status)
 
     def _route_sessions_post(self, path: str) -> None:
         """Dispatch the session-store maintenance writes."""
         if path == "/api/sessions/remove_asks":
-            self._read_body()  # drains the body for keep-alive framing
+            self.read_body()  # drains the body for keep-alive framing
             ok, msg = actions.remove_asks(self.cwd, self.config_paths)
         else:
-            body = server_bodies.PruneBody.model_validate(self._read_body())
+            body = server_bodies.PruneBody.model_validate(self.read_body())
             ok, msg = actions.prune_sessions(
                 self.cwd, delete_squashed=body.delete_squashed, config_paths=self.config_paths
             )
         self._ok_or_err(ok, {"message": msg}, msg)
-
-    def _under_git_policy(self, route: Callable[[], None]) -> None:
-        """Run a route under the git policy this request's config gives, as a run's setup does.
-
-        A config that does not load answers 422 with its error, and the route does not run.
-        An event stream keeps the policy it started with for the stream's life.
-
-        Args:
-            route: The route; its git runs on this thread.
-        """
-        try:
-            cfg = layer.load_effective(self.cwd, self.config_paths).config
-        except validation.ConfigError as exc:
-            if self.command == "POST":
-                # The route reads the body; left unread, it would parse as the next request.
-                self.close_connection = True
-            self._send_json({"error": str(exc)}, status=422)
-            return
-        with git_policy.use(session_setup.git_ops_policy(cfg)):
-            route()
-
-    def _route_git_post(self, sub: str) -> None:
-        """Dispatch a Git page write; a live session answers 409, git's own refusal 422.
-
-        Attributes:
-            message: The one-line outcome.
-            sha: The commit a `commit` created.
-
-        Args:
-            sub: The verb after `/api/git/`.
-        """
-        body = self._read_body()
-        cwd = self.cwd
-        try:
-            if sub == "stage":
-                payload = {
-                    "message": git_model.stage(
-                        cwd, server_bodies.GitPathsBody.model_validate(body).paths
-                    )
-                }
-            elif sub == "unstage":
-                payload = {
-                    "message": git_model.unstage(
-                        cwd, server_bodies.GitPathsBody.model_validate(body).paths
-                    )
-                }
-            elif sub == "discard":
-                payload = {
-                    "message": git_model.discard(
-                        cwd, server_bodies.GitPathBody.model_validate(body).path
-                    )
-                }
-            elif sub == "commit":
-                payload = git_model.commit(
-                    cwd, server_bodies.GitCommitBody.model_validate(body).message
-                )
-            elif sub == "branch":
-                branch = server_bodies.GitBranchBody.model_validate(body)
-                payload = {"message": git_model.create_branch(cwd, branch.name, branch.start_point)}
-            elif sub == "switch":
-                name = server_bodies.GitBranchBody.model_validate(body).name
-                payload = {"message": git_model.switch(cwd, name)}
-            elif sub == "fetch":
-                wanted = server_bodies.GitFetchBody.model_validate(body)
-                payload = {"message": git_model.fetch(cwd, wanted.remote, wanted.pull)}
-            else:
-                self._send_json({"error": f"not found: /api/git/{sub}"}, status=404)
-                return
-        except git_model.GitWriteRefusedError as exc:
-            self._send_json({"ok": False, "error": str(exc)}, status=409)
-            return
-        except git_model.GitRequestError as exc:
-            self._send_json({"ok": False, "error": str(exc)}, status=422)
-            return
-        except errors.GitError as exc:
-            # A read before the write's guard; the write's own failure is a GitRequestError.
-            self._send_json({"ok": False, "error": exc.safe_message}, status=422)
-            return
-        self._send_json({"ok": True, **payload})
 
     def _route_config_post(self, path: str) -> None:
         """Dispatch config leaf, entry and roster writes; an invalid config answers 422."""
         try:
             ok, msg = self._config_write(path)
         except validation.ConfigError as exc:
-            self._send_json(
+            self.send_json(
                 {"ok": False, "error": server_bodies.config_invalid("saved", exc)}, status=422
             )
             return
@@ -643,7 +561,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def _config_write(self, path: str) -> tuple[bool, str]:
         """Return a config write's outcome: whether it landed, and its message."""
         if path == "/api/config/entry":
-            body = server_bodies.EntryBody.model_validate(self._read_body())
+            body = server_bodies.EntryBody.model_validate(self.read_body())
             ok, msg = actions.add_entry(
                 self.cwd,
                 body.table,
@@ -653,7 +571,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 config_paths=self.config_paths,
             )
         elif path == "/api/config/entry/remove":
-            body = server_bodies.EntryRemoveBody.model_validate(self._read_body())
+            body = server_bodies.EntryRemoveBody.model_validate(self.read_body())
             ok, msg = actions.remove_entry(
                 self.cwd,
                 body.table,
@@ -663,7 +581,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 config_paths=self.config_paths,
             )
         elif path == "/api/config/reviewer":
-            rb = server_bodies.ReviewerBody.model_validate(self._read_body())
+            rb = server_bodies.ReviewerBody.model_validate(self.read_body())
             ok, msg = actions.add_reviewer(
                 self.cwd,
                 rb.model_dump(exclude={"repo"}),
@@ -671,7 +589,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 config_paths=self.config_paths,
             )
         elif path == "/api/config/reviewer/remove":
-            removal = server_bodies.RemoveReviewerBody.model_validate(self._read_body())
+            removal = server_bodies.RemoveReviewerBody.model_validate(self.read_body())
             ok, msg = actions.remove_reviewer(
                 self.cwd,
                 removal.index,
@@ -681,13 +599,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 config_paths=self.config_paths,
             )
         elif path == "/api/config/preset":
-            pb = server_bodies.PresetBody.model_validate(self._read_body())
+            pb = server_bodies.PresetBody.model_validate(self.read_body())
             ok, msg = actions.add_preset(self.cwd, pb.name, repo=pb.repo)
         elif path == "/api/config/preset/remove":
-            pb = server_bodies.PresetBody.model_validate(self._read_body())
+            pb = server_bodies.PresetBody.model_validate(self.read_body())
             ok, msg = actions.remove_preset(self.cwd, pb.name)
         else:
-            body = server_bodies.ConfigSetBody.model_validate(self._read_body())
+            body = server_bodies.ConfigSetBody.model_validate(self.read_body())
             if body.unset:
                 ok, msg = actions.unset_config(
                     self.cwd, body.key, repo=body.repo, config_paths=self.config_paths
@@ -706,18 +624,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             error: The refusal reason on a failed login.
             token: The bearer token on a successful login.
         """
-        body = server_bodies.LoginBody.model_validate(self._read_body())
+        body = server_bodies.LoginBody.model_validate(self.read_body())
         token = self.server.session_token
         if not auth.token_matches(auth.session_token(body.secret), token):
             refusal = "that is not the secret this `agent6 web` was started with"
-            self._send_json({"ok": False, "error": refusal}, status=403)
+            self.send_json({"ok": False, "error": refusal}, status=403)
             return
-        self._send_json({"ok": True, "token": token})
+        self.send_json({"ok": True, "token": token})
 
     def _post_not_found(self, message: str) -> None:
         """Send 404 for a POST whose body was never read, closing the connection."""
         self.close_connection = True
-        self._send_json({"error": message}, status=404)
+        self.send_json({"error": message}, status=404)
 
     def _route_session_post(self, session_id: str, verb: str) -> None:
         """Dispatch `/api/session/<id>/<verb>`."""
@@ -725,10 +643,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._post_not_found(f"no session {session_id!r}")
             return
         if verb in _SESSION_GIT_VERBS:
-            self._under_git_policy(functools.partial(self._session_git_verb, session_id, verb))
+            server_files.under_git_policy(
+                self, functools.partial(self._session_git_verb, session_id, verb)
+            )
             return
         if verb == "steer":
-            body = server_bodies.SteerBody.model_validate(self._read_body())
+            body = server_bodies.SteerBody.model_validate(self.read_body())
             ok, msg = actions.steer(
                 self.cwd,
                 session_id,
@@ -737,12 +657,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 images=server_bodies.encoded(body.images),
             )
         elif verb == "approve":
-            ab = server_bodies.ApproveBody.model_validate(self._read_body())
+            ab = server_bodies.ApproveBody.model_validate(self.read_body())
             ok, msg = actions.approve(self.cwd, session_id, ab.id, ab.answer)
         elif verb in ("answer", "draft"):
             ok, msg = self._question_post(session_id, verb)
         elif verb == "resume":
-            rb = server_bodies.ResumeBody.model_validate(self._read_body())
+            rb = server_bodies.ResumeBody.model_validate(self.read_body())
             ok, msg = actions.resume_run(
                 self.cwd,
                 session_id,
@@ -754,19 +674,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 images=server_bodies.encoded(rb.images),
             )
         elif verb == "stop":
-            sb = server_bodies.StopBody.model_validate(self._read_body())
+            sb = server_bodies.StopBody.model_validate(self.read_body())
             ok, msg = actions.stop_run(self.cwd, session_id, after_turn=sb.after_turn)
         elif verb == "compact":
-            self._read_body()
+            self.read_body()
             ok, msg = actions.compact_run(self.cwd, session_id)
         elif verb == "clear":
-            self._read_body()
+            self.read_body()
             ok, msg = actions.steer(self.cwd, session_id, "/clear")
         elif verb == "remove":
-            self._read_body()
+            self.read_body()
             ok, msg = actions.remove_session(self.cwd, session_id, self.config_paths)
         elif verb == "review":
-            self._read_body()
+            self.read_body()
             payload, err = actions.review_run(self.cwd, session_id, self.config_paths)
             self._ok_or_err(payload is not None, payload or {}, err)
             return
@@ -786,9 +706,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             Whether the write landed, and the note or the refusal.
         """
         if verb == "draft":
-            db = server_bodies.DraftBody.model_validate(self._read_body())
+            db = server_bodies.DraftBody.model_validate(self.read_body())
             return actions.save_question_draft(self.cwd, session_id, db.id, db.draft)
-        qb = server_bodies.AnswerBody.model_validate(self._read_body())
+        qb = server_bodies.AnswerBody.model_validate(self.read_body())
         if qb.images:
             return False, "an answer takes no image; send the image as an instruction"
         return actions.answer_question(self.cwd, session_id, qb.id, qb.answers)
@@ -798,7 +718,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if verb == "merge":
             self._post_merge(session_id)
             return
-        self._read_body()
+        self.read_body()
         payload, err = (
             actions.undo_session(self.cwd, session_id, self.config_paths)
             if verb == "undo"
@@ -812,22 +732,22 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._post_not_found(f"no machine {name!r}")
             return
         if verb == "poke":
-            pb = server_bodies.MachinePokeBody.model_validate(self._read_body())
+            pb = server_bodies.MachinePokeBody.model_validate(self.read_body())
             ok, msg = actions.machine_poke(self.cwd, name, data=pb.data, message=pb.message)
         elif verb == "stop":
-            self._read_body()
+            self.read_body()
             ok, msg = actions.machine_stop(self.cwd, name)
         elif verb == "steer":
-            body = server_bodies.SteerBody.model_validate(self._read_body())
+            body = server_bodies.SteerBody.model_validate(self.read_body())
             ok, msg = actions.machine_steer(self.cwd, name, body.text, state=body.state)
         elif verb == "approve":
-            ab = server_bodies.ApproveBody.model_validate(self._read_body())
+            ab = server_bodies.ApproveBody.model_validate(self.read_body())
             ok, msg = actions.machine_approve(self.cwd, name, ab.id, ab.answer, state=ab.state)
         elif verb == "answer":
-            qb = server_bodies.AnswerBody.model_validate(self._read_body())
+            qb = server_bodies.AnswerBody.model_validate(self.read_body())
             ok, msg = actions.machine_answer(self.cwd, name, qb.id, qb.answers, state=qb.state)
         elif verb == "draft":
-            db = server_bodies.DraftBody.model_validate(self._read_body())
+            db = server_bodies.DraftBody.model_validate(self.read_body())
             ok, msg = actions.machine_save_draft(self.cwd, name, db.id, db.draft, state=db.state)
         else:
             self._post_not_found(f"not found: machine/{name}/{verb}")
@@ -847,12 +767,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         Args:
             session_id: The run.
         """
-        body = server_bodies.MergeBody.model_validate(self._read_body())
+        body = server_bodies.MergeBody.model_validate(self.read_body())
         end, msg = actions.merge_run(
             self.cwd, session_id, body.method, config_paths=self.config_paths
         )
         if end.resolve_with:
-            self._send_json(
+            self.send_json(
                 {"ok": False, "error": msg, "resume_merge": end.resolve_with}, status=422
             )
         else:
@@ -871,18 +791,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             err: The refusal diagnostic.
         """
         if ok:
-            self._send_json({"ok": True, **payload})
+            self.send_json({"ok": True, **payload})
         else:
-            self._send_json({"ok": False, "error": err}, status=422)
+            self.send_json({"ok": False, "error": err}, status=422)
 
     def _send_model_routes(self) -> None:
         """Send model routes for a mode and preset; an unknown mode is 422."""
         q = parse.parse_qs(parse.urlsplit(self.path).query)
         mode = (q.get("mode") or ["run"])[0]
         if mode not in kinds.OPERATOR_MODES:
-            self._send_json({"error": f"unknown mode {mode!r}"}, status=422)
+            self.send_json({"error": f"unknown mode {mode!r}"}, status=422)
             return
-        self._send_json(
+        self.send_json(
             model.model_routes_payload(
                 self.cwd, self.config_paths, mode=mode, preset=(q.get("preset") or [""])[0]
             )
@@ -894,12 +814,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         session_id = (q.get("session") or [""])[0]
         session_dir = model.session_dir_for(self.cwd, session_id) if session_id else None
         if session_id and session_dir is None:
-            self._send_json({"error": f"no session {session_id!r}"}, status=404)
+            self.send_json({"error": f"no session {session_id!r}"}, status=404)
             return
         values = directive_completion.complete_arguments(
             kind, cwd=self.cwd, config_paths=self.config_paths, session_dir=session_dir
         )
-        self._send_json({"values": values})
+        self.send_json({"values": values})
 
     def _send_path_completions(self) -> None:
         """Send `@path` completions for a session or, without one, for new work."""
@@ -907,16 +827,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         session_id = (q.get("session") or [""])[0]
         session_dir = model.session_dir_for(self.cwd, session_id) if session_id else None
         if session_id and session_dir is None:
-            self._send_json({"error": f"no session {session_id!r}"}, status=404)
+            self.send_json({"error": f"no session {session_id!r}"}, status=404)
             return
         try:
             payload = model.path_completions(
                 self.cwd, (q.get("q") or [""])[0], self.config_paths, session_dir=session_dir
             )
         except validation.ConfigError as exc:
-            self._send_json({"error": str(exc)}, status=422)
+            self.send_json({"error": str(exc)}, status=422)
             return
-        self._send_json(payload)
+        self.send_json(payload)
 
     def _route(self, path: str) -> None:  # noqa: PLR0911, PLR0912
         """Dispatch a GET by path.
@@ -942,7 +862,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/api/"):
             pack.check_session_read(self.cwd, warn=self._warn_pack)
         if path == "/":
-            self._send_bytes(
+            self.send_bytes(
                 page.PAGE_HTML.encode("utf-8"),
                 "text/html; charset=utf-8",
                 # A browser that signed in before the token kept a cookie it sends to every port.
@@ -952,21 +872,21 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
             return
         if path == "/manifest.webmanifest":
-            self._send_bytes(page.MANIFEST_JSON.encode("utf-8"), "application/manifest+json")
+            self.send_bytes(page.MANIFEST_JSON.encode("utf-8"), "application/manifest+json")
             return
         if path == "/service_worker.js":
-            self._send_bytes(
+            self.send_bytes(
                 page.SERVICE_WORKER_JS.encode("utf-8"), "text/javascript; charset=utf-8"
             )
             return
         if path == "/icon.svg":
-            self._send_bytes(page.ICON_SVG.encode("utf-8"), "image/svg+xml")
+            self.send_bytes(page.ICON_SVG.encode("utf-8"), "image/svg+xml")
             return
         if path == "/favicon.svg":
-            self._send_bytes(page.FAVICON_SVG.encode("utf-8"), "image/svg+xml")
+            self.send_bytes(page.FAVICON_SVG.encode("utf-8"), "image/svg+xml")
             return
         if path == "/api/server_metadata":
-            self._send_json(
+            self.send_json(
                 {
                     "version": __version__,
                     "target": self.server.target,
@@ -975,12 +895,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
             return
         reads = {
-            "/api/hub": lambda: self._send_json(model.hub_payload(self.cwd, self.config_paths)),
+            "/api/hub": lambda: self.send_json(model.hub_payload(self.cwd, self.config_paths)),
             "/api/model_routes": self._send_model_routes,
             "/api/path/completion": functools.partial(
-                self._under_git_policy, self._send_path_completions
+                server_files.under_git_policy, self, self._send_path_completions
             ),
-            "/api/questions": lambda: self._send_json(
+            "/api/questions": lambda: self.send_json(
                 question_sets.payload(self.cwd, self.server.question_folds)
             ),
         }
@@ -991,7 +911,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._send_config()
             return
         if path == "/api/config/entry_tables":
-            self._send_json(
+            self.send_json(
                 {
                     "tables": [
                         {
@@ -1020,17 +940,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
             return
         if path == "/api/config/reviewer_choices":
-            self._send_json(write_entries.reviewer_choices())
+            self.send_json(write_entries.reviewer_choices())
             return
         if path.startswith("/api/directive/completion/"):
             kind = path.removeprefix("/api/directive/completion/")
-            self._under_git_policy(functools.partial(self._send_directive_completions, kind))
+            server_files.under_git_policy(
+                self, functools.partial(self._send_directive_completions, kind)
+            )
             return
         if path.startswith("/api/config/completion/"):
             key = path.removeprefix("/api/config/completion/")
             query = parse.parse_qs(parse.urlsplit(self.path).query, keep_blank_values=True)
             provider = query.get("provider", [None])[0]
-            self._send_json(
+            self.send_json(
                 {
                     "values": model.config_completions(
                         self.cwd, key, self.config_paths, provider=provider
@@ -1039,11 +961,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             )
             return
         if path == "/api/files/text":
-            self._route_file_text(write=False)
+            server_files.route_file_text(self, write=False)
             return
         if path.startswith("/api/git/"):
-            self._under_git_policy(
-                functools.partial(self._route_git, path.removeprefix("/api/git/"))
+            server_files.under_git_policy(
+                self,
+                functools.partial(server_files.route_git, self, path.removeprefix("/api/git/")),
             )
             return
         parts = path.strip("/").split("/")
@@ -1054,7 +977,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             :2
         ] == ["api", "reviews"]:
             review = parts[2], parts[3] if len(parts) > 3 else ""
-            self._under_git_policy(functools.partial(self._send_review_panel, *review))
+            server_files.under_git_policy(self, functools.partial(self._send_review_panel, *review))
             return
         if len(parts) in (3, 4) and parts[0] == "api" and parts[1] == "machine":
             self._route_machine(parts[2], parts[3] if len(parts) > 3 else "")
@@ -1062,14 +985,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if len(parts) in (3, 4) and parts[0] == "api" and parts[1] == "draft":
             self._route_draft(parts[2], parts[3] if len(parts) > 3 else "")
             return
-        self._send_json({"error": f"not found: {path}"}, status=404)
+        self.send_json({"error": f"not found: {path}"}, status=404)
 
     def _send_config(self) -> None:
         """Send the config page's rows; a config that does not load answers 422."""
         try:
-            self._send_json(model.config_payload(self.cwd, self.config_paths))
+            self.send_json(model.config_payload(self.cwd, self.config_paths))
         except validation.ConfigError as exc:
-            self._send_json({"error": server_bodies.config_invalid("opened", exc)}, status=422)
+            self.send_json({"error": server_bodies.config_invalid("opened", exc)}, status=422)
 
     def _send_review_panel(self, review_id: str, sub: str) -> None:
         """Send a review panel: its summary, a file's diff, or a file's text."""
@@ -1082,168 +1005,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             side=(query.get("side") or [""])[0],
             whole=(query.get("whole") or [""])[0] == "1",
         )
-        self._send_json(payload, status=status)
-
-    def _preview_action(self, path: str) -> None:
-        """Change a preview's lease or permissions only for the signed-in UI."""
-        try:
-            if path == "/api/files/preview":
-                body = files_preview.OpenPreviewBody.model_validate(self._read_body())
-                self._send_json(self.server.previews.open(body))
-            else:
-                key = files_preview.PreviewKeyBody.model_validate(self._read_body()).key
-                if path.endswith("/answers"):
-                    self._send_json(self.server.previews.take_answers(key))
-                    return
-                if path.endswith("/renew"):
-                    self._send_json({"ok": True, "changed": self.server.previews.renew(key)})
-                    return
-                if path.endswith("/close"):
-                    self.server.previews.close(key)
-                elif path.endswith("/remote"):
-                    self.server.previews.allow_remote(key)
-                else:
-                    self.server.previews.allow_scripts(key)
-                self._send_json({"ok": True})
-        except git_model.BlobTooLargeError as exc:
-            self._send_json({"error": str(exc)}, status=413)
-        except files_edit.FileEditError as exc:
-            self._send_json({"error": str(exc)}, status=exc.status)
-        except files_preview.READ_ERRORS as exc:
-            self._send_json({"error": str(exc)}, status=getattr(exc, "status", 422))
-
-    def _preview_form(self, path: str) -> None:
-        """Accept field data from a sandboxed form, without granting a file write.
-
-        Args:
-            path: The request path, `/preview/<key>/<file>`.
-
-        Raises:
-            PreviewError: The page, destination or field encoding is refused.
-        """
-        if self.headers.get("Sec-Fetch-Dest") != "iframe" or self.headers.get("Origin") != "null":
-            raise files_preview.PreviewError(files_preview.REFUSAL, 403)
-        if self.headers.get_content_type() != "application/x-www-form-urlencoded":
-            raise files_preview.PreviewError("Submit URL-encoded form fields.", 415)
-        self.server.previews.submit(path, self.rfile.read(self._body_length))
-        # No Content keeps the page in the frame, with everything typed in it.
-        self._send_bytes(b"", "", status=204)
-
-    def _route_preview(self, path: str) -> None:
-        """Serve a read capability with browser metadata and an opaque origin."""
-        try:
-            response = self.server.previews.read(
-                path, self.headers.get("Sec-Fetch-Dest", ""), self.headers.get("Host", "")
-            )
-        except git_model.BlobTooLargeError as exc:
-            self._send_bytes(str(exc).encode(), "text/plain; charset=utf-8", status=413)
-        except files_preview.READ_ERRORS as exc:
-            self._send_bytes(
-                str(exc).encode(), "text/plain; charset=utf-8", status=getattr(exc, "status", 422)
-            )
-        else:
-            self._send_bytes(response.data, response.content_type, csp=response.csp)
-
-    def _route_file_text(self, *, write: bool) -> None:
-        """Read or save working-tree text for the signed-in operator."""
-        try:
-            if write:
-                body = files_edit.FileTextBody.model_validate(self._read_body())
-                payload = files_edit.save(self.cwd, body)
-            else:
-                query = parse.parse_qs(parse.urlsplit(self.path).query)
-                payload = files_edit.read(self.cwd, query.get("path", [""])[0])
-        except files_edit.FileEditError as exc:
-            self._send_json({"error": str(exc)}, status=exc.status)
-            return
-        self._send_json(payload)
-
-    def _route_git(self, sub: str) -> None:
-        """Dispatch `/api/git/<sub>`; a malformed or unknown rev, ref or path answers 422."""
-        q = parse.parse_qs(parse.urlsplit(self.path).query, keep_blank_values=True)
-
-        def arg(name: str) -> str:
-            return (q.get(name) or [""])[0]
-
-        cwd = self.cwd
-        # One `refs=` per ref; present and blank is an empty selection, absent the default walk.
-        refs = [r for r in q["refs"] if r] if "refs" in q else None
-        reads: dict[str, Callable[[], dict[str, Any]]] = {
-            "blame": lambda: git_model.blame_payload(
-                cwd,
-                arg("rev"),
-                arg("path"),
-                whole=arg("whole") == "1",
-                ignored=arg("ignored") == "1",
-            ),
-            "compare": lambda: git_model.compare_payload(cwd, arg("base"), arg("head")),
-            "findings": lambda: review_routes.comparison(cwd, arg("base"), arg("head")),
-            "diff": lambda: git_model.diff_payload(
-                cwd,
-                arg("base"),
-                arg("head"),
-                arg("path"),
-                arg("old_path"),
-                whole=arg("whole") == "1",
-                full_context=arg("full_context") == "1",
-            ),
-            "graph": lambda: git_model.graph_payload(
-                cwd, refs, limit=arg("limit"), skip=arg("skip")
-            ),
-            "grep": lambda: git_model.grep_payload(cwd, arg("rev"), arg("q")),
-            "refs": lambda: git_model.refs_payload(cwd),
-            "search": lambda: git_model.search_payload(cwd, arg("q")),
-            "text": lambda: git_model.text_payload(
-                cwd,
-                arg("rev"),
-                arg("path"),
-                whole=arg("whole") == "1",
-                ignored=arg("ignored") == "1",
-            ),
-            "tree": lambda: git_model.tree_payload(cwd, arg("rev"), ignored=arg("ignored") == "1"),
-            "worktree": lambda: git_model.worktree_payload(cwd),
-        }
-        try:
-            if sub.startswith("commit/"):
-                payload = git_model.commit_payload(cwd, sub.removeprefix("commit/"))
-            elif sub == "blob":
-                self._send_blob(
-                    git_model.blob_payload(
-                        cwd, arg("rev"), arg("path"), ignored=arg("ignored") == "1"
-                    )
-                )
-                return
-            elif sub in reads:
-                payload = reads[sub]()
-            else:
-                self._send_json({"error": f"not found: /api/git/{sub}"}, status=404)
-                return
-        except git_model.BlobTooLargeError as exc:
-            self._send_json({"error": str(exc)}, status=413)
-            return
-        except (git_model.GitRequestError, errors.GitError) as exc:
-            self._send_json({"error": str(exc)}, status=422)
-            return
-        self._send_json(payload)
-
-    def _send_blob(self, blob: git_model.BlobResponse) -> None:
-        """Send a repository file's bytes so the browser can render them only as an image.
-
-        The sandbox CSP gives a blob opened as a document (an SVG with a script) no origin,
-        so it can never read the page's token; `nosniff` keeps the declared type.
-
-        Args:
-            blob: The bytes and the type they are served under.
-        """
-        headers = [("X-Content-Type-Options", "nosniff")]
-        if blob.attachment:
-            headers.append(("Content-Disposition", "attachment"))
-        self._send_bytes(
-            blob.data,
-            blob.content_type,
-            headers=tuple(headers),
-            csp="sandbox; default-src 'none'; frame-ancestors 'none'",
-        )
+        self.send_json(payload, status=status)
 
     def _target_kind(self) -> str:
         """Return the view the CLI target deep-links to, resolved per request.
@@ -1266,16 +1028,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """Dispatch `/api/draft/<name>[/<sub>]`, a `machine create` draft watched as a run."""
         draft_dir = model.draft_dir_for(self.cwd, name)
         if draft_dir is None:
-            self._send_json({"error": f"no draft {name!r}"}, status=404)
+            self.send_json({"error": f"no draft {name!r}"}, status=404)
             return
         if sub in _DRAFT_GIT_VIEWS:
-            self._under_git_policy(functools.partial(self._draft_git_view, name, draft_dir, sub))
+            server_files.under_git_policy(
+                self, functools.partial(self._draft_git_view, name, draft_dir, sub)
+            )
         elif sub == "":
             self._send_session_snapshot(draft_dir)
         elif sub == "conversation":
-            self._send_json(model.conversation_payload(draft_dir))
+            self.send_json(model.conversation_payload(draft_dir))
         else:
-            self._send_json({"error": f"not found: draft/{name}/{sub}"}, status=404)
+            self.send_json({"error": f"not found: draft/{name}/{sub}"}, status=404)
 
     def _draft_git_view(self, name: str, draft_dir: pathlib.Path, sub: str) -> None:
         """Send a draft's commit diff, or stream it; each starts git in this process."""
@@ -1295,9 +1059,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 cumulative=(q.get("cumulative") or ["0"])[0] in ("1", "true"),
             )
         if payload is None:
-            self._send_json({"error": why}, status=422)
+            self.send_json({"error": why}, status=422)
         else:
-            self._send_json(payload)
+            self.send_json(payload)
 
     def _send_session_snapshot(
         self, session_dir: pathlib.Path, *, repo: pathlib.Path | None = None
@@ -1308,49 +1072,51 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if unknown:
             names = ", ".join(repr(name) for name in unknown)
             count = grammar.plural(len(unknown), "unknown query parameter")
-            self._send_json({"error": f"{count}: {names}; expected 'commit'"}, status=422)
+            self.send_json({"error": f"{count}: {names}; expected 'commit'"}, status=422)
             return
         commit = (query.get("commit") or [""])[0]
         try:
-            self._send_json(wire.session_snapshot(session_dir, repo=repo, commit=commit))
+            self.send_json(wire.session_snapshot(session_dir, repo=repo, commit=commit))
         except wire.UnknownCommitError as exc:
-            self._send_json({"error": str(exc)}, status=422)
+            self.send_json({"error": str(exc)}, status=422)
 
     def _route_session(self, session_id: str, sub: str) -> None:
         """Dispatch `/api/session/<id>[/<sub>]`."""
         session_dir = model.session_dir_for(self.cwd, session_id)
         if session_dir is None:
-            self._send_json({"error": f"no session {session_id!r}"}, status=404)
+            self.send_json({"error": f"no session {session_id!r}"}, status=404)
             return
         if sub in _SESSION_GIT_VIEWS:
-            self._under_git_policy(functools.partial(self._session_git_view, session_dir, sub))
+            server_files.under_git_policy(
+                self, functools.partial(self._session_git_view, session_dir, sub)
+            )
         elif sub == "findings":
             query = parse.parse_qs(parse.urlsplit(self.path).query)
             status, payload = review_routes.findings(
                 session_dir, (query.get("status") or ["open"])[0]
             )
-            self._send_json(payload, status=status)
+            self.send_json(payload, status=status)
         elif sub == "conversation":
             query = parse.parse_qs(parse.urlsplit(self.path).query)
-            self._send_json(
+            self.send_json(
                 model.recent_conversation(session_dir)
                 if query.get("recent") == ["1"]
                 else model.conversation_payload(session_dir)
             )
         elif sub == "restate":
-            self._send_json(model.restate_payload(session_dir))
+            self.send_json(model.restate_payload(session_dir))
         elif sub == "draft":
             question = (parse.parse_qs(parse.urlsplit(self.path).query).get("id") or [""])[0]
-            self._send_json(actions.question_draft_payload(session_dir, question))
+            self.send_json(actions.question_draft_payload(session_dir, question))
         elif sub == "resume_defaults":
             preset = (parse.parse_qs(parse.urlsplit(self.path).query).get("preset") or [""])[0]
-            self._send_json(
+            self.send_json(
                 model.resume_defaults_payload(
                     self.cwd, self.config_paths, session_dir, preset=preset
                 )
             )
         else:
-            self._send_json({"error": f"not found: /api/session/{session_id}/{sub}"}, status=404)
+            self.send_json({"error": f"not found: /api/session/{session_id}/{sub}"}, status=404)
 
     def _session_git_view(self, session_dir: pathlib.Path, sub: str) -> None:
         """Send a run's snapshot, diff, merge preview or receipt, or stream it; each runs git."""
@@ -1359,9 +1125,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif sub == "events":
             self._sse_session(session_dir)
         elif sub == "merge":
-            self._send_json(model.merge_preview_payload(self.cwd, session_dir))
+            self.send_json(model.merge_preview_payload(self.cwd, session_dir))
         elif sub == "receipt":
-            self._send_json(review_routes.receipt_payload(self.cwd, session_dir))
+            self.send_json(review_routes.receipt_payload(self.cwd, session_dir))
         else:
             q = parse.parse_qs(parse.urlsplit(self.path).query)
             payload, why = model.commit_diff_payload(
@@ -1370,7 +1136,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 (q.get("sha") or [""])[0],
                 cumulative=(q.get("cumulative") or ["0"])[0] in ("1", "true"),
             )
-            self._send_json(
+            self.send_json(
                 payload if payload is not None else {"error": why},
                 status=200 if payload is not None else 422,
             )
@@ -1379,35 +1145,35 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         """Dispatch `/api/machine/<name>[/<sub>]`."""
         machine_dir = model.machine_dir_for(self.cwd, name)
         if machine_dir is None:
-            self._send_json({"error": f"no machine {name!r}"}, status=404)
+            self.send_json({"error": f"no machine {name!r}"}, status=404)
             return
         try:
             if sub == "":
-                self._send_json(wire.machine_snapshot(machine_dir))
+                self.send_json(wire.machine_snapshot(machine_dir))
             elif sub == "reasoning":
-                self._send_json(model.machine_reasoning_snapshot(machine_dir))
+                self.send_json(model.machine_reasoning_snapshot(machine_dir))
             elif sub == "conversation":
-                self._send_json(model.machine_conversation_payload(machine_dir))
+                self.send_json(model.machine_conversation_payload(machine_dir))
             elif sub == "events":
                 self._sse_machine(machine_dir)
             elif sub == "draft":
                 q = parse.parse_qs(parse.urlsplit(self.path).query)
                 state = actions.machine_state_dir(self.cwd, name, (q.get("state") or [""])[0])
-                self._send_json(actions.question_draft_payload(state, (q.get("id") or [""])[0]))
+                self.send_json(actions.question_draft_payload(state, (q.get("id") or [""])[0]))
             else:
-                self._send_json({"error": f"not found: machine/{name}/{sub}"}, status=404)
+                self.send_json({"error": f"not found: machine/{name}/{sub}"}, status=404)
         except schema.MachineError as exc:
-            self._send_json({"error": f"machine {name!r}: {'; '.join(exc.problems)}"}, status=422)
+            self.send_json({"error": f"machine {name!r}: {'; '.join(exc.problems)}"}, status=422)
 
     # -- plain responses ------------------------------------------------------
 
-    def _send_json(self, payload: Any, *, status: int = 200) -> None:
+    def send_json(self, payload: Any, *, status: int = 200) -> None:
         """Send a JSON response."""
-        self._send_bytes(
+        self.send_bytes(
             json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status=status
         )
 
-    def _send_bytes(
+    def send_bytes(
         self,
         body: bytes,
         ctype: str,

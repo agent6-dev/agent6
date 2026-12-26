@@ -166,9 +166,7 @@ def _responses(node: ast.AST, variable: str) -> Iterable[str]:
                 yield from _literal(value, bindings=bindings)
         if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute):
             method = child.func.attr
-            if method in (
-                {"append"} if variable else {"dumps", "_send_json", "_ok_or_err", "send"}
-            ):
+            if method in ({"append"} if variable else {"_ok_or_err", "dumps", "send", "send_json"}):
                 index = 1 if method == "_ok_or_err" else 0
                 if len(child.args) > index:
                     yield from _literal(child.args[index], bindings=bindings)
