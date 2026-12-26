@@ -663,10 +663,10 @@ class TelemetryFold:
         if event.get("scoped") is True:
             root.attributes["agent6.verify.scoped"] = True
         # The raw reason: the label reads "unknown" for none and "other" past its bound.
+        stop_reason = str(event.get("reason") or "")
+        gate = viewmodel_events.verification_word(event.get("verification"))
         word, _detail = session_status.status_word(
-            finished=True,
-            verification=viewmodel_events.verification_word(event.get("verification")),
-            stop_reason=str(event.get("reason") or ""),
+            finished=True, verification=gate, stop_reason=stop_reason
         )
         error_type = ""
         if word == "failed":
@@ -674,11 +674,17 @@ class TelemetryFold:
         elif verification in ("failed", "timed_out"):
             error_type = verification
         self.meter.count("agent6_execution_ends_total", reason=reason, verification=verification)
+        exit_code = session_status.exit_code(
+            verification=gate or "unverified",
+            stop_reason=stop_reason,
+            # Only a run is gated, and the worker drives it. The default, `never`, has no row.
+            harness_gate=execution.settings.get("models.worker.verify", "never") != "never",
+        )
         severity: telemetry_records.Severity = "WARN"
-        if error_type:
-            severity = "ERROR"
-        elif verification == "passed" or word in ("answered", "passed", "planned"):
+        if exit_code == 0:
             severity = "INFO"
+        elif error_type:
+            severity = "ERROR"
         fields = {"agent6.end.reason": reason, "agent6.verification": verification}
         body = f"execution ended: {reason}, gate {verification}"
         step.logs.append(execution.log(now, severity, body, fields, root.span_id))

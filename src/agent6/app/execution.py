@@ -57,6 +57,7 @@ from agent6.tools import (
 from agent6.tools import policy as tools_policy
 from agent6.vcs.git import commit_data, status_read
 from agent6.viewmodel.session import log as session_log
+from agent6.viewmodel.session import status as session_status
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -202,21 +203,21 @@ def report_end(
     frontend.budget_settled(budget)
     if interrupted:
         finalize.print_interrupt_end(layout=layout, cwd=cwd, budget=budget, reporter=reporter)
-        return ExecutionEnd(finalize.EXIT_OPERATOR_STOP)
+        return ExecutionEnd(session_status.EXIT_OPERATOR_STOP)
     if result is None:
         return ExecutionEnd(1)
 
+    harness_gate = cfg.models.effective(inputs.role).verify != "never"
     # The operator's own ends come first: `/undo` and `/detach` end an ask as they end a run.
     if result.reason == "undone" and undo_outcome:
         new_id, undone_text = undo_outcome[-1]
         reporter.out(f"\n[agent6] undone: continue as {new_id} with your message back to edit:")
         reporter.out(f"    agent6 resume {new_id} --steer {undone_text!r}")
-        return ExecutionEnd(0)
+        return ExecutionEnd(finalize.session_exit_code(result, harness_gate=harness_gate))
     if result.reason == "detached":
         # The caller releases the worker lock before spawning the background resume.
         return ExecutionEnd(0, detach_requested=True)
 
-    harness_gate = cfg.models.effective(inputs.role).verify != "never"
     if mode == "ask":
         # stdout gets the answer alone, for a pipe; when the stream (on stderr) and stdout are
         # the one terminal, the stream showed it.

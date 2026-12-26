@@ -34,6 +34,7 @@ from agent6.ui import steer
 from agent6.ui.acp import frontend as acp_frontend
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import listing
+from agent6.viewmodel.session import status as session_status
 
 # The preflight accepts this snapshot and Conversation.from_wire rejects it: a result with no call.
 TORN: dict[str, Any] = {
@@ -917,7 +918,7 @@ def test_a_finish_with_no_commit_is_journaled_and_reads_not_committed(
         state_dir=state,
     )
 
-    assert end.rc == finalize.EXIT_NO_COMMIT
+    assert end.rc == session_status.EXIT_NO_COMMIT
     rows = [json.loads(line) for line in layout.logs_path.read_text().splitlines()]
     assert [e["type"] for e in rows][-2:] == ["session.stop", "session.stranded"]
     row = listing.summarize_session_dir(layout.session_dir)
@@ -1211,7 +1212,7 @@ def test_an_interrupted_end_records_the_tree_the_run_left(
     assert [(e["reason"], e["turns"], e.get("tree")) for e in ends] == [
         ("interrupted", 2, "tree-at-the-signal")
     ]
-    assert end.rc == finalize.EXIT_OPERATOR_STOP
+    assert end.rc == session_status.EXIT_OPERATOR_STOP
     if followup:
         assert not any(line.endswith(" interrupted") for line in said)
     else:
@@ -1285,7 +1286,7 @@ def test_a_second_interrupt_during_the_tree_read_still_journals_the_end(
         if '"session.stop"' in line
     ]
     assert [(e["reason"], e["turns"], e.get("tree")) for e in ends] == [("interrupted", 2, None)]
-    assert end.rc == finalize.EXIT_OPERATOR_STOP
+    assert end.rc == session_status.EXIT_OPERATOR_STOP
     assert "\n[agent6] run interrupted" not in said
 
 

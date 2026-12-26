@@ -268,6 +268,55 @@ def status_word(
     )
 
 
+# The run finished over a red gate, or unverified under a harness gate, or no ranked child passed.
+EXIT_VERIFY_FAILED = 4
+# The run finished with edits in the working tree but made no commit.
+EXIT_NO_COMMIT = 5
+# The operator stopped the run: Ctrl-C, `agent6 stop`, the pause menu, the commit hook.
+EXIT_OPERATOR_STOP = 130
+# A failed end exits 1, but for these. A run that spent its budget resumes from its snapshot once
+# the cap is raised.
+_FAILED_EXITS = {"budget_exhausted": 3, "no_child_passed": EXIT_VERIFY_FAILED}
+
+
+def exit_code(
+    *,
+    verification: kinds.Verification,
+    stop_reason: str,
+    harness_gate: bool,
+    stranded: bool = False,
+) -> int:
+    """Map an end state to the process exit code.
+
+    A non-zero exit says something went wrong. A red gate is wrong; an unverified finish is
+    wrong only under a harness gate, where the harness promised a verdict it could not give;
+    with the harness gate off, the model's own verification is its business and an unverified
+    finish exits 0, even after a timeout. A red gate outranks stranded edits. An operator stop
+    exits 130 whatever the gate said, so a script tells it from a crash.
+
+    Args:
+        verification: The final verification word.
+        stop_reason: The session.stop reason word.
+        harness_gate: Whether the harness runs the gate (the role's `verify` is not `never`).
+        stranded: Whether the run left edits in the working tree without making a commit.
+
+    Returns:
+        0 for a green, gateless or unjudged finish and for an undo, 130 an operator stop,
+        3 budget, 4 red or unverified under a harness gate and a `run --parallel` run whose
+        children's gates crowned none, 5 stranded, 1 else.
+    """
+    word, _detail = status_word(finished=True, verification=verification, stop_reason=stop_reason)
+    if word == "stopped":
+        return EXIT_OPERATOR_STOP
+    if word == "failed":
+        return _FAILED_EXITS.get(stop_reason, 1)
+    if word == "undone":
+        return 0
+    if verification == "failed" or (verification == "unverified" and harness_gate):
+        return EXIT_VERIFY_FAILED
+    return EXIT_NO_COMMIT if stranded else 0
+
+
 # The prompt events that mean "alive but blocked on the operator".
 OPERATOR_PROMPT_EVENTS = frozenset({"approval.prompt", "question.prompt"})
 OPERATOR_ANSWER_EVENTS = frozenset({"approval.answer", "question.answer"})

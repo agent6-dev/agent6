@@ -24,7 +24,7 @@ from typing import Any, BinaryIO
 
 from agent6 import directive, errors, kinds
 from agent6 import paths as agent6_paths
-from agent6.app import finalize, frontend, resume
+from agent6.app import frontend, resume
 from agent6.app import reporter as app_reporter
 from agent6.app import run as app_run
 from agent6.app.session import setup as session_setup
@@ -37,6 +37,7 @@ from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel.session import log as session_log
+from agent6.viewmodel.session import status as session_status
 
 # Bounds the join on a tail wedged on a filesystem; `_stop` ends it one read pass after the run.
 DRAIN_S = 5.0
@@ -154,7 +155,7 @@ def stop_reason(code: int, *, stop_reason: str = "") -> acp_session.StopReason:
         return "max_turn_requests"
     if stop_reason in ("max_tokens", "refusal"):
         return stop_reason
-    if code in (0, finalize.EXIT_VERIFY_FAILED, finalize.EXIT_NO_COMMIT):
+    if code in (0, session_status.EXIT_VERIFY_FAILED, session_status.EXIT_NO_COMMIT):
         return "end_turn"
     why = f": {stop_reason}" if stop_reason else ""
     raise rpc.RpcError(rpc.INTERNAL_ERROR, f"the run stopped{why} (exit {code})")

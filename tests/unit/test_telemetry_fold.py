@@ -356,13 +356,13 @@ def test_significant_events_become_log_records_on_their_spans() -> None:
         ("interrupted", "unverified", "unset", "WARN"),
         ("finish_session", "passed", "unset", "INFO"),
         ("finish_session", "failed", "error", "ERROR"),
-        ("finish_session", "unverified", "unset", "WARN"),
+        ("finish_session", "unverified", "unset", "INFO"),
         ("answered", "not_applicable", "unset", "INFO"),
         ("finish_planning", "not_applicable", "unset", "INFO"),
-        ("silent_finish", "not_applicable", "unset", "WARN"),
+        ("silent_finish", "not_applicable", "unset", "INFO"),
         ("silent_finish", "passed", "unset", "INFO"),
-        ("undone", None, "unset", "WARN"),
-        ("", "unverified", "unset", "WARN"),  # its label is "unknown", which is no failure
+        ("undone", None, "unset", "INFO"),
+        ("", "unverified", "unset", "INFO"),  # its label is "unknown", which is no failure
     ],
 )
 def test_an_executions_end_reads_as_its_status_word(
@@ -444,6 +444,43 @@ def test_each_error_span_names_its_kind_of_error_and_no_other_span_does(
         ("execute_tool", "unset", None),
         ("agent6.turn", "unset", None),
         ("invoke_agent", "error" if error_type else "unset", error_type),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("key", "severity"),
+    [("models.worker.verify", "WARN"), ("models.planner.verify", "INFO")],
+)
+def test_an_unverified_finish_exits_by_the_worker_setting_of_its_own_execution(
+    key: str, severity: str
+) -> None:
+    """Another role's setting, or an earlier execution's, would log the wrong severity."""
+    setting = {"key": key, "value": "finish", "source": "global"}
+    stop = {"type": "session.stop", "reason": "finish_session", "verification": "unverified"}
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "mode": "run", "execution_id": "e1"},
+        {"type": "execution.settings", "settings": [setting]},
+        stop,
+        {"type": "session.resume", "mode": "run", "execution_id": "e2"},
+        {"type": "execution.settings", "settings": []},
+        stop,
+    ]
+    _fold, _spans, logs = _run([{**row, "ts": _ts(i)} for i, row in enumerate(rows)])
+    ends = [log.severity for log in logs if log.body.startswith("execution ended")]
+    assert ends == [severity, "INFO"]
+
+
+def test_an_end_is_logged_before_its_edits_read_uncommitted() -> None:
+    """The journal says that edits are stranded only after the end, and no record waits for it."""
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "execution_id": "e"},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+        {"type": "session.stranded"},
+    ]
+    _fold, _spans, logs = _run([{**row, "ts": _ts(i)} for i, row in enumerate(rows)])
+    assert [(log.severity, log.body) for log in logs] == [
+        ("INFO", "execution ended: finish_session, gate passed"),
+        ("WARN", "edits left uncommitted"),
     ]
 
 

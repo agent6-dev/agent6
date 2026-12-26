@@ -10,11 +10,11 @@ import sys
 from collections.abc import Callable, Sequence
 
 from agent6 import budget, budget_summary, directive, errors, kinds, paths
-from agent6.app import finalize
 from agent6.app.session import setup as session_setup
 from agent6.sessions import id, layout
 from agent6.ui.cli import common, resume, run, steer_tty
 from agent6.viewmodel.session import log as session_log
+from agent6.viewmodel.session import status as session_status
 
 # Free text is the next execution's operator instruction, as `--steer` carries it.
 _NEXT_PROMPT = "next (/exit to finish): "
@@ -118,7 +118,7 @@ def end_of_session_prompt(
                 model=model,
             )
         except KeyboardInterrupt:
-            rc = finalize.EXIT_OPERATOR_STOP  # Ctrl-C outside the loop leaves as an exception
+            rc = session_status.EXIT_OPERATOR_STOP  # Ctrl-C outside the loop leaves as an exception
         if rc == 2:
             return rc
         if session_dir is not None and not follow_up_on_offer(session_dir):

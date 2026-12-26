@@ -7,17 +7,24 @@ One row per `SessionEndReason`: its headline from `session_status.status_word`, 
 until the page moves with it. Print the table to paste:
 
 uv run python tests/unit/test_end_states_doc.py
+
+The severity of each end's telemetry record is pinned here too: it follows from the exit code.
 """
 
 from __future__ import annotations
 
+import itertools
 import pathlib
 from typing import get_args
 
+import pytest
+
 from agent6 import kinds
 from agent6.app import finalize
+from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
-from agent6.viewmodel import format
+from agent6.sessions import journal
+from agent6.viewmodel import execution_settings, format, telemetry
 from agent6.viewmodel.session import status as session_status
 
 _CLI = pathlib.Path(__file__).resolve().parents[2] / "docs" / "cli.md"
@@ -48,17 +55,94 @@ _COMPLETED: dict[str, tuple[_Gate, ...]] = {
     # The ranked opening replaces the model call, so `never` leaves no parent gate attempt.
     "children_ranked": (_GREEN, _NO_GATE, _RED, _TIMED_OUT, _UNVERIFIED, _UNJUDGED),
 }
-# Exit codes another owner decides: `execution` for the operator's undo and detach, the
-# group for its own verdict, and the CLI for a refused sandbox and a closed output pipe.
+# Exit codes another owner decides: `execution` for the operator's detach, and the CLI for a
+# refused sandbox and a closed output pipe.
 _OTHER_EXITS: dict[str, dict[int, list[str]]] = {
-    "undone": {0: []},
     "detached": {0: []},
-    "no_child_passed": {finalize.EXIT_VERIFY_FAILED: []},
     "sandbox_unavailable": {2: []},
     "interrupted": {130: [], 141: ["closed output pipe"]},
 }
 # Ends that write no session.stop, so no surface shows a headline for them.
 _NO_HEADLINE = frozenset({"detached"})
+
+_Reasons = tuple[loop_snapshot.SessionEndReason, ...]
+_FINISHED: _Reasons = (
+    "finish_session",
+    "silent_finish",
+    "metric_plateau",
+    "gate_stale",
+    "gate_red_at_base",
+    "children_ranked",
+)
+_STOPPED: _Reasons = ("interactive_stop", "interrupted", "steer_abort", "steer_exit")
+_FAILED: _Reasons = (
+    "went_quiet",
+    "provider_error",
+    "no_progress",
+    "tool_error_stuck",
+    "verify_command_unexecutable",
+    "setup_command_failed",
+    "loop_guard_killed",
+    "crashed",
+    "plan_unreadable",
+    "max_turns",
+    "no_child_result",
+)
+_WORDS: tuple[kinds.Verification, ...] = get_args(kinds.Verification)
+_SETTINGS: tuple[kinds.VerifyWhen, ...] = get_args(kinds.VerifyWhen)
+# Per end reason, final gate word and `verify` setting: the exit code, and the severity of the
+# end's telemetry record. A gate that timed out leaves the word `unverified`.
+_RECORDS: tuple[
+    tuple[_Reasons, tuple[kinds.Verification, ...], tuple[kinds.VerifyWhen, ...], int, str], ...
+] = (
+    (_FINISHED, ("passed", "not_applicable"), _SETTINGS, 0, "INFO"),
+    (_FINISHED, ("unverified",), ("never",), 0, "INFO"),
+    (_FINISHED, ("unverified",), ("finish", "turn"), 4, "WARN"),
+    (_FINISHED, ("failed",), _SETTINGS, 4, "ERROR"),
+    (("finish_planning", "answered"), ("not_applicable",), _SETTINGS, 0, "INFO"),
+    (("undone",), _WORDS, _SETTINGS, 0, "INFO"),
+    (_STOPPED, ("passed", "not_applicable", "unverified"), _SETTINGS, 130, "WARN"),
+    (_STOPPED, ("failed",), _SETTINGS, 130, "ERROR"),
+    (("budget_exhausted",), _WORDS, _SETTINGS, 3, "ERROR"),
+    (("no_child_passed",), _WORDS, _SETTINGS, 4, "ERROR"),
+    (("sandbox_unavailable",), _WORDS, _SETTINGS, 2, "ERROR"),
+    (_FAILED, _WORDS, _SETTINGS, 1, "ERROR"),
+)
+
+
+def _exit_code(
+    reason: loop_snapshot.SessionEndReason, verification: kinds.Verification, *, harness_gate: bool
+) -> int:
+    """Return an end's exit code: another owner's, else the one its result maps to."""
+    if reason in _OTHER_EXITS:
+        return next(iter(_OTHER_EXITS[reason]))
+    result = loop_snapshot.SessionResult(
+        completed=reason in _COMPLETED,
+        reason=reason,
+        summary="",
+        turns=1,
+        tool_calls=0,
+        verification=verification,
+    )
+    return finalize.session_exit_code(result, harness_gate=harness_gate)
+
+
+def _severity(
+    reason: loop_snapshot.SessionEndReason,
+    verification: kinds.Verification,
+    verify: kinds.VerifyWhen,
+) -> str:
+    """Return the severity of an end's telemetry record, under a config's own settings rows."""
+    config = config_model.Config.model_validate({"models": {"default": {"verify": verify}}})
+    settings = journal.ExecutionSettings(
+        execution_id="e", settings=execution_settings.observations(config, None)
+    )
+    fold = telemetry.TelemetryFold("run-AAAAAA")
+    fold.feed({"type": "session.start", "mode": "run", "execution_id": "e"})
+    fold.feed({"type": settings.TYPE, **settings.model_dump(mode="json")})
+    end = {"type": "session.stop", "reason": reason, "verification": verification}
+    (record,) = fold.feed(end).logs
+    return record.severity
 
 
 def _row(reason: loop_snapshot.SessionEndReason) -> str:
@@ -77,15 +161,7 @@ def _row(reason: loop_snapshot.SessionEndReason) -> str:
         label = format.status_label(word, detail)
         if label not in labels:
             labels.append(label)
-        result = loop_snapshot.SessionResult(
-            completed=reason in _COMPLETED,
-            reason=reason,
-            summary="",
-            turns=1,
-            tool_calls=0,
-            verification=verification,
-        )
-        code = finalize.session_exit_code(result, harness_gate=harness_gate)
+        code = _exit_code(reason, verification, harness_gate=harness_gate)
         exits.setdefault(code, []).append(name)
     exits = _OTHER_EXITS.get(reason, exits)
     headline = (
@@ -140,6 +216,27 @@ def test_only_a_finish_call_over_a_green_gate_is_headlined_passed() -> None:
         if "`passed`" in _row(reason).split("|")[2]
     ]
     assert passed == ["finish_session"]
+
+
+@pytest.mark.parametrize(("reasons", "words", "settings", "code", "severity"), _RECORDS)
+def test_an_end_logs_info_when_it_exits_0_and_error_when_its_span_is_one(
+    reasons: _Reasons,
+    words: tuple[kinds.Verification, ...],
+    settings: tuple[kinds.VerifyWhen, ...],
+    code: int,
+    severity: str,
+) -> None:
+    """A finish with the harness gate off, the default, exited 0 and logged a warning."""
+    for end in itertools.product(reasons, words, settings):
+        reason, word, verify = end
+        exit_code = _exit_code(reason, word, harness_gate=verify != "never")
+        assert (exit_code, _severity(reason, word, verify)) == (code, severity), end
+
+
+def test_each_recorded_end_has_an_exit_code_and_a_severity() -> None:
+    """An end reason missing from the table would log a severity nothing pins."""
+    recorded = set(get_args(loop_snapshot.SessionEndReason)) - _NO_HEADLINE
+    assert {reason for reasons, *_ in _RECORDS for reason in reasons} == recorded
 
 
 if __name__ == "__main__":

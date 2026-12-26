@@ -30,28 +30,11 @@ from agent6.viewmodel import format, listing, wire
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 
-# The run stopped at its budget; resumable from its snapshot once the cap is raised.
-_EXIT_BUDGET_EXHAUSTED = 3
-# The agent finished but the gate was red, or unverified under a harness gate; the group and a
-# BLOCK verdict too.
-EXIT_VERIFY_FAILED = 4
-# The run finished with edits in the working tree but made no commit.
-EXIT_NO_COMMIT = 5
-# The operator stopped the run: Ctrl-C, `agent6 stop`, the pause menu, the commit hook.
-EXIT_OPERATOR_STOP = 130
-
 
 def session_exit_code(
     result: loop_snapshot.SessionResult, *, harness_gate: bool, stranded: bool = False
 ) -> int:
-    """Map a finished run to its process exit code.
-
-    A non-zero exit says something went wrong. A red gate is wrong; an unverified finish is
-    wrong only under a harness gate (the role's `verify` other than `never`), where the
-    harness promised a verdict it could not give; with the harness gate off, the model's own
-    verification is its business and an unverified finish exits 0, even after a timeout.
-    A red gate outranks stranded edits. An operator stop exits 130 whatever
-    the gate said, so a script tells it from a crash.
+    """Return a finished run's process exit code.
 
     Args:
         result: The session's result.
@@ -59,23 +42,14 @@ def session_exit_code(
         stranded: Whether the run left edits in the working tree without making a commit.
 
     Returns:
-        0 for a green, gateless or unjudged finish, 130 an operator stop, 3 budget, 4 red or
-        unverified under a harness gate and a `run --parallel` run whose children's gates crowned
-        none, 5 stranded, 1 else.
+        The code `session_status.exit_code` maps the result to.
     """
-    if result.reason in session_status.OPERATOR_STOPS:
-        return EXIT_OPERATOR_STOP
-    if result.reason == "no_child_passed":
-        return EXIT_VERIFY_FAILED
-    if result.completed:
-        if result.verification == "failed" or (
-            result.verification == "unverified" and harness_gate
-        ):
-            return EXIT_VERIFY_FAILED
-        return EXIT_NO_COMMIT if stranded else 0
-    if result.reason == "budget_exhausted":
-        return _EXIT_BUDGET_EXHAUSTED
-    return 1
+    return session_status.exit_code(
+        verification=result.verification,
+        stop_reason=result.reason,
+        harness_gate=harness_gate,
+        stranded=stranded,
+    )
 
 
 def stranded_edits(
