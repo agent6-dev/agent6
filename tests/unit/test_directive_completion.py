@@ -95,6 +95,21 @@ def test_argument_fragment_none_in_task_text(text: str, caret: int | None) -> No
     assert _fragment(text, caret) is None
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "/parallel 2|,o/alpha -- fix",
+        "/parallel o/a,2|,o/b -- fix",
+        "/parallel o/alpha,2| -- fix",
+        "/parallel o/alpha, 2|",
+    ],
+)
+def test_argument_fragment_none_for_a_count_beside_models(text: str) -> None:
+    """A count is no model fragment: Tab after `2` in `o/alpha,2` put a route there."""
+    assert _fragment(text.replace("|", ""), text.index("|")) is None
+    assert _fragment("/parallel 2, o/") == "o/"
+
+
 def test_argument_fragment_none_without_a_leading_directive() -> None:
     # a message not starting with /parallel is not a directive at all
     assert _fragment("do this /parallel 2") is None

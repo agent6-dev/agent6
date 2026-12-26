@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "075da8c7bcc71fbdcb7d28eb3b0e2fe89b552ce374c83e744cb5d62a41fba0f8"
+PAGE_SHA256 = "98c6c756ab7bad2df1086a9635faa31d9cd33ddd400e4eab1b96e458158f6d6a"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -361,7 +361,7 @@ def test_parallel_model_completion_handles_each_whole_fragment() -> None:
     completions = client_assets.script("completions")
     scenario = r"""
 const assert = require('node:assert/strict');
-const getJSON = async () => ({values: ['o/alpha', 'o/beta']});
+const getJSON = async () => ({values: ['o/alpha', 'o/beta', 'o/kimi-k2']});
 function el(tag, cls, text = '') {
   return {
     text, children: [], removed: false,
@@ -392,7 +392,7 @@ async function check(text, wanted, caret = text.length, replacement = null) {
   }
 }
 (async () => {
-  await check('/parallel o/alpha, ', ['o/alpha', 'o/beta']);
+  await check('/parallel o/alpha, ', ['o/alpha', 'o/beta', 'o/kimi-k2']);
   await check('/parallel o/alpha,\n o/b', ['o/beta']);
   await check('/parallel o/beta -- o/', []);
   await check('/parallel o/beta --', []);
@@ -409,6 +409,9 @@ async function check(text, wanted, caret = text.length, replacement = null) {
   await check('  /PARALLEL o/b', ['o/beta']);
   await check('/parallel fix the parser', [], '/parallel '.length);
   await check('/parallel fix the login, o/', []);
+  const counts = ['/parallel 2|,o/alpha -- fix', '/parallel o/a,2|,o/b -- fix'];
+  counts.push('/parallel o/alpha,2| -- fix');
+  for (const text of counts) await check(text.replace('|', ''), [], text.indexOf('|'));
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run(

@@ -74,7 +74,6 @@ function attachDirectiveCompletion(task, root, offered, session = () => '') {
     let start = marker.end;
     while (start < end && /\s/.test(v[start])) start++;
     if (caret < start || caret > end) return null;
-    if (/^\p{Decimal_Number}+$/u.test(v.slice(start, end).trim())) return null;
     // A selector is one word: words a space separates are task text.
     if (v.slice(start, end).split(',').some(item => /\S\s+\S/.test(item))) return null;
     let fragStart = start + v.slice(start, caret).lastIndexOf(',') + 1;
@@ -82,6 +81,7 @@ function attachDirectiveCompletion(task, root, offered, session = () => '') {
     while (fragEnd < end && v[fragEnd] !== ',') fragEnd++;
     while (fragStart < fragEnd && /\s/.test(v[fragStart])) fragStart++;
     while (fragEnd > fragStart && /\s/.test(v[fragEnd - 1])) fragEnd--;
+    if (/^\p{Decimal_Number}+$/u.test(v.slice(fragStart, fragEnd))) return null;  // a child count
     const effort = /^[^/:]*:/.exec(v.slice(fragStart, fragEnd));
     if (effort) {
       fragStart += effort[0].length;

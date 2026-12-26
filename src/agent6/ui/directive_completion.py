@@ -123,10 +123,12 @@ def _model_item(text: str, caret: int, word: str) -> tuple[int, int] | None:
             return None
     if separator := re.search(r"(?<!\S)--(?!\S)", text[start:end]):
         end = start + separator.start()
-    if caret > end or text[start:end].strip().isdecimal():
+    if caret > end:
         return None
     if any(len(item.split()) > 1 for item in text[start:end].split(",")):
         return None  # a selector is one word: words a space separates are task text
     start = max(start, text.rfind(",", start, caret) + 1)
     end = caret + len(text[caret:end].partition(",")[0])
+    if text[start:end].strip().isdecimal():
+        return None  # a child count
     return start, end
