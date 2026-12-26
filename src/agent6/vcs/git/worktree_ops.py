@@ -11,7 +11,8 @@ import shutil
 import tempfile
 from collections.abc import Collection
 
-from agent6 import errors, kinds, paths
+from agent6 import errors, kinds
+from agent6 import paths as agent6_paths
 from agent6.sandbox import jail, jail_launcher
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
@@ -412,7 +413,9 @@ def _clone_by_transfer(
     reserved = dest.exists()
     try:
         # The sender's record goes where no jail reaches.
-        folder = pathlib.Path(tempfile.mkdtemp(prefix="agent6-clone-", dir=paths.private_temp()))
+        folder = pathlib.Path(
+            tempfile.mkdtemp(prefix="agent6-clone-", dir=agent6_paths.private_temp())
+        )
     except OSError as exc:
         raise errors.GitError(f"cannot make a folder for the clone's sender: {exc}") from exc
     limit = git_command.GIT_TRANSFER_TIMEOUT_S
@@ -441,7 +444,7 @@ def _clone_by_transfer(
         raise errors.GitError(f"the clone of {origin} failed: {said}")
     # A jailed git cannot enter this process's procfs, where a child's clone is reserved;
     # where a record covers the clone, the jail bounds where its resolved name leads.
-    into = dest.resolve() if paths.recorded_checkout(dest) else dest
+    into = dest.resolve() if agent6_paths.recorded_checkout(dest) else dest
     hidden = ["+refs/agent6/*:refs/agent6/*"]
     try:
         git_fetch.scratch_fetch(into, url, hidden, protocols="file", source=url, sender=sender)
