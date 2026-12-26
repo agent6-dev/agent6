@@ -78,6 +78,8 @@
 .gc-subj { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-m); }
 .gc-author { flex: none; width: 6.875rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-s); }
 .gc-when, .gc-sha { flex: none; font-size: var(--fs-s); white-space: nowrap; }
+/* A date of another year is a character shorter than a time of this one; the hash stays in line. */
+.gc-when { min-width: 11ch; }
 /* A row and the copy button beside it share one line; the row gives up its subject's room first. */
 /* The copy slot keeps its width in the working tree's entry too, so the rows' columns line up. */
 .gc-entry { display: grid; grid-template-columns: minmax(0, 1fr) 1.375rem; column-gap: 0.25rem; align-items: center; min-width: 0; padding-inline-end: 0.25rem; }

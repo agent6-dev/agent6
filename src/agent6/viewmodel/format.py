@@ -180,17 +180,18 @@ def format_when(epoch: float, *, short: bool = False) -> str:
 
     Args:
         epoch: The time as epoch seconds.
-        short: Keep only the time for today and only the date for older, for a
-            narrow terminal.
+        short: Keep only the time for today and only the date for another day of this
+            year, for a narrow terminal.
 
     Returns:
-        `MM-DD HH:MM`, or the short form.
+        `MM-DD HH:MM`, or the short form; `YYYY-MM-DD` in both forms for another year.
     """
+    now, then = time.localtime(), time.localtime(epoch)
+    if then.tm_year != now.tm_year:
+        return time.strftime("%Y-%m-%d", then)
     if not short:
-        return time.strftime("%m-%d %H:%M", time.localtime(epoch))
-    today = time.localtime().tm_yday, time.localtime().tm_year
-    then = time.localtime(epoch)
-    return time.strftime("%H:%M" if (then.tm_yday, then.tm_year) == today else "%m-%d", then)
+        return time.strftime("%m-%d %H:%M", then)
+    return time.strftime("%H:%M" if then.tm_yday == now.tm_yday else "%m-%d", then)
 
 
 def format_age(seconds: float, *, minute_unit: Literal["min", "m"] = "min") -> str:

@@ -9,6 +9,7 @@ much as the payloads: a flag-shaped rev or path, an unknown rev, a path in neith
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import json
 import os
@@ -18,6 +19,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Generator, Iterator
 from http import client
 from typing import Any
@@ -142,7 +144,9 @@ def test_graph_walks_the_default_refs_and_decorates(
     }
     assert [r["head"] for r in merge["refs"] if r["name"] == "main"] == [True]
     assert merge["author"] == "t"
-    assert merge["date"].startswith("2026-01-") and len(merge["when"]) == 11
+    assert merge["date"].startswith("2026-01-")
+    epoch = datetime.datetime.fromisoformat(merge["date"]).timestamp()
+    assert merge["when"] == format.format_when(epoch)
     assert merge["subject"] == "merge feature"
     assert (body["has_more"], body["skip"], body["limit"]) == (False, 0, git_model.GRAPH_PAGE)
 
@@ -205,6 +209,18 @@ def test_a_commit_time_too_long_to_convert_reads_as_git_reads_it(
     sha = _far_commit(repo[0], "9" * (sys.get_int_max_str_digits() + 1))
     (row,) = [c for c in _ok(port, url)["commits"] if c["sha"] == sha]
     assert (row["date"], row["when"]) == ("1970-01-01T00:00:00Z", format.format_when(0))
+
+
+@pytest.mark.parametrize("url", ["/api/git/graph?refs=refs/heads/far", "/api/git/search?q=far"])
+def test_a_commit_of_an_earlier_year_shows_its_year(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int, url: str
+) -> None:
+    """Three commits of three years each read `11-12 04:00` in the graph and a revision box."""
+    year = time.localtime().tm_year - 1
+    epoch = time.mktime((year, 11, 12, 4, 0, 0, 0, 0, -1))
+    sha = _far_commit(repo[0], str(int(epoch)))
+    (row,) = [c for c in _ok(port, url)["commits"] if c["sha"] == sha]
+    assert row["when"] == f"{year}-11-12"
 
 
 @pytest.mark.parametrize("url", ["/api/git/graph?refs=refs/heads/far", "/api/git/search?q=far"])
