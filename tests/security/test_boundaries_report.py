@@ -333,7 +333,10 @@ def test_boundaries_report_lists_what_the_host_network_reads(
 def test_boundaries_report_shows_each_grant_as_a_run_binds_it(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
 ) -> None:
-    """A symlinked grant was listed by its target alone; a dropped grant reads as not granted."""
+    """A symlinked grant was listed by its target alone; a dropped grant reads as not granted.
+
+    The commands' jail binds the target at the configured name; the file tools read the target.
+    """
     _force(monkeypatch, "full")
     real, link = tmp_path / "tool-1.2", tmp_path / "tool"
     real.mkdir()
@@ -347,13 +350,14 @@ def test_boundaries_report_shows_each_grant_as_a_run_binds_it(
     )
     check_sandbox.check_sandbox_section(cfg)
     out = capsys.readouterr().out
-    bound = f"    ro        {real}  (sandbox.extra_read_paths, configured as {link})"
+    bound = f"    ro        {link}  (sandbox.extra_read_paths, bound from {real})"
+    read = f"    ro        {real}  (sandbox.extra_read_paths, configured as {link})"
     dropped = (
         f"    rw        {inside}  (sandbox.extra_read_paths: not granted on its own"
         " because it sits inside"
         f" {pathlib.Path.cwd()}, which jailed commands write)"
     )
-    assert out.count(bound) == 2 and out.count(dropped) == 2, out
+    assert out.count(bound) == 1 and out.count(read) == 1 and out.count(dropped) == 2, out
     assert f"    ro        {inside}" not in out
 
 

@@ -73,9 +73,13 @@ def with_defaults(rows: list[Row], *defaults: Row) -> list[Row]:
     ]
 
 
-def _grant_rows(grants: tools_policy.Grants) -> list[Row]:
+def _grant_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]:
+    # A full jail binds a linked grant's target at its configured name; Landlock and the file
+    # tools check the target itself.
     rows = [
-        Row(mode, real, f"sandbox.{key}" + (f", configured as {path}" if path != real else ""))
+        Row(mode, path, f"sandbox.{key}, bound from {real}")
+        if bound and path != real
+        else Row(mode, real, f"sandbox.{key}" + (f", configured as {path}" if path != real else ""))
         for mode, key, entries in (
             ("ro", "extra_read_paths", grants.read),
             ("rw", "extra_write_paths", grants.write),
@@ -319,7 +323,7 @@ def _command_rules(
 ) -> tuple[list[Row], set[pathlib.Path], Callable[[pathlib.Path], str]]:
     """Return the policy rows, masks and access lookup in launcher order."""
     net = target_policy.resolve_network(cfg, selected)
-    configured = _grant_rows(grants)
+    configured = _grant_rows(grants, bound=selected == "full")
     mounts = tool_paths.operator_tool_mounts()
     rows = [*_system_rows(selected, net, abi, proc_ok=proc_ok), *_tool_rows(mounts)]
     rows += [r for r in configured if r.mode != "rw"]
@@ -439,6 +443,26 @@ def command_rows(
     return _merge(rows, access)
 
 
+def _jail_target(path: pathlib.Path, bound: dict[pathlib.Path, pathlib.Path]) -> pathlib.Path:
+    """Return the path a PATH folder leads to in the jail.
+
+    Args:
+        path: The folder as the commands' PATH names it.
+        bound: Each linked grant's configured name, with the target a full jail mounts there.
+
+    Returns:
+        Under such a name, the same name while the target's own links stay inside the
+        target, else the host's resolution; elsewhere the host's resolution.
+    """
+    for name in sorted(bound, key=lambda p: len(p.parts), reverse=True):
+        if path.is_relative_to(name):
+            target = (bound[name] / path.relative_to(name)).resolve()
+            if target.is_relative_to(bound[name]):
+                return name / target.relative_to(bound[name])
+            return target
+    return path.resolve()
+
+
 def path_rows(
     cfg: config_model.Config,
     ws: path_safety.Workspace,
@@ -455,6 +479,9 @@ def path_rows(
         _, _, access = _command_rules(
             cfg, ws, grants, selected, git_grant, abi, resolved_skills=resolved_skills
         )
+    # A full jail mounts a linked grant's target at its configured name, which is no link there.
+    linked = (*grants.read, *grants.write) if selected == "full" else ()
+    bound = {name: real for name, real in linked if name != real}
     start = host_path.operator_path()
     count = len(start.split(os.pathsep)) if start else 0
     rows: dict[pathlib.Path, Row] = {}
@@ -468,7 +495,7 @@ def path_rows(
             notes.append("missing")
         elif access is not None:
             # A link needs both the entry as searched and its target in the jail.
-            mode = "--" if access(path) == "--" else access(path.resolve())
+            mode = "--" if access(path) == "--" else access(_jail_target(path, bound))
             if mode == "--":
                 notes.append("sandbox.extra_read_paths adds it")
         rows[path] = Row(mode, path, "; ".join(notes), warning=mode == "--")

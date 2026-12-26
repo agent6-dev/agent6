@@ -213,6 +213,29 @@ def test_run_checks_path_links_and_targets_including_the_fixed_tail(
     ]
 
 
+def test_run_checks_path_folders_of_a_linked_grant_where_full_binds_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The PATH check read a linked grant at its target, which a full jail does not mount.
+
+    The launcher binds the target at the configured name: the run asked to grant that name,
+    already granted, and said nothing of the target's own spelling.
+    """
+    root, home, _ = _private_dirs_under(tmp_path, monkeypatch)
+    real, link = home / "tool-1.2", home / "tool"
+    (real / "bin").mkdir(parents=True)
+    link.symlink_to(real, target_is_directory=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", f"/usr/bin:{link / 'bin'}:{real / 'bin'}")
+    granted = sandbox_config.SandboxConfig(isolation="full", extra_read_paths=(str(link),))
+
+    confine.warn_sandbox_gaps("full", _env(6), config_model.Config(sandbox=granted), root=root)
+    assert [line for line in capsys.readouterr().err.splitlines() if " on PATH;" in line] == [
+        f"[agent6] WARNING: Commands cannot run programs from {real / 'bin'} on PATH; "
+        "sandbox.extra_read_paths adds it."
+    ]
+
+
 def test_a_tool_dragging_a_home_dir_into_the_jail_is_not_a_per_run_warning(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
