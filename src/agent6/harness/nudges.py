@@ -258,6 +258,7 @@ def budget_line(
     """Return the budget line: each capped meter as used/cap, or "" when nothing is capped.
 
     A cap of 0 refuses its ledger's first call, so that ledger holds no reading to state.
+    The plan meter names the provider entry and the window that moved those points.
 
     Args:
         snap: The tracker's counters; None for an execution with no tracker.
@@ -271,7 +272,8 @@ def budget_line(
     meters: list[str] = []
     if snap is not None:
         if snap.max_plan_points > 0:
-            meters.append(f"plan moved={snap.plan_observed_points:g}/{snap.max_plan_points:g}pt")
+            moved = f"plan moved={snap.plan_observed_points:g}/{snap.max_plan_points:g}pt"
+            meters.append(f"{moved} ({snap.plan_binding})" if snap.plan_binding else moved)
         if snap.max_usd > 0:
             used = budget_usage.format_usd(
                 snap.usd_total + snap.usd_running_children, partial=snap.usd_partial

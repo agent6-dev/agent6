@@ -320,6 +320,8 @@ class BudgetSnapshot:
         max_tokens_fallback: The fallback token cap.
         max_plan_points: The plan percentage-point cap.
         plans: One entry per provider entry that reported a plan, the latest last.
+        plan_binding: The provider entry and window that moved most, such as
+            `claude, 7-day window`; "" without a reading.
         exhausted: A ledger crossed its cap.
         exhausted_reason: Why, or "".
         per_model: The usage totals by provider/model route.
@@ -352,6 +354,7 @@ class BudgetSnapshot:
     max_tokens_fallback: int
     max_plan_points: float
     plans: dict[str, PlanSpend]
+    plan_binding: str
     exhausted: bool
     exhausted_reason: str
     per_model: dict[kinds.ModelRoute, ModelUsage]

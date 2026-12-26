@@ -208,7 +208,10 @@ def test_each_call_reads_the_plan_points_the_execution_has_moved(tmp_path: pathl
     worker = _drive(tmp_path, tracker, [18, 64, 65, 65])
 
     def line(moved: int) -> str:
-        return f'<harness topic="budget">this execution: plan moved={moved}/95pt</harness>'
+        return (
+            f'<harness topic="budget">this execution: plan moved={moved}/95pt'
+            " (chatgpt, 5-hour window)</harness>"
+        )
 
     assert worker.lines == [
         [line(0)],
@@ -226,8 +229,10 @@ def test_a_low_budget_plain_run_reads_only_its_meter(tmp_path: pathlib.Path) -> 
     tracker.record_plan_preflight(_PLAN_ROUTE.provider, _plan_reading(10))
     worker = _drive(tmp_path, tracker, [11, 11])
     assert worker.lines[-1] == [
-        '<harness topic="budget">this execution: plan moved=0/1.25pt</harness>',
-        '<harness topic="budget">this execution: plan moved=1/1.25pt</harness>',
+        '<harness topic="budget">this execution: plan moved=0/1.25pt'
+        " (chatgpt, 5-hour window)</harness>",
+        '<harness topic="budget">this execution: plan moved=1/1.25pt'
+        " (chatgpt, 5-hour window)</harness>",
     ]
 
 
@@ -317,7 +322,10 @@ def _drive_restart(
 def test_a_restart_that_replaced_the_budget_line_shows_it_again(tmp_path: pathlib.Path) -> None:
     """A plan reading can hold for many turns; a summary in between would leave no line to read."""
     worker = _drive_restart(tmp_path)
-    line = '<harness topic="budget">this execution: plan moved=0/95pt</harness>'
+    line = (
+        '<harness topic="budget">this execution: plan moved=0/95pt'
+        " (chatgpt, 5-hour window)</harness>"
+    )
     assert worker.lines == [[line], [line], [line], [line]]
     # The third call's history starts at the restart; its one line follows the kept turn.
     assert "PROGRESS: listed two directories." in worker.opened[2]
@@ -328,7 +336,7 @@ def test_context_after_a_restart_counts_the_new_history(tmp_path: pathlib.Path) 
     """The first request after a summary has neither the old input nor the helper's input."""
     worker = _drive_restart(tmp_path, media_input=_KNOWN)
     assert "PROGRESS: listed two directories." in worker.opened[2]
-    base = '<harness topic="budget">this execution: plan moved=0/95pt; '
+    base = '<harness topic="budget">this execution: plan moved=0/95pt (chatgpt, 5-hour window); '
     after = worker.lines[2][-1]
     assert re.fullmatch(
         re.escape(base) + r"context tokens=about \d+/200000 \(\d+%\)</harness>", after
@@ -459,6 +467,28 @@ def test_the_budget_line_reads_each_capped_ledger_as_its_cap_counts_it() -> None
         tracker, "child", budget_usage.UsageSettlement(usd=0.25, usd_partial=False, tokens=100)
     )
     assert line() == start + "metered=~$0.67/$10.00; fallback tokens=700/2000; turn=3/20</harness>"
+
+
+def test_the_budget_line_names_the_plan_and_the_window_that_moved_most() -> None:
+    """A line that went from 0 to 99 points did not say which plan, or which window, had moved."""
+    tracker = _tracker(max_plan_points=95)
+
+    def line() -> str:
+        return nudges.budget_line(tracker.snapshot(), turn=1, max_turns=-1)
+
+    def read(provider: str, used_percent: float, window_minutes: int) -> None:
+        tracker.record_plan_preflight(
+            provider, budget_usage.PlanUsage.single(used_percent, window_minutes, _RESETS_AT)
+        )
+
+    start = '<harness topic="budget">this execution: plan moved='
+    assert line() == start + "0/95pt</harness>"
+    read("chatgpt", 40, 300)
+    read("claude", 10, 10080)
+    read("claude", 17, 10080)
+    assert line() == start + "7/95pt (claude, 7-day window)</harness>"
+    read("chatgpt", 52, 300)
+    assert line() == start + "12/95pt (chatgpt, 5-hour window)</harness>"
 
 
 def test_the_budget_line_omits_an_unlimited_and_a_refused_ledger() -> None:

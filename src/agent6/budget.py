@@ -68,9 +68,9 @@ class BudgetTracker:
     resets. A reset time later by more than `RESET_SLACK_S` is a new window. A lower percent,
     or a reset time earlier by that much, is a plan reset in place, and the count goes on from
     there; within `RESET_SLACK_S` of the last reading it is an answer out of order and counts
-    nothing. The reading is account-global, so it includes other runs' spend. The sum can pass
-    100 and belongs to no single window, so every surface prints it in points (`3pt`), never as
-    a percent of the plan.
+    nothing. The reading is account-global, so it includes other runs' spend. The sum spans a
+    window's resets and can pass 100, so every surface prints it in points (`3pt`), never as a
+    percent of the plan.
     `settle` reads each metered plan once more, so the run's last calls count.
 
     Attributes:
@@ -301,6 +301,11 @@ class BudgetTracker:
             default=("", "", 0.0),
         )
 
+    def _plan_window_label(self, route: str, window: str) -> str:
+        """Return a read window's label, told apart from its provider entry's other windows."""
+        windows = tuple(m.reading for (r, _), m in self._plan_windows.items() if r == route)
+        return budget_usage.format_plan_window(self._plan_windows[(route, window)].reading, windows)
+
     def _note_plan_usage(self, route: str, plan: budget_usage.PlanUsage) -> None:
         """Fold one reading into the window's observed movement and the credits into the USD meter.
 
@@ -380,13 +385,12 @@ class BudgetTracker:
             )
         elif self.max_plan_points > 0.0 and self._plan_observed_points() >= self.max_plan_points:
             route, window, observed = self._plan_observation_binding()
-            reading = self._plan_windows[(route, window)].reading
-            windows = tuple(m.reading for (r, _), m in self._plan_windows.items() if r == route)
+            used_percent = self._plan_windows[(route, window)].reading.used_percent
             self._exceeded_reason = (
                 f"plan budget exhausted: the plan moved ~{observed:.1f}"
                 f" percentage points >= max_plan_points {self.max_plan_points:g}"
-                f" ({route}: account at {reading.used_percent:g}% on its"
-                f" {budget_usage.format_plan_window(reading, windows)})"
+                f" ({route}: account at {used_percent:g}% on its"
+                f" {self._plan_window_label(route, window)})"
             )
         elif self.max_usd > 0.0:
             running = self._running_usd_locked()
@@ -519,6 +523,7 @@ class BudgetTracker:
                 for route, t in sorted(self._per_model.items(), key=lambda row: row[0].spec)
             }
             own_usd, partial = self._own_cost_locked()
+            entry, window, _ = self._plan_observation_binding()
             return budget_usage.BudgetSnapshot(
                 credit_reading_count=len(self.credits),
                 credits=self.credits.unpublished if for_journal else credit_usage.Batch((), {}),
@@ -540,6 +545,7 @@ class BudgetTracker:
                     route: budget_usage.PlanSpend(plan, self._plan_observed_points(route))
                     for route, plan in self._plans.items()
                 },
+                plan_binding=f"{entry}, {self._plan_window_label(entry, window)}" if entry else "",
                 exhausted=bool(self._exceeded_reason),
                 exhausted_reason=self._exceeded_reason,
                 per_model=per_model,
