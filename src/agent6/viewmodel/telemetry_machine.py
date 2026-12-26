@@ -56,7 +56,7 @@ class MachineFold:
         logs: tuple[telemetry_records.LogRecord, ...] = ()
         fact_kind = fact.get("kind")
         if kind == "machine.end":
-            status = "ok" if event.get("status") == "ok" else "error"
+            status = "unset" if event.get("status") == "ok" else "error"
             fields["agent6.machine.status"] = str(event.get("status", ""))
         else:
             fields["agent6.machine.kind"] = str(fact_kind or "")
@@ -64,12 +64,12 @@ class MachineFold:
             fields["agent6.machine.goto"] = str(event.get("goto", ""))
         if fact_kind == "tool":
             ok = fact.get("exit_code") == 0 and fact.get("timed_out") is not True
-            status = "ok" if ok else "error"
+            status = "unset" if ok else "error"
             self.meter.count(
                 "agent6_tool_calls_total", tool="run_command", outcome="ok" if ok else "error"
             )
         elif fact_kind == "agent":
-            status = "ok" if fact.get("outcome") == "ok" else "error"
+            status = "unset" if fact.get("outcome") == "ok" else "error"
         elif fact_kind == "wait":
             woke_by = str(fact.get("woke_by", ""))
             fields["agent6.wait.woke_by"] = woke_by

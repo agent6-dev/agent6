@@ -82,7 +82,7 @@ def test_otlp_json_follows_the_protobuf_mapping_with_its_otlp_exceptions() -> No
     assert "parentSpanId" not in root and call["parentSpanId"] != root["spanId"]
     assert root["startTimeUnixNano"] == str(_START) and root["endTimeUnixNano"] == str(_NOW)
     assert (root["kind"], call["kind"]) == (1, 3)
-    assert root["status"] == {"code": 2} and call["status"] == {"code": 1}
+    assert root["status"] == {"code": 2} and call["status"] == {"code": 0}
     by_key = {a["key"]: a["value"] for a in call["attributes"]}
     assert by_key["gen_ai.usage.input_tokens"] == {"intValue": "12"}  # 10 fresh, 2 cached
     assert by_key["agent6.ok"] == {"boolValue": True}

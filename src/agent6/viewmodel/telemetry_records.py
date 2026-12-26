@@ -22,7 +22,8 @@ from agent6.viewmodel import telemetry_metrics
 AttributeValue = telemetry_metrics.AttributeValue | tuple[str, ...]
 Attributes = tuple[tuple[str, AttributeValue], ...]
 Severity = Literal["INFO", "WARN", "ERROR"]
-Status = Literal["unset", "ok", "error"]
+# OpenTelemetry leaves the status of a span without an error unset, so no span reads "ok".
+Status = Literal["unset", "error"]
 SpanKind = Literal["internal", "client"]
 
 # The span names, one per unit of work the journal records.
@@ -61,7 +62,7 @@ class Span:
         kind: `client` for a model call, `internal` otherwise.
         start_ns: The start, in nanoseconds since the epoch.
         end_ns: The end, in nanoseconds since the epoch.
-        status: The outcome; `unset` when the journal did not decide one.
+        status: `error` when the work ended in an error, else `unset`.
         attributes: Metadata, and content excerpts when captured.
     """
 

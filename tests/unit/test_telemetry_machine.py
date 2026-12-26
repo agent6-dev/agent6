@@ -88,6 +88,23 @@ def test_machine_states_waits_and_spend_survive_without_worker_logs() -> None:
     assert counts[("agent6_tool_calls_total", (("outcome", "ok"), ("tool", "run_command")))] == 1
 
 
+def test_a_machine_state_has_a_status_only_when_it_failed() -> None:
+    """A clean tool state, agent state and end read `ok`; a failed one stays an error."""
+    assert [s.status for s in folded()[1]] == ["unset"] * 5
+    fold = telemetry.TelemetryFold("demo", journal_id="test-journal")
+    spans: list[telemetry_records.Span] = []
+    for event in journal():
+        fact = event.get("fact", {})
+        if fact.get("kind") == "tool":
+            fact["exit_code"] = 1
+        elif fact.get("kind") == "agent":
+            fact["outcome"] = "failed"
+        elif event["type"] == "machine.end":
+            event["status"] = "failed"
+        spans.extend(fold.feed(event).spans)
+    assert [s.status for s in spans] == ["error", "unset", "unset", "error", "error"]
+
+
 def test_a_pruned_worker_does_not_turn_a_mixed_machine_total_into_call_cost() -> None:
     fold = telemetry.TelemetryFold("demo", journal_id="test-journal")
     for event in journal():

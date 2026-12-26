@@ -327,7 +327,7 @@ class TelemetryFold:
             span.attributes["error.type"] = _ERROR_TYPE
         if not ok and self.capture == "content" and event.get("error"):
             span.attributes["agent6.model.error"] = telemetry_records.excerpt(event["error"])
-        step.spans.append(execution.end(span, step.now, "ok" if ok else "error"))
+        step.spans.append(execution.end(span, step.now, "unset" if ok else "error"))
         if not ok:
             fields = {"gen_ai.request.model": model, "gen_ai.provider.name": provider}
             step.logs.append(
@@ -373,7 +373,7 @@ class TelemetryFold:
             span.attributes["agent6.tool.exit_code"] = code
         if not ok:
             span.attributes["error.type"] = _ERROR_TYPE
-        step.spans.append(execution.end(span, step.now, "ok" if ok else "error"))
+        step.spans.append(execution.end(span, step.now, "unset" if ok else "error"))
 
     # --- verification ------------------------------------------------------------
 
@@ -416,7 +416,7 @@ class TelemetryFold:
         span.attributes["agent6.verify.outcome"] = outcome
         if (code := telemetry_records.as_int(event.get("exit_code"))) is not None:
             span.attributes["agent6.verify.exit_code"] = code
-        step.spans.append(execution.end(span, now, "ok" if outcome == "passed" else "error"))
+        step.spans.append(execution.end(span, now, "unset" if outcome == "passed" else "error"))
 
     # --- review ----------------------------------------------------------------------
 
@@ -471,7 +471,7 @@ class TelemetryFold:
         panel.attributes["agent6.panel.completion"] = completion
         if (n_block := telemetry_records.as_int(event.get("n_block"))) is not None:
             panel.attributes["agent6.panel.blocking_routes"] = n_block
-        step.spans.append(execution.end(panel, now, "error" if blocked else "ok"))
+        step.spans.append(execution.end(panel, now, "error" if blocked else "unset"))
         body = "review panel blocked" if blocked else f"review panel {completion}"
         severity: telemetry_records.Severity = "WARN" if blocked else "INFO"
         step.logs.append(
@@ -590,7 +590,7 @@ class TelemetryFold:
             span.attributes["agent6.unseen"] = event.get("unseen") is True
         waited = max(0, now - span.start_ns) / 1_000_000_000
         self.meter.observe("agent6_operator_wait_duration_seconds", waited, kind=kind)
-        step.spans.append(execution.end(span, now, "ok"))
+        step.spans.append(execution.end(span, now, "unset"))
 
     # --- budget, degradation and the end ----------------------------------------------
 
@@ -653,13 +653,11 @@ class TelemetryFold:
         status: telemetry_records.Status = "unset"
         if word == "failed" or verification in ("failed", "timed_out"):
             status = "error"
-        elif verification == "passed":
-            status = "ok"
         self.meter.count("agent6_execution_ends_total", reason=reason, verification=verification)
         severity: telemetry_records.Severity = "WARN"
         if status == "error":
             severity = "ERROR"
-        elif status == "ok" or word in ("answered", "passed", "planned"):
+        elif verification == "passed" or word in ("answered", "passed", "planned"):
             severity = "INFO"
         fields = {"agent6.end.reason": reason, "agent6.verification": verification}
         body = f"execution ended: {reason}, gate {verification}"

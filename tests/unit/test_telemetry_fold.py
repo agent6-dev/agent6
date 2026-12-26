@@ -180,8 +180,8 @@ def test_a_journal_folds_into_a_deterministic_span_tree() -> None:
         named[telemetry_records.OPERATION_CHAT].status,
         named[telemetry_records.OPERATION_EXECUTE_TOOL].status,
     ) == (
-        "ok",
-        "ok",
+        "unset",
+        "unset",
     )
     assert (
         named[telemetry_records.SPAN_VERIFY].status,
@@ -201,6 +201,31 @@ def test_a_journal_folds_into_a_deterministic_span_tree() -> None:
     assert _attr(named[telemetry_records.SPAN_VERIFY], "agent6.verify.outcome") == "failed"
     assert _attr(named[telemetry_records.SPAN_REVIEW], "agent6.panel.blocked") is True
     assert _fold1.first_ns == telemetry_records.event_ns(_ts(0))
+
+
+def test_a_span_that_ends_without_an_error_leaves_its_status_unset() -> None:
+    """Every span of a green run read `ok`; the severities of its log records stay INFO."""
+    _start, panel = review_helpers.panel_rows()
+    rows = _journal()
+    for row in rows:
+        if row["type"] == "verify.end":
+            row["exit_code"] = 0
+        elif row["type"] == "review.panel":
+            row.update({**panel, "ts": row["ts"]})
+        elif row["type"] == "session.stop":
+            row["verification"] = "passed"
+    _fold, spans, logs = _run(rows)
+    assert {_op(span) for span in spans} == {
+        telemetry_records.OPERATION_CHAT,
+        telemetry_records.OPERATION_EXECUTE_TOOL,
+        telemetry_records.SPAN_EXECUTION,
+        telemetry_records.SPAN_REVIEW,
+        telemetry_records.SPAN_TURN,
+        telemetry_records.SPAN_VERIFY,
+        telemetry_records.SPAN_WAIT,
+    }
+    assert {span.status for span in spans} == {"unset"}
+    assert {log.severity for log in logs} == {"INFO"}
 
 
 def test_panel_telemetry_counts_distinct_blocking_routes() -> None:
@@ -319,13 +344,13 @@ def test_significant_events_become_log_records_on_their_spans() -> None:
         ("budget_exhausted", "passed", "error", "ERROR"),
         ("crashed", None, "error", "ERROR"),
         ("interrupted", "unverified", "unset", "WARN"),
-        ("finish_session", "passed", "ok", "INFO"),
+        ("finish_session", "passed", "unset", "INFO"),
         ("finish_session", "failed", "error", "ERROR"),
         ("finish_session", "unverified", "unset", "WARN"),
         ("answered", "not_applicable", "unset", "INFO"),
         ("finish_planning", "not_applicable", "unset", "INFO"),
         ("silent_finish", "not_applicable", "unset", "WARN"),
-        ("silent_finish", "passed", "ok", "INFO"),
+        ("silent_finish", "passed", "unset", "INFO"),
         ("undone", None, "unset", "WARN"),
         ("", "unverified", "unset", "WARN"),  # its label is "unknown", which is no failure
     ],
@@ -449,7 +474,7 @@ def test_a_resume_opens_a_second_trace_and_restarts_the_spend_baseline() -> None
     fold, spans, _logs = _run(rows)
     executions = [s for s in spans if s.name == telemetry_records.SPAN_EXECUTION]
     assert len({s.trace_id for s in executions}) == 2
-    assert [s.status for s in executions] == ["error", "ok"]
+    assert [s.status for s in executions] == ["error", "unset"]
     assert _attr(executions[1], "agent6.execution.kind") == "resume"
     assert _attr(executions[1], "agent6.mode") == "run"
     assert _counter(fold, "agent6_cost_usd_total") == 0.35
