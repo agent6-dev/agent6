@@ -3767,7 +3767,7 @@ Source: `child_records.ChildEnd`.
 - `ref` (`str`): The ref in the parent's repository that holds its commits; "" when the import brought none.
 - `commits` (`int | None`): The commits on `ref` beyond the child's base; 0 when it brought none; None when `ref` holds a tip whose count is unknown.
 - `context` (`ChildContext`): Its last measured conversation size and activity.
-- `kept_clone` (`str`): The clone kept at the stop, empty when none was recorded.
+- `kept_clone` (`str`): The clone kept at the stop or after a failed import, empty when none was recorded.
 - `uncommitted_files` (`int`): The files of its end tree that no commit on ref holds; 0 when none.
 
 ### ChildMerge

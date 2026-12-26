@@ -41,8 +41,22 @@ STOP_WORDS: dict[str, str] = {
 
 
 def kept_clone_words(kept_clone: str) -> str:
-    """Return what names a stopped child's clone after its work, or "" when none was kept."""
+    """Return what names a child's kept clone after its work, or "" when none was kept."""
     return f"; kept clone: {terminal.printable_name(kept_clone)}" if kept_clone else ""
+
+
+def error_with_clone(error: str, kept_clone: str) -> str:
+    """Return a failed import's error followed by the clone that still holds the child's work.
+
+    Args:
+        error: The error, which names no path of the clone.
+        kept_clone: The clone to name; "" for a reader that cannot read it, or when none was
+            kept.
+
+    Returns:
+        The error, then the clone in place of the error's final period.
+    """
+    return f"{error.removesuffix('.')}{kept_clone_words(kept_clone)}" if kept_clone else error
 
 
 def uncommitted_words(count: int) -> str:
@@ -257,7 +271,8 @@ class ChildEnd:
         commits: The commits on `ref` beyond the child's base; 0 when it brought none; None
             when `ref` holds a tip whose count is unknown.
         context: Its last measured conversation size and activity.
-        kept_clone: The clone kept at the stop, empty when none was recorded.
+        kept_clone: The clone kept at the stop or after a failed import, empty when none was
+            recorded.
         uncommitted_files: The files of its end tree that no commit on ref holds; 0 when none.
     """
 

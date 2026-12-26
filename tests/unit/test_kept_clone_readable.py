@@ -29,7 +29,8 @@ from tests import launch_env
 from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as cli
 
-_UNREAD = " (this run's commands cannot read that path)"
+# Only the words for a stopped child hold this clause.
+_STOPPED = "conversation at last call"
 
 
 @pytest.fixture
@@ -114,7 +115,7 @@ def ungranted(tmp_path: pathlib.Path) -> Iterator[pathlib.Path]:
 def test_the_notice_agrees_with_what_the_parents_own_command_reads(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ungranted: pathlib.Path, inside: bool
 ) -> None:
-    """The notice named a clone the parent's commands could not open, without saying so."""
+    """The notice named a clone the parent's commands could not open."""
     if detect.probed_environment().landlock_abi < 1:
         pytest.skip("partial isolation requires Landlock")
     repo = tmp_path / "repo"
@@ -137,7 +138,7 @@ def test_the_notice_agrees_with_what_the_parents_own_command_reads(
             return "read_background", {"id": ids[0], "wait_s": 1}
         if "stop_background" not in text:
             return "stop_background", {"id": ids[0]}
-        if "kept clone: " not in text:
+        if _STOPPED not in text:
             return "read_background", {"id": ids[0], "wait_s": 60}
         if "returncode" not in text:
             (draft,) = base.glob("*/*/child-1/draft")
@@ -167,7 +168,8 @@ def test_the_notice_agrees_with_what_the_parents_own_command_reads(
     results = [json.loads(cli._text(m)) for m in messages if m["role"] == "tool"]
     (read,) = [r for r in results if "returncode" in r]
     assert (read["returncode"] == 0) is inside, read
-    told = [cli._text(m) for m in messages if "kept clone: " in cli._text(m)]
+    told = [cli._text(m) for m in messages if _STOPPED in cli._text(m)]
     assert told
     for text in told:
-        assert (_UNREAD in text) is not inside, text
+        assert ("kept clone: " in text) is inside, text
+        assert "cannot read that path" not in text

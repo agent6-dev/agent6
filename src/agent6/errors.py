@@ -42,6 +42,30 @@ class GitError(Exception):
         self.safe_message = message if safe_message is None else safe_message
 
 
+class RefNotContainedError(GitError):
+    """A fetch brought a commit that does not contain the commit its ref is at.
+
+    The ref stays, and the repository holds both commits.
+
+    Attributes:
+        ref: The ref the fetch would have moved.
+        held: The commit the ref is at.
+        fetched: The commit the fetch brought.
+    """
+
+    def __init__(self, message: str, *, ref: str, held: str, fetched: str) -> None:
+        """Keep the ref and both commits beside the diagnostic.
+
+        Args:
+            message: The diagnostic.
+            ref: The ref the fetch would have moved.
+            held: The commit the ref is at.
+            fetched: The commit the fetch brought.
+        """
+        super().__init__(message)
+        self.ref, self.held, self.fetched = ref, held, fetched
+
+
 class GitTimeoutError(GitError):
     """git got no answer within the runner's time bound, and the runner stopped it."""
 

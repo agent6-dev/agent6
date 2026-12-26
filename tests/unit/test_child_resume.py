@@ -37,7 +37,9 @@ from agent6.sessions import (
 )
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts
-from agent6.ui.cli import entry
+from agent6.tools import policy as tools_policy
+from agent6.ui.cli import entry, sessions_children
+from agent6.viewmodel import transcript_text
 from tests import child_env, launch_env
 from tests.unit import test_children_background as background
 from tests.unit import test_children_cli as children_cli
@@ -211,6 +213,106 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
     assert entry.cli_main(["--config", str(config), "resume", child.session_id]) == 2
     output = capsys.readouterr()
     assert "steer_child" in output.out + output.err
+
+
+def test_a_child_that_rewrites_its_saved_commit_is_told_where_both_commits_are(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused import and the refused continuation after it named a clone, not the commits.
+
+    The parent's model could not read that clone, and its own repository held both commits.
+    """
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    ready = threading.Event()
+    parents: list[dict[str, Any]] = []
+    commit = "git -c user.name=test -c user.email=test@example.com commit"
+
+    def reply(body: dict[str, Any]) -> launch_env.Reply:
+        task = children_cli._first_task(body)
+        turn = children_cli._turn(body)
+        text = json.dumps(body["messages"])
+        if "PARENT:" in task:
+            parents.append(body)
+            ids = children_cli._started(body)
+            sid = ids[0] if ids else ""
+            if turn == 1:
+                assert ready.wait(120)
+            return [
+                [("parallel", {"task": "CHILD: start the work"})],
+                [("stop_background", {"id": sid})],
+                [("read_background", {"id": sid, "wait_s": 120})],
+                [("steer_child", {"id": sid, "text": "CONTINUE-OWNED: reword"})],
+                [("read_background", {"id": sid, "wait_s": 120})],
+                [("steer_child", {"id": sid, "text": "CONTINUE-OWNED: again"})],
+                [("finish_session", {"summary": "child refused"})],
+            ][min(turn, 6)]
+        if "CONTINUE-OWNED" in text:
+            if "--amend" not in text:
+                return [("run_command", {"argv": ["sh", "-c", f"{commit} --amend -m reworded"]})]
+            return [("finish_session", {"summary": "reworded"})]
+        if turn == 0:
+            return [("apply_edit", {"path": "child.txt", "new_string": "original work\n"})]
+        if turn == 1:
+            return [
+                ("run_command", {"argv": ["sh", "-c", f"git add child.txt && {commit} -m child"]})
+            ]
+        ready.set()
+        return [("run_command", {"argv": ["sleep", "60"]})]
+
+    def hidden(_policy: object, _folder: pathlib.Path) -> bool:
+        return False  # an isolation that shows the parent's commands no clone
+
+    monkeypatch.setattr(tools_policy, "commands_read", hidden)
+    with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
+        cfg = config_model.Config.model_validate(
+            {
+                "providers": {"p": {"backend": "openai", "base_url": url}},
+                "models": {"default": {"model": "p/m"}},
+                "git": {"control": "model", "worktree": {"base_dir": str(tmp_path / "clones")}},
+                "sandbox": {"isolation": "none", "run_commands": "allow"},
+                "harness": {"parallel": {"tool": True}, "verify": {"command": []}},
+                "review": {"when": "never"},
+            }
+        )
+        config = tmp_path / "config.toml"
+        config.write_text(layer.materialize(cfg, explicit_leaves=frozenset()))
+        monkeypatch.chdir(repo)
+        code = entry.cli_main(
+            ["--config", str(config), "run", "--auto-approve", "PARENT: continue child"]
+        )
+    output = capsys.readouterr()
+    assert code == 0, output.out[-3000:] + output.err[-3000:]
+    runs = paths.state_dir(repo) / "sessions" / "runs"
+    (parent,) = [d for d in runs.iterdir() if not children_cli._CHILD_ID.search(d.name)]
+    (record,) = child_dispatch.read_records(parent)
+    (child,) = record.children
+    (clone,) = (tmp_path / "clones").glob("*/*/child-1")
+    ref = f"refs/agent6/{child.session_id}/head"
+    held = background._git(repo, "rev-parse", ref)
+    reworded = background._git(clone, "rev-parse", "HEAD")
+    assert held != reworded
+    for sha in (held, reworded):
+        background._git(repo, "cat-file", "-e", sha)
+    told = "\n".join(children_cli._text(message) for message in parents[-1]["messages"])
+    assert (
+        f"child {child.session_id} finished; {ref} stays at {held[:12]}, which the child's last"
+        f" commit {reworded[:12]} does not contain. This repository holds both commits.</harness>"
+    ) in told
+    assert (
+        f"child {child.session_id} could not continue: {ref} is at {held[:12]}, which does not"
+        f" contain the child's saved commit {reworded[:12]}. This repository holds both commits."
+    ) in told
+    # No text of the parent's model names the clone, and `agent6 sessions show` still does.
+    assert str(tmp_path / "clones") not in told
+    (row,) = sessions_children.read_children(parent)
+    assert f"kept clone: {clone}" in "\n".join(row.lines(depth=1))
+    returned = [
+        event
+        for line in (parent / "logs.jsonl").read_text().splitlines()
+        if (event := json.loads(line))["type"] == "parallel.returned"
+    ]
+    assert f"kept clone: {clone}" in transcript_text.parallel_returned_body(returned[-1])
 
 
 @pytest.mark.parametrize("continued", [False, True], ids=["start", "resume"])

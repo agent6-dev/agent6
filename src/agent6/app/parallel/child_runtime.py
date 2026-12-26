@@ -567,9 +567,8 @@ def run_child_to_completion(
             res, origin, import_lock, cfg, continuing=bool(continuation)
         )
     except (child_repo.ChildRepoError, sessions_manifest.ManifestError) as exc:
-        # The clone holds the only copy of the child's work: say where it is.
-        error = f"{exc}; its work is kept in {res.spec.worktree}"
-        return child_results.unimported(res, origin, error)
+        # The clone can hold the only copy of the child's work: the result's end names it.
+        return child_results.unimported(res, origin, str(exc))
     return child_results.finish_import(
         res,
         imported,

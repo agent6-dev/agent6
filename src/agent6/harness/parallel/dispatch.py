@@ -472,8 +472,8 @@ class ParallelDispatcher:
                 (res,) = results
                 conversation.notice(
                     parallel_merge.delivery(
-                        f"child {res.spec.session_id} could not continue: {res.end.error}."
-                        " Its earlier result stands."
+                        f"child {res.spec.session_id} could not continue:"
+                        f" {res.end.error.removesuffix('.')}. Its earlier result stands."
                     )
                 )
                 del self.open[identity]

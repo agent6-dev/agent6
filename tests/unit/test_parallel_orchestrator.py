@@ -1457,8 +1457,9 @@ def test_cleanup_preserves_unimported_child(
     assert not children[1].worktree.exists()
     # A clone's jail home goes with the clone and stays with a kept one.
     assert homes[0].is_dir() and not homes[1].exists()
-    # The refusal names the kept clone so the operator can act on it.
-    assert str(children[0].worktree) in results[0].import_error
+    # The end names the kept clone so the operator can act on it; the refusal holds no path.
+    assert results[0].end.kept_clone == str(children[0].worktree)
+    assert str(children[0].worktree) not in results[0].import_error
 
 
 # ---------------------------------------------------------------------------

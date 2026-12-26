@@ -484,13 +484,17 @@ def _ended_child(
     unmerged = merge is None and not checkout and end.status == "finished"
     if interrupted and unmerged and end.ref and end.commits != 0:
         label += " · not merged: parent stopped"
+    if child.import_error:
+        # The error names no path: the row says where the clone is, unless its label does.
+        named = child_records.kept_clone_words(end.kept_clone) in label
+        error = child_records.error_with_clone(child.import_error, "" if named else end.kept_clone)
     return dataclasses.replace(
         row,
         status_label=" ".join(label.split()),
         end=end,
         merge=merge,
         merged_into_parent=parent if merge is not None and merge.status == "merged" else "",
-        error=child.import_error or error,
+        error=error,
         current_tool="",
     )
 

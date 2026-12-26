@@ -327,9 +327,7 @@ def recover_children(
             try:
                 imported = parallel_results.import_child(res, origin, None, cfg, continuing=True)
             except (child_repo.ChildRepoError, sessions_manifest.ManifestError) as exc:
-                results.append(
-                    unimported(res, origin, f"{exc}; its work is kept in {spec.worktree}")
-                )
+                results.append(unimported(res, origin, str(exc)))
                 continue
             results.append(
                 finish_import(
@@ -360,11 +358,27 @@ def recover_children(
 def unimported(
     res: child_records.Launched, origin: pathlib.Path, error: str
 ) -> child_records.ChildResult:
-    """Return the journaled result even when the clone still holds the only copy of the work."""
+    """Return the journaled result even when the clone still holds the only copy of the work.
+
+    Args:
+        res: The launched child.
+        origin: The parent's repository.
+        error: Why nothing was imported.
+
+    Returns:
+        The result. Its end names the clone, when one is there, and its error says `its clone`
+        for the clone's path: a reader whose commands cannot read the clone is told no path.
+    """
     imported = child_records.Imported(res.session_dir, "", "")
     result = recorded_result(res.spec, res.branch, res.session_dir, imported, origin=origin)
-    end = dataclasses.replace(result.end, uncommitted_files=0)  # the error names the clone
-    return dataclasses.replace(result, end=end, pid=res.pid, import_error=error)
+    clone = str(res.spec.worktree)
+    # The clone holds the files no commit holds, and the end names it.
+    end = dataclasses.replace(
+        result.end, uncommitted_files=0, kept_clone=clone if res.spec.worktree.is_dir() else ""
+    )
+    return dataclasses.replace(
+        result, end=end, pid=res.pid, import_error=error.replace(clone, "its clone")
+    )
 
 
 def build_child_recoverer(

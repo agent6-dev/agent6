@@ -158,15 +158,36 @@ def import_run(
             if branch_name and not ref_read.branch_exists(origin, branch_name):
                 worktree_ops.create_branch_at(origin, branch_name, head_sha)
         except errors.GitError as exc:
-            raise ChildRepoError(f"import HEAD from {child_worktree} failed: {exc}") from exc
+            raise ChildRepoError(_unimported(f"import HEAD from {child_worktree}", exc)) from exc
         ref, tip = chain, head_sha
     elif ref_read.branch_exists(child_worktree, branch):
         try:
             worktree_ops.fetch_branch(origin, child_worktree, f"{branch}:{branch}", sender=sender)
         except errors.GitError as exc:
-            raise ChildRepoError(f"fetch {branch!r} from {child_worktree} failed: {exc}") from exc
+            what = f"fetch {branch!r} from {child_worktree}"
+            raise ChildRepoError(_unimported(what, exc)) from exc
         ref, tip = branch, ref_read.branch_tip_sha(origin, branch) or ""
     return child_records.Imported(child_session_dir, ref, tip)
+
+
+def _unimported(what: str, exc: errors.GitError) -> str:
+    """Return why a fetch of a child's work moved no ref.
+
+    Args:
+        what: The fetch, as a failure of git names it.
+        exc: Why no ref moved.
+
+    Returns:
+        Where the ref stays and that the repository holds both commits, for a commit the
+        fetch brought that does not contain the ref's; else the fetch and git's own error.
+    """
+    if isinstance(exc, errors.RefNotContainedError):
+        # agent6 never forces a ref, and the fetch brought the commit before the ref's check.
+        return (
+            f"{exc.ref} stays at {exc.held[:12]}, which the child's last commit"
+            f" {exc.fetched[:12]} does not contain. This repository holds both commits."
+        )
+    return f"{what} failed: {exc}"
 
 
 def fetch_retained_refs(

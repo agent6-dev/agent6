@@ -206,8 +206,16 @@ def inspect(  # noqa: PLR0912  # each refusal names the missing evidence
     ):
         raise child_launch.LaunchError(f"{ref} no longer holds the child's recorded commits")
     if snapshot.head_sha and not ref_read.is_ancestor(origin, snapshot.head_sha, head):
+        saved = snapshot.head_sha[:12]
+        # A refused import leaves the commit it fetched in this repository.
+        where = (
+            "This repository holds both commits."
+            if ref_read.object_exists(origin, snapshot.head_sha)
+            else f"This repository does not hold {saved}."
+        )
         raise child_launch.LaunchError(
-            f"{ref} does not hold the child's saved commit {snapshot.head_sha}"
+            f"{ref} is at {head[:12]}, which does not contain the child's saved commit"
+            f" {saved}. {where}"
         )
     if not continuation.fresh:
         return End(record, head, scan.end_tree, scan.index_tree)

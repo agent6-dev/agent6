@@ -102,13 +102,31 @@ def _held(end: child_records.ChildEnd) -> str:
     return f"{end.ref} holds {_commits(end.commits)}"
 
 
+def _named_clone(end: child_records.ChildEnd, reads: Reads | None) -> str:
+    """Return the child's kept clone as a text names it: "" where its reader cannot read it.
+
+    Args:
+        end: The child's end.
+        reads: What the commands of the parent's model can read; None in a text for the
+            operator.
+
+    Returns:
+        The clone, or "" when none was kept or the parent's commands cannot read the folder.
+    """
+    if end.kept_clone and reads is not None and not reads(pathlib.Path(end.kept_clone)):
+        return ""
+    return end.kept_clone
+
+
+def _import_error(error: str, end: child_records.ChildEnd, reads: Reads | None) -> str:
+    """Return a failed import's error inside a sentence: no final period, then a readable clone."""
+    return child_records.error_with_clone(error, _named_clone(end, reads)).removesuffix(".")
+
+
 def _stop_work(end: child_records.ChildEnd, reads: Reads | None = None) -> str:
     """Return what holds a stopped child's work, as its notice and its note say it."""
     held = f"imported ref: {end.ref}" if end.commits is None else _held(end)
-    work = child_records.stopped_work(held if end.ref else "", end.kept_clone)
-    if end.kept_clone and reads is not None and not reads(pathlib.Path(end.kept_clone)):
-        work += " (this run's commands cannot read that path)"
-    return work
+    return child_records.stopped_work(held if end.ref else "", _named_clone(end, reads))
 
 
 def stopped_words(end: child_records.ChildEnd, steer: str = "", reads: Reads | None = None) -> str:
@@ -177,7 +195,7 @@ def merge_words(
     prefix = f"{rank}; " if rank else ""
     if merge is not None and status in ("conflict", "failed"):
         why = f"{merge.conflict_words}; {end.ref} holds its work" if status == "conflict" else ""
-        return prefix + (why or f"not merged: {merge.error}")
+        return prefix + (why or f"not merged: {_import_error(merge.error, end, reads)}")
     if end.status != "finished":
         return _unfinished(end, steer, reads)
     loose = _uncommitted(end, steer)
@@ -285,7 +303,8 @@ def end_notice(res: child_records.ChildResult, reads: Reads | None = None) -> st
     """
     sid, end = res.spec.session_id, res.end
     if res.import_error:
-        return f"[parallel] child {sid} {end.words}; {res.import_error}"
+        failed = child_records.error_with_clone(res.import_error, _named_clone(end, reads))
+        return f"[parallel] child {sid} {end.words}; {failed}"
     if end.status == "never_started":
         return f"[parallel] child {sid} ended without a result: {end.words}"
     if end.status == "failed":
@@ -393,9 +412,8 @@ def _summary_line(child: child_records.ReturnedChild, rank: str, reads: Reads | 
             f"CONFLICT -- {merge.conflict_words}; nothing merged. The branch holds its"
             f" work (`git merge {end.ref}` for the operator); continue without it."
         )
-        return f"{named}: " + (
-            conflict if status == "conflict" else f"FAILED -- {merge.error}; nothing merged."
-        )
+        failed = f"FAILED -- {_import_error(merge.error, end, reads)}; nothing merged."
+        return f"{named}: " + (conflict if status == "conflict" else failed)
     if end.status == "stopped":
         return f"{sid}: {stopped_words(end, sid, reads)}."
     if status == "no_changes":

@@ -861,10 +861,10 @@ def test_stopped_child_names_its_kept_clone(
 
 
 @pytest.mark.parametrize("readable", [False, True])
-def test_only_the_parents_model_is_told_its_commands_cannot_read_the_kept_clone(
+def test_the_parents_model_is_told_the_kept_clone_only_where_its_commands_read_it(
     short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, readable: bool
 ) -> None:
-    """Every notice named the clone alone, though the parent's jail did not show that folder.
+    """Every notice named the clone, though the parent's jail did not show that folder.
 
     The operator's texts name the clone of their own machine, and stay as they are.
     """
@@ -891,12 +891,12 @@ def test_only_the_parents_model_is_told_its_commands_cannot_read_the_kept_clone(
     (line,) = child_work.roster(dispatcher)
     (record,) = _records(parent)
     named = f"kept clone: {clone}"
-    unread = f"{named} (this run's commands cannot read that path)"
     # The child's end, the dispatch's result, and the children this run can continue.
     notices = [block["text"] for msg in conversation.to_wire() for block in msg["content"]]
     assert len(notices) == 3
     for text in (*notices, line.line()):
-        assert (unread in text, named in text) == (not readable, True)
+        assert (named in text, str(clone) in text) == (readable, readable)
+        assert "cannot read" not in text
     for text in (
         transcript_text.parallel_returned_body(returned),
         "\n".join(listed.lines(depth=1)),
@@ -960,7 +960,9 @@ def test_a_started_child_without_its_manifest_keeps_its_clone_in_recovery(
         origin=repo,
         record_state=paths.state_dir(repo),
     )
-    assert f"its work is kept in {clone}" in res.import_error
+    # The end names the clone, and the error holds no path of it for a model that cannot read it.
+    assert res.end.kept_clone == str(clone)
+    assert res.import_error and str(clone) not in res.import_error
     assert res.usage is not None and res.usage.usd == 1.25
     assert (clone / ".git").is_dir()
 

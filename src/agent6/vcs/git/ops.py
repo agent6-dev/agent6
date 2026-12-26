@@ -273,6 +273,8 @@ def _fetch_local(
 
     Raises:
         GitError: The fetch failed, or a rule refused a ref; no ref moves then.
+        RefNotContainedError: The rule was the fast-forward: the fetch brought a commit that
+            does not contain the commit its ref is at.
     """
     # Absolute, and local only: git refuses every other transport a global URL rewrite yields.
     fetched = git_fetch.scratch_fetch(
@@ -298,9 +300,12 @@ def _fetch_local(
                     f"refusing to fetch into branch {branch!r}, checked out at {checkout}"
                 )
         if old and not forced and not ref_read.is_ancestor(path, old, sha):
-            raise errors.GitError(
+            raise errors.RefNotContainedError(
                 f"{ref} is at {old[:12]}, which {sha[:12]} from {source} does not contain;"
-                " refusing to move it"
+                " refusing to move it",
+                ref=ref,
+                held=old,
+                fetched=sha,
             )
         # An unforced update names the value it was checked against: a ref that moved
         # meanwhile fails the whole update.

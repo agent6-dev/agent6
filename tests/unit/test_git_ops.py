@@ -1451,9 +1451,13 @@ def test_fetch_branch_refuses_a_non_ff_update_of_any_ref(tmp_path: pathlib.Path,
     worktree_ops.set_ref(origin, ref, ours)
 
     sender = jail_env.clone_jail(clone)
-    with pytest.raises(errors.GitError, match="refusing to move it"):
+    with pytest.raises(errors.RefNotContainedError, match="refusing to move it") as refused:
         worktree_ops.fetch_branch(origin, clone, f"{ref}:{ref}", sender=sender)
     assert _rev(origin, ref) == ours
+    # The refusal names the ref and both commits, and the fetch has brought the refused one.
+    theirs = _rev(clone, ref)
+    assert (refused.value.ref, refused.value.held, refused.value.fetched) == (ref, ours, theirs)
+    assert _rev(origin, f"{theirs}^{{commit}}") == theirs
     # A `+` forces the move, and a ref the fetched commit contains moves without one.
     worktree_ops.fetch_branch(origin, clone, f"+{ref}:{ref}", sender=sender)
     assert _rev(origin, ref) == _rev(clone, ref)
