@@ -8,7 +8,6 @@ import base64
 import hashlib
 import json
 import pathlib
-import shutil
 import tracemalloc
 
 import pytest
@@ -24,6 +23,7 @@ needs_rg = pytest.mark.skipif(
 )
 
 
+@needs_rg
 @pytest.mark.parametrize("query", ["NEEDLE", "absent"])
 def test_search_read_error_keeps_hits_and_reports_incomplete(
     tmp_path: pathlib.Path,
@@ -32,8 +32,6 @@ def test_search_read_error_keeps_hits_and_reports_incomplete(
     query: str,
 ) -> None:
     """A disappearing search target must not discard other sessions' matches."""
-    if shutil.which("rg") is None:
-        pytest.skip("ripgrep is required")
     monkeypatch.chdir(tmp_path)
     state_home = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
@@ -144,6 +142,7 @@ def test_no_ignore_rule_configuration_or_nul_byte_hides_a_hit(
     )
 
 
+@needs_rg
 @pytest.mark.parametrize("wire", ["anthropic", "openai", "responses"])
 @pytest.mark.parametrize("fixed", [False, True])
 def test_search_excludes_prompt_sections_but_keeps_conversation(
@@ -154,8 +153,6 @@ def test_search_excludes_prompt_sections_but_keeps_conversation(
     fixed: bool,
 ) -> None:
     """Provider prompts and skill indexes do not crowd out conversation search hits."""
-    if shutil.which("rg") is None:
-        pytest.skip("ripgrep is required")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(tmp_path), session_id="search")
@@ -211,12 +208,11 @@ def test_search_excludes_prompt_sections_but_keeps_conversation(
     assert "no matches" in capsys.readouterr().out
 
 
+@needs_rg
 def test_search_skips_the_harness_copies_of_the_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The prompt persisted in the snapshot and the checkpoints is not a conversation hit."""
-    if shutil.which("rg") is None:
-        pytest.skip("ripgrep is required")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(tmp_path), session_id="copies")
@@ -237,12 +233,11 @@ def test_search_skips_the_harness_copies_of_the_conversation(
     assert "snapshot NEEDLE" not in out
 
 
+@needs_rg
 def test_search_reports_unreadable_transcripts_without_dropping_other_hits(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A malformed transcript cannot silently turn a partial search into a complete one."""
-    if shutil.which("rg") is None:
-        pytest.skip("ripgrep is required")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(tmp_path), session_id="search")
@@ -255,6 +250,7 @@ def test_search_reports_unreadable_transcripts_without_dropping_other_hits(
     assert "search incomplete" in out.err and "0001.json" in out.err
 
 
+@needs_rg
 @pytest.mark.parametrize("large_match", [False, True])
 def test_search_memory_is_bounded_by_one_transcript(
     tmp_path: pathlib.Path,
@@ -263,8 +259,6 @@ def test_search_memory_is_bounded_by_one_transcript(
     large_match: bool,
 ) -> None:
     """A corpus larger than the memory ceiling streams through ripgrep without accumulating."""
-    if shutil.which("rg") is None:
-        pytest.skip("ripgrep is required")
     monkeypatch.chdir(tmp_path)
     layout = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "stream-search")
     layout.ensure()
@@ -702,18 +696,15 @@ def test_byte_offsets_map_onto_the_decoded_line_past_a_byte_that_is_not_utf8() -
     assert line.decode("utf-8", "replace")[start:end] == "more"
 
 
+@needs_rg
 def test_a_scoped_search_names_the_session_it_searched(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`history search TERM --session ID` searches one session dir; an empty result names it."""
-    import shutil
-
     from agent6 import paths
     from agent6.sessions import layout
     from agent6.ui.cli import entry
 
-    if shutil.which("rg") is None:
-        pytest.skip("ripgrep is not installed")
     monkeypatch.chdir(tmp_path)
     runs = layout.bucket_dir(paths.state_dir(tmp_path), "runs")
     for sid, text in (("quiet-run-AAAAAA", "nothing here"), ("other-run-BBBBBB", "UNIQUETERM123")):
@@ -757,7 +748,7 @@ def test_an_empty_ask_is_a_session_with_nothing_to_show(
     [
         (["sessions", "graph"], "sessions with a task graph", 0),
         (["sessions", "transcript"], "sessions with transcripts", 0),
-        (["history", "search", "NEEDLE"], "sessions", 1),
+        pytest.param(["history", "search", "NEEDLE"], "sessions", 1, marks=needs_rg),
     ],
 )
 def test_a_fresh_repository_has_nothing_to_show_and_names_the_way_out(
@@ -771,8 +762,6 @@ def test_a_fresh_repository_has_nothing_to_show_and_names_the_way_out(
     """Each verb had its own words here, and two of them called a fresh repository an error."""
     from agent6.ui.cli import entry
 
-    if args[0] == "history" and shutil.which("rg") is None:
-        pytest.skip("ripgrep is not installed")
     monkeypatch.chdir(tmp_path)
     assert entry.main(args) == code
     assert capsys.readouterr() == (f'no {what} yet. Start one with `agent6 run "<task>"`.\n', "")
@@ -802,19 +791,16 @@ def test_an_unreadable_transcript_a_bad_window_and_json_stay_errors(
     assert shown == ("", "ERROR: no transcript in session broken-one could be read\n")
 
 
+@needs_rg
 def test_an_unscoped_no_match_names_the_sessions_root_it_read(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A bare `history search` reads `<state>/sessions`, and an empty result names that."""
-    import shutil
-
     from agent6 import paths
     from agent6.context import memory
     from agent6.sessions import layout
     from agent6.ui.cli import entry
 
-    if shutil.which("rg") is None:
-        pytest.skip("ripgrep is not installed")
     monkeypatch.chdir(tmp_path)
     state = paths.state_dir(tmp_path)
     run_dir = layout.bucket_dir(state, "runs") / "quiet-run-AAAAAA"
