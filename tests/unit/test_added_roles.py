@@ -44,7 +44,7 @@ _NAME_REFUSALS = {
     **{
         name: f"role name {name!r} is not valid"
         " (start with an ASCII letter, then use only ASCII letters, digits, '-', '_')."
-        for name in ("2", "2fast", "-x", "_x", "sm all", "größe")
+        for name in ("2", "2fast", "-x", "_x", "a/b", "sm all", "größe")
     },
     "all": (
         "role name 'all' is reserved: `agent6 model all` writes the built-in roles"
@@ -130,7 +130,7 @@ def test_a_bad_role_name_is_refused_at_its_key(
     tmp_path: pathlib.Path, name: str, table: str
 ) -> None:
     """Each text is whole, `config fix` drops the role alone, and the advice names that command."""
-    quoted = f'"{name}"' if name in ("", "sm all", "größe") else name
+    quoted = f'"{name}"' if name in ("", "a/b", "sm all", "größe") else name
     path = _global(_BASE + f"[models.{quoted}]\n{table}[models.small]\n")
     with pytest.raises(validation.ConfigError) as exc:
         layer.load_effective(tmp_path)

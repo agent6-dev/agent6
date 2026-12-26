@@ -133,7 +133,8 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 ## `[models.<role>]`
 
 Every model call requires a `models.default.model` route.
-`agent6 model <name> PROVIDER/MODEL` adds a role for a child or a judge: the name starts with an ASCII letter, holds only ASCII letters, digits, `-` and `_`, and is not `all`.
+`agent6 model <name> PROVIDER/MODEL` adds a role for a session, a reviewer, a child or a judge: the name starts with an ASCII letter, holds only ASCII letters, digits, `-` and `_`, and is not `all`.
+It holds no slash, so a role never reads as a `provider/model`.
 
 <!-- config-table: models -->
 
