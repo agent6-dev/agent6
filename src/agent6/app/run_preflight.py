@@ -191,7 +191,7 @@ def start_base(
         raise preflight.SessionRefusedError(2)
     if opening and not base_sha:
         asked = "--parallel" if isinstance(opening, directive.Segment) else "/parallel"
-        reporter.refuse(preflight.no_commit_refusal(asked))
+        reporter.refuse(child_launch.no_commit_refusal(asked))
         raise preflight.SessionRefusedError(2)
     return base_sha, base_branch
 

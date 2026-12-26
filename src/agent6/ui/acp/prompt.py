@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from agent6 import directive, json_shape
-from agent6.app import preflight
+from agent6.app.parallel import launch as child_launch
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
 from agent6.context import skills
@@ -347,7 +347,7 @@ def start_refusal(
         return None  # the run's children start from its own commits
     cfg = layer.load_effective(session.cwd, config_paths).config
     with git_policy.use(session_setup.git_ops_policy(cfg)):
-        return preflight.parallel_message_refusal(session.cwd)
+        return child_launch.parallel_message_refusal(session.cwd)
 
 
 def _require_steerable(session: acp_session.Session) -> None:

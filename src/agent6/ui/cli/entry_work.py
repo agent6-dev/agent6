@@ -124,9 +124,9 @@ def dispatch_run(args: argparse.Namespace) -> int:
             common.error(str(exc))
             return 2
         if segments is not None:
-            from agent6.app import preflight
+            from agent6.app.parallel import launch
 
-            if (refusal := preflight.parallel_message_refusal(pathlib.Path.cwd())) is not None:
+            if (refusal := launch.parallel_message_refusal(pathlib.Path.cwd())) is not None:
                 common.refuse(refusal)
                 return 2
             codes = [

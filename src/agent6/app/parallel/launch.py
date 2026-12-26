@@ -20,10 +20,11 @@ from collections.abc import Callable
 
 import pydantic
 
-from agent6 import budget_usage, child_records, kinds, paths, portable
+from agent6 import budget_usage, child_records, errors, kinds, paths, portable
 from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.sessions import ipc_approvals, journal, layout, manifest
+from agent6.vcs.git import status_read
 
 ENV = "AGENT6_LAUNCH"
 PARENT_EXIT_SIGNAL = signal.SIGUSR1
@@ -481,3 +482,37 @@ def _check_stat(path: pathlib.Path, st: os.stat_result, *, directory: bool, expo
             f"invalid child launch {path}: mode {stat.S_IMODE(st.st_mode):04o} lets others"
             f" {'write' if directory else 'read'} it"
         )
+
+
+def no_commit_refusal(asked: str) -> str:
+    """Return the refusal to start children in a repository that has no commit.
+
+    Args:
+        asked: What asked for them: `--parallel` or `/parallel`.
+
+    Returns:
+        The refusal, naming the fix.
+    """
+    return (
+        f"{asked} starts each child from a commit, and this repository has none. Commit first"
+        f' (`git add -A && git commit -m "initial commit"`), or run without {asked}.'
+    )
+
+
+def parallel_message_refusal(cwd: pathlib.Path) -> str | None:
+    """Return why a first prompt that is a `/parallel` message starts no run here, or None.
+
+    A front-end that starts one run per segment asks once, before the first.
+
+    Args:
+        cwd: The workspace.
+
+    Returns:
+        The refusal; None also where git cannot read the workspace, which the run's own checks
+        refuse with the reason.
+    """
+    try:
+        head, _branch = status_read.head_commit(cwd)
+    except errors.GitError:
+        return None
+    return None if head else no_commit_refusal("/parallel")

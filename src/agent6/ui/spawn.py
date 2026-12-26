@@ -21,7 +21,6 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from typing import IO, Any
 
 from agent6 import directive, errors, host_path, kinds, paths, unicode_text
-from agent6.app import preflight
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import wait as child_wait
 from agent6.config import layer, write
@@ -212,7 +211,7 @@ def _checkout_refusal(
                 "/parallel children clone the checkout; drop the worktree, the seed session"
                 " and the images"
             )
-        return preflight.parallel_message_refusal(cwd)
+        return child_launch.parallel_message_refusal(cwd)
     if (
         mode == "run"
         and not options.worktree

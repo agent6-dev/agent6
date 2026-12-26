@@ -530,40 +530,6 @@ def require_git_repo(
     return False
 
 
-def no_commit_refusal(asked: str) -> str:
-    """Return the refusal to start children in a repository that has no commit.
-
-    Args:
-        asked: What asked for them: `--parallel` or `/parallel`.
-
-    Returns:
-        The refusal, naming the fix.
-    """
-    return (
-        f"{asked} starts each child from a commit, and this repository has none. Commit first"
-        f' (`git add -A && git commit -m "initial commit"`), or run without {asked}.'
-    )
-
-
-def parallel_message_refusal(cwd: pathlib.Path) -> str | None:
-    """Return why a first prompt that is a `/parallel` message starts no run here, or None.
-
-    A front-end that starts one run per segment asks once, before the first.
-
-    Args:
-        cwd: The workspace.
-
-    Returns:
-        The refusal; None also where git cannot read the workspace, which the run's own checks
-        refuse with the reason.
-    """
-    try:
-        head, _branch = status_read.head_commit(cwd)
-    except errors.GitError:
-        return None
-    return None if head else no_commit_refusal("/parallel")
-
-
 def headless_approval_refusal(
     cfg: config_model.Config, *, tui_enabled: bool, away: str, can_ask: bool, clamped: bool = False
 ) -> str | None:
