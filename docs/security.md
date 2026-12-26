@@ -218,7 +218,7 @@ The supervisor manages commands and [process-group cleanup](#owned-process-clean
 A failed handshake stops the run.
 One-shot commands and long-lived spawns under `none` run directly.
 Even under `container`, [agent6's own git](#7-git) uses the isolation level available on the host.
-Neither `network = "none"` nor `network = "host"` restricts network access under `none`.
+Under `none` `sandbox.isolation`, commands use the host's network ([Network](#5-network)).
 On macOS, agent6 cannot enforce a positive `sandbox.memory_limit_mib` and refuses it before starting a local session, one-shot command or long-lived process.
 The native supervisor requires `memory_limit_mib = 0` (no cap) in the wire policy and each command request.
 The Linux launcher inside a container enforces the configured cap even on a Mac host.
