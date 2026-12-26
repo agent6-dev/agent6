@@ -233,9 +233,9 @@ def test_context_use_is_read_under_the_servers_config_files(
 
     shown = [
         json.loads(_get(port, "/api/session/windowed-run")[1]),
-        json.loads(_get(port, "/api/machine/windowed/reasoning")[1]),
+        json.loads(_get(port, "/api/machine/windowed/session")[1]),
         streamed("/api/session/windowed-run/events"),
-        streamed("/api/machine/windowed/events")["reasoning"],
+        streamed("/api/machine/windowed/events")["session"],
     ]
     assert [snap["context_used_percent"] for snap in shown] == [window_env.PERCENT] * 4
 
@@ -1763,7 +1763,7 @@ def test_sse_machine_frame_carries_the_idle_age(
         payload = _read_until(conn.getresponse(), lambda _frame: True)
     finally:
         conn.close()
-    age = cast("dict[str, Any]", payload["reasoning"])["last_event_age_s"]
+    age = cast("dict[str, Any]", payload["session"])["last_event_age_s"]
     assert isinstance(age, (int, float)) and age >= 880, f"age reads as fresh: {age}"
 
 
@@ -2273,7 +2273,7 @@ def test_a_page_left_open_on_a_machine_cannot_answer_the_state_run_again(
     with monkeypatch.context() as patched, pytest.raises(_KilledError):
         patched.setattr(ipc_approvals, "read_answer", _killed)
         prompts.approve("Allow run_command: ls", scope=ipc_approvals.COMMAND_SCOPE)
-    page = model.machine_reasoning_snapshot(inst)
+    page = model.machine_session_snapshot(inst)
     assert [row["payload"] for row in page["approvals"]] == ["ls"]
     if again == "restart":
         machine_journal.archive_instance(inst, None)

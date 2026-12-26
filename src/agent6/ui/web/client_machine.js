@@ -99,7 +99,7 @@ async function renderMachine(name, gen) {
   };
   // Path follows its newest transition through a resize too (the entry growing below).
   new ResizeObserver(() => { if (pathFollows(pathBody, ctx)) pathToEnd(pathBody, ctx); }).observe(pathBody);
-  paintMachine(structBody, pathBody, cards, ctx, { machine: initial, reasoning: {} });
+  paintMachine(structBody, pathBody, cards, ctx, { machine: initial, session: {} });
 
   let opened = false;
   live = openStream(base + '/events', data => {
@@ -161,7 +161,7 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   // Pending approval/question/steer come from the current agent state's SessionState.
   // Track which per-state dir this frame rendered so prompt answers + steer route
   // to that exact state (question ids reset per state; the machine may advance meanwhile).
-  cards._state = (data.reasoning || {}).state_dir || '';
+  cards._state = (data.session || {}).state_dir || '';
   // What each verb can reach, decided once server-side (`machine_verb_refusals`,
   // the same reading the CLI and the TUI gate on). A machine whose answer verb
   // is refused takes no prompt: painting {} reconciles the boxes away. The
@@ -171,7 +171,7 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   const refusals = m.refusals || {};
   const canAnswer = !refusals.answer;
   const agentLive = !refusals.steer;
-  paintPrompts(cards, canAnswer ? (data.reasoning || {}) : {});
+  paintPrompts(cards, canAnswer ? (data.session || {}) : {});
   machineNotify(ctx, m);
   if (!m.worker_lost) ctx.lostNotified = false; // a resume re-arms the stop or death notice
   if (!m.ended) ctx.endedNotified = false; // and a restart the end notice
@@ -284,7 +284,7 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
 
   // The current state's conversation: live turn from this frame, completed
   // turns re-folded on a debounce. A live-but-silent state ticks the heartbeat.
-  const r = data.reasoning || {};
+  const r = data.session || {};
   // Gate on agentLive, not the fold's `finished`: a state whose worker died never logs its stop.
   cards._conv.setLive(agentLive ? r : { finished: true });
   cards._conv.poke();

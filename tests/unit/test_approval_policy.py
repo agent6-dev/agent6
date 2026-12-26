@@ -221,7 +221,7 @@ def test_terminal_and_machine_follow_the_current_execution(
     lines: list[str] = []
 
     def answer(rendered: str, *, plain: str, until: Callable[[], bool]) -> None:
-        snap = model.machine_reasoning_snapshot(tmp_path)
+        snap = model.machine_session_snapshot(tmp_path)
         line = snap["approvals"][-1]["policy_line"]
         assert line in rendered and line in plain
         lines.append(line)
@@ -234,7 +234,7 @@ def test_terminal_and_machine_follow_the_current_execution(
         events.emit(journal.SessionStart(user_task="check", mode="run", execution_id=execution))
         verdict = prompts.approve("Allow run_command: pwd", scope=ipc_approvals.COMMAND_SCOPE)
         assert verdict.approved and verdict.source == "frontend"
-        snap = model.machine_reasoning_snapshot(tmp_path)
+        snap = model.machine_session_snapshot(tmp_path)
         assert snap["open_approval"] is None
         assert all("policy_line" not in row for row in snap["approvals"])
     assert lines == [

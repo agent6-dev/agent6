@@ -493,11 +493,11 @@ def test_hub_machine_pill_keeps_the_failure_reason(tmp_path: pathlib.Path) -> No
     assert m["status_label"] == "failed · boom"
 
 
-def test_reasoning_snapshot_empty_without_state_log(tmp_path: pathlib.Path) -> None:
-    # A machine dir with no states/ subtree has no agent reasoning to fold.
+def test_machine_session_snapshot_empty_without_state_log(tmp_path: pathlib.Path) -> None:
+    # A machine dir with no states/ subtree has no agent session to fold.
     md = sessions_layout.machines_root(paths.state_dir(tmp_path)) / "m1"
     md.mkdir(parents=True)
-    assert model.machine_reasoning_snapshot(md) == {}
+    assert model.machine_session_snapshot(md) == {}
 
 
 def test_an_id_in_two_buckets_resolves_to_neither(tmp_path: pathlib.Path) -> None:

@@ -50,7 +50,7 @@ def test_the_machine_watch_gates_on_the_shared_refusals() -> None:
     body = page.CLIENT_JS[start : page.CLIENT_JS.index("\nfunction ", start + 1)]
     assert "m.refusals" in body, "the machine watch derives its own gating"
     assert "notRunning" not in body
-    assert "canAnswer ? (data.reasoning || {}) : {}" in body
+    assert "canAnswer ? (data.session || {}) : {}" in body
     assert "!!refusals.steer || !cards._state" not in body
     assert "disableButton(cards._steer_btn, !!refusals.steer, cards._input)" in body
     assert "disableButton(cards._msg_btn, !!refusals.poke, cards._input)" in body

@@ -446,9 +446,9 @@ def route_machine(handler: server._Handler, name: str, sub: str) -> None:
     try:
         if sub == "":
             handler.send_json(wire.machine_snapshot(machine_dir))
-        elif sub == "reasoning":
+        elif sub == "session":
             handler.send_json(
-                model.machine_reasoning_snapshot(machine_dir, config_paths=handler.config_paths)
+                model.machine_session_snapshot(machine_dir, config_paths=handler.config_paths)
             )
         elif sub == "conversation":
             handler.send_json(model.machine_conversation_payload(machine_dir))

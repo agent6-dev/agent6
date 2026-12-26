@@ -3,7 +3,7 @@
 """`agent6 attach <target>`: follow a run or a machine, live.
 
 A run renders its conversation, or with `--raw` the line tail of logs.jsonl; a machine
-streams its state overview and reasoning; `--tui` opens the full-screen dashboard;
+streams its state overview and conversation; `--tui` opens the full-screen dashboard;
 `--json` prints one snapshot of the folded state, the same wire form a web client reads.
 An empty target watches the most recent run. A target that is both a run prefix and a
 machine name resolves as the run.

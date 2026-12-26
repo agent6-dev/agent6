@@ -3,7 +3,7 @@
 """Fold a machine instance's journal and spec into the watch view every front-end renders.
 
 The machine analogue of state.py: which states exist, where the machine is, the path
-taken and how it ended. The reasoning inside an agent state is itself a run log and
+taken and how it ended. An agent state's session is itself a run log and
 folds through `SessionState`.
 """
 

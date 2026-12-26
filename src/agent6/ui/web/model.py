@@ -571,10 +571,10 @@ def machine_conversation_payload(machine_dir: pathlib.Path) -> dict[str, Any]:
     return {"items": items}
 
 
-# --- machine snapshot (structure + watch + reasoning) -----------------------
+# --- machine snapshot (structure + watch + session) -------------------------
 
 
-def machine_reasoning_snapshot(
+def machine_session_snapshot(
     machine_dir: pathlib.Path,
     *,
     fold: machine_logs.NewestExecutionFold | None = None,

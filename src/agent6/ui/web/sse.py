@@ -55,26 +55,26 @@ class SseChannel:
 
 
 def _with_idle_age(payload: dict[str, Any]) -> dict[str, Any]:
-    """Fill the reasoning fold's idle age in from its epoch.
+    """Fill the session's idle age in from its epoch.
 
     The age is server-computed so a browser on another machine needs no clock
     agreement: the client anchors its timer to its own now minus the age.
 
     Attributes:
-        last_event_age_s: Seconds since the reasoning snapshot's last event at frame emission.
+        last_event_age_s: Seconds since the session's last event at frame emission.
 
     Args:
-        payload: A machine frame with a `reasoning` half.
+        payload: A machine frame with a `session` half.
 
     Returns:
         The payload with `last_event_age_s` set, or unchanged without an epoch.
     """
-    reasoning = payload.get("reasoning") or {}
-    ep = reasoning.get("last_event_at")
+    session = payload.get("session") or {}
+    ep = session.get("last_event_at")
     if not isinstance(ep, (int, float)):
         return payload
-    fresh = {**reasoning, "last_event_age_s": max(0.0, time.time() - ep)}
-    return {**payload, "reasoning": fresh}
+    fresh = {**session, "last_event_age_s": max(0.0, time.time() - ep)}
+    return {**payload, "session": fresh}
 
 
 def _fold_log(src: pathlib.Path) -> tuple[state_types.SessionState, int]:
@@ -265,7 +265,7 @@ def stream_machine(
 
     Attributes:
         machine: The machine snapshot with its cumulative spend.
-        reasoning: The newest agent-state session snapshot, empty before an execution.
+        session: The newest agent-state session snapshot, empty before an execution.
         type: The error frame kind when the machine cannot be read.
         error: The machine-read failure diagnostic.
 
@@ -288,12 +288,12 @@ def stream_machine(
         problem = ""
         if not over or gone:
             try:
-                reasoning = model.machine_reasoning_snapshot(
+                session = model.machine_session_snapshot(
                     machine_dir, fold=fold, config_paths=config_paths
                 )
                 payload = {
                     "machine": wire.machine_snapshot(machine_dir, execution=fold.execution()),
-                    "reasoning": reasoning,
+                    "session": session,
                 }
                 blob = json.dumps(payload, sort_keys=True)
                 # An ended instance changes no more once its worker is gone.

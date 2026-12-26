@@ -52,7 +52,7 @@ function questionCard(set) {
 // newest agent state's, and an earlier one's question is no longer open.
 async function howClosed(set, base) {
   try {
-    const s = await getJSON(set.machine ? base + '/reasoning' : base);
+    const s = await getJSON(set.machine ? base + '/session' : base);
     return closedBy((s.state_dir || '') === set.state ? s.questions.find(q => q.id === set.id) : null);
   } catch (_) { return noLongerOpen; }
 }

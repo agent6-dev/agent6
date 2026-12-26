@@ -451,7 +451,7 @@ function paintPrompts(cards, s) {
   const host = cards._conv.prompts;
   // base is the POST prefix: sessions use /api/session/<id>, machines /api/machine/<name>.
   const base = cards._base || ('/api/session/' + encodeURIComponent(cards._id));
-  // For a machine, the per-state dir the reasoning (and its prompts) came from.
+  // For a machine, the per-state dir the session (and its prompts) came from.
   // Question ids reset per state (question-1 in every state), so the answer must
   // carry it and the box key must include it: when the machine advances to a new
   // state, the key changes so the stale box is rebuilt rather than reused with a

@@ -93,7 +93,7 @@ def _discrete_log_line(evt: dict[str, object], *, in_flight: bool = False) -> ri
 
 
 class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.Screen[None]):
-    """The live view of a machine: its states, each transition, the agent state's reasoning.
+    """The live view of a machine: its states, each transition, the agent state's conversation.
 
     Polls every 0.5s. While open it is an answer front-end for the instance: the
     current agent state's approvals dock as the run views' answer row and its

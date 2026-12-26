@@ -225,7 +225,7 @@ def _requests(sha: str, draft_sha: str) -> list[tuple[str, str, dict[str, Any] |
         f"/api/session/{RUN}/resume_defaults",
         *(f"/api/reviews/panel{sub}" for sub in ("", "/diff?path=new.txt")),
         "/api/reviews/panel/file?side=head&path=new.txt",
-        *(f"/api/machine/{MACHINE}{sub}" for sub in ("", "/reasoning", "/conversation", "/events")),
+        *(f"/api/machine/{MACHINE}{sub}" for sub in ("", "/session", "/conversation", "/events")),
         f"/api/machine/{MACHINE}/draft?id=question-1&state={STATE}",
         *(f"/api/draft/{DRAFT}{sub}" for sub in ("", "/conversation", "/events")),
         f"/api/draft/{DRAFT}/diff?sha={draft_sha}",
