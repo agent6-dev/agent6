@@ -616,9 +616,9 @@ def test_partial_refuses_an_explicit_hide_entry_it_cannot_mask(
     monkeypatch.chdir(ws)
     hidden = ws / "cred.txt"
     cfg = config_model.Config(sandbox=sandbox_config.SandboxConfig(hide_paths=(str(hidden),)))
-    err = confine.check_hide_paths_support(cfg, "partial", tmp_path)
+    err = confine.check_hide_paths_support(cfg, "partial", ws)
     assert err is not None and str(hidden) in err
-    assert confine.check_hide_paths_support(cfg, "full", tmp_path) is None
+    assert confine.check_hide_paths_support(cfg, "full", ws) is None
 
 
 @pytest.mark.parametrize("server_network", ["host", "session"])

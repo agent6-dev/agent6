@@ -228,7 +228,7 @@ def machine_tool_policy_factory(
     Args:
         states: The resolved config of each state, bounded at startup.
         cwd: The repository.
-        protect_paths: The bundle's read-only paths.
+        protect_paths: The bundle's files; each state's level decides what keeps them read-only.
         data_dir: The machine's writable scratch, when it has one.
         bundle_dir: The directory holding the machine file, which a command's `scripts/`
             path names; None when it is the repository.
@@ -290,7 +290,7 @@ def machine_tool_policy_factory(
             network="host" if network == "host" else "none",
             extra_ro_paths=scripts_grant,
             extra_rw_paths=extra_rw,
-            extra_protect_paths=protect_paths,
+            extra_protect_paths=host_preflight.protected_at(isolation, protect_paths, cwd),
             env_base=env,
             search_path=sandbox_paths.command_search_path(cfg, cwd, grants[state], isolation),
             grants=grants[state],
@@ -739,6 +739,8 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
         # The exposure scan builds the jail policy, which creates the jail's HOME.
         reporter.refuse(str(exc))
         return 2
+    for line in host_preflight.movable_warnings(path, cwd, config_paths, spec.states, configs):
+        reporter.warn(line)
     confine.warn_cleartext_credential_endpoints(cfg, reporter=reporter)
     journal = machine_journal.MachineJournal(root, keep_snapshots=keep_snapshots)
     data_dir = root / "data"

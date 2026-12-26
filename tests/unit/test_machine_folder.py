@@ -1,0 +1,279 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""At `full` the first-level folder that holds a machine's files is read-only for its states.
+
+A mount pins its own name and no folder above it. After `mv m m2` a command made another
+`m/r/scripts/check.sh`, and the next state ran it.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+import pytest
+
+from agent6 import kinds, paths
+from agent6.app import reporter as app_reporter
+from agent6.app.machine import agent, host_preflight, run, state_configs
+from agent6.config import model as config_model
+from agent6.machine import contracts, live_world
+from agent6.sandbox import jail, tool_paths
+
+_TOOL = """
+machine = "checker"
+version = 1
+initial = "check"
+
+[budget]
+max_transitions = 5
+
+[states.check]
+kind = "tool"
+command = ["scripts/check.sh"]
+timeout_s = 5
+on = { ok = "done", nonzero = "done", timeout = "done" }
+
+[states.done]
+kind = "terminal"
+status = "ok"
+reason = "done"
+"""
+
+
+def _bundle(folder: pathlib.Path) -> pathlib.Path:
+    """Write a machine with one tool state and its script; return the machine file."""
+    (folder / "scripts").mkdir(parents=True)
+    script = folder / "scripts/check.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+    machine = folder / "checker.asm.toml"
+    machine.write_text(_TOOL, encoding="utf-8")
+    return machine
+
+
+def _kept(
+    machine: pathlib.Path,
+    cwd: pathlib.Path,
+    isolation: kinds.IsolationLevel,
+    configs: tuple[pathlib.Path, ...] = (),
+) -> tuple[pathlib.Path, ...]:
+    files = host_preflight.machine_protect_paths(machine, cwd, configs)
+    return host_preflight.protected_at(isolation, files, cwd)
+
+
+def test_a_file_in_a_subfolder_is_kept_by_the_folder_directly_below_the_workspace(
+    tmp_path: pathlib.Path,
+) -> None:
+    ws = tmp_path.resolve()
+    deep, top = _bundle(ws / "machines/nightly"), _bundle(ws)
+    ops = ws / "ops/env/prod.toml"
+    ops.parent.mkdir(parents=True)
+    ops.write_text("", encoding="utf-8")
+    files = (deep, deep.parent / "scripts", ops)
+    assert _kept(deep, ws, "full", (ops,)) == (ws / "machines", ws / "ops")
+    for level in ("partial", "none"):
+        assert _kept(deep, ws, level, (ops,)) == files
+    # Directly in the workspace each file is its own mount, and what is kept stays the same.
+    for level in ("full", "partial", "none"):
+        assert _kept(top, ws, level) == (top, ws / "scripts")
+    assert _kept(top, ws, "full", (ops,)) == (top, ws / "scripts", ws / "ops")
+    # By the resolved name, and nothing outside the workspace.
+    (ws / "cur").symlink_to(ws / "machines/nightly")
+    assert _kept(ws / "cur/checker.asm.toml", ws, "full") == (ws / "machines",)
+    assert _kept(deep, ws / "ops", "full") == ()
+
+
+@pytest.fixture
+def full(monkeypatch: pytest.MonkeyPatch) -> list[kinds.JailPolicy]:
+    """Resolve `full` on any host, answer each command with success, and collect the policies."""
+    ran: list[kinds.JailPolicy] = []
+
+    def ok(policy: kinds.JailPolicy) -> kinds.CommandResult:
+        ran.append(policy)
+        return kinds.CommandResult(
+            argv=policy.argv, returncode=0, stdout="", stderr="", duration_s=0.0
+        )
+
+    monkeypatch.setattr(jail, "run_in_jail", ok)
+    monkeypatch.setattr(jail, "namespaces_work", lambda: jail.NamespaceProbe(True))
+    # No PATH folder of the host draws a warning.
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(tool_paths, "_tool_bin_dirs", tuple)
+    return ran
+
+
+def _operator(text: str) -> None:
+    target = paths.global_config_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
+def _started(machine: pathlib.Path, *configs: pathlib.Path) -> list[str]:
+    """Run the machine to its end and return the warnings of its start."""
+    said: list[str] = []
+    reporter = app_reporter.Reporter(out=said.append, err=said.append)
+    assert run.run_machine(machine, reporter, config_paths=configs) == 0, said
+    start = "[agent6] WARNING: "
+    return [line.removeprefix(start) for line in said if line.startswith(start)]
+
+
+@pytest.mark.parametrize("level", ["full", "partial"])
+@pytest.mark.parametrize("folder", ["machines", ".", "machines/nightly"])
+def test_a_start_protects_the_folder_in_each_jail_and_prints_nothing_new(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    full: list[kinds.JailPolicy],
+    folder: str,
+    level: str,
+) -> None:
+    ws = tmp_path.resolve() / "ws"
+    machine = _bundle(ws / folder)
+    monkeypatch.chdir(ws)
+    _operator(f'[sandbox]\nisolation = "{level}"\n')
+    said = _started(machine.relative_to(ws))
+    if level == "full":
+        assert said == []
+    whole = level == "full" and folder != "."
+    kept = (ws / "machines",) if whole else (machine, machine.parent / "scripts")
+    assert full and all(
+        tuple(p for p in policy.extra_protect_paths if p != ws / ".git") == kept for policy in full
+    )
+
+
+def test_a_start_protects_the_folder_of_a_config_file(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, full: list[kinds.JailPolicy]
+) -> None:
+    ws = tmp_path.resolve() / "ws"
+    machine, ops = _bundle(tmp_path.resolve() / "elsewhere"), ws / "ops/env/prod.toml"
+    ops.parent.mkdir(parents=True)
+    ops.write_text('[sandbox]\nisolation = "full"\n', encoding="utf-8")
+    monkeypatch.chdir(ws)
+    assert _started(machine, ops) == []
+    assert [policy.extra_protect_paths for policy in full] == [(ws / ".git", ws / "ops")]
+
+
+@pytest.mark.parametrize("level", ["full", "partial"])
+@pytest.mark.parametrize("clones", [False, True])
+def test_an_agent_state_gets_the_list_of_its_level_at_its_own_checkout(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    level: kinds.IsolationLevel,
+    clones: bool,
+) -> None:
+    """One list goes to the state's process, which gives it to its jail and to its edit tools."""
+    ws = tmp_path.resolve() / "ws"
+    machine = _bundle(ws / "machines/nightly")
+    files = host_preflight.machine_protect_paths(machine, ws)
+    seen: list[dict[str, Any]] = []
+
+    def popen(argv: list[str], **_kwargs: object) -> None:
+        seen.append(json.loads(pathlib.Path(argv[-2]).read_text(encoding="utf-8")))
+        raise OSError("no process here")
+
+    def no_clone(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    def no_import(*args: object) -> object:
+        return args[4]
+
+    monkeypatch.setattr(agent.subprocess, "Popen", popen)
+    monkeypatch.setattr(agent, "clone_at_machine_chain", no_clone)
+    monkeypatch.setattr(agent, "_import_machine_clone", no_import)
+    runner = agent.build_machine_agent_runner(
+        {"fix": agent.StateOverlay({}, level)},
+        ws,
+        tmp_path / "m" / "agent_transcripts",
+        files,
+        machine_id="m" if clones else None,
+        clone_root=tmp_path / "clones" if clones else None,
+    )
+    runner(contracts.AgentRequest(prompt="p", timeout_s=5.0, state_name="fix"), None)
+    root = tmp_path / "clones/state-0000" if clones else ws
+    kept = [ws / "machines"] if level == "full" else files
+    assert seen[0]["root"] == str(root)
+    assert seen[0]["protect_paths"] == [str(root / path.relative_to(ws)) for path in kept]
+
+
+def _moved(said: list[str]) -> list[str]:
+    return [line for line in said if "this machine's" in line]
+
+
+def test_a_grant_that_lets_commands_move_the_workspace_of_a_machine_warns_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, full: list[kinds.JailPolicy]
+) -> None:
+    """A command put another folder where the workspace was, with other machine files in it."""
+    you = tmp_path.resolve() / "you"
+    ws = you / "a/ws"
+    machine = _bundle(ws / "machines")
+    monkeypatch.chdir(ws)
+    _operator(f'[sandbox]\nisolation = "full"\nextra_write_paths = ["{you}"]\n')
+    assert _moved(_started(machine)) == [
+        f"jailed commands can rename {you / 'a'}, which holds this machine's workspace {ws},"
+        f" because it sits inside {you} (sandbox.extra_write_paths). A command could then put"
+        f" other machine files in its place. Grant the folders below {you} that commands write."
+    ]
+    assert full
+
+
+def test_a_link_to_the_files_of_a_machine_warns_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, full: list[kinds.JailPolicy]
+) -> None:
+    """The machine file and its scripts are behind one link, which a command can change."""
+    ws = tmp_path.resolve() / "ws"
+    _bundle(ws / "real")
+    (ws / "machines").symlink_to("real")
+    monkeypatch.chdir(ws)
+    _operator('[sandbox]\nisolation = "full"\n')
+    assert _moved(_started(pathlib.Path("machines/checker.asm.toml"))) == [
+        f"jailed commands can change the link {ws / 'machines'} -> {ws / 'real'}, which leads to"
+        " this machine's files. A command could then put other machine files in its place. Replace"
+        " the link with the folder it leads to."
+    ]
+    assert (ws / "real") in full[0].extra_protect_paths
+
+
+@pytest.mark.parametrize("case", ["partial", "outside", "beside", "inner link"])
+def test_a_machine_whose_files_keep_their_place_draws_no_warning(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    full: list[kinds.JailPolicy],
+    case: str,
+) -> None:
+    """Below `full`, for an installed machine, directly below a grant, and in a protected folder."""
+    you = tmp_path.resolve() / "you"
+    ws = you / "ws" if case == "beside" else you / "a/ws"
+    grants = [you] if case != "inner link" else []
+    ws.mkdir(parents=True)
+    machine = _bundle(tmp_path / "installed" if case == "outside" else ws / "machines/nightly")
+    if case == "inner link":
+        (ws / "machines/cur").symlink_to("nightly")
+        machine = ws / "machines/cur/checker.asm.toml"
+    monkeypatch.chdir(ws)
+    level = "partial" if case == "partial" else "full"
+    _operator(f'[sandbox]\nisolation = "{level}"\nextra_write_paths = {[*map(str, grants)]}\n')
+    assert _moved(_started(machine)) == []
+    assert full
+
+
+def test_a_tool_states_policy_takes_the_list_of_its_own_level(tmp_path: pathlib.Path) -> None:
+    ws = tmp_path.resolve()
+    machine = _bundle(ws / "machines")
+    levels: dict[str, kinds.IsolationLevel] = {"jailed": "full", "shared": "partial"}
+    build: live_world.ToolPolicyFactory = run.machine_tool_policy_factory(
+        {
+            name: state_configs.StateConfig(config_model.Config(), level)
+            for name, level in levels.items()
+        },
+        ws,
+        protect_paths=host_preflight.machine_protect_paths(machine, ws),
+        data_dir=None,
+        in_place=False,
+        shared_writes=(),
+    )
+    kept = {name: build(name, ("true",), 5.0, ()).extra_protect_paths for name in levels}
+    assert kept == {
+        "jailed": (ws / ".git", ws / "machines"),
+        "shared": (machine, ws / "machines/scripts"),
+    }

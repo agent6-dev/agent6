@@ -3,14 +3,15 @@
 """Check a machine on the host before `machine run` or `create` drives it.
 
 Refuses a state's `pass_env` the operator did not allow and a `scripts/` grant the run cannot
-hold, resolves the machine's read-only protect paths, and builds the operator notify hook. The
-hook runs through `finalize.run_notify_hook`, the one runner both notify hooks share.
+hold, resolves the machine's read-only protect paths, warns where a command could put other machine
+files in their place, and builds the operator notify hook. The hook runs through
+`finalize.run_notify_hook`, the one runner both notify hooks share.
 """
 
 from __future__ import annotations
 
 import pathlib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from agent6 import kinds
 from agent6.app import confine, notify_hook
@@ -105,12 +106,19 @@ def scripts_grant_refusal(
     return None
 
 
+def _files(
+    machine_path: pathlib.Path, config_paths: tuple[pathlib.Path, ...]
+) -> tuple[pathlib.Path, ...]:
+    return (machine_path, machine_path.parent / "scripts", *config_paths)
+
+
 def machine_protect_paths(
     machine_path: pathlib.Path, cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()
 ) -> tuple[pathlib.Path, ...]:
     """Return the machine file, its `scripts/` bundle and the `--config` files, read-only in jails.
 
     The `--config` files are part of the operator's ceiling, so a state must not rewrite them.
+    `protected_at` gives what a state's level keeps of them.
 
     Args:
         machine_path: The machine file.
@@ -122,11 +130,89 @@ def machine_protect_paths(
     """
     cwd_r = cwd.resolve()
     out: list[pathlib.Path] = []
-    for p in (machine_path, machine_path.parent / "scripts", *config_paths):
+    for p in _files(machine_path, config_paths):
         rp = p.resolve()
         if rp.exists() and rp.is_relative_to(cwd_r):
             out.append(rp)
     return tuple(out)
+
+
+def protected_at(
+    isolation: kinds.IsolationLevel, protect_paths: Iterable[pathlib.Path], cwd: pathlib.Path
+) -> tuple[pathlib.Path, ...]:
+    """Return what a state's jail binds read-only and its edit tools refuse to write.
+
+    A mount pins its own name and no folder above it, so at `full` a file in a subfolder is kept
+    by the whole folder directly below `cwd` that holds it.
+
+    Args:
+        isolation: The state's isolation level.
+        protect_paths: The machine's files, from `machine_protect_paths`.
+        cwd: The working directory they were resolved in.
+
+    Returns:
+        At `full` each file directly in `cwd` and each such folder, once; else the files.
+    """
+    if isolation != "full":
+        return tuple(protect_paths)
+    root = cwd.resolve()
+    kept = (root.joinpath(*path.relative_to(root).parts[:1]) for path in protect_paths)
+    return tuple(dict.fromkeys(kept))
+
+
+def movable_warnings(
+    machine_path: pathlib.Path,
+    cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+    states: Mapping[str, schema.StateSpec],
+    configs: state_configs.MachineConfigs,
+) -> tuple[str, ...]:
+    """Return the warnings where commands could put other machine files in the place of these.
+
+    Args:
+        machine_path: The machine file, as named.
+        cwd: The working directory, the machine's workspace.
+        config_paths: The `--config` files, as named.
+        states: The machine's states, by name.
+        configs: The run's resolved configs.
+
+    Returns:
+        One per grant that lets commands move the workspace, and one per link that they can change
+        on the way to a file. None unless the workspace holds a file of the machine, under its
+        name or its resolved one, and a `tool` or `mode = "run"` state resolves to `full`.
+    """
+    root = cwd.resolve()
+    names = [cwd / path for path in _files(machine_path, config_paths)]
+    if not any(path.is_relative_to(root) for name in names for path in (name, name.resolve())):
+        return ()
+    kept = protected_at("full", machine_protect_paths(machine_path, cwd, config_paths), cwd)
+    lines: list[str] = []
+    for name, state in states.items():
+        runs = isinstance(state, schema.ToolState) or (
+            isinstance(state, schema.AgentState) and state.mode == "run"
+        )
+        if not runs or configs.states[name].isolation != "full":
+            continue
+        cfg = configs.states[name].config
+        jails = confine.jail_writes(cfg, cwd)
+        lines += [
+            f"jailed commands can rename {folder}, which holds this machine's workspace {root},"
+            f" because it sits inside {grant.path} ({grant.key}). A command could then put other"
+            " machine files in its place. Grant the folders below"
+            f" {grant.path} that commands write."
+            for folder, grant in confine.folder_moves(root, jails)
+        ]
+        writable = {grant.real for jail in jails for grant in jail}
+        pinned = confine.pinned_paths(cfg, cwd, kept)
+        links = (confine.changeable_link(path, writable, pinned) for path in names)
+        lines += [
+            f"jailed commands can change the link {link.link} -> {link.target}, which leads to this"
+            " machine's files. A command could then put other machine files in its place. Replace"
+            " the link with the folder it leads to."
+            for link in links
+            if link is not None
+        ]
+    return tuple(dict.fromkeys(lines))
 
 
 def build_machine_notify_hook(

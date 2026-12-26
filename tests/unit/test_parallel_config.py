@@ -107,7 +107,7 @@ def test_child_config_carries_the_protect_git_word(repo: pathlib.Path, word: str
     assert child.config.sandbox.protect_git == word
     assert ("sandbox.protect_git" in child.explicit_leaves) is (word == "on")
     assert "sandbox.home" not in child.explicit_leaves
-    refusal = confine.check_protect_git_support(child.config, "partial")
+    refusal = confine.check_protect_git_support(child.config, "partial", spec.worktree)
     if word == "on":
         assert refusal is not None and "requires sandbox.isolation = 'full'" in refusal
     else:

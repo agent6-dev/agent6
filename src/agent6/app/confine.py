@@ -13,7 +13,7 @@ import pathlib
 import re
 import stat
 import sys
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 from agent6 import errors, host_path, kinds, pack, pack_manifest, paths
 from agent6.app import reporter as app_reporter
@@ -163,13 +163,8 @@ def warn_sandbox_gaps(
         )
     commands = "commands" if isolation == "none" else "jailed commands"
     full = "sandbox.isolation = 'full'" + (" on Linux" if sys.platform == "darwin" else "")
-    if isolation != "full" and cfg.protects_git:
-        reporter.warn(
-            "sandbox.protect_git = 'auto': bind-remounting .git read-only needs"
-            f" sandbox.isolation = 'full', but this run resolved to {isolation!r}, so {commands}"
-            " can write .git (the edit tools still refuse). Set sandbox.protect_git ="
-            f" 'off' to accept that silently, or {full}."
-        )
+    if cfg.protects_git:
+        _warn_writable_git(cfg, isolation, root, worktree_git_dir, reporter)
     persistent = tools_policy.persistent_jail_home(cfg, isolation, root, worktree_git_dir)
     if persistent is not None:
         reporter.warn(persistent_home_warning(isolation, persistent))
@@ -192,10 +187,8 @@ def warn_sandbox_gaps(
     if isolation != "none":
         resolved_skills = skill_tools.configured_skills(cfg, resolved_skills)
     _warn_grants(cfg, root, grants, isolation, reporter, resolved_skills)
-    for hidden, region, source, writes in unmaskable_exposures(
-        cfg, isolation, root, worktree_git_dir
-    ):
-        reporter.warn(exposure_warning(hidden, region, source, writes=writes))
+    for line in _private_folder_warnings(cfg, isolation, root, worktree_git_dir):
+        reporter.warn(line)
     if isolation in ("full", "partial"):
         lookup = sandbox_paths.program_lookup(
             cfg,
@@ -207,6 +200,42 @@ def warn_sandbox_gaps(
         )
         named = {pathlib.Path(skipped.entry).expanduser() for skipped in grants.skipped}
         _warn_command_paths(lookup, reporter, named)
+
+
+def _warn_writable_git(
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    root: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None,
+    reporter: app_reporter.Reporter,
+) -> None:
+    """Name what lets commands write a `.git` that `protect_git = "auto"` protects.
+
+    Args:
+        cfg: The resolved config. Under `on` a start with such a cause was refused.
+        isolation: The resolved isolation level.
+        root: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        reporter: Where the warnings go.
+    """
+    if isolation != "full":
+        commands = "commands" if isolation == "none" else "jailed commands"
+        full = "sandbox.isolation = 'full'" + (" on Linux" if sys.platform == "darwin" else "")
+        reporter.warn(
+            "sandbox.protect_git = 'auto': bind-remounting .git read-only needs"
+            f" sandbox.isolation = 'full', but this run resolved to {isolation!r}, so {commands}"
+            " can write .git (the edit tools still refuse). Set sandbox.protect_git ="
+            f" 'off' to accept that silently, or {full}."
+        )
+        return
+    for folder, grant in folder_moves(root.resolve(), jail_writes(cfg, root, worktree_git_dir)):
+        reporter.warn(
+            f"sandbox.protect_git = 'auto': {grant.key} entry {grant.path} lets commands rename"
+            f" {folder}, which holds this workspace, so a command can put another .git in its"
+            " place, and later git commands on this host would use it. Grant the folders below"
+            f" {grant.path} that commands write, or set sandbox.protect_git = 'off' to accept that"
+            " silently."
+        )
 
 
 def _warn_command_paths(
@@ -506,22 +535,38 @@ def check_workspace_outside_hidden_paths(
 
 
 def check_protect_git_support(
-    cfg: config_model.Config, isolation: kinds.IsolationLevel
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    workspace: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None = None,
 ) -> str | None:
     """Return the refusal when `protect_git = "on"` cannot be honored here, else None.
 
-    `on` requires `full` `sandbox.isolation` to bind-remount `.git` read-only; `auto` degrades
-    with a warning instead.
+    `on` requires `full` `sandbox.isolation` to bind-remount `.git` read-only, in a workspace that
+    commands cannot move; `auto` degrades with a warning instead.
 
     Args:
         cfg: The resolved config.
         isolation: The resolved isolation level.
+        workspace: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when the run is in one.
 
     Returns:
-        The refusal for `on` off `full`, else None.
+        The refusal for `on` off `full` or in a workspace that commands can move, else None.
     """
-    if isolation == "full" or cfg.sandbox.protect_git != "on":
+    if cfg.sandbox.protect_git != "on":
         return None
+    if isolation == "full":
+        moves = folder_moves(workspace.resolve(), jail_writes(cfg, workspace, worktree_git_dir))
+        if not moves:
+            return None
+        folder, grant = moves[0]
+        return (
+            "sandbox.protect_git = 'on' requires a workspace that commands cannot move, but"
+            f" {grant.key} entry {grant.path} holds it below a folder that commands can rename:"
+            f" {folder}. Grant the folders below {grant.path} that commands write, or set"
+            " sandbox.protect_git = 'auto' to run with a warning."
+        )
     where = "'container'" if cfg.sandbox.isolation == "container" else repr(isolation)
     return (
         "sandbox.protect_git = 'on' requires sandbox.isolation = 'full' to bind-remount .git"
@@ -775,6 +820,256 @@ def unmaskable_exposures(
     return tuple(out)
 
 
+def movable_folder(
+    path: pathlib.Path, writable: Collection[pathlib.Path], pinned: Collection[pathlib.Path]
+) -> tuple[pathlib.Path, pathlib.Path] | None:
+    """Return the folder above a path that commands can rename, and the writable one it lies in.
+
+    A mount pins its own name and no folder above it, and each writable folder is one mount. So a
+    path keeps its name only directly below the writable folder that holds it, and that folder
+    only directly below the next one outwards.
+
+    Args:
+        path: The path, resolved; it need not exist.
+        writable: The resolved folders that the commands of one jail write.
+        pinned: The resolved hidden and protected paths. Nothing inside one can be renamed, so
+            the outermost that holds the path is judged in its place.
+
+    Returns:
+        The two folders, the outermost where there are several; None when the path keeps its name.
+    """
+    held = min((p for p in pinned if path.is_relative_to(p)), key=_depth, default=path)
+    region = max((w for w in writable if w in held.parents), key=_depth, default=None)
+    if region is None:
+        return None
+    folder = region / held.relative_to(region).parts[0]
+    around = movable_folder(region, writable, pinned)
+    return around or (None if folder == held else (folder, region))
+
+
+def _depth(path: pathlib.Path) -> int:
+    return len(path.parts)
+
+
+def changeable_link(
+    name: pathlib.Path, writable: Collection[pathlib.Path], pinned: Collection[pathlib.Path]
+) -> tools_policy.LinkStop | None:
+    """Return the first link on the way of a name that commands can change.
+
+    Args:
+        name: The absolute name. Its last part counts too.
+        writable: The resolved folders that commands write.
+        pinned: The resolved hidden and protected paths, inside which no command changes a link.
+
+    Returns:
+        The link and its target; None when no such link is on the way.
+    """
+
+    def theirs(link: pathlib.Path) -> bool:
+        return any(map(link.is_relative_to, writable)) and not any(map(link.is_relative_to, pinned))
+
+    end = tools_policy.walk_links(name, lambda _folder, link: not theirs(link))
+    # The walk also stops at a chain of links that is too long.
+    return end if isinstance(end, tools_policy.LinkStop) and theirs(end.link) else None
+
+
+def jail_writes(
+    cfg: config_model.Config, root: pathlib.Path, worktree_git_dir: pathlib.Path | None = None
+) -> tuple[tuple[tools_policy.WriteGrant, ...], ...]:
+    """Return the folders that each jail of a start at `full` writes, each with its source.
+
+    Jail by jail, because a mount pins a name only in the jail that holds it: one server's grant
+    can hold a folder that is a mount in the commands' jail and in no other.
+
+    Args:
+        cfg: The resolved config.
+        root: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when the run is in one.
+
+    Returns:
+        The commands' jail, then one for each jailed MCP server with grants of its own. The
+        workspace is the first of each, then the persistent HOME, when there is one.
+    """
+    home = tools_policy.persistent_jail_home(cfg, "full", root, worktree_git_dir)
+    own = [tools_policy.WriteGrant("the workspace", root, root.resolve())]
+    if home is not None:
+        own.append(tools_policy.WriteGrant("the jail's HOME", home, home.resolve()))
+    key = "sandbox.extra_write_paths"
+    grants = tools_policy.resolve_grants(cfg, root).write
+    jails = [(*own, *(tools_policy.WriteGrant(key, path, real) for path, real in grants))]
+    for name, srv in sorted(cfg.mcp.enabled_servers.items()):
+        if not srv.jailed or srv.sandbox is None:
+            continue
+        listed = {pathlib.Path(p).expanduser() for p in srv.sandbox.extra_write_paths}
+        grants = session_setup.mcp_server_grants(cfg, root, srv, name).write
+        keyed = [
+            (f"mcp.servers.{name}.{key}" if path in listed else key, path, real)
+            for path, real in grants
+        ]
+        jails.append((*own, *(tools_policy.WriteGrant(*grant) for grant in keyed)))
+    return tuple(jails)
+
+
+def pinned_paths(
+    cfg: config_model.Config, root: pathlib.Path, protected: Iterable[pathlib.Path] = ()
+) -> tuple[pathlib.Path, ...]:
+    """Return the resolved paths that a jail at `full` hides or protects.
+
+    Args:
+        cfg: The resolved config.
+        root: The workspace.
+        protected: The paths protected beside `.git`.
+
+    Returns:
+        The hidden paths, `.git` where the config protects it, and the others.
+    """
+    hidden = paths.hidden_paths(pathlib.Path(p) for p in cfg.sandbox.hide_paths)
+    git = (root / ".git",) if cfg.protects_git else ()
+    return tuple(p.resolve() for p in (*hidden, *git, *protected))
+
+
+def folder_moves(
+    path: pathlib.Path,
+    jails: Iterable[Collection[tools_policy.WriteGrant]],
+    pinned: Collection[pathlib.Path] = (),
+) -> list[tuple[pathlib.Path, tools_policy.WriteGrant]]:
+    """Return each folder above a resolved path that the commands of a jail can rename.
+
+    Args:
+        path: The path, resolved.
+        jails: What each jail writes, from `jail_writes`.
+        pinned: The resolved hidden and protected paths.
+
+    Returns:
+        Each folder once per grant that lets commands rename it, the outermost folder first.
+    """
+    moves: dict[tuple[pathlib.Path, tools_policy.WriteGrant], None] = {}
+    for jail in jails:
+        move = movable_folder(path, [grant.real for grant in jail], pinned)
+        if move is not None:
+            moves |= dict.fromkeys((move[0], grant) for grant in jail if grant.real == move[1])
+    return sorted(moves, key=lambda move: _depth(move[0]))
+
+
+def _movable_entry_refusal(
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None,
+    extra_reads: Sequence[tuple[pathlib.Path, str]],
+) -> str | None:
+    """Return the refusal for the first hidden entry that commands could give another meaning.
+
+    Args:
+        cfg: The resolved config.
+        root: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        extra_reads: Read grants the caller adds to the config's, each with its source.
+
+    Returns:
+        The refusal, whose advice names an entry only where a start accepts it; else None.
+    """
+    if not cfg.sandbox.hide_paths:
+        return None
+    jails = jail_writes(cfg, root, worktree_git_dir)
+    writable = {grant.real for jail in jails for grant in jail}
+    pinned = pinned_paths(cfg, root)
+
+    def settable(folder: pathlib.Path) -> bool:
+        # A start refuses an entry that holds the workspace or a grant.
+        regions = _grant_regions(cfg, root, "full", worktree_git_dir, extra_reads)
+        granted = (root, *(region for region, _source, _writes in regions))
+        return not any(region.resolve().is_relative_to(folder) for region in granted)
+
+    def apart(real: pathlib.Path, grant: tools_policy.WriteGrant) -> str:
+        return f"the {'folder' if tools_policy.is_folder(real) else 'file'} outside {grant.real}."
+
+    for entry in cfg.sandbox.hide_paths:
+        path = pathlib.Path(entry)
+        real = path.resolve()
+        moves = folder_moves(real, jails, pinned)
+        link = changeable_link(path, writable, pinned)
+        if link is not None:
+            if not moves:
+                advice = f"Set the entry to the path it leads to: {real}."
+            elif settable(moves[0][0]):
+                advice = f"Set the entry to the folder that holds what it leads to: {moves[0][0]}."
+            else:
+                advice = f"Keep {apart(real, moves[0][1])}"
+            return (
+                f"sandbox.hide_paths entry {entry} goes through a link that commands can change:"
+                f" {link.link} -> {link.target}. A changed link would show the entry. {advice}"
+            )
+        if moves:
+            folder, grant = moves[0]
+            said = entry if real == path else f"{entry} ({real})"
+            advice = f"Keep {apart(real, grant)}"
+            if settable(folder):
+                advice = f"Set the entry to {folder}, or keep {apart(real, grant)}"
+            return (
+                f"sandbox.hide_paths entry {said} lies below a folder that commands can rename:"
+                f" {folder}. A renamed folder would show the entry under a new name. {advice}"
+            )
+    return None
+
+
+def _private_folder_warnings(
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    root: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None,
+) -> list[str]:
+    """Return the warnings for the private folders that a grant exposes or lets commands move.
+
+    Args:
+        cfg: The resolved config.
+        isolation: The resolved isolation level.
+        root: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when the run is in one.
+
+    Returns:
+        One per exposed folder; under `full` one per folder and write grant that moves it too.
+    """
+    out = [
+        exposure_warning(hidden, region, source, writes=writes)
+        for hidden, region, source, writes in unmaskable_exposures(
+            cfg, isolation, root, worktree_git_dir
+        )
+    ]
+    if isolation != "full":
+        return out
+    # Without the workspace, the first of each: no grant is behind it.
+    jails = [jail[1:] for jail in jail_writes(cfg, root, worktree_git_dir)]
+    pinned = pinned_paths(cfg, root)
+    for private in paths.private_dirs():
+        real = private.resolve()
+        linked = set[tools_policy.WriteGrant]()
+        for grant in dict.fromkeys(grant for jail in jails for grant in jail):
+            link = changeable_link(private, (grant.real,), pinned)
+            if link is not None:
+                linked.add(grant)
+                out.append(
+                    f"jailed commands can change the link {link.link} -> {link.target}, because it"
+                    f" sits inside {grant.path} ({grant.key}). A later run would then take what the"
+                    f" link leads to as agent6's folder. Grant the folders below {grant.path} that"
+                    " commands write."
+                )
+        cost = (
+            " A command could also put another config in its place, which every later run loads,"
+            " hooks and MCP servers included."
+            if private == paths.global_config_dir()
+            else ""
+        )
+        out += [
+            f"jailed commands can rename {folder}, which holds {real}, because it sits inside"
+            f" {grant.path} ({grant.key}). Every command a later run starts could then read what"
+            " agent6 keeps there (provider keys, transcripts, notes, run history)."
+            f"{cost} Grant the folders below {grant.path} that commands write."
+            for folder, grant in folder_moves(real, jails, pinned)
+            if grant not in linked
+        ]
+    return out
+
+
 def check_hide_paths_support(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
@@ -782,11 +1077,13 @@ def check_hide_paths_support(
     worktree_git_dir: pathlib.Path | None = None,
     extra_reads: Sequence[tuple[pathlib.Path, str]] = (),
 ) -> str | None:
-    """Return the refusal when a `[sandbox].hide_paths` entry cannot be masked here, else None.
+    """Return the refusal when a `[sandbox].hide_paths` entry cannot stay hidden here, else None.
 
     `hide_paths` is only ever explicit, so a listed entry a grant exposes refuses: at every
-    jailed level an entry holding a grant, under `partial` also an entry inside one. The
-    always-hidden private dirs warn instead: granting a region holding them may be meant.
+    jailed level an entry holding a grant, under `partial` also an entry inside one. Under `full`
+    an entry that a command could move refuses too: a mask pins the name it lies on, and a later
+    start looks for the entry at its old name. The always-hidden private dirs warn instead:
+    granting a region holding them may be meant.
 
     Args:
         cfg: The resolved config.
@@ -796,7 +1093,8 @@ def check_hide_paths_support(
         extra_reads: Read grants the caller adds to the config's, each with its source.
 
     Returns:
-        The refusal naming the first exposed entry and the region exposing it, else None.
+        The refusal naming the first exposed entry and the region exposing it, else the first
+        entry that commands could move; else None.
     """
     if isolation == "none":
         return None  # no jail masks anything; the file tools refuse alone
@@ -817,7 +1115,9 @@ def check_hide_paths_support(
             " sandbox.isolation = 'full', but this run resolved to 'partial'. Set"
             " sandbox.isolation = 'full', drop the entry, or move one of the two."
         )
-    return None
+    if isolation != "full":
+        return None
+    return _movable_entry_refusal(cfg, root, worktree_git_dir, extra_reads)
 
 
 def check_skill_grants(
@@ -1043,7 +1343,7 @@ def config_refusal(
         lambda: check_write_grants_outside_git_dir(cfg, workspace, worktree_git_dir),
         lambda: check_workspace_outside_private_dirs(workspace),
         lambda: host_path.install_refusal(workspace),
-        lambda: check_protect_git_support(cfg, isolation),
+        lambda: check_protect_git_support(cfg, isolation, workspace, worktree_git_dir),
         lambda: check_protect_workspace_support(cfg, isolation),
         lambda: check_device_paths_support(cfg, isolation),
     )

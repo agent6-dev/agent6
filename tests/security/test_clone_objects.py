@@ -137,15 +137,15 @@ def test_a_container_s_clone_copies_its_objects(
     assert not _hard_links(clone) and not _hard_links(main)
 
 
-def test_the_settings_the_table_leaves_out_refuse() -> None:
+def test_the_settings_the_table_leaves_out_refuse(tmp_path: pathlib.Path) -> None:
     """`protect_git = "on"` runs under `full` beside `git.control = "agent6"` and nowhere else."""
     with pytest.raises(ValueError, match=r"needs the model to write \.git"):
         _config("on", "model")
     on = _config("on", "agent6")
-    assert confine.check_protect_git_support(on, "full") is None
-    assert confine.check_protect_git_support(on, "partial") is not None
-    assert confine.check_protect_git_support(on, "none") is not None
-    assert confine.check_protect_git_support(_config("on", "agent6", "container"), "none")
+    assert confine.check_protect_git_support(on, "full", tmp_path) is None
+    assert confine.check_protect_git_support(on, "partial", tmp_path) is not None
+    assert confine.check_protect_git_support(on, "none", tmp_path) is not None
+    assert confine.check_protect_git_support(_config("on", "agent6", "container"), "none", tmp_path)
 
 
 def _repo(path: pathlib.Path) -> pathlib.Path:

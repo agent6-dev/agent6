@@ -492,7 +492,7 @@ def resolve_grants(
     dropped: list[DroppedGrant] = []
     for key, writes, path, inside in walked:
         if key == _TOOL_PATHS:
-            if _is_folder(inside[0]) and dropped_by(path, inside, False, own) is None:
+            if is_folder(inside[0]) and dropped_by(path, inside, False, own) is None:
                 tools.append((path, inside[0]))
         elif (drop := dropped_by(path, inside, writes, regions, shared=shared)) is not None:
             dropped.append(dataclasses.replace(drop, key=key))
@@ -545,7 +545,7 @@ def _walk_entries(
     return walked, stopped, skipped
 
 
-def _is_folder(path: pathlib.Path) -> bool:
+def is_folder(path: pathlib.Path) -> bool:
     """Return whether a resolved path is a folder, following no link."""
     try:
         return stat.S_ISDIR(os.lstat(path).st_mode)

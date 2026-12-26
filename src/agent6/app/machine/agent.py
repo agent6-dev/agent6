@@ -41,7 +41,7 @@ from agent6.app import (
     worktree_setup,
 )
 from agent6.app import reporter as app_reporter
-from agent6.app.machine import crash_spend, state_configs
+from agent6.app.machine import crash_spend, host_preflight, state_configs
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, layer_data, validation
@@ -769,7 +769,7 @@ def build_machine_agent_runner(
             no entry ends as an error, never under another state's config.
         cwd: The operator's checkout.
         transcript_dir: Where the subprocess records transcripts.
-        protect_paths: The bundle paths a state may not rewrite.
+        protect_paths: The bundle's files; each state's level decides what keeps them read-only.
         commit_identity: The host-resolved git identity for run-mode states.
         machine_id: The machine's id, when its states run in clones.
         clone_root: Where the per-state clones live, when they do.
@@ -835,7 +835,7 @@ def build_machine_agent_runner(
             # The clone's copy of the bundle is protected too, though the origin's executes.
             protect_paths=tuple(
                 workdir / p.relative_to(cwd) if clone is not None and p.is_relative_to(cwd) else p
-                for p in protect_paths
+                for p in host_preflight.protected_at(resolved.isolation, protect_paths, cwd)
             ),
             shared_writes=shared_writes,
             commit_identity=commit_identity,

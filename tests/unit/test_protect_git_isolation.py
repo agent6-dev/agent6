@@ -50,32 +50,34 @@ def test_auto_degrades_with_a_warning(tmp_path: pathlib.Path) -> None:
         root=tmp_path,
     )
     assert any("jailed commands can write .git" in line for line in lines)
-    assert confine.check_protect_git_support(config_model.Config(), "partial") is None
+    assert confine.check_protect_git_support(config_model.Config(), "partial", tmp_path) is None
 
 
 @pytest.mark.parametrize("isolation", ["partial", "none"])
-def test_on_refuses_where_it_cannot_be_honoured(isolation: kinds.IsolationLevel) -> None:
+def test_on_refuses_where_it_cannot_be_honoured(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
     """`on` asks for something specific; running without it would be a lie.
 
     The value carries the demand, so a config written by `config fill` or by hand behaves the
     same: nothing depends on which layer the word came from.
     """
     on = config_model.Config.model_validate({"sandbox": {"protect_git": "on"}})
-    message = confine.check_protect_git_support(on, isolation)
+    message = confine.check_protect_git_support(on, isolation, tmp_path)
     assert message is not None
     assert "requires sandbox.isolation = 'full'" in message
     assert "sandbox.protect_git = 'auto'" in message  # names the fix
 
 
-def test_full_provides_it_for_auto_and_on() -> None:
+def test_full_provides_it_for_auto_and_on(tmp_path: pathlib.Path) -> None:
     for word in ("auto", "on"):
         cfg = config_model.Config.model_validate({"sandbox": {"protect_git": word}})
-        assert confine.check_protect_git_support(cfg, "full") is None
+        assert confine.check_protect_git_support(cfg, "full", tmp_path) is None
 
 
-def test_off_never_refuses() -> None:
+def test_off_never_refuses(tmp_path: pathlib.Path) -> None:
     off = config_model.Config.model_validate({"sandbox": {"protect_git": "off"}})
-    assert confine.check_protect_git_support(off, "partial") is None
+    assert confine.check_protect_git_support(off, "partial", tmp_path) is None
 
 
 def test_auto_resolves_off_when_the_model_controls_git(tmp_path: pathlib.Path) -> None:

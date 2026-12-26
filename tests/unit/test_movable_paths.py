@@ -1,0 +1,467 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Eric Lesiuta
+"""A name that a command could give another meaning hides and protects nothing at `full`.
+
+A mask pins the name it lies on and no folder above it. After `mv conf conf2` the next start showed
+the hidden `conf/app.env` at `conf2/app.env`. A changed link in the name of an entry did the same.
+"""
+
+from __future__ import annotations
+
+import pathlib
+from typing import Any, Literal
+
+import pytest
+
+from agent6 import paths
+from agent6.app import confine
+from agent6.app import reporter as app_reporter
+from agent6.config import model as config_model
+from agent6.sandbox import detect
+from agent6.tools import policy as tools_policy
+from agent6.ui.cli import exec_cmds
+
+_KEY = "sandbox.extra_write_paths"
+
+
+def _cfg(**sandbox: Any) -> config_model.Config:
+    return config_model.Config.model_validate({"sandbox": {"isolation": "full", **sandbox}})
+
+
+def _served(grant: pathlib.Path, **sandbox: Any) -> config_model.Config:
+    """Return a config whose write grant is that of an MCP server."""
+    server = {"command": ["notes"], "sandbox": {"extra_write_paths": [str(grant)]}}
+    return config_model.Config.model_validate(
+        {
+            "sandbox": {"isolation": "full", **sandbox},
+            "mcp": {"enabled": True, "servers": {"notes": server}},
+        }
+    )
+
+
+@pytest.fixture
+def disk(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Make the workspace `ws`, and `you`, a folder that a test grants for writes."""
+    base = tmp_path.resolve()
+    for folder in ("ws/conf/keys", "you/a/ws", "you/data/keys"):
+        (base / folder).mkdir(parents=True)
+    for file in ("ws/app.env", "ws/conf/app.env", "you/data/app.env"):
+        (base / file).write_text("made up\n", encoding="utf-8")
+    return base
+
+
+def _refusal(cfg: config_model.Config, root: pathlib.Path) -> str | None:
+    return confine.check_hide_paths_support(cfg, "full", root)
+
+
+@pytest.mark.parametrize(
+    ("path", "writable", "pinned", "moves"),
+    [
+        ("/ws/a", ["/ws"], [], None),
+        ("/ws/a/b", ["/ws"], [], ("/ws/a", "/ws")),
+        ("/ws/a/b/c", ["/ws"], [], ("/ws/a", "/ws")),
+        # Inside a hidden or a protected folder, which is judged in the path's place.
+        ("/ws/a/b/c", ["/ws"], ["/ws/a"], None),
+        ("/ws/.git/hooks/x", ["/ws"], ["/ws/.git", "/ws/.git/hooks"], None),
+        ("/ws/a/b/c", ["/ws"], ["/ws/a/b"], ("/ws/a", "/ws")),
+        # A workspace directly below a write grant, and two levels below one.
+        ("/you/ws/a", ["/ws", "/you/ws", "/you"], [], None),
+        ("/you/ws", ["/you/ws", "/you"], [], None),
+        ("/you/a/ws/f", ["/you/a/ws", "/you"], [], ("/you/a", "/you")),
+        ("/you/a/ws/f/g", ["/you/a/ws", "/you"], [], ("/you/a", "/you")),
+        ("/you/a/ws", ["/you/a/ws", "/you"], [], ("/you/a", "/you")),
+        # A write grant inside a write grant, the outer one named first.
+        ("/d/e/f", ["/d", "/d/e"], [], None),
+        ("/d/x/e/f", ["/d", "/d/x/e"], [], ("/d/x", "/d")),
+        ("/d/x/e/f/g", ["/d", "/d/x/e"], [], ("/d/x", "/d")),
+        ("/d/e/f/g", ["/d", "/d/e"], [], ("/d/e/f", "/d/e")),
+        # No writable folder holds the path: `/ws2` only starts with the name of one.
+        ("/srv/a/b", ["/ws"], [], None),
+        ("/ws2/a/b", ["/ws"], [], None),
+        ("/ws", ["/ws"], [], None),
+        ("/a/b", [], [], None),
+    ],
+)
+def test_a_path_keeps_its_name_only_directly_below_each_writable_folder(
+    path: str, writable: list[str], pinned: list[str], moves: tuple[str, str] | None
+) -> None:
+    for order in (writable, writable[::-1]):
+        found = confine.movable_folder(
+            pathlib.Path(path), [*map(pathlib.Path, order)], [*map(pathlib.Path, pinned)]
+        )
+        assert found == (None if moves is None else tuple(map(pathlib.Path, moves)))
+
+
+def test_the_first_link_that_commands_can_change_is_named_with_its_target(
+    disk: pathlib.Path,
+) -> None:
+    ws, outer = disk / "ws", disk / "outer"
+    (ws / "cur").symlink_to("conf")
+    (ws / "conf/deep").symlink_to(disk / "you")
+    outer.symlink_to(ws / "cur")
+    (disk / "loop").symlink_to(disk / "loop")
+    stop = tools_policy.LinkStop(ws / "cur", ws / "conf")
+    for name in (ws / "cur", ws / "cur/app.env", ws / "cur/deep/x", outer / "app.env"):
+        assert confine.changeable_link(name, [ws], []) == stop, name
+    # A link that lies outside every writable folder, or inside a pinned one, does not count.
+    assert confine.changeable_link(outer / "app.env", [], []) is None
+    assert confine.changeable_link(ws / "conf/deep/x", [ws], [ws / "conf"]) is None
+    assert confine.changeable_link(outer / "deep", [disk / "you"], []) is None
+    # A walk that gives up at a loop met no link that commands can change.
+    assert confine.changeable_link(disk / "loop", [ws], []) is None
+    assert confine.changeable_link(ws / "app.env", [ws], []) is None
+
+
+def _entry_refused(
+    entry: pathlib.Path, folder: pathlib.Path, advice: str, real: pathlib.Path | None = None
+) -> str:
+    said = f"{entry}" if real is None else f"{entry} ({real})"
+    return (
+        f"sandbox.hide_paths entry {said} lies below a folder that commands can rename: {folder}."
+        f" A renamed folder would show the entry under a new name. {advice}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [("app.env", "file"), ("keys", "folder"), ("absent.env", "file"), ("absent/x.env", "file")],
+)
+def test_an_entry_below_a_folder_of_the_workspace_refuses_and_names_the_folder_to_set(
+    disk: pathlib.Path, name: str, kind: str
+) -> None:
+    """The start worked, and `mv conf conf2` showed the file to the next one."""
+    ws, folder = disk / "ws", disk / "ws/conf"
+    entry = folder / name
+    advice = f"Set the entry to {folder}, or keep the {kind} outside {ws}."
+    assert _refusal(_cfg(hide_paths=[str(entry)]), ws) == _entry_refused(entry, folder, advice)
+    assert _refusal(_cfg(hide_paths=[str(folder)]), ws) is None
+    assert _refusal(_cfg(hide_paths=[str(entry), str(folder)]), ws) is None
+
+
+@pytest.mark.parametrize("served", [False, True])
+def test_an_entry_below_a_folder_of_a_write_grant_refuses(disk: pathlib.Path, served: bool) -> None:
+    """An MCP server's grant counts too: the model drives the server through its calls."""
+    you, folder = disk / "you", disk / "you/data"
+    entry = folder / "app.env"
+    hide = {"hide_paths": [str(entry)]}
+    cfg = _served(you, **hide) if served else _cfg(extra_write_paths=[str(you)], **hide)
+    advice = f"Set the entry to {folder}, or keep the file outside {you}."
+    assert _refusal(cfg, disk / "ws") == _entry_refused(entry, folder, advice)
+
+
+def test_an_entry_shows_its_real_name_where_a_link_outside_the_writable_folders_leads(
+    disk: pathlib.Path,
+) -> None:
+    (disk / "alias").symlink_to(disk / "ws")
+    entry, real = disk / "alias/conf/app.env", disk / "ws/conf/app.env"
+    advice = f"Set the entry to {real.parent}, or keep the file outside {disk / 'ws'}."
+    said = _refusal(_cfg(hide_paths=[str(entry)]), disk / "ws")
+    assert said == _entry_refused(entry, real.parent, advice, real)
+
+
+def test_a_folder_that_holds_the_workspace_or_a_grant_is_not_the_one_to_set(
+    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start refuses an entry that holds one of them, so the advice names no such entry."""
+    you, ws = disk / "you", disk / "you/a/ws"
+    keep = f"Keep the file outside {you}."
+    # Beside the workspace, in it, and below a folder of it.
+    for name in ("notes.env", "ws/app.env", "ws/conf/app.env"):
+        entry = you / "a" / name
+        cfg = _cfg(extra_write_paths=[str(you)], hide_paths=[str(entry)])
+        assert _refusal(cfg, ws) == _entry_refused(entry, you / "a", keep)
+    # The jail's persistent HOME, and a skill's folder, which commands read.
+    monkeypatch.setenv("XDG_CACHE_HOME", str(you / "cache"))
+    entry = you / "cache/x/app.env"
+    cfg = _cfg(extra_write_paths=[str(you)], hide_paths=[str(entry)], home="cache")
+    assert _refusal(cfg, disk / "ws") == _entry_refused(entry, you / "cache", keep)
+    entry = you / "data/app.env"
+    cfg = _cfg(extra_write_paths=[str(you)], hide_paths=[str(entry)])
+    said = confine.check_hide_paths_support(
+        cfg, "full", disk / "ws", extra_reads=[(you / "data/keys", "skill notes")]
+    )
+    assert said == _entry_refused(entry, you / "data", keep)
+
+
+def test_an_entry_in_a_folder_that_cannot_be_read_refuses_too(disk: pathlib.Path) -> None:
+    """A command that may write above the folder renames it, whatever its mode."""
+    entry, folder = disk / "ws/conf/keys/app.env", disk / "ws/conf"
+    folder.chmod(0)
+    try:
+        said = _refusal(_cfg(hide_paths=[str(entry)]), disk / "ws")
+    finally:
+        folder.chmod(0o755)
+    advice = f"Set the entry to {folder}, or keep the file outside {disk / 'ws'}."
+    assert said == _entry_refused(entry, folder, advice)
+
+
+def test_the_persistent_home_is_a_folder_that_commands_write(
+    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(disk / "cache"))
+    home = paths.jail_cache_home(disk / "ws")
+    entry = home / ".npm/_auth"
+    advice = f"Set the entry to {home / '.npm'}, or keep the file outside {home}."
+    said = _refusal(_cfg(home="cache", hide_paths=[str(entry)]), disk / "ws")
+    assert said == _entry_refused(entry, home / ".npm", advice)
+    assert _refusal(_cfg(hide_paths=[str(entry)]), disk / "ws") is None
+
+
+def test_a_grant_pins_no_name_in_the_jail_of_a_server_that_does_not_hold_it(
+    disk: pathlib.Path,
+) -> None:
+    """The commands hold `you/data` and a server `you`: in its own jail it can rename `data`."""
+    you, entry = disk / "you", disk / "you/data/app.env"
+    both = {"extra_write_paths": [str(you / "data")], "hide_paths": [str(entry)]}
+    keep = f"Keep the file outside {you}."
+    said = _refusal(_served(you, **both), disk / "ws")
+    assert said == _entry_refused(entry, you / "data", keep)
+    assert _refusal(_cfg(**both), disk / "ws") is None
+    # Where each jail can rename a folder, the outermost is named: the other one could not be set.
+    both["hide_paths"] = [str(entry := you / "data/keys/app.env")]
+    said = _refusal(_served(you, **both), disk / "ws")
+    assert said == _entry_refused(entry, you / "data", keep)
+
+
+def _link_refused(entry: pathlib.Path, link: str, advice: str) -> str:
+    return (
+        f"sandbox.hide_paths entry {entry} goes through a link that commands can change: {link}."
+        f" A changed link would show the entry. {advice}"
+    )
+
+
+def test_an_entry_through_a_link_that_commands_can_change_refuses(disk: pathlib.Path) -> None:
+    """The start worked, and the entry was readable at its real name once the link was changed."""
+    ws, you = disk / "ws", disk / "you"
+    (ws / "cur").symlink_to("conf")
+    (ws / "env").symlink_to("app.env")
+    (you / "env").symlink_to(ws / "app.env")
+    (ws / "far").symlink_to(you / "a")
+    (ws / "gone").symlink_to(disk / "nothing")
+    (disk / "alias").symlink_to(ws / "cur")
+    to_folder = f"Set the entry to the folder that holds what it leads to: {ws / 'conf'}."
+    to_file = f"Set the entry to the path it leads to: {ws / 'app.env'}."
+    cur = f"{ws / 'cur'} -> {ws / 'conf'}"
+    grant = {"extra_write_paths": [str(you)]}
+    for entry, link, advice, proposed in [
+        (ws / "cur/app.env", cur, to_folder, ws / "conf"),
+        # The entry is itself a link.
+        (ws / "env", f"{ws / 'env'} -> {ws / 'app.env'}", to_file, ws / "app.env"),
+        # A link in a write grant, and one met inside the target of a link that no command changes.
+        (you / "env", f"{you / 'env'} -> {ws / 'app.env'}", to_file, ws / "app.env"),
+        (disk / "alias/app.env", cur, to_folder, ws / "conf"),
+        # To a place that no command writes, though nothing is there.
+        (
+            ws / "gone",
+            f"{ws / 'gone'} -> {disk / 'nothing'}",
+            f"Set the entry to the path it leads to: {disk / 'nothing'}.",
+            disk / "nothing",
+        ),
+    ]:
+        cfg = _cfg(hide_paths=[str(entry)], **grant)
+        assert _refusal(cfg, ws) == _link_refused(entry, link, advice)
+        assert _refusal(_cfg(hide_paths=[str(proposed)], **grant), ws) is None
+    # Where no entry can be set, the advice is that of an entry below a folder.
+    root = you / "a/ws"
+    (root / "up").symlink_to(you / "a")
+    entry = root / "up/notes.env"
+    said = _refusal(_cfg(hide_paths=[str(entry)], **grant), root)
+    link = f"{root / 'up'} -> {you / 'a'}"
+    assert said == _link_refused(entry, link, f"Keep the file outside {you}.")
+
+
+def test_an_entry_that_no_command_can_move_starts(disk: pathlib.Path) -> None:
+    ws, you = disk / "ws", disk / "you"
+    (disk / "alias").symlink_to(ws)
+    (ws / ".git/hooks").mkdir(parents=True)
+    writes = {"extra_write_paths": [str(you / "data")]}
+    for hide in (
+        [ws / "app.env"],
+        [ws / "absent.env"],
+        [ws / "conf", ws / "conf/keys/app.env"],
+        [ws / ".git/hooks/x"],
+        [you / "data/app.env"],
+        [disk / "alias/app.env"],
+        [disk / "srv/deep/down.env"],
+    ):
+        assert _refusal(_cfg(hide_paths=[*map(str, hide)], **writes), ws) is None, hide
+    # A read grant moves nothing: a deep entry that it alone shows keeps its name.
+    reads = _cfg(extra_read_paths=[str(you)], hide_paths=[str(you / "data/app.env")])
+    assert _refusal(reads, ws) is None
+
+
+def test_partial_and_none_judge_an_entry_as_before(disk: pathlib.Path) -> None:
+    ws = disk / "ws"
+    (ws / "cur").symlink_to("conf")
+    for name in ("conf/app.env", "cur/app.env"):
+        cfg = _cfg(hide_paths=[str(ws / name)])
+        said = confine.check_hide_paths_support(cfg, "partial", ws)
+        assert said is not None and "which overlaps" in said, said
+        assert confine.check_hide_paths_support(cfg, "none", ws) is None
+
+
+_FULL_HOST = detect.Environment(
+    in_container=False,
+    container_signals=(),
+    kernel=detect.KernelInfo(raw="6.14.0", major=6, minor=14),
+    userns_supported=True,
+    landlock_abi=8,
+    seccomp_arch_supported=True,
+    sandbox_available=True,
+)
+
+
+@pytest.fixture
+def full_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolve `full` on any host, and fail the test when a start goes on to a jail."""
+
+    def ran(*_args: object) -> None:
+        pytest.fail("a command ran")
+
+    monkeypatch.setattr(detect, "probed_environment", lambda: _FULL_HOST)
+    monkeypatch.setattr(exec_cmds, "run_attached", ran)
+
+
+@pytest.mark.usefixtures("full_host")
+@pytest.mark.parametrize("case", ["folder", "link", "protect_git"])
+def test_a_refused_start_runs_no_command(
+    disk: pathlib.Path, case: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = disk / "you/a/ws" if case == "protect_git" else disk / "ws"
+    (disk / "ws/cur").symlink_to("conf")
+    cfg = {
+        "folder": _cfg(hide_paths=[str(ws / "conf/app.env")]),
+        "link": _cfg(hide_paths=[str(ws / "cur/app.env")]),
+        "protect_git": _cfg(extra_write_paths=[str(disk / "you")], protect_git="on"),
+    }[case]
+    want = confine.config_refusal(cfg, "full", ws)
+    assert want is not None
+    assert exec_cmds.exec_new(cfg, ws, ("true",)) == 2
+    assert capsys.readouterr().err.strip() == f"REFUSING: {want}"
+
+
+def _warned(
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    isolation: Literal["full", "partial", "none"] = "full",
+) -> list[str]:
+    """Return what a start says of names that commands can move."""
+    said: list[str] = []
+    reporter = app_reporter.Reporter(out=said.append, err=said.append)
+    confine.warn_sandbox_gaps(isolation, _FULL_HOST, cfg, root=root, reporter=reporter)
+    start = "[agent6] WARNING: "
+    assert all(line.startswith(start) for line in said), said
+    lines = [line.removeprefix(start) for line in said]
+    return [line for line in lines if "rename" in line or "can change the link" in line]
+
+
+@pytest.fixture
+def private(disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Make agent6's two private folders below `you`, as they lie in a home."""
+    you = disk / "you"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(you / ".config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(you / ".local/state"))
+    for folder in paths.private_dirs():
+        folder.mkdir(parents=True)
+    return you
+
+
+def _private_moves(folder: pathlib.Path, held: pathlib.Path, region: pathlib.Path, key: str) -> str:
+    another = (
+        " A command could also put another config in its place, which every later run loads, hooks"
+        " and MCP servers included."
+        if held == paths.global_config_dir()
+        else ""
+    )
+    return (
+        f"jailed commands can rename {folder}, which holds {held}, because it sits inside {region}"
+        f" ({key}). Every command a later run starts could then read what agent6 keeps there"
+        f" (provider keys, transcripts, notes, run history).{another} Grant the folders below"
+        f" {region} that commands write."
+    )
+
+
+@pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
+def test_a_write_grant_two_levels_above_a_private_folder_warns_once(
+    private: pathlib.Path, key: str
+) -> None:
+    """After `mv .config .config2` a later run showed the keys at the new name."""
+    cfg = _cfg(extra_write_paths=[str(private)]) if key == _KEY else _served(private)
+    ws = private.parent / "ws"
+    assert confine.config_refusal(cfg, "full", ws) is None
+    config, state = paths.private_dirs()
+    assert _warned(cfg, ws) == [
+        _private_moves(private / ".config", config, private, key),
+        _private_moves(private / ".local", state, private, key),
+    ]
+
+
+def test_a_private_folder_that_keeps_its_name_draws_no_warning(private: pathlib.Path) -> None:
+    ws = private.parent / "ws"
+    above = [str(private / ".config"), str(private / ".local/state")]
+    assert _warned(_cfg(extra_write_paths=above), ws) == []
+    assert _warned(_cfg(extra_read_paths=[str(private)]), ws) == []
+    home = _cfg(extra_write_paths=[str(private)])
+    assert _warned(home, ws, "none") == []
+    assert not [line for line in _warned(home, ws, "partial") if "rename" in line]
+
+
+def test_a_private_folder_behind_a_link_in_a_write_grant_warns_of_the_link(
+    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A changed link decides what a later run takes as its config folder."""
+    you, real = disk / "you", disk / "dotfiles/agent6"
+    real.mkdir(parents=True)
+    (you / ".config").mkdir()
+    link = you / ".config/agent6"
+    link.symlink_to(real)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(link.parent))
+    # Once for the folder and the grant, also where the grant lets commands move what it leads to.
+    for grant, target in ((link.parent, real), (you, you / "data/keys/agent6")):
+        link.unlink()
+        link.symlink_to(target)
+        target.mkdir(exist_ok=True)
+        assert _warned(_cfg(extra_write_paths=[str(grant)]), disk / "ws") == [
+            f"jailed commands can change the link {link} -> {target}, because it sits inside"
+            f" {grant} ({_KEY}). A later run would then take what the link leads to as agent6's"
+            f" folder. Grant the folders below {grant} that commands write."
+        ]
+
+
+@pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
+def test_a_workspace_that_a_grant_lets_commands_move_loses_its_protected_git(
+    disk: pathlib.Path, key: str
+) -> None:
+    """A command put another `.git` where the workspace was, and git on the host used it."""
+    you, folder = disk / "you", disk / "you/a"
+
+    def cfg(**sandbox: Any) -> config_model.Config:
+        if key == _KEY:
+            return _cfg(extra_write_paths=[str(you)], **sandbox)
+        return _served(you, **sandbox)
+
+    below, beside = folder / "ws", you / "data"
+    assert confine.check_protect_git_support(cfg(protect_git="on"), "full", below) == (
+        f"sandbox.protect_git = 'on' requires a workspace that commands cannot move, but {key}"
+        f" entry {you} holds it below a folder that commands can rename: {folder}. Grant the"
+        f" folders below {you} that commands write, or set sandbox.protect_git = 'auto' to run"
+        " with a warning."
+    )
+    assert confine.check_protect_git_support(cfg(protect_git="auto"), "full", below) is None
+    assert _warned(cfg(protect_git="auto"), below) == [
+        f"sandbox.protect_git = 'auto': {key} entry {you} lets commands rename {folder}, which"
+        " holds this workspace, so a command can put another .git in its place, and later git"
+        f" commands on this host would use it. Grant the folders below {you} that commands write,"
+        " or set sandbox.protect_git = 'off' to accept that silently."
+    ]
+    # Directly below the grant the workspace is a mount, which no command renames.
+    assert confine.check_protect_git_support(cfg(protect_git="on"), "full", beside) is None
+    assert _warned(cfg(protect_git="auto"), beside) == []
+    # Where `.git` is not protected there is nothing to lose.
+    assert _warned(cfg(protect_git="off"), below) == []
+    model = cfg(protect_git="auto").model_dump(mode="python")
+    model["git"]["control"] = "model"
+    assert _warned(config_model.Config.model_validate(model), below) == []
+    # Below `full` the word is judged as before.
+    said = confine.check_protect_git_support(cfg(protect_git="on"), "partial", below)
+    assert said is not None and "to bind-remount .git" in said
