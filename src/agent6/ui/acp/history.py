@@ -64,8 +64,9 @@ def work(
 
     Returns:
         The branch the work merged into, or the ref holding it, with the merge command where
-        `sessions merge` takes the run, or the commits that only its worktree has; why git could
-        not tell; "" for a run with no commit of its own or one `/undo` took back.
+        `sessions merge` takes the run; behind it, or alone, the commits that only its worktree
+        has; why git could not tell; "" for a run with no commit of its own or one `/undo` took
+        back.
     """
     try:
         record = manifest.read_manifest(directory)
@@ -74,16 +75,18 @@ def work(
         ref = wire.commits_ref(record, repo)
     except (errors.GitError, manifest.ManifestError) as exc:
         return f"could not check where the changes are: {exc}"
+    undone = summary.status == "undone"
+    uncopied = None if undone else fork_worktrees.uncopied_commits(repo, directory, record)
+    parts = [uncopied.text] if uncopied else []
     if merged.merged_into_checkout:
-        return f"changes merged into {merged.merged_into_checkout}"
-    if merged.unmerged:
-        where = f"changes are on {ref}"
-        if lost := fork_worktrees.uncopied_commits(repo, directory, record):
-            return f"{where}; {lost.text}"
+        parts.insert(0, f"changes merged into {merged.merged_into_checkout}")
+    elif merged.unmerged:
+        parts.insert(0, f"changes are on {ref}")
         guard = session_log.scan_session_log(directory / layout.LOGS_NAME).review.merge_guard
-        if merge.review_refusal(guard, block_on):
-            return where
-        return f"{where}; merge with: {merge.merge_command(summary.session_id, record.base_branch)}"
-    # `sessions merge` refuses a run whose model controlled git.
-    committed = tips.get(ref, record.base_sha) != record.base_sha
-    return f"changes are on {ref}" if committed and record.git_control == "model" else ""
+        if not uncopied and not merge.review_refusal(guard, block_on):
+            command = merge.merge_command(summary.session_id, record.base_branch)
+            parts.append(f"merge with: {command}")
+    elif record.git_control == "model" and tips.get(ref, record.base_sha) != record.base_sha:
+        # `sessions merge` refuses a run whose model controlled git.
+        parts.insert(0, f"changes are on {ref}")
+    return "; ".join(parts)

@@ -760,7 +760,8 @@ def _worked(cwd: pathlib.Path, manifest: dict[str, Any]) -> pathlib.Path:
 def _placed(cwd: pathlib.Path, session_id: str) -> list[str]:
     """Return the lines of a replay that say where the run's work is."""
     said = [text for text, _id in _said(_replayed(cwd, session_id, 2))]
-    return [text for text in said if "changes" in text or "merge" in text]
+    words = ("changes", "merge", "only in the worktree")
+    return [text for text in said if any(word in text for word in words)]
 
 
 @pytest.mark.parametrize(
@@ -860,6 +861,61 @@ def test_a_reopened_run_names_the_commits_that_are_only_in_its_worktree(
     assert line.startswith(f"[agent6] changes are on agent6/cl-PART01; {lost}")
     assert "merge with:" not in line
     assert entry.cli_main(["sessions", "merge", "cl-PART01"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("control", "before", "where"),
+    [
+        ("agent6", "", ""),
+        ("model", "", ""),
+        ("agent6", "merged", "changes merged into main; "),
+        ("model", "copied", "changes are on refs/agent6/cl-LOST01/head; "),
+    ],
+    ids=["none-copied", "model-git-none-copied", "past-its-merge", "model-git-one-copied"],
+)
+def test_a_reopened_run_names_its_worktree_wherever_sessions_show_does(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    control: str,
+    before: str,
+    where: str,
+) -> None:
+    """The editor named the commits only beside an unmerged one that the repository has."""
+    settings = (f'control = "{control}"', 'dirty_tree = "include"')
+    cwd = uncopied._repo(tmp_path, monkeypatch, "git", *settings)
+    clones._git(cwd, "checkout", "-q", "--", "a.py")
+
+    def execution(name: str, *command: str) -> None:
+        """Run one execution that commits one file."""
+        if control == "model":
+            clones._works(monkeypatch, cwd, "cl-LOST01", clones._commits(name))
+        else:
+            clones._script(monkeypatch, clones._edit(name, "x\n"))
+        assert entry.cli_main(list(command)) == 0
+
+    start = ("run", "--worktree", "--session-id", "cl-LOST01", "add one.txt")
+    if before:
+        execution("one.txt", *start)
+        start = ("resume", "cl-LOST01", "--steer", "add two.txt")
+    if before == "merged":
+        assert entry.cli_main(["sessions", "merge", "cl-LOST01"]) == 0
+    uncopied._locked(cwd, "cl-LOST01")
+    execution("two.txt", *start)
+
+    (line,) = _placed(cwd, "cl-LOST01")
+    worktree = clones._manifest(cwd, "cl-LOST01").worktree
+    lost = f"1 commit is only in the worktree {worktree}, not in this repository"
+    assert line.startswith(f"[agent6] {where}{lost}") and "merge with:" not in line
+    capsys.readouterr()
+    assert entry.cli_main(["sessions", "show", "cl-LOST01"]) == 0
+    assert line.removeprefix(f"[agent6] {where}") in capsys.readouterr().out
+
+    # `/undo` took the work back: its continuation holds it.
+    logs = paths.state_dir(cwd) / "sessions/runs/cl-LOST01/logs.jsonl"
+    with logs.open("a", encoding="utf-8") as log:
+        log.write(json.dumps({"type": "session.stop", "reason": "undone"}) + "\n")
+    assert not [text for text in _placed(cwd, "cl-LOST01") if "only in the worktree" in text]
 
 
 def test_a_replay_says_when_git_cannot_place_the_work(
