@@ -346,6 +346,11 @@ def create_machine(
     Returns:
         The exit code: 0 on a written bundle, 1 on a failed draft, 2 on a refusal.
     """
+    if not task.strip():
+        reporter.error(
+            "'machine create' needs a task. Start with `agent6 machine create \"TASK\"`."
+        )
+        return 2
     if max_attempts < 1:
         reporter.error("--max-attempts must be >= 1.")
         return 2

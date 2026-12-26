@@ -1056,6 +1056,32 @@ def test_create_rejects_bad_max_attempts(
     assert "--max-attempts must be >= 1" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("task", ["", " \n "])
+def test_create_refuses_an_empty_task_before_a_session(
+    task: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An empty or blank task drafts nothing: no session and no model call."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _stub_preflight(monkeypatch)
+    _stub_runner(
+        monkeypatch,
+        [
+            (
+                _draft(VALID_MACHINE),
+                contracts.AgentExecResult(payload=None, reason="finish_session", usd=0.0),
+            )
+        ],
+    )
+    assert entry.main(["machine", "create", task]) == 2
+    assert "ERROR: 'machine create' needs a task." in capsys.readouterr().err
+    assert not list((tmp_path / "state").glob("**/sessions/*/*"))
+    assert not (tmp_path / "greeter.asm.toml").exists()
+
+
 def test_create_output_flag_creates_parent_dirs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
