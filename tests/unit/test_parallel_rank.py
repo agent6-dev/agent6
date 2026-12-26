@@ -956,6 +956,32 @@ def test_the_rank_summary_states_a_failed_childs_reason_once() -> None:
     ]
 
 
+def test_the_rank_summary_lists_the_children_by_rank_then_the_unranked() -> None:
+    """The end of a `--parallel` run listed rank 3, first, rank 2, by child number."""
+    ids = [f"root-p1-l{number}" for number in range(1, 6)]
+    record = child_dispatch.DispatchRecord(
+        identity="root-p1",
+        source="model",
+        owner="e",
+        turn=1,
+        base="a" * 40,
+        ranking=child_dispatch.RankRecord(order=(ids[3], ids[4], ids[1])),
+        children=tuple(
+            child_dispatch.ChildRecord(
+                session_id=sid,
+                number=number,
+                task="t",
+                end=child_records.ChildEnd("finished" if number in (2, 4, 5) else "failed"),
+                merge=child_records.ChildMerge("no_changes"),
+            )
+            for number, sid in enumerate(ids, 1)
+        ),
+    )
+    lines = parallel_merge.rank_summary(record).splitlines()
+    listed = [line.split(":")[0].strip() for line in lines[1:]]
+    assert listed == [ids[3], ids[4], ids[1], ids[0], ids[2]]
+
+
 # ---- the app's side: the ranking's record outside the dispatch record ----------------------------
 
 

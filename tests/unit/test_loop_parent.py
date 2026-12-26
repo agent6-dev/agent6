@@ -1201,9 +1201,9 @@ def test_a_run_that_opens_with_a_ranked_dispatch_merges_the_winner_and_calls_no_
     assert stop["reason"] == "children_ranked"
     assert stop["summary"].splitlines() == [
         "3 of 3 child(ren) ranked:",
-        "  session-p1-l1: rank 2 of 3; retained on agent6/session-p1-l1 (1 commit)",
         "  session-p1-l2: first; merged into parent chain at "
         + _git(repo, "rev-parse", "refs/agent6/parent")[:12],
+        "  session-p1-l1: rank 2 of 3; retained on agent6/session-p1-l1 (1 commit)",
         "  session-p1-l3: rank 3 of 3; retained on agent6/session-p1-l3 (1 commit)",
     ]
 

@@ -335,7 +335,9 @@ def _summary_line(child: child_records.ReturnedChild, rank: str, reads: Reads | 
 
 
 def rank_summary(record: child_dispatch.DispatchRecord) -> str:
-    """Return what a rank merge did, for the operator: one line per child, in child order.
+    """Return what a rank merge did, for the operator: one line per child, by rank.
+
+    A child without a rank follows the ranked ones, in child order.
 
     Args:
         record: The completed dispatch.
@@ -347,7 +349,9 @@ def rank_summary(record: child_dispatch.DispatchRecord) -> str:
     children = record.children
     ranked = sum(1 for c in children if c.end is not None and c.end.status == "finished")
     lines = [f"{ranked} of {len(children)} child(ren) ranked:"]
-    for child in children:
+    order = record.ranking.order if record.ranking is not None else ()
+    places = {sid: place for place, sid in enumerate(order)}
+    for child in sorted(children, key=lambda c: places.get(c.session_id, len(places))):
         end, merge = child.end, child.merge
         status = merge.status if merge is not None else ""
         rank = record.place(child.session_id)
