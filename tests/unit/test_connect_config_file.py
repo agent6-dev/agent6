@@ -9,6 +9,7 @@ from unittest import mock
 import pytest
 
 from agent6 import paths
+from agent6.config import layer
 from agent6.models import cache
 from agent6.ui.cli import common, model
 from agent6.ui.cli import entry as cli_entry
@@ -149,6 +150,44 @@ def test_connect_writes_no_setting_the_config_file_contradicts(
     config = paths.global_config_path()
     written = tomllib.loads(config.read_text()) if config.exists() else {}
     assert "models" not in written and ("providers" in written) is (rc == 0)
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        '[models.worker]\nmodel = "two/m"\n',
+        '[review]\nreviewers = [{ focus = "tests", model = "two/m" }]\n',
+    ],
+    ids=["a role", "a reviewer"],
+)
+def test_acp_connect_adds_the_providers_a_config_file_wants_one_by_one(
+    file: pathlib.Path, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    """Each of two missing providers was refused, because FILE still wanted the other one."""
+    file.write_text(f'[models.default]\nmodel = "one/m"\n{second}')
+    monkeypatch.setattr(common, "read_secret", mock.Mock(return_value="sk-typed"))
+    probe = mock.Mock(return_value=cache.KeyProbeResult(ok=True, status="ok", detail="1 model"))
+    monkeypatch.setattr(cache, "probe_provider_key", probe)
+    codes = []
+    for name in ("one", "two"):
+        _answer(monkeypatch, name, "openai", f"https://{name}.example/v1", "")
+        codes.append(cli_entry.main(["--config", str(file), "acp", "connect"]))
+    # The first leaves a config that does not load yet, and `acp connect` says so.
+    assert codes == [2, 0]
+    assert sorted(_providers()) == ["one", "two"]
+    loaded = layer.load_effective(pathlib.Path.cwd(), (file,)).config
+    assert sorted(loaded.providers) == ["one", "two"]
+
+
+def test_a_write_that_breaks_a_config_file_that_loaded_is_refused(
+    file: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """FILE's temperature rules out the first provider's format, which no later write mends."""
+    file.write_text('[models.default]\nmodel = "one/m"\ntemperature = 0.3\n')
+    _answer(monkeypatch, "one", "claude_code")
+    assert cli_entry.main(["--config", str(file), "acp", "connect"]) == 2
+    assert "models.default.temperature = 0.3" in capsys.readouterr().err
+    assert not paths.global_config_path().exists()
 
 
 @_VERBS

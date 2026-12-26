@@ -319,8 +319,9 @@ def write_validated(
 
     A config that was already invalid takes the edit, or a stale value in an unedited layer
     would refuse every write; `agent6 config fix` removes it. The table an edit completes must
-    load under the `--config` layers, which can hold a part of it. The caller holds
-    `writing_config` from its read of the file.
+    load under the `--config` layers, which can hold a part of it. A `--config` file whose routes
+    want several providers takes them one edit at a time. The caller holds `writing_config` from
+    its read of the file.
 
     Args:
         repo_root: The repo.
@@ -363,12 +364,41 @@ def write_validated(
         except validation.ConfigError as exc:
             completes = bool(explicit) and files_load and names_written_table(exc, written)
             # A config broken before this edit is not this edit's to refuse.
-            if completes or merged_config_error(repo_root, explicit, allow_pack=allow_pack) is None:
+            broken = bool(explicit) and wants_another_provider(exc, written)
+            broken |= merged_config_error(repo_root, explicit, allow_pack=allow_pack) is not None
+            if completes or not broken:
                 error = str(exc) + whole_table_hint(exc, written, to_repo=to_repo)
                 return for_target(error, to_repo=to_repo)
             files_load = False
     portable.atomic_write(target, text)
     return None
+
+
+def wants_another_provider(
+    exc: validation.ConfigError, written: Sequence[tuple[str, object]]
+) -> bool:
+    """Return whether a config that loaded fails only for routes whose provider it never held.
+
+    With no provider at all a load checks no route, so the first provider an edit adds uncovers
+    each route to another one.
+
+    Args:
+        exc: The load error with the edit.
+        written: The `(key, value)` pairs the edit wrote.
+
+    Returns:
+        True when the edit wrote provider entries alone and every error is at a route.
+    """
+    cause = exc.__cause__
+    if not isinstance(cause, pydantic.ValidationError) or not written:
+        return False
+    if any(io.split_key(key)[0] != "providers" for key, _ in written):
+        return False
+    # A reviewer's route is refused at the root.
+    return all(
+        not (loc := issue["loc"]) or (loc[0] == "models" and loc[-1] == "model")
+        for issue in cause.errors()
+    )
 
 
 def for_target(error: str, *, to_repo: bool) -> str:
