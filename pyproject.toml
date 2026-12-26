@@ -344,6 +344,8 @@ testpaths = ["tests"]
 # src layout: the suite tests the checkout, not an installed copy.
 pythonpath = ["src"]
 addopts = "-ra --strict-markers --strict-config -n auto"
+tmp_path_retention_count = 1
+tmp_path_retention_policy = "failed"
 markers = [
     "browser: drives Playwright's Chromium; skipped when it is not installed (uv run playwright install chromium)",
     "collector: checks telemetry with otelcol-contrib or promtool; skipped when the required binary is not installed",
