@@ -51,6 +51,9 @@ _VERB_ACTIONS: dict[str, machine_state.MachineVerb] = {
     "stop": "stop",
 }
 
+# The Machines list's poll cadence, the session list's.
+_LIST_POLL_S = 4.0
+
 
 def _list_drafts(agent6_dir: pathlib.Path) -> list[pathlib.Path]:
     """Return the machine-create draft dirs, newest first."""
@@ -808,15 +811,21 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         table.cursor_type = "row"
         table.add_columns("machine", "status", "state", "updated", "states", "spec", "file")
         self._reload()
+        self.set_interval(_LIST_POLL_S, self._poll)
 
     def on_screen_resume(self) -> None:
         """Reload on return from a pushed screen: a machine started from here has a new row."""
         self._reload()
 
+    def _poll(self) -> None:
+        """Reload while the list is the top screen; a rebuild under a dialog would shift rows."""
+        if self.app.screen is self:
+            self._reload()
+
     def _reload(self) -> None:
         """Fill the table with the rows `agent6 machine` lists and count them in the title.
 
-        The cursor stays on the machine it was on, wherever its row moved.
+        The cursor stays on the machine and file it was on, wherever its row moved.
         """
         table = self.query_one("#machines", textual_widgets.DataTable)
         selected = self._selected_row()
@@ -841,15 +850,20 @@ class MachinesScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 rich_text.Text(row.file_label),
             )
         table.show_cursor = table.row_count > 0
-        names = [row.name for row in self._machines]
-        if selected is not None and selected.name in names:
-            table.move_cursor(row=names.index(selected.name))
+        if selected is not None:
+            keys = [(row.name, row.file) for row in self._machines]
+            names = [row.name for row in self._machines]
+            if (selected.name, selected.file) in keys:
+                table.move_cursor(row=keys.index((selected.name, selected.file)))
+            elif selected.name != "-" and selected.name in names:  # its file appeared or went
+                table.move_cursor(row=names.index(selected.name))
         # An empty table alone reads as still loading, so the title says none exist.
         n = len(self._machines)
         tally = (
             "no machines yet (c creates one)" if not n else f"{n} machine{'' if n == 1 else 's'}"
         )
         self.app.sub_title = f"machines · {self.repo_cwd.name} · {tally}"
+        self.refresh_bindings()  # an emptied table highlights no row
 
     def _selected_row(self) -> listing.MachineRow | None:
         """Return the row under the cursor."""

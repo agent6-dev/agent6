@@ -10,14 +10,17 @@ import itertools
 import json
 import os
 import pathlib
+import shutil
 from collections.abc import AsyncGenerator, Callable
 from typing import override
 
 import pytest
 from textual import app as textual_app
 from textual import widgets
+from textual.widgets._footer import FooterKey
 
 from agent6 import paths
+from agent6.app.machine import listing
 from agent6.machine import journal as machine_journal
 from agent6.machine import schema, semantics
 from agent6.sessions import process
@@ -666,6 +669,115 @@ def test_the_list_shows_a_machine_started_while_another_screen_was_open(
                 "resume",
                 "restart",
             ]
+
+    asyncio.run(scenario())
+
+
+def test_the_list_shows_a_machine_started_elsewhere_without_a_key(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A machine started in another terminal kept its old row, and the footer its Run, until `r`.
+
+    A list that empties highlights no row, so only the reload itself repaints the footer then.
+    """
+    monkeypatch.setattr(machmod, "_LIST_POLL_S", 0.2)
+    _write(tmp_path / "waiter.asm.toml")
+
+    async def scenario() -> None:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(130, 35)) as pilot:
+            screen = await waits.mounted(pilot, machmod.MachinesScreen)
+            table = screen.query_one("#machines", widgets.DataTable)
+
+            def status() -> str:
+                return str(table.get_row_at(0)[1])
+
+            def starts() -> list[str]:
+                return [a for a in ("run", "resume", "restart") if screen.check_action(a, ())]
+
+            def footer() -> list[str]:
+                shown = [key.action for key in screen.query(FooterKey)]
+                return [a for a in ("run", "resume", "restart") if a in shown]
+
+            await waits.wait_for(pilot, lambda: footer() == ["run"], "the footer's Run")
+            assert (status(), starts()) == ("-", ["run"])
+            instance = tmp_path / ".agent6" / "machines" / "waiter-demo"
+            instance.mkdir(parents=True)
+            _write(instance / "machine.asm.toml")
+            (instance / "journal.jsonl").write_text(
+                '{"type":"machine.begin","machine":"waiter-demo","version":1,"ts":"t"}\n'
+            )
+            await waits.wait_for(pilot, lambda: status() != "-", "the started machine's status")
+            assert starts() == ["resume", "restart"]
+            await waits.wait_for(
+                pilot, lambda: footer() == ["resume", "restart"], "the footer's Resume and Restart"
+            )
+            shutil.rmtree(instance)
+            (tmp_path / "waiter.asm.toml").unlink()
+            await waits.wait_for(pilot, lambda: not table.row_count, "the empty list")
+            await waits.wait_for(pilot, lambda: footer() == ["run"], "the footer of an empty list")
+
+    asyncio.run(scenario())
+
+
+def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[pathlib.Path]:
+    """Poll the list every 0.2 s and return a list that grows by one with each read of its rows."""
+    monkeypatch.setattr(machmod, "_LIST_POLL_S", 0.2)
+    reads: list[pathlib.Path] = []
+    machine_rows = listing.machine_rows
+
+    def counted(
+        cwd: pathlib.Path, state_dir: pathlib.Path, config_paths: tuple[pathlib.Path, ...]
+    ) -> list[listing.MachineRow]:
+        reads.append(cwd)
+        return machine_rows(cwd, state_dir, config_paths)
+
+    monkeypatch.setattr(listing, "machine_rows", counted)
+    return reads
+
+
+def test_a_poll_keeps_the_cursor_on_the_second_unparsable_file(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both files are named `-`, so a cursor kept by name alone moved to the first."""
+    reads = _count_reads(monkeypatch)
+    for name in ("a", "b"):
+        _write(tmp_path / f"{name}.asm.toml", "not a machine")
+
+    async def scenario() -> None:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(130, 35)) as pilot:
+            screen = await waits.mounted(pilot, machmod.MachinesScreen)
+            assert [row.name for row in screen._machines] == ["-", "-"]
+            screen.query_one("#machines", widgets.DataTable).move_cursor(row=1)
+            before = len(reads)
+            await waits.wait_for(pilot, lambda: len(reads) >= before + 2, "two polls")
+            selected = screen._selected_row()
+            assert selected is not None and selected.file == tmp_path / "b.asm.toml"
+
+    asyncio.run(scenario())
+
+
+def test_the_list_does_not_refill_under_a_dialog(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild under the open confirm would shift the rows; the polls resume after it."""
+    reads = _count_reads(monkeypatch)
+    _write(tmp_path / "waiter.asm.toml")
+
+    async def scenario() -> None:
+        app = _Host(tmp_path)
+        async with app.run_test(size=(130, 35)) as pilot:
+            screen = await waits.mounted(pilot, machmod.MachinesScreen)
+            screen.query_one("#machines", widgets.DataTable).focus()
+            await pilot.press("R")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            before = len(reads)
+            await pilot.pause(1.0)
+            assert len(reads) == before
+            await pilot.press("escape")
+            # The return itself reads the rows once.
+            await waits.wait_for(pilot, lambda: len(reads) >= before + 2, "a poll after it")
 
     asyncio.run(scenario())
 
