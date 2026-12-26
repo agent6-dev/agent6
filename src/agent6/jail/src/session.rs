@@ -226,22 +226,24 @@ pub fn write_answer(answer: &serde_json::Value) -> io::Result<()> {
     out.flush()
 }
 
-/// The spawn socket and the workers started from its messages.
+/// What the request loop waits for beside stdin.
 #[cfg(target_os = "linux")]
-struct Spawns {
-    socket: OwnedFd,
+struct Waits {
+    /// The spawn socket, when the caller passed one.
+    spawn: Option<OwnedFd>,
+    /// The workers it only reaps: a spawned command's, and a job's that outlived its reap.
     workers: Vec<wait::Watch>,
 }
 
 #[cfg(target_os = "linux")]
-impl Spawns {
+impl Waits {
     /// Wait for stdin, a spawn message or a worker's end; reap ended workers and start new ones.
     fn wait(
         &mut self,
         jobs: &HashMap<String, jobs::Job>,
         session: &system::Session,
     ) -> io::Result<()> {
-        let mut fds = vec![0, self.socket.as_raw_fd()];
+        let mut fds = vec![0, self.spawn.as_ref().map_or(-1, AsRawFd::as_raw_fd)];
         fds.extend(self.workers.iter().map(AsRawFd::as_raw_fd));
         let ready = crate::poll::until(&fds, None)?;
         self.workers.retain(|worker| !worker.reap_if_done());
@@ -257,9 +259,12 @@ impl Spawns {
         jobs: &HashMap<String, jobs::Job>,
         session: &system::Session,
     ) -> io::Result<()> {
-        while let Some(fds) = system::fdpass::receive_spawn(self.socket.as_raw_fd())? {
+        let Some(socket) = self.spawn.as_ref().map(AsRawFd::as_raw_fd) else {
+            return Ok(());
+        };
+        while let Some(fds) = system::fdpass::receive_spawn(socket)? {
             let mut inherited: Vec<_> = jobs.values().filter_map(jobs::Job::fd).collect();
-            inherited.push(self.socket.as_raw_fd());
+            inherited.push(socket);
             let worker = jobs::spawn::start(fds, session, &inherited)?;
             self.workers.push(worker);
         }
@@ -279,26 +284,32 @@ pub fn serve(
     #[cfg(target_os = "linux")]
     let mut children = system::Children::own().unwrap_or_else(|e| crate::die(e.to_string()));
     let mut jobs = HashMap::new();
+    #[cfg(target_os = "macos")]
     let mut unreaped = Vec::new();
     #[cfg(target_os = "linux")]
-    let mut spawns = spawn.map(|socket| Spawns {
-        socket,
+    let mut waits = Waits {
+        spawn,
         workers: Vec::new(),
-    });
+    };
     #[cfg(target_os = "linux")]
     let outcome = session
         .validate()
-        .and_then(|_| serve_requests(cwd, session, &mut jobs, &mut unreaped, spawns.as_mut()));
+        .and_then(|_| serve_requests(cwd, session, &mut jobs, &mut waits));
     #[cfg(target_os = "macos")]
     let outcome = serve_requests(cwd, session, &mut jobs, &mut unreaped);
     let mut confirmed = true;
     for job in jobs.values_mut() {
         confirmed &= job.stop()["stopped"] == true;
+        // The sweep below reaps a worker that outlives this stop.
+        #[cfg(target_os = "linux")]
+        drop(job.late());
     }
+    #[cfg(target_os = "macos")]
     for job in &mut unreaped {
         confirmed &= job.reap();
     }
     drop(jobs);
+    #[cfg(target_os = "macos")]
     drop(unreaped);
     #[cfg(target_os = "linux")]
     let cleanup = children.stop();
@@ -323,8 +334,8 @@ fn serve_requests(
     cwd: &Path,
     session: &system::Session,
     jobs: &mut HashMap<String, jobs::Job>,
-    unreaped: &mut Vec<jobs::Job>,
-    #[cfg(target_os = "linux")] mut spawns: Option<&mut Spawns>,
+    #[cfg(target_os = "macos")] unreaped: &mut Vec<jobs::Job>,
+    #[cfg(target_os = "linux")] waits: &mut Waits,
 ) -> io::Result<()> {
     // No second descriptor or reader: the active command polls this same stream.
     unsafe {
@@ -341,7 +352,7 @@ fn serve_requests(
     };
     let instance = system::random_hex(16)?;
     #[cfg(target_os = "linux")]
-    let spawn = spawns.is_some();
+    let spawn = waits.spawn.is_some();
     #[cfg(target_os = "macos")]
     let spawn = false;
     write_answer(&serde_json::json!({
@@ -358,10 +369,8 @@ fn serve_requests(
             }
             // A pending frame leaves the reader's buffer empty, so poll(2) sees what is next.
             #[cfg(target_os = "linux")]
-            if let Some(spawns) = spawns.as_deref_mut() {
-                spawns.wait(jobs, session)?;
-                continue;
-            }
+            waits.wait(jobs, session)?;
+            #[cfg(target_os = "macos")]
             crate::poll::until(&[0], None)?;
             continue;
         };
@@ -380,7 +389,7 @@ fn serve_requests(
                 let background = matches!(request, Request::Background(_));
                 let fds = jobs.values().filter_map(jobs::Job::fd);
                 #[cfg(target_os = "linux")]
-                let fds = fds.chain(spawns.as_deref().map(|spawns| spawns.socket.as_raw_fd()));
+                let fds = fds.chain(waits.spawn.as_ref().map(AsRawFd::as_raw_fd));
                 let fds: Vec<_> = fds.collect();
                 let spec = child.child_spec();
                 let mut job = jobs::Job::spawn(&spec, cwd, background, session, &fds)?;
@@ -395,9 +404,16 @@ fn serve_requests(
                     let handle = format!("{instance}:{id}");
                     answer["handle"] = handle.clone().into();
                     jobs.insert(handle, job);
-                } else if cfg!(target_os = "macos") && job.fd().is_some() {
+                } else {
+                    #[cfg(target_os = "linux")]
+                    if !job.reap() {
+                        waits.workers.extend(job.late());
+                    }
                     // Its worker outlived the reap deadline: the shutdown reaps it again.
-                    unreaped.push(job);
+                    #[cfg(target_os = "macos")]
+                    if job.fd().is_some() {
+                        unreaped.push(job);
+                    }
                 }
                 answer
             }
@@ -419,7 +435,12 @@ fn serve_requests(
                 None => serde_json::json!({"error": "unknown job handle"}),
             },
             Request::Stop { handle, .. } => match jobs.get_mut(&handle) {
-                Some(job) => job.stop(),
+                Some(job) => {
+                    let answer = job.stop();
+                    #[cfg(target_os = "linux")]
+                    waits.workers.extend(job.late());
+                    answer
+                }
                 None => serde_json::json!({"stopped": false, "error": "unknown job handle"}),
             },
             #[cfg(target_os = "linux")]

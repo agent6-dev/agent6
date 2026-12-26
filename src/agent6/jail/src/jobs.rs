@@ -209,7 +209,6 @@ impl Job {
 
     fn close(&mut self, answer: &mut Value) {
         if self.reap() || cfg!(target_os = "linux") {
-            self.process = None;
             return;
         }
         answer["stopped"] = false.into();
@@ -255,6 +254,12 @@ impl Job {
             self.process = None;
         }
         reaped
+    }
+
+    /// Hand over a worker that outlived its reap: the request loop reaps it once it ends.
+    #[cfg(target_os = "linux")]
+    pub fn late(&mut self) -> Option<wait::Watch> {
+        self.process.take().map(|process| process.ended)
     }
 
     fn exchange(&mut self, command: &[u8]) -> io::Result<Value> {
