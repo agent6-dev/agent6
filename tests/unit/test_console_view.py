@@ -316,6 +316,18 @@ def test_cli_heartbeat_shows_working_when_the_stream_stalls(
         view.close()
 
 
+@pytest.mark.parametrize("event", ["session.start", "session.resume"])
+def test_cli_heartbeat_shows_working_after_a_start_and_after_a_resume(event: str) -> None:
+    """The working line shows before the first model call, and a resume showed none."""
+    out = _FakeTTY()
+    view = console_render.ConsoleView(out, color=False)  # pyrefly: ignore[bad-argument-type]
+    try:
+        view.feed({"type": event})
+        _wait_until(lambda: "working…" in out.getvalue())
+    finally:
+        view.close()
+
+
 class _CountingTTY(_FakeTTY):
     def __init__(self) -> None:
         super().__init__()

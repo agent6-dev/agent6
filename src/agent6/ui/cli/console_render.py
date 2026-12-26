@@ -111,7 +111,7 @@ class ConsoleView:
         # The fed event's own ts anchors the idle timer, so a replay measures from the run's time.
         self._event_ep: float | None = None
         self._retry_at: float | None = None  # when a waiting retry calls the provider again
-        self._active = False  # between session.start and session.stop
+        self._active = False  # between a start or a resume and session.stop
         self._status_active = False  # a transient spinner line is on screen
         self._paused = False  # an interactive /dev/tty prompt owns the line
         self._spin = 0
@@ -159,7 +159,7 @@ class ConsoleView:
             if etype in ("approval.prompt", "question.prompt", "session.stop"):
                 self._attention(event)
             # Active through a jailed command too, which runs between model.result and model.call.
-            if etype in ("session.start", "model.call", "tool.call"):
+            if etype in journal_types.SESSION_START_EVENTS or etype in ("model.call", "tool.call"):
                 self._active = True
             elif etype in ("session.stop", "steer.signalled"):
                 self._active = False
