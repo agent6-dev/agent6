@@ -469,8 +469,6 @@ def unset_config_table(
         ConfigError: The target does not parse.
         OperatorError: The target cannot be written.
     """
-    if target is None and (refusal := write_validation.provider_key_refusal(table)):
-        return UnsetResult(removed=False, error=refusal)
     target = (
         resolved_write_path(target)
         if target is not None
@@ -510,8 +508,6 @@ def unset_config_value(
         ConfigError: The target does not parse, or the key's ancestor is not a plain table.
         OperatorError: The target cannot be written.
     """
-    if target is None and (refusal := write_validation.provider_key_refusal(dotted_key)):
-        return UnsetResult(removed=False, error=refusal)
     target = (
         resolved_write_path(target)
         if target is not None

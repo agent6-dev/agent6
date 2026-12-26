@@ -516,11 +516,12 @@ def remove_leaf_text(text: str, dotted_key: str, *, path: pathlib.Path) -> str |
         The edited text; None when the key is not set.
 
     Raises:
-        ConfigError: The key is malformed, or its ancestor is not a plain `[table]`.
+        ConfigError: The key is malformed, its ancestor is not a plain `[table]`, or dotted keys
+            hold what is under it.
     """
     parts = split_key(dotted_key)
     dotted_key = render_key(parts)
-    table, leaf = render_key(parts[:-1]), parts[-1]
+    table = render_key(parts[:-1])
     # Without this a leaf inside an inline table reads "not found" while `config get` shows it.
     if table and (owner := undeclared_table_ancestor(text, dotted_key)):
         raise validation.ConfigError(
@@ -529,8 +530,30 @@ def remove_leaf_text(text: str, dotted_key: str, *, path: pathlib.Path) -> str |
             f" cannot be unset on its own. Set {owner} as a whole, or edit {path}"
             " by hand."
         )
-    if (without_table := remove_table_text(text, dotted_key)) is not None:
-        return without_table
+    without = remove_table_text(text, dotted_key)
+    if without is None:
+        without = _without_leaf_line(text, table, parts[-1])
+    # No header and no line of the key itself names what dotted keys hold under it.
+    left = tomllib.loads(text if without is None else without)
+    if read_toml_leaf(left, dotted_key) is not None:
+        raise validation.ConfigError(
+            f"{dotted_key} is not a plain [table] (dotted keys hold it), so it cannot be unset"
+            f" on its own. Edit {path} by hand."
+        )
+    return without
+
+
+def _without_leaf_line(text: str, table: str, leaf: str) -> str | None:
+    """Return a config file's text without the line that assigns a table's leaf.
+
+    Args:
+        text: The file's text.
+        table: The table's canonical name, "" for a top-level key.
+        leaf: The leaf name.
+
+    Returns:
+        The edited text, without the header of a table it empties; None without such a line.
+    """
     lines = text.splitlines()
     if table:
         start = _header_line(lines, table)

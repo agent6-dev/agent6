@@ -170,7 +170,7 @@ def provider_key_refusal(key: str, value: object = None) -> str | None:
 def set_key_refusal(key: str, value: object = None) -> str | None:
     """Return the refusal of a provider's or a role's name a write sets.
 
-    An unset takes a badly named role away, so only a set asks here.
+    An unset takes a badly named entry away, so only a set asks here.
 
     Args:
         key: The dotted key.

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import pathlib
+import tomllib
 
 import pydantic
 import pytest
 
 from agent6 import paths
-from agent6.config import io, validation, write, write_entries
+from agent6.config import io, layer, validation, write, write_entries
 from agent6.config import model as config_model
 from agent6.ui.cli import entry
 
@@ -94,6 +95,73 @@ def test_whole_provider_table_refuses_a_dotted_name(tmp_path: pathlib.Path) -> N
         " (use only ASCII letters, digits, '-', '_')."
     )
     assert not paths.global_config_path().exists()
+
+
+@pytest.mark.parametrize("name", ["a b", "a.b", "a]b", ""])
+@pytest.mark.parametrize("where", [(), ("presets", "p")], ids=["global", "preset"])
+def test_config_unset_takes_a_badly_named_provider_away(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, where: tuple[str, ...], name: str
+) -> None:
+    """The name's refusal blocked the unset that mends the config.
+
+    The CLI put `would leave an invalid config` above it. The provider `a` is another table than
+    `"a.b"`.
+    """
+    monkeypatch.chdir(tmp_path)
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    kept = '[providers.a]\nbackend = "openai"\n[providers.a.extra_headers]\nb = "1"\n'
+    key = io.render_key((*where, "providers", name))
+    path.write_text(f'{kept}[{key}]\nbackend = "openai"\n[{key}.extra_headers]\nc = "2"\n')
+
+    assert entry.main(["config", "unset", key]) == 0
+
+    assert tomllib.loads(path.read_text(encoding="utf-8")) == tomllib.loads(kept)
+    assert list(layer.load_effective(tmp_path).config.providers) == ["a"]
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        '[providers]\n"a b".backend = "openai"\n',
+        'providers."a b".backend = "openai"\n[providers.a]\nbackend = "openai"\n',
+        '[providers]\n"a b".backend = "openai"\n[providers."a b".extra_headers]\nc = "2"\n',
+    ],
+    ids=["in-the-table", "above-a-sibling", "beside-a-subtable"],
+)
+def test_config_unset_says_what_it_cannot_take_away(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    held: str,
+) -> None:
+    """The line surgery finds no dotted keys: it said `is not set`, or took a subtable alone."""
+    monkeypatch.chdir(tmp_path)
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(held, encoding="utf-8")
+    assert entry.cli_main(["config", "unset", 'providers."a b"']) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        'ERROR: providers."a b" is not a plain [table] (dotted keys hold it), so it cannot be unset'
+        f" on its own. Edit {path} by hand.\n"
+    )
+    assert path.read_text(encoding="utf-8") == held
+
+
+def test_an_unquoted_dotted_name_unsets_no_other_provider(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`providers.a.b` is the key `b` of the provider `a`, never the provider `"a.b"`."""
+    monkeypatch.chdir(tmp_path)
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[providers.a]\nbackend = "openai"\n[providers."a.b"]\nbackend = "openai"\n')
+    before = path.read_text(encoding="utf-8")
+    assert entry.main(["config", "unset", "providers.a.b"]) == 0
+    assert capsys.readouterr().out == f"providers.a.b is not set in {path}; nothing to unset.\n"
+    assert path.read_text(encoding="utf-8") == before
 
 
 @pytest.mark.parametrize("command", ["connect", "set"])
