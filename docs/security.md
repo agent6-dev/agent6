@@ -347,6 +347,7 @@ Changes stay in place; agent6 stores no blob for them.
 Nested checkouts also take leases above them, including worktrees under `.agent6/worktrees`.
 Run preflight looks for a pack in the `.agent6/` of the checkout it starts in and of its project only: a pack in a subfolder is not checked.
 At every isolation level it refuses a `.agent6/pack.json` left there after [quarantine](#8-secrets-and-connect), which also runs at teardown.
+It refuses an `.agent6/` that it cannot look into too.
 See [pack recovery](usage.md#carry-your-state-with-the-workspace) before granting an outside tree.
 
 #### Devices and processes

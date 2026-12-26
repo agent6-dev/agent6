@@ -147,6 +147,30 @@ def is_own(origin: Origin, home: pathlib.Path) -> bool:
     return origin.host == socket.gethostname() and origin.home == str(home)
 
 
+def is_present(root: pathlib.Path) -> bool:
+    """Return whether a folder's `.agent6` holds a pack, a link by that name included.
+
+    Args:
+        root: The folder: a checkout or its project root.
+
+    Returns:
+        True where one is there.
+
+    Raises:
+        PackError: `.agent6` cannot be looked into, so a pack may be there.
+    """
+    folder = root / ".agent6"
+    try:
+        (folder / "pack.json").lstat()
+    except PermissionError as exc:
+        # The system's error names the file, which may not be there.
+        closed = PermissionError(exc.errno, exc.strerror, str(folder))
+        raise errors.PackError(f"Cannot check workspace packs: {closed}") from exc
+    except OSError:
+        return False
+    return True
+
+
 def check_origin(root: pathlib.Path) -> None:
     """Refuse any pack before a command reads this home's state.
 
@@ -157,9 +181,9 @@ def check_origin(root: pathlib.Path) -> None:
         root: The resolved project root.
 
     Raises:
-        PackError: A pack is present or its manifest is invalid.
+        PackError: A pack is present, or `.agent6` cannot be looked into.
     """
-    if not (root / ".agent6/pack.json").exists():
+    if not is_present(root):
         return
     manifest = read(root)
     origin = manifest.origin

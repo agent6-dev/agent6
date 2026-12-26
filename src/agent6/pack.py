@@ -968,7 +968,8 @@ def check_start(directory: pathlib.Path, *, warn: Callable[[str], None]) -> None
 
     `paths.project_root` refuses every pack. Where a command begins, this first applies the
     end check's rule, move and warning to a pack a session wrote (`_writer`); a pack beside
-    no such session stays for the refusal, which names `agent6 unpack`.
+    no such session stays for the refusal, which names `agent6 unpack`. A folder that cannot be
+    looked into is that refusal's to name as well.
 
     Args:
         directory: The directory whose `.agent6` may hold a pack: a checkout or its project root.
@@ -992,11 +993,12 @@ def check_session_read(cwd: pathlib.Path, *, warn: Callable[[str], None]) -> Non
         warn: Receives the warning if the pack is set aside.
 
     Raises:
-        PackError: A pack remains in the checkout or in the project.
+        PackError: A pack remains in the checkout or in the project, or the `.agent6` of one of
+            them cannot be looked into.
     """
     checkout = paths.checkout_root(cwd)
     project = paths.project_root(checkout, allow_pack=True)
     for root in dict.fromkeys((checkout, project)):
-        if os.path.lexists(root / ".agent6" / "pack.json"):
+        if pack_manifest.is_present(root):
             check_start(root, warn=warn)
             pack_manifest.check_origin(root)

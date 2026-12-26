@@ -910,6 +910,74 @@ def test_a_start_in_a_linked_worktree_looks_in_the_worktrees_own_folder_too(
     assert forged.exists()
 
 
+_CLOSED = pytest.mark.parametrize("mode", [0o000, 0o444])
+
+
+def _closed(root: pathlib.Path, mode: int) -> pathlib.Path:
+    """Give the folder's `.agent6` a mode under which nobody can look into it."""
+    if os.geteuid() == 0:
+        pytest.skip("root ignores directory modes")
+    folder = root / ".agent6"
+    folder.mkdir(exist_ok=True)
+    folder.chmod(mode)
+    return folder
+
+
+def _cannot_check(folder: pathlib.Path) -> str:
+    return f"Cannot check workspace packs: [Errno 13] Permission denied: {str(folder)!r}"
+
+
+@_CLOSED
+def test_an_agent6_folder_that_cannot_be_looked_into_refuses(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: int,
+) -> None:
+    """The commands crashed on Python 3.13, and from 3.14 on took a pack there as absent."""
+    repo = _repo(tmp_path, monkeypatch)
+    said = _cannot_check(_closed(repo, mode))
+    assert confine.check_workspace_packs(repo) == said
+    for command in (["sessions", "list"], ["run", "--session-id", "pk-SHUT01", "tidy"]):
+        capsys.readouterr()
+        assert entry.cli_main(command) == 2, command
+        assert capsys.readouterr().err.splitlines()[-1].endswith(said), command
+    # A command that reads no state of the project runs.
+    with pytest.raises(SystemExit) as ended:
+        entry.cli_main(["--version"])
+    assert ended.value.code == 0
+
+
+@_CLOSED
+def test_a_linked_worktree_whose_own_agent6_folder_is_closed_refuses(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: int
+) -> None:
+    """The start looks in the worktree's folder and in the project's."""
+    repo, linked = _repo(tmp_path, monkeypatch), tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "--detach", str(linked))
+    said = _cannot_check(_closed(linked, mode))
+    assert confine.check_workspace_packs(linked) == said
+    assert confine.check_workspace_packs(repo) is None
+
+
+@_CLOSED
+def test_an_exec_whose_command_closes_the_folder_ends_with_it_open(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: int
+) -> None:
+    """The end gives the owner the access back before it looks for a pack."""
+
+    def closing(policy: kinds.JailPolicy, session_net: Any = None) -> int:
+        del session_net
+        _closed(policy.cwd, mode)
+        return 0
+
+    monkeypatch.setattr(exec_cmds, "run_attached", closing)
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": "none"}})
+    assert exec_cmds.exec_new(cfg, tmp_path, ("chmod", "0", ".agent6")) == 0
+    assert _names(tmp_path / ".agent6") == []
+    assert confine.check_workspace_packs(tmp_path) is None
+
+
 # --- the other commands that run in the checkout ------------------------------------------------
 
 _TOOL_MACHINE = """
