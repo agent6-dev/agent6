@@ -41,6 +41,7 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "compact.thinking_dropped": journal_context.CompactThinkingDropped,
     "compact.too_long": journal_context.CompactTooLong,
     "diff.updated": journal_tools.DiffUpdated,
+    "driver.set": journal_operator.DriverSet,
     "environment.acquired": journal.EnvironmentAcquired,
     "environment.starting": journal.EnvironmentStarting,
     "execution.environment": journal.ExecutionEnvironment,

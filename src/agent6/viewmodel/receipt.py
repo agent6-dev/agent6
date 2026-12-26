@@ -368,8 +368,12 @@ def settings_lines(records: tuple[journal.ExecutionSettings, ...]) -> list[str]:
         One section per execution with the source beside each value.
     """
     lines: list[str] = []
+    seen: set[str] = set()
     for record in records:
-        lines.append(f"Settings for {record.execution_id}:")
+        # An execution writes its settings again after a change of its driver.
+        again = ", after a change of model or effort" if record.execution_id in seen else ""
+        seen.add(record.execution_id)
+        lines.append(f"Settings for {record.execution_id}{again}:")
         if not record.settings:
             lines.append("  No non-default settings.")
         for row in record.settings:

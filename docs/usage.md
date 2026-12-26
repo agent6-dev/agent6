@@ -118,6 +118,9 @@ Continue with `agent6 resume <fork> --steer "<the message, edited>"`.
 `agent6 stop ID` requests a stop for the session and its live descendants, including reviewers behind a worker that already ended.
 `--after-turn` asks each run to stop at the turn boundary, so the current turn can still finish normally.
 
+A change of model or effort in a running session applies before the next model call; its children and background commands go on.
+A new model reads the history without a cache, after the step that compaction.cold_start names.
+
 ## Answer questions and approvals
 
 To answer an approval or a question, use [agent6 answer](cli.md#answer-questions-and-approvals) or the prompt in your front end.

@@ -289,6 +289,8 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = transcript_text.compact_cleared_body(event)
         case "compact.cold_start":
             salient = str(event.get("message", ""))
+        case "driver.set":
+            salient = transcript_text.driver_set_body(event)
         case "compact.too_long":
             salient = transcript_text.compact_too_long_body(event)
         case "compact.dropped":

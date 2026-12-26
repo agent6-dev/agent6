@@ -392,6 +392,30 @@ class TaskQueued(journal.Event):
     title: str = pydantic.Field(description="Task or standing-goal text.")
 
 
+class DriverBrief(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """The role, the model and the effort that run a session."""
+
+    role: str = pydantic.Field(description="The role the session runs as.")
+    provider: str = pydantic.Field(description="The provider entry's name.")
+    model: str = pydantic.Field(description="The model id.")
+    effort: str | None = pydantic.Field(
+        description="The reasoning effort; null where agent6 sends none."
+    )
+
+
+class DriverSet(journal.Event):
+    """A pick changed the role, the model or the effort that runs the session."""
+
+    TYPE: ClassVar[str] = "driver.set"
+    role: str = pydantic.Field(description="The role the session runs as.")
+    provider: str = pydantic.Field(description="The provider entry's name.")
+    model: str = pydantic.Field(description="The model id.")
+    effort: str | None = pydantic.Field(
+        description="The reasoning effort; null where agent6 sends none."
+    )
+    was: DriverBrief = pydantic.Field(description="The driver before the change.")
+
+
 class TaskRequestRefused(journal.Event):
     """An operator task-graph request could not be applied."""
 

@@ -422,6 +422,20 @@ Shared fields: `sha`.
 - `truncated` (`bool, optional`): Whether the patch was cut. Older records omit this field.
 - `error` (`str, optional`): Why git could not read the patch, empty on success or in older records.
 
+### driver.set
+
+A pick changed the role, the model or the effort that runs the session.
+
+- `role` (`str`): The role the session runs as.
+- `provider` (`str`): The provider entry's name.
+- `model` (`str`): The model id.
+- `effort` (`str`): The reasoning effort; null where agent6 sends none.
+- `was` (`object`): The driver before the change.
+- `was.role` (`str`): The role the session runs as.
+- `was.provider` (`str`): The provider entry's name.
+- `was.model` (`str`): The model id.
+- `was.effort` (`str`): The reasoning effort; null where agent6 sends none.
+
 ### environment.acquired
 
 The run holds its container: as the owner whose start made it appear, or as a borrower.

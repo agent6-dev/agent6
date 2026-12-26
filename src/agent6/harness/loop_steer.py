@@ -24,7 +24,7 @@ from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.prompts import notices
 from agent6.providers import provider_calls
-from agent6.sessions import child_dispatch, ipc_steer, journal, journal_operator
+from agent6.sessions import child_dispatch, ipc_steer, journal, journal_operator, process
 from agent6.tools import operator_prompts, tool_errors, waits
 from agent6.vcs.git import commit_data
 
@@ -85,6 +85,18 @@ def _driver_fixed(harness: loop.Harness) -> str:
     return ""
 
 
+def _driver_brief(harness: loop.Harness) -> journal_operator.DriverBrief:
+    """Return the role, the model and the effort that run the session now."""
+    own = kinds.session_kind(harness.mode).role
+    driver = harness.parts.driver
+    return journal_operator.DriverBrief(
+        role=harness.parts.config.models.driver_role(own),
+        provider=driver.provider,
+        model=driver.model,
+        effort=driver.level,
+    )
+
+
 def driver_words(harness: loop.Harness) -> str:
     """Return the present driver as `PROVIDER/MODEL (ROLE), effort LEVEL`.
 
@@ -132,7 +144,7 @@ def take_pick(
     if parts is None:
         harness.log(f"driver unchanged: {driver_words(harness)}")
         return
-    fact = loop_opening.verify_fact(harness, state)
+    fact, was = loop_opening.verify_fact(harness, state), _driver_brief(harness)
     old, harness.parts = harness.parts, parts
     if (children := harness.children) is not None:
         # The dispatcher holds the running children, so it stays and takes what a new one reads.
@@ -153,6 +165,10 @@ def take_pick(
         if trigger is not None or (state.cold_start and state.cold_start.reason != "idle"):
             state.cold_start = trigger
     harness.bridge.record_driver(harness)
+    if harness.events is not None:
+        # The latest settings row of an execution is the one it runs under.
+        process.emit_settings(harness.events, harness.execution_id, parts.settings)
+    harness.emit(journal_operator.DriverSet(**_driver_brief(harness).model_dump(), was=was))
     if (after := loop_opening.verify_fact(harness, state)) and after != fact:
         conversation.notice(notices.render(notices.Topic.VERIFY, after))
 

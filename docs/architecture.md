@@ -658,7 +658,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 | `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` also a parent's `answer_child` and the operator's unsent `<id>.draft` ([drafts](usage.md#answer-questions-and-approvals)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
 | `frontends/` | one file per front-end registered to answer this run, named for its pid |
 | `review-actions/` | one request and one reply file per finding action (Fix, Resolve, Reopen) a surface put to the run |
-| `queue/` | the operator's queued tasks, standing goal and retirements (`/task`, `/standing`, `/retire`), read at the turn boundary |
+| `queue/` | the operator's queued tasks, standing goal and retirements (`/task`, `/standing`, `/retire`) and a pick of the model or the effort, read at the turn boundary |
 | `shells/` | the roster of background commands the run started |
 | `stop.request` | the last [execution stop](formats.md#execution-stop), inert on resume |
 | `background-stop.request` | pending background command and queued child ids for [one execution](formats.md#execution-stop) |

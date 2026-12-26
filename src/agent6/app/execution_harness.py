@@ -62,6 +62,7 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
         "agents_md.loaded",
         "compact.refused",
         "compact.too_long",
+        "driver.set",
         "jail.degraded",
         "pack.quarantined",
         "parallel.child_activity",

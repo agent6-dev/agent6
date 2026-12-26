@@ -11,7 +11,7 @@ import shlex
 from collections.abc import Callable
 from typing import Any
 
-from agent6 import budget_usage, child_records, evidence, grammar, json_shape, terminal
+from agent6 import budget_usage, child_records, evidence, grammar, json_shape, kinds, terminal
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import format, review
 
@@ -526,6 +526,29 @@ def refused_end_body(event: dict[str, Any]) -> str:
     return f"{end} {end_refusal(event)}"
 
 
+def driver_set_body(event: dict[str, Any]) -> str:
+    """Return the line of a change of the session's driver: the driver now, and the one before.
+
+    Args:
+        event: A `driver.set` event.
+
+    Returns:
+        `now PROVIDER/MODEL (ROLE), effort LEVEL (was PROVIDER/MODEL, effort LEVEL)`; a role
+        stands only when it is not a mode's own, and an effort that is not sent reads `auto`.
+    """
+
+    def words(driver: dict[str, Any]) -> str:
+        role = str(driver.get("role", ""))
+        named = format.format_driver(
+            f"{driver.get('provider', '')}/{driver.get('model', '')}",
+            "" if role in kinds.DRIVING_ROLES else role,
+        )
+        return f"{named}, effort {driver.get('effort') or 'auto'}"
+
+    was = event.get("was")
+    return f"now {words(event)} (was {words(was if isinstance(was, dict) else {})})"
+
+
 # Events that render as a marker between turns; a builder returning None renders nothing.
 MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "agents_md.loaded": agents_md_loaded_body,
@@ -559,6 +582,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "compact.requested": compact_requested_body,
     "compact.cleared": compact_cleared_body,
     "compact.cold_start": lambda e: str(e.get("message", "")),
+    "driver.set": driver_set_body,
     "compact.summarize.done": compact_done_body,
     "compact.summarize.failed": compact_failed_body,
     "compact.too_long": compact_too_long_body,

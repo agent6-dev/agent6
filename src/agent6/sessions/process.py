@@ -253,7 +253,22 @@ def emit_session_start(
             session_dir, pid, event.execution_id, shared=bool(previous and previous.shared)
         )
     events.emit(event.model_copy(update={"worker_pid": pid}))
-    events.emit(journal.ExecutionSettings(execution_id=event.execution_id, settings=settings))
+    emit_settings(events, event.execution_id, settings)
+
+
+def emit_settings(
+    events: event_log.EventSink,
+    execution_id: str,
+    settings: tuple[journal.SettingObservation, ...],
+) -> None:
+    """Write the settings an execution runs under: at its start, and again after they change.
+
+    Args:
+        events: The event sink.
+        execution_id: The execution's id.
+        settings: The settings the execution runs under from here on.
+    """
+    events.emit(journal.ExecutionSettings(execution_id=execution_id, settings=settings))
 
 
 def clear_worker_pid(session_dir: pathlib.Path) -> None:
