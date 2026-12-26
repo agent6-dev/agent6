@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import itertools
 import pathlib
 
 from agent6 import directive, terminal
@@ -41,7 +42,8 @@ def describe(
         session_dir: An existing run replays its flag-selected preset.
 
     Returns:
-        The requested work or the parse error. Ordinary text has no preview.
+        The requested work, or the error in its spec, a selector or the config. Ordinary text has
+        no preview.
     """
     try:
         tasks = directive.parse_directive(text)
@@ -50,12 +52,17 @@ def describe(
         if session_dir is not None and not preset:
             with contextlib.suppress(manifest.ManifestError):
                 preset = manifest.read_manifest(session_dir).harness.replay_preset
-        limit = layer.load_effective(
-            cwd, config_paths, preset=preset
-        ).config.harness.parallel.max_children
-        counts = [len(group) for group in directive.parse_specs([t.spec for t in tasks])]
+        cfg = layer.load_effective(cwd, config_paths, preset=preset).config
+        groups = directive.parse_specs([t.spec for t in tasks])
+        for selector in itertools.chain.from_iterable(groups):
+            _, name = directive.split_selector(selector or "")
+            # A role the config leaves without a model can still get one from `--model`.
+            if name not in cfg.models.roles or cfg.models.resolve(name) is not None:
+                cfg.child_settings(selector)
     except (directive.DirectiveError, validation.ConfigError) as exc:
         return ParallelPreview(terminal.scrub_terminal_controls(str(exc)), False)
+    limit = cfg.harness.parallel.max_children
+    counts = [len(group) for group in groups]
     total = sum(counts)
     children = "child" if total == 1 else "children"
     noun = "task" if len(tasks) == 1 else "tasks"

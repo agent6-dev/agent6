@@ -412,6 +412,39 @@ def test_parallel_limits_one_submission_not_one_wave(tmp_path: pathlib.Path) -> 
     assert over and not over.ready and "1024" in over.text
 
 
+@pytest.mark.parametrize("draft", ["max:claud/x -- do it", "2 -- a /parallel o/m,claud/x -- b"])
+def test_the_preview_gives_the_launchs_refusal_of_a_selector(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, draft: str
+) -> None:
+    """A selector that names no provider previewed as ready to send, and the launch refused it."""
+    from agent6.config import layer
+    from agent6.models import validate as models_validate
+
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[providers.o]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n'
+        '[models.default]\nmodel = "o/m"\n',
+        encoding="utf-8",
+    )
+    refusal = parallel_cmd.spec_refusal(layer.load_effective(tmp_path, (config,)).config, "claud/x")
+    assert refusal == "'claud/x': unknown provider 'claud' (configured providers: o)."
+
+    refused = parallel_preview.describe(f"/parallel {draft}", tmp_path, (config,))
+    assert refused == parallel_preview.ParallelPreview(refusal, ready=False)
+
+    # A model id is checked against its provider's listing at the launch, never here.
+    def no_network(*_args: object) -> None:
+        pytest.fail("a preview fetched a model listing")
+
+    monkeypatch.setattr(models_validate, "_fresh_listing", no_network)
+    draft = "/parallel max:o/new,low:worker -- do it"
+    ready = parallel_preview.describe(draft, tmp_path, (config,))
+    assert ready and ready.ready and "2 attempts" in ready.text
+    # The run's `--model` can route a role this config leaves without a model.
+    config.write_text(config.read_text().partition("[models.default]")[0], encoding="utf-8")
+    assert parallel_preview.describe(draft, tmp_path, (config,)) == ready
+
+
 def test_children_take_the_parents_away_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """One owner decides a child's away-mode.
 

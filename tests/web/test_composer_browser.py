@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from agent6 import paths
 from tests.unit import test_operator_images
 from tests.web import session_logs, signin, test_machine_browser, test_web_browser
 
@@ -374,9 +375,12 @@ def test_a_sessions_button_keeps_its_entrys_line_height_and_bottom_edge(
 def test_unsent_parallel_shows_each_task(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path, view: str
 ) -> None:
-    """Both composers describe the draft before any start or steer request."""
+    """Both composers describe the draft, or why no launch takes it, before any request."""
     from playwright.sync_api import expect
 
+    config = paths.global_config_dir() / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n')
     session_logs.write_run(tmp_path, "live-AAA111", [], live=True)
     page, errors = open_page(port)
     route, send = COMPOSERS[view]
@@ -390,6 +394,8 @@ def test_unsent_parallel_shows_each_task(
     expect(preview).to_contain_text("2 attempts (2): fix parser")
     expect(preview).to_contain_text("1 attempt (p/m): test CLI")
     assert preview.is_visible()
+    box.fill("/parallel max:claud/x -- test CLI")
+    expect(preview).to_have_text("'claud/x': unknown provider 'claud' (configured providers: p).")
     box.fill("plain instruction")
     expect(preview).to_be_hidden()
     assert not sent and not errors

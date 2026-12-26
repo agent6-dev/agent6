@@ -14,7 +14,7 @@ import warnings
 import pytest
 from textual import widgets
 
-from agent6 import directive
+from agent6 import directive, paths
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer, menubar
 
@@ -121,6 +121,9 @@ def test_typing_slash_shows_hints_and_tab_completes(tmp_path: pathlib.Path) -> N
 
 def test_unsent_parallel_shows_each_task_in_the_conversation(tmp_path: pathlib.Path) -> None:
     """A spec repeats one task. A second directive starts another task."""
+    config = paths.global_config_dir() / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n')
     run = tmp_path / "run"
     run.mkdir()
     (run / "logs.jsonl").write_text('{"type":"session.start","mode":"run","user_task":"t"}\n')

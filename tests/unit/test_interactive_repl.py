@@ -552,6 +552,9 @@ def test_parallel_previews_before_the_repeated_line_sends(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A changed draft replaces the preview without sending the old line."""
+    config = paths.global_config_dir() / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n')
     run = paths.state_dir(tmp_path) / "sessions" / "runs" / "r"
     run.mkdir(parents=True)
     line = "/parallel 2 -- fix parser /parallel p/m -- test CLI"
