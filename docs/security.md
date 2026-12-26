@@ -946,6 +946,7 @@ There is no auto-update or remote control plane.
   Individual replies, questions, steers and logs stay in the state directory.
   `AGENT6_DETACHED_AWAY=approve` grants only unanswered command and enabled MCP scopes, never hosts, and cannot override a configured `deny`.
   A grant lasts through state changes and `--exit-on-wait` until the machine stops or ends.
+  The next `machine run` drops the grants a killed supervisor left, before any state runs.
   A standing denial stays with the instance.
   Without a standing answer or a front-end, a machine waits for approval under `wait` and denies otherwise.
 - A child or reviewer a run dispatched puts its approval, or the question it waits on, to that run's operator: the prompt shows on the run, named for the child, and the answer goes back over the session's file bridge, which no jail can reach.

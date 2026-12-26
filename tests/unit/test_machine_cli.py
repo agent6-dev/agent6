@@ -1412,14 +1412,19 @@ def _stop_once_parked(root: pathlib.Path) -> None:
     machine_journal.write_stop_request(root)
 
 
-@pytest.mark.parametrize("stop", [False, True])
-def test_machine_grant_survives_a_wait_but_not_a_stop(
+@pytest.mark.parametrize("ending", ["waiting", "stopped", "killed"])
+def test_machine_grant_survives_a_wait_but_not_a_stop_or_a_kill(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    stop: bool,
+    ending: str,
 ) -> None:
-    """Two agent subprocesses run commands on one grant unless the operator stops the machine."""
+    """Two agent subprocesses share one grant; a stop or a supervisor killed in the wait ends it.
+
+    A killed supervisor's allows outlived it, so the next invocation ran commands on them.
+    """
+    stop = ending == "stopped"
+    kept = ending == "waiting"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", "approve")
     monkeypatch.delenv("AGENT6_AUTO_APPROVE", raising=False)
@@ -1479,13 +1484,18 @@ on = { ok = "poll", failed = "done", budget_exhausted = "done", timeout = "done"
         assert ipc.standing_answer(root, "mcp.off") == ""
         assert ipc.standing_answer(root, "mcp.blocked") == "session-deny"
         assert ipc.standing_answer(root, "host.example.org") == ""
+        if ending == "killed":
+            # What a SIGKILL in the wait leaves: the allows, and the dead supervisor's pid.
+            dead = subprocess.Popen(["true"])
+            dead.wait()
+            process.write_worker_pid(root, dead.pid)
         monkeypatch.delenv("AGENT6_DETACHED_AWAY")
         assert entry.main(["machine", "poke", "wait-then-run"]) == 0
         assert entry.main(argv) == 0
         resume = capsys.readouterr()
         assert "OK:" in resume.out, resume.err
 
-    for state, allowed in (("first", True), ("work", not stop)):
+    for state, allowed in (("first", True), ("work", kept)):
         log = next((root / "states").glob(f"*-{state}/logs.jsonl"))
         rows = [json.loads(line) for line in log.read_text().splitlines()]
         (command,) = (r for r in rows if r["type"] == "tool.result" and r["name"] == "run_command")
@@ -1495,7 +1505,7 @@ on = { ok = "poll", failed = "done", budget_exhausted = "done", timeout = "done"
     assert ipc.standing_answer(root, "mcp.notes") == ""
     assert ipc.standing_answer(root, "mcp.blocked") == "session-deny"
     assert "auto-denies" not in start.err
-    assert ("auto-denies" in resume.err) is stop
+    assert ("auto-denies" in resume.err) is not kept
 
 
 def test_machine_start_and_resume_share_one_begin_and_setup_source(

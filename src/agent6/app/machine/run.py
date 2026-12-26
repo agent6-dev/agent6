@@ -369,6 +369,19 @@ def _unmerged_chain(cwd: pathlib.Path, machine_id: str) -> str | None:
     )
 
 
+def _supervisor_died(root: pathlib.Path) -> bool:
+    """Return whether the instance's last supervisor died before its cleanup removed its pid.
+
+    Args:
+        root: The instance directory.
+
+    Returns:
+        True when `worker.pid` names a process that is gone.
+    """
+    rec = process.read_worker_identity(root)
+    return rec is not None and not process.process_is_alive(rec.process)
+
+
 def _archive_for_restart(
     root: pathlib.Path,
     cwd: pathlib.Path,
@@ -532,6 +545,8 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
     if asking_states:
         # Preview the launcher's default without writing a grant before the last refusal.
         standing = ipc.standing_answer(root, ipc.COMMAND_SCOPE)
+        if standing == "session" and _supervisor_died(root):
+            standing = ""  # the dead supervisor's allows expire under the lock below
         away = ipc.away_mode(root) or ipc.effective_away(root)
         if standing == "session-deny":
             outcome = "the session denial withholds the command tools."
@@ -754,6 +769,9 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
             machine_journal.clear_stop_request(root)
             # Before the drive re-runs the state, which starts a fresh log over the crashed one.
             crash_spend.book_crashed_attempt(journal, root)
+            # A grant lasts until the machine stops: a killed supervisor's allows end with it.
+            if _supervisor_died(root):
+                ipc.clear_session_grants(root)
             if not journal.exists():
                 unmerged = _unmerged_chain(cwd, spec.machine) if has_run_agent else None
                 if unmerged is not None:
@@ -877,10 +895,11 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                         # evidence that this machine wrote it.
                         pack.quarantine_tree(paths.checkout_root(cwd), warn=reporter.warn)
                 finally:
-                    process.clear_worker_pid(root)
-                    # A scheduler resumes the same execution after --exit-on-wait.
+                    # A scheduler resumes the same execution after --exit-on-wait. The grants go
+                    # before the pid, so a kill between them leaves a pid the next start acts on.
                     if result is None or result.status != "waiting":
                         ipc.clear_session_grants(root)
+                    process.clear_worker_pid(root)
     except (machine_journal.JournalError, contracts.EngineError) as exc:
         reporter.error(str(exc))
         return 1
