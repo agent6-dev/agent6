@@ -741,7 +741,9 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """Put the text in both composer bars, the covered view's too, to edit and resend."""
         for screen, bar_id in ((self._conv, "#conv-input"), (self._dash, "#dash-input")):
             with contextlib.suppress(query.NoMatches):
-                screen.query_one(bar_id, composer.SteerInput).load_text(text)
+                field = screen.query_one(bar_id, composer.SteerInput)
+                field.load_text(text)
+                field.move_cursor(field.document.end)
 
     def resume_with_instruction(self, text: str, bar: composer.SteerInput | None = None) -> None:
         """Resume this run, or the fork it continues as, with the text as its first steer.

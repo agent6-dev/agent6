@@ -376,6 +376,50 @@ def test_undo_of_a_finished_run_fills_the_composer_and_routes_to_the_child(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("undone", ["in this view", "before it opened"])
+def test_typing_goes_on_after_the_text_that_undo_gives_back(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, undone: str
+) -> None:
+    """The cursor stood before the text, so what the operator added went out in front of it."""
+    text = "add nine()\nand a test"
+
+    def undo_fork(*_a: object, **_k: object) -> tuple[str, str]:
+        return "fork-child-AAAAAA", text
+
+    monkeypatch.setattr(undo, "undo_fork", undo_fork)
+    run = tmp_path / "done-run-AAAAAA"
+    run.mkdir()
+    evs = [
+        {"type": "session.start", "session_id": run.name, "mode": "run", "user_task": "t"},
+        {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
+    ]
+    if undone == "before it opened":
+        fork_id = "fork-child-AAAAAA"
+        evs += [
+            {"type": "session.undone", "new_session_id": fork_id, "undone_text": text},
+            {"type": "session.stop", "reason": "undone"},
+        ]
+    (run / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evs), encoding="utf-8")
+
+    async def scenario() -> None:
+        app = app_mod.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+            if undone == "in this view":
+                app.submit_instruction("/undo")
+            for screen, bar_id in ((app._conv, "#conv-input"), (app._dash, "#dash-input")):
+                if app.screen is not screen:
+                    await pilot.press("ctrl+d")
+                    await waits.wait_for(pilot, lambda s=screen: app.screen is s, "the dashboard")
+                bar = screen.query_one(bar_id, composer.SteerInput)
+                await waits.wait_for(pilot, lambda b=bar: b.text == text, "the undone text")
+                bar.focus()
+                await pilot.press("o", "k")
+                assert bar.text == text + "ok"
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize(
     ("engine", "name", "action"),
     [(undo, "undo_fork", "_undo_session"), (fork, "create_fork", "action_fork")],
