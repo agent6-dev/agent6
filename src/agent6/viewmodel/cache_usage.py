@@ -57,8 +57,8 @@ class CacheUsage:
         cache_write_tokens: Input written to cache on reported calls.
         post_compaction_calls: Reported worker calls following a history rewrite.
         post_compaction_uncached_tokens: Fresh plus cache-write input on those calls.
-        thinking_blocks_dropped: The most thinking blocks the endpoint dropped on one request.
-        tool_results_cleared: The most tool results the endpoint cleared on one request.
+        thinking_blocks_dropped_peak: The most thinking blocks the endpoint dropped on one request.
+        tool_results_cleared_peak: The most tool results the endpoint cleared on one request.
         summaries: Summary attempts in journal order, excluded from ordinary worker usage.
         idle_notices: Cold idle summary notices in execution order.
     """
@@ -70,8 +70,8 @@ class CacheUsage:
     cache_write_tokens: int = 0
     post_compaction_calls: int = 0
     post_compaction_uncached_tokens: int = 0
-    thinking_blocks_dropped: int = 0
-    tool_results_cleared: int = 0
+    thinking_blocks_dropped_peak: int = 0
+    tool_results_cleared_peak: int = 0
     summaries: tuple[SummaryAttempt, ...] = ()
     idle_notices: tuple[str, ...] = ()
 
@@ -100,10 +100,11 @@ class CacheUsage:
                 + (" (reported calls only)" if partial else "")
             )
         lines.extend(s.line(i) for i, s in enumerate(self.summaries, start=1))
-        if self.thinking_blocks_dropped or self.tool_results_cleared:
+        dropped, cleared = self.thinking_blocks_dropped_peak, self.tool_results_cleared_peak
+        if dropped or cleared:
             lines.append(
-                f"Endpoint (most on one request): {self.thinking_blocks_dropped:,} thinking blocks"
-                f" dropped, {self.tool_results_cleared:,} tool results cleared"
+                f"Endpoint (most on one request): {dropped:,} thinking blocks dropped,"
+                f" {cleared:,} tool results cleared"
             )
         return tuple(lines)
 
@@ -140,8 +141,10 @@ class CacheUsageFold:
             if dropped or cleared:
                 self.usage = dataclasses.replace(
                     self.usage,
-                    thinking_blocks_dropped=max(self.usage.thinking_blocks_dropped, dropped),
-                    tool_results_cleared=max(self.usage.tool_results_cleared, cleared),
+                    thinking_blocks_dropped_peak=max(
+                        self.usage.thinking_blocks_dropped_peak, dropped
+                    ),
+                    tool_results_cleared_peak=max(self.usage.tool_results_cleared_peak, cleared),
                 )
         if self._summary(row):
             return
