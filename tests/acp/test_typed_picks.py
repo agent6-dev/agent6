@@ -11,7 +11,7 @@ import io
 import json
 import pathlib
 import time
-from typing import Any
+from typing import Any, override
 
 import pytest
 
@@ -21,7 +21,7 @@ from agent6.sessions import ipc_requests, layout
 from agent6.ui.acp import runner
 from agent6.ui.acp import server as acp_server
 from tests import launch_env
-from tests.acp import test_config_options
+from tests.acp import schema_check, test_config_options
 from tests.unit import test_session_role as roles
 from tests.unit.test_driver_change import Endpoint, endpoint  # noqa: F401  # fixture
 from tests.unit.test_session_role import repo  # noqa: F401  # fixture
@@ -44,6 +44,14 @@ class _Editor(test_config_options._Editor):
         params = {"cwd": str(pathlib.Path.cwd())}
         self.session_id: str = self.call("session/new", params)["result"]["sessionId"]
         self._next = 100
+
+    @override
+    def set(self, session_id: str, config_id: str, value: str) -> Frame:
+        if self.server.protocol_version == 1:
+            return super().set(session_id, config_id, value)
+        params = {"sessionId": session_id, "configId": config_id, "value": value, "type": "id"}
+        assert not schema_check.v2_errors("SetSessionConfigOptionRequest", params)
+        return self.call("session/set_config_option", params)
 
     def prompt(self, text: str) -> list[Frame]:
         """Send a prompt, and return the frames up to the end of its turn."""
@@ -116,7 +124,7 @@ def test_a_set_during_a_prompt_applies_before_the_next_model_call(
 
     endpoint.script.append(step)
     frames = editor.prompt("Inspect it")
-    assert held == [("deep", "auto"), ("deep", "max")], "the waiting request is the value"
+    assert held == [("deep", "inherit"), ("deep", "max")], "the waiting request is the value"
     assert queued == [ipc_requests.DriverPick("deep", "max", ("model deep", "effort max"))]
     assert roles.ran(endpoint.calls) == [("claude-base", None), ("claude-opus-5-6", "max")]
     assert ("deep", "max") in _told(frames), "the loop took the request"
@@ -126,6 +134,37 @@ def test_a_set_during_a_prompt_applies_before_the_next_model_call(
     editor.prompt("Go on")
     assert roles.ran(endpoint.calls) == [("claude-opus-5-6", "max")]
     assert editor.settings()[-1]["models.worker.model"] == "execution"
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_model_pick_shows_the_effort_that_the_next_prompt_runs_at(
+    endpoint: Endpoint,  # noqa: F811
+    version: int,
+) -> None:
+    """It showed the effort of the last prompt, though a picked model takes its own role's."""
+    editor = _Editor(version)
+
+    def pick(name: str, value: str) -> tuple[str, str]:
+        assert "result" in editor.set(editor.session_id, name, value)
+        return editor.values()
+
+    def sent(text: str) -> list[tuple[str, str | None]]:
+        editor.prompt(text)
+        return roles.ran(endpoint.calls)
+
+    base = "anthropic/claude-base"
+    assert pick("effort", "max") == (base, "max")
+    assert (sent("Inspect it"), editor.values()) == ([("claude-base", "max")], (base, "max"))
+    assert pick("model", "small") == ("small", "inherit")
+    assert (sent("Go on"), editor.values()) == ([("gpt-6.1-terra", "low")], ("small", "low"))
+    assert pick("model", base) == (base, "inherit")
+    assert pick("effort", "high") == (base, "high")
+    assert (sent("And again"), editor.values()) == ([("claude-base", "high")], (base, "high"))
+    # Typed, the pick shows the same; a picked effort stays, also where the model comes second.
+    assert _told(editor.prompt("/model small")) == [("small", "inherit")]
+    assert _told(editor.prompt("/effort max")) == [("small", "max")]
+    assert pick("model", "deep") == ("deep", "max")
+    assert (sent("At last"), editor.values()) == ([("claude-opus-5-6", "max")], ("deep", "max"))
 
 
 def test_inherit_during_a_prompt_takes_the_effort_of_the_role(

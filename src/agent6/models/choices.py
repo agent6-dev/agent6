@@ -360,10 +360,24 @@ def model_values(
     return current, dict(sorted(roles.items())) | dict.fromkeys(sorted(routes), "")
 
 
-def recorded_effort(session_dir: pathlib.Path | None) -> str:
-    """Return the effort a session's next execution replays, "" when none is recorded."""
-    record = _resumed(session_dir)
-    return (record.recorded_driver.effort or "") if record is not None else ""
+def _replayed_effort(
+    record: sessions_manifest.SessionManifest | None, picked: str
+) -> kinds.EffortSetting | None:
+    """Return the recorded effort that the next execution replays, None where it takes another."""
+    return record.recorded_driver.effort if record is not None and not picked else None
+
+
+def recorded_effort(session_dir: pathlib.Path | None, *, picked: str = "") -> str:
+    """Return the effort a session's next execution replays.
+
+    Args:
+        session_dir: The session's record; None before its first execution.
+        picked: The role or route picked for the next execution, or "".
+
+    Returns:
+        The effort, "" when none is recorded or a model is picked.
+    """
+    return _replayed_effort(_resumed(session_dir), picked) or ""
 
 
 def _model_default(
@@ -438,10 +452,10 @@ def _effort_default(
         The recorded effort while no model is picked; else what the config resolves for the pick,
         the record or the mode, `auto` where agent6 sends none and `none` where nothing resolves.
     """
+    if (effort := _replayed_effort(record, model)) is not None:
+        return default_label(effort, recorded=True)
     own = kinds.session_kind(record.mode if record is not None else mode).role
     driver = record.recorded_driver if record is not None else kinds.SessionDriver(own)
-    if not model and driver.effort is not None:
-        return default_label(driver.effort, recorded=True)
     try:
         if cfg is None:
             return default_label("")

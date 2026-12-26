@@ -96,7 +96,7 @@ An off-list `fetch` host offers "allow" (`allow_once`) for this URL, "allow host
 - `model` (category `model`): the roles you added, each with its model as the description (for the role the session keeps, the model it runs), then the routes the configured providers offer.
   Its current value is what the next prompt runs: the picked one, else the role or the route the run recorded, else the config's route.
 - `effort` (category `thought_level`): `inherit`, which takes the config's effort with the next prompt, then `auto`, `off`, `low`, `medium`, `high`, `xhigh` and `max`.
-  Its current value is the picked one, else the one the run recorded, else `inherit`.
+  Its current value is the picked one, else the one the run recorded while no model is picked, else `inherit`.
 - `session/set_config_option` picks a value for that session alone and answers with the complete list.
   During a run the pick applies before the next model call; otherwise it applies from the next prompt.
 - a run another front-end detaches to the background keeps the picked model and effort

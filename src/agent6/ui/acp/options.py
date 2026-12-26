@@ -51,8 +51,8 @@ def config_options(
     Returns:
         Two flat selects. The model's current value is what the next prompt runs: the picked
         role or route, else what the run recorded, else the config's route. No option when
-        none of the three names one. The effort's is the picked one, else the recorded one, else
-        `inherit`.
+        none of the three names one. The effort's is the picked one, else the recorded one while
+        no model is picked, else `inherit`.
     """
     current, values = choices.model_values(
         cwd, config_paths, mode=mode, session_dir=session_dir, picked=model
@@ -81,7 +81,7 @@ def config_options(
             "description": "The session's reasoning effort.",
             "category": "thought_level",
             "type": "select",
-            "currentValue": effort or choices.recorded_effort(session_dir) or INHERIT,
+            "currentValue": effort or choices.recorded_effort(session_dir, picked=model) or INHERIT,
             "options": [
                 {"value": pick, "name": pick, "description": meanings.get(pick, "")}
                 for pick in EFFORT_PICKS
