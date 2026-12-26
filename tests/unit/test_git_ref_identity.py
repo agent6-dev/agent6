@@ -16,7 +16,8 @@ from agent6.config import model
 from agent6.harness import loop_snapshot
 from agent6.harness.parallel import repo as child_repo
 from agent6.ui.cli import parallel
-from agent6.vcs.git import fetch, ref_read, worktree_ops
+from agent6.vcs.git import fetch, merge_ops, ref_read, worktree_ops
+from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
 from tests import child_env
 from tests.unit import test_children_background as background
@@ -66,6 +67,47 @@ def test_git_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Con
         background._git(clone, "reflog", "-1", "--format=%gn <%ge>", ref)
         == "Configured <configured@example.org>"
     )
+
+
+@pytest.mark.parametrize("operation", ["commit", "merge", "continue", "plumb"])
+def test_chain_ref_identity(tmp_path: pathlib.Path, operation: str, cfg: model.Config) -> None:
+    """A run's commit carried the run's identity, and the reflogs of the refs it moved the host's.
+
+    `commit-tree` took the identity, and `update-ref` for the chain ref and the branch did not.
+    """
+    setup.apply_git_ops_policy(cfg)
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    background._git(repo, "config", "core.logAllRefUpdates", "always")
+    base = background._git(repo, "rev-parse", "HEAD")
+    tree = background._git(repo, "rev-parse", "HEAD^{tree}")
+    side = background._git(repo, "commit-tree", tree, "-p", base, "-m", "side")
+    chain, branch = "refs/agent6/chains/s1", "agent6/s1"
+    background._git(repo, "update-ref", chain, base)
+    background._git(repo, "branch", branch, base)
+    who = git_read.CommitIdentity("Configured", "configured@example.org")
+    moved = {"plumb": [f"refs/heads/{branch}"]}.get(operation, [chain, f"refs/heads/{branch}"])
+
+    if operation == "commit":
+        (repo / "new.txt").write_text("new\n", encoding="utf-8")
+        merge_ops.chain_commit(
+            repo, "turn", ref=chain, fallback_parent=None, identity=who, also_branch=branch
+        )
+        made = background._git(repo, "log", "-1", "--format=%cn <%ce>", chain)
+        assert made == "Configured <configured@example.org>"
+    elif operation == "merge":
+        merge_ops.chain_merge(repo, side, "merge", ref=chain, identity=who, also_branch=branch)
+    elif operation == "continue":
+        merge_ops.chain_continue_from(
+            repo, side, "continue", ref=chain, tip=base, identity=who, also_branch=branch
+        )
+    else:
+        merge_ops.plumb_merge(repo, branch, side, method="ff_only", identity=who)
+
+    for ref in moved:
+        assert background._git(repo, "rev-parse", ref) != base, ref
+        logged = background._git(repo, "reflog", "-1", "--format=%gn <%ge>", ref)
+        assert logged == "Configured <configured@example.org>", ref
 
 
 def _clear_identity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

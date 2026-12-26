@@ -140,7 +140,12 @@ def _check_required_filters(
 
 
 def _advance_run_branch(
-    path: pathlib.Path, branch: str | None, sha: str, *, expected: str | None
+    path: pathlib.Path,
+    branch: str | None,
+    sha: str,
+    *,
+    expected: str | None,
+    env: dict[str, str] | None,
 ) -> None:
     """Move the run's visible branch to the sha, only from the tip the commit was built on.
 
@@ -153,16 +158,19 @@ def _advance_run_branch(
         branch: The branch; None does nothing.
         sha: The new tip.
         expected: The tip the branch must still be at; None only creates a missing branch.
+        env: The identity the reflog records, as `git_policy.identity_env` gives it; None
+            leaves it to git.
     """
     if not branch:
         return
     ref = f"refs/heads/{branch}"
     current = ref_read.chain_tip(path, ref)
     if current is None:
-        git_command.run(path, "update-ref", ref, sha)  # the run's first commit creates it
+        # The run's first commit creates it.
+        git_command.run(path, "update-ref", ref, sha, env_extra=env)
         return
     if expected is not None and current == expected:
-        git_command.run(path, "update-ref", ref, sha, expected)
+        git_command.run(path, "update-ref", ref, sha, expected, env_extra=env)
         _bring_index_forward(path, branch, expected, sha)
 
 
@@ -204,6 +212,7 @@ def _chain_merge(
     if ref_read.is_ancestor(path, theirs, ours):
         return commit_data.ChainMerge(merge_rev, ours, merged=False)
     merged = commit_data.MergedTree("", False)
+    env = git_policy.identity_env(identity)
     if ref_read.is_ancestor(path, ours, theirs):
         sha = theirs
     else:
@@ -220,13 +229,13 @@ def _chain_merge(
             theirs,
             "-m",
             commit_data.full_message(message, None, identity),
-            env_extra=git_policy.identity_env(identity),
+            env_extra=env,
         ).stdout.strip()
     # The worktree first: a file it cannot move (an edit the run never committed) refuses
     # here and leaves the refs where they were; the new commit dangles until they move.
     sync_worktree(path, ours, sha)
-    git_command.run(path, "update-ref", ref, sha)
-    _advance_run_branch(path, also_branch, sha, expected=ours)
+    git_command.run(path, "update-ref", ref, sha, env_extra=env)
+    _advance_run_branch(path, also_branch, sha, expected=ours, env=env)
     return commit_data.ChainMerge(
         merge_rev, sha, merged=True, conflicts=merged.paths, notes=merged.notes
     )

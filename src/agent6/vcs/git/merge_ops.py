@@ -61,6 +61,7 @@ def chain_commit(
     # The message holds model text, so it goes on stdin; `-F` keeps the bytes `-m` would complete.
     if full_message and not full_message.endswith("\n"):
         full_message += "\n"
+    env = git_policy.identity_env(identity)
     sha = git_command.run(
         path,
         "commit-tree",
@@ -68,11 +69,11 @@ def chain_commit(
         *parent_args,
         "-F",
         "-",
-        env_extra=git_policy.identity_env(identity),
+        env_extra=env,
         stdin_text=full_message,
     ).stdout.strip()
-    git_command.run(path, "update-ref", ref, sha)
-    git_ops._advance_run_branch(path, also_branch, sha, expected=parent)
+    git_command.run(path, "update-ref", ref, sha, env_extra=env)
+    git_ops._advance_run_branch(path, also_branch, sha, expected=parent, env=env)
     return sha
 
 
@@ -212,6 +213,7 @@ def chain_continue_from(
     Returns:
         The commit the chain continues from; the tip itself when it already holds the head.
     """
+    env = git_policy.identity_env(identity)
     if ref_read.is_ancestor(path, head, tip):
         sha = tip
     elif ref_read.is_ancestor(path, tip, head):
@@ -227,10 +229,10 @@ def chain_continue_from(
             head,
             "-m",
             commit_data.full_message(message, None, identity),
-            env_extra=git_policy.identity_env(identity),
+            env_extra=env,
         ).stdout.strip()
-    git_command.run(path, "update-ref", ref, sha)
-    git_ops._advance_run_branch(path, also_branch, sha, expected=tip)
+    git_command.run(path, "update-ref", ref, sha, env_extra=env)
+    git_ops._advance_run_branch(path, also_branch, sha, expected=tip, env=env)
     return sha
 
 
@@ -321,7 +323,7 @@ def plumb_merge(
             return made
         sha = made.merged_sha
     # Compare-and-swap: refuses when the target moved concurrently.
-    git_command.run(path, "update-ref", ref, sha, ours)
+    git_command.run(path, "update-ref", ref, sha, ours, env_extra=git_policy.identity_env(identity))
     return commit_data.MergeResult(
         sha, False, (), git_ops._bring_index_forward(path, target, ours, sha)
     )
