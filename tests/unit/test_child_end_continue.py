@@ -298,7 +298,7 @@ def test_parent_resumes_then_steers_its_ended_child(
         assert not child_calls
         reason = {
             "merged": "parent's tree",
-            "missing snapshot": "snapshot",
+            "missing snapshot": "saved run state",
             "missing ref": "ref",
             "rewound ref": "commits",
             "missing manifest": "manifest",
