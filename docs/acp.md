@@ -225,8 +225,8 @@ A session is one conversation in one directory.
 - `session/prompt` answers `end_turn` when the run finishes, a red gate included, and `max_turn_requests` at the turn cap.
   Both versions report `max_tokens` or `refusal` only for that explicit final `session.stop` reason.
   The run loop emits neither reason: a provider error or an exhausted budget stays an error.
-  Invalid prompt parameters answer `-32602`.
-  A failed execution, including a startup refusal such as `/compact` on an idle session, answers `-32603`; the reason arrives first as a message.
+  Invalid prompt parameters answer `-32602`, as do a command no prompt takes (`/compact`) and a bad `/parallel` spec: the error says what to send instead, and no run is recorded.
+  A failed execution, including any other startup refusal, answers `-32603`; the reason arrives first as a message.
 - `session/close` ends a conversation; a prompt in flight is cancelled first and answers `cancelled`.
 - `$/cancel_request` names one unanswered prompt by `requestId`.
   When two requests share a prompt, cancelling one answers it with `-32800` and leaves the other running.

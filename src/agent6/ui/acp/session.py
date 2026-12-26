@@ -122,12 +122,15 @@ class Sessions:
             a failed turn answers with; injected so the transport tests without a provider
             and the lifecycle stays in `app`.
         state_dir_for: The state dir for a working directory.
+        check: Raises the `RpcError` that answers a prompt no execution takes, on the worker
+            thread and before its turn begins; refuses none by default.
         build_options: Builds a session's complete config option list; none by default.
         config_paths: The `--config FILE` layers each directory's config loads with.
     """
 
     run: Callable[[Session, str], StopReason]
     state_dir_for: Callable[[pathlib.Path], pathlib.Path]
+    check: Callable[[Session, str], None] = lambda _session, _text: None
     build_options: Callable[[Session], builtins.list[dict[str, Any]]] = lambda _session: []
     config_paths: tuple[pathlib.Path, ...] = ()
     _by_id: dict[str, Session] = dataclasses.field(default_factory=dict)
@@ -604,6 +607,8 @@ class Sessions:
     ) -> None:
         """Run the prompt on a worker, reporting the session `running` and then `idle`.
 
+        A prompt `check` refuses was no turn: its reply alone says so.
+
         Args:
             session: The session the prompt came on.
             text: The prompt, as `prompt.words` joined it.
@@ -624,8 +629,11 @@ class Sessions:
 
         def _work() -> None:
             end: TurnEnd
-            turn.notify(model.StateUpdate("running"))
+            answer_with = turn.finish
             try:
+                self.check(session, text)
+                answer_with = turn.end
+                turn.notify(model.StateUpdate("running"))
                 end = self.run(session, text)
             except rpc.RpcError as exc:
                 end = exc
@@ -639,7 +647,7 @@ class Sessions:
                 session.images = ()
                 session.turn = None
                 session.steerable = False
-                turn.end(answer)
+                answer_with(answer)
                 closed = session.closed
             if closed:
                 self._by_id.pop(session.acp_id, None)

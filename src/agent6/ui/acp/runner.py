@@ -32,7 +32,7 @@ from agent6.sessions import id, ipc_approvals, ipc_steer, journal_types
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import keymap, operator_images, spawn
 from agent6.ui.acp import frontend as acp_frontend
-from agent6.ui.acp import model, options, rpc, stream, updates
+from agent6.ui.acp import model, options, prompt, rpc, stream, updates
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from agent6.viewmodel import tail as viewmodel_tail
@@ -223,6 +223,7 @@ class RunBridge:
         """Return the session table wired to this bridge."""
         return acp_session.Sessions(
             run=self.run,
+            check=self.check,
             state_dir_for=agent6_paths.state_dir,
             build_options=self.config_options,
             config_paths=self.config_paths,
@@ -376,6 +377,22 @@ class RunBridge:
         if not session.session_id:
             return False
         return session.layout(agent6_paths.state_dir(session.cwd)).logs_path.exists()
+
+    def check(self, session: acp_session.Session, text: str) -> None:
+        """Refuse a prompt no execution takes, before a run is reserved or recorded for it.
+
+        Args:
+            session: The session the prompt came on.
+            text: The prompt.
+
+        Raises:
+            RpcError: The refusal, with what to send instead; or the run could not start.
+        """
+        with self._telling_faults(session):
+            state_dir = agent6_paths.state_dir(session.cwd)
+            why = prompt.start_refusal(session, text, state_dir, self.config_paths)
+        if why is not None:
+            raise rpc.RpcError(rpc.INVALID_PARAMS, why)
 
     def run(self, session: acp_session.Session, text: str) -> acp_session.StopReason:
         """Run one prompt as one execution of the session's run, queued behind another session's.
@@ -553,15 +570,10 @@ class RunBridge:
                     model=session.model or None,
                     effort=session.effort,
                 )
-                try:
-                    opening = directive.parse_directive(text)
-                except directive.DirectiveError as exc:
-                    reporter.error(str(exc))
-                    raise rpc.RpcError(rpc.INVALID_PARAMS, str(exc)) from exc
                 code = app_run.run_task(
                     effective.config,
                     text,
-                    opening=tuple(opening or ()),
+                    opening=tuple(directive.parse_directive(text) or ()),
                     frontend=self._frontend(session, announced),
                     cwd=session.cwd,
                     started_at=started_at,

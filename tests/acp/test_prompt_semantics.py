@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import pathlib
+import threading
 from typing import Any
 from unittest import mock
 
@@ -10,39 +12,95 @@ import pytest
 
 from agent6 import paths
 from agent6.app import resume
-from agent6.app.session import setup as session_setup
 from agent6.harness import loop_conversation, loop_state, operator_bridge
+from agent6.models import validate
 from agent6.sessions import journal
-from agent6.ui.acp import rpc, runner, server, session
+from agent6.ui.acp import runner, server, session
 from tests.acp import test_runner, test_session_lifecycle
 
 
-@pytest.mark.parametrize(
-    "command", ["/clear", "/compact keep the plan", "/task add tests", "/stop bg1", "/stop CHILD"]
-)
-@pytest.mark.parametrize("followup", [False, True])
-def test_composer_refusal_has_no_cli_remedy(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, followup: bool, command: str
-) -> None:
-    """An editor gets the refusal, not a CLI flag or advice to use a nonexistent composer."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(session_setup, "load_session_config", test_runner._loaded)
-    current = session.Session(acp_id="run-AAAAAA", cwd=tmp_path)
+def _refused(cwd: pathlib.Path, version: int, text: str, *, followup: bool = False) -> str:
+    """Return the reason a refused prompt's reply gives, once it is all the editor hears.
+
+    Args:
+        cwd: The repository.
+        version: The connection's protocol version.
+        text: The prompt.
+        followup: The prompt comes on a reopened run rather than on a new session.
+    """
+    params = {"cwd": str(cwd)}
     if followup:
-        current.session_id = current.acp_id
-        saved = current.layout(paths.state_dir(tmp_path))
-        saved.ensure()
-        (saved.session_dir / "loop_state.json").write_text("{}")
-    wire = io.BytesIO()
-    bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), wire))
-    with pytest.raises(rpc.RpcError):
-        bridge.run(current, command)
-    texts = [
-        json.loads(line)["params"]["update"]["content"]["text"]
-        for line in wire.getvalue().splitlines()
-    ]
-    word = command.partition(" ")[0]
-    assert texts == [f"[agent6] ERROR: {word} is a composer command, not an instruction\n"]
+        saved = test_session_lifecycle._record(cwd, "run-AAAAAA", "the task", mtime=1)
+        params["sessionId"] = saved.name
+    with contextlib.closing(test_runner._Wire()) as wire:
+        wire.send(id=1, method="initialize", params={"protocolVersion": version})
+        wire.recv()
+        wire.send(id=2, method="session/resume" if followup else "session/new", params=params)
+        while (opened := wire.recv()).get("id") != 2:
+            pass
+        if version == 1:
+            wire.recv()  # the commands
+        state = paths.state_dir(cwd)
+        before = {path: path.read_bytes() for path in state.rglob("*") if path.is_file()}
+        wire.prompt(params.get("sessionId") or opened["result"]["sessionId"], text)
+        reply = wire.recv()
+        wire.send(id=4, method="session/list", params={"cwd": str(cwd)})
+        after = wire.recv()
+        assert (reply.get("id"), after.get("id")) == (3, 4), "the refusal is the only frame"
+        assert before == {path: path.read_bytes() for path in state.rglob("*") if path.is_file()}
+    assert reply["error"]["code"] == -32602
+    return str(reply["error"]["message"])
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("command", ["/clear", "/compact keep the plan", "/TASK add tests"])
+def test_a_command_no_prompt_takes_is_refused_once_with_what_to_send(
+    tmp_path: pathlib.Path, version: int, command: str
+) -> None:
+    """The reason came as a message, then an error without it, and neither named a next step."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    word = command.partition(" ")[0].lower()
+    refusal = f"{word} is a composer command, not an instruction; send an instruction in plain text"
+    assert _refused(cwd, version, command) == f"{refusal}, or use /parallel, /review"
+    later = "/pin, /answer, /parallel, /review, /receipt, /findings, /fix, /resolve, /reopen"
+    assert _refused(cwd, version, command, followup=True) == f"{refusal}, or use {later}"
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("followup", [False, True])
+def test_a_bad_parallel_spec_is_refused_once_and_starts_no_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, version: int, followup: bool
+) -> None:
+    """The run started, gave the reason twice, failed, and stayed in the listing."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    remedy = "; send `/parallel 2 -- TASK`, or `/parallel TASK` for one child"
+    reason = _refused(cwd, version, "/parallel 0 -- Do it", followup=followup)
+    assert reason == f"parallel child count must be >= 1{remedy}"
+
+
+def test_a_parallel_route_no_provider_lists_starts_no_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The listing can take a fetch, so the read loop must not be what waits for it."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    waited: list[str] = []
+
+    def unlisted(*_args: object, **_kwargs: object) -> validate.ModelValidation:
+        waited.append(threading.current_thread().name)
+        return validate.ModelValidation(("local/nope",), {"local/nope": ("local/x",)}, True)
+
+    monkeypatch.setattr(validate, "validate_spec_models", unlisted)
+    reason = _refused(cwd, 2, "/parallel local/nope -- Do it")
+    assert reason.startswith("unknown model 'local/nope' in /parallel spec; closest: local/x")
+    assert reason.endswith("; send `/parallel 2 -- TASK`, or `/parallel TASK` for one child")
+    assert [name.startswith("acp-") for name in waited] == [True]
+
+
+def test_a_malformed_directive_is_refused_with_its_own_example(tmp_path: pathlib.Path) -> None:
+    """The sentence came as a message and again as the error."""
+    cwd = test_session_lifecycle._repo(tmp_path)
+    example = "e.g. `/parallel fix the bug` or `/parallel 2 -- fix the bug`"
+    assert _refused(cwd, 1, "/parallel") == f"/parallel needs a task, {example}"
 
 
 @pytest.mark.parametrize("text", ["Abort", "EXIT", "detach", "/UNDO", "  abort  "])

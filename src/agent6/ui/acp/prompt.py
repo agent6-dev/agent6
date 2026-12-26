@@ -8,6 +8,7 @@ v2 answers a prompt once its message is in the conversation and v1 when its turn
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import pathlib
@@ -17,7 +18,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from agent6 import directive, json_shape
-from agent6.sessions import ipc_steer
+from agent6.models import validate
+from agent6.sessions import ipc_steer, manifest
 from agent6.ui import operator_images
 from agent6.ui.acp import model, rpc, updates
 
@@ -208,6 +210,66 @@ def message_id(acp_session_id: str, key: object) -> str:
     return uuid.uuid5(uuid.NAMESPACE_OID, f"agent6.acp.prompt\n{acp_session_id}\n{key}").hex
 
 
+def refusal(text: str, surface: directive.Surface) -> str | None:
+    """Return why no execution takes the text, and what to send instead.
+
+    Args:
+        text: The prompt, as `words` joined it.
+        surface: `acp start` for a session's first prompt, `acp` for a later one.
+
+    Returns:
+        The refusal, or None for ordinary text and a well-formed directive.
+    """
+    problem = directive.steer_problem(text)
+    if problem is None:
+        return None
+    word = text.split(maxsplit=1)[0].lower()
+    if not any(surface in c.refuses and c.name == word for c in directive.COMMANDS):
+        return problem  # a malformed directive's own sentence shows its form
+    offered = ", ".join(c.name for c in directive.commands_for(surface))
+    return f"{problem}; send an instruction in plain text, or use {offered}"
+
+
+def start_refusal(
+    session: acp_session.Session,
+    text: str,
+    state_dir: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...],
+) -> str | None:
+    """Return why a prompt can start no execution, and what to send instead.
+
+    A `/parallel` route its provider's cached listing lacks waits for a fetch, so the read
+    loop never calls this.
+
+    Args:
+        session: The session the prompt came on.
+        text: The prompt, as `words` joined it.
+        state_dir: The state dir of the session's repository.
+        config_paths: The `--config FILE` layers in command-line order.
+
+    Returns:
+        The refusal, or None for a prompt that can start one.
+    """
+    saved = session.layout(state_dir)
+    recorded = bool(session.session_id) and saved.manifest_path.exists()
+    if (problem := refusal(text, "acp" if recorded else "acp start")) is not None:
+        return problem
+    segments = directive.parse_directive(text)
+    if segments is None:
+        return None
+    preset = ""
+    if recorded:
+        with contextlib.suppress(manifest.ManifestError):
+            preset = manifest.read_manifest(saved.session_dir).harness.replay_preset
+    problem = validate.directive_model_refusal(
+        session.cwd, segments, config_paths, preset=preset, model=session.model
+    )
+    if problem is None:
+        return None
+    remedy = "send `/parallel 2 -- TASK`, or `/parallel TASK` for one child"
+    return f"{problem.rstrip('.')}; {remedy}"
+
+
 def steer(
     session: acp_session.Session,
     state_dir: pathlib.Path,
@@ -238,7 +300,7 @@ def steer(
         raise rpc.RpcError(
             rpc.INTERNAL_ERROR, "this session's run is still starting; send the prompt again"
         )
-    if (problem := directive.steer_problem(text)) is not None:
+    if (problem := refusal(text, "acp")) is not None:
         raise rpc.RpcError(rpc.INVALID_PARAMS, problem)
     # Terminal verbs have no ACP meaning; only session/cancel stops the execution.
     task = f"Task: {text}" if text.strip().lower() in ipc_steer.STEER_VERBS | {"abort"} else text
