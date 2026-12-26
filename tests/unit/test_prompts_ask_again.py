@@ -284,6 +284,35 @@ def test_each_first_line_decides_and_its_end_takes_no_default(
         assert asked == [prompt.first]
 
 
+@pytest.mark.parametrize(
+    ("name", "template"), [("work", ""), ("anthropic", "anthropic")], ids=["custom", "template"]
+)
+def test_an_unknown_stored_backend_is_offered_as_no_default(
+    monkeypatch: pytest.MonkeyPatch, name: str, template: str
+) -> None:
+    """The prompt ended in `[bogus]: `, and Enter only asked again with the same offer."""
+    asking = _Prompt(lambda: connect_entry.prompt_backend(name, template, "bogus"), "", "", {})
+    asked = _type(monkeypatch, asking, "", "bogus", "openai")
+    assert _outcome(asking) == "openai"
+    assert asked == [
+        f"Backend for {name!r} {_BACKENDS}: ",
+        *[f"give one option: {_BACKENDS}: "] * 2,
+    ]
+
+
+def test_an_empty_line_is_no_answer_where_the_prompt_has_no_default() -> None:
+    """`answer_for` reads an empty line as a no, so it must not reach it."""
+    asked: list[str] = []
+    typed = iter(["", " ", "n"])
+
+    def read(prompt: str) -> str:
+        asked.append(prompt)
+        return next(typed)
+
+    assert common.prompt_choice("Sure? [y/n]: ", read=read, default=None) == "no"
+    assert asked == ["Sure? [y/n]: ", *["give one option: [y/n]: "] * 2]
+
+
 @pytest.mark.parametrize("end", [None, EOFError], ids=["returns None", "raises"])
 @pytest.mark.parametrize(("default", "words"), [("no", ()), ("yes", ()), ("a", ("a", "b"))])
 def test_a_reader_that_raises_and_one_that_returns_none_end_alike(

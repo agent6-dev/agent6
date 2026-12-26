@@ -213,7 +213,8 @@ def prompt_backend(name: str, template_format: str, current_format: str) -> str:
     """Return the backend for the provider: the block's, the template's, or the answer.
 
     An existing block's format wins over a template's; the prompt appears when the two differ
-    or there is no template, and Enter keeps the block's.
+    or there is no template, and Enter keeps the block's. A block's format that agent6 does not
+    know is offered as no default, so Enter asks again.
 
     Args:
         name: The provider name, for the prompt.
@@ -229,10 +230,11 @@ def prompt_backend(name: str, template_format: str, current_format: str) -> str:
     default = current_format or template_format or "anthropic"
     if default == template_format:
         return default
+    known = default if default in _BACKENDS else None
     choice = common.prompt_choice(
-        f"Backend for {name!r} ({'/'.join(_BACKENDS)}) [{default}]: ",
+        f"Backend for {name!r} ({'/'.join(_BACKENDS)}){f' [{known}]' if known else ''}: ",
         read=input,
-        default=default,
+        default=known,
         words=_BACKENDS,
     )
     if choice is None:

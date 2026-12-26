@@ -242,7 +242,7 @@ def prompt_choice(
     prompt: str,
     *,
     read: Callable[[str], str | None],
-    default: str = "no",
+    default: str | None = "no",
     words: tuple[str, ...] = (),
 ) -> str | None:
     """Ask until a line gives an answer the prompt takes.
@@ -251,7 +251,7 @@ def prompt_choice(
         prompt: The first line asked, its choices and default included.
         read: Returns the line typed at a prompt; None or an `EOFError` is the end of input.
             Any other error it raises passes through.
-        default: The answer of an empty line.
+        default: The answer of an empty line; None asks again at one.
         words: The answers the prompt takes; empty for a yes-or-no question.
 
     Returns:
@@ -259,10 +259,10 @@ def prompt_choice(
     """
     if words:
         choices = tuple(keymap.Answer(None, word, word) for word in words)
-        suffix = f"({'/'.join(words)}) [{default}]: "
+        suffix = f"({'/'.join(words)}){f' [{default}]' if default else ''}: "
     else:
         choices = keymap.YES_NO
-        suffix = keymap.approval_prompt_suffix(choices, default)
+        suffix = keymap.approval_prompt_suffix(choices, default or "")
     while True:
         try:
             line = read(prompt)
@@ -270,7 +270,9 @@ def prompt_choice(
             line = None
         if line is None:
             return None
-        if (answer := keymap.answer_for(line.strip() or default, choices)) is not None:
+        # `answer_for` reads an empty line as a no.
+        word = line.strip() or default
+        if word and (answer := keymap.answer_for(word, choices)) is not None:
             return answer
         prompt = f"{keymap.ASK_AGAIN} {suffix}"
 
