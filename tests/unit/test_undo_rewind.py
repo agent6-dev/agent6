@@ -389,6 +389,88 @@ def test_an_undo_that_leaves_every_path_says_it_put_nothing_back(
     assert "left as yours: a.txt, gen.txt, more.txt" in text
 
 
+def _finished_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[pathlib.Path, sessions_layout.SessionLayout]:
+    """The run that moved on, ended on the tree as it stands."""
+    repo, _c1, c2 = _run_that_moved_on(tmp_path, monkeypatch)
+    layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(repo), session_id="run-AAAA11")
+    events = [
+        {"type": "session.start", "session_id": "run-AAAA11", "mode": "run", "user_task": "t"},
+        {
+            "type": "session.stop",
+            "reason": "finish_session",
+            "verification": "passed",
+            "tree": git_read.worktree_tree(repo, c2, {"notes.md"}),
+        },
+    ]
+    layout.logs_path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+    return repo, layout
+
+
+@pytest.mark.parametrize("fork_runs", [False, True])
+def test_a_second_undo_refuses_before_it_writes_and_names_the_fork(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fork_runs: bool
+) -> None:
+    """A second undo took the operator's edits since the first for the run's, and reverted them.
+
+    With the fork at work in the checkout it said to stop the fork first, which allows no undo.
+    """
+    repo, layout = _finished_run(tmp_path, monkeypatch)
+    state = layout.state_dir
+    first = undo.undo_fork((), "run-AAAA11", cwd=repo, reporter=reporter.Reporter(print, print))
+    assert first is not None
+    fork, _text = first
+    (repo / "same.txt").write_text("same\noperator note\n", encoding="utf-8")
+    (repo / "mine.txt").write_text("the operator's\n", encoding="utf-8")
+
+    def record() -> tuple[str, dict[pathlib.Path, bytes]]:
+        files = [*repo.iterdir(), *(p for p in state.rglob("*") if p.parent.name != "locks")]
+        return _git(repo, "for-each-ref"), {p: p.read_bytes() for p in files if p.is_file()}
+
+    before = record()
+    said: list[str] = []
+    fd = lock.acquire_repo_writer(state, repo, fork) if fork_runs else None
+    try:
+        second = undo.undo_fork(
+            (), "run-AAAA11", cwd=repo, reporter=reporter.Reporter(said.append, said.append)
+        )
+    finally:
+        lock.release_single_writer(fd)
+
+    assert second is None
+    assert said == [
+        f"REFUSING: session 'run-AAAA11' was taken back by /undo; its continuation is {fork}:\n"
+        f'    agent6 resume {fork} --steer "<the message, edited>"'
+    ]
+    assert record() == before
+
+
+def test_an_undo_requested_while_one_works_or_reports_is_refused(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The undone end was recorded after the checkout's release, so a request between forked too."""
+    repo, _layout = _finished_run(tmp_path, monkeypatch)
+    said: list[str] = []
+    quiet = reporter.Reporter(said.append, said.append)
+    others: list[object] = []
+
+    def request_another(_line: str) -> None:
+        others.append(undo.undo_fork((), "run-AAAA11", cwd=repo, reporter=quiet))
+
+    first = undo.undo_fork(
+        (),
+        "run-AAAA11",
+        cwd=repo,
+        reporter=reporter.Reporter(request_another, request_another),
+    )
+
+    assert first is not None
+    assert len(others) > 1 and not any(others)
+    assert any("is driving this checkout" in line for line in said)  # while the first one works
+    assert said[-1].startswith("REFUSING: session 'run-AAAA11' was taken back by /undo")
+
+
 def test_undo_puts_back_a_path_git_quotes_or_reads_as_a_glob_and_only_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

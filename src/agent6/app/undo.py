@@ -31,6 +31,7 @@ from agent6.vcs.git import index_ops, merge_ops, ref_read, status_read, tree_rea
 from agent6.vcs.git import ops as git_ops
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
+from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
 
 
@@ -338,10 +339,13 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
     with contextlib.ExitStack() as cleanup:
         cleanup.enter_context(git_policy.use(session_setup.git_ops_policy(cfg)))
         lock_fd, refusal = _checkout_writer_lock(checkout, undone)
-        if refusal:
+        cleanup.callback(lock.release_single_writer, lock_fd)
+        # Read after the lock: an undo records the undone end before it releases the checkout.
+        scan = session_log.scan_session_log(undone.logs_path)
+        # The undone refusal goes first: stopping a run that holds the checkout does not lift it.
+        if refusal := listing.undone_refusal(undone.session_id, scan) or refusal:
             reporter.refuse(refusal)
             return None
-        cleanup.callback(lock.release_single_writer, lock_fd)
         # A live source's own loop journals its undone end; a finished one gets it here.
         offline = process.read_worker_pid(undone.session_dir) != os.getpid()
         ref = ref_read.chain_ref_for(undone.session_id)
@@ -392,7 +396,7 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
                 checkout,
                 tip=ref_read.chain_tip(checkout, ref) or sha,
                 sha=sha,
-                end_tree=session_log.scan_session_log(undone.logs_path).end_tree,
+                end_tree=scan.end_tree,
                 exclude=left_alone,
             )
         except errors.GitError as exc:
@@ -400,15 +404,20 @@ def undo_fork(  # noqa: PLR0911 - each refusal names its own reason
                 f"the checkout was not put back to {turn}: {exc}."
                 f" Fork {child} continues from the tree as it is."
             )
+        # The fork exists either way, so the source reads undone even when the rewind failed.
+        if offline:
+            _journal_undone(undone, scan, child, target.undone_text)
     if rewound is not None:
         _report_rewind(reporter, rewound, turn=turn, kept=kept, where=where)
-    # The fork exists either way, so the source reads undone even when the rewind failed.
-    if offline:
-        _journal_undone(undone, child, target.undone_text)
     return child, target.undone_text
 
 
-def _journal_undone(undone: sessions_layout.SessionLayout, child: str, undone_text: str) -> None:
+def _journal_undone(
+    undone: sessions_layout.SessionLayout,
+    scan: session_log.LogScan,
+    child: str,
+    undone_text: str,
+) -> None:
     """Append the undone end to a finished source's journal, so every surface reads it.
 
     Without it the source would read passed with a merge line, and `sessions merge` would
@@ -416,10 +425,10 @@ def _journal_undone(undone: sessions_layout.SessionLayout, child: str, undone_te
 
     Args:
         undone: The session being undone.
+        scan: The scan of its journal.
         child: The fork's id.
         undone_text: The message taken back.
     """
-    scan = session_log.scan_session_log(undone.logs_path)
     events = event_log.EventSink(undone.logs_path)
     with contextlib.suppress(event_log.EventWriteError):
         events.emit(journal.SessionUndone(new_session_id=child, undone_text=undone_text))

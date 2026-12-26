@@ -736,19 +736,22 @@ def live_sessions_in_checkout(state_dir: pathlib.Path) -> tuple[str, ...]:
     return tuple(live)
 
 
-def undone_refusal(session_id: str, child: str) -> str:
-    """Return the refusal resume and merge share for a run `/undo` took back.
+def undone_refusal(session_id: str, scan: session_log.LogScan) -> str:
+    """Return the refusal resume, merge and undo share for a run `/undo` took back.
 
     Args:
-        session_id: The undone run's id.
-        child: The fork that continues the run.
+        session_id: The run's id.
+        scan: The scan of its journal.
 
     Returns:
-        The refusal, then the `agent6 resume` command for `child`.
+        The refusal, then the `agent6 resume` command for the fork that continues the run;
+        "" when its last end is no undo.
     """
+    if not scan.finished or scan.stop_reason != "undone":
+        return ""
     return (
-        f"session {session_id!r} was taken back by /undo; its continuation is {child}:\n"
-        f'    agent6 resume {child} --steer "<the message, edited>"'
+        f"session {session_id!r} was taken back by /undo; its continuation is {scan.undone_to}:\n"
+        f'    agent6 resume {scan.undone_to} --steer "<the message, edited>"'
     )
 
 

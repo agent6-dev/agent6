@@ -144,10 +144,7 @@ def not_mergeable_now(layout: sessions_layout.SessionLayout, session_id: str) ->
             " index while the worker still edits. Stop it first:\n"
             f"    agent6 stop {session_id}"
         )
-    scan = session_log.scan_session_log(layout.logs_path)
-    if scan.finished and scan.stop_reason == "undone":
-        return listing.undone_refusal(session_id, scan.undone_to)
-    return ""
+    return listing.undone_refusal(session_id, session_log.scan_session_log(layout.logs_path))
 
 
 def plan_merge(  # noqa: PLR0911

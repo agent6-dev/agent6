@@ -32,7 +32,7 @@ Scan session dirs into the listing rows every front-end's hub shows.
 Serialized fields: [Formats](formats.md#cli-json).
 
 - **Written by:** ui/cli/sessions_list, ui/web/model
-- **Other importers:** pack, app/{btw, compare, finalize, fork, fork_worktrees, merge_plan, preflight, resume_record, run_preflight, stop}, app/parallel/{child_results, wait}, app/review/recap, ui/{mcp_server, spawn}, ui/acp/{history, session}, ui/cli/{answer_cmd, ask, common, completers, entry_work, fork, history_cmds, net_cmds, plan_watch, ps_cmd, run, sessions_children, sessions_cmds, sessions_compare, sessions_show, steer_cmd, stop_cmd}, ui/telemetry/export, ui/tui/{app, home, new_work, questions}, ui/web/{actions, files_preview, git_model, review_routes, sse}, viewmodel/{children, questions, wire}, viewmodel/session/view
+- **Other importers:** pack, app/{btw, compare, finalize, fork, fork_worktrees, merge_plan, preflight, resume_record, run_preflight, stop, undo}, app/parallel/{child_results, wait}, app/review/recap, ui/{mcp_server, spawn}, ui/acp/{history, session}, ui/cli/{answer_cmd, ask, common, completers, entry_work, fork, history_cmds, net_cmds, plan_watch, ps_cmd, run, sessions_children, sessions_cmds, sessions_compare, sessions_show, steer_cmd, stop_cmd}, ui/telemetry/export, ui/tui/{app, home, new_work, questions}, ui/web/{actions, files_preview, git_model, review_routes, sse}, viewmodel/{children, questions, wire}, viewmodel/session/view
 - **Guarded by:** [test_cli_sessions_list.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_cli_sessions_list.py)
 
 ## CLI session status

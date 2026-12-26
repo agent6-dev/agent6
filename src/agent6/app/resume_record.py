@@ -328,9 +328,9 @@ def reopen_record(
         verification=scan.verification,
         saved_answers=len(ipc_questions.saved_question_answers(layout.session_dir)),
     )
-    if scan.finished and scan.stop_reason == "undone":
+    if refusal := listing.undone_refusal(session_id, scan):
         # The fork is the continuation; resuming here would redo the taken-back edit.
-        reporter.refuse(listing.undone_refusal(session_id, scan.undone_to))
+        reporter.refuse(refusal)
         raise preflight.SessionRefusedError(2)
     if not steer.strip() and not merge_from and new_work:
         reporter.refuse(listing.needs_new_work_refusal(session_id))
