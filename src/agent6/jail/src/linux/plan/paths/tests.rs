@@ -130,22 +130,51 @@ fn grant_targets_reject_root_and_dev_and_never_follow_a_final_link() {
             Ok(MountPoint::Reuse(7))
         );
     }
-    let link = || Found::<u8>::LinkAtEnd;
-    assert_eq!(read.mount_point(link()), Ok(MountPoint::Skip));
-    assert!(write
-        .mount_point(link())
-        .unwrap_err()
-        .starts_with("write grant /g (bound from /real): a symbolic link"));
-    for grant in [&read, &write] {
-        let refused = grant.mount_point(Found::<u8>::LinkOnTheWay).unwrap_err();
-        assert!(refused.ends_with("mount point: Too many levels of symbolic links (os error 40)"));
+    for (link, place) in [
+        (Found::<u8>::LinkAtEnd, "already at"),
+        (Found::LinkOnTheWay, "on the way to"),
+    ] {
+        assert_eq!(
+            write.mount_point(link),
+            Err(format!(
+                "write grant /g (bound from /real): a symbolic link is {place} its mount point, \
+                 inside an earlier grant, and no mount goes through a link. Grant the link's target."
+            ))
+        );
+    }
+    for link in [Found::<u8>::LinkAtEnd, Found::LinkOnTheWay] {
+        assert_eq!(read.mount_point(link), Ok(MountPoint::Skip));
     }
     assert_eq!(read.floor(), RO_FLOOR);
     assert_eq!(write.floor(), RW_FLOOR);
 }
 
 #[test]
-fn a_mount_point_without_a_handle_has_the_words_of_the_system() {
+fn a_link_at_a_mount_point_is_refused_in_the_words_of_its_mount() {
+    for (mount, said) in [
+        (
+            Needed::Workspace,
+            "workspace /n: a symbolic link is on the way to its mount point, inside an earlier \
+             grant, and no mount goes through a link. Grant the link's target.",
+        ),
+        (
+            Needed::Device,
+            "extra_device path /n: a symbolic link is on the way to its mount point, and no mount \
+             goes through a link. Name the device the link leads to.",
+        ),
+        (
+            Needed::ProtectedPath,
+            "protected path /n: a symbolic link is on the way to its mount point, and no mount \
+             goes through a link. Remove the link, or the grant that shows it.",
+        ),
+        (
+            Needed::HiddenPath,
+            "hidden path /n: a symbolic link is on the way to its mount point, and no mount goes \
+             through a link. Remove the link, or the grant that shows it.",
+        ),
+    ] {
+        assert_eq!(link_refusal(mount, Path::new("/n")), said);
+    }
     assert_eq!(Found::Opened(7).handle(), Ok(7));
     assert_eq!(Found::<u8>::Absent.handle(), Err(Errno::ENOENT));
     assert_eq!(Found::<u8>::LinkAtEnd.handle(), Err(Errno::ELOOP));
@@ -248,10 +277,10 @@ fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
 fn a_mask_that_meets_a_link_or_cannot_be_opened_ends_the_start() {
     let names = ["/d", "/link"].map(PathBuf::from);
     let (root, empty) = (Path::new("/root"), Path::new("/root/empty"));
-    let words = "mask /root/link: Too many levels of symbolic links (os error 40)";
+    let words = link_refusal(Needed::HiddenPath, &names[1]);
     for (second, said) in [
-        (Ok(Found::LinkAtEnd), words),
-        (Ok(Found::LinkOnTheWay), words),
+        (Ok(Found::LinkAtEnd), words.as_str()),
+        (Ok(Found::LinkOnTheWay), &words),
         (Err("no descriptor".into()), "no descriptor"),
     ] {
         let mut answers = [Ok(Found::Opened(())), second].into_iter();

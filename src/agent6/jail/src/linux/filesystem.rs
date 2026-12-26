@@ -14,7 +14,7 @@ use nix::mount::{mount, umount2, MntFlags, MsFlags};
 use nix::sys::stat::fstat;
 use nix::unistd::{fchdir, pivot_root};
 
-use super::plan::paths;
+use super::plan::paths::{self, Found, Needed};
 use super::plan::{self, AfterPivot, MountSpec, RootStep, TreeFailure};
 use super::sources::{is_folder, open_nofollow, Sources};
 use crate::{io_err, Policy};
@@ -70,7 +70,10 @@ fn bind_tree(
         return Ok(());
     };
     let bound = root.folder(&tree.target).and_then(|found| {
-        let point = found.handle()?;
+        // The workspace: no link can be where a system folder goes, and a tool folder is skipped.
+        let Found::Opened(point) = found else {
+            return Err(refused(Needed::Workspace, tree.source));
+        };
         mounts::bind(source, tree, Some(floor), point).map_err(|e| io::Error::other(e.text("", "")))
     });
     // Without its flags a tool folder would let the child overwrite a tool the host will run.
@@ -81,8 +84,14 @@ fn bind_tree(
     bound
 }
 
+fn refused(mount: Needed, name: &Path) -> io::Error {
+    io::Error::other(paths::link_refusal(mount, name))
+}
+
 fn bind_device(root: &Root, node: &MountSpec, source: impl AsFd) -> io::Result<()> {
-    let point = root.make(&node.target, false)?.handle()?;
+    let Found::Opened(point) = root.make(&node.target, false)? else {
+        return Err(refused(Needed::Device, node.source));
+    };
     if is_folder(&fstat(&point)?) {
         return Err(Errno::EISDIR.into());
     }
@@ -123,7 +132,10 @@ fn protect_paths(
         } else {
             root.make(target, false)?
         };
-        mounts::bind(&sources[name], &bind, Some(floor), found.handle()?).map_err(|e| {
+        let Found::Opened(point) = found else {
+            return Err(refused(Needed::ProtectedPath, name));
+        };
+        mounts::bind(&sources[name], &bind, Some(floor), point).map_err(|e| {
             let at = target.display();
             io::Error::other(e.text(
                 &format!("protect bind {} -> {at}: ", bind.source.display()),

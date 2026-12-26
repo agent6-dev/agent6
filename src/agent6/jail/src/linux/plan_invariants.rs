@@ -529,7 +529,7 @@ mod floors {
             &[
                 "mounts::bind(source, tree, Some(floor), point)",
                 "mounts::bind(source, node, None, point)",
-                "mounts::bind(&sources[name], &bind, Some(floor), found.handle()?)",
+                "mounts::bind(&sources[name], &bind, Some(floor), point)",
             ],
         );
         check_adapter(
@@ -541,7 +541,8 @@ mod floors {
         );
     }
 
-    /// docs/security.md, Grants and precedence: "never mounts through a symlink there".
+    /// docs/security.md, Grants and precedence: "A link at a mount point or on the way to it
+    /// leaves out a read grant or a tool folder, and fails the launch for every other mount."
     #[test]
     fn only_the_stage_the_root_and_the_old_root_are_reached_by_name() {
         let root = adapter_code(include_str!("filesystem.rs"));
@@ -884,10 +885,11 @@ mod grants {
         }
     }
 
-    /// docs/security.md, Grants and precedence: "both fail by name" and
-    /// "a read grant leaves the link, a write grant fails the launch."
+    /// docs/security.md, Grants and precedence: "both fail by name" and "A link at a mount point
+    /// or on the way to it leaves out a read grant or a tool folder, and fails the launch for
+    /// every other mount."
     #[test]
-    fn root_and_dev_are_refused_by_name_and_no_bind_follows_a_final_link() {
+    fn root_and_dev_are_refused_by_name_and_no_bind_goes_through_a_link() {
         use paths::Found;
         use paths::MountPoint::*;
         for (name, refused) in [
@@ -924,11 +926,14 @@ mod grants {
                     Ok(Reuse(7)),
                     "{facts} existing"
                 );
-                let link = grant.mount_point(Found::<u8>::LinkAtEnd);
-                if floor == RO {
-                    assert_eq!(link, Ok(Skip), "{facts} link");
-                } else {
-                    assert!(link.is_err(), "{facts} link: {link:?}");
+                for link in [Found::<u8>::LinkAtEnd, Found::LinkOnTheWay] {
+                    let place = format!("{facts} {link:?}");
+                    let point = grant.mount_point(link);
+                    if floor == RO {
+                        assert_eq!(point, Ok(Skip), "{place}");
+                    } else {
+                        assert!(point.is_err(), "{place}: {point:?}");
+                    }
                 }
             }
         }
@@ -1144,12 +1149,13 @@ mod masks {
             assert_eq!(steps.next(), None, "{facts}");
             assert_eq!(seen.get(), 2, "{facts}");
         }
-        // A link ends the start.
+        // A link ends the start by the name that is hidden, not by its place in the stage.
         for link in [Found::LinkAtEnd, Found::<usize>::LinkOnTheWay] {
             let mut found = [link].into_iter();
             let open = |_: &Path| Ok(found.next().unwrap());
             let mut steps = paths::mask_steps(root, &policy.hide_paths, &empty, open, |_| true);
-            assert!(matches!(steps.next(), Some(Err(_))), "{policy:?}");
+            let refused = paths::link_refusal(paths::Needed::HiddenPath, Path::new("/a"));
+            assert_eq!(steps.next(), Some(Err(refused)), "{policy:?}");
         }
     }
 

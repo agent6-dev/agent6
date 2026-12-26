@@ -244,7 +244,8 @@ fn each_grant_pass_checks_sources_in_order_before_deciding_on_system_binds() {
 }
 
 /// Only the names `/` and `/dev` have no target; every other grant mounts at its name under the
-/// root, creates or reuses its mount point, and a link there skips a read but refuses a write.
+/// root, creates or reuses its mount point, and a link at it or on the way skips a read but
+/// refuses a write.
 #[test]
 fn grant_targets_reject_root_and_dev_and_never_follow_a_final_link() {
     // The 265,720 paths of depth 11 over a, dev and .., each bound from itself or /s, read or
@@ -303,15 +304,15 @@ fn grant_targets_reject_root_and_dev_and_never_follow_a_final_link() {
         ];
         let points = found.map(|found| grant.mount_point(found));
         let plain = points[..2] == [Ok(MountPoint::Create), Ok(MountPoint::Reuse(7))];
-        let linked = match grant.access {
-            Read => points[2] == Ok(MountPoint::Skip),
-            Write => (points[2].as_ref())
-                .is_err_and(|e| e.starts_with(&format!("{shown}: a symbolic link"))),
-        };
-        let behind = (points[3].as_ref()).is_err_and(|e| e.starts_with(&format!("{shown}: ")));
-        ensure(plain && linked && behind, || {
-            format!("mount points {points:?}")
-        })
+        let places = ["already at", "on the way to"];
+        let linked = points[2..].iter().zip(places).all(|(point, place)| {
+            let refused = format!("{shown}: a symbolic link is {place} its mount point");
+            match grant.access {
+                Read => *point == Ok(MountPoint::Skip),
+                Write => (point.as_ref()).is_err_and(|e| e.starts_with(&refused)),
+            }
+        });
+        ensure(plain && linked, || format!("mount points {points:?}"))
     }
 }
 
@@ -377,7 +378,7 @@ fn protection_checks_containment_before_kind_and_binds_the_resolved_source() {
 }
 
 /// Each step opens only the next target and carries its handle; a directory gets a tmpfs, the
-/// first file mask creates the shared empty file, a link ends the steps with the target it is at,
+/// first file mask creates the shared empty file, a link ends the steps with the name it is at,
 /// and one unlink follows the last name when any file was masked.
 #[test]
 fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
@@ -458,7 +459,9 @@ fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
                     create: !std::mem::replace(&mut created, true),
                     floor: RO | MsFlags::MS_NOEXEC,
                 }),
-                Kind::LinkAtEnd | Kind::LinkOnTheWay => Err(format!("mask {}: ", target.display())),
+                Kind::LinkAtEnd | Kind::LinkOnTheWay => {
+                    Err(format!("hidden path {}: a symbolic link", name.display()))
+                }
             };
             let step = steps.next();
             let probed = probes.borrow().len();

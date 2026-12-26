@@ -211,6 +211,37 @@ impl<H> Found<H> {
     }
 }
 
+/// The mounts that fail the start at a link, beside a write grant.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Needed {
+    Workspace,
+    Device,
+    ProtectedPath,
+    HiddenPath,
+}
+
+/// Say why the start fails where a link is at a mount point or on the way to it.
+pub fn link_refusal(mount: Needed, name: &Path) -> String {
+    const REMOVE: &str = "Remove the link, or the grant that shows it.";
+    let (kind, place, remedy) = match mount {
+        Needed::Workspace => ("workspace", ", inside an earlier grant", GRANT_TARGET),
+        Needed::Device => (
+            "extra_device path",
+            "",
+            "Name the device the link leads to.",
+        ),
+        Needed::ProtectedPath => ("protected path", "", REMOVE),
+        Needed::HiddenPath => ("hidden path", "", REMOVE),
+    };
+    format!(
+        "{kind} {}: a symbolic link is on the way to its mount point{place}, and no mount goes \
+         through a link. {remedy}",
+        name.display()
+    )
+}
+
+const GRANT_TARGET: &str = "Grant the link's target.";
+
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum GrantAccess {
     Read,
@@ -323,21 +354,19 @@ impl Grant<'_> {
 
     /// Recreating an existing name would write through the earlier bind.
     pub fn mount_point<H>(&self, found: Found<H>) -> Result<MountPoint<H>, String> {
-        match found {
-            Found::Absent => Ok(MountPoint::Create),
-            Found::Opened(handle) => Ok(MountPoint::Reuse(handle)),
+        let place = match found {
+            Found::Absent => return Ok(MountPoint::Create),
+            Found::Opened(handle) => return Ok(MountPoint::Reuse(handle)),
             // The earlier bind already shows the link. Mounting through it
             // would let that bind choose the target of a write grant.
-            Found::LinkAtEnd if self.access == GrantAccess::Read => Ok(MountPoint::Skip),
-            Found::LinkAtEnd => Err(format!(
-                "{self}: a symbolic link is already at its mount point, inside an earlier grant, \
-                 and no mount goes through a link. Grant the link's target."
-            )),
-            Found::LinkOnTheWay => Err(format!(
-                "{self}: mount point: {}",
-                io::Error::from(Errno::ELOOP)
-            )),
-        }
+            _ if self.access == GrantAccess::Read => return Ok(MountPoint::Skip),
+            Found::LinkAtEnd => "already at",
+            Found::LinkOnTheWay => "on the way to",
+        };
+        Err(format!(
+            "{self}: a symbolic link is {place} its mount point, inside an earlier grant, and no \
+             mount goes through a link. {GRANT_TARGET}"
+        ))
     }
 
     pub fn floor(&self) -> MsFlags {
@@ -415,11 +444,9 @@ pub fn mask_steps<'a, H: 'a>(
         match open(&target) {
             Ok(Found::Opened(point)) => Some(Ok((target, point))),
             Ok(Found::Absent) => None,
-            Ok(Found::LinkAtEnd | Found::LinkOnTheWay) => Some(Err(format!(
-                "mask {}: {}",
-                target.display(),
-                io::Error::from(Errno::ELOOP)
-            ))),
+            Ok(Found::LinkAtEnd | Found::LinkOnTheWay) => {
+                Some(Err(link_refusal(Needed::HiddenPath, name)))
+            }
             Err(error) => Some(Err(error)),
         }
     });

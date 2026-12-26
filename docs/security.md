@@ -271,7 +271,8 @@ Under `full` the last mount at a path wins:
 2. Grants outside the workspace go below its writable bind, so a read grant on a parent leaves the workspace writable.
 3. Grants inside the workspace go above it.
    In each group read grants precede write grants.
-   A repeated or nested bind covers an existing entry, but never mounts through a symlink there: a read grant leaves the link, a write grant fails the launch.
+   A repeated or nested bind covers an existing entry.
+   A link at a mount point or on the way to it leaves out a read grant or a tool folder, and fails the launch for every other mount.
 4. Protected workspace paths (including `.git` with `protect_git` and machine bundles) become read-only after all grants.
 5. [Masks](#masks-and-refusals) cover the result.
 
