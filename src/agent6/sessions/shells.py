@@ -2,10 +2,10 @@
 # Copyright 2026 Eric Lesiuta
 """A run's background command records, as the surfaces read them off disk.
 
-`tools/background.py` writes `<session dir>/shells/bg<N>/meta.json` at start; the launcher
-writes `result.json` beside it when the command ends, and the next execution writes one for
-each command left without. A surface in another process reads what each command was and how
-it ended, and says when it cannot tell.
+`tools/background.py` writes `<session dir>/shells/bg<N>/meta.json` at start. On the host,
+`sandbox/jail_jobs.py` writes `result.json` beside it when the launcher reports the command's
+end, and the next execution writes one for each command left without. A surface in another
+process reads what each command was and how it ended, and says when it cannot tell.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from agent6.sessions import process
 
 SHELLS_DIR = "shells"  # under the session dir
 META_NAME = "meta.json"
-RESULT_NAME = "result.json"  # the launcher's outcome record (`sandbox/jail_jobs.py`)
+RESULT_NAME = "result.json"  # the host's outcome record (`sandbox/jail_jobs.py`)
 
 
 def seq_of(name: str) -> int:
