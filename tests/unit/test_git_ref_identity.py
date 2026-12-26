@@ -13,7 +13,7 @@ from agent6.app import worktrees
 from agent6.app.parallel import children, launch
 from agent6.app.session import setup
 from agent6.config import model
-from agent6.harness import loop_snapshot
+from agent6.harness import loop_snapshot, run_chain
 from agent6.harness.parallel import repo as child_repo
 from agent6.ui.cli import parallel
 from agent6.vcs.git import fetch, merge_ops, ref_read, worktree_ops
@@ -116,6 +116,39 @@ def _clear_identity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
             monkeypatch.delenv(f"GIT_{role}_{field}")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("HOME", str(tmp_path))
+
+
+@pytest.mark.parametrize("backend", ["git", "gitoxide"])
+def test_an_unset_commit_identity_takes_the_committer_variables_for_the_author(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    """With `GIT_COMMITTER_*` alone set, the identity check passed and git found no author.
+
+    An unset `[git.commit]` field reads `GIT_COMMITTER_*` for author and committer alike.
+    """
+    if backend == "gitoxide" and not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+    repo = tmp_path / "repo"
+    background._init_repo(repo)
+    for key in ("user.name", "user.email"):
+        background._git(repo, "config", "--unset", key)
+    _clear_identity(tmp_path, monkeypatch)
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "Committer")
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", "committer@example.org")
+    cfg = model.Config.model_validate(
+        {"git": {"backend": backend}, "sandbox": {"isolation": "none"}}
+    )
+    setup.apply_git_ops_policy(cfg)
+    identity = run_chain.commit_identity(cfg.git.commit, None)
+    expected = ("Committer", "committer@example.org")
+    assert git_read.verify_git_identity(repo, identity or git_read.CommitIdentity()) == expected
+    (repo / "new.txt").write_text("new\n", encoding="utf-8")
+    chain = "refs/agent6/chains/s1"
+
+    merge_ops.chain_commit(repo, "turn", ref=chain, fallback_parent=None, identity=identity)
+
+    made = background._git(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", chain)
+    assert made == "Committer <committer@example.org>|Committer <committer@example.org>"
 
 
 def test_fresh_continuation_fetch(

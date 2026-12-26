@@ -32,7 +32,7 @@ def commit_identity(
         trailer: The provenance trailer line, or None for none.
 
     Returns:
-        The identity, or None to leave it to git's own resolution.
+        The identity, or None, which reads `GIT_COMMITTER_*`, then git config.
     """
     if not (commit.name or commit.email or trailer):
         return None
@@ -75,7 +75,8 @@ class RunChain:
             counts them; a file the model creates is committed.
         hidden: `[sandbox].hide_paths` inside the repository, repo-root relative: the run
             never sees them, so no tree it writes or compares holds them.
-        identity: The author and trailer of every commit; None leaves it to git.
+        identity: The author and trailer of every commit; None reads `GIT_COMMITTER_*`, then
+            git config.
         per_turn: `[git].commit_per_turn`; False keeps the work in the worktree only,
             and resume-from-git, `sessions diff`, `merge` and a `/parallel` dispatch
             from a changed tree degrade.

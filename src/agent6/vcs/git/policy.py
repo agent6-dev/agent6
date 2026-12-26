@@ -727,12 +727,16 @@ def ref_env() -> dict[str, str] | None:
 
 
 def identity_env(identity: git_read.CommitIdentity | None) -> dict[str, str] | None:
-    """Return the author and committer env for a commit, or None for the repo's own identity."""
-    if identity is None:
-        return None
+    """Return the author and committer env for a commit, or None for the repo's own identity.
+
+    Per field, the override, else `GIT_COMMITTER_*`, names both: git reads the author from
+    `GIT_AUTHOR_*` and its config alone.
+    """
     env: dict[str, str] = {}
-    if identity.name:
-        env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = identity.name
-    if identity.email:
-        env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = identity.email
+    for field, override in (
+        ("NAME", identity.name if identity else None),
+        ("EMAIL", identity.email if identity else None),
+    ):
+        if value := override or os.environ.get(f"GIT_COMMITTER_{field}", "").strip():
+            env[f"GIT_AUTHOR_{field}"] = env[f"GIT_COMMITTER_{field}"] = value
     return env or None

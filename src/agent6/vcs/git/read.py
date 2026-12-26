@@ -22,8 +22,9 @@ class CommitIdentity:
     """The identity and provenance trailer a run's commits carry.
 
     Attributes:
-        name: The `[git.commit]` name override; None lets git's own config decide.
-        email: The `[git.commit]` email override; None lets git's own config decide.
+        name: The `[git.commit]` name override; None reads `GIT_COMMITTER_NAME`, then git config.
+        email: The `[git.commit]` email override; None reads `GIT_COMMITTER_EMAIL`, then git
+            config.
         trailer: A rendered trailer line, appended once per commit.
     """
 
