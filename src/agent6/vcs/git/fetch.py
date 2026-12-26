@@ -679,13 +679,17 @@ def _lines(path: pathlib.Path, *args: str, env: dict[str, str] | None = None) ->
     return os.fsdecode(out).removesuffix("\n").split("\n") if out else []
 
 
-# Copies each pack of `$1` that `$2` lacks into it under a temp name, then renames it.
+# Copies each pack of `$1` that `$2` lacks into a folder `mktemp` makes in `$2`, so it overwrites no
+# file it did not make, and renames the copy to the pack's name. A failed step removes the copy and
+# the folder and ends the script. `git prune` removes a stale `tmp_*` folder there.
 _ADOPT_PACKS = (
-    'mkdir -p -- "$2" || exit; for pack in "$1"/pack-*.pack; do [ -f "$pack" ] || continue;'
+    'mkdir -p -- "$2" && tmp=$(mktemp -d -- "$2/tmp_agent6_XXXXXX") || exit;'
+    ' for pack in "$1"/pack-*.pack; do [ -f "$pack" ] || continue;'
     " name=${pack##*/}; name=${name%.pack}; for suffix in pack rev idx; do"
-    " part=$1/$name.$suffix; staged=$2/tmp_agent6_$name.$suffix; final=$2/$name.$suffix;"
-    ' if [ -f "$part" ] && [ ! -e "$final" ]; then'
-    ' cp -- "$part" "$staged" && mv -f -- "$staged" "$final" || exit; fi; done; done'
+    " part=$1/$name.$suffix; final=$2/$name.$suffix;"
+    ' if [ -f "$part" ] && [ ! -e "$final" ] &&'
+    ' ! { cp -- "$part" "$tmp/copy" && mv -f -- "$tmp/copy" "$final"; };'
+    ' then rm -f -- "$tmp/copy"; rmdir -- "$tmp"; exit 1; fi; done; done; rmdir -- "$tmp"'
 )
 
 

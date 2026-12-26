@@ -412,6 +412,27 @@ def test_a_fetch_refuses_a_tree_git_would_not_check_out(
     assert "refs/remotes/origin/bad" not in names.split()
 
 
+def test_a_fetch_keeps_a_file_at_its_packs_temporary_name(
+    pair: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path
+) -> None:
+    """A fetch wrote over the file at `tmp_agent6_<pack>.<suffix>`, then moved it to the pack's."""
+    upstream, work = pair
+    twin = tmp_path / "twin"
+    subprocess.run(["git", "clone", "-q", str(upstream), str(twin)], check=True)
+    _commit(upstream, "new.txt")
+    git_fetch.fetch_remote(twin, "origin")
+    names = {p.name for p in (twin / ".git" / "objects" / "pack").iterdir()}
+    folder = work / ".git" / "objects" / "pack"
+    beside = {f"tmp_agent6_{name}" for name in names}
+    for name in beside:
+        (folder / name).write_bytes(b"not the fetch's")
+
+    git_fetch.fetch_remote(work, "origin")
+
+    assert {p.name for p in folder.iterdir()} == names | beside
+    assert {(folder / name).read_bytes() for name in beside} == {b"not the fetch's"}
+
+
 def _handed(tmp_path: pathlib.Path, urls: list[str]) -> dict[str, str | None]:
     """Return the path git hands a recording `--upload-pack` per URL; None where it runs none."""
     seen = tmp_path / "seen"
