@@ -1662,7 +1662,7 @@ A fixed set of modules also shells out directly with `subprocess.run` / `Popen`,
     - the runner's fixed `/bin/sh` scripts on a repository's own files (`file_command` in `vcs/git/command.py`): the index copy, a start's copy of each object file that has another hard link, the removal of `.git/index.lock` after it kills git, the `.git/info/exclude` edit, the `.git/shallow` read and the copy of fetched packs
     - the fixed git queries that enumerate repo content drivers and `core.worktree`, and find the checkout a call names
     - signed-in Files content searches (`vcs/git/grep.py`), with the same hardened argv and environment.
-      A fixed-string `git grep` reads the operator's pattern after `-e` without text conversion.
+      `git grep` reads the operator's pattern after `-e` without text conversion.
       The reader kills git at its deadline or when its results are cut ([Files limits](web.md#the-http-api)).
     - `git --version`, which reads no repository
 - `vcs/gitoxide/helper.py`: the agent6-gitoxide helper under `git.backend = "gitoxide"`, with no argument, an empty environment and `/` as its working directory.
