@@ -60,7 +60,7 @@ Providers and secrets come from the layered global `~/.config/agent6` config.
 The harness writes `[models.default]` with `model = "<provider>/<model>"` and the optional `effort` pin, plus `harness.verify.command = ["bash", "verify.sh"]`.
 Keep global role overrides unset and other experiment settings at their defaults so every role inherits the tested route and only the condition changes.
 Each live run checks its merged config with `agent6 config show` before spending.
-Anthropic models (unpriced) get token caps instead of `--max-usd`.
+For Anthropic, `--max-usd` caps spending on priced calls and `--max-tokens-fallback` caps tokens on unpriced calls.
 ChatGPT routes use the host's plan cap; `--budget` caps dollars, not plan use.
 
 ### G12 on ChatGPT

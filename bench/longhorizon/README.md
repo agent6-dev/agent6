@@ -108,7 +108,7 @@ python3 run.py --model qwen/qwen3-coder-30b-a3b-instruct \
     --tasks orchard --conditions baseline,fresh_state \
     --reps 4 --parallel 3 --label mem1
 
-# direct Anthropic API (token-capped); --timeout-scale lifts slow models'
+# direct Anthropic API; --timeout-scale lifts slow models'
 # per-session timeouts (kimi stylebook wants ~2x)
 python3 run.py --model claude-sonnet-5 --provider anthropic \
     --tasks orchard --conditions baseline,fresh_state \
@@ -118,7 +118,7 @@ python3 run.py --model claude-sonnet-5 --provider anthropic \
 Providers and secrets come from the layered global `~/.config/agent6` config.
 The harness sets `model = "provider/model"` for the default, worker, planner and reviewer.
 Its verify command is `["bash", "verify.sh"]`.
-Anthropic models (unpriced) get token caps instead of `--max-usd`.
+`--budget-scale` scales both Anthropic caps: `--max-usd` for priced calls and `--max-tokens-fallback` for unpriced calls.
 
 Results are append-only JSONL and do not record the agent6 version.
 Use `stats.py` to inspect the saved results:
