@@ -94,6 +94,52 @@ def test_an_unknown_key_in_a_provider_entry_points_at_the_file(repo: pathlib.Pat
     assert f"fix: edit {gcfg}\n" in f"{exc.value}\n"
 
 
+@pytest.mark.parametrize("name", ["global", "repo", "flag"])
+@pytest.mark.parametrize(
+    ("text", "leaf", "command"),
+    [
+        (
+            '[[review.reviewers]]\nfocus = "a"\n[[review.reviewers]]\nfocus = "b"\nbogus = 1\n',
+            "review.reviewers.1.bogus",
+            "",
+        ),
+        (
+            '[[review.reviewers]]\nfocus = "a"\n[[review.reviewers]]\nfocus = "b"\neffort = "x"\n',
+            "review.reviewers.1.effort",
+            "agent6 config set {repo}review.reviewers <value>",
+        ),
+        (
+            '[sandbox]\nhosts = ["a.example", 1]\n',
+            "sandbox.hosts.1",
+            "agent6 config set {repo}sandbox.hosts <value>",
+        ),
+    ],
+    ids=["unknown key", "bad value", "bad item"],
+)
+def test_an_error_inside_a_list_names_the_file_that_set_the_list(
+    repo: pathlib.Path, name: str, text: str, leaf: str, command: str
+) -> None:
+    """The locator knew a list by its own key alone, so an error inside one named no file.
+
+    An unknown key points at the file: `config fix` drops no key from a list.
+    """
+    flag = repo / "flag.toml"
+    path = {
+        "global": paths_mod.global_config_path(),
+        "repo": paths_mod.repo_config_path(repo),
+        "flag": flag,
+    }[name]
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(validation.ConfigError) as exc:
+        layer.load_effective(repo, (flag,) if name == "flag" else ())
+    fix = command.format(repo="--repo " if name == "repo" else "")
+    if name == "flag" or not command:
+        fix = f"edit {path}"
+    lines = str(exc.value).splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith(f"  - {leaf}: "))
+    assert lines[at + 1 :] == [f"    set in the {name} config: {path}", f"    fix: {fix}"]
+
+
 @pytest.mark.parametrize(
     ("key", "value", "why"),
     [

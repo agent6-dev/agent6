@@ -445,30 +445,34 @@ def leaf_fix_hint(
 
     Returns:
         A function from (dotted leaf, pydantic error type) to a line naming the layer that
-        set it, with the file and the fix command when the layer has one (an unknown key
-        points at `agent6 config fix`, or at the file inside a provider entry); None for a
-        built-in default or an unsaved edit.
+        set it or the list around it, with the file and the fix command when the layer has one
+        (an unknown key points at `agent6 config fix`, or at the file inside a provider entry
+        or a list, where that command drops no key); None for a built-in default or an
+        unsaved edit.
     """
     by_name = {layer.source: layer for layer in layers}
 
     def locate(leaf: str, error_type: str) -> str | None:
-        layer = by_name.get(source_of_leaf.get(leaf, ""))
-        if layer is None or leaf in layer.unsaved:
+        # A list is one leaf of its layer, so an error inside one is found by the list's key.
+        key = next((k for k in source_of_leaf if f"{leaf}.".startswith(f"{k}.")), "")
+        layer = by_name.get(source_of_leaf.get(key, ""))
+        if layer is None or key in layer.unsaved:
             # A refused edit's own value: no file holds it, so the error names none.
             return None
         if layer.path is None:
             # A preset's override or a file-less machine overlay: no single file to point at.
             return f"    set by the {layer.name} layer"
-        if unset := provider_unset_hint(leaf, layer.name):
+        if unset := provider_unset_hint(key, layer.name):
             fix = unset
         elif layer.name == "flag":
             fix = f"edit {layer.path}"
         elif error_type == "extra_forbidden":
-            fix = f"edit {layer.path}" if in_providers(leaf) else "agent6 config fix"
+            by_hand = key != leaf or in_providers(key)
+            fix = f"edit {layer.path}" if by_hand else "agent6 config fix"
         elif layer.name == "repo":
-            fix = f"agent6 config set --repo {leaf} <value>"
+            fix = f"agent6 config set --repo {key} <value>"
         else:
-            fix = f"agent6 config set {leaf} <value>"
+            fix = f"agent6 config set {key} <value>"
         return f"    set in the {layer.name} config: {layer.path}\n    fix: {fix}"
 
     return locate
