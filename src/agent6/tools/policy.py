@@ -738,7 +738,7 @@ def jail_policy(
     if grants is None:
         grants = resolve_grants(config, root)
     _refuse_whole_filesystem(
-        isolation, root, (*(path for path, _real in grants.write), *extra_rw_paths)
+        isolation, root, (*grants.write, *((path, path.resolve()) for path in extra_rw_paths))
     )
     network = target_policy.resolve_network(config, isolation, override=network)
     protect_paths: list[pathlib.Path] = []
@@ -854,7 +854,9 @@ def commands_read(policy: kinds.JailPolicy, folder: pathlib.Path) -> bool:
 
 
 def _refuse_whole_filesystem(
-    isolation: kinds.IsolationLevel, root: pathlib.Path, writes: tuple[pathlib.Path, ...]
+    isolation: kinds.IsolationLevel,
+    root: pathlib.Path,
+    writes: tuple[tuple[pathlib.Path, pathlib.Path], ...],
 ) -> None:
     """Refuse a jail whose workspace or a write grant is `/`, as the launcher does after it.
 
@@ -863,7 +865,7 @@ def _refuse_whole_filesystem(
     Args:
         isolation: The resolved isolation level; `none` is no jail.
         root: The workspace.
-        writes: The write grants.
+        writes: The write grants, each with the path it resolved to.
 
     Raises:
         JailUnavailableError: The workspace or a write grant resolves to `/` under a jail.
@@ -875,8 +877,8 @@ def _refuse_whole_filesystem(
         raise jail_launcher.JailUnavailableError(
             f"workspace {root} is the whole filesystem; a jail needs a folder below it"
         )
-    for path in writes:
-        if path.resolve() == whole:
+    for path, real in writes:
+        if real == whole:
             raise jail_launcher.JailUnavailableError(
                 f"write grant {path} is the whole filesystem; grant the folders a command writes"
             )

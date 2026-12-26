@@ -228,6 +228,22 @@ def test_a_grant_whose_target_became_a_link_keeps_the_path_it_resolved_to(
     assert (sources.get(link), sources.get(plain, plain)) == (real, plain)
 
 
+def test_a_write_grant_is_judged_by_the_path_it_resolved_to(tmp_path: pathlib.Path) -> None:
+    """A second resolve judged where a link made since leads, which no jail would bind."""
+    repo, held = tmp_path / "repo", tmp_path / "held"
+    repo.mkdir()
+    held.mkdir()
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"isolation": "full", "extra_write_paths": [str(held)]}}
+    )
+    grants = policy.resolve_grants(cfg, repo)
+    held.rmdir()
+    held.symlink_to("/", target_is_directory=True)
+    built = policy.jail_policy(repo, cfg, "full", ("true",), grants=grants)
+    # The launcher refuses the path for the link on it.
+    assert (built.extra_rw_paths, built.grant_sources) == ((held,), ())
+
+
 def test_a_grant_that_links_through_the_workspace_is_in_no_grant(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
