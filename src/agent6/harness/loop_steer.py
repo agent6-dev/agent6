@@ -176,7 +176,8 @@ def take_pick(
     if harness.events is not None:
         # The latest settings row of an execution is the one it runs under.
         process.emit_settings(harness.events, harness.execution_id, parts.settings)
-    harness.emit(journal_operator.DriverSet(**_driver_brief(harness).model_dump(), was=was))
+    now = _driver_brief(harness).model_dump()
+    harness.emit(journal_operator.DriverSet(mode=harness.mode, **now, was=was))
     if (after := loop_opening.verify_fact(harness, state)) and after != fact:
         conversation.notice(notices.render(notices.Topic.VERIFY, after))
 

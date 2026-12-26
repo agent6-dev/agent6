@@ -4,13 +4,16 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from agent6.sessions import ipc_requests
-from agent6.viewmodel import receipt, telemetry, transcript
+from agent6.viewmodel import receipt, telemetry, transcript, transcript_text
 from agent6.viewmodel.session import log as session_log
+from tests import launch_env
 from tests.unit import test_session_role as roles
 from tests.unit.test_driver_change import (  # noqa: F401  # fixtures
     Endpoint,
@@ -146,3 +149,68 @@ def test_a_role_of_the_modes_own_stands_without_parentheses(endpoint: Endpoint) 
         "now anthropic/claude-base, effort auto (was chatgpt/gpt-6.1-terra (small), effort low)",
     ]
     assert ipc_requests.take_driver_pick(roles.directory("s-AAAAAA")) is None
+
+
+_PLANNER = '[models.planner]\nmodel = "anthropic/claude-plan"\n'
+
+
+def _changes(mode: str) -> list[str]:
+    """Return the lines of the driver changes in the fold that every surface shows."""
+    fold = transcript.TranscriptFold()
+    rows = (roles.directory("s-AAAAAA", mode) / "logs.jsonl").read_text(encoding="utf-8")
+    return [
+        item.body
+        for row in map(json.loads, rows.splitlines())
+        for item in fold.feed(row)
+        if item.kind == "marker" and item.body.startswith("now ")
+    ]
+
+
+def test_a_run_that_picks_planner_says_so(
+    endpoint: Endpoint,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`planner` drives a plan, so the line of a run left the role out."""
+    endpoint.write(_PLANNER)
+    endpoint.script.append(picking("s-AAAAAA", {"model": "planner"}))
+    assert run("s-AAAAAA") == 0
+    line = (
+        "now anthropic/claude-plan (planner), effort auto (was anthropic/claude-base, effort auto)"
+    )
+    assert said(capsys).count(line) == 1
+    assert _changes("run") == [line]
+    (row,) = [row for row in journal("s-AAAAAA") if row["type"] == "driver.set"]
+    assert row["mode"] == "run" and "mode" not in row["was"]
+
+
+def test_a_plan_names_worker_and_not_its_own_planner(
+    endpoint: Endpoint,  # noqa: F811
+) -> None:
+    """The role that goes without saying is the mode's, in both halves of the line."""
+    endpoint.write(_PLANNER)
+
+    def pick(model: str) -> Callable[[dict[str, Any]], launch_env.Reply]:
+        def step(_request: dict[str, Any]) -> launch_env.Reply:
+            ipc_requests.request_driver(roles.directory("s-AAAAAA", "plan"), model=model)
+            return ("list_dir", {})
+
+        return step
+
+    planned = ("finish_planning", {"summary": "Planned.", "plan_markdown": "1. Do it."})
+    endpoint.script.extend([pick("worker"), pick("planner"), lambda _request: planned])
+    assert roles.cli("plan", "--session-id", "s-AAAAAA", "Inspect it") == 0
+    assert _changes("plan") == [
+        "now anthropic/claude-base (worker), effort auto (was anthropic/claude-plan, effort auto)",
+        "now anthropic/claude-plan, effort auto (was anthropic/claude-base (worker), effort auto)",
+    ]
+
+
+@pytest.mark.parametrize("mode", [{}, {"mode": "later"}], ids=["none", "unknown"])
+def test_a_row_whose_mode_says_nothing_names_both_roles(mode: dict[str, str]) -> None:
+    """An older journal has no mode, and a newer one can have a mode this agent6 lacks."""
+    now = {"role": "worker", "provider": "anthropic", "model": "claude-base", "effort": "high"}
+    was = {"role": "planner", "provider": "anthropic", "model": "claude-plan", "effort": None}
+    assert transcript_text.driver_set_body({**now, **mode, "was": was}) == (
+        "now anthropic/claude-base (worker), effort high"
+        " (was anthropic/claude-plan (planner), effort auto)"
+    )

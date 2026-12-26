@@ -407,6 +407,7 @@ class DriverSet(journal.Event):
     """A pick changed the role, the model or the effort that runs the session."""
 
     TYPE: ClassVar[str] = "driver.set"
+    mode: str = pydantic.Field(description="The session mode.")
     role: str = pydantic.Field(description="The role the session runs as.")
     provider: str = pydantic.Field(description="The provider entry's name.")
     model: str = pydantic.Field(description="The model id.")

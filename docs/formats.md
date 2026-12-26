@@ -433,6 +433,7 @@ Shared fields: `text`, `error`.
 
 A pick changed the role, the model or the effort that runs the session.
 
+- `mode` (`str`): The session mode.
 - `role` (`str`): The role the session runs as.
 - `provider` (`str`): The provider entry's name.
 - `model` (`str`): The model id.

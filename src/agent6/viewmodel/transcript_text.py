@@ -584,14 +584,17 @@ def driver_set_body(event: dict[str, Any]) -> str:
 
     Returns:
         `now PROVIDER/MODEL (ROLE), effort LEVEL (was PROVIDER/MODEL, effort LEVEL)`; a role
-        stands only when it is not a mode's own, and an effort that is not sent reads `auto`.
+        stands unless it is the own role of the row's mode, and an effort that is not sent reads
+        `auto`.
     """
+    # A row of an older journal has no mode, and a newer agent6 can write one this one lacks.
+    kind = kinds.SESSION_KINDS.get(str(event.get("mode", "")))
+    own = kind.role if kind is not None else ""
 
     def words(driver: dict[str, Any]) -> str:
         role = str(driver.get("role", ""))
         named = format.format_driver(
-            f"{driver.get('provider', '')}/{driver.get('model', '')}",
-            "" if role in kinds.DRIVING_ROLES else role,
+            f"{driver.get('provider', '')}/{driver.get('model', '')}", "" if role == own else role
         )
         return f"{named}, effort {driver.get('effort') or 'auto'}"
 
