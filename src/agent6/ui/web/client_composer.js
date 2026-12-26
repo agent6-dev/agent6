@@ -127,7 +127,7 @@ function makeComposer(id) {
     const keys = ' · Ctrl+R past messages · Ctrl+K switch session · ? keys';
     if (finished && needsWork) {
       ta.placeholder = 'what should it do next…';
-      hint.replaceChildren(...enterHint('Enter resumes it with your instruction · Shift+Enter newline',
+      hint.replaceChildren(...enterHint('Enter sends · Shift+Enter newline',
         'Send continues it with your instruction · Enter newline'), keys);
     } else if (finished) {
       ta.placeholder = 'continue this session…';
@@ -140,11 +140,13 @@ function makeComposer(id) {
     }
   };
   const resume = async (text) => {
+    // A typed follow-up reads as a message: only a bare resume says it is resuming.
+    const bare = !text && !attached.count();
     busy = true; apply();
     try {
       await postJSON('/api/session/' + encodeURIComponent(id) + '/resume', attached.into({ text, preset: preset.value, model: model.value }));
       const under = [preset.value && 'preset ' + preset.value, model.value && 'model ' + model.value].filter(Boolean).join(', ');
-      toast(under ? 'resuming the run under ' + under + '…' : 'resuming the run…');
+      if (bare) toast(under ? 'resuming the run under ' + under + '…' : 'resuming the run…');
       // A parked run is already unfinished; only worker liveness confirms a resume.
       for (let i = 0; i < 25; i++) {
         await new Promise(r => setTimeout(r, 1000));

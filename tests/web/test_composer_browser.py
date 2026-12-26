@@ -217,6 +217,28 @@ def test_enter_in_an_empty_composer_resumes_nothing(
     assert not errors
 
 
+def test_a_follow_up_to_a_finished_session_reads_as_a_message(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """A typed follow-up raised a "resuming the run…" toast, and the hint said Enter resumes."""
+    from playwright.sync_api import expect
+
+    session_logs.write_run(tmp_path, "ended-AAA111", [STOP])
+    page, errors = open_page(port)
+    page.route("**/api/session/*/resume", lambda route: route.fulfill(json={}))
+    page.goto(f"http://127.0.0.1:{port}/#/session/ended-AAA111")
+    entry = page.locator(".composer textarea")
+    expect(entry).to_have_attribute("placeholder", "what should it do next…")
+    hint = page.locator(".composer .hint .on-keys")
+    expect(hint).to_have_text("Enter sends · Shift+Enter newline")
+    entry.fill("check the tests")
+    with page.expect_response("**/api/session/ended-AAA111/resume"):
+        entry.press("Enter")
+    page.wait_for_timeout(300)  # a toast follows the response at once
+    assert page.locator(".toast").all_inner_texts() == []  # not an expect: a note fades in 4 s
+    assert not errors
+
+
 @pytest.mark.parametrize("press", ["click", "space", "tap"])
 def test_a_send_from_the_button_leaves_the_focus_in_the_entry(
     touch_page: TouchPage, port: int, tmp_path: pathlib.Path, press: str
