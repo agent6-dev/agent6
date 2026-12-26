@@ -259,8 +259,8 @@ def stream_machine(
     Args:
         chan: The client's socket writes.
         machine_dir: The machine instance's directory.
-        claim: Registers the server as the instance's front-end. A restart moves the claim away,
-            and an approval that the next run asks without one is denied.
+        claim: Registers the server as the instance's front-end. A restart moves the claim away;
+            without one, the next run denies an approval, or waits under the away mode `wait`.
     """
     instance = _instance(machine_dir)
     payload: dict[str, Any] = {}
