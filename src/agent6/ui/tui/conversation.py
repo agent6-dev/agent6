@@ -264,7 +264,8 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         # The unsealed tail: the only widget content the live appends re-render.
         self._tail_text = rich_text.Text()
         self._tail_lines = 0
-        self._note = ""  # the lines under the transcript, as last drawn
+        # What stands under the transcript, as last drawn: the state's note, a finished plan.
+        self._ending = ("", "")
         # Whether anything but the task came, and whether any of it rendered at this detail level.
         self._has_items = self._has_reply = False
         # Tool calls in flight by call_id; the live pane shows them until the settled item lands.
@@ -392,22 +393,23 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         return self.query_one("#conv-tail", widgets.Static)
 
     def _flush_tail(self) -> None:
-        """Push the tail and the note to their widget, sealing a big enough tail into a chunk."""
+        """Push the tail and the ending to their widget, sealing a big enough tail into a chunk."""
         tail = self._tail_widget()
         if self._tail_lines >= _CHUNK_LINES:
             sealed = widgets.Static(self._tail_text, classes="conv-chunk conv-sealed")
             self._scroll().mount(sealed, before=tail)
             self._tail_text = rich_text.Text()
             self._tail_lines = 0
-        self._note = self._state_note()
-        tail.update(self._tail_text + rich_text.Text(self._note, style="dim italic"))
+        self._ending = self._state_ending()
+        note, plan = self._ending
+        tail.update(self._tail_text + rich_text.Text(note, style="dim italic") + plan)
 
-    def _state_note(self) -> str:
-        """Return the lines under the transcript for the state the session is in now.
+    def _state_ending(self) -> tuple[str, str]:
+        """Return what stands under the transcript for the state the session is in now.
 
         Returns:
-            Why nothing shows, then how a run with no live worker stands and any action left for
-            it; "" when the transcript says it all.
+            The note: why nothing shows, then how a run with no live worker stands and any action
+            left for it, or "" when the transcript says it all. Then a finished session's plan.
         """
         lines: list[str] = []
         state, action = self._host.dead_note()
@@ -424,7 +426,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 if self._host_live()
                 else "this session made no conversation"
             )
-        return "\n".join(lines)
+        return "\n".join(lines), self._host.plan_md()
 
     def _track_event(self, event: dict[str, object]) -> None:
         """Keep what this screen tracks beyond the fold: the open approval and the live buffers.
@@ -597,13 +599,13 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self.call_after_refresh(self._find.locate, live=True)
 
     def _settle_dead(self) -> None:
-        """Settle the calls a dead worker left in flight, and draw a note that has changed."""
+        """Settle the calls a dead worker left in flight, and draw an ending that has changed."""
         # Only after reading the tail: the host can see the stop before this view sees results.
         wrote = False
         if self._pending and self._host.worker_lost:
             for item in self._fold.settle_open_calls("the run died"):
                 wrote = self._append(item) or wrote
-        if wrote or self._note != self._state_note():
+        if wrote or self._ending != self._state_ending():
             self._flush_tail()
 
     def _reload(self) -> None:
@@ -756,7 +758,11 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         body_selection = self._body_selection()
         if body_selection and body_selection.strip():
             return body_selection, "selection"
-        return self._content.plain, "whole transcript"
+        return self._whole(), "whole transcript"
+
+    def _whole(self) -> str:
+        """Return the transcript and the plan it ends with, without the note on the state."""
+        return self._content.plain + self._ending[1]
 
     def _body_selection(self) -> str | None:
         """Return the selected text from the transcript body's chunks only, in order."""
@@ -794,7 +800,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     def action_write_file(self) -> None:
         """Write the whole transcript to a file."""
-        path = clipboard.write_transcript_file(self._content.plain)
+        path = clipboard.write_transcript_file(self._whole())
         self.notify(f"wrote transcript to {path}")
 
     def action_suspend_copy(self) -> None:

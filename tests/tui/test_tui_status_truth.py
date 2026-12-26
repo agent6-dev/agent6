@@ -257,6 +257,62 @@ def test_a_finished_plans_deliverable_is_in_the_stream_pane(tmp_path: pathlib.Pa
     asyncio.run(scenario())
 
 
+def test_a_finished_plans_conversation_ends_with_the_plan(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It ended at the summary, and only the dashboard showed the plan.
+
+    The copy of the whole transcript holds it too. A follow-up takes it off the end: the new
+    execution has not finished.
+    """
+    d = tmp_path / "plan3"
+    d.mkdir()
+    (d / "manifest.json").write_text(
+        json.dumps({"version": 0, "session_id": d.name, "mode": "plan", "user_task": "lay it out"}),
+        encoding="utf-8",
+    )
+    _append(
+        d,
+        {"type": "session.start", "session_id": d.name, "mode": "plan", "user_task": "lay it out"},
+        {"type": "model.text_delta", "text": "I read the code."},
+        {"type": "model.result", "actor": "worker"},
+    )
+    process.write_worker_pid(d, os.getpid())
+    # The escape is one the terminal would obey.
+    (d / "plan.md").write_text("# Plan: lay it out\n\n1. do \x1b[2Jthe thing\n", encoding="utf-8")
+    plan = ["# Plan: lay it out", "1. do the thing"]
+    copied: list[str] = []
+
+    def copy(text: str, *, method: str) -> str:
+        copied.append(text)
+        return method
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation screen")
+            await pilot.pause()
+            assert _said(app)[-1] == "I read the code."  # not finished: no plan yet
+            _append(
+                d, {"type": "session.stop", "reason": "finish_planning", "verification": "passed"}
+            )
+            process.clear_worker_pid(d)
+            await waits.wait_for(pilot, lambda: _said(app)[-2:] == plan, "the plan")
+            assert any(line.startswith("● planned") for line in _said(app))
+            for _detail in range(3):
+                app._conv.action_cycle_detail()
+                await pilot.pause()
+                assert _said(app)[-2:] == plan
+            monkeypatch.setattr(app._conv, "_copy_text", copy)
+            app._conv.action_copy()
+            assert copied[0].split("\n")[-4:] == [plan[0], "", plan[1], ""]
+            process.write_worker_pid(d, os.getpid())
+            _append(d, {"type": "session.resume", "turn": 2, "mode": "plan"})
+            await waits.wait_for(pilot, lambda: plan[1] not in _said(app), "the plan to go")
+
+    asyncio.run(scenario())
+
+
 def test_a_failed_finish_attempt_is_not_the_runs_end_story(tmp_path: pathlib.Path) -> None:
     """A rejected finish tool carries a proposed summary, not the run's end.
 

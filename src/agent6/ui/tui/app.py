@@ -36,7 +36,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
         " Reinstall agent6, or `pip install textual`."
     ) from e
 
-from agent6 import directive, errors, pack
+from agent6 import directive, errors, pack, terminal
 from agent6.app import fork, reporter, stop, undo
 from agent6.models import choices
 from agent6.sessions import ipc, ipc_questions, ipc_steer, journal_types, layout, process, shells
@@ -630,11 +630,12 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         return True
 
     def plan_md(self) -> str:
-        """Return a plan session's plan.md, or "" for a run or an unwritten plan."""
-        if self.mode != "plan":
+        """Return a finished plan session's plan.md for the screen, or "" without one."""
+        if self.mode != "plan" or not self.state.finished:
             return ""
         with contextlib.suppress(OSError):
-            return (self.session_dir / "plan.md").read_text(encoding="utf-8")
+            text = (self.session_dir / "plan.md").read_text(encoding="utf-8", errors="replace")
+            return terminal.scrub_terminal_controls(text)
         return ""
 
     @property
