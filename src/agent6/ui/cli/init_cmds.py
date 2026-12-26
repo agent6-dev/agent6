@@ -45,11 +45,9 @@ def _scaffold_rel_paths(root: pathlib.Path, created: tuple[pathlib.Path, ...]) -
 def _offer_git_setup(
     root: pathlib.Path, created: tuple[pathlib.Path, ...], *, interactive: bool
 ) -> None:
-    """Leave the repo ready for `agent6 run`.
+    """Offer to commit the scaffold, starting with `git init` if needed.
 
-    In a non-repo, offer to `git init` and commit the scaffold (non-interactively, print the
-    commands); in a repo, offer to commit the uncommitted scaffold, which would otherwise
-    make `agent6 run` refuse on a dirty tree.
+    Outside a repo, non-interactive mode prints the commands instead.
 
     Args:
         root: The workspace.
@@ -120,13 +118,13 @@ def _offer_scaffold_commit(
     manual = f"git add {' '.join(rel)} && git commit -m '{_SCAFFOLD_COMMIT_MESSAGE}'"
     print()
     if interactive and not init_wizard._ask(f"Commit {', '.join(rel)} now?", default=True):
-        print(f"  Not committed. Before `agent6 run`: {manual}")
+        print(f"  Not committed. When ready: {manual}")
         return
     try:
         index_ops.commit_paths(root, _SCAFFOLD_COMMIT_MESSAGE, rel)
     except errors.GitError as exc:
         print(f"  commit failed: {exc}")
-        print(f"  Commit it yourself before `agent6 run`: {manual}")
+        print(f"  When ready: {manual}")
         return
     print(f"  committed the agent6 scaffold ({', '.join(rel)})")
 

@@ -267,7 +267,7 @@ def test_init_commits_nothing(
     if tracked:
         assert asked[-1] == "Commit AGENTS.md now? [Y/n]: "
         assert (
-            "  Not committed. Before `agent6 run`: git add AGENTS.md"
+            "  Not committed. When ready: git add AGENTS.md"
             " && git commit -m 'chore: scaffold agent6 config'"
         ) in said
     else:
