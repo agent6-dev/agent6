@@ -660,7 +660,7 @@ class MCPServer:
                 ) from exc
             raise tool_errors.ToolError(str(exc)) from exc
         return {
-            "session_id": session_id,
+            "session_id": layout.session_id,
             "nodes": {nid: node.model_dump(mode="json") for nid, node in nodes.items()},
         }
 

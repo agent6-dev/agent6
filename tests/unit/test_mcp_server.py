@@ -616,6 +616,29 @@ def test_query_dag_reports_the_invalid_field_without_its_child_report(
     assert "Counted twelve pears" not in text
 
 
+def test_query_dag_answers_a_prefix_with_the_full_session_id(tmp_path: pathlib.Path) -> None:
+    """The answer echoed the argument, so a client kept a prefix that a later session can share."""
+    layout = sessions_layout.SessionLayout(paths.state_dir(tmp_path), "calm-reef-AAAAAA")
+    layout.ensure()
+    layout.logs_path.write_text('{"type": "session.start"}\n', encoding="utf-8")
+    asked: tuple[dict[str, str], ...] = ({"session_id": "calm"}, {})
+    answers = _roundtrip(
+        _server(tmp_path),
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": number,
+                "method": "tools/call",
+                "params": {"name": "get_task_graph", "arguments": arguments},
+            }
+            for number, arguments in enumerate(asked)
+        ],
+    )
+    assert [answer["result"]["structuredContent"]["session_id"] for answer in answers] == [
+        "calm-reef-AAAAAA"
+    ] * 2
+
+
 def test_query_dag_reads_persisted_nodes(tmp_path: pathlib.Path) -> None:
     layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(tmp_path), session_id="r1")
     layout.ensure()
