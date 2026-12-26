@@ -705,7 +705,8 @@ Mirrors the per-run layout under the per-repo state dir, out of the workspace:
   signal.consuming           # a claimed poke, until the wake's step is acked
   stop                       # a stop request awaiting the next transition boundary
   frontends/<pid>            # live front-end claims (a TUI or web watcher)
-  approvals/away.mode        # a hub-spawned instance's away mode ("wait")
+  approvals/away.mode        # the away mode ("wait" or "deny"), written by the first
+                             #   `machine run` whose AGENT6_DETACHED_AWAY is one of them
 ```
 
 - each `agent` state execution emits a `logs.jsonl` stream under `states/<seq>-<state>/`, the events a run emits from `session.start` to `session.stop`: a running machine follows live like a run
