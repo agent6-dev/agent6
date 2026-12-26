@@ -2,9 +2,9 @@
 # Copyright 2026 Eric Lesiuta
 """Smoke tests for the Rust jail binary.
 
-These tests are marked `needs_namespaces` and skipped unless unprivileged user
-namespaces are available on the host. Building the jail is also opt-in via the
-AGENT6_BUILD_JAIL env var so CI can choose when to pay the cost.
+Each test carries the mark of the level it starts: one at `full` skips where the host has no
+unprivileged user namespaces, one at `partial` where it has no Landlock. Building the jail is
+also opt-in via the AGENT6_BUILD_JAIL env var so CI can choose when to pay the cost.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail, jail_launcher
-from tests import jail_env
+from tests import jail_cases, jail_env
 
 
 def _jail_binary() -> pathlib.Path | None:
@@ -39,12 +39,8 @@ def _jail_binary() -> pathlib.Path | None:
     return None
 
 
-pytestmark = pytest.mark.needs_namespaces
-
-
 @pytest.fixture(scope="module")
 def jail_bin() -> Iterator[pathlib.Path]:
-    jail_env.require_userns_jail()
     bin_path = _jail_binary()
     if bin_path is None:
         if not os.environ.get("AGENT6_BUILD_JAIL"):
@@ -66,11 +62,13 @@ def jail_bin() -> Iterator[pathlib.Path]:
         yield bin_path
 
 
+@pytest.mark.needs_namespaces
 def test_jail_runs_true(jail_bin: pathlib.Path, tmp_path: pathlib.Path) -> None:
     res = jail.run_in_jail(kinds.JailPolicy(cwd=tmp_path, argv=("/usr/bin/true",), timeout_s=10.0))
     assert res.returncode == 0
 
 
+@pytest.mark.needs_namespaces
 def test_jail_blocks_network_when_disallowed(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -109,6 +107,7 @@ def test_jail_blocks_network_when_disallowed(
         srv.close()
 
 
+@pytest.mark.needs_namespaces
 def test_jail_denies_write_outside_the_workspace(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -132,6 +131,7 @@ def test_jail_denies_write_outside_the_workspace(
         assert not pathlib.Path(target).exists()
 
 
+@pytest.mark.needs_namespaces
 def test_jail_tmp_is_a_private_tmpfs(jail_bin: pathlib.Path, tmp_path: pathlib.Path) -> None:
     # /tmp is remapped, so a write there lands in the jail's own tmpfs and
     # never on the host (distinct from the denial the sibling test pins).
@@ -152,6 +152,7 @@ def test_jail_tmp_is_a_private_tmpfs(jail_bin: pathlib.Path, tmp_path: pathlib.P
     assert not marker.exists()  # ...and the host copy never appears
 
 
+@jail_cases.needs_partial
 def test_jail_partial_truncate_denied_outside_grants(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -202,26 +203,29 @@ def test_jail_partial_truncate_denied_outside_grants(
     victim.unlink(missing_ok=True)
 
 
-def test_jail_dev_null_is_writable(jail_bin: pathlib.Path, tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_jail_dev_null_is_writable(
+    jail_bin: pathlib.Path, tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
     """Writes to /dev/null and friends succeed under both isolation levels.
 
     pytest's logging plugin opens /dev/null O_WRONLY|O_APPEND when a `log_file` is configured
     (click's conftest does), so Landlock rules granting only read+execute on /dev surface as
     PermissionError before any test can run.
     """
-    for isolation in ("full", "partial"):
-        res = jail.run_in_jail(
-            kinds.JailPolicy(
-                cwd=tmp_path,
-                argv=("/bin/sh", "-c", "echo x > /dev/null && echo OK"),
-                isolation=isolation,
-                timeout_s=10.0,
-            )
+    res = jail.run_in_jail(
+        kinds.JailPolicy(
+            cwd=tmp_path,
+            argv=("/bin/sh", "-c", "echo x > /dev/null && echo OK"),
+            isolation=isolation,
+            timeout_s=10.0,
         )
-        assert res.returncode == 0, f"{isolation} stderr: {res.stderr!r}"
-        assert "OK" in res.stdout, f"{isolation} stdout: {res.stdout!r}"
+    )
+    assert res.returncode == 0, f"{isolation} stderr: {res.stderr!r}"
+    assert "OK" in res.stdout, f"{isolation} stdout: {res.stdout!r}"
 
 
+@pytest.mark.needs_namespaces
 def test_jail_memory_limit_caps_child_allocation(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -261,6 +265,7 @@ def test_jail_memory_limit_caps_child_allocation(
     assert "ALLOC-OK" in uncapped.stdout
 
 
+@pytest.mark.needs_namespaces
 def test_jail_protect_paths_block_writes_to_subdir(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -293,6 +298,7 @@ def test_jail_protect_paths_block_writes_to_subdir(
     assert (git_dir / "HEAD").read_text(encoding="utf-8") == "ref: refs/heads/main\n"
 
 
+@pytest.mark.needs_namespaces
 def test_jail_protect_paths_block_writes_to_file(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -311,6 +317,7 @@ def test_jail_protect_paths_block_writes_to_file(
     assert cfg.read_text(encoding="utf-8") == "original\n"
 
 
+@jail_cases.needs_partial
 def test_jail_partial_symlink_escaping_cwd_gets_no_rw(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -351,6 +358,7 @@ def test_jail_partial_symlink_escaping_cwd_gets_no_rw(
         shutil.rmtree(outside, ignore_errors=True)
 
 
+@jail_cases.needs_partial
 def test_jail_partial_symlinked_rw_path_cannot_shadow_a_protect_path(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -380,6 +388,7 @@ def test_jail_partial_symlinked_rw_path_cannot_shadow_a_protect_path(
     )
 
 
+@jail_cases.needs_partial
 def test_jail_partial_protect_paths_block_writes(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -414,6 +423,7 @@ def test_jail_partial_protect_paths_block_writes(
     assert (git_dir / "HEAD").read_text(encoding="utf-8") == "ref: refs/heads/main\n"
 
 
+@pytest.mark.needs_namespaces
 def test_jail_tool_paths_make_a_nonworkspace_binary_reachable(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -449,6 +459,7 @@ def test_jail_tool_paths_make_a_nonworkspace_binary_reachable(
     assert without_mount.returncode != 0
 
 
+@pytest.mark.needs_namespaces
 def test_jail_extra_ro_paths_mount_at_their_real_location(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -486,28 +497,31 @@ def test_jail_extra_ro_paths_mount_at_their_real_location(
     assert ungranted.returncode != 0
 
 
-def test_jail_preserves_non_utf8_output(jail_bin: pathlib.Path, tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_jail_preserves_non_utf8_output(
+    jail_bin: pathlib.Path, tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
     """A command emitting non-UTF-8 bytes returns a lossy-decoded result, not an empty stdout.
 
     grep over a binary or cat of a latin-1 file must not drop the whole stream on the first
     invalid byte.
     """
-    for isolation in ("full", "partial"):
-        res = jail.run_in_jail(
-            kinds.JailPolicy(
-                cwd=tmp_path,
-                argv=("/bin/sh", "-c", "printf 'caf'; printf '\\351'; printf 'x'"),
-                isolation=isolation,
-                timeout_s=10.0,
-            )
+    res = jail.run_in_jail(
+        kinds.JailPolicy(
+            cwd=tmp_path,
+            argv=("/bin/sh", "-c", "printf 'caf'; printf '\\351'; printf 'x'"),
+            isolation=isolation,
+            timeout_s=10.0,
         )
-        assert res.returncode == 0, f"{isolation} stderr: {res.stderr!r}"
-        # 0xe9 decodes to the replacement char; the surrounding bytes survive.
-        assert res.stdout.startswith("caf"), f"{isolation} stdout: {res.stdout!r}"
-        assert res.stdout.endswith("x"), f"{isolation} stdout: {res.stdout!r}"
-        assert "�" in res.stdout, f"{isolation} stdout: {res.stdout!r}"
+    )
+    assert res.returncode == 0, f"{isolation} stderr: {res.stderr!r}"
+    # 0xe9 decodes to the replacement char; the surrounding bytes survive.
+    assert res.stdout.startswith("caf"), f"{isolation} stdout: {res.stdout!r}"
+    assert res.stdout.endswith("x"), f"{isolation} stdout: {res.stdout!r}"
+    assert "�" in res.stdout, f"{isolation} stdout: {res.stdout!r}"
 
 
+@jail_cases.needs_partial
 def test_jail_backgrounded_pipe_holder_does_not_hang(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -534,6 +548,7 @@ def test_jail_backgrounded_pipe_holder_does_not_hang(
     assert elapsed < 8.0, f"launcher blocked on the backgrounded fd-holder ({elapsed:.1f}s)"
 
 
+@pytest.mark.needs_namespaces
 def test_jail_full_seccomp_blocks_modern_mount_api(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -569,6 +584,7 @@ def test_jail_full_seccomp_blocks_modern_mount_api(
     assert "EPERM" in res.stdout, f"mount_setattr not blocked: {res.stdout!r}"
 
 
+@pytest.mark.needs_namespaces
 def test_jail_extra_rw_paths_mount_at_their_real_location(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -590,6 +606,7 @@ def test_jail_extra_rw_paths_mount_at_their_real_location(
     assert (data / "out").read_text().strip() == "persisted"
 
 
+@jail_cases.needs_partial
 def test_jail_partial_protect_paths_nested_below_a_top_level_entry(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -641,6 +658,7 @@ def test_jail_partial_protect_paths_nested_below_a_top_level_entry(
     assert step.read_text(encoding="utf-8").startswith("print('original')")
 
 
+@jail_cases.needs_partial
 def test_jail_partial_protect_path_symlink_cannot_be_written_through(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -690,6 +708,7 @@ def test_jail_partial_protect_path_symlink_cannot_be_written_through(
     assert step.read_text(encoding="utf-8").startswith("print('original')")
 
 
+@jail_cases.needs_partial
 def test_partial_protects_git_from_the_filter_escape(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -720,7 +739,7 @@ def test_partial_protects_git_from_the_filter_escape(
     assert "filter" not in (git_dir / "config").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("isolation", ["full", "partial"])
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_no_command_leaves_a_process_running(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -760,6 +779,7 @@ def test_no_command_leaves_a_process_running(
     assert later == at_return, f"{isolation}: a process survived the command ({later!r})"
 
 
+@jail_cases.needs_partial
 def test_a_hostile_process_name_cannot_break_the_sweep(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -785,7 +805,7 @@ def test_a_hostile_process_name_cannot_break_the_sweep(
         proc.wait()
 
 
-@pytest.mark.parametrize("isolation", ["full", "partial"])
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_jailed_command_cannot_set_the_setuid_bit(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -810,6 +830,7 @@ def test_a_jailed_command_cannot_set_the_setuid_bit(
     assert not target.stat().st_mode & stat.S_ISGID
 
 
+@pytest.mark.needs_namespaces
 def test_the_full_jail_names_its_own_uts_namespace(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -829,7 +850,7 @@ def test_the_full_jail_names_its_own_uts_namespace(
     assert res.stdout.strip() == "agent6", res.stderr
 
 
-@pytest.mark.parametrize("isolation", ["full", "partial"])
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_the_setuid_block_covers_the_create_family(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -878,7 +899,7 @@ def test_the_setuid_block_covers_the_create_family(
         )
 
 
-@pytest.mark.parametrize("isolation", ["full", "partial"])
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_the_setuid_block_covers_fchmodat2(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -911,7 +932,7 @@ def test_the_setuid_block_covers_fchmodat2(
     assert not target.stat().st_mode & stat.S_ISGID
 
 
-@pytest.mark.parametrize("isolation", ["full", "partial"])
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_ordinary_chmod_still_works(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
@@ -928,6 +949,7 @@ def test_ordinary_chmod_still_works(
     assert res.stdout.strip() == "640"
 
 
+@pytest.mark.needs_namespaces
 def test_jail_cannot_write_stop_request(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -955,6 +977,7 @@ def test_jail_cannot_write_stop_request(
     assert result.returncode != 0 and ipc.read_stop_request(directory) == request
 
 
+@pytest.mark.needs_namespaces
 def test_jail_hidden_paths_mask_secrets_under_a_broad_grant(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -998,6 +1021,7 @@ def test_jail_hidden_paths_mask_secrets_under_a_broad_grant(
     assert (data / "journal.txt").read_text(encoding="utf-8") == "j2\n"
 
 
+@pytest.mark.needs_namespaces
 def test_jail_hidden_paths_cover_the_workspace_alias(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1019,6 +1043,7 @@ def test_jail_hidden_paths_cover_the_workspace_alias(
     assert "SECRET" not in res.stdout
 
 
+@pytest.mark.needs_namespaces
 def test_jail_operator_hide_paths_mask_a_file(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -1042,6 +1067,7 @@ def test_jail_operator_hide_paths_mask_a_file(
     assert private.read_text(encoding="utf-8") == "token\n"
 
 
+@pytest.mark.needs_namespaces
 def test_a_hidden_file_refuses_writes_as_a_hidden_directory_does(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -1079,6 +1105,7 @@ def test_a_hidden_file_refuses_writes_as_a_hidden_directory_does(
     assert private.read_text(encoding="utf-8") == "token\n"
 
 
+@pytest.mark.needs_namespaces
 def test_jail_home_exists_in_the_private_tmpfs(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -1098,6 +1125,7 @@ def test_jail_home_exists_in_the_private_tmpfs(
     assert res.returncode == 0, (res.stdout, res.stderr)
 
 
+@pytest.mark.needs_namespaces
 def test_jail_fork_worktree_reads_the_repository_git(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -1153,6 +1181,7 @@ def test_jail_fork_worktree_reads_the_repository_git(
     assert rc == 128 and "repository" in err
 
 
+@pytest.mark.needs_namespaces
 def test_full_runs_the_command_as_the_operators_own_uid(
     jail_bin: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:

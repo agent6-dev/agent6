@@ -7,10 +7,13 @@ import sys
 
 import pytest
 
-from agent6.sandbox import jail_launcher
+from agent6.sandbox import detect, jail_launcher
 
 _OFF_LINUX = sys.platform != "linux"
-needs_partial = pytest.mark.skipif(_OFF_LINUX, reason="partial requires Linux Landlock and seccomp")
+# The probe answers 0 off Linux.
+needs_partial = pytest.mark.skipif(
+    detect.probe_landlock_abi() < 1, reason="partial requires Linux with Landlock"
+)
 needs_procfs = pytest.mark.skipif(_OFF_LINUX, reason="requires Linux procfs process accounting")
 needs_subreaper = pytest.mark.skipif(_OFF_LINUX, reason="requires Linux child subreapers")
 needs_memory_cap = pytest.mark.skipif(_OFF_LINUX, reason="requires Linux RLIMIT_DATA enforcement")
