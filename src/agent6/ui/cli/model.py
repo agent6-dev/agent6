@@ -169,7 +169,11 @@ def _warn_unusable_provider(config_paths: tuple[pathlib.Path, ...], provider: st
         return
     if entry.auth_style == "none" or entry.token_command:
         return
-    key = secret_store.resolve_api_key(provider, entry.api_key_env)
+    try:
+        key = secret_store.resolve_api_key(provider, entry.api_key_env)
+    except secret_store.SecretsError as exc:
+        common.warn(str(exc))
+        return
     if (err := session_setup.key_refusal(provider, entry, key)) is not None:
         common.warn(err)
 

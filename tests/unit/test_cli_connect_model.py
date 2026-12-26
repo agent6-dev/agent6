@@ -807,6 +807,41 @@ def test_model_set_warns_when_a_run_refuses_the_missing_key(
     assert err == (f"[agent6] WARNING: {refusal}\n" if refused else "")
 
 
+@pytest.mark.parametrize(
+    ("args", "shown"),
+    [
+        (["model"], "p/old  effort=auto  [global]"),
+        (["model", "default", "p"], "listed\n"),
+        (["model", "default", "p/new"], "Set [models.default] = p/new in "),
+    ],
+    ids=["show", "list", "set"],
+)
+def test_model_warns_about_a_malformed_secrets_file(
+    iso: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+    shown: str,
+) -> None:
+    """A malformed secrets.toml ended every form of the command in a crash file at exit 1."""
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
+        '[models.default]\nmodel = "p/old"\n'
+    )
+    secrets = paths.secrets_path()
+    secrets.write_text("not toml\n")
+    secrets.chmod(0o600)
+    monkeypatch.setattr("agent6.models.cache.list_models", _models_stub(["listed"]))
+    with pytest.raises(secret_store.SecretsError) as refused:
+        secret_store.load_secrets()
+    assert cli_entry.main(args) == 0
+    output = capsys.readouterr()
+    assert output.err.startswith(f"[agent6] WARNING: {refused.value}\n")
+    assert shown in output.out
+
+
 def test_model_set_stays_quiet_when_the_key_resolves(
     iso: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
