@@ -604,7 +604,8 @@ def test_in_loop_panel_all_abstain_names_the_abstention() -> None:
     ):
         out = wf.review_gate.critique(state, trigger="periodic", turn=1)
     assert out is not None
-    assert "inconclusive" in out.text and "abstained" in out.text
+    # A reviewer that read the change and answered in prose abstains too.
+    assert "review inconclusive: no usable verdict (reviewers: 3)" in out.text
     assert "No blocking findings" not in out.text
     assert out.satisfied is True  # never deadlocks the run
 

@@ -606,15 +606,15 @@ def test_a_rejected_plateau_end_is_named_as_one() -> None:
 
 
 def test_an_advising_panel_that_returns_block_is_not_logged_as_approval() -> None:
-    """Pin the log: a panel that returned block, or reviewed nothing, read "review approved"."""
+    """Pin the log: a panel that returned block, or no usable verdict, read "review approved"."""
     lines: list[str] = []
     wf = _wf(review=review_gate.ReviewSettings(when="finish", reviewers=[mock.MagicMock()]))
     wf.mode = "run"
-    unread = "review inconclusive: all 1 reviewers abstained; nothing was reviewed"
+    unread = "review inconclusive: no usable verdict (reviewers: 1)"
     cases = (
         (review_gate.CritiqueResult("* a fault", True, blocking=1), "routes with a new block: 1"),
         (review_gate.CritiqueResult("* none", True), "review approved"),
-        (review_gate.CritiqueResult(unread, True, inconclusive=True), "nothing was reviewed"),
+        (review_gate.CritiqueResult(unread, True, inconclusive=True), "no usable verdict"),
     )
     for result, said in cases:
         panel = _PanelScript([result])

@@ -73,7 +73,7 @@ class PanelResult:
 
 
 def panel_is_inconclusive(result: PanelResult) -> bool:
-    """Return whether every reviewer abstained, so nothing was reviewed.
+    """Return whether every reviewer abstained, so the panel has no usable verdict.
 
     The one owner the CLI verdict and the in-loop critique both ask, so neither reads an
     all-abstain panel as a pass.
@@ -89,10 +89,8 @@ def panel_is_inconclusive(result: PanelResult) -> bool:
 
 def inconclusive_note(result: PanelResult) -> str:
     """Return the human line for an all-abstain panel."""
-    return (
-        f"review inconclusive: all {result.abstaining_reviewer_count} reviewers abstained;"
-        " nothing was reviewed"
-    )
+    count = result.abstaining_reviewer_count
+    return f"review inconclusive: no usable verdict (reviewers: {count})"
 
 
 # A critique rides into the worker's next turn beside the tool results, findings first.

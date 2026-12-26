@@ -92,7 +92,7 @@ def test_configured_call_budget_reaches_the_reviewer(
     assert "x = 2" in json.dumps(reviewer_call.call_args_list[1].kwargs["messages"])
     session = paths.state_dir(repo) / "sessions" / "runs" / "review-TURNS1"
     snapshot = (session / "loop_state.json").read_text(encoding="utf-8")
-    assert "review inconclusive: all 1 reviewers abstained" in snapshot
+    assert "review inconclusive: no usable verdict (reviewers: 1)" in snapshot
 
 
 @pytest.mark.parametrize("route", [{"provider": "o"}, {"model": "o/"}, {"model": "/m"}])
