@@ -96,7 +96,7 @@ Fold review evidence and operator history for every session reader.
 Serialized fields: [Formats](formats.md#reviewview).
 
 - **Written by:** viewmodel/session/{log, state}
-- **Other importers:** app/review/actions, ui/acp/review, ui/cli/sessions_findings, ui/tui/review, ui/web/review_routes, viewmodel/{listing, log_line, receipt, telemetry, transcript, transcript_text}, viewmodel/session/{records, view}
+- **Other importers:** app/merge, app/review/actions, ui/acp/review, ui/cli/{sessions_findings, sessions_show}, ui/tui/review, ui/web/review_routes, viewmodel/{listing, log_line, receipt, telemetry, transcript, transcript_text}, viewmodel/session/{records, view}
 - **Guarded by:** [test_viewmodel_review.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_viewmodel_review.py)
 
 ## Review records
