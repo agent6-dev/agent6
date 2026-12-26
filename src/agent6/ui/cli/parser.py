@@ -523,6 +523,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
             " + the per-repo <repo-priors> block), the built-in tool definitions this"
             " config exposes, and the first user message with a task placeholder."
             " MCP tools are not included; they are discovered at run start."
+            " Text that a claude_code provider adds is not included either."
         ),
     )
     prompt_show.add_argument(
