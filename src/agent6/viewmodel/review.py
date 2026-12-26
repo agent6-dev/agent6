@@ -11,7 +11,7 @@ from typing import Any, Literal, get_args
 
 import pydantic
 
-from agent6 import json_shape, review_records, terminal
+from agent6 import errors, json_shape, review_records, terminal
 from agent6.sessions import event_log
 from agent6.viewmodel import events
 
@@ -527,9 +527,11 @@ def apply_event(view: ReviewView, event: Mapping[str, Any]) -> ReviewView:
         else:
             result = _action_event(view, event)
     except (pydantic.ValidationError, ReviewReadError) as exc:
+        broken = isinstance(exc, pydantic.ValidationError)
+        why = errors.validation_words(exc) if broken else str(exc)
         result = dataclasses.replace(
             view,
-            read_failure=view.read_failure or str(exc),
+            read_failure=view.read_failure or why,
             completion="unknown",
             freshness="unknown",
         )
@@ -683,7 +685,7 @@ def notices(event: Mapping[str, Any], *, reason: str | None = None) -> tuple[Not
             return ()
         return (_action_notice(ActionRecord.model_validate(event)),)
     except pydantic.ValidationError as exc:
-        return (Notice(f"Cannot read review notice: {exc}"),)
+        return (Notice(f"Cannot read review notice: {errors.validation_words(exc)}"),)
 
 
 def _serialized_rows(value: object) -> Iterator[dict[str, object]]:
@@ -754,7 +756,7 @@ def rules_notice(event: Mapping[str, Any] | PanelView) -> str | None:
     try:
         start = event if isinstance(event, PanelView) else _Start.model_validate(event)
     except pydantic.ValidationError as exc:
-        return f"Review rules unavailable: {exc}"
+        return f"Review rules unavailable: {errors.validation_words(exc)}"
     if not start.rule_sources and start.rules_complete is not False and not start.rules_reason:
         return None
     if start.rules_complete is None:

@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pydantic
 
-from agent6 import portable, review_records
+from agent6 import errors, portable, review_records
 
 COMPLETION_NAME = "completion.json"
 
@@ -90,8 +90,11 @@ def read_completion(
         raise CompletionError(f"cannot read {path}: {exc}") from exc
     try:
         return CompletionRecord.model_validate(json.loads(text))
-    except (json.JSONDecodeError, pydantic.ValidationError) as exc:
+    except json.JSONDecodeError as exc:
         raise CompletionError(f"malformed completion record {path}: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        words = errors.validation_words(exc)
+        raise CompletionError(f"malformed completion record {path}: {words}") from exc
 
 
 __all__ = [

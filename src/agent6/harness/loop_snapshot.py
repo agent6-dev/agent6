@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 import pydantic
 
-from agent6 import json_shape, kinds, media, portable
+from agent6 import errors, json_shape, kinds, media, portable
 from agent6.harness import loop_conversation
 from agent6.sessions import journal, objects
 from agent6.sessions import outputs as session_outputs
@@ -333,7 +333,8 @@ def load_session_snapshot(path: pathlib.Path) -> SessionSnapshot:
     try:
         return SessionSnapshot.model_validate(raw)
     except pydantic.ValidationError as exc:
-        raise ValueError(f"malformed run-state snapshot at {path}: {exc}") from exc
+        words = errors.validation_words(exc)
+        raise ValueError(f"malformed run-state snapshot at {path}: {words}") from exc
 
 
 # Written before a turn's tools dispatch, rewritten as each call returns, and deleted once the
@@ -394,7 +395,10 @@ def read_turn_marker(path: pathlib.Path) -> TurnInFlight | None:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return None
-    return TurnInFlight.model_validate_json(text)
+    try:
+        return TurnInFlight.model_validate_json(text)
+    except pydantic.ValidationError as exc:
+        raise ValueError(errors.validation_words(exc)) from exc
 
 
 def clear_turn_marker(path: pathlib.Path) -> None:

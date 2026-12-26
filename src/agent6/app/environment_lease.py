@@ -25,7 +25,7 @@ from typing import Literal
 
 import pydantic
 
-from agent6 import kinds, paths, portable
+from agent6 import errors, kinds, paths, portable
 from agent6.sandbox import container
 from agent6.sessions import layout, process
 
@@ -156,7 +156,8 @@ def read_lease(state_dir: pathlib.Path, key: str) -> Lease | None:
     try:
         return Lease.model_validate_json(raw)
     except pydantic.ValidationError as exc:
-        raise LeaseError(f"malformed environment lease {path}: {exc}") from exc
+        words = errors.validation_words(exc)
+        raise LeaseError(f"malformed environment lease {path}: {words}") from exc
 
 
 @contextlib.contextmanager

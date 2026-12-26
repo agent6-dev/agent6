@@ -24,7 +24,7 @@ from typing import Annotated
 
 import pydantic
 
-from agent6 import child_records, portable, unicode_text
+from agent6 import child_records, errors, portable, unicode_text
 from agent6.sessions import manifest, process
 
 # A page reload re-registers within seconds; without the grace one poll in that gap denies.
@@ -258,8 +258,10 @@ def read_stop_request(session_dir: pathlib.Path) -> StopRequest | None:
         return StopRequest.model_validate_json(path.read_bytes(), strict=True)
     except FileNotFoundError:
         return None
-    except (OSError, pydantic.ValidationError) as exc:
+    except OSError as exc:
         raise DamagedStopError(f"{path}: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        raise DamagedStopError(f"{path}: {errors.validation_words(exc)}") from exc
 
 
 def request_stop(
@@ -426,8 +428,10 @@ def read_background_stops(session_dir: pathlib.Path) -> frozenset[str]:
         record = _BackgroundStops.model_validate_json(path.read_bytes(), strict=True)
     except FileNotFoundError:
         return frozenset()
-    except (OSError, pydantic.ValidationError) as exc:
+    except OSError as exc:
         raise StopError(f"{path}: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        raise StopError(f"{path}: {errors.validation_words(exc)}") from exc
     worker = process.read_worker_identity(session_dir)
     return record.ids if worker and worker.execution == record.execution else frozenset()
 
@@ -466,8 +470,10 @@ def _update_background_stops(session_dir: pathlib.Path, background_id: str, *, a
             return True
     except StopError:
         raise
-    except (OSError, pydantic.ValidationError) as exc:
+    except OSError as exc:
         raise StopError(f"{path}: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        raise StopError(f"{path}: {errors.validation_words(exc)}") from exc
 
 
 def request_background_stop(session_dir: pathlib.Path, background_id: str) -> bool:

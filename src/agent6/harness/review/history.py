@@ -46,8 +46,11 @@ def load_panels(path: pathlib.Path) -> tuple[review_records.ReviewPanel, ...]:
                     panels.append(review_records.ReviewPanel.model_validate(event_log.payload(row)))
     except FileNotFoundError:
         return ()
-    except (OSError, pydantic.ValidationError) as exc:
+    except OSError as exc:
         raise ReviewHistoryError(f"cannot read review evidence at {path}: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        words = errors.validation_words(exc)
+        raise ReviewHistoryError(f"cannot read review evidence at {path}: {words}") from exc
     return tuple(panels)
 
 

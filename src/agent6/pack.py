@@ -413,8 +413,10 @@ def pack(
                 child.replace(directory / child.name)
         paths.chown_to_real_user(directory)
         return manifest
-    except (OSError, pydantic.ValidationError) as exc:
+    except OSError as exc:
         raise errors.PackError(f"pack {directory}: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        raise errors.PackError(f"pack {directory}: {errors.validation_words(exc)}") from exc
     finally:
         for fd in held:
             lock.release_single_writer(fd)

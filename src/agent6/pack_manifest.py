@@ -137,8 +137,10 @@ def read(root: pathlib.Path) -> Manifest:
     check_path(file, regular=True)
     try:
         return Manifest.model_validate_json(file.read_bytes())
-    except (OSError, pydantic.ValidationError) as exc:
+    except OSError as exc:
         raise errors.PackError(f"{file}: {exc}") from exc
+    except pydantic.ValidationError as exc:
+        raise errors.PackError(f"{file}: {errors.validation_words(exc)}") from exc
 
 
 def is_own(origin: Origin, home: pathlib.Path) -> bool:

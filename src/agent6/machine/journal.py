@@ -33,7 +33,7 @@ from typing import Annotated, Any, Literal
 import pydantic
 import pydantic_core
 
-from agent6 import journal_tail, json_input, paths, portable, unicode_text
+from agent6 import errors, journal_tail, json_input, paths, portable, unicode_text
 from agent6.machine import schema
 
 __all__ = [
@@ -488,7 +488,8 @@ class MachineJournal:
                 events.append(_EVENT_ADAPTER.validate_json(raw))
             except pydantic.ValidationError as exc:
                 raise JournalError(
-                    f"corrupt journal line {lineno} in {self.journal_path}: {exc}"
+                    f"corrupt journal line {lineno} in {self.journal_path}:"
+                    f" {errors.validation_words(exc)}"
                 ) from exc
         return events
 
@@ -520,7 +521,9 @@ class MachineJournal:
         try:
             event = _EVENT_ADAPTER.validate_json(whole[-1])
         except pydantic.ValidationError as exc:
-            raise JournalError(f"corrupt journal tail in {self.journal_path}: {exc}") from exc
+            raise JournalError(
+                f"corrupt journal tail in {self.journal_path}: {errors.validation_words(exc)}"
+            ) from exc
         return event if isinstance(event, MachineEnd) else None
 
     def write_snapshot(self, snapshot: Snapshot) -> None:
@@ -653,8 +656,10 @@ class MachineJournal:
         try:
             return PendingWait.model_validate_json(self.wait_path.read_bytes())
         except (pydantic.ValidationError, OSError) as exc:
+            broken = isinstance(exc, pydantic.ValidationError)
+            why = errors.validation_words(exc) if broken else exc
             raise JournalError(
-                f"corrupt pending wait {self.wait_path}: {exc}\n"
+                f"corrupt pending wait {self.wait_path}: {why}\n"
                 f"  delete it to re-arm the wait from the machine's own state:"
                 f" rm {self.wait_path}"
             ) from exc

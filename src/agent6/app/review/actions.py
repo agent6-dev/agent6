@@ -11,7 +11,7 @@ from typing import Literal, Self
 
 import pydantic
 
-from agent6 import review_records
+from agent6 import errors, review_records
 from agent6.sessions import (
     event_log,
     ipc_requests,
@@ -479,7 +479,7 @@ def drain(events: event_log.EventSink, *, execution_id: str, resume_steer: str =
         except ReviewActionError as exc:
             reply = _Reply(error=str(exc), status=exc.status)
         except pydantic.ValidationError as exc:
-            reply = _Reply(error=str(exc), status=422)
+            reply = _Reply(error=errors.validation_words(exc), status=422)
         ipc_requests.reply_review_action(session_dir, request_id, reply.model_dump_json())
 
 
@@ -625,7 +625,7 @@ def act_many(
     try:
         request = ActionRequest(finding_ids=tuple(finding_ids), source=source, action=action)
     except pydantic.ValidationError as exc:
-        raise ReviewActionError(str(exc), 422) from exc
+        raise ReviewActionError(errors.validation_words(exc), 422) from exc
     view = read_review(session_dir)
     if recorded := _recorded(view, request) or _replied(session_dir, action.request_id):
         return recorded

@@ -12,7 +12,9 @@ import pathlib
 from collections.abc import Iterator
 from typing import Any
 
-from agent6 import credit_usage, evidence, json_shape, kinds, terminal
+import pydantic
+
+from agent6 import credit_usage, errors, evidence, json_shape, kinds, terminal
 from agent6.sessions import event_log, journal, journal_gates, journal_model, journal_types
 from agent6.viewmodel import cache_usage as vm_cache_usage
 from agent6.viewmodel import events, format, tail
@@ -369,6 +371,12 @@ def current_environment(logs: pathlib.Path) -> state_types.EnvironmentView | Non
     return None
 
 
+def _fault(exc: Exception) -> str:
+    """Return why a journal line is no evidence, naming the fields that do not fit."""
+    broken = isinstance(exc, pydantic.ValidationError)
+    return errors.validation_words(exc) if broken else str(exc)
+
+
 def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR0915  # one branch per event type
     """Fold a session's journal into a `LogScan`.
 
@@ -442,7 +450,7 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                         )
                     observations.observe(ev)
                 except (KeyError, ValueError, TypeError) as exc:
-                    evidence_notes.append(f"journal line {line_number}: {exc}")
+                    evidence_notes.append(f"journal line {line_number}: {_fault(exc)}")
                 if etype in ("session.start", "session.resume"):
                     final_verify_id = None
                     child_verification = None
@@ -529,7 +537,7 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
                     try:
                         record = evidence.from_event(ev)
                     except (ValueError, TypeError) as exc:
-                        evidence_notes.append(f"journal line {line_number}: {exc}")
+                        evidence_notes.append(f"journal line {line_number}: {_fault(exc)}")
                     else:
                         verifications.append(record)
                         if record.verify_id:

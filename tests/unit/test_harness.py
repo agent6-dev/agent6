@@ -8500,8 +8500,10 @@ def test_a_resume_names_an_in_flight_record_that_does_not_parse(tmp_path: pathli
         logger=logged.append,
     )
     assert wf.resume().turns == 5
-    dropped = [ln for ln in logged if "dropped an in-flight turn record that does not parse" in ln]
-    assert dropped, logged
+    assert [line for line in logged if "in-flight" in line] == [
+        "[agent6] LOOP: dropped an in-flight turn record that does not parse: turn: Input should be"
+        " a valid integer, unable to parse string as an integer; assistant: Field required"
+    ]
     assert not marker.exists()
 
 

@@ -519,7 +519,8 @@ def _stop_note(session_dir: pathlib.Path) -> str:
         stop = ipc.worker_stop(session_dir)()
     except ipc.StopError as exc:
         # A raise here would take down every listing and stream that folds this session.
-        return f"stop.request unreadable: {format.clip_cell(str(exc.__cause__ or exc), 60)}"
+        why = str(exc).removeprefix(f"{session_dir / ipc.STOP_REQUEST_FILE}: ")
+        return f"stop.request unreadable: {format.clip_cell(why, 60)}"
     return "stopping after this turn" if stop is not None and not stop.now else ""
 
 

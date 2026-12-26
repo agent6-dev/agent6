@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import pydantic
 
-from agent6 import kinds
+from agent6 import errors, kinds
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -206,7 +206,9 @@ class ExecutionTargets:
             try:
                 stamp = TARGET.validate_python(event)
             except (ValueError, TypeError) as exc:
-                return dataclasses.replace(self, current=None, error=str(exc))
+                broken = isinstance(exc, pydantic.ValidationError)
+                why = errors.validation_words(exc) if broken else str(exc)
+                return dataclasses.replace(self, current=None, error=why)
             previous = next((t for t in self.recorded if t.target_id == stamp.target_id), None)
             if previous is not None and previous != stamp:
                 return dataclasses.replace(

@@ -17,7 +17,7 @@ from typing import Literal, cast, get_args
 
 import pydantic
 
-from agent6 import __version__, kinds
+from agent6 import __version__, errors, kinds
 
 _MODEL_CONFIG = pydantic.ConfigDict(frozen=True, extra="ignore")
 
@@ -551,8 +551,7 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
     try:
         return SessionManifest.model_validate(data)
     except pydantic.ValidationError as exc:
-        faults = ((".".join(map(str, e["loc"])), e["msg"]) for e in exc.errors())
-        raise ManifestError("; ".join(": ".join(filter(None, fault)) for fault in faults)) from exc
+        raise ManifestError(errors.validation_words(exc)) from exc
 
 
 def worktree_blocker(worktree: pathlib.Path | None) -> str:

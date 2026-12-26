@@ -315,9 +315,15 @@ def test_pending_step_stop_labels_agree_in_the_listing_and_typed_fold(
     assert listing.summary_row(row)["status_label"] == format.status_label(word, reason)
 
 
-@pytest.mark.parametrize("record", ["now", "{}"])
+@pytest.mark.parametrize(
+    ("record", "why"),
+    [
+        ("now", "Invalid JSON: expected ident at line 1 column 2"),
+        ("{}", "execution: Field required"),
+    ],
+)
 def test_an_unreadable_stop_request_is_a_note_on_its_own_session(
-    tmp_path: pathlib.Path, record: str
+    tmp_path: pathlib.Path, record: str, why: str
 ) -> None:
     """One unreadable stop.request raised out of the status decision and failed every listing."""
     events = [_START, _TOOL]
@@ -326,8 +332,7 @@ def test_an_unreadable_stop_request_is_a_note_on_its_own_session(
     fold = viewmodel_state.fold_session(events)
     scan = session_log.scan_session_log(d / "logs.jsonl")
     word, reason = session_status.status_for_session_dir(d, scan.status_facts())
-    assert word == "running"
-    assert str(reason).startswith("stop.request unreadable: 1 validation error for StopRequest")
+    assert (word, reason) == ("running", f"stop.request unreadable: {why}")
     assert session_status.status_for_session_dir(d, state_view.status_facts(fold)) == (word, reason)
     row = listing.summarize_session_dir(d)
     assert (row.status, row.detail) == (word, reason)

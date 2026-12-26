@@ -436,7 +436,7 @@ depends_on = ["agent6.json_input"]
 
 [[modules]]
 path = "agent6.sessions.completion"
-depends_on = ["agent6.portable", "agent6.review_records"]
+depends_on = ["agent6.errors", "agent6.portable", "agent6.review_records"]
 
 [[modules]]
 path = "agent6.sessions.event_log"
@@ -1491,7 +1491,7 @@ path = "agent6.sessions.manifest"
 # The session-mode vocabulary. Keeping a second list here let the two
 # disagree: this module refused a mode the tool surface happily built.
 # `agent6.__version__` tells an older record from a newer one.
-depends_on = ["agent6", "agent6.kinds"]
+depends_on = ["agent6", "agent6.errors", "agent6.kinds"]
 
 [[modules]]
 # One authoritative writer per session dir: the worker.lock flock run/resume/fork
@@ -1506,7 +1506,7 @@ depends_on = ["agent6.paths", "agent6.portable"]
 path = "agent6.sessions.ipc"
 # atomic_write: the answer files need a unique-temp durable write (two live
 # front-ends answering one prompt raced on a shared .tmp).
-depends_on = ["agent6.child_records", "agent6.portable", "agent6.sessions.manifest", "agent6.sessions.process", "agent6.unicode_text"]
+depends_on = ["agent6.child_records", "agent6.errors", "agent6.portable", "agent6.sessions.manifest", "agent6.sessions.process", "agent6.unicode_text"]
 
 [[modules]]
 path = "agent6.sessions.ipc_approvals"
@@ -1585,7 +1585,7 @@ depends_on = ["agent6.machine.schema"]
 # JournalError subclasses MachineError (machine.schema), so a broken journal and
 # a broken machine file degrade through the same catch sites.
 path = "agent6.machine.journal"
-depends_on = ["agent6.journal_tail", "agent6.json_input", "agent6.machine.schema", "agent6.paths", "agent6.portable", "agent6.unicode_text"]
+depends_on = ["agent6.errors", "agent6.journal_tail", "agent6.json_input", "agent6.machine.schema", "agent6.paths", "agent6.portable", "agent6.unicode_text"]
 
 [[modules]]
 path = "agent6.machine.engine"
@@ -1669,7 +1669,7 @@ depends_on = ["agent6.config.layer_data", "agent6.config.model", "agent6.config.
 
 [[modules]]
 path = "agent6.evidence"
-depends_on = ["agent6.kinds"]
+depends_on = ["agent6.errors", "agent6.kinds"]
 
 [[modules]]
 path = "agent6.vcs.commit_graph"
@@ -1689,7 +1689,7 @@ depends_on = ["agent6.portable"]
 
 [[modules]]
 path = "agent6.sessions.retention"
-depends_on = []
+depends_on = ["agent6.errors"]
 
 [[modules]]
 path = "agent6.config.model_roles"

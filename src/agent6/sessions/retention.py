@@ -7,6 +7,8 @@ from typing import Literal
 
 import pydantic
 
+from agent6 import errors
+
 
 class RetentionError(ValueError):
     """The prune receipt cannot be read safely."""
@@ -56,6 +58,9 @@ def read_pruned(session_dir: pathlib.Path) -> Pruned | None:
         return Pruned.model_validate_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
+    except pydantic.ValidationError as exc:
+        words = errors.validation_words(exc)
+        raise RetentionError(f"cannot read prune receipt {path}: {words}") from exc
     except (OSError, ValueError) as exc:
         raise RetentionError(f"cannot read prune receipt {path}: {exc}") from exc
 
