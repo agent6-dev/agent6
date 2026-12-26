@@ -20,8 +20,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from agent6.machine import schema
-from agent6.sessions import layout
+from agent6.machine import journal, schema
+from agent6.sessions import layout, process
 from agent6.ui.web import model
 from agent6.viewmodel import listing, wire
 from agent6.viewmodel import tail as viewmodel_tail
@@ -223,11 +223,29 @@ def stream_session(chan: SseChannel, session_dir: pathlib.Path, *, repo: pathlib
         stop.set()
 
 
+def _instance(machine_dir: pathlib.Path) -> int:
+    """Return the inode of the journal under a machine's name, 0 while no run has one there.
+
+    `machine run --restart` moves the instance dir away and writes another.
+
+    Args:
+        machine_dir: The dir the name gives.
+
+    Returns:
+        The inode, or 0.
+    """
+    try:
+        return journal.MachineJournal(machine_dir).journal_path.stat().st_ino
+    except FileNotFoundError:
+        return 0
+
+
 def stream_machine(chan: SseChannel, machine_dir: pathlib.Path) -> None:
-    """Stream one machine until it ends or the client leaves.
+    """Stream one machine until it restarts, it cannot be read or the client leaves.
 
     Each poll folds the journal and pushes the snapshot when it changed, heartbeats
-    when it did not, and closes on a journaled end.
+    when it did not. The client asks again after a restart, which makes this server
+    the new instance's front-end.
 
     Attributes:
         machine: The machine snapshot with its cumulative spend.
@@ -239,23 +257,33 @@ def stream_machine(chan: SseChannel, machine_dir: pathlib.Path) -> None:
         chan: The client's socket writes.
         machine_dir: The machine instance's directory.
     """
-    prev = ""
+    instance = _instance(machine_dir)
+    payload: dict[str, Any] = {}
+    prev = blob = ""
+    over = False
     idle = 0.0
     fold = (
         machine_logs.NewestExecutionFold()
     )  # the newest state log, read once per poll for both halves
     while True:
-        try:
-            reasoning = model.machine_reasoning_snapshot(machine_dir, fold=fold)
-            payload = {
-                "machine": wire.machine_snapshot(machine_dir, execution=fold.execution()),
-                "reasoning": reasoning,
-            }
-        except schema.MachineError as exc:
-            chan.send({"type": "error", "error": "; ".join(exc.problems)})
+        if not over:
+            try:
+                reasoning = model.machine_reasoning_snapshot(machine_dir, fold=fold)
+                payload = {
+                    "machine": wire.machine_snapshot(machine_dir, execution=fold.execution()),
+                    "reasoning": reasoning,
+                }
+            except schema.MachineError as exc:
+                chan.send({"type": "error", "error": "; ".join(exc.problems)})
+                return
+            blob = json.dumps(payload, sort_keys=True)
+            # An ended instance changes no more once its worker is gone.
+            over = payload["machine"]["ended"] is not None and not process.worker_is_alive(
+                machine_dir
+            )
+        # After the read: a restart can move the instance away in the middle of it.
+        if _instance(machine_dir) != instance:
             return
-        # A stopped machine's frame carries `worker_lost`; the stream stays open for `machine run`.
-        blob = json.dumps(payload, sort_keys=True)
         if blob != prev:
             # The age is added after the comparison: it changes every poll, the epoch does not.
             if not chan.send(_with_idle_age(payload)):
@@ -268,6 +296,4 @@ def stream_machine(chan: SseChannel, machine_dir: pathlib.Path) -> None:
                 return
             if idle >= HEARTBEAT_S:
                 idle = 0.0
-        if payload["machine"].get("ended") is not None:
-            return
         time.sleep(MACHINE_POLL_S)

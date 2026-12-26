@@ -1841,7 +1841,7 @@ Source: `ui.web.sse.stream_session.send_frame`.
 
 ### `/api/machine/<name>/events` snapshot frame
 
-Stream one machine until it ends or the client leaves.
+Stream one machine until it restarts, it cannot be read or the client leaves.
 
 Source: `ui.web.sse.stream_machine`.
 

@@ -1698,14 +1698,10 @@ def test_sse_machine_frame_carries_the_idle_age(
     conn = signin.SignedIn(port, timeout=5)
     try:
         conn.request("GET", "/api/machine/tiny/events")
-        resp = conn.getresponse()
-        seen = resp.read()
+        payload = _read_until(conn.getresponse(), lambda _frame: True)
     finally:
         conn.close()
-    frames = [f for f in seen.split(b"\n\n") if f.startswith(b"data:")]
-    assert frames, "the machine stream sent no frame"
-    payload = json.loads(frames[0][len(b"data:") :])
-    age = payload["reasoning"]["last_event_age_s"]
+    age = cast("dict[str, Any]", payload["reasoning"])["last_event_age_s"]
     assert isinstance(age, (int, float)) and age >= 880, f"age reads as fresh: {age}"
 
 

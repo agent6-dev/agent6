@@ -84,19 +84,18 @@ class WebServer(http.server.ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
     def claim_session(self, session_dir: pathlib.Path) -> None:
-        """Register as the run's answer front-end on its first viewer.
+        """Register as the run's answer front-end, for one more viewer.
 
-        The claim file is per process, so other front-ends are never displaced.
+        The claim file is per process, so other front-ends are never displaced. Each viewer
+        writes it: a machine's restart moves the last one away with the old instance.
 
         Args:
             session_dir: The run's directory, or a machine's instance directory.
         """
         key = str(session_dir)
         with self._pid_lock:
-            n = self._watch_counts.get(key, 0)
-            if n == 0:
-                process.register_frontend(session_dir, os.getpid())
-            self._watch_counts[key] = n + 1
+            process.register_frontend(session_dir, os.getpid())
+            self._watch_counts[key] = self._watch_counts.get(key, 0) + 1
 
     def release_session(self, session_dir: pathlib.Path) -> None:
         """Drop the claim when the run's last viewer leaves.

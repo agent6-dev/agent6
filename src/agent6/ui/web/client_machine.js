@@ -109,8 +109,6 @@ async function renderMachine(name, gen) {
       fetched.then(() => { if (cc.conv.prompts.childElementCount) cc.conv.toTail(); });
     }
     hbState.spin++;
-    // A stopped machine is resumable and its stream stays open; a journaled end closes it.
-    if (data.machine && data.machine.ended) closeLive();
   });
   if (!hbTimer) hbTimer = setInterval(() => { hbState.spin++; hbTick(); }, 1000);
 }
@@ -176,6 +174,7 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   paintPrompts(cards, canAnswer ? (data.reasoning || {}) : {});
   machineNotify(ctx, m);
   if (!m.worker_lost) ctx.lostNotified = false; // a resume re-arms the stop notice
+  if (!m.ended) ctx.endedNotified = false; // and a restart the end notice
   if (m.worker_lost && !ctx.lostNotified) {
     // Supervisor loss, not a journaled end: the instance is resumable.
     ctx.lostNotified = true;
