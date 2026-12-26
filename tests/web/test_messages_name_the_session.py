@@ -25,6 +25,11 @@ def _steer(cwd: pathlib.Path, session_id: str, *, text: str) -> tuple[bool, str]
     return actions.steer(cwd, session_id, text)
 
 
+def _stop(cwd: pathlib.Path, session_id: str) -> tuple[bool, str]:
+    out = actions.stop_run(cwd, session_id, after_turn=True)
+    return out.ok, out.message
+
+
 def _ask(state: pathlib.Path) -> str:
     session = layout.bucket_dir(state, "asks") / "curious-otter-AAAAAA"
     session.mkdir(parents=True)
@@ -57,7 +62,7 @@ def _ask(state: pathlib.Path) -> str:
 @pytest.mark.parametrize(
     "call",
     [
-        functools.partial(actions.stop_run, after_turn=True),
+        _stop,
         actions.compact_run,
         functools.partial(_steer, text="go on"),
     ],
@@ -76,6 +81,6 @@ def test_an_unknown_id_is_not_called_a_run(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    ok, message = actions.stop_run(tmp_path, "nope-nope-NOPE00", after_turn=True)
+    ok, message = _stop(tmp_path, "nope-nope-NOPE00")
     assert not ok
     assert "run" not in message, message

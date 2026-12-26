@@ -535,7 +535,8 @@ def test_stop_completes_live_ids_and_posts_only_bare_stop_to_the_stop_route(
     expect(page.get_by_text(stop_env.refusal("nonsense"))).to_be_visible()
     expect(entry).to_have_value("/stop nonsense")
     entry.fill("/stop  ")
-    page.route("**/api/session/root/stop", lambda route: route.fulfill(json={"message": "stopped"}))
+    done = {"ok": True, "message": "root stopped", "how": "stopped"}
+    page.route("**/api/session/root/stop", lambda route: route.fulfill(json=done))
     with page.expect_request("**/api/session/root/stop"):
         entry.press("Enter")
     expect(entry).to_have_value("")

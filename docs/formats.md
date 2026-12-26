@@ -1943,6 +1943,17 @@ Source: `ui.web.server_post.post_merge`.
 - `resume_merge` (`JSON`): The branch a resume merges into the run's work to resolve a conflict; present only on a conflict in a run with its own worktree.
 - `message` (`JSON`): What the merge said when it did.
 
+### `POST /api/session/<id>/stop` result
+
+Stop the run; a stop that did not land is a 422.
+
+Source: `ui.web.server_post.post_stop`.
+
+- `ok` (`JSON`): Whether the stop landed.
+- `message` (`JSON`): What the stop did, when it landed.
+- `how` (`JSON`): `stopped`, `killed`, `requested`, `after_turn`, `dead` (no answer and nothing left to signal) or `children_stopped` (the run had ended, its live children were stopped) when it landed; `not_live` or `failed` when it did not.
+- `error` (`JSON`): Why it did not.
+
 ### Web POST result fields
 
 Source: `ui.web.server_post.route_post`.

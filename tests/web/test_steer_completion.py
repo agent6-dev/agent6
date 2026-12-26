@@ -43,7 +43,7 @@ def test_help_opens_locally_with_the_same_rows_as_completion() -> None:
 def test_a_typed_stop_posts_the_one_stop() -> None:
     """`/stop` in the web composer calls the stop route, not a steer text."""
     assert "if (text === '/stop') {" in page.CLIENT_JS
-    assert "postJSON('/api/session/' + encodeURIComponent(id) + '/stop', {})" in page.CLIENT_JS
+    assert "postStop('/api/session/' + encodeURIComponent(id))" in page.CLIENT_JS
 
 
 def test_the_client_copies_only_the_spinner() -> None:

@@ -189,7 +189,7 @@ function makeComposer(id) {
     if (text === '/stop') {
       // The typed stop is already deliberate; the Stop button asks for confirmation.
       if (finished) { toast('nothing to stop: the session is not live', true); return; }
-      return postJSON('/api/session/' + encodeURIComponent(id) + '/stop', {})
+      return postStop('/api/session/' + encodeURIComponent(id))
         .then(() => clearDraft())
         .catch(err => toast(err.message, true));
     }

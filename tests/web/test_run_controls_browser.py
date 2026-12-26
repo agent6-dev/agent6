@@ -345,3 +345,57 @@ def test_stop_palette_label_has_no_icon_spacing(
     option = page.get_by_role("option", name=re.compile("Stop now"))
     assert option.locator("span").first.text_content() == "Stop now…"
     assert not errors
+
+
+_STOPS = {
+    "stopped": "live stopped",
+    "killed": "live did not answer within 5s: its worker killed, and resume continues it",
+    "requested": "live stop requested",
+    "after_turn": "live stops after its current turn",
+    "dead": "live did not answer within 5s and nothing of it is left to signal; it reads dead",
+    "children_stopped": "live is already passed; its 1 live child stopped",
+    "not_live": "live is already passed; nothing to stop",
+    "failed": "could not write the stop request for live: disk full",
+}
+
+
+@pytest.mark.parametrize("way", ["button", "typed"])
+@pytest.mark.parametrize("how", _STOPS)
+def test_the_page_says_what_a_stop_did(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, how: str, way: str
+) -> None:
+    """A worker that was killed or left nothing to signal ended without a word on the page.
+
+    The page's own stream announces a stop that the session answered, so its reply adds nothing.
+    """
+    from playwright import sync_api
+
+    session_logs.write_run(tmp_path, "live", [], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/live")
+    ok, said = how not in {"not_live", "failed"}, _STOPS[how]
+    reply = {"ok": ok, "message" if ok else "error": said, "how": how}
+    page.route(
+        "**/api/session/live/stop",
+        lambda route: route.fulfill(json=reply, status=200 if ok else 422),
+    )
+    entry = page.locator(".composer textarea")
+    with page.expect_response("**/api/session/live/stop"):
+        if way == "button":
+            page.get_by_role("button", name="Stop now…").click()
+            question = page.get_by_role("alertdialog", name="Stop this session?")
+            question.get_by_role("button", name="Stop now", exact=True).click()
+        else:
+            entry.fill("/stop")
+            entry.press("Escape")
+            entry.press("Enter")
+    toasts = page.locator("#toasts .toast")
+    if how == "stopped":
+        page.wait_for_timeout(300)
+        sync_api.expect(toasts).to_have_count(0)
+    else:
+        sync_api.expect(toasts).to_have_text([re.compile(re.escape(said))])
+        sync_api.expect(page.locator("#toasts .toast.bad")).to_have_count(0 if ok else 1)
+    if way == "typed":  # a line that did nothing stays to be sent again
+        sync_api.expect(entry).to_have_value("" if ok else "/stop")
+    assert [e for e in errors if "422" not in e] == []

@@ -418,7 +418,7 @@ def resume_run(
     return (err == ""), (err or "resuming")
 
 
-def stop_run(cwd: pathlib.Path, session_id: str, *, after_turn: bool) -> tuple[bool, str]:
+def stop_run(cwd: pathlib.Path, session_id: str, *, after_turn: bool) -> stop.StopOutcome:
     """Stop a run now, or after the current turn's tool results and auto-commit.
 
     Args:
@@ -427,13 +427,12 @@ def stop_run(cwd: pathlib.Path, session_id: str, *, after_turn: bool) -> tuple[b
         after_turn: Let the current turn finish first.
 
     Returns:
-        Whether the stop landed, and the message.
+        What the stop did.
     """
     session_dir = model.session_dir_for(cwd, session_id)
     if session_dir is None:
-        return False, f"no session {session_id!r}"
-    out = stop.stop_session(session_dir, after_turn=after_turn)
-    return out.ok, out.message
+        return stop.StopOutcome(session_id, False, "not_live", f"no session {session_id!r}")
+    return stop.stop_session(session_dir, after_turn=after_turn)
 
 
 def stop_child(cwd: pathlib.Path, session_id: str, child: str) -> tuple[bool, str]:

@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "788fbc4bba42f1d64e1cc819dcf20a3f96d793e3043d55fe81c3db8db2a690a0"
+PAGE_SHA256 = "9ae95b3c02f4e762e36106debb51be9ffc14324a93c5715ed99bcf726293a19d"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -694,7 +694,7 @@ def test_a_stop_is_announced_once_by_the_run_stream() -> None:
     setup = """
 const navigator = {}, phoneLayout = {addEventListener() {}};
 const confirmDialog = async () => true;
-const postJSON = async () => ({message: 'one stopped'});
+const postJSON = async () => ({message: 'one stopped', how: 'stopped'});
 """
     scenario = """
 const assert = require('node:assert/strict');

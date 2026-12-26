@@ -314,14 +314,19 @@ def route_session_post(handler: server._Handler, session_id: str, verb: str) -> 
             config_paths=handler.config_paths,
             images=server_bodies.encoded(rb.images),
         )
-    elif verb in ("stop", "stop_child"):
-        ok, msg = stop_post(handler, session_id, verb)
-    elif verb == "compact":
+    elif verb == "stop":
+        post_stop(handler, session_id)
+        return
+    elif verb == "stop_child":
+        cb = server_bodies.StopChildBody.model_validate(handler.read_body())
+        ok, msg = actions.stop_child(handler.cwd, session_id, cb.child)
+    elif verb in ("compact", "clear"):
         handler.read_body()
-        ok, msg = actions.compact_run(handler.cwd, session_id)
-    elif verb == "clear":
-        handler.read_body()
-        ok, msg = actions.steer(handler.cwd, session_id, "/clear")
+        ok, msg = (
+            actions.compact_run(handler.cwd, session_id)
+            if verb == "compact"
+            else actions.steer(handler.cwd, session_id, "/clear")
+        )
     elif verb == "remove":
         handler.read_body()
         ok, msg = actions.remove_session(handler.cwd, session_id, handler.config_paths)
@@ -356,22 +361,27 @@ def question_post(handler: server._Handler, session_id: str, verb: str) -> tuple
     return actions.answer_question(handler.cwd, session_id, qb.id, qb.answers)
 
 
-def stop_post(handler: server._Handler, session_id: str, verb: str) -> tuple[bool, str]:
-    """Stop the run, or one child of it.
+def post_stop(handler: server._Handler, session_id: str) -> None:
+    """Stop the run; a stop that did not land is a 422.
+
+    Attributes:
+        ok: Whether the stop landed.
+        message: What the stop did, when it landed.
+        error: Why it did not.
+        how: `stopped`, `killed`, `requested`, `after_turn`, `dead` (no answer and nothing left to
+            signal) or `children_stopped` (the run had ended, its live children were stopped) when
+            it landed; `not_live` or `failed` when it did not.
 
     Args:
         handler: The current request handler.
         session_id: The run.
-        verb: `stop` stops the run; `stop_child` stops the child its body names.
-
-    Returns:
-        Whether the stop landed, and the message or the refusal.
     """
-    if verb == "stop_child":
-        cb = server_bodies.StopChildBody.model_validate(handler.read_body())
-        return actions.stop_child(handler.cwd, session_id, cb.child)
-    sb = server_bodies.StopBody.model_validate(handler.read_body())
-    return actions.stop_run(handler.cwd, session_id, after_turn=sb.after_turn)
+    body = server_bodies.StopBody.model_validate(handler.read_body())
+    out = actions.stop_run(handler.cwd, session_id, after_turn=body.after_turn)
+    if out.ok:
+        handler.send_json({"ok": True, "message": out.message, "how": out.how})
+    else:
+        handler.send_json({"ok": False, "error": out.message, "how": out.how}, status=422)
 
 
 def session_git_verb(handler: server._Handler, session_id: str, verb: str) -> None:

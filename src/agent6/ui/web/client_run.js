@@ -1,13 +1,17 @@
 // --- run dashboard -----------------------------------------------------------
+// Stop the watched session, and say what the stop did: its stream announces only one it answered.
+async function postStop(base, body = {}) {
+  const d = await postJSON(base + '/stop', body);
+  if (d.how !== 'stopped') toast(d.message);
+}
 // Stop the session at `base`, or one child of it: a queued child has no session of its own to post to.
 async function stopRun(base, child, queued) {
   const what = queued ? child + ' is queued. Its parent cancels it before it starts, or stops it if it has started by then.'
     : 'This stops the session and its live descendants. A worker that does not stop within 5 seconds is killed.';
   if (!await confirmDialog('Stop ' + (child || 'this session') + '?', what, 'Stop now', true)) return;
   try {
-    const d = child ? await postJSON(base + '/stop_child', { child }) : await postJSON(base + '/stop', {});
-    // The stream announces the watched session's end, not its children's.
-    if (child) toast(d.message || 'stopped');
+    if (child) toast((await postJSON(base + '/stop_child', { child })).message);
+    else await postStop(base);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -69,7 +73,7 @@ async function renderRun(id, opts, gen) {
     const turnBtn = el('button', null, 'Stop after turn…');
     turnBtn.onclick = async () => {
       if (!await confirmDialog(...stopTurnConfirm, true)) return;
-      try { const d = await postJSON('/api/session/' + encodeURIComponent(id) + '/stop', { after_turn: true }); toast(d.message || 'stopping after the current turn'); }
+      try { await postStop('/api/session/' + encodeURIComponent(id), { after_turn: true }); }
       catch (e) { toast(e.message, true); }
     };
     const compactBtn = el('button', null, 'Compact context');

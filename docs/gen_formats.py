@@ -405,6 +405,7 @@ WEB = (
     Producer("ui.web.server", "_Handler._send_sign_in_required", "Web API sign-in refusal"),
     Producer("ui.web.server_post", "ok_or_err", "Web POST result envelope"),
     Producer("ui.web.server_post", "post_merge", "`POST /api/session/<id>/merge` result"),
+    Producer("ui.web.server_post", "post_stop", "`POST /api/session/<id>/stop` result"),
     Producer("ui.web.server_post", "route_post", "Web POST result fields", caption=False),
     Producer("ui.web.server_post", "route_composer_post", "Composer POST result fields"),
     Producer("ui.web.actions", "fork_run", "`/api/session/<id>/fork` result"),

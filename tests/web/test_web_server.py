@@ -447,6 +447,7 @@ def test_stop_after_turn_and_compact_drop_markers_on_a_live_run(
     status, data = _post(port, "/api/session/run-m/stop", {"after_turn": True})
     assert status == 200 and data["ok"] is True
     assert "after its current turn" in str(data["message"])
+    assert data["how"] == "after_turn"
     assert (runs / "stop.request").exists() and not (runs / "steer.answer").exists()
     status, data = _post(port, "/api/session/run-m/compact", {})
     assert status == 200 and data["ok"] is True
@@ -470,7 +471,7 @@ def test_stop_now_lands_only_the_request_and_reports_the_run_stopped(
     try:
         status, data = _post(port, "/api/session/run-n/stop", {})
         assert status == 200 and data["ok"] is True
-        assert str(data["message"]) == "run-n stopped"
+        assert (data["message"], data["how"]) == ("run-n stopped", "stopped")
         assert not (runs / "steer.answer").exists()
         assert (runs / "stop.request").exists()
         worker.wait(timeout=3.0)
@@ -487,6 +488,7 @@ def test_stop_refused_on_a_dead_run(
     status, data = _post(port, "/api/session/run-d/stop", {})
     assert status == 422
     assert "nothing to stop" in str(data["error"])
+    assert data["how"] == "not_live"
 
 
 def test_stop_rejects_a_non_boolean_after_turn(
@@ -534,6 +536,7 @@ def test_stop_that_cannot_write_the_marker_is_refused(
     finally:
         runs.chmod(0o700)
     assert status == 422 and "could not write the stop request" in str(data["error"])
+    assert data["how"] == "failed"
 
 
 def test_session_payload_names_the_ref_holding_the_commits(
