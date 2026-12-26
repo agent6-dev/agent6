@@ -675,6 +675,7 @@ depends_on = [
   # The model picker offers the routes every other front-end's picker offers.
   "agent6.models.choices",
   "agent6.models.validate",  # a `/parallel` spec is refused before its run, as the web refuses it
+  "agent6.operator_input",
   "agent6.paths",
   "agent6.portable",
   "agent6.providers",  # check a bound grant without refreshing it, or sign out the launch default

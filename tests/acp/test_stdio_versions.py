@@ -139,9 +139,10 @@ class _Editor:
     def notify(self, method: str, params: Frame) -> None:
         self._write({"method": method, "params": params})
 
-    def _write(self, message: Frame) -> None:
+    def _write(self, *messages: Frame) -> None:
         assert self._proc.stdin is not None
-        self._proc.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
+        lines = [json.dumps({"jsonrpc": "2.0", **message}) + "\n" for message in messages]
+        self._proc.stdin.write("".join(lines).encode())
 
     def until(self, done: Callable[[Frame], bool]) -> list[Frame]:
         """Read frames until one satisfies `done`; return those read, each schema-checked."""
@@ -1136,6 +1137,11 @@ def _gate_at_start(config_path: pathlib.Path) -> None:
 def _gated_turn(editor: _Editor, session: str, text: str, *, cancel: bool = False) -> None:
     """Run one prompt, cancelled at the approval its start gate asks for or allowed there."""
     prompt = editor.send("session/prompt", {"sessionId": session, "prompt": _text(text)})
+    _end_gated(editor, session, prompt, cancel=cancel)
+
+
+def _end_gated(editor: _Editor, session: str, prompt: int, *, cancel: bool = False) -> None:
+    """Read up to the end of a prompt's turn, answering the approval its start gate asks for."""
     while True:
         frame = editor.until(
             lambda f: (
@@ -1194,6 +1200,14 @@ def test_a_v1_editor_gets_no_command_list_it_already_holds(
         assert sent(other) == [later]
 
 
+def _rows(repo: pathlib.Path, run: str, kind: str) -> list[Frame]:
+    """Return the rows of one type in a run's journal."""
+    saved = layout.session_layout(paths.state_dir(repo), run)
+    assert saved is not None
+    journal = map(json.loads, saved.logs_path.read_text().splitlines())
+    return [row for row in journal if row["type"] == kind]
+
+
 @pytest.mark.parametrize("scripted", ["ask"], indirect=True)
 @pytest.mark.parametrize("version", [1, 2])
 def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(
@@ -1205,18 +1219,11 @@ def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(
     _gate_at_start(tmp_path / "config.toml")
     editor = connect(version)
     held = _open(editor, repo)
-
-    def rows(run: str, kind: str) -> list[Frame]:
-        saved = layout.session_layout(paths.state_dir(repo), run)
-        assert saved is not None
-        journal = map(json.loads, saved.logs_path.read_text().splitlines())
-        return [row for row in journal if row["type"] == kind]
-
     _gated_turn(editor, held, "First.", cancel=True)
     _gated_turn(editor, held, "Second.", cancel=True)
     _gated_turn(editor, held, "Third.")
-    (replaced,) = rows(held, "session.replaced")
-    (again,) = rows(replaced["new_session_id"], "session.replaced")
+    (replaced,) = _rows(repo, held, "session.replaced")
+    (again,) = _rows(repo, replaced["new_session_id"], "session.replaced")
     last = again["new_session_id"]
     assert replaced.keys() == {"ts", "type", "event_id", "new_session_id"}
     editor.close()
@@ -1232,8 +1239,75 @@ def test_the_first_id_reaches_the_run_that_replaced_it_after_a_restart(
     assert {f["params"]["sessionId"] for f in restarted.frames if "params" in f} == {held}
 
     _gated_turn(restarted, held, "Fourth.")
-    assert [row["steer"] for row in rows(last, "session.resume")] == ["Fourth."]
-    assert not rows(last, "session.replaced"), "a run with a resume point goes on"
+    assert [row["steer"] for row in _rows(repo, last, "session.resume")] == ["Fourth."]
+    assert not _rows(repo, last, "session.replaced"), "a run with a resume point goes on"
+
+
+@pytest.mark.parametrize("scripted", ["ask"], indirect=True)
+def test_a_prompt_sent_after_a_cancel_runs_when_the_cancelled_run_has_ended(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """It got its `messageId`, then nothing ran, and after a restart the thread was gone."""
+    provider, connect = scripted
+    repo = tmp_path / "repo"
+    _gate_at_start(tmp_path / "config.toml")
+    editor = connect(2)
+    held = _open(editor, repo)
+
+    def prompt(text: str) -> int:
+        return editor.send("session/prompt", {"sessionId": held, "prompt": _text(text)})
+
+    first = prompt("First.")
+    editor.until(lambda f: f.get("method") == "session/request_permission")
+    second = prompt("Second.")
+    editor.until(lambda f: f.get("id") == second)
+    editor.notify("session/cancel", {"sessionId": held})
+    third = prompt("Third.")
+    editor.until(_idle)
+    _end_gated(editor, held, third)
+    ends = [u for u in _updates(editor.frames, "state_update") if u["state"] == "idle"]
+    assert [end["stopReason"] for end in ends] == ["cancelled", "end_turn"]
+    shown = [(u["content"], u["messageId"]) for u in _updates(editor.frames, "user_message")]
+    sent = (("First.", first), ("Second.", second), ("Third.", third))
+    assert shown == [(_text(text), steered_id(editor.frames, req)) for text, req in sent]
+    assert len(provider.requests) == 1 and "Third." in provider.requests[0]
+    assert "Second." not in provider.requests[0], "the cancel ended it with the first one"
+    (replaced,) = _rows(repo, held, "session.replaced")
+    (started,) = _rows(repo, replaced["new_session_id"], "session.start")
+    assert (started["user_task"], started["message_id"]) == ("Third.", shown[2][1])
+    editor.close()
+
+    restarted = connect(2)
+    restarted.reply_to(restarted.send("initialize", {"protocolVersion": 2}))
+    params = {"sessionId": held, "cwd": str(repo), "replayFrom": {"type": "start"}}
+    assert "result" in restarted.reply_to(restarted.send("session/resume", params))
+    replayed = _updates(restarted.frames, "user_message")
+    assert [(u["content"], u["messageId"]) for u in replayed] == shown[2:]
+
+
+@pytest.mark.parametrize("scripted", ["ask"], indirect=True)
+def test_a_v1_session_refuses_a_prompt_until_its_cancelled_run_has_ended(
+    scripted: tuple[_Provider, Callable[[int], _Editor]], tmp_path: pathlib.Path
+) -> None:
+    """No v1 prompt can wait: each one sent during a run is refused, a cancelled run's too."""
+    _provider, connect = scripted
+    _gate_at_start(tmp_path / "config.toml")
+    editor = connect(1)
+    session = _open(editor, tmp_path / "repo")
+    first = editor.send("session/prompt", {"sessionId": session, "prompt": _text("First.")})
+    editor.until(lambda f: f.get("method") == "session/request_permission")
+    late = {"sessionId": session, "prompt": _text("Second.")}
+    before = editor.reply_to(editor.send("session/prompt", late))
+    # In one write, so that the prompt is read before the cancelled run can end.
+    editor._write(
+        {"method": "session/cancel", "params": {"sessionId": session}},
+        {"id": "after", "method": "session/prompt", "params": late},
+    )
+    frames = editor.until(lambda f: f.get("id") == first)
+    after = next(f for f in frames if f.get("id") == "after")
+    refused = {"code": -32602, "message": "that session already has a prompt in flight"}
+    assert before["error"] == after["error"] == refused
+    assert frames[-1]["result"] == {"stopReason": "cancelled"}
 
 
 @pytest.mark.parametrize("version", [1, 2])

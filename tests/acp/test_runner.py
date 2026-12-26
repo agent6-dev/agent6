@@ -2446,6 +2446,65 @@ def test_a_run_is_replaced_only_once_the_next_one_is_recorded(
     assert replaced_by(second) == session.session_id != second and replaced_by("s") == second
 
 
+def test_prompts_that_wait_for_a_failed_run_go_to_the_one_in_its_place(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They stayed in the queue of a run that nothing resumes, though the editor shows them."""
+    from agent6.sessions import ipc_steer
+    from agent6.ui.acp import prompt
+
+    monkeypatch.chdir(tmp_path)
+    state = tmp_path / "state"
+    found: list[list[str]] = []
+    written = True
+    submit = ipc_steer.submit_steer
+
+    def _state_dir(_cwd: pathlib.Path, **_k: object) -> pathlib.Path:
+        return state
+
+    def _submit(session_dir: pathlib.Path, text: str, **kw: Any) -> bool:
+        return (written or text != "and this") and submit(session_dir, text, **kw)
+
+    def queued(run_id: str) -> list[str]:
+        saved = sessions_layout.SessionLayout(state, run_id)
+        return [entry.text for entry in ipc_steer.queued_steers(saved.session_dir)]
+
+    def _run_task(*_a: object, session_id: str, **_kw: object) -> int:
+        found.append(queued(session_id))
+        layout = sessions_layout.SessionLayout(state, session_id)
+        layout.ensure()
+        layout.manifest_path.write_text("{}", encoding="utf-8")
+        if len(found) == 1:
+            for text in ("also this", "and this"):
+                turn = prompt.Turn(lambda _end: None, message_id=f"id of {text}")
+                prompt.steer(session, state, text, turn=turn)
+            web = ipc_steer.QueuedSteer(text="from the web")
+            assert ipc_steer.queue_steer(layout.session_dir, web)
+            # The run had the first of them in its slot as it failed.
+            assert ipc_steer.promote_queued_steer(layout.session_dir)
+        return 1
+
+    monkeypatch.setattr(paths, "state_dir", _state_dir)
+    monkeypatch.setattr(ipc_steer, "submit_steer", _submit)
+    monkeypatch.setattr(session_setup, "load_session_config", _loaded)
+    monkeypatch.setattr(run, "run_task", _run_task)
+    bridge = runner.RunBridge(server=acp_server.ACPServer(stdin=io.BytesIO(), stdout=io.BytesIO()))
+    session = session_mod.Session(acp_id="s", cwd=tmp_path)
+
+    with pytest.raises(rpc.RpcError, match="the run stopped"):
+        bridge.run(session, "first")
+    written = False
+    with pytest.raises(rpc.RpcError, match="could not write the steer request"):
+        bridge.run(session, "second")
+    assert len(found) == 1 and queued("s") == ["and this", "from the web"]
+    written = True
+    with pytest.raises(rpc.RpcError, match="the run stopped"):
+        bridge.run(session, "third")
+    assert session.session_id != "s"
+    assert found == [[], ["also this", "and this"]], "in order, one refused write or not"
+    assert queued("s") == ["from the web"], "another surface's steer stays there"
+
+
 def test_an_edits_journaled_paths_reach_the_editor_as_locations(tmp_path: pathlib.Path) -> None:
     """An edit's tool_call_update carries each journaled path, absolute, so the editor follows."""
     from agent6.sessions import event_log

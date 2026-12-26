@@ -168,7 +168,7 @@ def project(  # noqa: PLR0912
             ids.feed(event)
             if event_type in journal_types.SESSION_START_EVENTS:
                 announced.execution_id = str(event.get("execution_id") or "")
-                if session.turn is not None:
+                if session.turn is not None and session.turn.message_id not in session.messages:
                     # The engine holds the prompt: recorded as its task, or queued as its steer.
                     session.turn.begin(prompt)
             heard(event_type)

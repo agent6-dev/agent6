@@ -489,6 +489,8 @@ class RunBridge:
                 reserved = session.acp_id
                 taken = sessions_layout.session_layout(state_dir, reserved) is not None
                 session.session_id = id.unused_session_id(state_dir, bucket) if taken else reserved
+            if session.replaces and (session.waiting or session.dropped):
+                self._bring_waiting(session)
             session.steerable = True
         if not self._runs.acquire(blocking=False):
             holder = self._running
@@ -519,6 +521,29 @@ class RunBridge:
             session.execution_id = ""
             self._running = None
             self._runs.release()
+
+    def _bring_waiting(self, session: acp_session.Session) -> None:
+        """Move the prompts that wait for the replaced run to the queue of the one in its place.
+
+        Those that a cancel has ended by now leave the old queue, and go nowhere.
+
+        Args:
+            session: The session, with the new run chosen and not started.
+
+        Raises:
+            RpcError: A prompt could not be written; it and those behind it stay in the old queue.
+            OSError: A prompt could not be taken off the old queue.
+        """
+        new = session.layout(agent6_paths.state_dir(session.cwd))
+        old = dataclasses.replace(new, session_id=session.replaces).session_dir
+        waiting = {sent.turn.message_id: sent for sent in session.waiting}
+        ipc_steer.demote_steer(old)
+        for entry in ipc_steer.queued_steers(old):
+            if (sent := waiting.get(entry.message_id)) is not None:
+                prompt.enqueue(new.session_dir, sent)
+            elif entry.message_id not in session.dropped:
+                continue  # another surface's
+            ipc_steer.withdraw_steer(old, entry.message_id)
 
     @contextlib.contextmanager
     def _telling_faults(self, session: acp_session.Session) -> Generator[None]:

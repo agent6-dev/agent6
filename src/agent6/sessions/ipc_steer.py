@@ -463,6 +463,26 @@ def queued_steers(session_dir: pathlib.Path) -> tuple[QueuedSteer, ...]:
     return tuple(entry for _, entry in queued_steer_files(session_dir))
 
 
+def withdraw_steer(session_dir: pathlib.Path, message_id: str) -> bool:
+    """Delete the inbox entry with a message id.
+
+    Args:
+        session_dir: The session directory.
+        message_id: The id the front-end gave the instruction.
+
+    Returns:
+        Whether the inbox held that entry.
+
+    Raises:
+        OSError: The entry cannot be deleted.
+    """
+    for path, entry in queued_steer_files(session_dir):
+        if entry.message_id == message_id:
+            path.unlink(missing_ok=True)
+            return True
+    return False
+
+
 def promote_queued_steer(session_dir: pathlib.Path) -> bool:
     """Move the inbox's oldest entry into a free slot; the worker calls this before it polls.
 

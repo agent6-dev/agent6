@@ -4,8 +4,11 @@
 
 from __future__ import annotations
 
+import base64
+import dataclasses
 import io
 import json
+import os
 import pathlib
 import threading
 import time
@@ -15,14 +18,22 @@ from typing import Any, override
 import pytest
 
 from agent6 import paths
-from agent6.app import run, stop
+from agent6.app import resume, resume_record, run, stop
 from agent6.app.session import setup as session_setup
-from agent6.sessions import event_log, ipc_requests, ipc_steer, journal, journal_operator
+from agent6.sessions import (
+    attachments,
+    event_log,
+    ipc_requests,
+    ipc_steer,
+    journal,
+    journal_operator,
+)
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.acp import model, prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from tests.acp import schema_check, test_runner, test_session_lifecycle
+from tests.unit import test_operator_images
 
 Frame = dict[str, Any]
 
@@ -263,17 +274,22 @@ def _steerable_run(
         sink.emit(journal.SessionStart(user_task=str(_a[1]), mode="run", execution_id="e1"))
         started.set()
         release.wait(timeout=10.0)
-        while ipc_steer.promote_queued_steer(saved.session_dir) or ipc_steer.steer_request_pending(
-            saved.session_dir
-        ):
-            text = ipc_steer.take_steer_answer(saved.session_dir) or ""
-            named = ipc_steer.take_steer_message_id(saved.session_dir)
-            ipc_steer.clear_steer_request(saved.session_dir)
-            sink.emit(journal_operator.SteerInjected(chars=len(text), text=text, message_id=named))
+        _take_steers(saved.session_dir, sink)
         sink.emit(journal.SessionStop(reason="finish_session", last_turn=1, execution_id="e1"))
         return 0
 
     return _run
+
+
+def _take_steers(session_dir: pathlib.Path, sink: event_log.EventSink) -> None:
+    """Read each queued steer as the loop does: into the slot, then into the conversation."""
+    while ipc_steer.promote_queued_steer(session_dir) or ipc_steer.steer_request_pending(
+        session_dir
+    ):
+        text = ipc_steer.take_steer_answer(session_dir) or ""
+        named = ipc_steer.take_steer_message_id(session_dir)
+        ipc_steer.clear_steer_request(session_dir)
+        sink.emit(journal_operator.SteerInjected(chars=len(text), text=text, message_id=named))
 
 
 def test_a_prompt_during_a_run_joins_the_steer_queue_and_is_answered_at_once(
@@ -322,6 +338,603 @@ def test_a_prompt_during_a_run_joins_the_steer_queue_and_is_answered_at_once(
     finally:
         release.set()
         wire.close()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Execution:
+    """What a stubbed execution found as it began.
+
+    Attributes:
+        run_id: Its run.
+        text: Its words: a new run's task, or the steer of a resume.
+        resumed: Whether it resumed the run.
+        waiting: The steers in the run's queue, oldest first.
+    """
+
+    run_id: str
+    text: str
+    resumed: bool
+    waiting: tuple[ipc_steer.QueuedSteer, ...]
+
+
+class _Executions:
+    """Stand in for `run_task` and `resume_task`.
+
+    A held one waits for `end`, and then ends as a cancelled one does: a run at work, a resume
+    in its setup, with its own steer unread. The others read their steers and finish at once.
+
+    Attributes:
+        begun: The executions, in order.
+        started: Released as each held one begins to wait.
+        end: Lets one held execution go.
+    """
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        cwd: pathlib.Path,
+        *,
+        held: tuple[int, ...] = (0,),
+        snapshot: bool = False,
+    ) -> None:
+        self.begun: list[_Execution] = []
+        self.started, self.end = threading.Semaphore(0), threading.Semaphore(0)
+        self._cwd, self._held, self._snapshot = cwd, held, snapshot
+        monkeypatch.setattr(run, "run_task", self._run)
+        monkeypatch.setattr(resume, "resume_task", self._resume)
+
+    def layout(self, run_id: str) -> sessions_layout.SessionLayout:
+        return sessions_layout.SessionLayout(paths.state_dir(self._cwd), run_id)
+
+    def queued(self, run_id: str) -> list[str]:
+        """Return the text of each steer in a run's queue."""
+        return [entry.text for entry in ipc_steer.queued_steers(self.layout(run_id).session_dir)]
+
+    def _run(self, _config: object, text: str, **kw: Any) -> int:
+        row = journal.SessionStart(user_task=text, mode="run", execution_id=kw["execution_id"])
+        holds, sink = self._begin(kw["session_id"], text, kw["frontend"], resumed=False)
+        sink.emit(row)
+        if holds:
+            self._hold()
+            # The loop moves its oldest steer into the slot each time it looks for one.
+            ipc_steer.promote_queued_steer(sink.path.parent)
+        return 130 if holds else self._finish(sink, row.execution_id)
+
+    def _resume(self, _layers: object, session_id: str, **kw: Any) -> int:
+        steer: str = kw["steer"]
+        row = journal.SessionResume(
+            session_id=session_id,
+            user_task="",
+            steer=steer,
+            mode="run",
+            turn=1,
+            messages=1,
+            execution_id=kw["execution_id"],
+        )
+        holds, sink = self._begin(session_id, steer, kw["frontend"], resumed=True)
+        resume_record.queue_resume_steer(
+            self.layout(session_id), steer, allow_task=False, reporter=kw["reporter"]
+        )
+        if holds:
+            self._hold()
+        sink.emit(row)
+        return 130 if holds else self._finish(sink, row.execution_id)
+
+    def _begin(
+        self, run_id: str, text: str, frontend: Any, *, resumed: bool
+    ) -> tuple[bool, event_log.EventSink]:
+        saved = self.layout(run_id)
+        saved.ensure()
+        waiting = ipc_steer.queued_steers(saved.session_dir)
+        self.begun.append(_Execution(run_id, text, resumed, waiting))
+        saved.manifest_path.write_text('{"version": 0, "mode": "run"}')
+        if self._snapshot:
+            (saved.session_dir / "loop_state.json").write_text("{}")
+        frontend.worker_registered()
+        return len(self.begun) - 1 in self._held, event_log.EventSink(saved.logs_path)
+
+    def _hold(self) -> None:
+        self.started.release()
+        assert self.end.acquire(timeout=10.0)
+
+    def _finish(self, sink: event_log.EventSink, execution_id: str) -> int:
+        _take_steers(sink.path.parent, sink)
+        stopped = journal.SessionStop(
+            reason="finish_session", last_turn=1, execution_id=execution_id
+        )
+        sink.emit(stopped)
+        return 0
+
+
+def _send(
+    wire: _Wire, session_id: str, text: str, req_id: int, *images: dict[str, str]
+) -> list[Frame]:
+    """Send a prompt and return the frames up to its reply, which names its message."""
+    blocks = [{"type": "text", "text": text}, *images]
+    params = {"sessionId": session_id, "prompt": blocks}
+    wire.send(id=req_id, method="session/prompt", params=params)
+    frames = wire.collect(lambda f: f.get("id") == req_id)
+    assert frames[-1]["result"]["messageId"]
+    return frames
+
+
+def _cancel(wire: _Wire, session_id: str) -> list[Frame]:
+    """Cancel, and return the frames up to the reply that shows the cancel was served."""
+    wire.send(method="session/cancel", params={"sessionId": session_id})
+    return _fence(wire)
+
+
+def _fence(wire: _Wire) -> list[Frame]:
+    """Return the frames up to the reply of a request, which is served after those before it."""
+    wire.send(id="fence", method="session/list", params={})
+    return wire.collect(lambda f: f.get("id") == "fence")
+
+
+def _texts(frames: list[Frame], kind: str) -> list[str]:
+    """Return the text of each message update of one kind."""
+    return [
+        update["content"][0]["text"].strip()
+        for frame in frames
+        if frame.get("method") == "session/update"
+        and (update := frame["params"]["update"])["sessionUpdate"] == kind
+    ]
+
+
+def _message_ids(frames: list[Frame]) -> dict[int, str]:
+    """Return the message id each prompt's reply named, by request; each is answered once."""
+    replies = [f for f in frames if isinstance(f.get("id"), int)]
+    ids = {f["id"]: str(f["result"]["messageId"]) for f in replies}
+    assert len(ids) == len(replies), "a prompt was answered twice"
+    return ids
+
+
+def _settled(wire: _Wire, session_id: str) -> None:
+    """Wait until the session's worker is gone, so nothing can start by itself after it."""
+    assert wire.server.sessions is not None
+    worker = wire.server.sessions.get({"sessionId": session_id}).thread
+    assert worker is not None
+    worker.join(timeout=5.0)
+    assert not worker.is_alive()
+
+
+_WENT_ON = [("running", None), ("idle", "cancelled"), ("running", None), ("idle", "end_turn")]
+
+
+@pytest.mark.parametrize("snapshot", [False, True], ids=["no-resume-point", "resume-point"])
+@pytest.mark.parametrize("after", [("then this",), ("then this", "and this")], ids=["one", "two"])
+def test_a_prompt_that_waits_when_a_cancelled_run_ends_starts_the_next_run(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    after: tuple[str, ...],
+    snapshot: bool,
+) -> None:
+    """Sent after `session/cancel` and before `idle`, it got its `messageId` and never ran."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd, snapshot=snapshot)
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        frames = _send(wire, session, "the long one", 3) + _cancel(wire, session)
+        for req_id, text in enumerate(after, start=4):
+            frames += _send(wire, session, text, req_id)
+        executions.end.release()
+        frames += wire.collect(_idle(session)) + wire.collect(_idle(session))
+    finally:
+        executions.end.release()
+        wire.close()
+    assert _states(frames, session) == _WENT_ON
+    assert _texts(frames, "user_message") == ["the long one", *after], "each is shown once"
+    ids = _message_ids(frames)
+    _first, second = executions.begun
+    waiting = [(entry.text, entry.message_id) for entry in second.waiting]
+    sent = [(text, ids[req_id]) for req_id, text in enumerate(after, start=4)]
+    told = f"[agent6] run {session} left no resume point; this prompt starts a new run"
+    if snapshot:
+        assert (second.run_id, second.text, second.resumed) == (session, after[-1], True)
+        assert waiting == sent[:-1], "the resumed run reads the earlier one first"
+        assert told not in _texts(frames, "agent_message")
+    else:
+        assert (second.run_id == session, second.text, second.resumed) == (False, after[0], False)
+        assert waiting == sent[1:], "the later one follows the one that started the run"
+        assert _texts(frames, "agent_message").count(told) == 1
+
+
+def test_a_waiting_prompts_image_is_stored_in_the_run_that_takes_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A queue entry names an image by its digest, in the attachments of its own run."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd)
+    raw = test_operator_images.png(7)
+    data = base64.b64encode(raw).decode("ascii")
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        _send(wire, session, "the long one", 3)
+        _cancel(wire, session)
+        _send(wire, session, "then this", 4)
+        image = {"type": "image", "mimeType": "image/png", "data": data}
+        _send(wire, session, "and match this", 5, image)
+        executions.end.release()
+        wire.collect(_idle(session))
+        wire.collect(_idle(session))
+    finally:
+        executions.end.release()
+        wire.close()
+    second = executions.begun[1]
+    (entry,) = second.waiting
+    (ref,) = entry.images
+    assert second.run_id != session and entry.text == f"and match this\n\n[{ref.label()}]"
+    assert attachments.load(executions.layout(second.run_id).session_dir, ref).data == raw
+
+
+@pytest.mark.parametrize("snapshot", [False, True], ids=["no-resume-point", "resume-point"])
+def test_a_cancel_ends_what_was_sent_before_it_and_not_what_comes_after(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, snapshot: bool
+) -> None:
+    """The one `idle` with `cancelled` was false of a prompt that still waited in the queue."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd, snapshot=snapshot)
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        frames = _send(wire, session, "the long one", 3)
+        frames += _send(wire, session, "no longer this", 4)
+        # Another surface's steer is no prompt of this editor.
+        entry = ipc_steer.QueuedSteer(text="from the web")
+        assert ipc_steer.queue_steer(executions.layout(session).session_dir, entry)
+        frames += _cancel(wire, session) + _send(wire, session, "but this", 5)
+        executions.end.release()
+        frames += wire.collect(_idle(session)) + wire.collect(_idle(session))
+    finally:
+        executions.end.release()
+        wire.close()
+    assert _states(frames, session) == _WENT_ON
+    assert len(_message_ids(frames)) == 3
+    _first, second = executions.begun
+    assert (second.text, second.resumed) == ("but this", snapshot)
+    shown = ["the long one", "no longer this", "but this"]
+    if snapshot:
+        assert second.waiting == (entry,), "the web's steer stayed, and the resumed run reads it"
+        assert _texts(frames, "user_message") == [*shown, entry.text]
+    else:
+        assert second.waiting == () and executions.queued(session) == [entry.text]
+        assert _texts(frames, "user_message") == shown
+
+
+def test_a_prompt_sent_before_a_cancel_never_runs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run that the next prompt resumed read it first, though the editor read `cancelled`."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd, snapshot=True)
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        frames = _send(wire, session, "the long one", 3)
+        # The run moves the first of them into its slot; the second stays in the inbox.
+        frames += _send(wire, session, "no longer this", 4) + _send(wire, session, "nor this", 5)
+        frames += _cancel(wire, session)
+        executions.end.release()
+        frames += wire.collect(_idle(session))
+        _settled(wire, session)
+        assert len(executions.begun) == 1, "nothing starts by itself"
+        assert not executions.queued(session)
+        assert not ipc_steer.steer_answer_written(executions.layout(session).session_dir)
+        frames += _send(wire, session, "something else", 6) + wire.collect(_idle(session))
+    finally:
+        executions.end.release()
+        wire.close()
+    assert _states(frames, session) == _WENT_ON
+    assert executions.begun[1] == _Execution(session, "something else", True, ())
+
+
+@pytest.mark.parametrize("started", [False, True], ids=["before-its-run", "during-its-run"])
+def test_a_second_cancel_stops_the_prompt_that_went_on(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, started: bool
+) -> None:
+    """It ends the prompt that went on, before or after its run starts, and those behind it."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd, held=(0, 1))
+    checked, go = threading.Event(), threading.Event()
+
+    def _check(_session: acp_session.Session, text: str) -> None:
+        if text == "then this" and not started:
+            checked.set()
+            assert go.wait(timeout=10.0)
+
+    wire = _Wire()
+    assert wire.server.sessions is not None
+    monkeypatch.setattr(wire.server.sessions, "check", _check)
+    try:
+        session = wire.new_session(cwd)
+        frames = _send(wire, session, "the long one", 3) + _cancel(wire, session)
+        frames += _send(wire, session, "then this", 4) + _send(wire, session, "and this", 5)
+        assert executions.started.acquire(timeout=5.0)
+        executions.end.release()
+        frames += wire.collect(_idle(session))
+        assert executions.started.acquire(timeout=5.0) if started else checked.wait(timeout=5.0)
+        frames += _cancel(wire, session)
+        go.set()
+        executions.end.release()
+        frames += wire.collect(_idle(session))
+        _settled(wire, session)
+    finally:
+        go.set()
+        executions.end.release(2)
+        wire.close()
+    assert _states(frames, session) == [("running", None), ("idle", "cancelled")] * 2
+    assert [execution.text for execution in executions.begun] == (
+        ["the long one", "then this"] if started else ["the long one"]
+    )
+    assert len(_message_ids(frames)) == 3
+    last = executions.begun[-1]
+    assert [entry.text for entry in last.waiting] == (["and this"] if started else [])
+    assert not executions.queued(session) + executions.queued(last.run_id), "it ended that too"
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+@pytest.mark.parametrize("by", ["session/close", "end of input"])
+def test_a_closed_conversation_starts_no_waiting_prompt(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, by: str, cancelled: bool
+) -> None:
+    """An editor that left gets no new run; what no cancel has ended stays on disk."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd)
+    wire = _Wire()
+    sessions = wire.server.sessions
+    assert sessions is not None
+    ending, cancel = threading.Event(), sessions.cancel
+
+    def _cancelling(current: acp_session.Session, **kw: Any) -> None:
+        cancel(current, **kw)
+        ending.set()
+
+    session = wire.new_session(cwd)
+    current = sessions.get({"sessionId": session})
+    try:
+        _send(wire, session, "the long one", 3)
+        _send(wire, session, "first this", 4)
+        if cancelled:
+            _cancel(wire, session)
+        _send(wire, session, "then this", 5)
+        monkeypatch.setattr(sessions, "cancel", _cancelling)
+        if by == "session/close":
+            wire.send(id=6, method="session/close", params={"sessionId": session})
+        else:
+            os.close(wire._in_w)
+        assert ending.wait(timeout=5.0)
+        executions.end.release()
+        frames = wire.collect(_idle(session))
+        assert current.thread is not None
+        current.thread.join(timeout=5.0)
+        assert not current.thread.is_alive()
+    finally:
+        executions.end.release()
+        if by == "session/close":
+            wire.close()
+        else:
+            wire._thread.join(timeout=5.0)
+    assert _states(frames, session) == [("idle", "cancelled")]
+    assert len(executions.begun) == 1
+    waiting = ["then this"] if cancelled else ["first this", "then this"]
+    assert executions.queued(session) == waiting
+
+
+def test_a_waiting_prompt_that_no_execution_takes_reports_its_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It was answered long ago, so its `idle` says why; the prompt behind it does not follow."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd)
+
+    def _check(_session: acp_session.Session, text: str) -> None:
+        if text == "not this":
+            raise rpc.RpcError(rpc.INVALID_PARAMS, "no execution takes it")
+
+    wire = _Wire()
+    assert wire.server.sessions is not None
+    monkeypatch.setattr(wire.server.sessions, "check", _check)
+    try:
+        session = wire.new_session(cwd)
+        frames = _send(wire, session, "the long one", 3) + _cancel(wire, session)
+        frames += _send(wire, session, "not this", 4) + _send(wire, session, "later this", 5)
+        executions.end.release()
+        frames += wire.collect(_idle(session)) + wire.collect(_idle(session))
+        _settled(wire, session)
+        assert len(executions.begun) == 1
+        refused = frames[-1]["params"]["update"]
+        assert _states(frames, session) == [*_WENT_ON[:3], ("idle", "error")]
+        assert refused["error"] == {"code": -32602, "message": "no execution takes it"}
+        frames += _send(wire, session, "go on", 6) + wire.collect(_idle(session))
+    finally:
+        executions.end.release()
+        wire.close()
+    assert len(_message_ids(frames)) == 4
+    second = executions.begun[1]
+    assert (second.text, [entry.text for entry in second.waiting]) == ("go on", ["later this"])
+
+
+@pytest.mark.parametrize("by_id", [False, True])
+def test_a_prompt_behind_a_cancelled_one_starts_the_run_that_was_never_recorded(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, by_id: bool
+) -> None:
+    """A prompt cancelled in the wait for another session's run left those behind it unrun.
+
+    `$/cancel_request` withdraws one request, so what was sent before it goes on too.
+    """
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd)
+    # The held prompt sees its cancel when the first run ends, after every message is served.
+    monkeypatch.setattr(runner, "QUEUE_POLL_S", 10.0)
+    wire = _Wire()
+    try:
+        first = wire.new_session(cwd)
+        wire.send(id=9, method="session/new", params={"cwd": str(cwd)})
+        second = str(wire.recv()["result"]["sessionId"])
+        _send(wire, first, "the long one", 3)
+        wire.prompt(second, "the held one", req_id=4)
+        frames = wire.collect(lambda f: "waiting: session" in json.dumps(f))
+        if not by_id:
+            frames += _cancel(wire, second)
+        frames += _send(wire, second, "then this", 5) + _send(wire, second, "and this", 6)
+        if by_id:
+            wire.send(method="$/cancel_request", params={"requestId": 4})
+            frames += _fence(wire)
+        executions.end.release()
+        frames += wire.collect(_idle(second)) + wire.collect(_idle(second))
+    finally:
+        executions.end.release()
+        wire.close()
+    assert _states(frames, second) == _WENT_ON
+    refused = next(f for f in frames if f.get("id") == 4)
+    assert refused["error"]["code"] == -32800, "its message was never added"
+    last = executions.begun[-1]
+    assert (last.run_id, last.text, last.resumed) == (second, "then this", False)
+    assert [entry.text for entry in last.waiting] == ["and this"]
+    assert "left no resume point" not in json.dumps(frames)
+
+
+@pytest.mark.parametrize(
+    ("version", "by", "read"),
+    [
+        (1, "session/cancel", ["no longer this"]),
+        (1, "$/cancel_request", ["no longer this"]),
+        (1, "session/close", ["no longer this"]),
+        (2, "session/cancel", []),
+        (2, "$/cancel_request", []),
+        (2, "session/close", ["no longer this"]),
+    ],
+)
+def test_only_a_v2_cancel_ends_a_follow_up_that_its_run_has_not_read(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: int,
+    by: str,
+    read: list[str],
+) -> None:
+    """A resume queues its own prompt too, and reads it at its first turn, after its setup.
+
+    A close ends nothing that waits, and v1 keeps what it did: the next run reads it first.
+    """
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd, held=(1,), snapshot=True)
+    wire = _Wire() if version == 2 else test_runner._Wire()
+    try:
+        session = wire.new_session(cwd)
+
+        def until(done: Callable[[Frame], bool]) -> None:
+            while not done(wire.recv()):
+                pass
+
+        def ended(req_id: int) -> Callable[[Frame], bool]:
+            return _idle(session) if version == 2 else lambda f: f.get("id") == req_id
+
+        wire.prompt(session, "the first one", req_id=3)
+        until(ended(3))
+        wire.prompt(session, "no longer this", req_id=4)
+        assert executions.started.acquire(timeout=5.0)
+        named = {"requestId": 4} if by == "$/cancel_request" else {"sessionId": session}
+        wire.send(method=by, params=named)
+        wire.send(id="fence", method="session/list", params={})
+        until(lambda f: f.get("id") == "fence")
+        executions.end.release()
+        until(ended(4))
+        assert executions.queued(session) == read
+        if by == "session/close":
+            wire.send(id=5, method="session/resume", params={"sessionId": session, "cwd": str(cwd)})
+            until(lambda f: f.get("id") == 5)
+        wire.prompt(session, "something else", req_id=6)
+        until(ended(6))
+    finally:
+        executions.end.release()
+        wire.close()
+    third = executions.begun[2]
+    assert (third.text, [entry.text for entry in third.waiting]) == ("something else", read)
+
+
+def test_a_withdrawn_follow_up_is_not_read_with_the_prompt_behind_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`$/cancel_request` ends its own prompt alone, which its resume had queued already."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd, held=(1,), snapshot=True)
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        _send(wire, session, "the first one", 3)
+        wire.collect(_idle(session))
+        wire.prompt(session, "no longer this", req_id=4)
+        assert executions.started.acquire(timeout=5.0)
+        frames = _send(wire, session, "but this", 5)
+        wire.send(method="$/cancel_request", params={"requestId": 4})
+        frames += _fence(wire)
+        executions.end.release()
+        frames += wire.collect(_idle(session)) + wire.collect(_idle(session))
+    finally:
+        executions.end.release()
+        wire.close()
+    assert _states(frames, session) == _WENT_ON
+    assert executions.begun[2] == _Execution(session, "but this", True, ())
+
+
+def test_a_queue_that_cannot_be_written_still_ends_the_cancelled_prompt(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The worker would die before its answer, and the session would stay busy for good."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd)
+    withdraw = ipc_steer.withdraw_steer
+
+    def _refusing(_directory: pathlib.Path, _message_id: str) -> bool:
+        raise PermissionError("the queue is read-only")
+
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        frames = _send(wire, session, "the long one", 3) + _cancel(wire, session)
+        frames += _send(wire, session, "then this", 4)
+        monkeypatch.setattr(ipc_steer, "withdraw_steer", _refusing)
+        executions.end.release()
+        frames += wire.collect(_idle(session))
+        _settled(wire, session)
+        assert "no waiting prompt goes on: the queue is read-only" in capsys.readouterr().err
+        assert len(executions.begun) == 1 and executions.queued(session) == ["then this"]
+        monkeypatch.setattr(ipc_steer, "withdraw_steer", withdraw)
+        frames += _send(wire, session, "go on", 5) + wire.collect(_idle(session))
+    finally:
+        executions.end.release()
+        wire.close()
+    assert _states(frames, session) == _WENT_ON
+    second = executions.begun[1]
+    assert (second.text, [entry.text for entry in second.waiting]) == ("go on", ["then this"])
+
+
+def test_a_prompt_that_arrives_as_the_run_ends_starts_the_next_execution(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run could end between the look for one and the write into its queue."""
+    cwd = test_runner._repo(tmp_path)
+    executions = _Executions(monkeypatch, cwd)
+    pick = prompt.pick
+
+    def _pick(current: acp_session.Session, state_dir: pathlib.Path, text: str, **kw: Any) -> bool:
+        if text == "just then":
+            executions.end.release()
+            assert current.thread is not None
+            current.thread.join(timeout=5.0)
+        return pick(current, state_dir, text, **kw)
+
+    monkeypatch.setattr(prompt, "pick", _pick)
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        _send(wire, session, "the long one", 3)
+        _send(wire, session, "just then", 4)
+    finally:
+        executions.end.release()
+        wire.close()
+    assert [execution.text for execution in executions.begun] == ["the long one", "just then"]
 
 
 def test_a_pick_typed_during_a_run_is_a_request_and_no_message(

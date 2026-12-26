@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Protocol
 
-from agent6 import directive, json_shape
+from agent6 import directive, json_shape, operator_input
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
@@ -78,6 +78,21 @@ class Turn:
         else:
             self.notify(model.StateUpdate("idle", end))
         self.finish(end)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Sent:
+    """One prompt as the editor sent it.
+
+    Attributes:
+        text: The words, as `words` joined them.
+        images: The image blocks, as `image_blocks` read them.
+        turn: How the turn reaches the editor.
+    """
+
+    text: str
+    images: tuple[operator_images.EncodedImage, ...]
+    turn: Turn
 
 
 class Reply(Protocol):
@@ -173,6 +188,8 @@ class Answer:
             if self._answered or request_id not in self.request_ids:
                 return False
             if len(self.request_ids) == 1:
+                if self.version >= 2:
+                    self.session.dropped.add(self.message_id)
                 # Claim cancellation before insertion can answer. Only the reader starts turns.
                 self.session.cancelled = True
                 return True
@@ -429,6 +446,33 @@ def pick(
     return True
 
 
+def enqueue(session_dir: pathlib.Path, sent: Sent) -> operator_input.OperatorInput:
+    """Put a prompt at the tail of a run's steer queue, under its message id.
+
+    Args:
+        session_dir: The run's directory, which stores the prompt's images.
+        sent: The prompt.
+
+    Returns:
+        The message as stored: the words, then a reference per image.
+
+    Raises:
+        RpcError: An image is refused, or the steer could not be written.
+    """
+    # Terminal verbs have no ACP meaning; only session/cancel stops the execution.
+    verb = sent.text.strip().lower() in ipc_steer.STEER_VERBS | {"abort"}
+    task = f"Task: {sent.text}" if verb else sent.text
+    try:
+        message = operator_images.accept(session_dir, task, sent.images)
+    except (operator_images.ImageRefusedError, OSError) as exc:
+        raise rpc.RpcError(rpc.INVALID_PARAMS, f"not sent: {exc}") from exc
+    if not ipc_steer.submit_steer(
+        session_dir, message.text, images=message.images, message_id=sent.turn.message_id
+    ):
+        raise rpc.RpcError(rpc.INTERNAL_ERROR, "could not write the steer request")
+    return message
+
+
 def steer(
     session: acp_session.Session,
     state_dir: pathlib.Path,
@@ -460,17 +504,9 @@ def steer(
     _require_steerable(session)
     if (problem := refusal(session, text, state_dir, config_paths)) is not None:
         raise rpc.RpcError(rpc.INVALID_PARAMS, problem)
-    # Terminal verbs have no ACP meaning; only session/cancel stops the execution.
-    task = f"Task: {text}" if text.strip().lower() in ipc_steer.STEER_VERBS | {"abort"} else text
-    session_dir = session.layout(state_dir).session_dir
-    try:
-        message = operator_images.accept(session_dir, task, images)
-    except (operator_images.ImageRefusedError, OSError) as exc:
-        raise rpc.RpcError(rpc.INVALID_PARAMS, f"not sent: {exc}") from exc
-    if not ipc_steer.submit_steer(
-        session_dir, message.text, images=message.images, message_id=turn.message_id
-    ):
-        raise rpc.RpcError(rpc.INTERNAL_ERROR, "could not write the steer request")
+    sent = Sent(text, images, turn)
+    message = enqueue(session.layout(state_dir).session_dir, sent)
+    session.waiting.append(sent)
     turn.begin(message.text)
 
 

@@ -568,24 +568,20 @@ class ACPServer:
         try:
             if review.handle_command(sessions, session, text, turn=turn):
                 return DEFERRED
-            state_dir, layers = sessions.state_dir_for(session.cwd), sessions.config_paths
             # v2 takes a prompt during a run; v1 refuses it as busy.
-            live = session.is_running()
-            if (self.protocol_version >= 2 or not live) and prompt.pick(
+            if (self.protocol_version >= 2 or not session.is_running()) and prompt.pick(
                 session,
-                state_dir,
+                sessions.state_dir_for(session.cwd),
                 text,
                 turn=turn,
-                config_paths=layers,
+                config_paths=sessions.config_paths,
                 choose=functools.partial(sessions.choose, session),
             ):
                 self.tell_options(session, sessions.build_options(session))
                 return DEFERRED
-            if self.protocol_version >= 2 and live:
-                prompt.steer(
-                    session, state_dir, text, turn=turn, config_paths=layers, images=images
-                )
-            else:
+            if self.protocol_version == 1 or not sessions.steer(
+                session, text, turn=turn, images=images
+            ):
                 sessions.start_execution(session, text, turn=turn, images=images)
         except rpc.RpcError as exc:
             answer.ended(exc)  # refused before its message was added: its retries hear it too
@@ -639,6 +635,8 @@ class ACPServer:
     def _session_cancel(self, params: dict[str, Any], _req_id: object) -> dict[str, Any]:
         """Serve `session/cancel`, a notification.
 
+        Under v2 it also ends every prompt sent before it that still waits.
+
         Args:
             params: The `sessionId` of the session to cancel.
 
@@ -648,7 +646,7 @@ class ACPServer:
         """
         sessions = self._sessions()
         try:
-            sessions.cancel(sessions.get(params))
+            sessions.cancel(sessions.get(params), drop_waiting=self.protocol_version >= 2)
         except rpc.RpcError as exc:
             if self.protocol_version == 1:
                 self.update(str(params.get("sessionId")), updates.notice(f"cancel: {exc.message}"))

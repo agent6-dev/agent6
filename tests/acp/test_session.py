@@ -8,6 +8,7 @@ that ACP requires to work DURING a prompt.
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import io
 import json
@@ -31,6 +32,7 @@ from agent6.ui.acp import prompt, rpc, runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from tests.acp import test_runner
+from tests.unit import test_operator_images
 
 
 def _ends(_session: acp_session.Session, _text: str) -> str:
@@ -708,6 +710,171 @@ def test_the_next_prompt_is_not_refused_by_the_reply_it_just_read() -> None:
     if session.thread is not None:
         session.thread.join(timeout=5)
     assert seen == [False], "the execution was still 'in flight' as it answered"
+
+
+class _Held:
+    """A session whose executions each wait for the test to let them go.
+
+    Attributes:
+        given: What each execution started from: its text, its message id, its images, and
+            whether it was cancelled, needs a resume point or takes a steer yet.
+        ended: The end each message id was answered with, in order.
+        read: Queue entries the live execution reads before it ends, by message id.
+    """
+
+    def __init__(self, cwd: pathlib.Path) -> None:
+        self.sessions = _sessions(self._run)
+        self.session = acp_session.Session(acp_id="s1", cwd=cwd)
+        self.given: list[tuple[object, ...]] = []
+        self.ended: list[tuple[str, acp_session.TurnEnd]] = []
+        self.read: list[str] = []
+        self._started, self._go = threading.Semaphore(0), threading.Semaphore(0)
+
+    def _run(self, session: acp_session.Session, text: str) -> str:
+        assert session.turn is not None
+        flags = (session.cancelled, session.require_resume, session.steerable)
+        self.given.append((text, session.turn.message_id, session.images, *flags))
+        session.session_id, session.steerable = "run-1", True
+        self._started.release()
+        assert self._go.acquire(timeout=5)
+        for message_id in self.read:
+            assert ipc_steer.withdraw_steer(self.directory, message_id)
+        return "end_turn"
+
+    @property
+    def directory(self) -> pathlib.Path:
+        return self.session.layout(self.session.cwd / ".state").session_dir
+
+    def turn(self, message_id: str) -> prompt.Turn:
+        return prompt.Turn(
+            lambda end: self.ended.append((message_id, end)),
+            inserted=lambda: self.session.messages.add(message_id),
+            message_id=message_id,
+        )
+
+    def start(self, text: str, message_id: str, **kw: Any) -> None:
+        self.sessions.start_execution(self.session, text, turn=self.turn(message_id), **kw)
+        assert self._started.acquire(timeout=5)
+
+    def steer(self, text: str, message_id: str, **kw: Any) -> bool:
+        return self.sessions.steer(self.session, text, turn=self.turn(message_id), **kw)
+
+    def queued(self) -> list[str]:
+        return [entry.text for entry in ipc_steer.queued_steers(self.directory)]
+
+    def finish(self, executions: int = 1) -> None:
+        """Let that many executions go, and wait for the worker's end."""
+        self._go.release(executions)
+        assert self.session.thread is not None
+        self.session.thread.join(timeout=5)
+        assert not self.session.is_running()
+
+
+def test_a_prompt_that_goes_on_takes_nothing_from_the_one_before_it(tmp_path: pathlib.Path) -> None:
+    """It ran under the ended prompt's id and images, or needed the resume point Fix needs."""
+    first, second = (
+        ("image/png", base64.b64encode(test_operator_images.png(shade)).decode("ascii"))
+        for shade in (1, 2)
+    )
+    held = _Held(tmp_path)
+    held.start("fix it", "id-1", require_resume=True, images=(first,))
+    held.sessions.cancel(held.session, drop_waiting=True)
+    assert held.steer("then this", "id-2", images=(second,))
+    held.finish(2)
+    assert held.given == [
+        ("fix it", "id-1", (first,), False, True, False),
+        ("then this", "id-2", (second,), False, False, False),
+    ]
+    assert held.ended == [("id-1", "cancelled"), ("id-2", "end_turn")]
+    assert not held.steer("later", "id-3"), "no execution is live to take it"
+
+
+def test_a_prompt_between_two_executions_is_told_to_come_again(tmp_path: pathlib.Path) -> None:
+    """The next run is not chosen yet, so its queue has no place."""
+    held = _Held(tmp_path)
+    checked, go = threading.Event(), threading.Event()
+
+    def _check(_session: acp_session.Session, text: str) -> None:
+        if text == "then this":
+            checked.set()
+            assert go.wait(timeout=5)
+
+    held.sessions.check = _check
+    held.start("the long one", "id-1")
+    held.sessions.cancel(held.session, drop_waiting=True)
+    assert held.steer("then this", "id-2")
+    held._go.release()
+    assert checked.wait(timeout=5)
+    with pytest.raises(rpc.RpcError, match="still starting; send the prompt again"):
+        held.steer("too early", "id-3")
+    go.set()
+    held.finish()
+    assert [given[0] for given in held.given] == ["the long one", "then this"]
+    assert not held.queued()
+
+
+def test_a_cancel_before_a_run_is_chosen_leaves_the_other_sessions_alone(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Without a run id the folder is the one that holds every session, one named `steers` too."""
+    held = _Held(tmp_path)
+    record = held.session.layout(tmp_path / ".state").session_dir / "steers" / "launch.steer"
+    record.parent.mkdir(parents=True)
+    record.write_text("{}")
+    checked, go = threading.Event(), threading.Event()
+
+    def _refuse(_session: acp_session.Session, _text: str) -> None:
+        checked.set()
+        assert go.wait(timeout=5)
+        raise rpc.RpcError(rpc.INVALID_PARAMS, "no execution takes it")
+
+    held.sessions.check = _refuse
+    held.sessions.start_execution(held.session, "the first one", turn=held.turn("id-1"))
+    assert checked.wait(timeout=5)
+    held.sessions.cancel(held.session, drop_waiting=True)
+    go.set()
+    held.finish()
+    assert held.ended == [("id-1", "cancelled")] and record.exists()
+
+
+def test_a_prompt_that_its_run_has_read_does_not_go_on(tmp_path: pathlib.Path) -> None:
+    """A later prompt, withdrawn by its request, would run a delivered one a second time."""
+    held = _Held(tmp_path)
+    held.start("the long one", "id-1")
+    assert held.steer("also this", "id-2")
+    held.read.append("id-2")
+    held.finish()
+    held.read.clear()
+    held.start("the next one", "id-3")
+    held.sessions.cancel(held.session)
+    held.finish()
+    assert [given[0] for given in held.given] == ["the long one", "the next one"]
+
+
+def test_a_message_that_a_cancel_ended_can_be_sent_again(tmp_path: pathlib.Path) -> None:
+    """A retry has the id of the prompt it repeats, which a later end took off the queue."""
+    held = _Held(tmp_path)
+    held.start("the long one", "id-1")
+    held.sessions.cancel(held.session, drop_waiting=True)
+    held.finish()
+    held.start("the next one", "id-2")
+    assert held.steer("then this", "id-3") and held.steer("the long one", "id-1")
+    held.sessions.cancel(held.session)
+    held._go.release()
+    assert held._started.acquire(timeout=5)
+    assert held.given[-1][0] == "then this" and held.queued() == ["the long one"]
+    held.finish()
+
+
+def test_a_v1_cancel_leaves_the_steer_of_another_surface_alone(tmp_path: pathlib.Path) -> None:
+    """No v1 prompt waits in a queue, so the end of its run has nothing to settle there."""
+    held = _Held(tmp_path)
+    held.start("the long one", "id-1")
+    held.directory.mkdir(parents=True)
+    assert ipc_steer.submit_steer(held.directory, "from the web")
+    held.sessions.cancel(held.session)
+    held.finish()
+    assert ipc_steer.take_steer_answer(held.directory) == "from the web"
 
 
 def test_eof_lets_a_live_execution_reach_a_boundary() -> None:

@@ -26,7 +26,7 @@ from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
 from agent6.config import model as config_model
-from agent6.sessions import id, ipc_approvals, ipc_requests, process
+from agent6.sessions import id, ipc_approvals, ipc_requests, ipc_steer, process
 from agent6.sessions import layout as sessions_layout
 from agent6.ui import operator_images
 from agent6.ui.acp import auth, history, mcp_servers, model, options, prompt, rpc, updates
@@ -69,6 +69,10 @@ class Session:
         messages: The ids of the messages this connection's prompts added to the
             conversation; the journal's echo of one is not news to the editor that sent
             it, and a retry of one adds nothing.
+        waiting: The prompts this connection queued behind an execution since the editor's last
+            cancel, oldest first.
+        dropped: The ids of the messages that a v2 editor's cancel ended, the live prompt's too:
+            those no execution has read leave the run's queue as the live one ends.
         closed: The editor closed the conversation while a prompt was in flight; the
             cancelled prompt still answers, then the entry goes.
         settled: Called once a closed conversation's execution has ended.
@@ -98,6 +102,8 @@ class Session:
     turn: prompt.Turn | None = None
     steerable: bool = False
     messages: set[str] = dataclasses.field(default_factory=set[str])
+    waiting: list[prompt.Sent] = dataclasses.field(default_factory=list[prompt.Sent])
+    dropped: set[str] = dataclasses.field(default_factory=set[str])
     closed: bool = False
     settled: Callable[[], None] = lambda: None
     model: str = ""
@@ -147,6 +153,7 @@ class Sessions:
     _by_id: dict[str, Session] = dataclasses.field(default_factory=dict)
     _listed: dict[str, set[pathlib.Path]] = dataclasses.field(default_factory=dict)
     _ending: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    _closing: bool = False  # under `_ending`; the connection starts nothing more
 
     def new(
         self, params: dict[str, Any], *, version: int = 1, declared: tuple[str, ...] = ()
@@ -661,7 +668,8 @@ class Sessions:
     ) -> None:
         """Run the prompt on a worker, reporting the session `running` and then `idle`.
 
-        A prompt `check` refuses was no turn: its reply alone says so.
+        A prompt `check` refuses was no turn: its reply alone says so. After a cancel the worker
+        goes on with a prompt sent since.
 
         Args:
             session: The session the prompt came on.
@@ -680,35 +688,13 @@ class Sessions:
         session.require_resume = require_resume
         session.images = images
         session.turn = turn
-
-        def _work() -> None:
-            end: TurnEnd
-            answer_with = turn.finish
-            try:
-                self.check(session, text)
-                answer_with = turn.end
-                turn.notify(model.StateUpdate("running"))
-                end = self.run(session, text)
-            except rpc.RpcError as exc:
-                end = exc
-            except Exception as exc:  # a run that dies must still end the execution
-                end = rpc.RpcError(rpc.INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")
-            # One step against `close`: it marks a live execution or finds it over.
-            with self._ending:
-                answer = "cancelled" if session.cancelled else end
-                session.execution_live = False
-                session.require_resume = False
-                session.images = ()
-                session.turn = None
-                session.steerable = False
-                answer_with(answer)
-                closed = session.closed
-            if closed:
-                self._by_id.pop(session.acp_id, None)
-                session.settled()
-
         session.execution_live = True
-        session.thread = threading.Thread(target=_work, name=f"acp-{session.acp_id}", daemon=True)
+        session.thread = threading.Thread(
+            target=self._work,
+            args=(session, prompt.Sent(text, images, turn)),
+            name=f"acp-{session.acp_id}",
+            daemon=True,
+        )
         try:
             session.thread.start()
         except RuntimeError:
@@ -718,6 +704,118 @@ class Sessions:
             session.turn = None
             raise
 
+    def _work(self, session: Session, first: prompt.Sent) -> None:
+        """Run a prompt, then each one that goes on after a cancel, and end the execution.
+
+        Args:
+            session: The session, with its execution marked live.
+            first: The prompt that started the worker.
+        """
+        sent: prompt.Sent | None = first
+        closed = False
+        while sent is not None:
+            turn, waited = sent.turn, sent is not first
+            end: TurnEnd
+            answer_with = turn.finish
+            try:
+                if not waited:
+                    self.check(session, sent.text)
+                answer_with = turn.end
+                turn.notify(model.StateUpdate("running"))
+                if waited:  # answered as it was queued: only its `idle` can tell a refusal
+                    self.check(session, sent.text)
+                end = self.run(session, sent.text)
+            except rpc.RpcError as exc:
+                end = exc
+            except Exception as exc:  # a run that dies must still end the execution
+                end = rpc.RpcError(rpc.INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")
+            # One step against `close` and `steer`: each meets a live execution or finds it over.
+            with self._ending:
+                answer = "cancelled" if session.cancelled else end
+                sent = self._next(session)
+                session.execution_live = sent is not None
+                session.require_resume = False
+                session.images = sent.images if sent is not None else ()
+                session.turn = sent.turn if sent is not None else None
+                session.steerable = False
+                session.dropped.clear()
+                answer_with(answer)
+                if sent is not None:  # answered: no late `$/cancel_request` can stop the next one
+                    session.cancelled = False
+                closed = session.closed
+        if closed:
+            self._by_id.pop(session.acp_id, None)
+            session.settled()
+
+    def _next(self, session: Session) -> prompt.Sent | None:
+        """Settle the steer queue after a cancel, and take the prompt that goes on.
+
+        A run with a resume point goes on with the last one, since it reads the others first;
+        without one, the first starts a run and the others follow it there.
+
+        Args:
+            session: The session, whose execution has ended; the caller holds `_ending`.
+
+        Returns:
+            The prompt, off the queue. None when none waits, when no cancel ended the execution,
+            and when the conversation or the connection is closing.
+        """
+        if not (session.cancelled and session.session_id and (session.dropped or session.waiting)):
+            return None
+        try:
+            session_dir = session.layout(self.state_dir_for(session.cwd)).session_dir
+            ipc_steer.demote_steer(session_dir)  # the run moves an entry into its slot to read it
+            queued = {entry.message_id for entry in ipc_steer.queued_steers(session_dir)}
+            for message_id in queued & session.dropped:
+                ipc_steer.withdraw_steer(session_dir, message_id)
+            if session.closed or self._closing:
+                return None
+            session.waiting = [sent for sent in session.waiting if sent.turn.message_id in queued]
+            if not session.waiting:
+                return None
+            index = -1 if (session_dir / "loop_state.json").is_file() else 0
+            ipc_steer.withdraw_steer(session_dir, session.waiting[index].turn.message_id)
+            return session.waiting.pop(index)
+        except OSError as exc:  # the cancelled prompt must still be answered
+            print(f"[agent6] no waiting prompt goes on: {exc}", file=sys.stderr)
+            return None
+
+    def steer(
+        self,
+        session: Session,
+        text: str,
+        *,
+        turn: prompt.Turn,
+        images: tuple[operator_images.EncodedImage, ...] = (),
+    ) -> bool:
+        """Queue a prompt behind the session's live execution (`prompt.steer`).
+
+        Args:
+            session: The session the prompt came on.
+            text: The prompt, as `prompt.words` joined it.
+            turn: How the turn reaches the editor.
+            images: The prompt's image blocks, as `prompt.image_blocks` read them.
+
+        Returns:
+            False when no execution is live, so that the prompt starts one.
+
+        Raises:
+            RpcError: The live execution cannot take the prompt.
+            ConfigError: The config that enables a skill does not load.
+        """
+        with self._ending:
+            if not session.is_running():
+                return False
+            prompt.steer(
+                session,
+                self.state_dir_for(session.cwd),
+                text,
+                turn=turn,
+                config_paths=self.config_paths,
+                images=images,
+            )
+            return True
+
     def wait_for_executions(self, *, timeout_s: float) -> None:
         """Cancel live executions and let them finish before the process goes.
 
@@ -726,6 +824,8 @@ class Sessions:
         Args:
             timeout_s: One deadline across every join.
         """
+        with self._ending:
+            self._closing = True
         live = [s for s in self._by_id.values() if s.is_running()]
         for session in live:
             self.cancel(session)
@@ -734,7 +834,7 @@ class Sessions:
             if session.thread is not None:
                 session.thread.join(timeout=max(0.0, deadline - time.monotonic()))
 
-    def cancel(self, session: Session) -> None:
+    def cancel(self, session: Session, *, drop_waiting: bool = False) -> None:
         """Cut a model call in flight and end a running foreground command at once.
 
         What the run had not committed stays in the tree for the next prompt. The worker is
@@ -742,11 +842,17 @@ class Sessions:
 
         Args:
             session: The session to cancel; nothing happens when no execution is in flight.
+            drop_waiting: End every message sent so far that no execution has read, too.
         """
         with self._ending:
             if not session.is_running():
                 return
             session.cancelled = True
+            if drop_waiting:
+                session.waiting.clear()
+                session.dropped |= session.messages
+                if session.turn is not None:  # its start row may not be read yet
+                    session.dropped.add(session.turn.message_id)
             execution = session.execution_id
             if not execution:
                 return

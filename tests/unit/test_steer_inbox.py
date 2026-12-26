@@ -59,6 +59,20 @@ def test_steers_behind_the_one_in_flight_queue_in_order_and_promote_one_at_a_tim
     assert ipc_steer.queued_steers(tmp_path) == ()
 
 
+def test_a_withdrawn_steer_leaves_the_others_in_order(tmp_path: pathlib.Path) -> None:
+    """A front-end takes back the one it queued under an id, and no other."""
+    for name in ("one", "two", "three"):
+        assert ipc_steer.submit_steer(tmp_path, name, message_id=f"id-{name}")
+    assert ipc_steer.queue_steer(tmp_path, ipc_steer.QueuedSteer(text="without an id"))
+    assert ipc_steer.withdraw_steer(tmp_path, "id-two") is True
+    left = ["one", "three", "without an id"]
+    assert [entry.text for entry in ipc_steer.queued_steers(tmp_path)] == left
+    for unknown in ("id-two", "id-four"):
+        assert ipc_steer.withdraw_steer(tmp_path, unknown) is False
+    assert [entry.text for entry in ipc_steer.queued_steers(tmp_path)] == left
+    assert ipc_steer.withdraw_steer(tmp_path / "no-session", "id-one") is False
+
+
 def test_a_verb_takes_the_slot_whatever_it_holds(tmp_path: pathlib.Path) -> None:
     """A Stop must not wait behind a queued instruction."""
     assert ipc_steer.submit_steer(tmp_path, "keep going")
