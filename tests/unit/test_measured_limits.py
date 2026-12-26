@@ -258,7 +258,7 @@ def test_a_small_window_keeps_half_of_its_measured_limit(
     price_env.write(
         {"m": [1, 2]}, name="gateway", entry=cfg.providers["gateway"], windows={"m": 32_768}
     )
-    conv = _talk(*[6_000] * 6)
+    conv = _talk(*[6_200] * 6)
     worker = _Worker(conv, 2.5)
     _, rows = _drive(_harness(tmp_path, cfg, worker), conv)
     assert [row["type"] for row in rows] == ["compact.summarize.call", "compact.summarize.done"]
