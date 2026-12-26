@@ -14,6 +14,10 @@ from agent6.prompts import notices, review
 from agent6.providers import provider_types, responses_codec
 from agent6.sessions import completion, layout, objects
 
+_FIRST_REPLY = re.compile(
+    rf"(?:{re.escape(notices.Topic.REPLY.opener)}|\[harness\] )reply 1 of ([1-9]\d*)[.,]"
+)
+
 
 class RecordingError(ValueError):
     """The recording cannot supply a reviewer opening."""
@@ -110,7 +114,7 @@ def _opening(path: pathlib.Path, body: dict[str, Any], focus: str) -> Opening:
     content = messages[-1]["content"]
     text = content if isinstance(content, str) else content[-1]["text"]
     limit = (
-        re.match(re.escape(notices.Topic.REPLY.opener) + r"reply 1 of ([1-9]\d*)[.,]", text)
+        _FIRST_REPLY.match(text)
         if len(messages) > 1
         else re.search(r"\bYou have (?:at most )?([1-9]\d*) replies\b", system)
     )

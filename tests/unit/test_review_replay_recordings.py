@@ -44,6 +44,20 @@ def test_only_finished_panel_children_supply_their_first_reviewer_request(
     assert request.max_tokens == 18000
 
 
+def test_replay_reads_bracketed_and_tagged_reply_limits_together(tmp_path: pathlib.Path) -> None:
+    """A bracketed reply notice blocked replay of the whole batch."""
+    body = env.responses_body()
+    notice = "[harness] reply 1 of 12."
+    body["input"][-1]["content"][0]["text"] = notice
+    env.record_review(tmp_path, "run-rp1-l1", body)
+    env.record_review(tmp_path, "run-rp1-l2", env.responses_body())
+
+    bracketed, tagged = recordings.read_reviews(tmp_path)
+    assert bracketed.tree == review.panel_prompt("security", max_turns=12, commands=True)
+    assert bracketed.messages[-1]["content"] == notice
+    assert tagged.tree == review.panel_prompt("security", max_turns=7, commands=True)
+
+
 @pytest.mark.parametrize("wire", ["chat", "messages"])
 def test_other_http_wires_keep_the_recorded_message_boundaries(
     tmp_path: pathlib.Path, wire: str
