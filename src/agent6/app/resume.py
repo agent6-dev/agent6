@@ -374,6 +374,9 @@ def resume_task(
             held.detached = end.detached is not None
     except preflight.SessionRefusedError as refusal:
         return refusal.rc
+    finally:
+        # With the session's locks released: a follow-up typed in the view starts.
+        frontend.leave_view("resume")
     if end.detached is None:
         return end.rc
     return execution_finish.detach_to_background(

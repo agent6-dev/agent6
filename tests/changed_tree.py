@@ -8,8 +8,7 @@ import pathlib
 import subprocess
 import time
 
-from agent6.sessions import ipc_questions
-from agent6.viewmodel import listing
+from agent6.sessions import ipc_questions, process
 from agent6.viewmodel.session import state as session_state
 from tests.unit import test_driver_change as drivers
 from tests.unit import test_session_role as roles
@@ -57,6 +56,6 @@ def answer(session_dir: pathlib.Path, choice: str) -> None:
 def wait_until_over(session_dir: pathlib.Path) -> None:
     """Wait until no worker holds the session."""
     deadline = time.monotonic() + WAIT_S
-    while listing.session_is_live(session_dir):
+    while process.read_live_worker_identity(session_dir) is not None:
         assert time.monotonic() < deadline, "the resume did not end"
         time.sleep(0.05)

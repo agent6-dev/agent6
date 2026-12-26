@@ -162,6 +162,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._continue_child = ""
         # Set by action_detach_exit; run_tui reads it to print the reattach hint.
         self.detached = False
+        self._detaches_run = False  # and the run detaches with it, or keeps running as it was
         self._merge = merges.MergeState()
         self._mark_missing = False  # the last read left out the unmerged mark; a notice said why
         self._manifest_due = 0.0
@@ -1214,12 +1215,18 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.exit(TuiExit(quit_hub=self.from_hub))
 
     def action_detach_exit(self) -> None:
-        """Leave the view; the run `agent6 run --tui` fronts detaches at its next step."""
+        """Leave the view; the run `agent6 run --tui` fronts detaches at its next step.
+
+        A follow-up typed after that run's end has a worker of its own, which keeps running.
+        """
         if self.session_controllable():
-            if self.exit_on_end and not ipc_steer.submit_steer(self.session_dir, "detach"):
+            # The command that opened this view is its parent process.
+            worker = process.read_worker_pid(self.session_dir)
+            fronted = self.exit_on_end and worker == os.getppid()
+            if fronted and not ipc_steer.submit_steer(self.session_dir, "detach"):
                 self.notify("could not write the detach request", severity="warning")
                 return
-            self.detached = True
+            self.detached, self._detaches_run = True, fronted
         self.exit(TuiExit())
 
     @override
@@ -1238,7 +1245,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         if not self.detached:
             return
         sid = self.session_dir.name
-        if self.exit_on_end:
+        if self._detaches_run:
             # The parent's lifecycle prints the reattach line once the run is in the background.
             print(f"[agent6] leaving the view: {sid} detaches to the background after this turn.")
         else:

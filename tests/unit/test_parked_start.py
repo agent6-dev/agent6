@@ -380,7 +380,7 @@ def dashboards(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     opened: list[bool] = []
 
     @contextlib.contextmanager
-    def dashboard(_session_dir: pathlib.Path, *, enabled: bool, **_k: object) -> Generator[None]:
+    def dashboard(_view: live.View, _dir: pathlib.Path, enabled: bool) -> Generator[None]:
         opened.append(enabled)
         yield
 
@@ -391,7 +391,7 @@ def dashboards(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
         return rc
 
     monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
-    monkeypatch.setattr(live, "tui_session", dashboard)
+    monkeypatch.setattr(live.View, "over", dashboard)
     monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
     monkeypatch.setattr(session_prompt, "end_of_session_prompt", no_follow_up)
     monkeypatch.setattr(repl, "_read_command", stop)

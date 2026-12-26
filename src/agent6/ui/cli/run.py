@@ -129,6 +129,9 @@ def session_frontend(
         if view is not None:
             view.close()
 
+    dashboard = live.View(
+        config_paths, budget_overrides.argv() if budget_overrides is not None else ()
+    )
     return frontend.SessionFrontend(
         # The CLI asks on the terminal, so a piped stdin means it cannot ask.
         # The terminal prompts read /dev/tty, so a redirected stdin under a terminal still asks.
@@ -142,12 +145,8 @@ def session_frontend(
         attach_console_view=attach_console_view,
         close_console_view=close_console_view,
         loop_logger=lambda mode: live.loop_logger(mode, console_cell[0]),
-        tui_session=lambda session_dir, enabled: live.tui_session(
-            session_dir,
-            enabled=enabled,
-            config_paths=config_paths,
-            budget_flags=budget_overrides.argv() if budget_overrides is not None else (),
-        ),
+        tui_session=dashboard.over,
+        leave_view=dashboard.leave,
         build_approver=build_approver,
         build_questioner=lambda session_dir: interact.build_questioner(session_dir, console_cell),
         make_steer_state=lambda events, session_dir, facts: _remember_steer(

@@ -22,8 +22,9 @@ from agent6.app import confine, preflight
 from agent6.config import model as config_model
 from agent6.sandbox import detect
 from agent6.ui import btw, spawn
-from agent6.ui.cli import common, live, plan_watch
+from agent6.ui.cli import common, plan_watch
 from agent6.vcs.git import policy as git_policy
+from tests import view_env
 
 _AGENT6 = pathlib.Path(sys.executable).with_name("agent6")
 
@@ -121,7 +122,7 @@ def test_only_an_agent6_child_gets_the_start_path_alongside_the_filtered_one(
         assert children[0].wait(timeout=10) == 0
     else:
         monkeypatch.setattr(sys, "executable", str(script))
-        with live.tui_session(repo, enabled=True, config_paths=()):
+        with view_env.tui_session(repo, enabled=True, config_paths=()):
             pass
     assert seen.read_text().splitlines() == [start, "/usr/bin"]
 

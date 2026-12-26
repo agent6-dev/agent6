@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import pathlib
 import signal
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Generator, Sequence
+from typing import TextIO, override
 
 from agent6 import host_path
 from agent6.sessions import process
@@ -166,100 +168,185 @@ def _take_down(proc: subprocess.Popen[bytes]) -> None:
             proc.wait()
 
 
-@contextlib.contextmanager
-def tui_session(
-    session_dir: pathlib.Path,
-    *,
-    enabled: bool,
-    config_paths: tuple[pathlib.Path, ...],
-    budget_flags: Sequence[str] = (),
-) -> Generator[None]:
-    """Run the dashboard TUI as a co-process that owns the terminal for the block.
+class _KeptStream(io.TextIOBase):
+    """A console stream whose text waits for the terminal that a dashboard still owns."""
 
-    The block starts once the dashboard holds its front-end claim, or the dashboard is gone.
-    This process's console goes to `<session_dir>/tui_console.log` meanwhile; the
-    TUI tails the log and approvals cross the file bridge. The TUI holds the finished
-    dashboard until the operator leaves, and the block waits for that. A spawn
-    failure degrades to a run without the TUI.
+    def __init__(self, stream: TextIO, kept: list[tuple[TextIO, str]]) -> None:
+        super().__init__()
+        self._stream = stream
+        self._kept = kept
 
-    Args:
-        session_dir: The run's dir.
-        enabled: Whether to spawn at all.
-        config_paths: The run's `--config` files, which the dashboard loads too.
-        budget_flags: The run's budget flags, which each follow-up of the dashboard gets too.
+    @override
+    def write(self, text: str) -> int:
+        """Keep the text, in the order of both streams, and return its length.
 
-    Yields:
-        Nothing; the run proceeds inside the block.
+        Args:
+            text: The text.
 
-    Raises:
-        KeyboardInterrupt: The operator interrupted; re-raised after the TUI is down.
+        Returns:
+            The characters taken.
+        """
+        self._kept.append((self._stream, text))
+        return len(text)
+
+    @override
+    def isatty(self) -> bool:
+        """Return what the stream that prints the text says, so its style is the terminal's."""
+        return self._stream.isatty()
+
+
+class View:
+    """The dashboard TUI that a foreground command opens over its session, as a co-process.
+
+    It owns the terminal from `over` to `leave`. It holds the finished session until the operator
+    leaves, and starts a follow-up typed there: the command waits for it with no lock held.
     """
-    if not enabled:
-        yield
-        return
-    try:
-        # Opened before the spawn: a failure after it would orphan a TUI holding the terminal.
-        log_fh = (session_dir / "tui_console.log").open("w", encoding="utf-8")
-    except OSError as exc:
-        print(f"[agent6] could not start TUI ({exc}); continuing without it.", file=sys.stderr)
-        yield
-        return
-    try:
-        # -P keeps the workspace off sys.path, so a top-level `agent6/` there cannot shadow ours.
-        proc = subprocess.Popen(
-            [
-                sys.executable,
-                "-P",
-                "-m",
-                "agent6.ui.tui",
-                "--watch",
-                str(session_dir),
-                "--exit-on-end",
-                *(arg for path in config_paths for arg in ("--config", str(path))),
-                *budget_flags,
-            ],
-            env=host_path.agent6_env(),
-        )
-    except OSError as exc:
-        log_fh.close()
-        print(f"[agent6] could not start TUI ({exc}); continuing without it.", file=sys.stderr)
-        yield
-        return
-    # Wait for the dashboard's claim as long as the dashboard lives: the loop's first approval
-    # prompt would otherwise read the terminal the dashboard owns.
-    try:
-        while proc.poll() is None and not process.frontend_is_live(session_dir):
-            time.sleep(0.05)
-    except KeyboardInterrupt:
-        _take_down(proc)
-        log_fh.close()
-        raise
-    orig_out, orig_err = sys.stdout, sys.stderr
-    sys.stdout = log_fh
-    sys.stderr = log_fh
-    interrupted = False
-    try:
-        yield
-    except KeyboardInterrupt:
-        interrupted = True
-        raise
-    finally:
-        # Wait for the operator to leave, not a deadline; Ctrl-C still tears everything down.
-        # A dashboard gone before the run ended left the terminal silent for the rest of it.
-        gone_early = not interrupted and proc.poll() is not None
+
+    def __init__(
+        self, config_paths: tuple[pathlib.Path, ...], budget_flags: Sequence[str] = ()
+    ) -> None:
+        """Bind the view to its command.
+
+        Args:
+            config_paths: The run's `--config` files, which the dashboard loads too.
+            budget_flags: The run's budget flags, which each follow-up of the dashboard gets too.
+        """
+        self._config_paths = config_paths
+        self._budget_flags = budget_flags
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._console = sys.stdout, sys.stderr
+        self._kept: list[tuple[TextIO, str]] = []
+
+    @contextlib.contextmanager
+    def over(self, session_dir: pathlib.Path, enabled: bool) -> Generator[None]:
+        """Run the block under the dashboard.
+
+        The block starts once the dashboard holds its front-end claim, or the dashboard is gone.
+        This process's console goes to `<session_dir>/tui_console.log` meanwhile; the TUI tails
+        the log and approvals cross the file bridge. What the process prints after the block is
+        kept for `leave`, unless the dashboard is gone by then. A spawn failure degrades to a run
+        without the TUI.
+
+        Args:
+            session_dir: The run's dir.
+            enabled: Whether to spawn at all.
+
+        Yields:
+            Nothing; the run proceeds inside the block.
+
+        Raises:
+            KeyboardInterrupt: The operator interrupted the wait for the dashboard's claim;
+                re-raised after the TUI is down.
+        """
+        opened = self._open(session_dir) if enabled else None
+        if opened is None:
+            yield
+            return
+        proc, log_fh = opened
+        self._console = sys.stdout, sys.stderr
+        sys.stdout = sys.stderr = log_fh
+        interrupted = False
         try:
-            proc.wait()
+            yield
         except KeyboardInterrupt:
-            _take_down(proc)
+            interrupted = True
+            raise
         finally:
-            # Whatever the teardown does, this process gets its console back.
-            sys.stdout, sys.stderr = orig_out, orig_err
+            # A dashboard gone before the run ended left the terminal silent for the rest of it.
+            gone = proc.poll() is not None
+            if gone:
+                sys.stdout, sys.stderr = self._console
+            else:
+                self._proc = proc
+                out, err = self._console
+                sys.stdout = _KeptStream(out, self._kept)
+                sys.stderr = _KeptStream(err, self._kept)
             with contextlib.suppress(Exception):
                 log_fh.close()
-        if gone_early:
-            how = "closed" if proc.returncode == 0 else f"exited with code {proc.returncode}"
-            print(
-                f"[agent6] the dashboard {how} before the run ended; the run's console"
-                f" output is in {log_fh.name}",
-                file=sys.stderr,
+            if gone and not interrupted:
+                how = "closed" if proc.returncode == 0 else f"exited with code {proc.returncode}"
+                print(
+                    f"[agent6] the dashboard {how} before the run ended; the run's console"
+                    f" output is in {log_fh.name}",
+                    file=sys.stderr,
+                )
+
+    def _open(self, session_dir: pathlib.Path) -> tuple[subprocess.Popen[bytes], TextIO] | None:
+        """Spawn the dashboard and wait for its claim.
+
+        Args:
+            session_dir: The run's dir.
+
+        Returns:
+            The process and the file its console goes to; None when it could not start.
+
+        Raises:
+            KeyboardInterrupt: The operator interrupted; re-raised after the TUI is down.
+        """
+        log_fh: TextIO | None = None
+        try:
+            # Opened before the spawn: a failure after it would orphan a TUI holding the terminal.
+            log_fh = (session_dir / "tui_console.log").open("w", encoding="utf-8")
+            # -P keeps the workspace off sys.path: a top-level `agent6/` there cannot shadow ours.
+            proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-P",
+                    "-m",
+                    "agent6.ui.tui",
+                    "--watch",
+                    str(session_dir),
+                    "--exit-on-end",
+                    *(arg for path in self._config_paths for arg in ("--config", str(path))),
+                    *self._budget_flags,
+                ],
+                env=host_path.agent6_env(),
             )
+        except OSError as exc:
+            if log_fh is not None:
+                log_fh.close()
+            print(f"[agent6] could not start TUI ({exc}); continuing without it.", file=sys.stderr)
+            return None
+        # Wait for the dashboard's claim as long as the dashboard lives: the loop's first approval
+        # prompt would otherwise read the terminal the dashboard owns.
+        try:
+            while proc.poll() is None and not process.frontend_is_live(session_dir):
+                time.sleep(0.05)
+        except KeyboardInterrupt:
+            _take_down(proc)
+            log_fh.close()
+            raise
+        return proc, log_fh
+
+    def leave(self, label: str) -> None:
+        """Wait until the operator leaves the dashboard, then print what was kept for the terminal.
+
+        An interrupt or a SIGTERM takes the dashboard down.
+
+        Args:
+            label: The command that ended: `run` or `resume`.
+        """
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        stands = False
+        # The steer handlers of the execution are gone, and the default action would leave the
+        # dashboard on the terminal.
+        before = signal.signal(signal.SIGTERM, signal.default_int_handler)
+        try:
+            try:
+                proc.wait()
+            except KeyboardInterrupt:
+                _take_down(proc)
+        except KeyboardInterrupt:
+            stands = True
+        finally:
+            signal.signal(signal.SIGTERM, before)
+            # Whatever the teardown does, this process gets its console back.
+            sys.stdout, sys.stderr = self._console
+            for stream, text in self._kept:
+                stream.write(text)
+                stream.flush()
+            self._kept.clear()
+        if stands:
+            print(f"\n[agent6] {label} had ended; its result stands", file=sys.stderr)

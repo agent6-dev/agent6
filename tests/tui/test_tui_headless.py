@@ -1371,7 +1371,9 @@ def test_stop_now_aborts_via_bridge(
     asyncio.run(scenario())
 
 
-def test_ctrl_z_on_the_run_spawned_view_detaches_the_run_itself(tmp_path: pathlib.Path) -> None:
+def test_ctrl_z_on_the_run_spawned_view_detaches_the_run_itself(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Ctrl-Z on the view `agent6 run --tui` spawns steers a detach; a plain viewer leaves the run.
 
     That view fronts a run in the terminal's own process, so leaving it alone left the run
@@ -1381,13 +1383,29 @@ def test_ctrl_z_on_the_run_spawned_view_detaches_the_run_itself(tmp_path: pathli
 
     async def spawned_view() -> None:
         (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
+        # A follow-up typed in the view: its worker is not the command that opened the view.
         process.write_worker_pid(tmp_path, os.getpid())
         app = tui_app.Agent6TUI(tmp_path, exit_on_end=True)
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause()
             await pilot.press("ctrl+z")
             await pilot.pause()
+        assert app.detached and not ipc_steer.steer_request_pending(tmp_path)
+        app.print_detach_hint()
+        name = tmp_path.name
+        assert capsys.readouterr().out.splitlines() == [
+            f"[agent6] detached: {name} keeps running.",
+            f"          reattach:  agent6 attach {name}",
+        ]
+        process.write_worker_pid(tmp_path, os.getppid())
+        app = tui_app.Agent6TUI(tmp_path, exit_on_end=True)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("ctrl+z")
+            await pilot.pause()
         assert app.detached
+        app.print_detach_hint()
+        assert "detaches to the background after this turn" in capsys.readouterr().out
         assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == "detach"
         assert ipc_steer.steer_request_pending(tmp_path)
 

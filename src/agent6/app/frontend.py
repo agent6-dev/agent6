@@ -152,7 +152,8 @@ class SessionFrontend:
         attach_console_view: Attaches the console view to the event sink of a run in this mode.
         close_console_view: Closes the console view.
         loop_logger: Builds the loop's logger for a run id.
-        tui_session: The context a TUI-backed run runs inside.
+        tui_session: The context a TUI-backed run runs inside. It ends with the execution, before
+            the operator leaves the view; what is printed after it waits for `leave_view`.
         build_approver: Answers the approvals the gate journals on the session dir's bridge.
         build_questioner: Answers the questions the gate journals on the session dir's bridge.
         make_steer_state: Builds the steer state over the sink, the session dir and the facts.
@@ -168,6 +169,8 @@ class SessionFrontend:
         worker_registered: Runs once the execution registered its worker, before it builds a tool:
             delivers a cancel that arrived earlier, drops editor answers that are not its own and
             links the run it replaces.
+        leave_view: Waits, for the command it names, until the operator left the view that
+            `tui_session` opened, then prints what was kept for the terminal.
         mcp_servers: Editor servers for this execution only.
         spawn_detached_resume: (cwd, session_id, flags) -> spawns the detached execution under
             this invocation's overrides as CLI options (see `session_setup.override_flags`).
@@ -213,5 +216,6 @@ class SessionFrontend:
     agent6_exe: Callable[[], str]
     spawn_detached_resume: Callable[[pathlib.Path, str, Sequence[str]], str]
     worker_registered: Callable[[], None] = lambda: None
+    leave_view: Callable[[str], None] = lambda _label: None
     mcp_servers: tuple[mcp_roster.EditorEntry, ...] = ()
     budget_settled: Callable[[budget.BudgetTracker], None] = lambda _budget: None

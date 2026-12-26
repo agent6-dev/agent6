@@ -331,6 +331,9 @@ def run_task(
             held.detached = end.detached is not None
     except preflight.SessionRefusedError as refusal:
         return refusal.rc
+    finally:
+        # With the session's locks released: a follow-up typed in the view starts.
+        frontend.leave_view("run")
     if end.detached is None:
         return end.rc
     # The worker lock is released, so the detached `resume` can acquire it.
