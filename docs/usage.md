@@ -309,7 +309,7 @@ Start a new session for an empty conversation and task list, or use `/compact [f
 **Who compacts.** The threshold line at startup names `agent6` or `endpoint`.
 With [Anthropic server compaction](providers.md#anthropic-messages), the endpoint clears old tool output and writes a signed summary.
 
-**Tool output.** One result fits in 60,000 UTF-8 bytes (34,000 on Claude Code).
+**Tool output.** One result fits in 60,000 UTF-8 bytes (50,000 on Claude Code).
 
 **Size limits.** Above `compaction.drop_at_chars`, agent6 aims to cut tool output to half that limit.
 

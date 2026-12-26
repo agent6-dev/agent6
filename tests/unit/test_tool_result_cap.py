@@ -40,7 +40,7 @@ def _size(text: str) -> int:
     return len(json.dumps(text, ensure_ascii=False).encode()) - 2
 
 
-@pytest.mark.parametrize("cap", [60_000, 34_000])
+@pytest.mark.parametrize("cap", [60_000, 50_000])
 @pytest.mark.parametrize("char", ["x", "🎉", '"\\\n'])
 def test_other_result_splits_the_remaining_bytes_after_escaping(
     tmp_path: pathlib.Path, cap: int, char: str
@@ -102,7 +102,7 @@ def test_command_keeps_the_start_and_end_of_the_scrubbed_stream(
 @pytest.mark.parametrize("length", [19_000, 25_000])
 def test_short_stderr_gives_its_share_to_stdout(tmp_path: pathlib.Path, length: int) -> None:
     result = results.ExecResult(0, "x" * length, "ok", 1.0, False)
-    item = _bounded(tmp_path, "run_command", result, 34_000)
+    item = _bounded(tmp_path, "run_command", result, 50_000)
     wire = json.loads(item.content)
     if length == 19_000:
         assert wire == result.to_wire() and not item.outputs
@@ -122,9 +122,9 @@ def test_handed_back_command_preserves_status_and_both_streams(tmp_path: pathlib
         stdout_truncated=False,
         stderr_truncated=False,
     )
-    item = _bounded(tmp_path, "run_command", result, 34_000)
+    item = _bounded(tmp_path, "run_command", result, 50_000)
     wire = json.loads(item.content)
-    assert 33_994 <= len(item.content.encode()) <= 34_000
+    assert 49_994 <= len(item.content.encode()) <= 50_000
     assert wire["returncode"] is None and wire["still_running"] and wire["background_id"] == "b1"
     for part, stream in (("stdout", result.stdout), ("stderr", result.stderr)):
         head, cut, tail = wire[part].split("\n")
@@ -142,7 +142,7 @@ def test_command_overflow_and_errors_save_the_serialized_result(tmp_path: pathli
     result = results.ExecResult(
         None, "x", "y", 1.0, False, command=("a" * 50_000,), background_id="b1"
     )
-    item = _bounded(tmp_path, "run_command", result, 34_000)
+    item = _bounded(tmp_path, "run_command", result, 50_000)
     wire = json.loads(item.content)
     assert wire["head"].startswith('{"returncode": null,')
     assert wire["tail"].endswith('"still_running": true, "background_id": "b1"}')
@@ -259,7 +259,7 @@ def test_write_failure_names_the_error_not_a_nonexistent_file(tmp_path: pathlib.
     assert "File exists" in event["error"]
 
 
-@pytest.mark.parametrize("cap", [60_000, 34_000])
+@pytest.mark.parametrize("cap", [60_000, 50_000])
 def test_a_saved_output_page_passes_the_same_fit_unchanged(
     tmp_path: pathlib.Path, cap: int
 ) -> None:

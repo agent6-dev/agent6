@@ -92,7 +92,7 @@ def continue_session(
                 f"a {size}-byte tool result is over Claude Code's"
                 f" {claude_code_wire.CLAUDE_CODE_PERSIST_BYTES}-byte threshold: it would be written"
                 " under ~/.claude/projects and reach the model as a 2 KB preview. The loop's"
-                " result cap for this provider is below it.",
+                " result cap for this provider is that threshold.",
                 fatal=True,
             )
         if tail.texts and tool_use_id == answered[-1]:

@@ -1778,6 +1778,36 @@ def test_the_child_stdout_is_read_buffered(tmp_path: pathlib.Path) -> None:
     provider.close()
 
 
+@pytest.mark.parametrize("over", [0, 1], ids=["at-the-cap", "one-byte-over"])
+def test_a_result_is_cut_only_past_the_size_claude_code_stores_away(
+    tmp_path: pathlib.Path, over: int
+) -> None:
+    """A result of 34,001 to 50,000 bytes was cut, though Claude Code gives the model the whole.
+
+    CLI 2.1.355 counts the text and not its JSON, so a quote or a newline costs one byte.
+    """
+    from agent6.app.session import runtime as session_runtime
+
+    cfg = config_model.Config.model_validate(
+        {
+            "providers": {"claude": {"backend": "claude_code"}},
+            "models": {"default": {"model": "claude/claude-haiku-4-5"}},
+        }
+    )
+    text = '"\n' * 20_000 + "\u00e9" * 5_000 + "x" * over
+    assert len(text.encode()) == 50_000 + over
+    limit = session_runtime.tool_result_cap_bytes(cfg, "worker")
+    sent, _ = result_fit.cap_tool_result(text, tool_name="read_file", cap=limit)
+    if over:
+        assert json.loads(sent)["_tool_result_truncated"] is True and len(sent.encode()) <= 50_000
+    else:
+        assert sent == text
+    provider, cap, history = _two_calls(tmp_path, "R1", sent)
+    assert provider.call(system="s", messages=history, tools=TOOLS).text == "after"
+    assert _tool_answers(cap)[-1] == [{"type": "text", "text": sent}]
+    provider.close()
+
+
 def test_an_oversize_tool_result_is_refused_before_claude_code_persists_it(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -1805,14 +1835,14 @@ def test_an_oversize_tool_result_is_refused_before_claude_code_persists_it(
     assert str(exc.value) == (
         "a 50001-byte tool result is over Claude Code's 50000-byte threshold: it would be written"
         " under ~/.claude/projects and reach the model as a 2 KB preview. The loop's result cap for"
-        " this provider is below it."
+        " this provider is that threshold."
     )
     assert exc.value.fatal
     provider.close()
 
 
 def test_the_loop_caps_results_tighter_for_a_claude_code_worker() -> None:
-    """The loop's cap for this provider sits under the byte threshold the provider refuses at.
+    """The loop's cap for this provider is the byte threshold the provider refuses above.
 
     A result keeps to it whatever its characters weigh.
     """
@@ -1825,12 +1855,11 @@ def test_the_loop_caps_results_tighter_for_a_claude_code_worker() -> None:
         }
     )
     cap = session_runtime.tool_result_cap_bytes(cc, "worker")
-    assert cap == result_fit.CLAUDE_CODE_RESULT_CAP_BYTES < result_fit.TOOL_RESULT_CAP_BYTES
+    assert cap == claude_code_wire.CLAUDE_CODE_PERSIST_BYTES < result_fit.TOOL_RESULT_CAP_BYTES
     assert (
         session_runtime.tool_result_cap_bytes(config_model.Config(), "worker")
         == result_fit.TOOL_RESULT_CAP_BYTES
     )
-    assert result_fit.CLAUDE_CODE_RESULT_CAP_BYTES < claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
     wide, _ = result_fit.cap_tool_result("\u6f22" * 45_000, tool_name="read_file", cap=cap)
     assert len(wide.encode()) <= cap
 
@@ -1863,7 +1892,7 @@ def test_the_result_cap_follows_the_role_that_drives_the_session() -> None:
     )
     assert (
         session_runtime.tool_result_cap_bytes(cfg, "planner")
-        == result_fit.CLAUDE_CODE_RESULT_CAP_BYTES
+        == claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
     )
     assert session_runtime.tool_result_cap_bytes(cfg, "worker") == result_fit.TOOL_RESULT_CAP_BYTES
 

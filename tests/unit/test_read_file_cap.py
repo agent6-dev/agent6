@@ -132,7 +132,7 @@ def _check_pages(
         assert first < end <= len(lines) and page.content == "".join(lines[first:end])
         assert page.size == len(page.content.encode())
         assert len(json.dumps(page.content, ensure_ascii=False).encode()) - 2 <= 32_000
-        assert len(json.dumps(page.to_wire(), ensure_ascii=False).encode()) <= 34_000
+        assert len(json.dumps(page.to_wire(), ensure_ascii=False).encode()) <= 50_000
         first = end
 
 

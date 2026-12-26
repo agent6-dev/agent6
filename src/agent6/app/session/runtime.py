@@ -37,7 +37,7 @@ from agent6.context import skills
 from agent6.graph import curator as graph_curator
 from agent6.harness import result_fit
 from agent6.harness.review import gate as review_gate
-from agent6.providers import provider_calls, provider_types
+from agent6.providers import claude_code_wire, provider_calls, provider_types
 from agent6.sandbox import (
     container,
     detect,
@@ -97,12 +97,12 @@ def tool_result_cap_bytes(cfg: config_model.Config, role: kinds.BuiltinRole) -> 
         role: The role that drives the session.
 
     Returns:
-        The loop's default; for a role on Claude Code, a bound under its persist threshold.
+        The loop's default; for a role on Claude Code, its persist threshold.
     """
     rm = cfg.models.resolve(role)
     entry = cfg.providers.get(rm.provider) if rm is not None else None
     if isinstance(entry, provider_config.ClaudeCodeProviderEntry):
-        return result_fit.CLAUDE_CODE_RESULT_CAP_BYTES
+        return claude_code_wire.CLAUDE_CODE_PERSIST_BYTES
     return result_fit.TOOL_RESULT_CAP_BYTES
 
 

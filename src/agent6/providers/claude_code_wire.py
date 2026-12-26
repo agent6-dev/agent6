@@ -21,7 +21,7 @@ from agent6 import child_env as agent6_child_env
 from agent6.prompts import compaction, notices
 from agent6.providers import anthropic, provider_types
 
-# Above this size Claude Code persists a tool result to disk and hands the model a 2 KB preview.
+# Claude Code writes a result past this to disk and shows 2 KB; it counts UTF-16 units (<= bytes).
 CLAUDE_CODE_PERSIST_BYTES = 50_000
 
 

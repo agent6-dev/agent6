@@ -11,21 +11,13 @@ from typing import Literal
 
 from agent6 import json_shape, unicode_text
 from agent6.harness import loop_conversation
-from agent6.harness.review import panel as review_panel
 from agent6.prompts import notices
-from agent6.providers import claude_code_wire
 from agent6.sessions import journal, journal_tools, outputs
 from agent6.tools import output_copies, results
 
 TOOL_RESULT_CAP_BYTES = 60_000
 STREAM_CHARS = 20_000
 VERIFY_OUTPUT_CHARS = 2_000
-
-# Spare room: the turn's notices go to Claude Code in a user line, not in the result.
-CLAUDE_CODE_NOTICE_ROOM_BYTES = 4 * VERIFY_OUTPUT_CHARS + review_panel.REVIEW_NOTICE_BYTES + 4_000
-CLAUDE_CODE_RESULT_CAP_BYTES = (
-    claude_code_wire.CLAUDE_CODE_PERSIST_BYTES - CLAUDE_CODE_NOTICE_ROOM_BYTES
-)
 
 Stream = Literal["stdout", "stderr"]
 STREAMS: tuple[Stream, Stream] = ("stdout", "stderr")
