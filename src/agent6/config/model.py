@@ -256,8 +256,8 @@ class Config(pydantic.BaseModel):
         An empty or partial config is valid at load; `require_runnable` checks completeness.
 
         Args:
-            info: Its context is `validation.PART` for a part of a config, whose judges can name
-                a role or a provider that another part holds.
+            info: Its context is `validation.PART` for a part of a config, whose routes and judges
+                can name a role or a provider that another part holds.
 
         Returns:
             The model unchanged.
@@ -278,7 +278,9 @@ class Config(pydantic.BaseModel):
                 f" Known providers: {known}."
             )
 
-        configured = self.models.configured().items() if self.providers else ()
+        whole = info.context != validation.PART
+        routed = whole and bool(self.providers)
+        configured = self.models.configured().items() if routed else ()
         validation.refuse_at_keys(
             type(self).__name__,
             [
@@ -293,13 +295,13 @@ class Config(pydantic.BaseModel):
         )
         for index, entry in enumerate(self.review.reviewers):
             rm = entry.resolve(None)
-            if self.providers and rm is not None and rm.provider not in self.providers:
+            if routed and rm is not None and rm.provider not in self.providers:
                 # At the root: the reviewers array is one entry in the file, so dropping
                 # one route would drop every reviewer.
                 raise ValueError(unknown(f"review.reviewers.{index}.model", rm))
         try:
             for selector, _ in self.harness.parallel.judge_counts():
-                if info.context != validation.PART and selector not in self.models.roles:
+                if whole and selector not in self.models.roles:
                     self._selected_route(selector)  # refuses an effort prefix child_settings takes
                     # Ranking resolves the judge as a child, with the worker's temperature.
                     self.child_settings(selector)

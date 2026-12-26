@@ -940,6 +940,67 @@ def test_fix_finds_a_stale_value_masked_by_the_selected_preset(
     ]
 
 
+_PROVIDER = 'backend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(
+            f'[agent6]\npreset = "p"\n[providers.a]\n{_PROVIDER}[models.default]\nmodel = "b/m"\n'
+            f"[presets.p.providers.b]\n{_PROVIDER}",
+            id="the-preset-holds-the-provider",
+        ),
+        pytest.param(
+            f'[agent6]\npreset = "p"\n[providers.a]\n{_PROVIDER}[presets.p.providers.b]\n'
+            f'{_PROVIDER}[presets.p.models.default]\nmodel = "a/m"\n',
+            id="the-file-holds-the-provider",
+        ),
+        pytest.param(
+            f'[agent6]\npreset = "p"\n[providers.a]\n{_PROVIDER}[presets.p.providers.b]\n'
+            f'{_PROVIDER}[presets.p.review]\nreviewers = [{{ focus = "tests", model = "a/m" }}]\n',
+            id="a-reviewer",
+        ),
+        pytest.param(
+            f"[providers.a]\n{_PROVIDER}[presets.p.providers.b]\n{_PROVIDER}"
+            '[presets.p.models.default]\nmodel = "nowhere/m"\n',
+            id="an-unselected-preset",
+        ),
+    ],
+)
+def test_fix_keeps_a_route_of_a_config_that_loads(
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    text: str,
+) -> None:
+    """`config fix` dropped a route whose provider another part of the config holds."""
+    path = paths_mod.global_config_path()
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(repo)
+    layer.load_effective(repo)
+    assert entry.main(["config", "fix"]) == 0
+    assert capsys.readouterr().out == "Config is valid; nothing to fix.\n"
+    assert path.read_bytes() == text.encode()
+
+
+def test_fix_drops_a_route_to_a_provider_no_part_holds(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The whole config's check still finds the route that the check of each part leaves."""
+    path = paths_mod.global_config_path()
+    path.write_text(
+        f'[agent6]\npreset = "p"\n[providers.a]\n{_PROVIDER}[models.default]\nmodel = "c/m"\n'
+        f"[presets.p.providers.b]\n{_PROVIDER}",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(repo)
+    assert entry.main(["config", "fix"]) == 0
+    assert "models.default.model" in capsys.readouterr().out
+    assert '"c/m"' not in path.read_text(encoding="utf-8")
+    layer.load_effective(repo)
+
+
 @pytest.mark.parametrize("first", ["", '{ focus = "tests", model = "p/a" }, '])
 def test_fix_keeps_a_reviewer_roster_whose_entry_sets_temperature(
     repo: pathlib.Path, first: str
