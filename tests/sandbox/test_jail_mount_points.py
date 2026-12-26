@@ -20,6 +20,10 @@ import pytest
 
 from agent6 import kinds
 from agent6.sandbox import jail, jail_launcher
+from tests.sandbox import test_program_lookup
+
+# `full` has its own /tmp, where commands write: a folder no mount shows lies on this disk.
+disk = test_program_lookup.disk
 
 pytestmark = pytest.mark.needs_namespaces
 
@@ -68,15 +72,19 @@ class _Host:
         assert (self.outside / "file").read_text(encoding="utf-8") == "kept\n"
 
 
-@pytest.fixture
-def host(tmp_path: pathlib.Path) -> _Host:
-    base = tmp_path.resolve()
+def _made(base: pathlib.Path) -> _Host:
+    """Make the folders of one test in a resolved folder."""
     made = _Host(base, *(base / name for name in ("top/ws", "held", "shown", "real", "outside")))
     for folder in (made.workspace, made.held, made.real, made.outside / "folder/in"):
         folder.mkdir(parents=True)
     (made.outside / "file").write_text("kept\n", encoding="utf-8")
     (made.real / "file").write_text("real\n", encoding="utf-8")
     return made
+
+
+@pytest.fixture
+def host(tmp_path: pathlib.Path) -> _Host:
+    return _made(tmp_path.resolve())
 
 
 def _refusal(host: _Host, policy: kinds.JailPolicy) -> str:
@@ -382,8 +390,9 @@ def test_a_grant_in_a_hidden_folder_keeps_its_writes_once_the_mask_is_sealed(hos
     assert sorted(p.name for p in hidden.iterdir()) == ["key", "open"]
 
 
-def test_a_grant_in_a_hidden_folder_that_no_mount_shows_works(host: _Host) -> None:
+def test_a_grant_in_a_hidden_folder_that_no_mount_shows_works(disk: pathlib.Path) -> None:
     """The jail holds the way to the grant and no more of the folder, and no command adds to it."""
+    host = _made(disk)
     (host.real / "open").mkdir()
     script = (
         f"ls -A {host.real}; echo made > {host.real}/open/made && echo written; "

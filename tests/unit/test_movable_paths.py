@@ -23,6 +23,10 @@ from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import exec_cmds
 from tests import link_env
+from tests.unit import test_skill_folders
+
+# Pytest keeps its files in the host's /tmp by default, which `partial` grants.
+home_outside_tmp = test_skill_folders.home_outside_tmp
 
 _KEY = "sandbox.extra_write_paths"
 
@@ -851,6 +855,7 @@ def test_a_copied_entry_below_a_grant_names_the_entry_the_checkout_and_the_grant
     assert _refusal(cfg(cache), repository) is None
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
 @pytest.mark.parametrize("kind", _OWN_KINDS)
 @pytest.mark.parametrize(("name", "what"), [("app.env", "file"), ("held", "folder")])
 def test_a_copied_entry_deep_in_the_checkout_gets_the_advice_of_the_repository(

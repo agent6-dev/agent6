@@ -26,11 +26,11 @@ from agent6.config import model as config_model
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import dispatch, policy
 from agent6.ui.cli import check_cmds, exec_cmds
-from tests.unit import test_child_start as child_start
+from tests.sandbox import test_program_lookup
 from tests.unit import test_exec_new
 
-# `partial` grants the host's /tmp whole: a folder it does not show lies on this disk.
-operator_disk = child_start.operator_disk
+# No level shows a folder here, and `sandbox.tool_paths` adds one: it takes none below /dev/shm.
+disk = test_program_lookup.disk
 host = test_exec_new.host
 
 _SYSTEM = "/usr/bin:/bin"
@@ -45,17 +45,17 @@ def confined(request: pytest.FixtureRequest) -> config_model.Config:
 
 
 @pytest.fixture
-def checkout(operator_disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+def checkout(disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     """Enter a checkout with a folder the sandbox does not show first on PATH.
 
     The folder holds an `sh` beside the system's, and a tool no other folder has.
     """
-    folder = operator_disk / "venv" / "bin"
+    folder = disk / "venv" / "bin"
     folder.mkdir(parents=True)
     for name in ("sh", "unshown-tool"):
         (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
         (folder / name).chmod(0o755)
-    root = operator_disk / "checkout"
+    root = disk / "checkout"
     (root / ".git").mkdir(parents=True)
     monkeypatch.setenv("PATH", f"{folder}:{_SYSTEM}")
     # A host can have `/snap/bin`, which agent6 adds to the PATH and no default grant shows.

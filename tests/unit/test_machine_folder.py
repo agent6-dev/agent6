@@ -22,6 +22,10 @@ from agent6.machine import contracts, live_world
 from agent6.sandbox import jail, tool_paths
 from agent6.sessions import layout
 from tests import child_env
+from tests.unit import test_skill_folders
+
+# Pytest keeps its files in the host's /tmp by default, which `partial` grants.
+home_outside_tmp = test_skill_folders.home_outside_tmp
 
 _TOOL = """
 machine = "checker"
@@ -256,6 +260,7 @@ def test_a_link_to_a_file_of_a_machine_is_replaced_by_the_file(
     assert full
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
 @pytest.mark.parametrize("case", ["partial", "outside", "beside", "inner link"])
 def test_a_machine_whose_files_keep_their_place_draws_no_warning(
     tmp_path: pathlib.Path,
@@ -309,6 +314,7 @@ def _exit(machine: pathlib.Path, start: str = "REFUSING: ") -> tuple[int, list[s
     return code, [line for line in said if line.startswith(start)]
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
 @pytest.mark.parametrize("level", ["full", "partial"])
 @pytest.mark.parametrize("hidden", ["deep/in/app.env", "absent.env", "."])
 def test_a_hidden_path_in_the_machines_own_data_folder_refuses_the_start(
@@ -339,6 +345,7 @@ def test_a_hidden_path_in_the_machines_own_data_folder_refuses_the_start(
     assert full == []
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
 @pytest.mark.parametrize(
     ("level", "hidden"),
     [
@@ -432,7 +439,7 @@ def _cloned(said: list[str]) -> list[str]:
     return [line for line in said if "that this machine's states clone" in line]
 
 
-@pytest.mark.usefixtures("full")
+@pytest.mark.usefixtures("full", "home_outside_tmp")
 @pytest.mark.parametrize("level", ["full", "partial"])
 def test_a_grant_that_covers_the_repository_a_machine_clones_warns_once(
     cloning: pathlib.Path, level: str
