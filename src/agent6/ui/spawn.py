@@ -147,7 +147,8 @@ def spawn_new_work(  # noqa: PLR0911
         images: The images sent with the task, which a run's or a plan's task carries.
 
     Returns:
-        The new session's dir (the first child's for a group) and any save notice, or None and why.
+        The new session's dir (the first child's for a group) and any save notice, or None and
+        why followed by any save notice.
     """
     options = options or RunOptions()
     # The child's argv carries the task, and a lone surrogate has no bytes to give it.
@@ -156,6 +157,13 @@ def spawn_new_work(  # noqa: PLR0911
         return None, problem
     try:
         segments = directive.parse_directive(task) if mode == "run" else None
+    except directive.DirectiveError as exc:
+        return None, str(exc)
+    if (
+        problem := _checkout_refusal(cwd, mode, segments, options, images=bool(images))
+    ) is not None:
+        return None, problem
+    try:
         first_pick = (
             model
             and "default"
@@ -165,24 +173,75 @@ def spawn_new_work(  # noqa: PLR0911
             problem := write.set_config_leaves(cwd, "models.default", {"model": model})
         ):
             return None, problem
-    except (directive.DirectiveError, errors.OperatorError) as exc:
+    except errors.OperatorError as exc:
         return None, str(exc)
-    notice = (
-        f"Set [models.default] = {model} in {paths.global_config_path()}." if first_pick else ""
+    found, err = _start(
+        cwd,
+        mode,
+        task,
+        segments,
+        preset=preset,
+        model=model,
+        options=options,
+        config_paths=config_paths,
+        images=images,
     )
-    if segments is None:
-        if (
-            mode == "run"
-            and not options.worktree
-            and lock.repo_writer_held(state := paths.state_dir(cwd), cwd)
-        ):
-            holder = lock.repo_writer_holder(state, cwd) or "another run"
-            return None, (
-                f"run {holder} is already driving this checkout; steer it with this task"
-                " (or /parallel it) from its run view, start this one in a worktree, or wait"
-                " for it to finish"
+    if not first_pick:
+        return found, err
+    # The save stands whether or not the session starts.
+    notice = f"Set [models.default] = {model} in {paths.global_config_path()}."
+    return found, notice if found is not None else f"{err}\n{notice}"
+
+
+def _checkout_refusal(
+    cwd: pathlib.Path,
+    mode: str,
+    segments: list[directive.Segment] | None,
+    options: RunOptions,
+    *,
+    images: bool,
+) -> str | None:
+    """Return why the checkout cannot take the launch, before a first pick is saved."""
+    if segments is not None:
+        if options.worktree or options.seed_from or images:
+            return (
+                "/parallel children clone the checkout; drop the worktree, the seed session"
+                " and the images"
             )
-        found, err = _spawn_run(
+        return None
+    if (
+        mode == "run"
+        and not options.worktree
+        and lock.repo_writer_held(state := paths.state_dir(cwd), cwd)
+    ):
+        holder = lock.repo_writer_holder(state, cwd) or "another run"
+        return (
+            f"run {holder} is already driving this checkout; steer it with this task"
+            " (or /parallel it) from its run view, start this one in a worktree, or wait"
+            " for it to finish"
+        )
+    return None
+
+
+def _start(
+    cwd: pathlib.Path,
+    mode: str,
+    task: str,
+    segments: list[directive.Segment] | None,
+    *,
+    preset: str,
+    model: str,
+    options: RunOptions,
+    config_paths: tuple[pathlib.Path, ...],
+    images: Sequence[operator_images.EncodedImage],
+) -> tuple[pathlib.Path | None, str]:
+    """Spawn the run, or one child group per `/parallel` segment.
+
+    Returns:
+        The new session's dir (the first child's for a group) and "", or None and why.
+    """
+    if segments is None:
+        return _spawn_run(
             cwd,
             mode,
             task,
@@ -192,12 +251,6 @@ def spawn_new_work(  # noqa: PLR0911
             options=options,
             config_paths=config_paths,
             images=images,
-        )
-        return found, err if found is None else notice
-    if options.worktree or options.seed_from or images:
-        return None, (
-            "/parallel children clone the checkout; drop the worktree, the seed session"
-            " and the images"
         )
     refusal = validate.directive_model_refusal(
         cwd, segments, config_paths, preset=preset, model=model
@@ -229,7 +282,7 @@ def spawn_new_work(  # noqa: PLR0911
         # A partial failure must not vanish behind a surviving child.
         return None, "\n".join(lines)
     assert first is not None
-    return first, notice
+    return first, ""
 
 
 def _refusal(mode: str, task: str, options: RunOptions, *, images: bool = False) -> str | None:

@@ -511,10 +511,29 @@ def test_blank_pick_skips_the_write_and_a_refusal_stops_the_spawn(
     assert target.read_bytes() == original
 
 
-def test_a_failed_first_launch_returns_only_the_refusal(
+def test_a_refused_first_launch_saves_nothing_and_a_failed_one_names_the_save(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A save notice must not replace the reason the session never started."""
-    _connected(tmp_path, monkeypatch)
-    _capture_locate(monkeypatch)
-    assert spawn.spawn_new_work(tmp_path, "run", "work", model="o/m") == (None, "not started")
+    """A refused or failed first launch changed the global default with no notice saying so."""
+    target = _connected(tmp_path, monkeypatch)
+    original = target.read_text()
+    captured = _capture_locate(monkeypatch)
+
+    def _held(_state: pathlib.Path, _checkout: pathlib.Path) -> bool:
+        return True
+
+    worktree = spawn.RunOptions(worktree=True)
+    found, err = spawn.spawn_new_work(
+        tmp_path, "run", "/parallel 2 -- t", model="o/m", options=worktree
+    )
+    assert found is None and err.startswith("/parallel children clone the checkout")
+    monkeypatch.setattr(lock, "repo_writer_held", _held)
+    found, err = spawn.spawn_new_work(tmp_path, "run", "work", model="o/m")
+    assert found is None and "is already driving this checkout" in err
+    assert target.read_text() == original and captured == []
+    notice = f"Set [models.default] = o/m in {target}."
+    found, err = spawn.spawn_new_work(tmp_path, "run", "work", model="o/m", options=worktree)
+    assert (found, err) == (None, f"not started\n{notice}")
+    target.write_text(original)
+    found, err = spawn.spawn_new_work(tmp_path, "run", "/parallel 2 -- t", model="o/m")
+    assert (found, err) == (None, f"child 1 (t): not started\n{notice}")
