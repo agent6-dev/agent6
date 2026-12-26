@@ -918,7 +918,7 @@ A dispatch ended, whether or not any child work merged.
 
 Shared fields: `group`.
 
-- `children` (`list`): Each child in dispatch order: its `session_id`, its `end` (`status`, `stopped_by`, `error`, `ref`, `commits`, `context`) and its `merge` (`status`, `sha`, `conflicts`, `error`), each null when not recorded. Empty when the launch yielded no results.
+- `children` (`list`): Each child in dispatch order: its `session_id`, its `end` (`status`, `stopped_by`, `error`, `ref`, `commits`, `context`, `kept_clone`, `uncommitted_files`) and its `merge` (`status`, `sha`, `conflicts`, `error`), each null when not recorded. Empty when the launch yielded no results.
 - `source` (`str, optional`): Who dispatched: operator (a steer), model (the tool) or panel.
 
 ### pin.added
@@ -3750,6 +3750,7 @@ Source: `child_records.ChildEnd`.
 - `commits` (`int | None`): The commits on `ref` beyond the child's base; 0 when it brought none; None when `ref` holds a tip whose count is unknown.
 - `context` (`ChildContext`): Its last measured conversation size and activity.
 - `kept_clone` (`str`): The clone kept at the stop, empty when none was recorded.
+- `uncommitted_files` (`int`): The files of its end tree that no commit on ref holds; 0 when none.
 
 ### ChildMerge
 

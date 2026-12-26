@@ -1446,6 +1446,7 @@ def test_recovering_unknown_usage_does_not_return_a_completed_group_again(
         "ref": "",
         "kept_clone": "",
         "commits": 0,
+        "uncommitted_files": 0,
         "context": {"tokens": None, "last_run_at": None},
     }
 

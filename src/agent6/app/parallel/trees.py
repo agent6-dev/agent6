@@ -54,6 +54,58 @@ def verify_pin(repo: pathlib.Path, session_id: str, kind: str, tree: str) -> Non
         raise errors.GitError(f"the child's recorded {kind} tree is missing from {ref}")
 
 
+def pin_end(
+    origin: pathlib.Path, clone: pathlib.Path, record: pathlib.Path, cfg: config_model.Config
+) -> session_log.LogScan:
+    """Keep both trees a child's end recorded on the parent's session refs.
+
+    Args:
+        origin: The parent's repository.
+        clone: The child's checkout, under the name its side of a fetch is jailed by.
+        record: Its session directory.
+        cfg: The config of the jail the clone's side runs under.
+
+    Returns:
+        The child's journal, which names the trees.
+
+    Raises:
+        GitError: A tree could not be fetched, or its ref holds another.
+    """
+    scan = session_log.scan_session_log(record / sessions_layout.LOGS_NAME)
+    for kind, tree in (("end", scan.end_tree), ("index", scan.index_tree)):
+        if tree:
+            ref = pin(record.name, tree)
+            if not ref_read.object_exists(origin, ref):
+                sender = child_repo.sender_jail(clone, record, cfg)
+                worktree_ops.fetch_branch(origin, clone, f"{tree}:{ref}", sender=sender)
+            verify_pin(origin, record.name, kind, tree)
+    return scan
+
+
+def uncommitted(origin: pathlib.Path, record: pathlib.Path, tip: str) -> tuple[int, str]:
+    """Count the files of a child's end tree that no commit of its work holds.
+
+    Args:
+        origin: The parent's repository.
+        record: The child's session directory, whose journal names the tree.
+        tip: The last commit of its work; "" when it made none, which counts from its base.
+
+    Returns:
+        The count, and the ref that keeps the tree; 0 and "" when every file is committed or
+        the repository does not hold the tree.
+    """
+    tree = session_log.scan_session_log(record / sessions_layout.LOGS_NAME).end_tree
+    try:
+        since = tip or sessions_manifest.read_manifest(record).base_sha
+        if not tree or not since:
+            return 0, ""
+        verify_pin(origin, record.name, "end", tree)
+        count = len(tree_read.tree_diff_paths(origin, since, tree))
+    except (errors.GitError, sessions_manifest.ManifestError):
+        return 0, ""
+    return (count, pin(record.name, tree)) if count else (0, "")
+
+
 def recorded_merged(origin: pathlib.Path, clone: pathlib.Path, tip: str) -> bool:
     """Tell whether a session's manifest records the tip as merged into a live branch.
 
@@ -171,15 +223,8 @@ def preserve(
     Returns:
         Why cleanup cannot proceed. A lost measurement does not prove the clone clean.
     """
-    scan = session_log.scan_session_log(record / sessions_layout.LOGS_NAME)
     try:
-        for kind, tree in (("end", scan.end_tree), ("index", scan.index_tree)):
-            if tree:
-                ref = pin(record.name, tree)
-                source = sender_root or clone
-                sender = child_repo.sender_jail(source, record, cfg)
-                worktree_ops.fetch_branch(origin, source, f"{tree}:{ref}", sender=sender)
-                verify_pin(origin, record.name, kind, tree)
+        scan = pin_end(origin, sender_root or clone, record, cfg)
         head = tree_read.tree_sha(clone, "HEAD")
         index = tree_read.index_tree(clone)
         if index != (scan.index_tree or head):

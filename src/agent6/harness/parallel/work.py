@@ -67,7 +67,7 @@ def standing(
         return child_questions.WAITING_ON + question if question else "running"
     end = dispatcher.result_of(task.record, started).end
     if end.status == "stopped":
-        return parallel_merge.stopped_words(end, dispatcher.commands_read)
+        return parallel_merge.stopped_words(end, started.session_id, dispatcher.commands_read)
     return "being ranked" if task.judging is not None and end.has_result else "ended, task pending"
 
 

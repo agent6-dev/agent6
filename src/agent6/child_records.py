@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Literal, Protocol, runtime_checkable
 
-from agent6 import budget_usage, kinds, terminal
+from agent6 import budget_usage, grammar, kinds, terminal
 
 # Who asked for a dispatch: the operator's steer, the model's tool call, or a review panel.
 DispatchSource = Literal["operator", "model", "panel"]
@@ -43,6 +43,11 @@ STOP_WORDS: dict[str, str] = {
 def kept_clone_words(kept_clone: str) -> str:
     """Return what names a stopped child's clone after its work, or "" when none was kept."""
     return f"; kept clone: {terminal.printable_name(kept_clone)}" if kept_clone else ""
+
+
+def uncommitted_words(count: int) -> str:
+    """Return what keeps the files of a child that no commit holds, or "" when there are none."""
+    return f"{grammar.plural(count, 'file')} uncommitted, kept in its end tree" if count else ""
 
 
 def stopped_work(held: str, kept_clone: str) -> str:
@@ -253,6 +258,7 @@ class ChildEnd:
             when `ref` holds a tip whose count is unknown.
         context: Its last measured conversation size and activity.
         kept_clone: The clone kept at the stop, empty when none was recorded.
+        uncommitted_files: The files of its end tree that no commit on ref holds; 0 when none.
     """
 
     status: EndStatus
@@ -262,6 +268,7 @@ class ChildEnd:
     commits: int | None = 0
     context: ChildContext = ChildContext()
     kept_clone: str = ""
+    uncommitted_files: int = 0
 
     @property
     def has_result(self) -> bool:

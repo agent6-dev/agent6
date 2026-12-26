@@ -289,6 +289,7 @@ With `git.control = "agent6"`, every entry merges a task once: one child's work 
 `run --parallel` waits for its children without a model call of its own: [`harness.parallel.judges`](config.md#harnessparallel) rank several children, the first-ranked child follows this merge policy, and the run ends `finished · children ranked`.
 Under agent6-owned git, the other children keep their branches, so `agent6 sessions merge <child> --into <branch>` merges one by hand.
 `kept clone: <path>` names the checkout that holds any uncommitted edits, even when no commit was imported.
+`3 files uncommitted, kept in its end tree (<ref>)` counts the files no commit of a child holds; `git show <ref>:<file>` prints one.
 
 A `run --parallel` parent makes no model call of its own.
 Use `agent6 resume ID --steer "..."` to continue it with the worker model from the parent's tree, including any merged child work.

@@ -16,6 +16,7 @@ from typing import Any, TypedDict
 
 from agent6 import child_records, kinds, terminal
 from agent6.app import merge, resume_record
+from agent6.app.parallel import trees as child_trees
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.sessions import process
@@ -402,7 +403,12 @@ def _cmd_status(session_id: str, *, as_json: bool = False) -> int:
 
     model = format.format_model_route(manifest.models.driver) or "?"
     model_from_flag = manifest.models.driver_from_flag
-    changes = _changes(target, manifest, undone=scan.finished and scan.stop_reason == "undone")
+    changes = _changes(
+        target,
+        manifest,
+        undone=scan.finished and scan.stop_reason == "undone",
+        uncommitted=_uncommitted(target, manifest, scan.source_tip or ""),
+    )
     repo = pathlib.Path.cwd()
     tips = ref_read.run_ref_tips(repo)
     summary = listing.summarize_session_dir(target, branch_tips=tips, repo=repo)
@@ -570,8 +576,34 @@ class _Changes:
             print(f"checkout:   no merge recorded for this tip{detail}")
 
 
+def _uncommitted(
+    session_dir: pathlib.Path, manifest: sessions_manifest.SessionManifest, source_tip: str
+) -> str:
+    """Return what keeps the files of a child that no commit holds, or "" for none.
+
+    Args:
+        session_dir: The session's directory.
+        manifest: Its manifest, which names a child's parent.
+        source_tip: The last commit its own journal records; "" when it records none.
+
+    Returns:
+        How many files, and the ref that keeps them.
+    """
+    if manifest.parallel is None or not manifest.parallel.parent:
+        return ""
+    cwd = pathlib.Path.cwd()
+    # The operator can commit on a child's branch, or delete it: its journal knows its own tip.
+    tip = source_tip or wire.commits_ref(manifest, cwd)
+    count, tree = child_trees.uncommitted(cwd, session_dir, tip)
+    return f"{child_records.uncommitted_words(count)} ({tree})" if count else ""
+
+
 def _changes(
-    session_dir: pathlib.Path, manifest: sessions_manifest.SessionManifest, *, undone: bool
+    session_dir: pathlib.Path,
+    manifest: sessions_manifest.SessionManifest,
+    *,
+    undone: bool,
+    uncommitted: str,
 ) -> _Changes:
     """Return where the run's work lives, checked against git as the end-of-run footer does.
 
@@ -583,24 +615,30 @@ def _changes(
         session_dir: The session's directory, named for its id.
         manifest: Its manifest.
         undone: `/undo` took the work back, so no merge is offered.
+        uncommitted: What keeps the work no commit holds; "" when there is none.
 
     Returns:
         The text row and the checkout destination, each empty when absent.
     """
+
+    def changes(line: str, merged_into_checkout: str = "") -> _Changes:
+        row = "; ".join(part for part in (line, uncommitted) if part)
+        return _Changes(row, merged_into_checkout)
+
     session_id = session_dir.name
     run_branch = manifest.run_branch or ""
     cwd = pathlib.Path.cwd()
     if manifest.git_control == "model":
         ref = wire.commits_ref(manifest, cwd)
-        return _Changes(f"work is on {ref}" if ref else "", "")
+        return changes(f"work is on {ref}" if ref else "")
     if undone:
-        return _Changes(f"{run_branch} (taken back by /undo)" if run_branch else "", "")
+        return changes(f"{run_branch} (taken back by /undo)" if run_branch else "")
     stamp = resume_record.covering_stamp(cwd, manifest)
     if stamp is not None:
         line = format.format_branch(run_branch, manifest.base_branch, stamp.into)
-        return _Changes(line or stamp.description(), stamp.into)
+        return changes(line or stamp.description(), stamp.into)
     if not run_branch:
-        return _Changes("", "")
+        return changes("")
     chain = ref_read.chain_ref_for(session_id)
     branch_kept = ref_read.branch_exists(cwd, run_branch)
     tip = (
@@ -609,15 +647,13 @@ def _changes(
     if tip is None or tip == manifest.base_sha:
         # A fork cut before its source's first commit sits on the base with no commit of its own.
         note = patches.child_commit_note(cwd, session_dir, manifest)
-        return _Changes(note or "none (the session made no commit)", "")
+        return changes("" if uncommitted else note or "none (the session made no commit)")
     where = (
         format.format_branch(run_branch, manifest.base_branch, "")
         if branch_kept
         else f"{chain} ({run_branch} is gone; the commits are kept)"
     )
-    return _Changes(
-        f"{where}; merge with: {merge.merge_command(session_id, manifest.base_branch)}", ""
-    )
+    return changes(f"{where}; merge with: {merge.merge_command(session_id, manifest.base_branch)}")
 
 
 def _print_listening_ports(session_dir: pathlib.Path) -> None:

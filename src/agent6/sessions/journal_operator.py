@@ -237,9 +237,9 @@ class ParallelReturned(journal.Event):
     children: Sequence[Any] = pydantic.Field(
         description=(
             "Each child in dispatch order: its `session_id`, its `end` (`status`, `stopped_by`,"
-            " `error`, `ref`, `commits`, `context`) and its `merge` (`status`, `sha`,"
-            " `conflicts`, `error`), each null when not recorded. Empty when the launch"
-            " yielded no results."
+            " `error`, `ref`, `commits`, `context`, `kept_clone`, `uncommitted_files`) and its"
+            " `merge` (`status`, `sha`, `conflicts`, `error`), each null when not recorded. Empty"
+            " when the launch yielded no results."
         ),
     )
     source: str = pydantic.Field(

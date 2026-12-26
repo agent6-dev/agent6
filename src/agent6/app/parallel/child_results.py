@@ -9,15 +9,17 @@ import dataclasses
 import pathlib
 from collections.abc import Callable, Sequence
 
-from agent6 import budget_usage, child_records, paths, terminal
+from agent6 import budget_usage, child_records, errors, paths, terminal
 from agent6.app import compare as app_compare
 from agent6.app import reporter as app_reporter
 from agent6.app import stop, worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import results as parallel_results
+from agent6.app.parallel import trees as child_trees
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
+from agent6.sandbox import detect, jail_launcher
 from agent6.sessions import (
     child_dispatch,
     event_log,
@@ -59,6 +61,14 @@ def finish_import(
         The child's result over the imported dir, its usage read from its record.
     """
     spec, dest = res.spec, imported.session_dir
+    # The count of its uncommitted files reads the end tree here, and no cleanup follows a stop.
+    with contextlib.suppress(
+        errors.GitError,
+        OSError,
+        detect.IsolationUnavailableError,
+        jail_launcher.JailUnavailableError,
+    ):
+        child_trees.pin_end(origin, spec.worktree, dest, cfg)
     result = recorded_result(spec, res.branch, dest, imported, origin=origin)
     # A worker's reviewer keeps its record with the outer run, its launch with the worker.
     record_state = sessions_layout.layout_of(dest).state_dir
@@ -141,6 +151,7 @@ def recorded_result(
         commits=child_commits(origin, dest, imported),
         context=context,
         kept_clone=str(spec.worktree) if status == "stopped" and spec.worktree.is_dir() else "",
+        uncommitted_files=child_trees.uncommitted(origin, dest, imported.tip)[0],
     )
     return child_records.ChildResult(
         spec,
@@ -347,7 +358,8 @@ def unimported(
     """Return the journaled result even when the clone still holds the only copy of the work."""
     imported = child_records.Imported(res.session_dir, "", "")
     result = recorded_result(res.spec, res.branch, res.session_dir, imported, origin=origin)
-    return dataclasses.replace(result, pid=res.pid, import_error=error)
+    end = dataclasses.replace(result.end, uncommitted_files=0)  # the error names the clone
+    return dataclasses.replace(result, end=end, pid=res.pid, import_error=error)
 
 
 def build_child_recoverer(
