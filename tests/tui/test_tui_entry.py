@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import functools
 import pathlib
@@ -117,6 +118,17 @@ def _break(*_args: object, **_kwargs: object) -> None:
     raise RuntimeError(f"the view broke over {len(held)} characters")
 
 
+async def _crash(pilot: Any) -> None:
+    """Wait for a view that fails at its start.
+
+    A pause would paint the screen. One that failed to mount has no message loop, so nothing
+    awaits the watcher that its first paint starts.
+    """
+    async with asyncio.timeout(waits.TIMEOUT_S):
+        while pilot.app.return_code != 1:
+            await asyncio.sleep(0.01)
+
+
 async def _review(pilot: Any) -> None:
     """Start the review, whose call runs on a worker thread, and wait for the crash it makes."""
     await pilot.pause()
@@ -127,10 +139,10 @@ async def _review(pilot: Any) -> None:
 @pytest.mark.parametrize(
     ("how", "owner", "broken", "act"),
     [
-        ("tui", home.HomeScreen, "_refresh_table", _look),
-        ("tui r1", conversation.ConversationScreen, "_reload", _look),
+        ("tui", home.HomeScreen, "_refresh_table", _crash),
+        ("tui r1", conversation.ConversationScreen, "_reload", _crash),
         ("attach --tui r1", spawn, "run_cli_output", _review),
-        (_MACHINE, machines.MachineWatchScreen, "_poll", _look),
+        (_MACHINE, machines.MachineWatchScreen, "_poll", _crash),
     ],
 )
 def test_a_crash_in_a_view_exits_1_and_saves_its_traceback(
@@ -167,7 +179,7 @@ def test_a_crash_in_the_dashboard_of_a_run_fails_its_process(
     """`agent6 run --tui` was told that a crashed dashboard had been closed."""
     monkeypatch.setattr(conversation.ConversationScreen, "_reload", _break)
     with pytest.raises(RuntimeError, match="the view broke"):
-        _open("module", tmp_path, monkeypatch)
+        _open("module", tmp_path, monkeypatch, _crash)
 
 
 def test_a_watch_path_that_names_an_unknown_user_is_refused(
