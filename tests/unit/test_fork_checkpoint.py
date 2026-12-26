@@ -1287,6 +1287,50 @@ def test_fork_steer_passes_through_to_the_continuation(monkeypatch: pytest.Monke
     assert captured["steer"] == "try the lock-free design instead"
 
 
+@pytest.mark.parametrize(
+    ("flags", "steers"),
+    [
+        (("--steer", "try again"), ["try again", "and a test"]),
+        (("--steer", "try again", "--tui"), ["try again"]),
+        (("--no-run",), []),
+    ],
+    ids=["ran", "in the dashboard", "not started"],
+)
+def test_a_fork_that_ran_asks_for_its_next_input(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    flags: tuple[str, ...],
+    steers: list[str],
+) -> None:
+    """A fork that ran ended its command where a run and a resume ask "next:".
+
+    The follow-up goes to the fork, not to its source or the newest session.
+    """
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    _seed_source_run(state, "src-AAAA11", head_sha=head, turns=(1,))
+    executions: list[tuple[str, object]] = []
+
+    def _fake_resume(_config: object, session_id: str, **kw: object) -> int:
+        executions.append((session_id, kw["steer"]))
+        logs = sessions_layout.SessionLayout(state_dir=state, session_id=session_id).logs_path
+        with logs.open("a", encoding="utf-8") as stream:
+            stream.write('{"type": "session.start"}\n{"type": "session.stop"}\n')
+        return 0
+
+    monkeypatch.setattr(app_resume, "resume_task", _fake_resume)
+    monkeypatch.setattr("agent6.ui.cli.session_prompt.prompting_is_possible", lambda: True)
+    answers = iter(["and a test", "/exit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+    assert entry.main(["fork", "src", "--auto-approve", *flags]) == 0
+
+    (child,) = {d.name for d in (state / "sessions" / "runs").iterdir()} - {"src-AAAA11"}
+    assert executions == [(child, steer) for steer in steers]
+
+
 def test_forking_a_finished_run_with_no_new_work_is_refused(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

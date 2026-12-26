@@ -258,8 +258,8 @@ def prompt_for_the_next_input(  # noqa: PLR0911
 ) -> int:
     """Ask for the next input instead of ending, when someone is there to type.
 
-    `run` and `plan` end this way; an ask stays a one-shot. Every follow-up runs
-    under this invocation's flags.
+    A run and a plan end this way, fresh, resumed or forked; an ask stays a one-shot. Every
+    follow-up runs under this invocation's flags.
 
     Args:
         args: The parsed command line.
@@ -488,14 +488,18 @@ def dispatch_fork(args: argparse.Namespace) -> int:
     from agent6.app.session import setup as session_setup
     from agent6.ui.cli import fork
 
-    return fork._cmd_fork(
+    # A fork keeps its source's mode, not read yet; an unused id is unused in every bucket.
+    session_id = minted_session_id(args.new_session_id, "run")
+    rc = fork._cmd_fork(
         args.config,
         args.session_id,
         at_turn=args.at_turn,
-        new_session_id=args.new_session_id,
+        new_session_id=session_id,
         no_run=args.no_run,
         tui=args.tui,
         budget_overrides=session_setup.BudgetOverrides.from_args(args),
         sandbox_overrides=session_setup.SandboxOverrides.from_args(args),
         steer=args.steer,
     )
+    # The TUI owns its screen, and `--no-run` ran nothing to follow up on.
+    return rc if args.tui or args.no_run else prompt_for_the_next_input(args, rc, session_id)
