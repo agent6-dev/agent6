@@ -1,4 +1,7 @@
-"""Fill one run's free child places from its open dispatches, in acceptance order."""
+"""Fill one run's free child places from its open dispatches, in acceptance order.
+
+Work, continuations, judges and panel reviewers share the same limit.
+"""
 
 from __future__ import annotations
 

@@ -5,7 +5,7 @@
 Two markers expand from the current source: `<!-- diagram: NAME -->` becomes a
 mermaid block and `<!-- generated: NAME -->` becomes generated text or a list. A diagram
 carries a shape (the layer chain, the stage order, the gate chain); names that
-only need listing are listed, and the package list is each package's docstring.
+only need listing are listed, and the package list is each package's summary and main modules.
 Regenerate with `uv run python docs/gen_diagrams.py`; pinned by
 tests/unit/test_gen_diagrams.py.
 """
@@ -145,15 +145,14 @@ def _layers_first(package: pathlib.PurePath) -> tuple[int, tuple[str, ...]]:
 
 
 def _packages() -> str:
-    """Return every package's docstring as a list: its summary, then a bullet per sentence."""
+    """Return every package as a list: its docstring's summary, then its main modules."""
     lines: list[str] = []
     packages = (init.parent.relative_to(_SRC) for init in _SRC.rglob("__init__.py"))
     for package in sorted(packages, key=_layers_first):
         name = package.as_posix() if package.parts else "agent6"
         url = f"{_TREE_URL}/{package.as_posix()}" if package.parts else _TREE_URL
-        summary, *rest = _package_sentences(_SRC / package)
-        lines.append(f"- **[`{name}`]({url})**: {summary}")
-        lines += [f"    - {sentence}" for sentence in rest]
+        summary, *_, modules = _package_sentences(_SRC / package)
+        lines += [f"- **[`{name}`]({url})**: {summary}", f"    - {modules}"]
     return "\n".join(lines)
 
 

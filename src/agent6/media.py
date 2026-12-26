@@ -241,7 +241,10 @@ Support = Literal["supported", "unsupported", "unknown"]
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class InputCapabilities:
-    """Explicit listing facts for one resolved provider/model route."""
+    """Explicit listing facts for one resolved provider/model route.
+
+    Missing modality data means unknown: a model's name never implies support.
+    """
 
     route: kinds.ModelRoute = dataclasses.field(default_factory=lambda: kinds.ModelRoute("", ""))
     image: Support = "unknown"

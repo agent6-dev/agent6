@@ -1,4 +1,8 @@
-"""Frame session requests and drain transport diagnostics with bounded retention."""
+"""Frame session requests and drain transport diagnostics with bounded retention.
+
+Version, id and size checks detect incompatible peers or malformed frames; they do not
+authenticate the selected launcher or confine commands under `none`.
+"""
 
 from __future__ import annotations
 

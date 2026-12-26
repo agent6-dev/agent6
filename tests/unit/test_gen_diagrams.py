@@ -215,20 +215,21 @@ def test_a_package_docstring_the_page_cannot_list_stops_generation(
         gen._packages()
 
 
-def test_a_wrapped_docstring_sentence_is_one_bullet(
+def test_a_package_prints_its_summary_and_its_main_modules(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The page listed every sentence of each package docstring, a wrapped one joined."""
     gen = _load_generator()
     package = tmp_path / "agent6"
     package.mkdir()
     (package / "loop.py").touch()
     (package / "__init__.py").write_text(
-        '"""Own a thing.\n\nIt imports one layer\nand no other.\nMain modules: `loop`.\n"""\n',
+        '"""Own a thing\nand no other.\n\nIt imports one layer.\nMain modules: `loop`.\n"""\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(gen, "_SRC", package)
-    assert gen._packages().splitlines()[1:] == [
-        "    - It imports one layer and no other.",
+    assert gen._packages().splitlines() == [
+        f"- **[`agent6`]({gen._TREE_URL})**: Own a thing and no other.",
         "    - Main modules: `loop`.",
     ]
 
