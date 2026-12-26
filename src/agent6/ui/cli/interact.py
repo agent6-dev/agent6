@@ -98,8 +98,10 @@ _AWAY_LINES = {
     "wait": "wait",
     "a": "approve",
     "approve": "approve",
+    "approve all": "approve",
     "d": "deny",
     "deny": "deny",
+    "deny all": "deny",
 }
 
 

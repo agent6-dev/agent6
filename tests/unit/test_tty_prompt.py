@@ -834,8 +834,16 @@ def test_the_empty_answer_question_asks_again_at_another_word() -> None:
 @pytest.mark.needs_pty
 @pytest.mark.parametrize(
     ("last", "away", "allowed"),
-    [(b"a\n", "", True), (b"d\n", "deny", False), (b"w\n", "wait", False), (b"\n", "wait", False)],
-    ids=["approve", "deny", "wait", "empty-line"],
+    [
+        (b"a\n", "", True),
+        (b"approve all\n", "", True),
+        (b"d\n", "deny", False),
+        (b"Deny all\n", "deny", False),
+        (b"w\n", "wait", False),
+        (b"wait\n", "wait", False),
+        (b"\n", "wait", False),
+    ],
+    ids=["approve", "approve-label", "deny", "deny-label", "wait", "wait-label", "empty-line"],
 )
 def test_the_detach_menu_asks_again_with_its_own_line(
     tmp_path: pathlib.Path,
@@ -844,7 +852,7 @@ def test_the_detach_menu_asks_again_with_its_own_line(
     away: str,
     allowed: bool,
 ) -> None:
-    """A mistyped away mode at a detach was recorded as `wait`."""
+    """A mistyped away mode at a detach was recorded as `wait`, and a shown label asked again."""
     monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
     options = b"[w]ait for a reattached front-end / [a]pprove all / [d]eny all? [w]: "
 
