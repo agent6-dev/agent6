@@ -9,6 +9,7 @@ A half-measure reads as a guarantee it cannot keep, so these checks warn or refu
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import re
 import stat
@@ -29,6 +30,9 @@ from agent6.sandbox import detect, jail_launcher, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
 from agent6.viewmodel import config_view
+
+# How a text names the source of the persistent HOME, a folder that no config key grants.
+_JAIL_HOME = "the jail's HOME"
 
 
 def persistent_home_warning(isolation: kinds.IsolationLevel, persistent: pathlib.Path) -> str:
@@ -884,9 +888,7 @@ def _grant_regions(
     # warning counts them; the jail's HOME is the other path the launcher grants for writes.
     regions += [(w.path, w.key, True) for w in tools_policy.write_grants(cfg, root, grants)]
     home = tools_policy.persistent_jail_home(cfg, isolation, root, worktree_git_dir)
-    regions += [
-        (pathlib.Path(p), "the jail's HOME", True) for p in policy.extra_rw_paths if p == home
-    ]
+    regions += [(pathlib.Path(p), _JAIL_HOME, True) for p in policy.extra_rw_paths if p == home]
     if isolation == "partial":
         listed = {path for path, _real in grants.tools}
         regions += [
@@ -1031,7 +1033,7 @@ def jail_writes(
     home = tools_policy.persistent_jail_home(cfg, "full", root, worktree_git_dir)
     own = [tools_policy.WriteGrant("the workspace", root, root.resolve())]
     if home is not None:
-        own.append(tools_policy.WriteGrant("the jail's HOME", home, home.resolve()))
+        own.append(tools_policy.WriteGrant(_JAIL_HOME, home, home.resolve()))
     key = "sandbox.extra_write_paths"
     grants = tools_policy.resolve_grants(cfg, root)
     held = [
@@ -1094,6 +1096,45 @@ def folder_moves(
     return sorted(moves, key=lambda move: _depth(move[0]))
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Copied:
+    """The entry that a run hides again in a checkout of its own.
+
+    Attributes:
+        entry: The entry as the operator wrote it.
+        root: The folder that has the entry's place in the checkout: the repository.
+        checkout: The checkout.
+    """
+
+    entry: str
+    root: pathlib.Path
+    checkout: pathlib.Path
+
+
+def _copied(cfg: config_model.Config, root: pathlib.Path, hidden: pathlib.Path) -> _Copied | None:
+    """Return what a hidden path of a checkout elsewhere was copied from.
+
+    Args:
+        cfg: The config, with the copies after what the operator wrote.
+        root: The workspace.
+        hidden: The path of an entry.
+
+    Returns:
+        The first entry before it that ends in its place in the checkout; None for no copy.
+    """
+    checkout, real = paths.checkout_root(root), hidden.resolve()
+    if checkout not in real.parents or _repository_elsewhere(root) is None:
+        return None
+    place = real.relative_to(checkout).parts
+    for entry in cfg.sandbox.hide_paths:
+        if pathlib.Path(entry) == hidden:
+            break
+        written = pathlib.Path(entry).resolve()
+        if written.parts[-len(place) :] == place:
+            return _Copied(entry, written.parents[len(place) - 1], checkout)
+    return None
+
+
 def _movable_entry_refusal(
     cfg: config_model.Config,
     root: pathlib.Path,
@@ -1123,8 +1164,24 @@ def _movable_entry_refusal(
         granted = (root, *(region for region, _source, _writes in regions))
         return not any(region.resolve().is_relative_to(folder) for region in granted)
 
-    def apart(real: pathlib.Path, grant: tools_policy.WriteGrant) -> str:
-        return f"the {'folder' if tools_policy.is_folder(real) else 'file'} outside {grant.real}."
+    def apart(real: pathlib.Path, region: pathlib.Path) -> str:
+        return f"the {'folder' if tools_policy.is_folder(real) else 'file'} outside {region}."
+
+    def of_copy(
+        copied: _Copied, real: pathlib.Path, folder: pathlib.Path, grant: tools_policy.WriteGrant
+    ) -> str:
+        advice = f"Grant the folders below {grant.path} ({grant.key}) that commands write."
+        if folder.is_relative_to(copied.checkout):
+            # No grant is to blame: the repository gives the same advice for the entry itself.
+            named = copied.root / folder.relative_to(copied.checkout)
+            advice = f"Keep {apart(real, copied.root)}"
+            if settable(folder) and settable(named):
+                advice = f"Set the entry to {named}, or keep {apart(real, copied.root)}"
+        return (
+            f"sandbox.hide_paths entry {copied.entry} also covers this session's checkout, but its"
+            f" copy {real} lies below a folder that commands can rename: {folder}. A renamed folder"
+            f" would show the copy under a new name. {advice}"
+        )
 
     for entry in cfg.sandbox.hide_paths:
         path = pathlib.Path(entry)
@@ -1137,17 +1194,20 @@ def _movable_entry_refusal(
             elif settable(moves[0][0]):
                 advice = f"Set the entry to the folder that holds what it leads to: {moves[0][0]}."
             else:
-                advice = f"Keep {apart(real, moves[0][1])}"
+                advice = f"Keep {apart(real, moves[0][1].real)}"
             return (
                 f"sandbox.hide_paths entry {entry} goes through a link that commands can change:"
                 f" {link.link} -> {link.target}. A changed link would show the entry. {advice}"
             )
         if moves:
             folder, grant = moves[0]
+            copied = _copied(cfg, root, path) if grant.key != _JAIL_HOME else None
+            if copied is not None:
+                return of_copy(copied, real, folder, grant)
             said = entry if real == path else f"{entry} ({real})"
-            advice = f"Keep {apart(real, grant)}"
+            advice = f"Keep {apart(real, grant.real)}"
             if settable(folder):
-                advice = f"Set the entry to {folder}, or keep {apart(real, grant)}"
+                advice = f"Set the entry to {folder}, or keep {apart(real, grant.real)}"
             return (
                 f"sandbox.hide_paths entry {said} lies below a folder that commands can rename:"
                 f" {folder}. A renamed folder would show the entry under a new name. {advice}"
@@ -1262,10 +1322,16 @@ def check_hide_paths_support(
                 " inside it: a grant inside a hidden path is bound through the mask and exposes"
                 " that part of it. Drop the grant or the entry."
             )
+        said = f"sandbox.hide_paths lists {str(hidden)!r}, which"
+        copied = _copied(cfg, root, hidden) if source != _JAIL_HOME else None
+        if copied is not None:
+            said = (
+                f"sandbox.hide_paths entry {copied.entry} also covers this session's checkout, and"
+                f" its copy {hidden}"
+            )
         return (
-            f"sandbox.hide_paths lists {str(hidden)!r}, which overlaps {str(region)!r}"
-            f" ({source}). Hiding a path that overlaps a grant requires"
-            " sandbox.isolation = 'full', but this run resolved to 'partial'. Set"
+            f"{said} overlaps {str(region)!r} ({source}). Hiding a path that overlaps a grant"
+            " requires sandbox.isolation = 'full', but this run resolved to 'partial'. Set"
             " sandbox.isolation = 'full', drop the entry, or move one of the two."
         )
     if isolation != "full":

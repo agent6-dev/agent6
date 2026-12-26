@@ -694,3 +694,98 @@ def test_a_repository_that_no_write_grant_covers_starts_under_on_and_draws_no_wa
         assert (
             _covers(_all_warned(_cfg(extra_write_paths=[str(disk / "you/a")]), root, "full")) == []
         )
+
+
+_OWN_KINDS = ("linked worktree", "session clone")
+
+
+def _copied(cfg: config_model.Config, repo: pathlib.Path, to: pathlib.Path) -> config_model.Config:
+    """Return the config that a run in a checkout of its own gets."""
+    return cfg.with_hidden_in_checkout(repo, to)
+
+
+@pytest.mark.parametrize("kind", _OWN_KINDS)
+@pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
+def test_a_copied_entry_below_a_grant_names_the_entry_the_checkout_and_the_grant(
+    disk: pathlib.Path,
+    repository: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    key: str,
+) -> None:
+    """The refusal named a path that nobody wrote, and said to keep it outside the cache."""
+    cache, checkout = disk / "cache", disk / "cache/agent6/worktrees/one"
+    checkout.parent.mkdir(parents=True)
+    (repository / ".env").touch()
+    _elsewhere(repository, checkout, kind, monkeypatch)
+    entry = str(repository / ".env")
+
+    def cfg(grant: pathlib.Path) -> config_model.Config:
+        if key == _KEY:
+            return _cfg(extra_write_paths=[str(grant)], hide_paths=[entry])
+        return _served(grant, hide_paths=[entry])
+
+    assert _refusal(_copied(cfg(cache), repository, checkout), checkout) == (
+        f"sandbox.hide_paths entry {entry} also covers this session's checkout, but its copy"
+        f" {checkout / '.env'} lies below a folder that commands can rename: {cache / 'agent6'}. A"
+        f" renamed folder would show the copy under a new name. Grant the folders below {cache}"
+        f" ({key}) that commands write."
+    )
+    # The step works. In the repository itself nothing covers the entry.
+    (cache / "uv").mkdir()
+    assert _refusal(_copied(cfg(cache / "uv"), repository, checkout), checkout) is None
+    assert _refusal(cfg(cache), repository) is None
+
+
+@pytest.mark.parametrize("kind", _OWN_KINDS)
+@pytest.mark.parametrize(("name", "what"), [("app.env", "file"), ("held", "folder")])
+def test_a_copied_entry_deep_in_the_checkout_gets_the_advice_of_the_repository(
+    disk: pathlib.Path,
+    repository: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    name: str,
+    what: str,
+) -> None:
+    """No grant is to blame: a command can rename the folder in any workspace."""
+    checkout = disk / "trees/one"
+    checkout.parent.mkdir()
+    _elsewhere(repository, checkout, kind, monkeypatch)
+    entry = repository / "conf/keys" / name
+    copy = checkout / "conf/keys" / name
+    for place in (entry, copy):
+        place.parent.mkdir(parents=True)
+        place.mkdir() if what == "folder" else place.touch()
+    cfg = _copied(_cfg(hide_paths=[str(entry)]), repository, checkout)
+    advice = f"Set the entry to {repository / 'conf'}, or keep the {what} outside {repository}."
+    assert _refusal(cfg, checkout) == (
+        f"sandbox.hide_paths entry {entry} also covers this session's checkout, but its copy"
+        f" {copy} lies below a folder that commands can rename: {checkout / 'conf'}. A renamed"
+        f" folder would show the copy under a new name. {advice}"
+    )
+    assert confine.check_hide_paths_support(cfg, "partial", checkout) == (
+        f"sandbox.hide_paths entry {entry} also covers this session's checkout, and its copy"
+        f" {copy} overlaps {str(checkout)!r} (the workspace). Hiding a path that overlaps a grant"
+        " requires sandbox.isolation = 'full', but this run resolved to 'partial'. Set"
+        " sandbox.isolation = 'full', drop the entry, or move one of the two."
+    )
+    # The step works, in the checkout and in the repository, whose own refusal gives it too.
+    better = _cfg(hide_paths=[str(repository / "conf")])
+    assert _refusal(_copied(better, repository, checkout), checkout) is None
+    assert _refusal(better, repository) is None
+    said = _refusal(_cfg(hide_paths=[str(entry)]), repository)
+    assert said == _entry_refused(entry, repository / "conf", advice)
+
+
+@pytest.mark.parametrize("kind", _OWN_KINDS)
+def test_an_entry_of_the_operators_in_a_checkout_elsewhere_is_no_copy(
+    disk: pathlib.Path, repository: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """No other entry repeats it, so it is named as written."""
+    checkout = disk / "trees/one"
+    checkout.parent.mkdir()
+    _elsewhere(repository, checkout, kind, monkeypatch)
+    entry, other = checkout / "conf/keys/app.env", disk / "you/data/app.env"
+    advice = f"Set the entry to {checkout / 'conf'}, or keep the file outside {checkout}."
+    said = _refusal(_cfg(hide_paths=[str(other), str(entry)]), checkout)
+    assert said == _entry_refused(entry, checkout / "conf", advice)
