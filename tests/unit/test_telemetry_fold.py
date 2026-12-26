@@ -169,7 +169,7 @@ def test_a_journal_folds_into_a_deterministic_span_tree() -> None:
     turns = [s for s in spans if s.name == telemetry_records.SPAN_TURN]
     assert [_attr(t, "agent6.turn") for t in turns] == [1, 2]
     named = _by_name(spans)
-    execution = named[telemetry_records.SPAN_EXECUTION]
+    execution = named[telemetry_records.OPERATION_INVOKE_AGENT]
     assert len(execution.trace_id) == 32 and len(execution.span_id) == 16
     assert execution.parent_span_id == "" and {s.trace_id for s in spans} == {execution.trace_id}
     assert all(t.parent_span_id == execution.span_id for t in turns)
@@ -225,7 +225,7 @@ def test_a_span_that_ends_without_an_error_leaves_its_status_unset() -> None:
     assert {_op(span) for span in spans} == {
         telemetry_records.OPERATION_CHAT,
         telemetry_records.OPERATION_EXECUTE_TOOL,
-        telemetry_records.SPAN_EXECUTION,
+        telemetry_records.OPERATION_INVOKE_AGENT,
         telemetry_records.SPAN_REVIEW,
         telemetry_records.SPAN_TURN,
         telemetry_records.SPAN_VERIFY,
@@ -284,7 +284,7 @@ def test_content_capture_adds_only_the_capped_excerpts() -> None:
     rows[0] = {**rows[0], "user_task": long_task}
     _fold, spans, _logs = _run(rows, capture="content")
     named = _by_name(spans)
-    task = _attr(named[telemetry_records.SPAN_EXECUTION], "agent6.task")
+    task = _attr(named[telemetry_records.OPERATION_INVOKE_AGENT], "agent6.task")
     assert (
         isinstance(task, str)
         and len(task) == telemetry_records.CONTENT_CHARS
@@ -338,9 +338,11 @@ def test_significant_events_become_log_records_on_their_spans() -> None:
     ended = bodies["execution ended: finish_session, gate failed"]
     assert (
         ended.severity == "ERROR"
-        and ended.span_id == named[telemetry_records.SPAN_EXECUTION].span_id
+        and ended.span_id == named[telemetry_records.OPERATION_INVOKE_AGENT].span_id
     )
-    assert all(log.trace_id == named[telemetry_records.SPAN_EXECUTION].trace_id for log in logs)
+    assert all(
+        log.trace_id == named[telemetry_records.OPERATION_INVOKE_AGENT].trace_id for log in logs
+    )
 
 
 @pytest.mark.parametrize(
@@ -401,7 +403,7 @@ def test_what_follows_an_end_still_folds_against_it() -> None:
     fold, spans, logs = _run(rows)
     assert _counter(fold, "agent6_cost_usd_total") == 0.40
     assert _counter(fold, "agent6_plan_observed_points_total") == 5
-    root = _by_name(spans)[telemetry_records.SPAN_EXECUTION]
+    root = _by_name(spans)[telemetry_records.OPERATION_INVOKE_AGENT]
     bodies = {log.body: log for log in logs}
     assert bodies["edits left uncommitted"].span_id == root.span_id
     resolved = bodies["finding resolved"]
@@ -479,7 +481,7 @@ def test_a_resume_opens_a_second_trace_and_restarts_the_spend_baseline() -> None
         },
     ]
     fold, spans, _logs = _run(rows)
-    executions = [s for s in spans if s.name == telemetry_records.SPAN_EXECUTION]
+    executions = [s for s in spans if s.name == telemetry_records.OPERATION_INVOKE_AGENT]
     assert len({s.trace_id for s in executions}) == 2
     assert [s.status for s in executions] == ["error", "unset"]
     assert _attr(executions[1], "agent6.execution.kind") == "resume"
@@ -505,9 +507,11 @@ def test_work_still_open_at_the_end_or_the_close_reads_incomplete() -> None:
     crashed = rows[:5]  # ends after the tool call
     _fold, spans, _logs = _run(crashed)
     named = _by_name(spans)
-    assert _attr(named[telemetry_records.SPAN_EXECUTION], "agent6.incomplete") is True
-    assert named[telemetry_records.SPAN_EXECUTION].status == "unset"
-    assert named[telemetry_records.SPAN_EXECUTION].end_ns == telemetry_records.event_ns(_ts(3))
+    assert _attr(named[telemetry_records.OPERATION_INVOKE_AGENT], "agent6.incomplete") is True
+    assert named[telemetry_records.OPERATION_INVOKE_AGENT].status == "unset"
+    assert named[telemetry_records.OPERATION_INVOKE_AGENT].end_ns == telemetry_records.event_ns(
+        _ts(3)
+    )
     assert _attr(named[telemetry_records.SPAN_TURN], "agent6.incomplete") is True
     fold, spans, _logs = _run(_journal())
     assert (
@@ -742,8 +746,8 @@ def test_attempts_count_their_own_tokens_under_one_model_call_span() -> None:
     assert sum(_op(span) == telemetry_records.OPERATION_CHAT for span in spans) == 1
 
 
-def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
-    """A model call is `chat {model}` and a tool call `execute_tool {tool}`, named as the spec does.
+def test_execution_model_and_tool_spans_follow_the_genai_conventions() -> None:
+    """Spans are named `invoke_agent`, `chat {model}` and `execute_tool {tool}`, as the spec does.
 
     The convention's input count takes the cached tokens in; the journal's is the fresh part.
     """
@@ -768,6 +772,7 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
             "cache_read_tokens": 30,
             "cache_write_tokens": 2,
             "stop_reason": "tool_use",
+            "served_model": "m-2026-10-01",
         },
         {
             "type": "tool.call",
@@ -797,10 +802,20 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
         {"type": "session.stop", "ts": _ts(7), "reason": "provider_error"},
     ]
     _fold, spans, logs = _run(rows)
+    (root,) = (s for s in spans if s.name == "invoke_agent")
     ok_call, failed_call = (s for s in spans if s.name == "chat m")
     (tool,) = (s for s in spans if s.name == "execute_tool read_file")
     (failed_tool,) = (s for s in spans if s.name == "execute_tool apply_edit")
-    assert (ok_call.kind, tool.kind) == ("client", "internal")
+    assert (root.kind, ok_call.kind, tool.kind) == ("internal", "client", "internal")
+    assert dict(root.attributes) == {
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.conversation.id": "run-AAAAAA",
+        "agent6.session.id": "run-AAAAAA",
+        "agent6.execution.id": "e",
+        "agent6.execution.kind": "start",
+        "agent6.end.reason": "provider_error",
+        "agent6.verification": "unverified",
+    }
     assert dict(ok_call.attributes) == {
         "gen_ai.operation.name": "chat",
         "gen_ai.provider.name": "p",
@@ -814,6 +829,7 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
         "gen_ai.usage.cache_read.input_tokens": 30,
         "gen_ai.usage.cache_write.input_tokens": 2,
         "gen_ai.response.finish_reasons": ("tool_use",),
+        "gen_ai.response.model": "m-2026-10-01",
     }
     assert dict(tool.attributes) == {
         "gen_ai.operation.name": "execute_tool",
@@ -824,6 +840,7 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
     assert (failed_tool.status, _attr(failed_tool, "error.type")) == ("error", "_OTHER")
     assert _attr(failed_call, "error.type") == "_OTHER"
     assert _attr(failed_call, "gen_ai.usage.input_tokens") is None
+    assert _attr(failed_call, "gen_ai.response.model") is None
     (failure,) = (log for log in logs if log.body == "model call failed")
     assert dict(failure.attributes) == {
         "gen_ai.request.model": "m",

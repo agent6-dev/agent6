@@ -548,7 +548,7 @@ Each execution records the settings that differ from their defaults.
 The telemetry log signal carries only the [settings allowed for export](security.md#5-network).
 A resume reads settings from the config files, not this record.
 Machine worker executions are children of their state spans, and machine waits produce log records.
-Model-call and tool spans follow OpenTelemetry's [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/blob/v0.1.0/docs/gen-ai/README.md) (version 0.1.0, status Development): they are named `chat {model}` and `execute_tool {tool}` and carry `gen_ai.*` attributes.
+Execution, model-call and tool spans follow OpenTelemetry's [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/blob/v0.1.0/docs/gen-ai/README.md) (version 0.1.0, status Development): they are named `invoke_agent`, `chat {model}` and `execute_tool {tool}` and carry `gen_ai.*` attributes.
 `gen_ai.usage.input_tokens` includes the cached tokens, as the convention defines it.
 `gen_ai.provider.name` is the convention's value for Anthropic, OpenAI, Azure OpenAI, Vertex AI and Bedrock, and the configured name for any other provider; `agent6.provider` and the metrics' `provider` label hold the configured name.
 A span's status is `Error` if its work ended in an error and unset otherwise, never `Ok`.

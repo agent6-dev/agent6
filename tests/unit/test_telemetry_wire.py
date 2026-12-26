@@ -76,7 +76,7 @@ def test_otlp_json_follows_the_protobuf_mapping_with_its_otlp_exceptions() -> No
     traces = bodies["traces"]
     assert isinstance(traces, dict)
     spans = traces["resourceSpans"][0]["scopeSpans"][0]["spans"]
-    root = next(s for s in spans if s["name"] == telemetry_records.SPAN_EXECUTION)
+    root = next(s for s in spans if s["name"] == telemetry_records.OPERATION_INVOKE_AGENT)
     call = next(s for s in spans if s["name"] == "chat m")
     assert len(root["traceId"]) == 32 and len(root["spanId"]) == 16
     assert "parentSpanId" not in root and call["parentSpanId"] != root["spanId"]

@@ -771,7 +771,7 @@ def test_machine_exports_parent_workers_and_do_not_double_count_spend(
         for s in spans
         if {"key": "agent6.machine.state", "value": {"stringValue": "review"}} in s["attributes"]
     )
-    execution = next(s for s in spans if s["name"] == "agent6.execution")
+    execution = next(s for s in spans if s["name"] == "invoke_agent")
     call = next(s for s in spans if s["name"].startswith("chat "))
     assert execution["parentSpanId"] == review["spanId"]
     assert call["parentSpanId"] == execution["spanId"]

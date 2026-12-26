@@ -860,6 +860,18 @@
                 {
                   "attributes": [
                     {
+                      "key": "gen_ai.operation.name",
+                      "value": {
+                        "stringValue": "invoke_agent"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.conversation.id",
+                      "value": {
+                        "stringValue": "machine:demo:0003-review"
+                      }
+                    },
+                    {
                       "key": "agent6.session.id",
                       "value": {
                         "stringValue": "machine:demo:0003-review"
@@ -892,7 +904,7 @@
                   ],
                   "endTimeUnixNano": "1784160004000000000",
                   "kind": 1,
-                  "name": "agent6.execution",
+                  "name": "invoke_agent",
                   "parentSpanId": "766a8368601fad21",
                   "spanId": "846a17cd85a7f935",
                   "startTimeUnixNano": "1784160003000000000",
@@ -1755,6 +1767,18 @@
               {
                 "attributes": [
                   {
+                    "key": "gen_ai.operation.name",
+                    "value": {
+                      "stringValue": "invoke_agent"
+                    }
+                  },
+                  {
+                    "key": "gen_ai.conversation.id",
+                    "value": {
+                      "stringValue": "run-AAAAAA"
+                    }
+                  },
+                  {
                     "key": "agent6.session.id",
                     "value": {
                       "stringValue": "run-AAAAAA"
@@ -1799,7 +1823,7 @@
                 ],
                 "endTimeUnixNano": "1792922460000000000",
                 "kind": 1,
-                "name": "agent6.execution",
+                "name": "invoke_agent",
                 "spanId": "b7877cff0df9a0e7",
                 "startTimeUnixNano": "1792922400000000000",
                 "status": {

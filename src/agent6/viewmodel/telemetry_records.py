@@ -26,17 +26,18 @@ Severity = Literal["INFO", "WARN", "ERROR"]
 Status = Literal["unset", "error"]
 SpanKind = Literal["internal", "client"]
 
-# The span names, one per unit of work the journal records.
-SPAN_EXECUTION = "agent6.execution"
+# The names of agent6's own spans, one per unit of work the journal records.
 SPAN_MACHINE_STATE = "agent6.machine.state"
 SPAN_TURN = "agent6.turn"
 SPAN_VERIFY = "agent6.verify"
 SPAN_REVIEW = "agent6.review_panel"
 SPAN_WAIT = "agent6.wait"
-# OpenTelemetry's GenAI semantic conventions (version 0.1.0, status Development): a model
-# call's span is named `chat {model}` and a tool call's `execute_tool {tool}`.
+# OpenTelemetry's GenAI semantic conventions (version 0.1.0, status Development): an
+# execution's span is named `invoke_agent`, a model call's `chat {model}` and a tool call's
+# `execute_tool {tool}`.
 OPERATION_CHAT = "chat"
 OPERATION_EXECUTE_TOOL = "execute_tool"
+OPERATION_INVOKE_AGENT = "invoke_agent"
 # Every content excerpt is cut here.
 CONTENT_CHARS = 1024
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
@@ -58,7 +59,7 @@ class Span:
         trace_id: 32 hex characters, one trace per standalone execution or machine.
         span_id: 16 hex characters, derived from the journal id of the work.
         parent_span_id: The parent's span id; "" for a root.
-        name: One of the `SPAN_*` names, or a GenAI operation and its model or tool.
+        name: One of the `SPAN_*` names, or a GenAI operation and its model or tool, if any.
         kind: `client` for a model call, `internal` otherwise.
         start_ns: The start, in nanoseconds since the epoch.
         end_ns: The end, in nanoseconds since the epoch.

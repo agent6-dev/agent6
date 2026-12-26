@@ -186,6 +186,8 @@ class TelemetryFold:
             self._usd_seen = 0.0
             self._plan_seen = 0.0
         fields: dict[str, telemetry_records.AttributeValue] = {
+            "gen_ai.operation.name": telemetry_records.OPERATION_INVOKE_AGENT,
+            "gen_ai.conversation.id": self.session_id,
             "agent6.session.id": self.session_id,
             "agent6.execution.id": execution_id,
             "agent6.execution.kind": kind,
@@ -200,7 +202,7 @@ class TelemetryFold:
         root = telemetry_records.OpenSpan(
             telemetry_records.hex_id(f"{trace_id}:execution", 16),
             "",
-            telemetry_records.SPAN_EXECUTION,
+            telemetry_records.OPERATION_INVOKE_AGENT,
             now,
             "internal",
             fields,
@@ -331,6 +333,8 @@ class TelemetryFold:
                 span.attributes[name] = value
         if event.get("stop_reason"):
             span.attributes["gen_ai.response.finish_reasons"] = (str(event["stop_reason"]),)
+        if event.get("served_model"):
+            span.attributes["gen_ai.response.model"] = str(event["served_model"])
         if not ok:
             span.attributes["error.type"] = _ERROR_TYPE
         if not ok and self.capture == "content" and event.get("error"):
