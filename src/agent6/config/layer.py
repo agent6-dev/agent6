@@ -312,8 +312,14 @@ def _diagnose_errors(
         key, layer, is_table = match
         items = io.read_toml_leaf(layer.data, key)
         known = not (issue["type"] == "extra_forbidden" and key == loc)
-        if known and layer.path is not None and json_shape.is_array(items) and len(items) > 1:
-            # A list is one leaf: dropping it for one bad item would drop the valid ones too.
+        # A list is one leaf. Even a lone reviewer loses its focus if we drop the temperature.
+        removed_temperature = key == "review.reviewers" and loc.endswith(".temperature")
+        if (
+            known
+            and layer.path is not None
+            and json_shape.is_array(items)
+            and (len(items) > 1 or removed_temperature)
+        ):
             blocked.append(f"{note}  [{layer.name}: {layer.path}]")
             continue
         if key in seen:

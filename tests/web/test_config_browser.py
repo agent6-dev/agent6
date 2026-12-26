@@ -1441,7 +1441,9 @@ def test_an_add_dialog_reads_its_values_in_the_tables_type(
         page.get_by_role("button", name=opener).click()
         dialog = page.get_by_role("dialog")
         fields = dialog.locator("input:not([type=checkbox]), select")
-        fields.nth(3).wait_for()
+        dialog.get_by_role("button", name="Add", exact=True).wait_for()
+        if opener == "Add reviewer…":
+            assert fields.count() == 3
         for name, font in fields.evaluate_all(f"fs => fs.map(f => [f.name || f.id, ({FONT})(f)])"):
             typed[name] = font == table
         page.keyboard.press("Escape")

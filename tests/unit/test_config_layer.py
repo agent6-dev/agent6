@@ -722,16 +722,16 @@ def test_fix_finds_a_stale_value_masked_by_the_selected_preset(
     ]
 
 
-def test_fix_keeps_a_reviewer_roster_whose_entry_sets_a_refused_temperature(
-    repo: pathlib.Path,
+@pytest.mark.parametrize("first", ["", '{ focus = "tests", model = "p/a" }, '])
+def test_fix_keeps_a_reviewer_roster_whose_entry_sets_temperature(
+    repo: pathlib.Path, first: str
 ) -> None:
-    """One entry's refused temperature marked the whole reviewers array, valid entries too."""
+    """Dropping the array for one removed key loses even a lone reviewer's focus and model."""
     global_path = repo.parent / "g" / "agent6" / "config.toml"
     global_path.write_text(
         '[providers.p]\nbackend = "openai"\n\n[providers.c]\nbackend = "chatgpt"\n\n'
         '[models.default]\nmodel = "p/m"\n\n[review]\n'
-        'reviewers = [{ focus = "tests", model = "p/a" },'
-        ' { focus = "security", model = "c/b", temperature = 0.2 }]\n',
+        f'reviewers = [{first}{{ focus = "security", model = "c/b", temperature = 0.2 }}]\n',
         encoding="utf-8",
     )
 
@@ -739,10 +739,7 @@ def test_fix_keeps_a_reviewer_roster_whose_entry_sets_a_refused_temperature(
 
     assert diagnosis.removable == ()
     assert diagnosis.blocked is not None
-    assert (
-        'review.reviewers.1.temperature = 0.2 reaches review.reviewers.1 on backend "chatgpt"'
-        in diagnosis.blocked
-    )
+    assert "removed config key temperature; set models.reviewer.temperature" in diagnosis.blocked
 
 
 def test_materialize_roundtrips(repo: pathlib.Path, tmp_path: pathlib.Path) -> None:

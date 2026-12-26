@@ -88,15 +88,6 @@ class ReviewerConfig(pydantic.BaseModel):
         min_length=1,
         description="A provider/model route; inherits the reviewer role when unset.",
     )
-    temperature: float | None = pydantic.Field(
-        default=None,
-        ge=0.0,
-        le=2.0,
-        description=(
-            "sampling temperature; the reviewer role's value when unset, `model` pinned or not; "
-            "`temperature = 0.0` an explicit override"
-        ),
-    )
     effort: kinds.EffortSetting | None = pydantic.Field(
         json_schema_extra={"choice_meanings": _EFFORT_MEANINGS},
         default=None,
@@ -109,7 +100,7 @@ class ReviewerConfig(pydantic.BaseModel):
     @pydantic.model_validator(mode="before")
     @classmethod
     def _check_route(cls, data: object) -> object:
-        """Refuse the split route and validate a qualified model setting.
+        """Refuse removed keys and validate a qualified model setting.
 
         Args:
             data: The raw reviewer entry.
@@ -119,39 +110,42 @@ class ReviewerConfig(pydantic.BaseModel):
 
         Raises:
             ValueError: A split or unqualified route.
+            pydantic.ValidationError: The entry sets temperature.
         """
-        validation.refuse_split_model(data, "review.reviewers")
-        if validation.is_input_dict(data) and isinstance(model := data.get("model"), str):
-            validation.model_route(model)
+        if validation.is_input_dict(data):
+            if "temperature" in data:
+                why = (
+                    "[review.reviewers] removed config key temperature; "
+                    "set models.reviewer.temperature"
+                )
+                validation.refuse_at_keys(
+                    cls.__name__, [(("temperature",), data["temperature"], why)]
+                )
+            validation.refuse_split_model(data, "review.reviewers")
+            if isinstance(model := data.get("model"), str):
+                validation.model_route(model)
         return data
 
     def resolve(self, reviewer: RoleModel | None) -> RoleModel | None:
-        """Resolve the route and apply explicit sampling settings.
+        """Resolve the route and effort against the reviewer role.
 
         Args:
             reviewer: The resolved reviewer role, or None when unconfigured.
 
         Returns:
-            The pinned route or the role's, with the role's sampling settings under the
-            entry's own; None when neither supplies a route.
+            The reviewer's settings, or None when neither supplies a route.
         """
-        route = reviewer
-        if self.model is not None:
-            pinned = validation.model_route(self.model)
-            # The one rule: every omitted field inherits the role, model pinned or not.
-            route = RoleModel(
-                provider=pinned.provider,
-                model=pinned.model,
-                temperature=reviewer.temperature if reviewer is not None else None,
-                effort=reviewer.effort if reviewer is not None else None,
-            )
+        route = validation.model_route(self.model) if self.model is not None else reviewer
         if route is None:
             return None
+        effort = self.effort
+        if effort is None and reviewer is not None:
+            effort = reviewer.effort
         return RoleModel(
             provider=route.provider,
             model=route.model,
-            temperature=route.temperature if self.temperature is None else self.temperature,
-            effort=route.effort if self.effort is None else self.effort,
+            temperature=reviewer.temperature if reviewer is not None else None,
+            effort=effort,
         )
 
 
@@ -734,8 +728,8 @@ class ReviewConfig(pydantic.BaseModel):
         strict=False,
         json_schema_extra={"display_safe": True},
         description=(
-            "The panel roster, in order: tables with `focus` and optional `model`, `temperature` "
-            "and `effort`; empty: one `security` reviewer"
+            "The panel roster, in order: tables with `focus` and optional `model` and `effort`; "
+            "empty: one `security` reviewer"
         ),
     )
     concurrency: int = pydantic.Field(

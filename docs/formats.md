@@ -3001,14 +3001,13 @@ Source: `ui.web.server_bodies.EntryRemoveBody`.
 
 ### ReviewerBody
 
-The add-reviewer form's four fields and save target.
+The add-reviewer form's fields and save target.
 
 Source: `ui.web.server_bodies.ReviewerBody`.
 
 - `focus` (`str`): The reviewer's required focus text.
 - `model` (`str`): A provider/model route, empty to inherit the reviewer role.
 - `effort` (`str`): The reasoning effort override, empty for the default.
-- `temperature` (`str`): The sampling temperature as text, empty for the default.
 - `repo` (`bool`): Whether to write repo config rather than global config.
 
 ### RemoveReviewerBody
@@ -4002,7 +4001,6 @@ Source: `config.harness_config.ReviewerConfig`.
 
 - `focus` (`str`): A short review stance.
 - `model` (`str | None`): A provider/model route; inherits the reviewer role when unset.
-- `temperature` (`float | None`): sampling temperature; the reviewer role's value when unset, `model` pinned or not; `temperature = 0.0` an explicit override
 - `effort` (`Literal['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override
 
 ### ReviewerAssignment

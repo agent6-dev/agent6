@@ -3322,7 +3322,6 @@ def test_reviewer_body_has_one_route_field() -> None:
         "focus": "tests",
         "model": "p/vendor/id",
         "effort": "",
-        "temperature": "",
         "repo": False,
     }
 
@@ -3342,7 +3341,7 @@ def test_config_reviewer_append_and_positional_removal(
     status, data = _post(
         port,
         "/api/config/reviewer",
-        {"focus": "tests", "model": "p/vendor/id", "temperature": "0.5", "repo": True},
+        {"focus": "tests", "model": "p/vendor/id", "repo": True},
     )
     assert status == 200 and data["ok"] is True, data
     removal: dict[str, object] = {
@@ -3353,7 +3352,7 @@ def test_config_reviewer_append_and_positional_removal(
             "source": "repo",
             "roster": [
                 {"focus": "tests", "effort": "off"},
-                {"focus": "tests", "model": "p/vendor/id", "temperature": 0.5},
+                {"focus": "tests", "model": "p/vendor/id"},
             ],
         },
     }
@@ -3364,7 +3363,7 @@ def test_config_reviewer_append_and_positional_removal(
     status, body, _ = _get(port, "/api/config")
     assert status == 200
     setting = json.loads(body)["review.reviewers"]
-    assert setting["value"] == [{"focus": "tests", "model": "p/vendor/id", "temperature": 0.5}]
+    assert setting["value"] == [{"focus": "tests", "model": "p/vendor/id"}]
     assert setting["source"] == "repo"
     removal["expected"] = {"source": "repo", "roster": setting["value"]}
     status, data = _post(port, "/api/config/reviewer/remove", removal)
@@ -3380,7 +3379,7 @@ def test_config_reviewer_append_and_positional_removal(
     [
         ("reviewer", {"focus": " "}, 422),
         ("reviewer", {"focus": "tests", "provider": "p"}, 400),
-        ("reviewer", {"focus": "tests", "temperature": "hot"}, 422),
+        ("reviewer", {"focus": "tests", "temperature": "0.5"}, 400),
         ("reviewer", {"focus": "tests", "unknown": "value"}, 400),
         ("reviewer/remove", {"index": -1}, 400),
         ("reviewer/remove", {"index": True}, 400),

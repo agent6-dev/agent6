@@ -123,7 +123,7 @@ def entry_field_description(table: EntryTable, field: str) -> str:
     return next((info.description or "" for info in entry_fields(table, field)), "")
 
 
-REVIEWER_FIELDS = ("focus", "model", "effort", "temperature")
+REVIEWER_FIELDS = ("focus", "model", "effort")
 
 
 def reviewer_choices() -> dict[str, list[str]]:
@@ -156,11 +156,7 @@ def add_reviewer(
     """
     if not fields.get("focus", "").strip():
         return "reviewer focus is required"
-    values = {
-        field: io.parse_cli_value(raw.strip()) if field == "temperature" else raw.strip()
-        for field, raw in fields.items()
-        if raw.strip()
-    }
+    values = {field: raw.strip() for field, raw in fields.items() if raw.strip()}
     target = write._prepare_write_target(repo_root, to_repo=to_repo)
     with write.writing_config(target):
         eff = layer.load_effective(repo_root) if to_repo or preset else layer.load_global_only()

@@ -274,20 +274,18 @@ class EntryRemoveBody(Body):
 
 
 class ReviewerBody(Body):
-    """The add-reviewer form's four fields and save target.
+    """The add-reviewer form's fields and save target.
 
     Attributes:
         focus: The reviewer's required focus text.
         model: A provider/model route, empty to inherit the reviewer role.
         effort: The reasoning effort override, empty for the default.
-        temperature: The sampling temperature as text, empty for the default.
         repo: Whether to write repo config rather than global config.
     """
 
     focus: str
     model: str = ""
     effort: str = ""
-    temperature: str = ""
     repo: bool = False
 
 

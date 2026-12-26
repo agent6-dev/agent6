@@ -174,8 +174,8 @@ def test_reviewers_refuse_strings_blank_focus_and_unknown_fields(entry: object) 
 @pytest.mark.parametrize(
     ("overrides", "effort", "temperature"),
     [
-        ({"effort": "high", "temperature": 0.4}, "high", 0.4),
-        ({"effort": "off", "temperature": 0.0}, "off", 0.0),
+        ({"effort": "high"}, "high", 0.4),
+        ({"effort": "off"}, "off", 0.0),
         ({}, "medium", 0.7),
     ],
 )
@@ -186,14 +186,14 @@ def test_reviewer_sampling_reaches_provider_call(
     effort: str,
     temperature: float,
 ) -> None:
-    """A reviewer sends its entry's settings, off and zero included; a pinned one inherits too."""
+    """A pinned reviewer also sends the role's temperature and the entry's effort, even off."""
     route = {"model": "o/moonshotai/kimi-k2"}
     cfg = config_model.Config.model_validate(
         {
             "providers": {"o": {"backend": "openai", "base_url": "https://x/v1"}},
             "models": {
                 "default": {"model": "o/d"},
-                "reviewer": {**route, "effort": "medium", "temperature": 0.7},
+                "reviewer": {**route, "effort": "medium", "temperature": temperature},
             },
             "review": {
                 "reviewers": [{"focus": "security", **(route if pinned else {}), **overrides}],

@@ -23,7 +23,7 @@ from agent6.ui.web import page
 from tests.web import client_assets
 
 # sha256 of PAGE_HTML; an edit to page.py or an asset file moves it in the same commit.
-PAGE_SHA256 = "d6b8c5fc7dd241146c86e3e112c0280f45bba23c7cd1818c7ad4470d7bb6e566"
+PAGE_SHA256 = "fbe4fb01af0a90c8d7fbd371261dba8e55fc84775e937052bd4c93de4d837699"
 
 
 def test_rendered_page_bytes_are_pinned() -> None:
@@ -500,11 +500,11 @@ function field(id) { return nodes().find(n => n.id === id); }
   assert.deepEqual(field('reviewer-effort').children.map(n => n.value),
     ['', 'off', 'low', 'medium', 'high', 'xhigh', 'max']);
   field('reviewer-effort').value = 'off';
-  field('reviewer-temperature').value = '0';
+  assert.equal(field('reviewer-temperature'), undefined);
   field('reviewer-repo').checked = true;
   await button('Add').onclick();
   assert.deepEqual(posts.shift(), {path: '/api/config/reviewer', body: {
-    focus: 'security', model: 'p/m', effort: 'off', temperature: '0', repo: true,
+    focus: 'security', model: 'p/m', effort: 'off', repo: true,
   }});
   editConfig('review.reviewers', setting);
   const removes = nodes().filter(n => n.tag === 'button' && n.text === 'Remove…');

@@ -947,7 +947,7 @@ def add_reviewer(
 
     Args:
         cwd: The repository.
-        fields: The five form fields as typed.
+        fields: The reviewer fields as typed.
         repo: Write to the repo config instead of the global one.
         config_paths: The editor's `--config` files.
 

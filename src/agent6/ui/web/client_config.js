@@ -340,9 +340,9 @@ async function addReviewer(refresh) {
   if (gen !== routeGen) return;
   const dialog = openDialog('Add reviewer');
   if (!dialog) return;
-  dialog.appendChild(el('div', 'sub muted', 'Focus is required. Set model to provider/model, or leave it blank. Blank optional fields inherit the route\'s settings.'));
+  dialog.appendChild(el('div', 'sub muted', 'Focus is required. Set model to provider/model, or leave it blank. Blank model and effort fields inherit from models.reviewer.'));
   const fields = {};
-  for (const name of ['focus', 'model', 'effort', 'temperature']) {
+  for (const name of ['focus', 'model', 'effort']) {
     const label = el('label', 'muted cfg-label', name === 'focus' ? 'focus (required)' : name);
     const cls = name === 'focus' ? 'field' : 'field cfg-value'; // the rest are values, as in an editor
     // The model field completes from the catalog, as the model editor does.

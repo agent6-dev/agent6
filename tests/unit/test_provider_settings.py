@@ -90,8 +90,9 @@ def test_first_request_omits_an_unset_temperature(tmp_path: pathlib.Path) -> Non
             "models.helper",
         ),
         (
-            '[[review.reviewers]]\nfocus = "tests"\nmodel = "plan/m"\ntemperature = 0.1',
-            "review.reviewers.0",
+            "[models.reviewer]\ntemperature = 0.1\n"
+            '[[review.reviewers]]\nfocus = "tests"\nmodel = "plan/m"',
+            "models.reviewer",
             0.1,
             "review.reviewers.0",
         ),
@@ -216,12 +217,15 @@ def test_endpoint_refusal_ends_the_run_with_the_key_and_reason(
     assert reason in result.summary
 
 
-def test_reviewer_refusal_names_the_explicit_panel_entry() -> None:
+def test_reviewer_refusal_names_the_role_temperature() -> None:
     cfg = model.Config.model_validate(
         {
             "providers": {"p": {"backend": "openai", "base_url": "http://localhost:1/v1"}},
-            "models": {"default": {"model": "p/m", "temperature": 0.2}},
-            "review": {"reviewers": [{"focus": "tests", "temperature": 0.0}]},
+            "models": {
+                "default": {"model": "p/m", "temperature": 0.2},
+                "reviewer": {"temperature": 0.0},
+            },
+            "review": {"reviewers": [{"focus": "tests"}]},
         }
     )
     reviewer = role_providers.resolve_reviewers(cfg)[0]
@@ -243,7 +247,7 @@ def test_reviewer_refusal_names_the_explicit_panel_entry() -> None:
                 "user", call_context=kinds.CallContext(reviewer_index=0)
             ),
         )
-    assert str(error.value).startswith("request sent 0.0 for review.reviewers.0.temperature: ")
+    assert str(error.value).startswith("request sent 0.0 for models.reviewer.temperature: ")
     assert error.value.fatal
 
 

@@ -138,6 +138,25 @@ _CHATGPT = 'providers.g.backend = "chatgpt"\n'
         'temperature = 0.2, effort = "high"}, {focus = "b"}]}',
         _ANTHROPIC + 'review = {when = "finish", reviewers = [{focus = "a", '
         'temperature = 0.2}, {focus = "b", effort = "high"}]}',
+    ],
+    ids=["pinned", "inherited", "thinking"],
+)
+def test_the_parent_refuses_temperature_on_a_reviewer_entry(
+    tmp_path: pathlib.Path, toml: str
+) -> None:
+    """An entry's temperature reached other reviewers before the parent refused the key."""
+    path = tmp_path / "parent.toml"
+    path.write_text(toml)
+    with pytest.raises(
+        validation.ConfigError,
+        match=r"removed config key temperature; set models\.reviewer\.temperature",
+    ):
+        layer.load_effective(tmp_path, (path,))
+
+
+@pytest.mark.parametrize(
+    "toml",
+    [
         _OPENAI + _CHATGPT + "models.worker.temperature = 0.2\n"
         'harness.parallel.judges = ["worker"]\nreview.reviewers = [{focus = "b", model = "g/m"}]',
         _ANTHROPIC + 'providers.q.backend = "openai"\n'
@@ -145,7 +164,7 @@ _CHATGPT = 'providers.g.backend = "chatgpt"\n'
         'review = {when = "finish", reviewers = [{focus = "a"}, '
         '{focus = "b", model = "q/m", effort = "high"}]}',
     ],
-    ids=["pinned", "inherited", "thinking", "judge", "pinned-effort"],
+    ids=["judge", "pinned-effort"],
 )
 def test_each_child_drives_without_changing_the_roster(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, toml: str

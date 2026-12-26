@@ -365,7 +365,7 @@ A reviewer blocks when it reports a new grounded `block` finding.
 | `min_blocking_models` | `2` | distinct provider/model routes required to block with `review.block_on = "model_quorum"`; two reviewers on one route counted once, even with different focus or effort |
 | `max_rejections` | `4` | How many times a blocking panel may reject the run's end (`finish_session`, a silent finish or a plateau stop), counted across resumes; past that, every end stands |
 | `min_remaining_budget_fraction` | `0.25` | remaining-budget fraction below which the panel is skipped and the finish accepted; `review.min_remaining_budget_fraction = 0.25`: no panel in the last quarter |
-| `reviewers` | `[]` | The panel roster, in order: tables with `focus` and optional `model`, `temperature` and `effort`; empty: one `security` reviewer |
+| `reviewers` | `[]` | The panel roster, in order: tables with `focus` and optional `model` and `effort`; empty: one `security` reviewer |
 | `concurrency` | `1` | simultaneous reviewers, at most `harness.parallel.max_children`; a longer roster starts in roster order; `review.concurrency = 1`: one after another |
 | `max_turns` | `20` | Turns a reviewer may take, tool calls included; a tool call in the last turn is not run, and no verdict by then counts as an abstention |
 
@@ -375,7 +375,6 @@ Each `reviewers` entry has these fields:
 |---|---|---|
 | `focus` | *(required)* | A short review stance. |
 | `model` | none | A provider/model route; inherits the reviewer role when unset. |
-| `temperature` | none | sampling temperature; the reviewer role's value when unset, `model` pinned or not; `temperature = 0.0` an explicit override |
 | `effort` | none | reasoning effort; the reviewer role's value when unset, `model` pinned or not; `effort = "off"` an explicit override<ul><li><code>auto</code>: Use the backend&#x27;s level for the model</li><li><code>off</code>: Disable reasoning effort</li><li><code>low</code>: Use low reasoning effort</li><li><code>medium</code>: Use medium reasoning effort</li><li><code>high</code>: Use high reasoning effort</li><li><code>xhigh</code>: Use extra-high reasoning effort where supported</li><li><code>max</code>: Use maximum reasoning effort where supported</li></ul> |
 
 ## `[sandbox]`

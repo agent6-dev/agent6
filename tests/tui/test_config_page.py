@@ -1319,10 +1319,14 @@ def test_reviewer_form_and_positional_removal(repo: pathlib.Path) -> None:
     from agent6.config import write
 
     assert (
+        write.set_config_value(repo, "models.reviewer.model", "anthropic/claude-sonnet-4-5") is None
+    )
+    assert write.set_config_value(repo, "models.reviewer.temperature", "0.5") is None
+    assert (
         write.set_config_value(
             repo,
             "review.reviewers",
-            '[{ focus = "tests", effort = "off" }, { focus = "tests", effort = "low" }]',
+            '[{ focus = "tests", effort = "off" }, { focus = "tests", effort = "auto" }]',
         )
         is None
     )
@@ -1342,10 +1346,10 @@ def test_reviewer_form_and_positional_removal(repo: pathlib.Path) -> None:
             await pilot.pause()
             modal = app.screen
             assert isinstance(modal, config_forms.ReviewerModal)
+            assert not modal.query("#reviewer-temperature")
             modal.query_one("#reviewer-focus", widgets.Input).value = "security"
             modal.query_one("#reviewer-model", widgets.Input).value = "anthropic/claude-sonnet-4-5"
             modal.query_one("#reviewer-effort", forms.ChoiceField).select_value("high")
-            modal.query_one("#reviewer-temperature", widgets.Input).value = "0.5"
             modal.query_one("#reviewer-target", forms.ChoiceField).select_value("repo config")
             modal.action_add()
             await pilot.pause()
@@ -1358,7 +1362,7 @@ def test_reviewer_form_and_positional_removal(repo: pathlib.Path) -> None:
             roster = layer.load_effective(repo).config.review.reviewers
             assert [reviewer.focus for reviewer in roster] == ["tests", "tests", "security"]
             assert roster[2].model == "anthropic/claude-sonnet-4-5"
-            assert roster[2].effort == "off" and roster[2].temperature == 0.5
+            assert roster[2].effort == "off"
             table = screen.query_one("#tbl-review", widgets.DataTable)
             row = next(
                 i for i in range(table.row_count) if str(table.get_row_at(i)[0]) == "reviewers"

@@ -199,12 +199,7 @@ def test_add_reviewer_uses_target_resolution(tmp_path: pathlib.Path, *, to_repo:
     assert (
         write_entries.add_reviewer(
             tmp_path,
-            {
-                "focus": " tests ",
-                "model": "",
-                "effort": "high",
-                "temperature": "0",
-            },
+            {"focus": " tests ", "model": "", "effort": "high"},
             to_repo=to_repo,
         )
         is None
@@ -213,7 +208,7 @@ def test_add_reviewer_uses_target_resolution(tmp_path: pathlib.Path, *, to_repo:
     first = {"focus": "repo"} if to_repo else {"focus": "global", "effort": "off"}
     assert io.read_toml_file(target)["review"]["reviewers"] == [
         first,
-        {"focus": "tests", "effort": "high", "temperature": 0.0},
+        {"focus": "tests", "effort": "high"},
     ]
 
 
@@ -243,14 +238,14 @@ def test_remove_reviewer_by_position_and_keep_empty_override(
         write.set_config_value(
             tmp_path,
             "review.reviewers",
-            '[{ focus = "tests", effort = "off" }, { focus = "tests", temperature = 0.5 }]',
+            '[{ focus = "tests", effort = "off" }, { focus = "tests", effort = "high" }]',
         )
         is None
     )
     assert write_entries.remove_reviewer(tmp_path, 0, to_repo=to_repo) is None
     target = paths.repo_config_path(tmp_path) if to_repo else paths.global_config_path()
     assert io.read_toml_file(target)["review"]["reviewers"] == [
-        {"focus": "tests", "temperature": 0.5}
+        {"focus": "tests", "effort": "high"}
     ]
     assert write_entries.remove_reviewer(tmp_path, 0, to_repo=to_repo) is None
     assert io.read_toml_file(target)["review"]["reviewers"] == []
@@ -265,8 +260,7 @@ def test_remove_reviewer_by_position_and_keep_empty_override(
         {},
         {"focus": " "},
         {"focus": "tests", "provider": "p"},
-        {"focus": "tests", "temperature": "3"},
-        {"focus": "tests", "temperature": "warm"},
+        {"focus": "tests", "temperature": "0"},
         {"focus": "tests", "effort": "unknown"},
         {"focus": "tests", "unknown": "value"},
     ],

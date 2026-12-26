@@ -256,7 +256,7 @@ class ReviewerModal(FormModal[None]):
             yield textual_widgets.Static("Add reviewer")
             yield textual_widgets.Static(
                 "Focus is required. Set model to provider/model, or leave it blank.\n"
-                "Blank optional fields inherit the route's settings."
+                "Blank model and effort fields inherit from models.reviewer."
             )
             for field in write_entries.REVIEWER_FIELDS:
                 yield textual_widgets.Static(field, classes="edit-label")
