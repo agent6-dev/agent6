@@ -756,9 +756,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                     self._host.config_paths,
                     preset=self._picked_preset(),
                     session_dir=self._logs_path.parent,
-                )
-                if self._host.mode == "run"
-                else None,
+                ),
                 arguments=bar.argument_hint(),
                 paths=bar.path_completions(),
             )

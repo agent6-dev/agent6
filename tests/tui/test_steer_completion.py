@@ -394,3 +394,23 @@ def test_stop_offers_the_live_roster_and_keeps_a_mistyped_id(tmp_path: pathlib.P
             assert ipc.read_background_stops(run) == {"bg2"}
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("mode", "article"), [("plan", "a"), ("ask", "an")])
+def test_parallel_in_an_ended_plan_or_ask_shows_why_it_starts_nothing(
+    tmp_path: pathlib.Path, mode: str, article: str
+) -> None:
+    """The conversation described the children of a run alone, so the line stood without a word."""
+    run = session_logs.write_run(tmp_path, "ended", [{"type": "session.stop", "reason": "stopped"}])
+    (run / "manifest.json").write_text(json.dumps({"mode": mode}))
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            hint = app._conv.query_one("#conv-completions", composer.SteerCompletions)
+            app._conv.query_one("#conv-input", composer.SteerInput).insert("/parallel 2 -- fix it")
+            said = f'{article} {mode} session starts no children; start agent6 run "/parallel TASK"'
+            await waits.wait_for(pilot, lambda: said in str(hint.render()), "the reason")
+
+    asyncio.run(scenario())
