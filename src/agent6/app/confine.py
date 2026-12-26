@@ -152,7 +152,7 @@ def warn_sandbox_gaps(
         _warn_folders(
             cfg, root, skill_folders.container_regions(root, None), reporter, resolved_skills
         )
-        # The rest describes the local jail; the start block's policy lines cover the container.
+        # Local-jail warnings follow; `sessions show` lists what a container does not enforce.
         return
     warn_unscoped(isolation, env, cfg, reporter=reporter)
     if isolation == "partial" and paths.is_root():

@@ -134,64 +134,89 @@ def _journal(session_dir: pathlib.Path, *rows: dict[str, object]) -> None:
             fh.write(json.dumps(row) + "\n")
 
 
-@pytest.mark.parametrize("level", ["none", "container"])
+def _controls(level: str) -> tuple[kinds.EffectiveControl, ...]:
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": level}})
+    if level == "container":
+        return target_policy.container_controls(cfg)
+    levels: dict[str, kinds.IsolationLevel] = {"full": "full", "partial": "partial", "none": "none"}
+    return target_policy.effective_controls(cfg, levels[level])
+
+
+@pytest.mark.parametrize("level", ["full", "partial", "none", "container"])
 @pytest.mark.parametrize(("host", "viewer"), [("darwin", "linux"), ("linux", "darwin")])
-def test_git_location_comes_from_the_recorded_controls_not_the_viewer(
+def test_the_header_holds_three_sandbox_facts_and_no_detail_of_the_target(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: str, host: str, viewer: str
 ) -> None:
-    """The run's opening and replay keep host git distinct from model writes to .git."""
+    """The line under a task held the target's id, roots, user, HOME, launcher and controls.
+
+    The facts it keeps come from the recorded controls and lease, not from the viewer's host.
+    """
     monkeypatch.setattr(sys, "platform", host)
-    cfg = config_model.Config.model_validate({"sandbox": {"isolation": level}})
-    controls = (
-        target_policy.container_controls(cfg)
-        if level == "container"
-        else target_policy.effective_controls(cfg, "none")
-    )
     transport = "container" if level == "container" else "local"
-    _manifest(tmp_path, policy={"isolation": level})
+    _manifest(tmp_path, policy={"run_commands": "allow", "isolation": level})
     start: dict[str, object] = {"type": "session.start", "execution_id": "e1"}
-    _journal(tmp_path, _target_event("t1", "e1", transport=transport, controls=controls), start)
+    lease: dict[str, object] = {
+        "type": "environment.acquired",
+        "execution_id": "e1",
+        "lifecycle_ref": "k",
+        "role": "owner",
+        "reason": "started by this run; owned",
+        "started": True,
+        "start_s": 42.4,
+    }
+    target = _target_event("t1", "e1", transport=transport, controls=_controls(level))
+    _journal(tmp_path, *([lease] if level == "container" else []), target, start)
+    facts: list[str] = []
+    if host == "darwin" and level in ("none", "container"):
+        facts.append("agent6's own git runs on the macOS host, outside any jail.")
+    if level != "full":
+        facts.append(evidence.GIT_WRITABLE)
+    if level == "container":
+        facts.append("Container: owner (started by this run; owned); started by this run in 42s")
 
     monkeypatch.setattr(sys, "platform", viewer)
     lines: list[str] = []
     execution_harness.start_header(
         start, session_dir=tmp_path, settings=(), mode="run", log=lines.append
     )
-    for text in (lines[0], policy.session_policy(tmp_path).line()):
-        assert evidence.GIT_WRITABLE in text
-        assert ("agent6's own git runs on the macOS host, outside any jail." in text) == (
-            host == "darwin"
-        )
+    gate = "gate uv run pytest (configured)"
+    assert lines == [" · ".join((*facts, gate))]
+    assert policy.session_policy(tmp_path).line() == " · ".join(
+        ("claude-x", f"isolation {level}", "run_commands allow", *facts, gate)
+    )
 
 
-def test_the_environment_comes_from_the_journal_tail_not_a_replay(
+def test_the_sandbox_facts_come_from_the_journal_tail_not_a_replay(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The current target is read backward from the tail; a replay of the journal costs seconds."""
     _manifest(tmp_path)
     filler: dict[str, object] = {"type": "model.text_delta", "ts": 1.0, "text": "x" * 64}
     _journal(tmp_path, *([filler] * 2000))
-    _journal(tmp_path, _target_event("t1", "e1"), {"type": "session.start", "execution_id": "e1"})
+    target = _target_event("t1", "e1", controls=_controls("partial"))
+    _journal(tmp_path, target, {"type": "session.start", "execution_id": "e1"})
 
     def no_replay(logs: pathlib.Path) -> session_log.LogScan:
         raise AssertionError("the policy line replayed the whole journal")
 
     monkeypatch.setattr(session_log, "scan_session_log", no_replay)
-    assert policy.session_policy(tmp_path).environment
-    assert "Environment: local" in policy.session_policy(tmp_path).line()
+    assert policy.session_policy(tmp_path).sandbox_facts == (evidence.GIT_WRITABLE,)
     _journal(tmp_path, {"type": "session.stop", "execution_id": "e1", "reason": "finished"})
-    assert policy.session_policy(tmp_path).environment
+    assert policy.session_policy(tmp_path).sandbox_facts == (evidence.GIT_WRITABLE,)
     _journal(tmp_path, {"type": "session.resume", "execution_id": "e2"})
-    assert policy.session_policy(tmp_path).environment == ()
+    assert policy.session_policy(tmp_path).sandbox_facts == ()
 
 
 @pytest.mark.parametrize("damage", ["conflicting", "unbound", "malformed"])
 def test_the_tail_read_agrees_with_the_full_fold(tmp_path: pathlib.Path, damage: str) -> None:
-    """A damaged later record of the same target clears the environment in both readers."""
+    """A damaged later record of the same target clears its facts in both readers."""
     _manifest(tmp_path)
-    good = _target_event("t1", "e1")
+    controls = _controls("partial")
+    good = _target_event("t1", "e1", controls=controls)
     _journal(tmp_path, good, {"type": "session.start", "execution_id": "e1"})
-    later = _target_event("t1", "e1", home="/elsewhere" if damage == "conflicting" else "/home/op")
+    assert policy.session_policy(tmp_path).sandbox_facts == (evidence.GIT_WRITABLE,)
+    home = "/elsewhere" if damage == "conflicting" else "/home/op"
+    later = _target_event("t1", "e1", home=home, controls=controls)
     if damage == "unbound":
         later.pop("execution_id")
     if damage == "malformed":
@@ -200,4 +225,4 @@ def test_the_tail_read_agrees_with_the_full_fold(tmp_path: pathlib.Path, damage:
     logs = tmp_path / "logs.jsonl"
     assert session_log.current_target(logs) is None
     assert session_log.scan_session_log(logs).current_target is None
-    assert policy.session_policy(tmp_path).environment == ()
+    assert policy.session_policy(tmp_path).sandbox_facts == ()

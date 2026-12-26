@@ -133,7 +133,7 @@ def test_the_policy_row_names_the_container(tmp_path: pathlib.Path) -> None:
     )
     assert "Container: owner" in policy.session_policy(tmp_path).line()
     recorded = manifest.SessionManifest(session_id="r")
-    assert policy.manifest_policy(recorded, environment=left).environment == (
+    assert policy.manifest_policy(recorded, environment=left).sandbox_facts == (
         "Container: borrower (already running; attached); left running",
     )
 

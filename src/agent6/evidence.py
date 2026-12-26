@@ -328,6 +328,11 @@ def git_writable_in_sandbox(controls: tuple[kinds.EffectiveControl, ...]) -> boo
     return isolation != "none" and git_writable(controls)
 
 
+def isolation_reason(controls: tuple[kinds.EffectiveControl, ...]) -> str:
+    """Return the reason recorded with the isolation level, "" where there is none."""
+    return next((c.reason for c in controls if c.leaf == "sandbox.isolation"), "")
+
+
 def target_lines(target_id: str, target: kinds.ExecutionTargetStamp) -> tuple[str, ...]:
     """Describe recorded target facts without probing the environment.
 
@@ -336,18 +341,31 @@ def target_lines(target_id: str, target: kinds.ExecutionTargetStamp) -> tuple[st
         target: The persisted target facts.
 
     Returns:
-        The target identity, mapping and effective-control lines.
+        The target identity, mapping and effective-control lines. A fact nobody observed reads
+        `unknown` for a container and is left out for a local target, where some never exist.
     """
+
+    def facts(*named: tuple[str, str | int | None]) -> str:
+        return "; ".join(
+            f"{name}: {'unknown' if value in (None, '') else value}"
+            for name, value in named
+            if value not in (None, "") or target.transport != "local"
+        )
+
+    reason = isolation_reason(target.controls)
     lines = [
-        f"Environment: {target.transport} (target {target_id})",
+        f"Environment: {target.transport} (target {target_id})" + (f". {reason}" if reason else ""),
         f"Roots: host {target.host_root}; commands {target.command_root}",
-        f"User: {target.user or 'unknown'}; HOME: {target.home or 'unknown'}",
-        f"Launcher: {target.launcher_instance or 'unknown'}; "
-        f"digest: {target.launcher_digest or 'unknown'}; "
-        "protocol: "
-        + str(target.protocol_version if target.protocol_version is not None else "unknown"),
-        f"Environment policy: {'inherited' if target.environment.inherit else 'explicit'}; "
-        f"lifecycle ownership: {target.lifecycle_ref or 'unknown'}",
+        facts(("User", target.user), ("HOME", target.home)),
+        facts(
+            ("Launcher", target.launcher_instance),
+            ("digest", target.launcher_digest),
+            ("protocol", target.protocol_version),
+        ),
+        facts(
+            ("Environment policy", "inherited" if target.environment.inherit else "explicit"),
+            ("lifecycle ownership", target.lifecycle_ref),
+        ),
     ]
     if target.runtime_id is not None or target.container_id is not None:
         lines.append(
@@ -355,19 +373,16 @@ def target_lines(target_id: str, target: kinds.ExecutionTargetStamp) -> tuple[st
             f"container: {target.container_id or 'unknown'}"
         )
     for control in target.controls:
-        if control.reason or control.owner != "agent6" or control.leaf == "sandbox.isolation":
-            if control.leaf == "sandbox.isolation" and control.reason:
-                # The headless opening takes only the first environment line and the .git warning.
-                lines[0] += f". {control.reason}"
-                reason = ""
-            else:
-                reason = f"; {control.reason}" if control.reason else ""
+        level = control.leaf == "sandbox.isolation"
+        if control.reason or control.owner != "agent6" or level:
+            # The first line has the level's reason.
+            why = f"; {control.reason}" if control.reason and not level else ""
             lines.append(
-                f"{control.leaf}: {control.behaviour} ({control.owner}, {control.probe}){reason}"
+                f"{control.leaf}: {control.behaviour} ({control.owner}, {control.probe}){why}"
             )
     if git_writable(target.controls):
         lines.append(GIT_WRITABLE)
-    return tuple(lines)
+    return tuple(line for line in lines if line)
 
 
 def outcome(event: Mapping[str, Any]) -> str:

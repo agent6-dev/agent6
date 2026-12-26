@@ -583,45 +583,63 @@ def test_the_receipt_keeps_the_lease_and_how_long_the_start_took(
 
 
 @pytest.mark.parametrize("resumed", [False, True], indirect=True, ids=["mirrored", "stale-mirror"])
-def test_console_run_and_resume_show_their_own_environment(
+def test_console_run_and_resume_state_the_facts_of_their_own_target(
     resumed: layout.SessionLayout, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Live console starts read their target after stamping, without replay or a test policy."""
     text = capsys.readouterr().err
-    blocks = [line for line in text.splitlines() if "Environment: " in line]
     targets = [
         row["target_id"]
         for line in resumed.logs_path.read_text().splitlines()
         if (row := json.loads(line))["type"] == "execution.target"
     ]
     assert len(targets) == len(set(targets)) == 2
-    assert len(blocks) == 2, text
+    assert text.count(evidence.GIT_WRITABLE) == 2, text
+    assert "Environment: " not in text and not any(target in text for target in targets)
     executions = text.split("  ● passed")
     assert len(executions) == 3, text
-    for index, output in enumerate(executions[:-1]):
+    for output in executions[:-1]:
         start, verification, _rest = output.partition("  verify: running")
         assert verification, output
-        assert f"Environment: local (target {targets[index]})" in start
-        assert targets[1 - index] not in start
+        assert evidence.GIT_WRITABLE in start
 
 
 @pytest.mark.parametrize("resumed", [False, True], indirect=True, ids=["mirrored", "stale-mirror"])
 def test_cli_and_web_read_the_recorded_environment(
     resumed: layout.SessionLayout, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The web header selects the resumed target; session JSON preserves earlier references."""
+    """`sessions show`, its JSON and the receipt hold each detail that the header leaves out."""
     rows = [json.loads(line) for line in resumed.logs_path.read_text().splitlines()]
     targets = [row for row in rows if row["type"] == "execution.target"]
     first, latest = (row["target_id"] for row in targets)
     assert first != latest
     header = wire.session_snapshot(resumed.session_dir)["policy"]
-    assert f"Environment: local (target {latest})" in header
-    assert first not in header
+    capsys.readouterr()
     assert sessions_show._cmd_status(resumed.session_id) == 0
     text = capsys.readouterr().out
-    assert first in text and latest in text and "Run jobs settled" in text
+    assert "Run jobs settled" in text
     assert sessions_show._cmd_status(resumed.session_id, as_json=True) == 0
     observations = json.loads(capsys.readouterr().out)["environment_evidence"]
+    record = receipt.render(receipt.read_receipt(resumed.session_dir, pathlib.Path.cwd()))
+    assert "unknown" not in observations["text"]
+    for row, listed in zip(targets, observations["targets"], strict=True):
+        target = row["target"]
+        assert {key: listed[key] for key in ("target_id", "execution_id", "target")} == {
+            key: row[key] for key in ("target_id", "execution_id", "target")
+        }
+        for detail in (
+            f"Environment: local (target {row['target_id']})",
+            f"Roots: host {target['host_root']}; commands {target['command_root']}",
+            f"User: {target['user']}; HOME: {target['home']}",
+            f"Launcher: {target['launcher_instance']}; protocol: {target['protocol_version']}",
+            "Environment policy: explicit",
+            "sandbox.isolation: no command confinement (unsupported, resolved)",
+        ):
+            assert f"\n{detail}\n" in text and f"\n{detail}\n" in record, detail
+            assert detail not in header
+        assert not any(
+            target[key] in header for key in ("host_root", "user", "home", "launcher_instance")
+        )
     expected = [(row["execution_id"], row["target_id"]) for row in targets]
     for field in ("targets", "jobs", "environments", "setups"):
         assert [(row["execution_id"], row["target_id"]) for row in observations[field]] == (
@@ -651,6 +669,37 @@ def test_tui_header_reads_recorded_environment(resumed: layout.SessionLayout) ->
             assert "environment: local" not in screenshot.casefold()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("transport", ["local", "container"])
+@pytest.mark.parametrize("launched", [True, False])
+def test_only_a_container_names_a_field_nobody_observed(transport: str, launched: bool) -> None:
+    """`digest: unknown` and `lifecycle ownership: unknown` stood in every local record.
+
+    A machine's tool state records a local target before it has a launcher.
+    """
+    stamp = kinds.ExecutionTargetStamp(
+        transport=transport,
+        host_root=pathlib.Path("/w"),
+        command_root=pathlib.Path("/w"),
+        user="1000",
+        home=None,
+        environment=kinds.ExecutionEnvironmentPolicy(inherit=False, variable_names=()),
+        launcher_instance="ab" * 16 if launched else None,
+        protocol_version=5 if launched else None,
+    )
+    instance, protocol = ("ab" * 16, "5") if launched else ("unknown", "unknown")
+    expected = [f"Environment: {transport} (target t1)", "Roots: host /w; commands /w"]
+    if transport == "container":
+        expected += [
+            "User: 1000; HOME: unknown",
+            f"Launcher: {instance}; digest: unknown; protocol: {protocol}",
+            "Environment policy: explicit; lifecycle ownership: unknown",
+        ]
+    else:
+        launcher = [f"Launcher: {instance}; protocol: {protocol}"] if launched else []
+        expected += ["User: 1000", *launcher, "Environment policy: explicit"]
+    assert evidence.target_lines("t1", stamp) == tuple(expected)
 
 
 def test_an_unknown_target_field_does_not_supply_the_launcher_digest() -> None:

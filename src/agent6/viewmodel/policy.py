@@ -50,7 +50,9 @@ class SessionPolicy:
         verify_gate: The pinned gate, its source and execution availability.
         mode: "run", "plan" or "ask"; an ask has no gate to name.
         models: The recorded per-role route, effort and origin lines.
-        environment: The journal's current execution target, empty when unknown.
+        sandbox_facts: What the current execution recorded beside those settings: the isolation
+            level's reason, that commands could write `.git`, and its container. `sessions show`
+            and the receipt hold the rest of its target.
     """
 
     model: str
@@ -60,7 +62,7 @@ class SessionPolicy:
     verify_gate: manifest.GateStamp
     mode: str = ""
     models: tuple[str, ...] = ()
-    environment: tuple[str, ...] = ()
+    sandbox_facts: tuple[str, ...] = ()
 
     def gate(self) -> str:
         """Return the gate and its origin.
@@ -91,9 +93,9 @@ class SessionPolicy:
         """Return the one-line form every surface shows.
 
         Returns:
-            The model, isolation, network, commands mode and gate joined by " · ", or ""
-            for a run whose manifest could not be read (an all-empty policy must not claim
-            "no verify gate" about a run it knows nothing of).
+            The models, isolation, network, commands mode, sandbox facts and gate joined by
+            " · ", or "" for a run whose manifest could not be read (an all-empty policy must
+            not claim "no verify gate" about a run it knows nothing of).
         """
         known = (
             self.model,
@@ -101,12 +103,12 @@ class SessionPolicy:
             self.network,
             self.run_commands,
             self.verify_gate.command,
-            self.environment,
+            self.sandbox_facts,
         )
         if not any(known):
             return ""
         models = self.models or (self.model,)
-        parts = [p for p in (*models, self.short(), *self.environment) if p]
+        parts = [p for p in (*models, self.short(), *self.sandbox_facts) if p]
         if self.mode != "ask":
             parts.append(self.gate())
         return " · ".join(parts)
@@ -246,6 +248,12 @@ def manifest_policy(
     driver = m.models.driver
     # A manifest an older agent6 wrote holds the configured word; `auto` names no network.
     network = m.policy.network if m.policy.network in ("session", "listed", "host") else ""
+    controls = target.target.controls if target is not None else ()
+    facts = (
+        evidence.isolation_reason(controls),
+        evidence.GIT_WRITABLE if evidence.git_writable(controls) else "",
+        *environment_lines(environment),
+    )
     return SessionPolicy(
         model=driver.model if driver else "",
         run_commands=m.policy.run_commands,
@@ -254,8 +262,5 @@ def manifest_policy(
         verify_gate=m.harness.gate,
         mode=m.mode,
         models=model_lines(m) if m.models.driver and m.models.driver.effort_source else (),
-        environment=(
-            *(evidence.target_lines(target.target_id, target.target) if target is not None else ()),
-            *environment_lines(environment),
-        ),
+        sandbox_facts=tuple(fact for fact in facts if fact),
     )

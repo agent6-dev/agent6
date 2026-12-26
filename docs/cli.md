@@ -49,7 +49,7 @@ Set `sandbox.isolation = "container"` to run setup, verification and the model's
 agent6 finds the running Docker or Podman dev container of this workspace by its labels, without Node or the devcontainers CLI; start it in VS Code, with your own CLI, or with `container.start`.
 `git.worktree.setup_command` runs later, inside the prepared workspace.
 `container.exec` names another container, `container.workspace` another path inside it, and `container.runtime` the runtime CLI (`["sudo", "-n", "docker"]` where docker needs sudo).
-File tools, credentials and session records stay on the host; the start block shows the container, both roots, the user, HOME, who owns the container and every control the container does not enforce.
+File tools, credentials and session records stay on the host; the start block shows who owns the container, and `agent6 sessions show` both roots, the user, HOME and every control the container does not enforce.
 The receipt names the environment each check ran in and whether the container was left running.
 Only the run that started the container can run `container.stop`, and only if every attached run has released it when the owner ends.
 With `container.exec`, agent6 cannot tell who started the container and leaves it running.

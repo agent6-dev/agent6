@@ -10,7 +10,7 @@ import pathlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from agent6 import evidence, kinds
+from agent6 import kinds
 from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
 from agent6.app import (
@@ -73,7 +73,7 @@ def start_header(
     mode: kinds.LoopMode,
     log: Callable[[str], None],
 ) -> None:
-    """Print a headless execution's settings, environment and gate when it starts.
+    """Print a headless execution's settings, sandbox facts and gate when it starts.
 
     Args:
         event: One journal event.
@@ -85,8 +85,7 @@ def start_header(
     if event.get("type") not in journal_types.SESSION_START_EVENTS:
         return
     facts = policy.session_policy(session_dir)
-    parts = [execution_settings.summary(settings), *facts.environment[:1]]
-    parts += [e for e in facts.environment if e == evidence.GIT_WRITABLE]
+    parts = [execution_settings.summary(settings), *facts.sandbox_facts]
     if mode != "ask":
         parts.append(facts.gate())
     if line := " · ".join(p for p in parts if p):
