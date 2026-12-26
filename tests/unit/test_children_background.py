@@ -1499,7 +1499,13 @@ def test_a_child_whose_clone_failed_leaves_its_task_available(
     (child,) = child_dispatch.read_records(graph.layout.session_dir)[0].children
     assert child.end == child_records.ChildEnd("never_started", error="git clone failed: disk full")
     assert "awaits your mark" not in str(conversation.to_wire())
-    assert result.message.startswith("[parallel] dispatched child run-p1-l1 (starting).")
+    # The watch can report the clone failure before dispatch reads the child's state.
+    assert result.message.startswith(
+        (
+            "[parallel] dispatched child run-p1-l1 (starting).",
+            "[parallel] dispatched child run-p1-l1 (never_started).",
+        )
+    )
     assert result.summary() == "dispatched 1"
     assert [line.state for line in work.roster()] == ["never started: git clone failed: disk full"]
     node = graph.nodes()["0002"]
