@@ -688,8 +688,8 @@ def test_ctrl_z_does_not_stand_down_the_stage_an_open_pause_menu_needs(
 ) -> None:
     """Ctrl-Z stands an armed pause down, but not the stage an open pause menu stands on.
 
-    `prompt_now`'s menu writes its action as the steer answer, consumed only while
-    `requested()` holds; disarming under it filed the instruction for nobody to read.
+    The menu is open, so Ctrl-Z must not say that the pause is cancelled; the action is filed
+    and `requested()` holds.
     """
     import signal
 
@@ -758,6 +758,90 @@ def test_ctrl_z_after_the_pause_menu_keeps_the_typed_steer(
         )
     finally:
         state.restore()
+
+
+def test_an_action_typed_in_the_menu_ends_the_pause(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filed action waits for the boundary; the pause that asked for it is over."""
+    import signal
+
+    from agent6.sessions import event_log
+    from agent6.ui.cli import steer_tty
+
+    asked: list[str] = []
+
+    def typed(text: str, **_kw: object) -> str:
+        asked.append(text)
+        return "/detach"
+
+    monkeypatch.setattr(steer_tty, "tty_message", lambda _t: None)  # pyrefly: ignore[implicit-any-lambda]
+    monkeypatch.setattr(process, "frontend_is_live", lambda _d: False)  # pyrefly: ignore[implicit-any-lambda]
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: False)
+    monkeypatch.setattr(steer_tty, "tty_prompt", typed)
+
+    state = steer_tty.install_steer_sigint(event_log.EventSink(tmp_path / "logs.jsonl"), tmp_path)
+    try:
+        sigint = signal.getsignal(signal.SIGINT)
+        assert callable(sigint)
+        sigint(signal.SIGINT, None)
+        state.prompt_now()
+        assert state.armed() is False
+        assert state.requested() is True
+        assert state.interrupt() is False
+        assert state.prompt() == "detach"
+        assert len(asked) == 1
+    finally:
+        state.restore()
+
+
+def test_the_next_approval_of_the_turn_opens_no_second_menu(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second approval took the operator's own action for a steer from a front-end."""
+    import signal
+
+    from agent6 import portable
+    from agent6.sessions import event_log
+    from agent6.tools import operator_prompts
+    from agent6.ui.cli import interact, steer_tty
+
+    asked: list[str] = []
+    said: list[str] = []
+
+    def typed(text: str, **_kw: object) -> str | None:
+        asked.append(text)
+        # The real prompt ends without a line where an answer is already on disk.
+        return None if ipc_steer.steer_answer_written(tmp_path) else "/detach"
+
+    def approved(_prompt: str, _choices: object, **_kw: object) -> str:
+        return "yes"
+
+    monkeypatch.setattr(steer_tty, "tty_message", said.append)
+    monkeypatch.setattr(process, "frontend_is_live", lambda _d: False)  # pyrefly: ignore[implicit-any-lambda]
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: True)
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: False)
+    monkeypatch.setattr(steer_tty, "tty_prompt", typed)
+    monkeypatch.setattr(interact, "default_stdin_approver", approved)
+
+    events = event_log.EventSink(tmp_path / "logs.jsonl")
+    state = steer_tty.install_steer_sigint(events, tmp_path)
+    prompts = operator_prompts.OperatorPrompts(
+        approver=interact.build_approver(tmp_path, None, [state]),
+        journal=events.emit,
+        session_dir=tmp_path,
+    )
+    try:
+        sigint = signal.getsignal(signal.SIGINT)
+        assert callable(sigint)
+        sigint(signal.SIGINT, None)
+        assert prompts.approve("Allow run_command: ls", scope="command").approved is True
+        assert prompts.approve("Allow run_command: pwd", scope="command").approved is True
+    finally:
+        state.restore()
+    assert sum("pause armed" in line for line in said) == 1
+    assert len(asked) == 1
+    assert not any("a steer arrived from a front-end" in line for line in said)
 
 
 def test_pause_help_lists_the_registered_commands(

@@ -343,15 +343,14 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
     def prompt_now() -> None:
         """Open the menu right after an operator prompt's answer, which counts as a boundary.
 
-        The action seeds the answer the next boundary consumes; an empty one disarms.
+        The pause ends with the menu. An action is filed as the answer the next boundary consumes.
         """
         action = _menu()
+        state["stage"] = 0
         if action is None or not action.strip():
-            state["stage"] = 0
             return
         # The request marker keeps the action alive across a Ctrl-Z and the next Ctrl-C.
         if not ipc_steer.submit_steer(session_dir, action):
-            state["stage"] = 0
             tty_message("[agent6] could not write the steer request\n")
 
     def restore() -> None:
