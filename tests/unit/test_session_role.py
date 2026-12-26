@@ -519,6 +519,7 @@ def test_a_child_whose_role_left_the_config_still_loads(
     effective = session_setup.load_session_config(repo, (snapshot,), mode="run")
     assert effective.config.role_settings("worker") == settings
     assert effective.config.models.driver_role("worker") == "small"
+    assert effective.effort_source == "launch"
 
 
 def test_the_surfaces_name_the_role_beside_the_model(

@@ -312,7 +312,7 @@ def _with_driver(
     leaves = [f"models.{role}.{leaf}" for leaf in cfg.models.effective(role).model_dump()]
     if launch is not None:
         cfg = cfg.with_model_settings(role, launch.settings, driver_role=launch.driver_role)
-        return cfg, dict.fromkeys(leaves, "launch"), ""
+        return cfg, dict.fromkeys(leaves, "launch"), "launch"
     driver = session_driver(cfg, role, model, effort)
     picked = "execution" if isinstance(model, kinds.SessionDriver) else "flag"
     sources: dict[str, str] = {}
