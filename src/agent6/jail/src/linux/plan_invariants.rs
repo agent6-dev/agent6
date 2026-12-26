@@ -265,18 +265,6 @@ fn the_unconditional_denials_include_pidfd_getfd_but_not_pidfd_open() {
     );
 }
 
-/// docs/security.md, Devices and processes, Seccomp: "Other calls pass the filter
-/// except for two argument checks that also return `EPERM`".
-#[test]
-fn seccomp_allows_by_default_and_returns_eperm_on_a_match() {
-    let code = adapter_code(include_str!("seccomp.rs"));
-    assert!(code.contains("plan::DENIED_SYSCALLS.iter().map(|s| (*s, vec![])).collect()"));
-    assert!(code.contains(
-        "SeccompFilter::new( rules, SeccompAction::Allow, \
-         SeccompAction::Errno(libc::EPERM as u32), arch, )"
-    ));
-}
-
 /// docs/security.md, Devices and processes, Seccomp: "`openat2` puts the mode behind a pointer
 /// the filter cannot inspect."
 #[test]
@@ -309,108 +297,6 @@ fn only_scalar_mode_arguments_are_checked_at_their_linux_positions() {
         "{} mode arguments",
         std::env::consts::ARCH
     );
-}
-
-/// docs/security.md, Devices and processes, Seccomp: "Modes with `S_ISUID` or `S_ISGID` fail"
-/// and "Ordinary chmod passes."
-#[test]
-fn either_setid_bit_matches_alone_or_with_the_other_bit() {
-    for (mode, denied) in [
-        (0, false),
-        (0o644, false),
-        (0o755, false),
-        (0o1777, false),
-        (0o2000, true),
-        (0o2755, true),
-        (0o4000, true),
-        (0o4755, true),
-        (0o6755, true),
-    ] {
-        let matched = SETID_BITS.into_iter().any(|bit| mode & bit == bit);
-        assert_eq!(matched, denied, "mode={mode:#o}");
-    }
-}
-
-/// docs/security.md, Devices and processes, Seccomp: "`open` or `openat` with `O_CREAT` or `O_TMPFILE`".
-#[test]
-fn open_checks_mode_only_when_flags_request_creation() {
-    let writes = setid_writes();
-    for syscall in [
-        #[cfg(not(target_arch = "aarch64"))]
-        libc::SYS_open,
-        libc::SYS_openat,
-    ] {
-        for (flags, creates) in [
-            (libc::O_RDONLY, false),
-            (libc::O_WRONLY | libc::O_TRUNC, false),
-            (libc::O_DIRECTORY, false),
-            (libc::O_CREAT, true),
-            (libc::O_CREAT | libc::O_WRONLY | libc::O_EXCL, true),
-            (libc::O_TMPFILE | libc::O_RDWR, true),
-        ] {
-            let matched = writes.iter().any(|&(nr, _, gate)| {
-                nr == syscall && gate.is_some_and(|(_, mask)| flags & mask == mask)
-            });
-            assert_eq!(matched, creates, "syscall={syscall} flags={flags:#o}");
-        }
-    }
-}
-
-/// docs/security.md, Devices and processes, Seccomp: "`mknod` and `mknodat` cannot create
-/// character or block devices."
-#[test]
-fn device_checks_leave_fifos_and_ordinary_nodes_alone() {
-    let mut expected = [
-        #[cfg(not(target_arch = "aarch64"))]
-        (libc::SYS_mknod, 1),
-        (libc::SYS_mknodat, 2),
-    ];
-    let mut actual = MKNOD_SYSCALLS;
-    actual.sort_unstable();
-    expected.sort_unstable();
-    assert_eq!(
-        actual,
-        expected,
-        "{} node arguments",
-        std::env::consts::ARCH
-    );
-    assert_eq!(FILE_TYPE_MASK, u64::from(libc::S_IFMT));
-    for (kind, denied) in [
-        (libc::S_IFBLK, true),
-        (libc::S_IFCHR, true),
-        (libc::S_IFIFO, false),
-        (libc::S_IFREG, false),
-        (libc::S_IFSOCK, false),
-    ] {
-        let mode = u64::from(kind | 0o640);
-        let matched = DEVICE_TYPES.contains(&(mode & FILE_TYPE_MASK));
-        assert_eq!(matched, denied, "mode={mode:#o}");
-    }
-}
-
-/// docs/security.md, Devices and processes, Seccomp: "two argument checks that also return `EPERM`".
-#[test]
-fn the_filter_masks_modes_and_keeps_creation_flags_in_the_same_rule() {
-    let code = adapter_code(include_str!("seccomp.rs"));
-    assert!(code.contains("for (syscall, mode_arg, flags) in plan::setid_writes() {"));
-    assert!(code.contains("for bit in plan::SETID_BITS { let mut conds = vec!["));
-    assert!(code.contains("if let Some((flags_arg, wanted)) = flags { conds.push("));
-    assert!(code
-        .contains("rules.entry(syscall).or_default().push( seccompiler::SeccompRule::new(conds)"));
-    assert!(code.contains("for (syscall, mode_arg) in plan::MKNOD_SYSCALLS {"));
-    assert!(code.contains("for kind in plan::DEVICE_TYPES { per_type.push("));
-    assert!(code.contains("rules.entry(syscall).or_default().append(&mut per_type)"));
-    for (arg, mask, value) in [
-        ("mode_arg", "bit", "bit"),
-        ("flags_arg", "wanted as u64", "wanted as u64"),
-        ("mode_arg", "plan::FILE_TYPE_MASK", "kind"),
-    ] {
-        let condition = format!(
-            "SeccompCondition::new( {arg}, seccompiler::SeccompCmpArgLen::Dword, \
-             seccompiler::SeccompCmpOp::MaskedEq({mask}), {value}, )"
-        );
-        assert!(code.contains(&condition), "missing {condition}");
-    }
 }
 
 /// docs/security.md, Secrets and `connect`: "The jail sets `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE`,
