@@ -52,7 +52,7 @@ def test_a_clamped_session_kind_names_the_flag_not_the_config_value() -> None:
     assert refusal is not None
     assert (
         "  - unattended: --auto-approve (plan and ask treat sandbox.run_commands = 'allow' as"
-        " 'ask')\n"
+        " 'ask' where commands can write the workspace)\n"
     ) in refusal
     assert "sandbox.run_commands = 'allow' (or --auto-approve)" not in refusal
 

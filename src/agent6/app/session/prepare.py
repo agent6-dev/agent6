@@ -27,7 +27,7 @@ from agent6.providers import provider_types
 from agent6.sessions import event_log, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
-from agent6.tools import operator_prompts, skill_tools
+from agent6.tools import operator_prompts, skill_tools, target_policy
 from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel import transcript_text
 
@@ -327,7 +327,8 @@ def headless_check(
         tui_enabled=tui_enabled,
         away=away,
         can_ask=frontend.capabilities.can_ask,
-        clamped=kinds.session_kind(mode).clamps_commands,
+        clamped=kinds.session_kind(mode).clamps_commands
+        and not target_policy.workspace_protected(cfg, isolation, mode),
         configured=configured,
     )
     if refusal is not None:

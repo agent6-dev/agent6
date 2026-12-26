@@ -84,8 +84,9 @@ class SandboxConfig(pydantic.BaseModel):
         },
         default="auto",
         description=(
-            "Permission for `run_command`, `run_verify_command` and `run_metric_command`; `allow` "
-            "and `auto` act as `ask` in `ask` and `plan` modes"
+            "Permission for `run_command`, `run_verify_command` and `run_metric_command`; in `ask` "
+            "and `plan` modes `allow` and `auto` act as `ask`, unless `sandbox.protect_workspace` "
+            "keeps the workspace read-only there"
         ),
     )
     # Hosts, never URL prefixes: a prefix invites `evil.com/docs.python.org`.
@@ -158,6 +159,23 @@ class SandboxConfig(pydantic.BaseModel):
             "Keep `.git` read-only to jailed commands, so none can plant a filter that agent6's "
             "own commit then runs on the host; `on` needs `full` isolation and refuses "
             '`git.control = "model"`'
+        ),
+    )
+    # A read-only bind-remount of the whole workspace; answered in
+    # tools.target_policy.workspace_protected.
+    protect_workspace: Literal["auto", "on", "off"] = pydantic.Field(
+        json_schema_extra={
+            "choice_meanings": {
+                "auto": "Protect under full isolation",
+                "on": "Require a read-only workspace in ask and plan modes",
+                "off": "Leave the workspace writable; commands ask there",
+            }
+        },
+        default="auto",
+        description=(
+            "Keep the workspace read-only to jailed commands in `ask` and `plan` modes, where "
+            "`sandbox.run_commands` then applies as in `run` mode; a command that writes a cache "
+            "or a build folder into the workspace fails; `on` needs `full` isolation"
         ),
     )
     # The cache dir is paths.jail_cache_home, keyed on the repository.

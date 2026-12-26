@@ -276,7 +276,7 @@ Under `full` the last mount at a path wins:
    In each group read grants precede write grants.
    A repeated or nested bind covers an existing entry.
    A link at a mount point or on the way to it leaves out a read grant or a tool folder, and fails the launch for every other mount.
-4. Protected workspace paths (including `.git` with `protect_git` and machine bundles) become read-only after all grants.
+4. Protected workspace paths (including `.git` with `protect_git` and machine bundles) become read-only after all grants; in `ask` and `plan` modes under `full`, the whole workspace is one of them.
 5. [Masks](#masks-and-refusals) cover the result.
 
 The launcher skips absent grant sources and redundant reads under system binds.
@@ -921,6 +921,7 @@ There is no auto-update or remote control plane.
 ### 6. Approvals
 
 - `[sandbox].run_commands` gates every command tool: `auto` (the default) runs a command unasked under `full` isolation with a network other than `host`, and asks elsewhere; `ask`, `allow` and `deny` hold everywhere; a prompt shows the argv
+- In `ask` and `plan` modes `allow` and `auto` ask, unless `sandbox.protect_workspace` keeps the workspace read-only to commands: `auto` (the default) does under `full`, `on` refuses elsewhere, `off` never does.
 - Under `ask`, each `mcp__<server>__<tool>` call prompts with its arguments unless a standing answer applies.
   Configured servers take `[mcp.servers.<name>].approve` (default `ask`) and the scope `mcp.<name>`.
   The execution roster reserves every configured name, even for a disabled server.

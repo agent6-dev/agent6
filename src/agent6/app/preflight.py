@@ -555,8 +555,9 @@ def headless_approval_refusal(
         away: The `AGENT6_DETACHED_AWAY` value.
         can_ask: The front-end's own declaration that it can ask; the tty is not tested
             here, since `agent6 acp` asks over its protocol pipe.
-        clamped: Whether this session kind clamps a standing `allow` or `auto` to `ask`, so
-            the remedy names the flag rather than the config value.
+        clamped: Whether the mode's clamp was applied: the session kind clamps a standing
+            `allow` or `auto` to `ask` and its jail leaves the workspace writable. The remedy
+            then names the flag rather than the config value.
         configured: `sandbox.run_commands` before that clamp; "" reads the config's own.
 
     Returns:
@@ -575,7 +576,10 @@ def headless_approval_refusal(
     if (configured or cfg.sandbox.run_commands) != "auto":
         lead = "sandbox.run_commands = 'ask' needs"
     elif clamped:
-        lead = "sandbox.run_commands = 'auto' asks in ask and plan modes. That needs"
+        lead = (
+            "sandbox.run_commands = 'auto' asks in ask and plan modes where commands can write"
+            " the workspace. That needs"
+        )
     elif isolation is None:
         return None
     else:
@@ -586,7 +590,8 @@ def headless_approval_refusal(
             " That needs"
         )
     unattended = (
-        "--auto-approve (plan and ask treat sandbox.run_commands = 'allow' as 'ask')"
+        "--auto-approve (plan and ask treat sandbox.run_commands = 'allow' as 'ask' where"
+        " commands can write the workspace)"
         if clamped
         else "sandbox.run_commands = 'allow' (or --auto-approve)"
     )

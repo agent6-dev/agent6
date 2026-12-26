@@ -44,6 +44,10 @@ _NO_ANSWER = (
 )
 
 
+def _full(_requested: str) -> kinds.IsolationLevel:
+    return "full"
+
+
 def _cfg(run_commands: str | None = None, **sandbox: Any) -> config_model.Config:
     if run_commands is not None:
         sandbox["run_commands"] = run_commands
@@ -71,13 +75,10 @@ def test_a_named_word_holds_at_every_level(
     assert target_policy.resolve_run_commands(_cfg(word, network=network), isolation) == word
 
 
-def test_auto_is_the_default_and_its_texts_say_what_it_does() -> None:
+def test_auto_is_the_default_and_its_meaning_says_what_it_does() -> None:
+    """The key's description is pinned with `sandbox.protect_workspace`, which it names."""
     field = sandbox_config.SandboxConfig.model_fields["run_commands"]
     assert field.default == "auto"
-    assert field.description == (
-        "Permission for `run_command`, `run_verify_command` and `run_metric_command`; `allow` "
-        "and `auto` act as `ask` in `ask` and `plan` modes"
-    )
     assert isinstance(field.json_schema_extra, dict)
     assert field.json_schema_extra["choice_meanings"] == {
         "auto": "Allow under full isolation without the host network, else ask",
@@ -97,12 +98,15 @@ def test_the_two_flags_stand_over_auto() -> None:
 
 
 @pytest.mark.parametrize("mode", ["ask", "plan"])
-def test_auto_asks_in_ask_and_plan_modes_at_full(mode: str) -> None:
-    """`allow` acts as `ask` there, so an `auto` that resolves to `allow` does."""
-    cfg = session_setup.session_config(_cfg(), mode)
+def test_auto_asks_in_ask_and_plan_modes_where_commands_can_write_the_workspace(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """`allow` acts as `ask` there, so an `auto` does: here at `full` under `off`."""
+    monkeypatch.setattr(tools_policy, "startup_isolation", _full)
+    cfg = session_setup.session_config(_cfg(protect_workspace="off"), mode)
     assert target_policy.resolve_run_commands(cfg, "full") == "ask"
     flagged = session_setup.session_config(
-        _cfg(), mode, session_setup.SandboxOverrides(auto_approve=True)
+        _cfg(protect_workspace="off"), mode, session_setup.SandboxOverrides(auto_approve=True)
     )
     assert target_policy.resolve_run_commands(flagged, "full") == "allow"
     assert target_policy.resolve_run_commands(session_setup.session_config(_cfg(), "run"), "full")
@@ -225,9 +229,12 @@ def test_ask_at_full_prompts_and_deny_withholds(tmp_path: pathlib.Path) -> None:
     assert prompts == ["Allow run_command: true"]
 
 
-def test_auto_prompts_in_an_ask_session_at_full(tmp_path: pathlib.Path) -> None:
+def test_auto_prompts_in_an_ask_session_at_full_whose_workspace_is_writable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     prompts: list[str] = []
-    cfg = session_setup.session_config(_cfg(), "ask")
+    monkeypatch.setattr(tools_policy, "startup_isolation", _full)
+    cfg = session_setup.session_config(_cfg(protect_workspace="off"), "ask")
     with _dispatcher(tmp_path, cfg, "full", prompts) as d:
         assert d.command_policy() == "ask"
         with pytest.raises(tool_errors.ToolDeniedError):
@@ -454,17 +461,18 @@ def test_auto_starts_headless_at_full_with_a_private_network(network: str) -> No
 def test_auto_refuses_a_headless_ask_or_plan_and_names_the_modes(
     isolation: kinds.IsolationLevel | None,
 ) -> None:
-    cfg = session_setup.session_config(_cfg(), "ask")
+    cfg = _cfg().with_run_commands_clamped()
     assert _refusal(cfg, isolation, clamped=True, configured="auto") == (
-        "sandbox.run_commands = 'auto' asks in ask and plan modes. That needs someone to answer,"
-        " and this run has no TUI and no away-mode. Every command would wait forever.\n"
+        "sandbox.run_commands = 'auto' asks in ask and plan modes where commands can write the"
+        " workspace. That needs someone to answer, and this run has no TUI and no away-mode."
+        " Every command would wait forever.\n"
         "  - unattended: --auto-approve (plan and ask treat sandbox.run_commands = 'allow' as"
-        " 'ask')\n" + _REMEDIES.split("\n", 1)[1]
+        " 'ask' where commands can write the workspace)\n" + _REMEDIES.split("\n", 1)[1]
     )
     # A configured `allow` or `ask` keeps the sentence it had.
     for word in ("allow", "ask"):
         kept = _refusal(
-            session_setup.session_config(_cfg(word), "ask"),
+            _cfg(word).with_run_commands_clamped(),
             isolation,
             clamped=True,
             configured=word,

@@ -92,6 +92,32 @@ def resolve_run_commands(
     return "allow" if bounded else "ask"
 
 
+def workspace_protected(
+    config: config_model.Config, isolation: kinds.IsolationLevel | None, mode: str
+) -> bool:
+    """Return whether the session's jailed commands get the whole workspace read-only.
+
+    The jail, the mode's clamp, the headless refusal and the prompt all read this answer. Only
+    `full` has the mount namespace that binds the workspace read-only, and only the modes that
+    clamp commands (`ask` and `plan`) take the bind: every other mode writes its workspace.
+
+    Args:
+        config: The run's config.
+        isolation: The resolved isolation level; None where it cannot be resolved.
+        mode: The session mode.
+
+    Returns:
+        True for an `ask` or a `plan` under `full` isolation, outside a container, unless
+        `sandbox.protect_workspace` is "off".
+    """
+    return (
+        kinds.session_kind(mode).clamps_commands
+        and isolation == "full"
+        and config.sandbox.isolation != "container"
+        and config.sandbox.protect_workspace != "off"
+    )
+
+
 def fetch_refusal(config: config_model.Config, isolation: kinds.IsolationLevel) -> str | None:
     """Return why the model does not get `fetch`: commands have the network, or no host can pass.
 
@@ -198,6 +224,18 @@ def effective_controls(
         "agent6" if full or not config.protects_git else "host file tools",
         "command-side git protection requires full isolation"
         if not full and config.protects_git
+        else "",
+    )
+    protects_workspace = sb.protect_workspace != "off"
+    row(
+        "protect_workspace",
+        "on" if full and protects_workspace else "off",
+        "read-only workspace for commands in ask and plan modes"
+        if full and protects_workspace
+        else "protection disabled",
+        "agent6" if full or not protects_workspace else "unsupported",
+        "command-side workspace protection requires full isolation"
+        if not full and protects_workspace
         else "",
     )
     row(
@@ -341,6 +379,15 @@ def container_controls(config: config_model.Config) -> tuple[kinds.EffectiveCont
         "file-tool protection only" if config.protects_git else "protection disabled",
         "host file tools" if config.protects_git else "agent6",
         "command-side git protection is unsupported in a container" if config.protects_git else "",
+    )
+    row(
+        "protect_workspace",
+        "off",
+        "protection disabled",
+        "agent6" if sb.protect_workspace == "off" else "unsupported",
+        "command-side workspace protection is unsupported in a container"
+        if sb.protect_workspace != "off"
+        else "",
     )
     row(
         "run_commands",

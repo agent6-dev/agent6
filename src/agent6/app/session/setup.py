@@ -242,9 +242,8 @@ def session_config(
     """Return the effective config for a session of the mode.
 
     The interactive-mode clamp catches a standing `run_commands = "allow"` or `"auto"` nobody is
-    watching;
-    the operator's flags land last, so an explicit `--auto-approve` stays in force and
-    `--no-commands` still pins "deny".
+    watching, where a command can write the workspace; the operator's flags land last, so an
+    explicit `--auto-approve` stays in force and `--no-commands` still pins "deny".
 
     Args:
         cfg: The loaded config.
@@ -254,8 +253,35 @@ def session_config(
     Returns:
         The config with the mode's clamp, then the flags, applied.
     """
-    clamped = cfg.with_run_commands_clamped() if kinds.session_kind(mode).clamps_commands else cfg
+    clamped = _mode_clamped(cfg, mode, overrides)
     return clamped if overrides is None else overrides.apply(clamped)
+
+
+def _mode_clamped(
+    cfg: config_model.Config, mode: str, overrides: SandboxOverrides | None
+) -> config_model.Config:
+    """Return the config with the mode's clamp, before the flags land.
+
+    The clamp is decided before the start selects its level, so the level is read as the flags
+    leave it: `--disable-sandbox` is `none`. A level the host cannot provide protects nothing,
+    so the clamp stays and the start refuses at the step that selects the level.
+
+    Args:
+        cfg: The loaded config.
+        mode: The session mode.
+        overrides: The operator's sandbox and approval flags.
+
+    Returns:
+        The config, its `run_commands` clamped where the mode clamps commands and
+        `target_policy.workspace_protected` says its jail leaves the workspace writable.
+    """
+    if not kinds.session_kind(mode).clamps_commands:
+        return cfg
+    flagged = cfg if overrides is None else overrides.apply(cfg)
+    level = policy.startup_isolation(flagged.sandbox.isolation)
+    if target_policy.workspace_protected(flagged, level, mode):
+        return cfg
+    return cfg.with_run_commands_clamped()
 
 
 def configured_run_commands(
@@ -411,7 +437,7 @@ def load_session_config(
     undriven = cfg
     cfg, driven, effort_source = with_driver(cfg, role, envelope, model, effort)
     sources.update(driven)
-    clamped = session_config(cfg, mode)
+    clamped = _mode_clamped(cfg, mode, sandbox_overrides)
     if clamped.sandbox.run_commands != cfg.sandbox.run_commands:
         sources["sandbox.run_commands"] = "mode"
     cfg = clamped

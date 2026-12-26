@@ -19,6 +19,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import id
 from agent6.tools import policy as tools_policy
+from agent6.tools import target_policy
 from agent6.ui.cli import common, run
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
@@ -97,14 +98,16 @@ def _cmd_fork(
     def refuse_continuation(cfg: config_model.Config, mode: str, configured: str) -> str | None:
         # The resume below would refuse the same way, after the fork existed.
         """Return why the continuation would refuse, before the fork exists."""
+        # The resume selects the level by the same resolver over the same probe.
+        isolation = tools_policy.startup_isolation(cfg.sandbox.isolation)
         return preflight.headless_approval_refusal(
             cfg,
-            # The resume selects the level by the same resolver over the same probe.
-            isolation=tools_policy.startup_isolation(cfg.sandbox.isolation),
+            isolation=isolation,
             tui_enabled=frontend.should_spawn_tui(tui, False, mode),
             away=os.environ.get("AGENT6_DETACHED_AWAY", ""),
             can_ask=frontend.capabilities.can_ask,
-            clamped=kinds.session_kind(mode).clamps_commands,
+            clamped=kinds.session_kind(mode).clamps_commands
+            and not target_policy.workspace_protected(cfg, isolation, mode),
             configured=configured,
         )
 

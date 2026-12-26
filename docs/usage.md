@@ -69,6 +69,7 @@ For uncommitted changes to tracked files, [`git.dirty_tree`](config.md#git) deci
 During the run:
 
 - commands run unasked under `full` isolation with a private network and ask for approval elsewhere (`sandbox.run_commands = "auto"`): allow one call or the whole session
+  In `ask` and `plan` modes commands cannot write the workspace under `full` isolation; a tool that needs a cache or a build folder there fails unless it is pointed at `/tmp`.
 - `/task <text>` queues work after the opening job, even if the model added no subtasks
 - the run ends when the model finishes the work, the operator stops it (`agent6 stop ID`) or a ceiling (budget, turns) stops it
 - at a terminal it then asks for the next input: type to continue, `/exit` to finish

@@ -1,22 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Truthfulness pin: plan/ask do not promise a read-only WORKSPACE.
+"""Truthfulness pin: plan/ask promise a read-only WORKSPACE only where the jail holds one.
 
 Both modes withhold the structured edit tools (apply_edit/apply_patch), commit
-tools, and the task DAG, but a jailed `run_command` can still write the
+tools, and the task DAG. Below `full` isolation, and under
+`sandbox.protect_workspace = "off"`, a jailed `run_command` can still write the
 workspace as a side effect. So an absolute "you CANNOT change anything" or a
-"read-only guarantee" is a lie; the prompts state the truth: commands run
+"read-only guarantee" is a lie there; the prompts state the truth: commands run
 jailed, a probe's writes land in the workspace, and nothing carries them
-forward.
+forward. `tests/unit/test_protect_workspace.py` pins the prompt of a protected
+workspace.
 
-plan is clamped like ask: a standing run_commands="allow" becomes "ask", so a
-write during planning is operator-approved, never auto-run.
+plan is clamped like ask where commands can write the workspace: a standing
+run_commands="allow" becomes "ask", so a write during planning is
+operator-approved, never auto-run.
 """
 
 from __future__ import annotations
 
 import pathlib
 from typing import Literal
+
+import pytest
 
 from agent6 import kinds
 from agent6.config import model as config_model
@@ -50,8 +55,13 @@ def _prompt(tmp_path: pathlib.Path, mode: Literal["plan", "ask"]) -> str:
         recent_log="",
         is_git=False,
     )
+    # At `partial` no workspace is bound read-only: these are the prompts of a writable one.
     return prompt_blocks.build_system_prompt(
-        config=config_model.load_config(cfg_path), repo=repo, mode=mode, skills=None
+        config=config_model.load_config(cfg_path),
+        repo=repo,
+        mode=mode,
+        skills=None,
+        isolation="partial",
     )
 
 
@@ -87,8 +97,10 @@ def test_plan_and_ask_prompts_state_that_probe_writes_go_nowhere(tmp_path: pathl
         assert "nothing carries them forward" in low, mode
 
 
-def test_plan_clamps_run_commands_like_ask(tmp_path: pathlib.Path) -> None:
-    """Plan clamps run_commands like ask.
+def test_plan_clamps_run_commands_like_ask(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plan clamps run_commands like ask, where commands can write the workspace.
 
     Plan runs with the operator present, so a standing `run_commands="allow"` is clamped to "ask"
     exactly as in ask: a write during planning is approved per call, never auto-run. The clamp only
@@ -97,7 +109,12 @@ def test_plan_clamps_run_commands_like_ask(tmp_path: pathlib.Path) -> None:
     """
     from agent6.app.session import setup as session_setup
     from agent6.sessions import ipc_approvals
+    from agent6.tools import policy as tools_policy
 
+    def partial(_requested: str) -> kinds.IsolationLevel:
+        return "partial"
+
+    monkeypatch.setattr(tools_policy, "startup_isolation", partial)
     allowed = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
     # Both interactive modes clamp allow->ask; run keeps the operator's allow.
     assert session_setup.session_config(allowed, "plan").sandbox.run_commands == "ask"

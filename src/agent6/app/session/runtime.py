@@ -182,6 +182,47 @@ def select_isolation(
     return selected
 
 
+def require_read_only_workspace(
+    cfg: config_model.Config,
+    mode: str,
+    isolation: kinds.IsolationLevel,
+    policy: kinds.JailPolicy,
+    root: pathlib.Path,
+    *,
+    auto_approved: bool,
+) -> None:
+    """Fail a start whose `ask` or `plan` would run a command unasked in a writable workspace.
+
+    The mode's clamp is lifted before the level is selected, and the jail is built after: the
+    two read one function, and this checks that they agreed on the session as it stands.
+
+    Args:
+        cfg: The session's config.
+        mode: The session mode.
+        isolation: The resolved isolation level.
+        policy: The policy of the session's jail.
+        root: The workspace.
+        auto_approved: Whether this invocation carries `--auto-approve`, the operator's own
+            grant of unasked commands.
+
+    Raises:
+        JailUnavailableError: The mode clamps commands, `run_commands` resolves to "allow"
+            without the flag, and the policy does not bind the workspace read-only.
+    """
+    if not kinds.session_kind(mode).clamps_commands or auto_approved:
+        return
+    if target_policy.resolve_run_commands(cfg, isolation) != "allow":
+        return
+    if root.resolve() in policy.extra_protect_paths:
+        return
+    raise jail_launcher.JailUnavailableError(
+        f"{mode} mode runs a command unasked only where the workspace is read-only to it, and"
+        f" the jail of this session leaves {root.resolve()} writable while sandbox.run_commands"
+        " resolves to 'allow'. No command ran. Run with --auto-approve to accept that, or set"
+        " sandbox.run_commands = 'ask'."
+    )
+
+
 def note_state_disk_space(state_dir: pathlib.Path, *, reporter: app_reporter.Reporter) -> None:
     """Report low free space on the state filesystem without refusing the execution.
 
@@ -493,7 +534,8 @@ def prepare_local_execution(
     Preparation failure releases both and propagates, never choosing another transport.
     The jail takes its grants once, here, so every skill `use_skill` serves is granted now.
     Where copies of saved command output have a folder, the launcher takes a spawn socket
-    for their writer.
+    for their writer. An `ask` or a `plan` at `full` gets the whole workspace read-only, by
+    `target_policy.workspace_protected`.
 
     Args:
         cfg: The resolved config.
@@ -507,8 +549,9 @@ def prepare_local_execution(
         worktree_git_dir: The recorded repository git directory.
         extra_protect_paths: Additional read-only command paths.
         shared_writes: Other machine states' writable regions for grant resolution.
-        mode: The session's mode, which decides whether it offers `use_skill`; None grants
-            no skill.
+        mode: The session's mode, which decides whether it offers `use_skill` and whether
+            its commands get the workspace read-only; None grants no skill and protects
+            nothing.
         resolved_skills: Skills discovered for this execution, if any.
         reporter: Receives the line that states what the start copied.
 
@@ -523,6 +566,9 @@ def prepare_local_execution(
         served = skill_tools.served_skills(resolved_skills, mode)
     reach = skill_folders.resolve(cfg, root, isolation, grants, served, shared_writes=shared_writes)
     confine.check_skill_grants(cfg, isolation, root, worktree_git_dir, reach)
+    if mode is not None and target_policy.workspace_protected(cfg, isolation, mode):
+        # The file tools of these modes edit nothing, so the dispatcher's own paths stay.
+        extra_protect_paths = (*extra_protect_paths, root.resolve())
     temp = tools_policy.command_temp(isolation, name)
     own_net = False
     try:

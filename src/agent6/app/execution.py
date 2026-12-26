@@ -377,6 +377,15 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 resolved_skills=inputs.resolved_skills,
                 reporter=reporter,
             )
+        session_runtime.require_read_only_workspace(
+            cfg,
+            mode,
+            inputs.isolation,
+            access.policy,
+            cwd,
+            auto_approved=inputs.sandbox_overrides is not None
+            and inputs.sandbox_overrides.auto_approve,
+        )
         cfg = inputs.gate(cfg, budget, access.session.executable_available)
         if inputs.mirror_into is not None:
             # The clone's side of each copy runs on the host: a container run's has no jail.

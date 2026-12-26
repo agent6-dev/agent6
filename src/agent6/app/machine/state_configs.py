@@ -157,7 +157,8 @@ _ISOLATION_RANK = {"none": 0, "partial": 1, "full": 2}
 _NETWORK_RANK = {"none": 0, "session": 1, "listed": 2, "host": 3}
 _RUN_COMMANDS_RANK = {"deny": 0, "ask": 1, "allow": 2}
 _HOSTS_UNLISTED_RANK = {"deny": 0, "ask": 1}
-_PROTECT_GIT_RANK = {"off": 0, "auto": 1, "on": 2}
+# `protect_git` and `protect_workspace`.
+_PROTECT_RANK = {"off": 0, "auto": 1, "on": 2}
 _HOME_RANK = {"host": 0, "cache": 1, "auto": 2, "tmp": 3}
 
 # Per scalar sandbox key: whether the overlay's value is no wider than the operator's. A key
@@ -173,7 +174,10 @@ _WITHIN: dict[str, Callable[[_Side, _Side], bool]] = {
         <= _HOSTS_UNLISTED_RANK[op.sandbox.hosts_unlisted]
     ),
     "protect_git": lambda op, st: (
-        _PROTECT_GIT_RANK[st.sandbox.protect_git] >= _PROTECT_GIT_RANK[op.sandbox.protect_git]
+        _PROTECT_RANK[st.sandbox.protect_git] >= _PROTECT_RANK[op.sandbox.protect_git]
+    ),
+    "protect_workspace": lambda op, st: (
+        _PROTECT_RANK[st.sandbox.protect_workspace] >= _PROTECT_RANK[op.sandbox.protect_workspace]
     ),
     "home": lambda op, st: _HOME_RANK[st.sandbox.home] >= _HOME_RANK[op.sandbox.home],
     "memory_limit_mib": lambda op, st: (

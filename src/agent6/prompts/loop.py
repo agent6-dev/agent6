@@ -34,15 +34,32 @@ PLAN_VERIFY_RULE = """- run_verify_command runs the operator's gate; a baseline 
   failures that predate the execution pass.
 """
 
+# The same rule where the jail binds the workspace read-only: `sandbox.protect_workspace`.
+PLAN_VERIFY_RULE_PROTECTED = """- run_verify_command runs the operator's gate with the workspace
+  read-only. A gate that writes into the workspace fails for that reason
+  alone; any other failure predates the execution pass.
+"""
+
 READONLY_COMMAND_NOTE = (
     "run_command runs jailed in the workspace under the operator's run_commands"
     " policy; a probe's writes land in the workspace and nothing carries them"
     " forward."
 )
-READONLY_COMMAND_RULE = (
-    textwrap.fill(READONLY_COMMAND_NOTE, width=72, initial_indent="- ", subsequent_indent="  ")
-    + "\n"
+# The same note where the jail binds the workspace read-only.
+READONLY_COMMAND_NOTE_PROTECTED = (
+    "run_command runs jailed under the operator's run_commands policy, with the"
+    " workspace read-only; a probe writes in /tmp, and nothing carries it"
+    " forward."
 )
+
+
+def _rule(note: str) -> str:
+    """Return a note as one bullet of `<tool-use-rules>`, wrapped as the other rules are."""
+    return textwrap.fill(note, width=72, initial_indent="- ", subsequent_indent="  ") + "\n"
+
+
+READONLY_COMMAND_RULE = _rule(READONLY_COMMAND_NOTE)
+READONLY_COMMAND_RULE_PROTECTED = _rule(READONLY_COMMAND_NOTE_PROTECTED)
 
 # Fills __AUTO_COMMIT_RULE__ by `[git].control` and gate presence; a wrong rule misdirects.
 AUTO_COMMIT_RULE = """- The harness commits each editing turn to the run's own ref; HEAD and

@@ -290,11 +290,14 @@ def build_system_prompt(
     )
     base = base.replace("__CONTAINER_RULE__", container_rule)
     has_gate = bool(config.harness.verify.argv) and allowed
-    base = base.replace("__PLAN_VERIFY_RULE__", loop.PLAN_VERIFY_RULE if has_gate else "")
-    base = base.replace("__READONLY_COMMAND_RULE__", loop.READONLY_COMMAND_RULE if allowed else "")
-    base = base.replace(
-        "__READONLY_COMMAND_NOTE__", loop.READONLY_COMMAND_NOTE + " " if allowed else ""
-    )
+    # An `ask` or a `plan` at `full` reads that its commands cannot write the workspace.
+    protected = target_policy.workspace_protected(config, isolation, mode)
+    verify_rule = loop.PLAN_VERIFY_RULE_PROTECTED if protected else loop.PLAN_VERIFY_RULE
+    command_rule = loop.READONLY_COMMAND_RULE_PROTECTED if protected else loop.READONLY_COMMAND_RULE
+    note = loop.READONLY_COMMAND_NOTE_PROTECTED if protected else loop.READONLY_COMMAND_NOTE
+    base = base.replace("__PLAN_VERIFY_RULE__", verify_rule if has_gate else "")
+    base = base.replace("__READONLY_COMMAND_RULE__", command_rule if allowed else "")
+    base = base.replace("__READONLY_COMMAND_NOTE__", note + " " if allowed else "")
     base = base.replace(
         "__AUTO_COMMIT_RULE__",
         _commit_rule(config, commands_allowed=allowed, is_child=is_child),

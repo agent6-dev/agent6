@@ -112,10 +112,15 @@ def test_resumed_ask_sends_the_answer_before_the_follow_up(tmp_path: pathlib.Pat
 
 
 def test_a_resumed_ask_is_still_clamped() -> None:
-    """A resumed ask is still clamped: the clamp lives with the mode, not one lifecycle."""
+    """A resumed ask is still clamped: the clamp lives with the mode, not one lifecycle.
+
+    Under `off` no level holds the workspace read-only, so the clamp applies on every host.
+    """
     from agent6.app.session import setup as session_setup
 
-    cfg = config_model.Config.model_validate({"sandbox": {"run_commands": "allow"}})
+    cfg = config_model.Config.model_validate(
+        {"sandbox": {"run_commands": "allow", "protect_workspace": "off"}}
+    )
     assert session_setup.session_config(cfg, "ask").sandbox.run_commands == "ask"
     assert session_setup.session_config(cfg, "run").sandbox.run_commands == "allow"
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import pytest
@@ -33,23 +33,35 @@ _FULL = pytest.mark.needs_namespaces
 def start(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., int]]:
     """Return a starter of a session with no terminal, no TUI and no away mode.
 
-    Its model runs one command, `true`, then finishes.
+    Its model runs the given commands in order, `true` alone by default, then finishes. The
+    starter's `results` holds what the model read of each command.
     """
     repo = tmp_path / "repo"
     child_env.init_repo(repo)
     monkeypatch.chdir(repo)
     monkeypatch.delenv("AGENT6_DETACHED_AWAY", raising=False)
+    script: list[list[str]] = []
+    results: list[str] = []
 
     def reply(request: dict[str, Any]) -> launch_env.Reply:
         tools = {tool["function"]["name"] for tool in request.get("tools", ())}
-        ran = any(message.get("role") == "tool" for message in request["messages"])
-        if "run_command" in tools and not ran:
-            return ("run_command", {"argv": ["true"]})
+        read = [str(m["content"]) for m in request["messages"] if m.get("role") == "tool"]
+        results[:] = read
+        if "run_command" in tools and len(read) < len(script):
+            return ("run_command", {"argv": script[len(read)]})
+        if "finish_planning" in tools:
+            return ("finish_planning", {"summary": "Planned.", "plan_markdown": "1. Do it."})
         return launch_env.FINISH if "finish_session" in tools else "Done."
 
     with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
 
-        def run(sandbox: str, verb: str = "run", *flags: str) -> int:
+        def run(
+            sandbox: str,
+            verb: str = "run",
+            *flags: str,
+            commands: Sequence[list[str]] = (["true"],),
+        ) -> int:
+            script[:] = commands
             config = paths.global_config_path()
             config.parent.mkdir(parents=True, exist_ok=True)
             config.write_text(
@@ -62,6 +74,7 @@ def start(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[C
             argv = [verb, "--session-id", "s-AAAAAA", *flags, "Run true"]
             return entry.run_guarded(lambda: entry.main(argv))
 
+        run.results = results  # type: ignore[attr-defined]
         yield run
 
 
@@ -129,29 +142,6 @@ def test_a_start_nobody_answers_is_refused_where_commands_are_asked_for(
     assert start(sandbox) == 2
     assert f"REFUSING: {lead}{_WAITS}\n" in capsys.readouterr().err
     assert not _session().exists()
-
-
-@pytest.mark.parametrize("verb", ["ask", "plan"])
-@pytest.mark.parametrize(
-    "sandbox",
-    [
-        pytest.param('isolation = "partial"\n', id="partial"),
-        pytest.param('isolation = "full"\n', marks=_FULL, id="full"),
-    ],
-)
-def test_an_ask_or_a_plan_nobody_answers_is_refused_under_auto(
-    start: Callable[..., int], capsys: pytest.CaptureFixture[str], sandbox: str, verb: str
-) -> None:
-    """`allow` acts as `ask` in these modes, so `auto` does at every level."""
-    assert start(sandbox, verb) == 2
-    assert (
-        "REFUSING: sandbox.run_commands = 'auto' asks in ask and plan modes. That needs someone"
-        " to answer, and this run has no TUI and no away-mode. Every command would wait"
-        " forever.\n"
-        "  - unattended: --auto-approve (plan and ask treat sandbox.run_commands = 'allow' as"
-        f" 'ask')\n{_REMEDIES}\n"
-    ) in capsys.readouterr().err
-    assert not _session(verb).exists()
 
 
 @pytest.mark.parametrize(

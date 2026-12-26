@@ -530,6 +530,32 @@ def check_protect_git_support(
     )
 
 
+def check_protect_workspace_support(
+    cfg: config_model.Config, isolation: kinds.IsolationLevel
+) -> str | None:
+    """Return the refusal when `protect_workspace = "on"` cannot be honored here, else None.
+
+    `on` requires `full` `sandbox.isolation` to bind-remount the workspace read-only; `auto`
+    leaves the workspace writable below it, and commands ask there.
+
+    Args:
+        cfg: The resolved config.
+        isolation: The resolved isolation level.
+
+    Returns:
+        The refusal for `on` off `full`, in every mode, else None.
+    """
+    if isolation == "full" or cfg.sandbox.protect_workspace != "on":
+        return None
+    where = "'container'" if cfg.sandbox.isolation == "container" else repr(isolation)
+    return (
+        "sandbox.protect_workspace = 'on' requires sandbox.isolation = 'full' to bind-remount the"
+        f" workspace read-only in ask and plan modes, but this run resolved to {where}. Set"
+        " sandbox.protect_workspace = 'auto' to run without it where 'full' is unavailable, or"
+        " sandbox.isolation = 'full'."
+    )
+
+
 # The covered entries a command opens at `partial`: devpts gives /dev/pts/ptmx mode 000 by default.
 _OPENS_AT_PARTIAL = re.compile(r"/dev/(?:ptmx|pts/[0-9]+)")
 
@@ -1018,6 +1044,7 @@ def config_refusal(
         lambda: check_workspace_outside_private_dirs(workspace),
         lambda: host_path.install_refusal(workspace),
         lambda: check_protect_git_support(cfg, isolation),
+        lambda: check_protect_workspace_support(cfg, isolation),
         lambda: check_device_paths_support(cfg, isolation),
     )
     for check in checks:
