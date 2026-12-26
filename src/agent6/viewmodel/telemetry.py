@@ -379,7 +379,7 @@ class TelemetryFold:
         span = execution.tools.get(key)
         if span is None and not key and len(execution.tools) == 1:
             span = next(iter(execution.tools.values()))
-        ok = event.get("ok") is not False
+        ok = viewmodel_events.tool_result_ok(event.get("ok"))
         code = telemetry_records.as_int(event.get("exit_code"))
         # `ok` says that the handler returned; a command's own failure is its exit code.
         error_type = "" if ok else _ERROR_TYPE

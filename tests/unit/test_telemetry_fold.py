@@ -14,7 +14,8 @@ import pytest
 from agent6 import review_records
 from agent6.config import model as config_model
 from agent6.harness.review import panel as review_panel
-from agent6.sessions import journal
+from agent6.sessions import journal, journal_model, journal_tools
+from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import (
     execution_settings,
     telemetry,
@@ -565,6 +566,34 @@ def test_a_command_that_exits_non_zero_is_an_error(
     assert _attr(span, "process.exit.code") == result.get("exit_code")
     assert _attr(span, "agent6.ok") is result["ok"]
     assert _counter(fold, "agent6_tool_calls_total", outcome=outcome, tool="run_command") == 1
+
+
+@pytest.mark.parametrize("recorded", [True, False, "True", "False", None])
+@pytest.mark.parametrize("kind", ["model", "tool"])
+def test_a_result_is_ok_where_the_views_read_it_as_ok(kind: str, recorded: object) -> None:
+    """A tool result whose `ok` was missing or the text "False" counted as a success."""
+    result = {
+        "type": f"{kind}.result",
+        "ts": _ts(2),
+        **({} if recorded is None else {"ok": recorded}),
+    }
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "ts": _ts(0), "execution_id": "e"},
+        {"type": f"{kind}.call", "ts": _ts(1)},
+        result,
+    ]
+    view = viewmodel_events.parse_event(result)
+    assert isinstance(view, journal_model.ModelResult | journal_tools.ToolResult)
+    fold, spans, _logs = _run(rows)
+    span = next(s for s in spans if _attr(s, "agent6.ok") is not None)
+    assert _attr(span, "agent6.ok") is view.ok
+    assert span.status == ("unset" if view.ok else "error")
+    counted = [
+        dict(labels)["outcome"]
+        for name, labels in fold.metrics().counters
+        if name == f"agent6_{kind}_calls_total"
+    ]
+    assert counted == ["ok" if view.ok else "error"]
 
 
 def test_a_journal_without_pairing_ids_pairs_only_what_is_certain() -> None:
