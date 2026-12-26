@@ -5,6 +5,7 @@
 A request names one execution. Only a blocked, dedicated worker takes a signal.
 A parent's stop also targets each live child whose record names an execution.
 The parent gets a longer wait to collect their results.
+A child without a worker is stopped through its parent, which starts it.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import time
 
 from agent6.sandbox import jail_sweep
 from agent6.sessions import ipc, lineage, process, shells
-from agent6.viewmodel import listing
+from agent6.viewmodel import children, listing
 from agent6.viewmodel.session import status as session_status
 
 STOP_WAIT_S = 5.0  # a run that reads its requests ends within this
@@ -167,6 +168,41 @@ def stop_session(
             f"{rid}{with_children}: could not write the stop request for {', '.join(failed)}",
         )
     return outcome
+
+
+def stop_child(
+    session_dir: pathlib.Path, child: str, *, request_only: bool = False
+) -> StopOutcome | None:
+    """Stop one of a session's own children, running or queued.
+
+    Args:
+        session_dir: The parent.
+        child: The child's session id.
+        request_only: For a running child, write the request without waiting for its worker.
+
+    Returns:
+        What the stop did; None when the session has no such child, or it ended before it ran.
+    """
+    directory = next((d for d in lineage.children_of(session_dir) if d.name == child), None)
+    if directory is not None and process.read_live_worker_identity(directory) is not None:
+        return stop_session(directory, request_only=request_only)
+    rows = (
+        row for view in children.dispatches_of(session_dir, only=child) for row in view.children
+    )
+    status = next((row.status for row in rows if row.session_id == child), "")
+    if status in ("queued", "starting"):
+        # No worker of its own yet: the parent cancels it, or stops it once started.
+        try:
+            requested = ipc.request_background_stop(session_dir, child)
+        except ipc.StopError as exc:
+            return StopOutcome(
+                child, False, "failed", f"could not write the stop request for {child}: {exc}"
+            )
+        if requested:
+            queued = f"stop requested for queued child {child}"
+            message = queued if status == "queued" else f"{child} stop requested"
+            return StopOutcome(child, True, "requested", message)
+    return None if directory is None else stop_session(directory, request_only=request_only)
 
 
 def _ask_children(

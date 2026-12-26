@@ -508,6 +508,108 @@ def test_message_reaches_a_reviewer_in_a_later_batch(family: pathlib.Path) -> No
     asyncio.run(scenario())
 
 
+_QUEUED = "atlas-p2-l1"
+
+
+def _place(family: pathlib.Path, where: str) -> None:
+    """Record the second dispatch's child as queued, starting, running or cancelled."""
+    end = child_records.ChildEnd("never_started", error="cancelled by parent")
+    child = child_dispatch.ChildRecord(
+        session_id=_QUEUED,
+        number=1,
+        task="Check spacing",
+        queue_order=5,
+        submitted=where in ("starting", "running"),
+        end=end if where == "cancelled" else None,
+    )
+    if where == "running":
+        run = layout.SessionLayout(layout.layout_of(family).state_dir, _QUEUED)
+        run.ensure()
+        lineage = {"parent": family.name, "group": "atlas-p2", "number": 1}
+        run.manifest_path.write_text(
+            json.dumps({"version": 0, "mode": "run", "session_id": _QUEUED, "parallel": lineage})
+        )
+        process.write_worker_pid(run.session_dir, os.getpid())
+        _events(run.session_dir, {"type": "session.start", "mode": "run", "user_task": "Check"})
+    record = child_dispatch.DispatchRecord(
+        identity="atlas-p2",
+        source="model",
+        owner="exec-1",
+        turn=2,
+        base="a" * 40,
+        children=(child,),
+        state="running",
+    )
+    child_dispatch.write_record(family, record, now=time.time())
+
+
+def _enabled(tui: app.Agent6TUI) -> dict[str, bool]:
+    """Return whether the footer's child keys act on the highlighted row."""
+    bound = tui.screen.active_bindings
+    return {key: key in bound and bound[key].enabled for key in ("x", "m")}
+
+
+def test_a_queued_child_takes_a_stop_and_no_message(family: pathlib.Path) -> None:
+    """A queued row dimmed both keys. Only its message has no worker to read it."""
+    _place(family, "queued")
+
+    async def scenario() -> None:
+        tui = app.Agent6TUI(family)
+        async with tui.run_test(size=(140, 40)) as pilot:
+            table = await _highlight_live(pilot)
+            page = tui.screen
+            assert _enabled(tui) == {"x": True, "m": True}
+            table.move_cursor(row=table.get_row_index(_QUEUED))
+            await pilot.pause()
+            assert _enabled(tui) == {"x": True, "m": False}
+            await pilot.press("m")
+            assert tui.screen is page
+            await pilot.press("x")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            await pilot.press("escape")
+            await waits.mounted(pilot, dashboard.DashboardScreen)
+            assert not ipc.read_background_stops(family)
+            # The same row takes a message once its child runs.
+            _place(family, "running")
+            await waits.wait_for(pilot, lambda: _enabled(tui)["m"], "the message key")
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("became", ["queued", "starting", "running", "cancelled"])
+def test_a_queued_childs_stop_follows_where_the_child_got_to(
+    family: pathlib.Path, became: str
+) -> None:
+    """The child can start or be cancelled while its confirmation is open."""
+    _place(family, "queued")
+    said, severity = {
+        "queued": (f"stop requested for queued child {_QUEUED}", "information"),
+        "starting": (f"{_QUEUED} stop requested", "information"),
+        "running": (f"{_QUEUED} stop requested", "information"),
+        "cancelled": (f"Child {_QUEUED} changed or ended. Nothing sent.", "warning"),
+    }[became]
+
+    async def scenario() -> None:
+        tui = app.Agent6TUI(family)
+        async with tui.run_test(size=(140, 40)) as pilot:
+            table = await _highlight_live(pilot)
+            table.move_cursor(row=table.get_row_index(_QUEUED))
+            await pilot.pause()
+            await pilot.press("x")
+            await waits.mounted(pilot, modals.ConfirmModal)
+            _place(family, became)
+            await pilot.press("left", "enter")
+            await waits.wait_for(pilot, lambda: bool(tui._notifications), "the notice")
+            assert [(n.message, n.severity) for n in tui._notifications] == [(said, severity)]
+
+    asyncio.run(scenario())
+    asked = {_QUEUED} if became in ("queued", "starting") else set()
+    assert ipc.read_background_stops(family) == asked
+    child = family.parent / _QUEUED
+    request = ipc.read_stop_request(child) if child.is_dir() else None
+    assert (request is not None and request.now) == (became == "running")
+
+
 def test_no_controls_for_children_that_never_started_or_ended(family: pathlib.Path) -> None:
     async def scenario() -> None:
         tui = app.Agent6TUI(family)

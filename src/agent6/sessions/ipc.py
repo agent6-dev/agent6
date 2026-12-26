@@ -360,21 +360,25 @@ def worker_stop(session_dir: pathlib.Path) -> StopReader:
     return StopReader(session_dir, worker.execution)
 
 
+# A command's `bg<N>`, or a child's `<parent>-<group>-l<N>`.
+_BACKGROUND_ID = r"^(bg[0-9]+|[^/]+-l[0-9]+)$"
+
+
 class _BackgroundStops(pydantic.BaseModel, frozen=True, extra="forbid"):
-    """Bind pending commands to the worker that owns them, even across a crash."""
+    """Bind pending commands and queued children to the worker that owns them, across a crash."""
 
     execution: str = pydantic.Field(min_length=1)
-    ids: frozenset[Annotated[str, pydantic.Field(pattern=r"^bg[0-9]+$")]]
+    ids: frozenset[Annotated[str, pydantic.Field(pattern=_BACKGROUND_ID)]]
 
 
 def read_background_stops(session_dir: pathlib.Path) -> frozenset[str]:
-    """Return the command ids requested for the current execution, empty without a request.
+    """Return the ids whose stop the current execution has not taken, empty without a request.
 
     Args:
         session_dir: The attached session.
 
     Returns:
-        The pending ids.
+        The pending commands' and children's ids; `shells.seq_of` is 0 for a child's.
 
     Raises:
         StopError: The record is malformed or unreadable.
@@ -390,12 +394,12 @@ def read_background_stops(session_dir: pathlib.Path) -> frozenset[str]:
     return record.ids if worker and worker.execution == record.execution else frozenset()
 
 
-def _update_background_stops(session_dir: pathlib.Path, shell_id: str, *, add: bool) -> bool:
+def _update_background_stops(session_dir: pathlib.Path, background_id: str, *, add: bool) -> bool:
     """Return whether the live worker's set was updated under the file lock.
 
     Args:
         session_dir: The attached session.
-        shell_id: The id to add or discard.
+        background_id: The command's or the child's id to add or discard.
         add: Add the id rather than discarding it.
 
     Returns:
@@ -415,7 +419,7 @@ def _update_background_stops(session_dir: pathlib.Path, shell_id: str, *, add: b
             if worker is None or not worker.execution:
                 return False
             pending = read_background_stops(session_dir)
-            ids = pending | {shell_id} if add else pending - {shell_id}
+            ids = pending | {background_id} if add else pending - {background_id}
             if ids:
                 record = _BackgroundStops(execution=worker.execution, ids=ids)
                 portable.atomic_write(path, record.model_dump_json())
@@ -428,21 +432,21 @@ def _update_background_stops(session_dir: pathlib.Path, shell_id: str, *, add: b
         raise StopError(f"{path}: {exc}") from exc
 
 
-def request_background_stop(session_dir: pathlib.Path, shell_id: str) -> bool:
+def request_background_stop(session_dir: pathlib.Path, background_id: str) -> bool:
     """Return whether the request reached a live execution."""
-    return _update_background_stops(session_dir, shell_id, add=True)
+    return _update_background_stops(session_dir, background_id, add=True)
 
 
-def discard_background_stop(session_dir: pathlib.Path, shell_id: str) -> None:
+def discard_background_stop(session_dir: pathlib.Path, background_id: str) -> None:
     """Remove one handled id without losing requests that arrived during the stop."""
-    _update_background_stops(session_dir, shell_id, add=False)
+    _update_background_stops(session_dir, background_id, add=False)
 
 
 def drop_background_stops(session_dir: pathlib.Path) -> None:
-    """Remove all command requests at execution end.
+    """Remove every command and child request at execution end.
 
     Args:
-        session_dir: The session whose commands are ending.
+        session_dir: The session whose execution is ending.
 
     Raises:
         StopError: The record could not be locked or removed.

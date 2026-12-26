@@ -96,11 +96,11 @@ For a child merged into its parent's chain, the status names the parent and the 
 - `Enter` opens the selected child's session if it has one.
 - `m` opens a message for the selected live child.
   Press `Enter` to queue the text for its next turn.
-- `x` asks for confirmation before requesting an immediate stop for the selected live child.
+- `x` asks for confirmation before requesting an immediate stop for the selected live or queued child.
 
 Both prompts name the child.
-Neither sends a request if the child ends or its worker changes while the prompt is open.
-In the composer, `/stop ID` stops a child without confirmation and `/stop bgN` stops one of this run's background commands.
+Neither sends a request if the child ends or a live child's worker changes while the prompt is open.
+In the composer, `/stop ID` stops a live or queued child without confirmation and `/stop bgN` stops one of this run's background commands.
 
 In the live task graph, press `Enter` on a pending or in-progress task to select it.
 Press `r` or choose **Run > Retire task…** and confirm.

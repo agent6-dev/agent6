@@ -1,8 +1,11 @@
 // --- run dashboard -----------------------------------------------------------
-async function stopRun(base, child) {
-  if (!await confirmDialog('Stop ' + (child || 'this session') + '?', 'This stops the session and its live descendants. A worker that does not stop within 5 seconds is killed.', 'Stop now', true)) return;
+// Stop the session at `base`, or one child of it: a queued child has no session of its own to post to.
+async function stopRun(base, child, queued) {
+  const what = queued ? child + ' is queued. Its parent cancels it before it starts, or stops it if it has started by then.'
+    : 'This stops the session and its live descendants. A worker that does not stop within 5 seconds is killed.';
+  if (!await confirmDialog('Stop ' + (child || 'this session') + '?', what, 'Stop now', true)) return;
   try {
-    const d = await postJSON(base + '/stop', {});
+    const d = child ? await postJSON(base + '/stop_child', { child }) : await postJSON(base + '/stop', {});
     // The stream announces the watched session's end, not its children's.
     if (child) toast(d.message || 'stopped');
   } catch (e) { toast(e.message, true); }
@@ -149,7 +152,7 @@ async function renderRun(id, opts, gen) {
   app.appendChild(actions);
   // The heading states the mode; paintRun fills it in from the snapshot.
   mk('head', opts.title || 'Session', ''); // status/summary leads the drawer
-  cards.children = childrenCard(drawer, readOnly);
+  cards.children = childrenCard(drawer, readOnly, base);
   // A planning run's deliverable (plan.md), shown only when there is one.
   mk('plan', 'plan.md', 'scroll');
   // The session review, shown once Review session has filled it.

@@ -8,6 +8,7 @@ import pathlib
 
 import pytest
 
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import work as child_work
 from agent6.sessions import ipc_steer
@@ -110,7 +111,7 @@ def test_the_note_follows_a_stopping_child(tmp_path: pathlib.Path) -> None:
     (sid,) = asked._start(dispatcher, "count the apples")
     asked._journal(dispatcher, sid)
     child_work.steer(dispatcher, sid, "count the pears")
-    child_work.stop(dispatcher, sid)
+    admission.stop(dispatcher, sid, "cancelled by parent")
     assert asked._line(dispatcher, sid).state == (
         "stopping · steer queued, not yet delivered: count the pears"
     )

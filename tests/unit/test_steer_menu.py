@@ -968,13 +968,13 @@ def test_pause_tab_completes_models(
                 assert "small" in "".join(out)
 
 
-def test_pause_tab_offers_only_running_ids(
+def test_pause_tab_offers_only_the_ids_stop_takes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from tests import stop_env
 
     run = stop_env.family(tmp_path)
-    out = _tab_in_menu(monkeypatch, "/stop ", "tab", "tab", "enter")
+    out = _tab_in_menu(monkeypatch, "/stop ", *["tab"] * stop_env.IDS.index("bg2"), "enter")
     assert steer_menu.pause_menu(run) == ""
     assert all(value in "".join(out) for value in stop_env.IDS)
     assert "bg1" not in "".join(out).replace("bg10", "")

@@ -3,7 +3,7 @@
 """A run's children as its tools and its finish gate reach them.
 
 `ChildWork` is the loop's side of `tools.child_tools.Children`; the functions read the
-dispatcher's open dispatches: where each child stands, a wait for one to end, a steer, a stop.
+dispatcher's open dispatches: where each child stands, a wait for one to end, a steer.
 """
 
 from __future__ import annotations
@@ -242,8 +242,9 @@ def _ended(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> bool
         child: The child's session id, or "".
 
     Returns:
-        With "", True for a child whose end is in no notice, and for a task whose judges have
-        all ended: the next turn boundary ranks it.
+        With "", True for a child whose end is in no notice, for a queued continuation the
+        operator cancelled, and for a task whose judges have all ended: the next turn boundary
+        ranks it.
     """
     if child:
         return not any(
@@ -251,7 +252,7 @@ def _ended(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> bool
             or any(c.session_id == child and not c.result.done() for c in group.children)
             for group in dispatcher.open.values()
         )
-    return any(
+    return bool(dispatcher.cancelled) or any(
         (task.judging is not None and not task.judging.pending())
         or any(
             started.result.done() and not task.record.child(started.session_id).reported
@@ -260,24 +261,6 @@ def _ended(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> bool
         for task in dispatcher.open.values()
         if task.record.source != "panel"
     )
-
-
-def stop(dispatcher: parallel_dispatch.ParallelDispatcher, child: str) -> None:
-    """Ask a running child to stop now; its end is told and its work never merges by itself.
-
-    Args:
-        dispatcher: The run's dispatcher.
-        child: The child's session id; one that has ended, or is no child, is left alone.
-    """
-    for task in dispatcher.open.values():
-        for waiting in task.waiting:
-            if child == waiting.session_id:
-                admission.cancel(dispatcher, task, [waiting], "cancelled by parent")
-                return
-        for started in task.children:
-            if started.session_id == child and not started.result.done():
-                started.stop()
-                dispatcher.stopping.add(child)
 
 
 def steer(dispatcher: parallel_dispatch.ParallelDispatcher, child: str, text: str) -> str:
@@ -447,9 +430,9 @@ class ChildWork:
         return dispatcher is not None and bool(child_questions.untold(dispatcher))
 
     def stop(self, child: str) -> None:
-        """Ask a running child to stop now; an ended one is left as it is."""
+        """Cancel a queued child or ask a running one to stop now; an ended one is left as it is."""
         if (dispatcher := self.harness.children) is not None:
-            stop(dispatcher, child)
+            admission.stop(dispatcher, child, "cancelled by parent")
 
     def steer(self, child: str, text: str) -> str:
         """Steer a running child or continue an unmerged child with the instruction.

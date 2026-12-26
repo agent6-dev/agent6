@@ -13,6 +13,7 @@ import pytest
 from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, toolset
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import work as child_work
 from agent6.sessions import ipc_questions
@@ -338,7 +339,7 @@ def test_a_stopping_child_and_a_queued_question_are_answered(tmp_path: pathlib.P
     (sid,) = asked._start(dispatcher, "count the apples")
     one = [{"question": "Keep the cache?"}]
     directory = asked._journal(dispatcher, sid, asked._question(4, wait=False, questions=one))
-    child_work.stop(dispatcher, sid)
+    admission.stop(dispatcher, sid, "cancelled by parent")
     assert asked._line(dispatcher, sid).state == "stopping"
     assert child_work.answer(dispatcher, sid, "question-4", ("yes",)) is True
     assert _file(directory, "question-4") == '{"answers": ["yes"], "answered_by": "parent"}'

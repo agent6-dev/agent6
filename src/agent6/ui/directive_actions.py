@@ -22,7 +22,7 @@ from agent6 import task_text
 from agent6.app import stop
 from agent6.graph import order, storage
 from agent6.models import validate
-from agent6.sessions import id, ipc, ipc_requests, ipc_steer, layout, manifest, process
+from agent6.sessions import id, ipc, ipc_requests, ipc_steer, layout, lineage, manifest, process
 from agent6.ui import btw, directive_completion, operator_images
 from agent6.viewmodel import events, format
 from agent6.viewmodel.session import log as session_log
@@ -144,11 +144,11 @@ _COMMAND_ID = re.compile(r"bg[0-9]+")
 
 
 def stop_refusal(typed: str) -> str:
-    """Return the refusal for a `/stop` argument that names no running target."""
+    """Return the refusal for a `/stop` argument that names no running or queued target."""
     return (
-        f'"{typed}" is not a running child session or background command of this session. '
-        "/stop alone stops the whole session; /stop followed by an id stops only that child "
-        "session (its id or a unique prefix) or background command (bgN)."
+        f'"{typed}" is not a running or queued child session or background command of this session.'
+        " /stop alone stops the whole session; /stop followed by an id stops only that child"
+        " session (its id or a unique prefix) or background command (bgN)."
     )
 
 
@@ -221,11 +221,11 @@ def _waits_on_question(session_dir: pathlib.Path) -> bool:
 def _stop(
     session_dir: pathlib.Path, typed: str, _config_paths: tuple[pathlib.Path, ...]
 ) -> tuple[bool, str]:
-    """Return the outcome for one running background command or live child of this session."""
+    """Return the outcome for one running command, or running or queued child, of this session."""
     if process.read_live_worker_identity(session_dir) is None:
         return False, NOT_LIVE
-    running = directive_completion.running_ids(session_dir)
-    if typed in running and _COMMAND_ID.fullmatch(typed):
+    stoppable = directive_completion.stoppable_ids(session_dir)
+    if typed in stoppable and _COMMAND_ID.fullmatch(typed):
         # Read before the request lands: the request itself ends the wait.
         when = (
             "at once, because the model is waiting on a background command"
@@ -239,14 +239,18 @@ def _stop(
         said = f"stop requested for background command {typed}: it stops {when}"
         return requested, said if requested else NOT_LIVE
     try:
-        child = id.resolve_session(layout.layout_of(session_dir).state_dir, typed)
+        child = id.resolve_session(
+            layout.layout_of(session_dir).state_dir,
+            typed,
+            queued=lineage.queued_children_of(session_dir),
+        ).session_id
     except id.SessionIdError as exc:
         return False, stop_refusal(typed) if exc.no_match else str(exc)
     # A prefix can find an unrelated --session-id bg2 when the roster holds command bg2.
-    if child.session_id not in running or _COMMAND_ID.fullmatch(child.session_id):
+    if child not in stoppable or _COMMAND_ID.fullmatch(child):
         return False, stop_refusal(typed)
-    outcome = stop.stop_session(child.session_dir, request_only=True)
-    return outcome.ok, outcome.message
+    outcome = stop.stop_child(session_dir, child, request_only=True)
+    return (outcome.ok, outcome.message) if outcome else (False, stop_refusal(typed))
 
 
 def _compact(

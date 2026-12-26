@@ -436,6 +436,24 @@ def stop_run(cwd: pathlib.Path, session_id: str, *, after_turn: bool) -> tuple[b
     return out.ok, out.message
 
 
+def stop_child(cwd: pathlib.Path, session_id: str, child: str) -> tuple[bool, str]:
+    """Stop one child of a run, running or queued.
+
+    Args:
+        cwd: The repository.
+        session_id: The run that dispatched the child.
+        child: The child's session id.
+
+    Returns:
+        Whether the stop landed, and the message or the refusal.
+    """
+    session_dir = model.session_dir_for(cwd, session_id)
+    if session_dir is None:
+        return False, f"no session {session_id!r}"
+    out = stop.stop_child(session_dir, child)
+    return (out.ok, out.message) if out else (False, directive_actions.stop_refusal(child))
+
+
 def compact_run(cwd: pathlib.Path, session_id: str) -> tuple[bool, str]:
     """Ask a live run to compact its context at the next safe boundary.
 

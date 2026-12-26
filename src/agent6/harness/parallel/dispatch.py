@@ -124,6 +124,7 @@ class ParallelDispatcher:
         sequence: The next reservation number.
         closed: Why this execution takes no more launches, empty until closed.
         stopping: The running children this execution asked to stop.
+        cancelled: The queued continuations the operator cancelled, until the model is told.
         question_folds: What this execution read of each child's journal for its questions.
         told_questions: The child and id of each question whose notice this execution sent,
             or found in its conversation.
@@ -161,6 +162,7 @@ class ParallelDispatcher:
     closed: str = dataclasses.field(default="", init=False)
     open: dict[str, admission.OpenDispatch] = dataclasses.field(default_factory=dict, init=False)
     stopping: set[str] = dataclasses.field(default_factory=set, init=False)
+    cancelled: list[str] = dataclasses.field(default_factory=list, init=False)
     question_folds: vm_questions.Folds = dataclasses.field(
         default_factory=vm_questions.Folds, init=False
     )
@@ -448,6 +450,16 @@ class ParallelDispatcher:
         """
         told = child_questions.tell(self, conversation)
         admission.fill(self)
+        for child in self.cancelled:
+            # The restored record holds no new end, so no end notice tells of it.
+            conversation.notice(
+                parallel_merge.delivery(
+                    f"[parallel] child {child}: the operator cancelled its queued continuation;"
+                    " its earlier result stands."
+                )
+            )
+            told = True
+        self.cancelled.clear()
         for identity, task in list(self.open.items()):
             if task.record.source == "panel" or identity not in self.open:
                 continue

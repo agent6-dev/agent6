@@ -1455,7 +1455,7 @@ A worker with only the first line takes no stop request.
 A third line `shared` rules out signalling a process that hosts other executions.
 `stop.request` is a [StopRequest](#stoprequest) JSON object.
 Only the execution named by `execution` honours it.
-`background-stop.request` is a JSON object with `execution` and `ids`, the array of background command ids awaiting a stop in that execution.
+`background-stop.request` is a JSON object with `execution` and `ids`, the array of background command and queued child ids awaiting a stop in that execution.
 The worker removes the file when no requests remain or the execution ends.
 
 
@@ -2965,6 +2965,14 @@ A stop body; `after_turn` lets the current turn's results and auto-commit land.
 Source: `ui.web.server_bodies.StopBody`.
 
 - `after_turn` (`bool`): Whether to let the current turn finish before stopping.
+
+### StopChildBody
+
+A stop of one child, posted to the session that dispatched it.
+
+Source: `ui.web.server_bodies.StopChildBody`.
+
+- `child` (`str`): The child's session id.
 
 ### ResumeBody
 

@@ -314,9 +314,8 @@ def route_session_post(handler: server._Handler, session_id: str, verb: str) -> 
             config_paths=handler.config_paths,
             images=server_bodies.encoded(rb.images),
         )
-    elif verb == "stop":
-        sb = server_bodies.StopBody.model_validate(handler.read_body())
-        ok, msg = actions.stop_run(handler.cwd, session_id, after_turn=sb.after_turn)
+    elif verb in ("stop", "stop_child"):
+        ok, msg = stop_post(handler, session_id, verb)
     elif verb == "compact":
         handler.read_body()
         ok, msg = actions.compact_run(handler.cwd, session_id)
@@ -355,6 +354,24 @@ def question_post(handler: server._Handler, session_id: str, verb: str) -> tuple
     if qb.images:
         return False, "an answer takes no image; send the image as an instruction"
     return actions.answer_question(handler.cwd, session_id, qb.id, qb.answers)
+
+
+def stop_post(handler: server._Handler, session_id: str, verb: str) -> tuple[bool, str]:
+    """Stop the run, or one child of it.
+
+    Args:
+        handler: The current request handler.
+        session_id: The run.
+        verb: `stop` stops the run; `stop_child` stops the child its body names.
+
+    Returns:
+        Whether the stop landed, and the message or the refusal.
+    """
+    if verb == "stop_child":
+        cb = server_bodies.StopChildBody.model_validate(handler.read_body())
+        return actions.stop_child(handler.cwd, session_id, cb.child)
+    sb = server_bodies.StopBody.model_validate(handler.read_body())
+    return actions.stop_run(handler.cwd, session_id, after_turn=sb.after_turn)
 
 
 def session_git_verb(handler: server._Handler, session_id: str, verb: str) -> None:

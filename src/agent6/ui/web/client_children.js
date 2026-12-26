@@ -15,7 +15,7 @@ function childFacts(c) {
   ].map(line => line.filter(Boolean).join(' · ')).filter(Boolean).join('\n');
 }
 
-function childRow(sid, card, readOnly) {
+function childRow(sid, card, readOnly, parent) {
   const base = '/api/session/' + encodeURIComponent(sid);
   const row = el('details', 'child-row');
   const summary = row.appendChild(el('summary', 'chevron'));
@@ -40,9 +40,16 @@ function childRow(sid, card, readOnly) {
   entry.rows = 2;
   const send = el('button', 'primary', 'Send');
   const stop = el('button', 'danger', 'Stop…');
-  stop.onclick = () => stopRun(base, sid);
+  stop.onclick = () => stopRun(parent, sid, child.status === 'queued');
   const buttons = el('div', 'row wrap');
   buttons.append(send, stop);
+  // A queued child reads no message, so its Stop… stands alone until the child leaves the queue.
+  const waiting = el('div', 'row wrap');
+  const offerStop = queued => {
+    if (queued === (waiting.parentElement === body)) return;
+    if (queued) { waiting.append(stop); body.append(waiting); } else { waiting.remove(); buttons.append(stop); }
+    stop.disabled = !queued && entry.readOnly;
+  };
   // Over the entry: lines that land above the box can push its foot out of sight.
   const note = el('span', 'sub muted');
   note.setAttribute('role', 'status');
@@ -107,6 +114,7 @@ function childRow(sid, card, readOnly) {
     const meta = childFacts(c);
     if (facts.textContent !== meta) facts.textContent = meta;
     if (!c.launched) { live = false; seenStatus = null; offer(false); }
+    offerStop(c.status === 'queued' && !readOnly);
     link.hidden = conversation.hidden = !c.launched;
     identity.hidden = c.launched;
   };
@@ -139,7 +147,7 @@ function childRow(sid, card, readOnly) {
   return row;
 }
 
-function childrenCard(drawer, readOnly) {
+function childrenCard(drawer, readOnly, parent) {
   const card = drawer.appendChild(el('details', 'card card-children'));
   card.dataset.w = 'children';
   const summary = card.appendChild(el('summary', 'chevron'));
@@ -167,7 +175,7 @@ function childrenCard(drawer, readOnly) {
     if (countsText.textContent !== label) countsText.textContent = summary.title = label;
     // Keep each disclosure and its input. patchRows moves existing rows without taking focus.
     patchRows(rows, children.map(c => ({ key: c.session_id, data: c.session_id,
-      paint: () => childRow(c.session_id, card, readOnly) })));
+      paint: () => childRow(c.session_id, card, readOnly, parent) })));
     children.forEach((c, i) => rows.children[i].paint(c));
   };
 }

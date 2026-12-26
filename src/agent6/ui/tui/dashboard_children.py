@@ -23,10 +23,15 @@ if TYPE_CHECKING:
     from agent6.ui.tui import app
 
 
-def takes_action(child: children.ChildView) -> bool:
-    """Return whether the displayed row represents a live child."""
+ChildAction = Literal["stop_child", "message_child"]
+
+
+def actions_of(child: children.ChildView) -> tuple[ChildAction, ...]:
+    """Return what the row's child takes: a live one a stop or a message, a queued one a stop."""
+    if child.status == "queued":
+        return ("stop_child",)
     live = child.status in session_status.LIVE_STATUS_WORDS
-    return child.launched and child.end is None and live
+    return ("stop_child", "message_child") if child.launched and not child.end and live else ()
 
 
 _COLUMNS = (
@@ -187,13 +192,13 @@ class ChildTable(widgets.DataTable[text.Text]):
                             self.update_cell(sid, key, cell, update_width=True)
         self._views, self._rows = views, rows
         current = self.selected_child
-        if (takes_action(selected) if selected else None) != (
-            takes_action(current) if current else None
+        if (actions_of(selected) if selected else None) != (
+            actions_of(current) if current else None
         ):
             self.screen.refresh_bindings()
 
     def on_data_table_row_highlighted(self, event: widgets.DataTable.RowHighlighted) -> None:
-        """Update the footer when the cursor moves between live and ended children."""
+        """Update the footer when the cursor moves between children that take other actions."""
         event.stop()
         self.screen.refresh_bindings()
 
@@ -229,7 +234,7 @@ class ChildTable(widgets.DataTable[text.Text]):
             ),
             None,
         )
-        if current is None or not takes_action(current):
+        if current is None or "message_child" not in actions_of(current):
             return None
         directory = self._directory(current)
         if directory is None:
@@ -248,36 +253,45 @@ class ChildTable(widgets.DataTable[text.Text]):
         worker = process.read_live_worker_identity(directory)
         return (directory, worker) if worker is not None else None
 
-    def prompt_child(self, action: Literal["stop_child", "message_child"]) -> None:
+    def prompt_child(self, action: ChildAction) -> None:
         """Name the selected child in the prompt and check the same worker before writing.
+
+        A queued child has no worker: the stop reads where it stands once confirmed.
 
         Args:
             action: The dashboard action for the highlighted row.
         """
         child = self.selected_child
-        if child is None or not takes_action(child):
+        if child is None or action not in actions_of(child):
             return
         target = self._live_target(child)
-        if target is None:
+        if target is None and child.launched:
             self.notify(
                 f"Cannot verify a live worker for child {child.session_id}.", severity="warning"
             )
             return
-        directory, _worker = target
 
-        def submit(answer: str | bool | None) -> None:
-            if not answer or (isinstance(answer, str) and not answer.strip()):
+        changed = f"Child {child.session_id} changed or ended. Nothing sent."
+
+        def send_stop(confirmed: bool | None) -> None:
+            if not confirmed:
                 return
-            if self._live_target(child) != target:
-                self.notify(
-                    f"Child {child.session_id} changed or ended. Nothing sent.", severity="warning"
-                )
-            elif answer is True:
-                outcome = stop.stop_session(directory, request_only=True)
+            outcome = (
+                stop.stop_child(self.session_dir, child.session_id, request_only=True)
+                if target is None or self._live_target(child) == target
+                else None
+            )
+            if outcome is None:
+                self.notify(changed, severity="warning")
+            else:
                 self.notify(outcome.message, severity="information" if outcome.ok else "warning")
-            elif ipc_steer.submit_steer(
-                directory, f"{task_text.MESSAGE_PREAMBLE}\n{answer.strip()}"
-            ):
+
+        def send_message(text: str | None) -> None:
+            if not text or not text.strip():
+                return
+            if target is None or self._live_target(child) != target:
+                self.notify(changed, severity="warning")
+            elif ipc_steer.submit_steer(target[0], f"{task_text.MESSAGE_PREAMBLE}\n{text.strip()}"):
                 self.notify(f"Message queued for child {child.session_id}.")
             else:
                 self.notify(f"Could not message child {child.session_id}.", severity="warning")
@@ -290,14 +304,14 @@ class ChildTable(widgets.DataTable[text.Text]):
                     confirm_label="Stop child",
                     danger=True,
                 ),
-                submit,
+                send_stop,
             )
         else:
             self.app.push_screen(
                 modals.TextInputModal(
                     f"Message child {child.session_id}", "Instruction for its next turn"
                 ),
-                submit,
+                send_message,
             )
 
     def on_data_table_row_selected(self, event: widgets.DataTable.RowSelected) -> None:

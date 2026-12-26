@@ -8,7 +8,7 @@ import pathlib
 from typing import TYPE_CHECKING
 
 from agent6 import budget_children, budget_usage, child_records
-from agent6.sessions import budget_events, child_dispatch, journal_operator
+from agent6.sessions import budget_events, child_dispatch, ipc, journal_operator, shells
 
 if TYPE_CHECKING:
     from agent6.harness.parallel import dispatch
@@ -165,6 +165,46 @@ def cancel(
     dispatcher.write(group.record)
     if group.record.node_id:
         dispatcher.emit_graph_snapshot()
+
+
+def stop(dispatcher: dispatch.ParallelDispatcher, child: str, cause: str) -> bool:
+    """Cancel a queued child, or ask a running one to stop now.
+
+    A running child's end is told and its work never merges by itself.
+
+    Args:
+        dispatcher: The run's dispatcher.
+        child: The child's session id; one that has ended, or is no child, is left alone.
+        cause: Why a queued child never starts.
+
+    Returns:
+        Whether a queued continuation was cancelled, which leaves no end to tell.
+    """
+    for group in dispatcher.open.values():
+        for waiting in group.waiting:
+            if waiting.session_id == child:
+                cancel(dispatcher, group, [waiting], cause)
+                return group.completed is not None
+        for started in group.children:
+            if started.session_id == child and not started.result.done():
+                started.stop()
+                dispatcher.stopping.add(child)
+    return False
+
+
+def _take_stops(dispatcher: dispatch.ParallelDispatcher) -> None:
+    """Stop each child the operator asked to, then drop its request.
+
+    A child that started since the request stops as a running one.
+    """
+    if dispatcher.session_dir is None:
+        return
+    for child in sorted(ipc.read_background_stops(dispatcher.session_dir)):
+        if shells.seq_of(child):
+            continue  # a background command's, which the tool dispatcher takes
+        if stop(dispatcher, child, "cancelled by the operator"):
+            dispatcher.cancelled.append(child)
+        ipc.discard_background_stop(dispatcher.session_dir, child)
 
 
 def collect(dispatcher: dispatch.ParallelDispatcher, group: OpenDispatch) -> int:
@@ -325,8 +365,12 @@ def _launch(
 
 
 def fill(dispatcher: dispatch.ParallelDispatcher) -> None:
-    """Fill free places oldest eligible first, including narrower panel rosters."""
+    """Fill free places oldest eligible first, including narrower panel rosters.
+
+    The operator's stops are read before each launch: a free place starts no child with one.
+    """
     while True:
+        _take_stops(dispatcher)
         occupancy = {key: collect(dispatcher, group) for key, group in dispatcher.open.items()}
         free = dispatcher.max_children - sum(occupancy.values())
         if reason := blocked(dispatcher):

@@ -25,6 +25,7 @@ from agent6.harness import (
     provider_call,
     run_chain,
 )
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import work as child_work
 from agent6.sessions import event_log, ipc_questions, ipc_steer
@@ -178,7 +179,7 @@ def test_a_waiting_question_is_told_once_at_the_boundary_and_the_child_still_run
     assert line.line() == f"[{sid}] attempt 1 · waiting on question-1: count the apples"
     # A child that waits on a question still runs: it holds the finish and can be stopped.
     assert child_work.unmerged(dispatcher) == ((sid, "waiting on question-1"),)
-    child_work.stop(dispatcher, sid)
+    admission.stop(dispatcher, sid, "cancelled by parent")
     assert _line(dispatcher, sid).state.startswith("stopped by its parent")
     dispatcher.close(4)
 

@@ -189,6 +189,16 @@ class StopBody(Body):
     after_turn: pydantic.StrictBool = False
 
 
+class StopChildBody(Body):
+    """A stop of one child, posted to the session that dispatched it.
+
+    Attributes:
+        child: The child's session id.
+    """
+
+    child: str
+
+
 class ResumeBody(Body):
     """A resume body; each empty field means as the run recorded.
 

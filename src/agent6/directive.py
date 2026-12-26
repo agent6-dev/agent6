@@ -671,8 +671,8 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/stop [ID]",
-        "stop the run now, as `agent6 stop` does (resumable); with ID, one running child"
-        " session or background command (bgN)",
+        "stop the run now, as `agent6 stop` does (resumable); with ID, one running or queued"
+        " child session or background command (bgN)",
         "controls the run",
         _LIVE | _at("run -i"),
         "agent6.app.stop.stop_session",

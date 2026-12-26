@@ -665,14 +665,15 @@ class ToolDispatcher:
         return self._shells.running() if self._shells is not None else 0
 
     def stop_requested_commands(self) -> tuple[background.ShellView, ...]:
-        """Apply operator stops on the loop thread.
+        """Apply operator stops of commands on the loop thread; a child's stays for its parent.
 
         Returns:
             Confirmed and failed stops, in roster order.
         """
         if self._session_dir is None:
             return ()
-        pending = ipc.read_background_stops(self._session_dir)
+        requested = ipc.read_background_stops(self._session_dir)
+        pending = [item for item in requested if shells.seq_of(item)]
         if not pending:
             return ()
         outcomes: list[background.ShellView] = []

@@ -9,12 +9,12 @@ import pytest
 
 from agent6 import directive
 from agent6.app import stop
-from agent6.sessions import id, ipc, ipc_steer, layout, process, shells
-from agent6.tools import background
+from agent6.sessions import child_dispatch, id, ipc, ipc_steer, layout, process, shells
+from agent6.tools import background, dispatch
 from agent6.ui import directive_actions, directive_completion
 from agent6.ui.cli import entry, steer_menu
 from agent6.ui.web import actions
-from tests import stop_env
+from tests import child_env, stop_env
 
 
 def test_stop_recognizes_only_the_word_with_a_remainder() -> None:
@@ -51,7 +51,7 @@ def test_no_steer_for_a_mistyped_id(
 
 def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathlib.Path) -> None:
     run = stop_env.family(tmp_path)
-    assert directive_completion.running_ids(run) == stop_env.IDS
+    assert directive_completion.stoppable_ids(run) == stop_env.IDS
     with mock.patch.object(stop, "stop_session", wraps=stop.stop_session) as stopped:
         for typed in (*stop_env.IDS, "root-p2"):
             ok, said = directive_actions.submit_composer_line(run, f"/stop {typed}")
@@ -62,6 +62,10 @@ def test_every_offered_id_is_accepted_and_only_that_target_stops(tmp_path: pathl
                     " it stops when the model's current reply ends"
                 )
                 assert typed in ipc.read_background_stops(run)
+            elif typed == stop_env.QUEUED:
+                assert said == f"stop requested for queued child {typed}"
+                assert typed in ipc.read_background_stops(run)
+                stopped.assert_not_called()
             else:
                 child = run.parent / (stop_env.IDS[1] if typed == "root-p2" else typed)
                 stopped.assert_called_once_with(child, request_only=True)
@@ -120,11 +124,61 @@ def test_no_stop_outside_the_live_roster(tmp_path: pathlib.Path) -> None:
         str(error.value),
     )
     (run / process.WORKER_PID_FILE).unlink()
-    assert directive_actions.submit_composer_line(run, "/stop bg2") == (
-        False,
-        "nothing to stop: the session is not live",
-    )
+    for typed in ("bg2", stop_env.QUEUED):
+        assert directive_actions.submit_composer_line(run, f"/stop {typed}") == (
+            False,
+            "nothing to stop: the session is not live",
+        )
+    # Nobody is left to start it: the record still says queued, and no surface shows it so.
+    assert stop_env.QUEUED not in directive_completion.stoppable_ids(run)
     assert not ipc_steer.steer_request_pending(run)
+
+
+def test_another_sessions_queued_child_is_refused(tmp_path: pathlib.Path) -> None:
+    run = stop_env.family(tmp_path)
+    other = run.parent / "other"
+    stop_env.queue(other, "other-p1-l1")
+    for typed in ("other-p1-l1", "other-p1"):
+        assert directive_actions.submit_composer_line(run, f"/stop {typed}") == (
+            False,
+            stop_env.refusal(typed),
+        )
+    assert stop.stop_child(run, "other-p1-l1") is None
+    assert not ipc.read_background_stops(run) and not ipc.read_background_stops(other)
+
+
+def test_a_prefix_finds_a_queued_child_and_names_it_when_ambiguous(tmp_path: pathlib.Path) -> None:
+    """A prefix is looked up among the session dirs, and a queued child often has none."""
+    run = stop_env.family(tmp_path)
+    assert directive_actions.submit_composer_line(run, "/stop root-p3") == (
+        True,
+        f"stop requested for queued child {stop_env.QUEUED}",
+    )
+    stop_env.queue(run, "root-p2-l2")
+    assert directive_actions.submit_composer_line(run, "/stop root-p2") == (
+        False,
+        "run id 'root-p2' is ambiguous (2 matches): runs/root-p2-l1, runs/root-p2-l2",
+    )
+    assert ipc.read_background_stops(run) == {stop_env.QUEUED}
+
+
+def test_a_pass_over_the_commands_keeps_a_queued_childs_stop(tmp_path: pathlib.Path) -> None:
+    """The pass dropped every pending id, a child's before its parent could cancel it."""
+    run = stop_env.family(tmp_path)
+    for target in ("bg2", stop_env.QUEUED):
+        assert directive_actions.submit_composer_line(run, f"/stop {target}")[0]
+    tools = dispatch.ToolDispatcher(
+        root=tmp_path, config=child_env.config(), isolation="none", session_dir=run
+    )
+    assert tools.stop_requested_commands() == ()
+    assert ipc.read_background_stops(run) == {stop_env.QUEUED}
+
+
+def test_an_unreadable_dispatch_record_hides_only_its_own_children(tmp_path: pathlib.Path) -> None:
+    """One record another agent6 wrote must not take the other ids off offer."""
+    run = stop_env.family(tmp_path)
+    child_dispatch.record_path(run, "root-p4").write_text('{"version": 99}')
+    assert directive_completion.stoppable_ids(run) == stop_env.IDS
 
 
 def test_a_grandchild_is_neither_offered_nor_stopped(tmp_path: pathlib.Path) -> None:
@@ -132,7 +186,7 @@ def test_a_grandchild_is_neither_offered_nor_stopped(tmp_path: pathlib.Path) -> 
     run = stop_env.family(tmp_path)
     grandchild = run.parent / stop_env.GRANDCHILD
     assert process.read_live_worker_identity(grandchild) is not None
-    assert stop_env.GRANDCHILD not in directive_completion.running_ids(run)
+    assert stop_env.GRANDCHILD not in directive_completion.stoppable_ids(run)
     for typed in (stop_env.GRANDCHILD, "root-p1-l2-p"):
         assert directive_actions.submit_composer_line(run, f"/stop {typed}") == (
             False,
@@ -165,8 +219,8 @@ def test_a_new_execution_takes_an_earlier_executions_commands_off_offer(
     """A start record a crashed execution left stayed on offer, and /stop promised to stop it."""
     run = stop_env.family(tmp_path)
     background.BackgroundShells(run / shells.SHELLS_DIR)
-    assert directive_completion.running_ids(run) == stop_env.IDS[:2]
-    for typed in stop_env.IDS[2:]:
+    assert directive_completion.stoppable_ids(run) == stop_env.IDS[:3]
+    for typed in stop_env.IDS[3:]:
         assert directive_actions.submit_composer_line(run, f"/stop {typed}") == (
             False,
             stop_env.refusal(typed),

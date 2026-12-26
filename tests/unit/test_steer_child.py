@@ -16,6 +16,7 @@ import pytest
 from agent6 import child_records, directive, kinds
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_state, operator_bridge, run_chain, toolset
+from agent6.harness.parallel import admission
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import work as child_work
 from agent6.sessions import ipc_steer, journal, journal_operator, process
@@ -326,7 +327,7 @@ def test_a_steer_reaches_a_running_child_through_its_own_steer_channel(
 
     # A stop before a start report must not open the steer channel either.
     (runs / two).mkdir()
-    child_work.stop(dispatcher, two)
+    admission.stop(dispatcher, two, "cancelled by parent")
     with pytest.raises(tool_errors.ToolError, match="stopping"):
         child_work.steer(dispatcher, two, "one more thing")
     assert not ipc_steer.steer_request_pending(runs / two)

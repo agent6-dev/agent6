@@ -798,7 +798,7 @@ def build_markdown() -> str:
         "`stop.request` is a [StopRequest](#stoprequest) JSON object.\nOnly the execution "
         "named by `execution` honours it.\n"
         "`background-stop.request` is a JSON object with `execution` and `ids`, the array of "
-        "background command ids awaiting a stop in that execution.\n"
+        "background command and queued child ids awaiting a stop in that execution.\n"
         "The worker removes the file when no requests remain or the execution ends.\n",
         "## Provider transcripts\n\n**Support: durable but private.**\n\n"
         "`transcripts/<timestamp>-<seq>.json` holds one record per model attempt.\n"

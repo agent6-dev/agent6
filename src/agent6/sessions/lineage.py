@@ -4,10 +4,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 from collections.abc import Collection
 
-from agent6.sessions import layout, manifest
+from agent6.sessions import child_dispatch, layout, manifest
 
 
 def fork_source(session_dir: pathlib.Path) -> pathlib.Path | None:
@@ -49,6 +50,28 @@ def children_of(session_dir: pathlib.Path) -> tuple[pathlib.Path, ...]:
             if saved.parallel is not None and saved.parallel.parent == session_dir.name:
                 found[child.name] = child
     return tuple(found[key] for key in sorted(found))
+
+
+def queued_children_of(session_dir: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    """Find the children a session's dispatch records hold for a free place.
+
+    Args:
+        session_dir: The dispatching session's directory.
+
+    Returns:
+        The dir each one's session takes, in dispatch order; a child that never ran has none yet.
+        A record that cannot be read adds none.
+    """
+    state = layout.layout_of(session_dir).state_dir
+    records = child_dispatch.records_dir(session_dir).glob("*.json")
+    found: list[pathlib.Path] = []
+    for path in sorted(records, key=lambda p: child_dispatch.order_key(p.stem)):
+        with contextlib.suppress(child_dispatch.DispatchRecordError):
+            record = child_dispatch.read_record(path)
+            bucket = layout.EVIDENCE_BUCKET if record.source == "panel" else "runs"
+            directory = layout.bucket_dir(state, bucket)
+            found.extend(directory / child.session_id for child in record.children if child.queued)
+    return tuple(found)
 
 
 def descendants_of(session_dir: pathlib.Path) -> tuple[pathlib.Path, ...]:

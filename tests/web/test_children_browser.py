@@ -27,6 +27,10 @@ CHILD = "csv-reader-p1-l1"
 PROMPT = (
     "Check quoted CSV fields.\nKeep the comma inside a quoted field.\nCheck the empty field too."
 )
+RUNNING_STOP = (
+    "This stops the session and its live descendants."
+    " A worker that does not stop within 5 seconds is killed."
+)
 
 
 def append(session: pathlib.Path, *events: dict[str, Any]) -> None:
@@ -295,7 +299,8 @@ def test_read_and_message_a_child_in_place(
     row.get_by_role("button", name="Stop…", exact=True).click()
     dialog = page.get_by_role("alertdialog")
     sync_api.expect(dialog).to_contain_text(CHILD)
-    with page.expect_response(lambda r: r.url.endswith(f"/{CHILD}/stop")) as stopped:
+    sync_api.expect(dialog).to_contain_text(RUNNING_STOP)
+    with page.expect_response(lambda r: r.url.endswith(f"/{PARENT}/stop_child")) as stopped:
         dialog.get_by_role("button", name="Stop now").click()
         deadline = time.monotonic() + 4
         while not bool((request := ipc.read_stop_request(child)) and request.now):
@@ -307,6 +312,207 @@ def test_read_and_message_a_child_in_place(
     sync_api.expect(row.get_by_role("button", name="Stop…", exact=True)).to_be_hidden()
     sync_api.expect(summary).to_have_text("children: 1 answered, 2 stopped")
     sync_api.expect(page).to_have_url(url)
+    assert not errors
+
+
+def queue_child(parent: pathlib.Path, group: str) -> child_dispatch.DispatchRecord:
+    """Record a child of the group that waits for a place: a new one, or the group's own again.
+
+    Args:
+        parent: The parent's session directory.
+        group: The dispatch; one with a record continues its child.
+
+    Returns:
+        The record that stands once the parent cancels the wait.
+    """
+    path = child_dispatch.record_path(parent, group)
+    update: dict[str, Any] = {}
+    if path.exists():
+        record = child_dispatch.read_record(path)
+        (prior,) = record.children
+        usage = child_dispatch.UsageRecord(usd=0.0)
+        update = {
+            "prior": prior,
+            "end": None,
+            "merge": None,
+            "continuation": child_dispatch.ContinuationRecord(
+                sequence=1, instruction="Try again", usage_before=usage
+            ),
+        }
+    else:
+        record = child_dispatch.DispatchRecord(
+            identity=group, owner="exec", turn=1, base="a" * 40, source="model", children=()
+        )
+        prior = child_dispatch.ChildRecord(
+            session_id=f"{group}-l1", number=1, task="Check column names"
+        )
+    waiting = prior.model_copy(update={**update, "queue_order": 9})
+    queued = record.model_copy(update={"children": (waiting,), "state": "running"})
+    child_dispatch.write_record(parent, queued, now=1)
+    if update:
+        return record
+    end = child_records.ChildEnd("never_started", error="cancelled by the operator")
+    never = prior.model_copy(update={"queue_order": 9, "end": end, "settled": True})
+    return queued.model_copy(update={"children": (never,), "state": "complete"})
+
+
+@pytest.mark.parametrize(
+    "group, stands",
+    [
+        ("csv-reader-p3", ("never started", "cancelled by the operator")),
+        ("csv-reader-p2", ("stopped by its parent · not merged; retained",)),
+    ],
+    ids=["fresh", "continuing"],
+)
+@pytest.mark.parametrize("width", [390, 1440], ids=["phone", "desktop"])
+def test_a_queued_child_stops_from_its_row(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    family: tuple[int, pathlib.Path],
+    group: str,
+    stands: tuple[str, ...],
+    width: int,
+) -> None:
+    """A queued child's row opened on its prompt alone, with nothing to stop it by."""
+    from playwright import sync_api
+
+    port, _ = family
+    parent = layout.bucket_dir(paths.state_dir(pathlib.Path.cwd()), "runs") / PARENT
+    sid = f"{group}-l1"
+    cancelled = queue_child(parent, group)
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": 844 if width == 390 else 900})
+    page.goto(f"http://127.0.0.1:{port}/#/session/{PARENT}")
+    if width == 390:
+        page.get_by_role("button", name="Widgets").click()
+        page.get_by_role("button", name="Children", exact=True).click()
+    card = page.locator(".drawer details.card-children")
+    card.locator(":scope > summary").click()
+    row = card.locator(".child-row").filter(
+        has=page.get_by_role("link", name=sid, include_hidden=True)
+    )
+    sync_api.expect(row.locator(":scope > summary")).to_contain_text("queued")
+    row.locator(":scope > summary").click()
+    stop = row.get_by_role("button", name="Stop…", exact=True)
+    sync_api.expect(stop).to_be_in_viewport(ratio=1)
+    # It has no worker to read a message.
+    sync_api.expect(row.get_by_role("textbox", name="Message")).to_have_count(0)
+    sync_api.expect(row.get_by_role("button", name="Send", exact=True)).to_have_count(0)
+    captures.save(page, f"children-queued-{group[-2:]}")
+    stop.click()
+    dialog = page.get_by_role("alertdialog")
+    sync_api.expect(dialog).to_contain_text(f"Stop {sid}?")
+    sync_api.expect(dialog).to_contain_text(
+        f"{sid} is queued. Its parent cancels it before it starts,"
+        " or stops it if it has started by then."
+    )
+    sync_api.expect(dialog).not_to_contain_text(RUNNING_STOP)
+    captures.save(page, f"children-queued-confirm-{group[-2:]}")
+    with page.expect_response(lambda r: r.url.endswith(f"/{PARENT}/stop_child")) as asked:
+        dialog.get_by_role("button", name="Stop now").click()
+    assert asked.value.ok
+    sync_api.expect(page.get_by_text(f"stop requested for queued child {sid}")).to_be_visible()
+    assert ipc.read_background_stops(parent) == {sid}
+    # The parent cancels the child: the row says how it stands and offers no stop.
+    child_dispatch.write_record(parent, cancelled, now=2)
+    activity = {"child": sid, "activity": "never_started", "detail": "cancelled by the operator"}
+    append(parent, {"type": "parallel.child_activity", **activity})
+    for words in stands:
+        sync_api.expect(row.locator(":scope > summary")).to_contain_text(words)
+    sync_api.expect(stop).to_have_count(0)
+    assert not errors
+
+
+def test_a_queued_row_gets_its_message_box_once_the_child_runs(
+    open_page: Callable[[int], tuple[Page, list[str]]], family: tuple[int, pathlib.Path]
+) -> None:
+    """The one Stop… button moves beside Send, and asks what a running child's asks."""
+    from playwright import sync_api
+
+    port, _ = family
+    runs = layout.bucket_dir(paths.state_dir(pathlib.Path.cwd()), "runs")
+    group = "csv-reader-p3"
+    sid = f"{group}-l1"
+    queue_child(runs / PARENT, group)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/{PARENT}")
+    card = page.locator(".drawer details.card-children")
+    card.locator(":scope > summary").click()
+    row = card.locator(".child-row").filter(
+        has=page.get_by_role("link", name=sid, include_hidden=True)
+    )
+    row.locator(":scope > summary").click()
+    stop = row.get_by_role("button", name="Stop…", exact=True)
+    sync_api.expect(stop).to_be_visible()
+
+    record = child_dispatch.read_record(child_dispatch.record_path(runs / PARENT, group))
+    started = record.children[0].model_copy(update={"submitted": True})
+    child_dispatch.write_record(runs / PARENT, record.with_child(started), now=2)
+    append(runs / PARENT, {"type": "parallel.child_activity", "child": sid, "activity": "started"})
+    sync_api.expect(row.locator(":scope > summary")).to_contain_text("starting")
+    sync_api.expect(stop).to_have_count(0)
+
+    child = runs / sid
+    child.mkdir()
+    lineage = {"parent": PARENT, "group": group, "number": 1}
+    (child / "manifest.json").write_text(
+        json.dumps({"version": 0, "session_id": sid, "mode": "run", "parallel": lineage})
+    )
+    process.write_worker_pid(child, os.getpid())
+    append(child, {"type": "session.start", "mode": "run", "user_task": "Check column names"})
+    append(runs / PARENT, {"type": "model.result", "text": "The third child runs."})
+    sync_api.expect(row.get_by_role("textbox", name="Message")).to_be_visible()
+    sync_api.expect(stop).to_have_count(1)
+    sync_api.expect(stop).to_be_enabled()
+    stop.click()
+    sync_api.expect(page.get_by_role("alertdialog")).to_contain_text(RUNNING_STOP)
+    assert not errors
+
+
+def test_a_closed_message_keeps_its_text_while_its_child_is_queued(
+    open_page: Callable[[int], tuple[Page, list[str]]], family: tuple[int, pathlib.Path]
+) -> None:
+    """The box of an ended child stays shut, and Stop… works outside it until the wait is over."""
+    from playwright import sync_api
+
+    port, child = family
+    parent = layout.bucket_dir(paths.state_dir(pathlib.Path.cwd()), "runs") / PARENT
+    group = "csv-reader-p1"
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/{PARENT}")
+    card = page.locator(".drawer details.card-children")
+    card.locator(":scope > summary").click()
+    row = card.locator(".child-row").filter(
+        has=page.get_by_role("link", name=CHILD, include_hidden=True)
+    )
+    row.locator(":scope > summary").click()
+    entry = row.get_by_role("textbox", name="Message")
+    entry.fill("Check doubled quotes too.")
+    stop = row.get_by_role("button", name="Stop…", exact=True)
+    send = row.get_by_role("button", name="Send", exact=True)
+
+    append(child, {"type": "session.stop", "reason": "steer_abort", "ts": time.time()})
+    record = child_dispatch.read_record(child_dispatch.record_path(parent, group))
+    end = child_records.ChildEnd("stopped", stopped_by="parent")
+    merge = child_records.ChildMerge("no_changes")
+    ended = record.children[0].model_copy(update={"end": end, "merge": merge})
+    child_dispatch.write_record(parent, record.with_child(ended).advanced("complete"), now=1)
+    append(parent, {"type": "parallel.child_activity", "child": CHILD, "activity": "stopped"})
+    sync_api.expect(row).to_contain_text("not sent: this session has ended")
+    sync_api.expect(stop).to_be_disabled()
+
+    cancelled = queue_child(parent, group)
+    append(parent, {"type": "parallel.child_activity", "child": CHILD, "activity": "queued"})
+    sync_api.expect(row.locator(":scope > summary")).to_contain_text("queued")
+    sync_api.expect(stop).to_have_count(1)
+    sync_api.expect(stop).to_be_enabled()
+    sync_api.expect(send).to_be_disabled()
+    sync_api.expect(entry).to_have_value("Check doubled quotes too.")
+
+    child_dispatch.write_record(parent, cancelled, now=2)
+    append(parent, {"type": "parallel.child_activity", "child": CHILD, "activity": "never_started"})
+    sync_api.expect(row.locator(":scope > summary")).to_contain_text("stopped by its parent")
+    sync_api.expect(stop).to_be_disabled()
+    sync_api.expect(entry).to_have_value("Check doubled quotes too.")
     assert not errors
 
 

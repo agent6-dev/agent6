@@ -7,22 +7,41 @@ import os
 import pathlib
 
 from agent6 import paths
-from agent6.sessions import layout, process, shells
+from agent6.sessions import child_dispatch, layout, process, shells
 
-IDS = ("root-p1-l1", "root-p2-l1", "bg2", "bg10")
+QUEUED = "root-p3-l1"
+IDS = ("root-p1-l1", "root-p2-l1", QUEUED, "bg2", "bg10")
 GRANDCHILD = "root-p1-l2-p1-l1"
 
 
 def refusal(typed: str) -> str:
     return (
-        f'"{typed}" is not a running child session or background command of this session. '
-        "/stop alone stops the whole session; /stop followed by an id stops only that child "
-        "session (its id or a unique prefix) or background command (bgN)."
+        f'"{typed}" is not a running or queued child session or background command of this session.'
+        " /stop alone stops the whole session; /stop followed by an id stops only that child"
+        " session (its id or a unique prefix) or background command (bgN)."
     )
 
 
+def queue(parent: pathlib.Path, child: str) -> None:
+    """Record a child of the parent that waits for a free place, with no session dir of its own."""
+    group, _, number = child.rpartition("-l")
+    waiting = child_dispatch.ChildRecord(
+        session_id=child, number=int(number), task="wait", queue_order=1
+    )
+    record = child_dispatch.DispatchRecord(
+        identity=group,
+        source="model",
+        owner="exec-1",
+        turn=1,
+        base="a" * 40,
+        children=(waiting,),
+        state="running",
+    )
+    child_dispatch.write_record(parent, record, now=1)
+
+
 def family(repo: pathlib.Path) -> pathlib.Path:
-    """Return a session with two live children and a live grandchild through an ended child."""
+    """Return a session with two live children, a queued one and a live child of an ended child."""
     state = paths.state_dir(repo)
     for name, parent in (
         ("root", ""),
@@ -55,4 +74,5 @@ def family(repo: pathlib.Path) -> pathlib.Path:
         (record / shells.META_NAME).write_text('{"command":"sleep 60"}')
         if command == "bg1":
             (record / shells.RESULT_NAME).write_text('{"returncode":0}')
+    queue(directory, QUEUED)
     return directory

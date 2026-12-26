@@ -242,7 +242,11 @@ def layout_of(session_dir: pathlib.Path) -> SessionLayout:
 
 
 def session_matches(
-    state_dir: pathlib.Path, session_id: str, *, buckets: Sequence[str] = SESSION_BUCKETS
+    state_dir: pathlib.Path,
+    session_id: str,
+    *,
+    buckets: Sequence[str] = SESSION_BUCKETS,
+    queued: Sequence[pathlib.Path] = (),
 ) -> list[SessionLayout]:
     """Return every session an id names or prefixes.
 
@@ -252,27 +256,26 @@ def session_matches(
         state_dir: The repo's state dir.
         session_id: The id or prefix.
         buckets: The buckets to search.
+        queued: The dirs children that wait to start will take, matched before they exist.
 
     Returns:
         The exact matches, else the prefix matches; empty for an empty id.
     """
     if not session_id:
         return []
-    exact: list[SessionLayout] = []
-    prefix: list[SessionLayout] = []
-    for subdir in buckets:
-        bucket = bucket_dir(state_dir, subdir)
-        if not bucket.is_dir():
-            continue
-        for entry in sorted(bucket.iterdir()):
-            if not entry.is_dir():
-                continue
-            layout = SessionLayout(state_dir=state_dir, session_id=entry.name, subdir=subdir)
-            if entry.name == session_id:
-                exact.append(layout)
-            elif entry.name.startswith(session_id):
-                prefix.append(layout)
-    return exact or prefix
+    found = [
+        SessionLayout(state_dir=state_dir, session_id=entry.name, subdir=subdir)
+        for subdir in buckets
+        if (bucket := bucket_dir(state_dir, subdir)).is_dir()
+        for entry in sorted(bucket.iterdir())
+        if entry.name.startswith(session_id) and entry.is_dir()
+    ]
+    found.extend(
+        layout
+        for layout in map(layout_of, queued)
+        if layout.session_id.startswith(session_id) and layout not in found
+    )
+    return [layout for layout in found if layout.session_id == session_id] or found
 
 
 def session_layout(state_dir: pathlib.Path, session_id: str) -> SessionLayout | None:

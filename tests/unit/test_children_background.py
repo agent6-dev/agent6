@@ -606,7 +606,7 @@ def test_cancel_waiting_continuation_restores_result(tmp_path: pathlib.Path) -> 
     prior = dispatcher.record("root-p1")
     _start(dispatcher, ("", "busy"))
     assert "queued" in child_work.steer(dispatcher, sid, "try again")
-    child_work.stop(dispatcher, sid)
+    admission.stop(dispatcher, sid, "cancelled by parent")
     assert dispatcher.record("root-p1").children == prior.children
     dispatcher.close(3)
 
@@ -1018,7 +1018,7 @@ def test_a_stopped_attempt_is_no_candidate_and_the_others_are_ranked(
     dispatcher = _dispatcher(repo, children)
     conversation = loop_conversation.Conversation()
     started = _start(dispatcher, ("3", "rewrite it"))
-    child_work.stop(dispatcher, "root-p1-l1")
+    admission.stop(dispatcher, "root-p1-l1", "cancelled by parent")
     children.end("root-p1-l2", path="x.txt", text="second\n")
     children.end("root-p1-l3", path="x.txt", text="third\n")
 
@@ -1065,7 +1065,7 @@ def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(
     dispatcher = _dispatcher(repo, children)
     conversation = loop_conversation.Conversation()
     started = _start(dispatcher, ("2", "rewrite it"))
-    child_work.stop(dispatcher, "root-p1-l1")
+    admission.stop(dispatcher, "root-p1-l1", "cancelled by parent")
     children.stop("root-p1-l2", path="")
     before = _git(repo, "rev-parse", "HEAD")
 
@@ -1283,7 +1283,7 @@ def test_wait_for_returns_when_the_child_ends_the_wait_runs_out_or_a_stop_cuts_i
     assert [(line.state, line.running) for line in child_work.roster(dispatcher)] == [
         ("ended, task pending", False)
     ]
-    child_work.stop(dispatcher, "root-p1-l1")
+    admission.stop(dispatcher, "root-p1-l1", "cancelled by parent")
     assert children.stopped == [], "an ended child is left as it is"
 
 

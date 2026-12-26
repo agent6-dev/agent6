@@ -168,7 +168,11 @@ def live_elsewhere(query: str, kind: Literal["session", "machine"] = "session") 
 
 
 def resolve_session(
-    state_dir: pathlib.Path, query: str, *, buckets: Sequence[str] = layout.SESSION_BUCKETS
+    state_dir: pathlib.Path,
+    query: str,
+    *,
+    buckets: Sequence[str] = layout.SESSION_BUCKETS,
+    queued: Sequence[pathlib.Path] = (),
 ) -> layout.SessionLayout:
     """Resolve an id or prefix, preferring a parent over its own children and reviewers.
 
@@ -179,6 +183,7 @@ def resolve_session(
         state_dir: The repo's state dir.
         query: The id or prefix.
         buckets: The buckets to search.
+        queued: The dirs children that wait to start will take, matched before they exist.
 
     Returns:
         The one matching session.
@@ -189,7 +194,7 @@ def resolve_session(
     """
     if not query:
         raise SessionIdError("empty run id")
-    matches = layout.session_matches(state_dir, query, buckets=buckets)
+    matches = layout.session_matches(state_dir, query, buckets=buckets, queued=queued)
     if len(matches) > 1:
         shortest = min(matches, key=lambda match: len(match.session_id))
         if matches.count(shortest) == 1 and all(

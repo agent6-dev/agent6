@@ -896,7 +896,7 @@ def test_queued_sibling_has_no_process_or_spend(tmp_path: pathlib.Path) -> None:
     queued = views[1]
     assert queued.status == queued.status_label == "queued"
     assert not queued.launched and queued.spend_usd is None and queued.tokens is None
-    assert not dashboard_children.takes_action(queued)
+    assert dashboard_children.actions_of(queued) == ("stop_child",)
     assert "queued" in [cell.plain for cell in dashboard_children.child_cells(queued)]
     assert "queued" in receipt.children_section(views)[-1]
     assert wire.manifest_header(parent)["children"][1]["status"] == "queued"

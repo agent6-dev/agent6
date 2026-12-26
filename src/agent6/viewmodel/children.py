@@ -146,7 +146,7 @@ class DispatchView:
 
 
 def dispatches_of(
-    session_dir: pathlib.Path, *, branch_tips: Mapping[str, str] | None = None
+    session_dir: pathlib.Path, *, branch_tips: Mapping[str, str] | None = None, only: str = ""
 ) -> tuple[DispatchView, ...]:
     """Return a session's dispatch records in dispatch order, the unreadable ones last.
 
@@ -156,6 +156,7 @@ def dispatches_of(
         session_dir: The session's dir.
         branch_tips: The repository's run refs, which show whether a child's ref is still there
             and its merge stamp still covers it; None takes the records' word for both.
+        only: The one child to view, its siblings' journals unread; "" for them all.
 
     Returns:
         The views; none for a session without records.
@@ -206,6 +207,7 @@ def dispatches_of(
                         branch_tips=branch_tips,
                     )
                     for child in record.children
+                    if not only or child.session_id == only
                 ),
             )
         )

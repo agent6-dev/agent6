@@ -34,7 +34,7 @@ from agent6.app.machine import crash_spend
 from agent6.app.session import prepare
 from agent6.config import io, write
 from agent6.machine import journal as machine_journal
-from agent6.sessions import event_log, ipc_approvals, journal, process, shells
+from agent6.sessions import event_log, ipc, ipc_approvals, journal, process, shells
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts
 from agent6.ui import spawn
@@ -45,7 +45,7 @@ from agent6.ui.web import server as web_server
 from agent6.viewmodel import tail as viewmodel_tail
 from agent6.viewmodel import wire
 from agent6.viewmodel.session import state as session_state
-from tests import child_env, child_patch_env
+from tests import child_env, child_patch_env, stop_env
 from tests.unit import test_cli_sessions_list
 from tests.web import session_logs, signin
 
@@ -499,6 +499,24 @@ def test_stop_rejects_a_non_boolean_after_turn(
     assert status == 400
     assert "after_turn" in str(data["error"])
     assert not (runs / "stop.request").exists()
+
+
+def test_a_child_stop_takes_only_a_child_of_its_session(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    """The id comes from the request: it reaches no other session and no other session's child."""
+    _srv, port = server
+    run = stop_env.family(tmp_path)
+    other = run.parent / "other"
+    stop_env.queue(other, "other-p1-l1")
+    for child in ("other-p1-l1", "other", "root", stop_env.GRANDCHILD, "../root-p1-l1", ""):
+        status, data = _post(port, "/api/session/root/stop_child", {"child": child})
+        assert (status, data["error"]) == (422, stop_env.refusal(child))
+    status, data = _post(port, "/api/session/root/stop_child", {})
+    assert status == 400 and "child" in str(data["error"])
+    for session in (run, other):
+        assert not ipc.read_background_stops(session) and ipc.read_stop_request(session) is None
+    assert ipc.read_stop_request(run.parent / stop_env.GRANDCHILD) is None
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes through a read-only dir")

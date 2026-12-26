@@ -12,14 +12,18 @@ from agent6.models import choices
 from agent6.sessions import lineage, process, shells
 
 
-def running_ids(session_dir: pathlib.Path) -> tuple[str, ...]:
-    """Return this session's live child ids followed by its unfinished command ids."""
-    children = tuple(
+def stoppable_ids(session_dir: pathlib.Path) -> tuple[str, ...]:
+    """Return the ids of this session's live children, queued children and unfinished commands."""
+    live = tuple(
         child.name
         for child in lineage.children_of(session_dir)
         if process.read_live_worker_identity(child) is not None
     )
-    return children + shells.unfinished_ids(session_dir / shells.SHELLS_DIR)
+    # A dead parent starts none of the children its records still hold as queued.
+    parent_live = process.read_live_worker_identity(session_dir) is not None
+    waiting = lineage.queued_children_of(session_dir) if parent_live else ()
+    queued = tuple(child.name for child in waiting)
+    return live + queued + shells.unfinished_ids(session_dir / shells.SHELLS_DIR)
 
 
 def complete_arguments(
@@ -41,7 +45,7 @@ def complete_arguments(
         The choices before filtering, empty for an unknown kind.
     """
     if kind == "running" and session_dir is not None:
-        return running_ids(session_dir)
+        return stoppable_ids(session_dir)
     if kind == "models":
         try:
             return tuple(choices.selector_choices(layer.load_effective(cwd, config_paths).config))
