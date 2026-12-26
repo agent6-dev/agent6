@@ -372,9 +372,9 @@ def pack(
     held = _exclusive_leases(root)
     try:
         # The start check takes a pack beside such a session as the session's (`_writer`).
-        if (premise := _writer(root)) is not None:
+        if (writer := _writer(root)) is not None:
             raise errors.PackError(
-                f"{premise} would be taken to have written a pack here. Resume or remove it,"
+                f"{writer.premise} would be taken to have written a pack here. Resume or remove it,"
                 " then pack."
             )
         base_path = paths.state_dir(root, allow_pack=True) / "pack-base.json"
@@ -792,8 +792,22 @@ def _listed(names: list[str]) -> str:
     return " and ".join((", ".join(names[:-1]), names[-1])) if len(names) > 1 else names[0]
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Writer:
+    """Who wrote a pack that agent6 sets aside.
+
+    Attributes:
+        premise: Why it was that one, as the start of the warning's sentence.
+        certain: The premise settles it. Beside a session of an outer project it does not: such a
+            session starts above a pack that was there before.
+    """
+
+    premise: str
+    certain: bool = True
+
+
 # Why a pack an ending operation finds is its own; `_writer` gives the start check's.
-_ENDING = "No agent6 command starts beside a pack, so this operation"
+_ENDING = Writer("No agent6 command starts beside a pack, so this operation")
 
 
 def quarantine(
@@ -801,7 +815,7 @@ def quarantine(
     *,
     warn: Callable[[str], None],
     events: event_log.EventSink | None = None,
-    premise: str = _ENDING,
+    writer: Writer = _ENDING,
 ) -> None:
     """Set aside a pack that `agent6 pack` did not write, and say so.
 
@@ -818,7 +832,7 @@ def quarantine(
         warn: Receives the operator's warning when no journal takes it.
         events: The session's journal, whose row every view of the session shows; None
             outside a session.
-        premise: Who wrote the pack and why that follows, as the warning's subject.
+        writer: Who wrote the pack, as the warning says it.
     """
     directory = root / ".agent6"
     found = directory / "pack.json"
@@ -829,6 +843,11 @@ def quarantine(
         pass  # `.agent6` refuses a search: the move below takes the access back
     except OSError:
         return  # no pack: nothing there, or `.agent6` is a file
+    if writer.certain:
+        created, made, again = "created it; `agent6 pack` did not", "made", ""
+    else:
+        created, made = "may have created it", "may have made"
+        again = " If you made it in this home, make it again with `agent6 pack`."
     renamed: pathlib.Path | None = None
     try:
         name, moved, stuck = _set_aside(directory)
@@ -837,22 +856,22 @@ def quarantine(
             return  # gone between the stat and the move
         if directory.is_symlink():
             warning = (
-                f"{directory} is a symlink that leads to a pack.json. {premise} made the link"
-                " or the file. agent6 follows no link there and changed nothing: remove the"
+                f"{directory} is a symlink that leads to a pack.json. {writer.premise} {made} the"
+                " link or the file. agent6 follows no link there and changed nothing: remove the"
                 " link. Do not run `agent6 unpack` there."
             )
         else:
             warning = (
-                f"found {found}. {premise} created it; `agent6 pack` did not. agent6 could"
-                f" not move it ({exc}): delete it. Do not run `agent6 unpack` on it."
+                f"found {found}. {writer.premise} {created}. agent6 could not move it ({exc}):"
+                f" delete it. Do not run `agent6 unpack` on it.{again}"
             )
     else:
         renamed = directory / name / "pack.json.invalid"
         beside = f", with {_listed(moved)}" if moved else ""
         left = f" It could not move {_listed(stuck)}: delete that." if stuck else ""
         warning = (
-            f"found {found}. {premise} created it; `agent6 pack` did not. agent6 moved it to"
-            f" `{name}/pack.json.invalid`{beside}.{left} Do not run `agent6 unpack` on it."
+            f"found {found}. {writer.premise} {created}. agent6 moved it to"
+            f" `{name}/pack.json.invalid`{beside}.{left} Do not run `agent6 unpack` on it.{again}"
         )
     if events is not None:
         # Said once: a dead journal leaves the warning to `warn`.
@@ -897,24 +916,27 @@ def _session_in_checkout(
     return lock.repo_writer_holder(state, checkout) == session_dir.name or checkout == project
 
 
-def _writer(directory: pathlib.Path) -> str | None:
-    """Return the session that wrote a pack in the directory, as a warning's premise.
+def _writer(directory: pathlib.Path) -> Writer | None:
+    """Return the session that wrote a pack in the directory, or may have.
 
     The one rule the start check applies: a pack beside a session of the checkout that is
     live, or that died without an end, was written by that session. No session starts beside
     a pack, `agent6 pack` writes beside no live one, and a session that reaches its end sets
     aside what it wrote in its checkout's own `.agent6`. A checkout above the directory counts,
-    since the directory sits inside its workspace. A session working in another checkout does
-    not count.
+    since the directory sits inside its workspace. Where that is another project, its session may
+    have started beside the pack: a start looks in no folder below its own. A session working in
+    another checkout does not count.
 
     Args:
         directory: The directory whose `.agent6` holds the pack.
 
     Returns:
-        The premise, or None when no such session exists.
+        The session or the machine, certain in the directory's own project; None when there is none.
     """
+    own = paths.project_root(directory, allow_pack=True)
     for checkout in lock.checkouts_from(directory):
         project = paths.project_root(checkout, allow_pack=True)
+        certain = project == own
         state = paths.state_dir(project, allow_pack=True)
         for session_dir in listing.session_dirs(state, layout.SESSION_BUCKETS):
             # A session clears its `worker.pid` at its end, after its own check.
@@ -924,11 +946,11 @@ def _writer(directory: pathlib.Path) -> str | None:
                 continue
             word = listing.summarize_session_dir(session_dir).status
             if word in session_status.LIVE_STATUS_WORDS:
-                return f"Session {session_dir.name} is live in {checkout}, so that session"
+                said = f"Session {session_dir.name} is live in {checkout}, so that session"
+                return Writer(said, certain)
             if word == "dead":
-                return (
-                    f"Session {session_dir.name} died in {checkout} without an end, so that session"
-                )
+                said = f"Session {session_dir.name} died in {checkout} without an end"
+                return Writer(f"{said}, so that session", certain)
         if checkout != project:
             continue  # The machine record has no separate checkout stamp.
         for machine_dir in machine_state.machine_instance_dirs(state):
@@ -936,7 +958,8 @@ def _writer(directory: pathlib.Path) -> str | None:
                 continue
             how = "is live" if process.worker_is_alive(machine_dir) else "died"
             end = "" if how == "is live" else " without an end"
-            return f"Machine {machine_dir.name} {how} in {checkout}{end}, so that machine"
+            said = f"Machine {machine_dir.name} {how} in {checkout}{end}, so that machine"
+            return Writer(said, certain)
     return None
 
 
@@ -953,9 +976,9 @@ def check_start(directory: pathlib.Path, *, warn: Callable[[str], None]) -> None
     """
     if not os.path.lexists(directory / ".agent6" / "pack.json"):
         return
-    premise = _writer(directory)
-    if premise is not None:
-        quarantine(directory, warn=warn, premise=premise)
+    writer = _writer(directory)
+    if writer is not None:
+        quarantine(directory, warn=warn, writer=writer)
 
 
 def check_session_read(cwd: pathlib.Path, *, warn: Callable[[str], None]) -> None:

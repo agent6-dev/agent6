@@ -30,7 +30,7 @@ from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.providers import provider_types
 from agent6.sandbox import jail
-from agent6.sessions import event_log
+from agent6.sessions import event_log, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry, exec_cmds, steer_tty
@@ -1035,6 +1035,104 @@ def _lies_inside(outer: pathlib.Path, *, keys: bool) -> str:
         f"[agent6] WARNING: This project lies inside the project {outer}. A session started in"
         f" {outer} does not check this pack, and its commands can {read}change what it installs.\n"
     )
+
+
+def _left_open(project: pathlib.Path, kind: str, name: str) -> None:
+    """Leave a session or a machine of the project live, or dead with no end."""
+    state = paths.state_dir(project, allow_pack=True)
+    folder = state / ("machines" if kind == "dead machine" else "sessions/runs") / name
+    folder.mkdir(parents=True)
+    if kind == "dead machine":
+        (folder / "machine.asm.toml").touch()
+    else:
+        # A listing passes over a dead session that wrote no journal.
+        start = {"type": "session.start", "mode": "run", "user_task": "tidy"}
+        (folder / "logs.jsonl").write_text(json.dumps(start) + "\n", encoding="utf-8")
+    # The kernel gives no process a number above 4194304.
+    pid = os.getpid() if kind == "live session" else 4194305
+    (folder / process.WORKER_PID_FILE).write_text(f"{pid}\nturn", encoding="utf-8")
+
+
+def _checked(directory: pathlib.Path) -> list[str]:
+    """Return what a start says of a pack in the directory."""
+    said: list[str] = []
+    pack.check_start(directory, warn=said.append)
+    return said
+
+
+@pytest.mark.parametrize(
+    ("kind", "premise"),
+    [
+        ("live session", "Session s-1 is live in {outer}, so that session"),
+        ("dead session", "Session s-1 died in {outer} without an end, so that session"),
+        ("dead machine", "Machine s-1 died in {outer} without an end, so that machine"),
+    ],
+)
+def test_a_pack_beside_a_session_of_an_outer_project_has_no_certain_writer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str, premise: str
+) -> None:
+    """Such a session starts above a pack that `agent6 pack` made, and the warning denied that."""
+    inner = _nested(tmp_path, monkeypatch)
+    outer = inner.parents[1]
+    _left_open(outer, kind, "s-1")
+    forged = _forge(inner)
+    assert _checked(inner) == [
+        f"found {forged}. {premise.format(outer=outer)} may have created it. agent6 moved it to"
+        " `pack.invalid/pack.json.invalid`. Do not run `agent6 unpack` on it. If you made it in"
+        " this home, make it again with `agent6 pack`."
+    ]
+    assert _names(inner / ".agent6") == ["pack.invalid"]
+    # In the session's own project it is the session's: none starts beside a pack.
+    forged = _forge(outer)
+    assert _checked(outer) == [
+        f"found {forged}. {premise.format(outer=outer)} created it; `agent6 pack` did not. agent6"
+        " moved it to `pack.invalid/pack.json.invalid`. Do not run `agent6 unpack` on it."
+    ]
+
+
+def test_a_pack_of_uncertain_origin_that_stays_or_is_a_link_claims_no_writer_either(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other two forms of the warning named the session as the writer too."""
+    inner = _nested(tmp_path, monkeypatch)
+    outer = inner.parents[1]
+    _left_open(outer, "dead session", "s-1")
+    premise = f"Session s-1 died in {outer} without an end, so that session"
+    forged = _forge(inner)
+
+    def refused(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pack.os, "rename", refused)
+        said = _checked(inner)
+    assert said == [
+        f"found {forged}. {premise} may have created it. agent6 could not move it ([Errno 1]"
+        " Operation not permitted): delete it. Do not run `agent6 unpack` on it. If you made it in"
+        " this home, make it again with `agent6 pack`."
+    ]
+    (inner / ".agent6").rename(inner / "held")
+    (inner / ".agent6").symlink_to("held")
+    assert _checked(inner) == [
+        f"{inner / '.agent6'} is a symlink that leads to a pack.json. {premise} may have made the"
+        " link or the file. agent6 follows no link there and changed nothing: remove the link. Do"
+        " not run `agent6 unpack` there."
+    ]
+
+
+def test_a_dead_session_of_the_packs_own_project_is_named_before_an_outer_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The nearest checkout is asked first, and its session wrote the pack."""
+    inner = _nested(tmp_path, monkeypatch)
+    _left_open(inner.parents[1], "dead session", "s-1")
+    _left_open(inner, "dead session", "s-2")
+    forged = _forge(inner)
+    assert _checked(inner) == [
+        f"found {forged}. Session s-2 died in {inner} without an end, so that session created it;"
+        " `agent6 pack` did not. agent6 moved it to `pack.invalid/pack.json.invalid`. Do not run"
+        " `agent6 unpack` on it."
+    ]
 
 
 @pytest.mark.parametrize("keys", [True, False])
