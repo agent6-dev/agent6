@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 import re
@@ -64,7 +65,10 @@ def complete_arguments(
     if kind == "running" and session_dir is not None:
         return stoppable_ids(session_dir)
     if kind == "models":
-        recorded = manifest.recorded_preset(session_dir) if session_dir is not None else ""
+        recorded = ""
+        if session_dir is not None:
+            with contextlib.suppress(manifest.ManifestError):
+                recorded = manifest.read_manifest(session_dir).harness.ranked_preset
         try:
             effective = layer.load_effective(cwd, config_paths, preset=preset or recorded)
         except validation.ConfigError:

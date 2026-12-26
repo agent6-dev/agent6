@@ -554,21 +554,6 @@ def read_manifest(session_dir: pathlib.Path) -> SessionManifest:
         raise ManifestError("; ".join(": ".join(filter(None, fault)) for fault in faults)) from exc
 
 
-def recorded_preset(session_dir: pathlib.Path) -> kinds.RankedPreset | Literal[""]:
-    """Return the preset a live session runs under and an ended one's resume applies.
-
-    Args:
-        session_dir: The session directory.
-
-    Returns:
-        The preset with its rank; "" when the manifest cannot be read.
-    """
-    try:
-        return read_manifest(session_dir).harness.ranked_preset
-    except ManifestError:
-        return ""
-
-
 def worktree_blocker(worktree: pathlib.Path | None) -> str:
     """Return the resume refusal for a recorded worktree absent from this home."""
     if worktree is not None and not (worktree / ".git").exists():

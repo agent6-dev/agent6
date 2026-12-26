@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from agent6 import child_records, kinds, paths
-from agent6.app import execution, preflight, reporter, role_providers
+from agent6.app import execution, preflight, reporter, role_providers, stamps
 from agent6.app.parallel import children, launch
 from agent6.app.session import setup as session_setup
 from agent6.config import child_snapshot, layer, validation
@@ -24,7 +24,9 @@ from agent6.config import model as config_model
 from agent6.harness.parallel import rank
 from agent6.models import choices, validate
 from agent6.sessions import journal, layout, manifest
-from agent6.ui import directive_actions, spawn
+from agent6.ui import directive_actions, parallel_preview, spawn
+from agent6.ui.acp import prompt
+from agent6.ui.acp import session as acp_session
 from agent6.ui.cli import completers, entry, session_prompt
 from agent6.viewmodel import policy
 from tests import child_env, launch_env
@@ -670,6 +672,36 @@ def test_a_parallel_line_is_checked_against_the_role_the_run_runs_as(
     assert start("--model", "small") == 0
     assert directive_actions.steer_refusal(directory(), "/parallel 2 -- Fix it") is None
     assert [cfg.role_settings("worker").route.model for cfg in configs] == ["gpt-6.1-terra"] * 2
+
+
+def test_every_check_of_a_parallel_line_reads_the_driver_of_its_session(
+    configure: Callable[..., None], repo: pathlib.Path
+) -> None:
+    """An editor's check and the composer's preview read the configured worker's temperature."""
+    worker = "[models.worker]\ntemperature = 0.5\n"
+    configure(_SMALL, worker, extra='[providers.plan]\nbackend = "chatgpt"\n')
+    with_worker = parallel_preview.describe("/parallel plan/m -- Fix it", repo)
+    assert with_worker is not None and "models.worker.temperature = 0.5" in with_worker.text
+    _seed_record(repo, kinds.ModelRoute("chatgpt", "gpt-6.1-terra"))
+    conversation = acp_session.Session("acp", repo, session_id="s-AAAAAA")
+    line, state = "/parallel plan/m -- Fix it", paths.state_dir(repo)
+    assert directive_actions.steer_refusal(directory(), line) is None
+    assert prompt.start_refusal(conversation, line, state, ()) is None
+    drawn = parallel_preview.describe(line, repo, session_dir=directory())
+    assert drawn is not None and drawn.ready
+
+
+def _seed_record(repo: pathlib.Path, route: kinds.ModelRoute) -> None:
+    """Write the record of a run as `small` on a route, with no execution."""
+    saved = layout.SessionLayout(paths.state_dir(repo), "s-AAAAAA")
+    saved.ensure()
+    saved.logs_path.write_text("")
+    driver = manifest.ModelBrief(provider=route.provider, model=route.model)
+    models = manifest.ModelsBrief(driver=driver, driver_role="small")
+    stamps.write_manifest(
+        saved.manifest_path,
+        manifest.SessionManifest(session_id="s-AAAAAA", mode="run", models=models),
+    )
 
 
 @pytest.mark.usefixtures("configure", "executed")

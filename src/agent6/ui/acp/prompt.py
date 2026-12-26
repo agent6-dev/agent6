@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
-from agent6 import directive, json_shape, kinds
+from agent6 import directive, json_shape
 from agent6.app import preflight
 from agent6.app.session import setup as session_setup
 from agent6.config import layer, validation
@@ -224,13 +224,16 @@ def surface(session: acp_session.Session, state_dir: pathlib.Path) -> directive.
     return "acp" if session.recorded(state_dir) else "acp start"
 
 
-def _recorded_preset(
+def _record(
     session: acp_session.Session, state_dir: pathlib.Path
-) -> str | kinds.RankedPreset:
-    """Return the preset the session's recorded run keeps, "" before its first prompt."""
+) -> manifest.SessionManifest | None:
+    """Return the record of the session's run; None before its first prompt, or unreadable."""
     if not session.recorded(state_dir):
-        return ""
-    return manifest.recorded_preset(session.layout(state_dir).session_dir)
+        return None
+    try:
+        return manifest.read_manifest(session.layout(state_dir).session_dir)
+    except manifest.ManifestError:
+        return None
 
 
 def refusal(
@@ -263,7 +266,8 @@ def refusal(
         return problem  # a malformed directive's own sentence shows its form
     if not _SLASH_WORD.fullmatch(text) or word in names:
         return None
-    preset = _recorded_preset(session, state_dir)
+    record = _record(session, state_dir)
+    preset = record.harness.ranked_preset if record is not None else ""
     try:
         cfg = layer.load_effective(session.cwd, config_paths, preset=preset).config
     except validation.RecordedChoiceError as exc:
@@ -304,9 +308,13 @@ def start_refusal(
     segments = directive.parse_directive(text)
     if segments is None:
         return None
-    preset = _recorded_preset(session, state_dir)
+    record = _record(session, state_dir)
     problem = validate.directive_model_refusal(
-        session.cwd, segments, config_paths, preset=preset, model=session.model
+        session.cwd,
+        segments,
+        config_paths,
+        preset=record.harness.ranked_preset if record is not None else "",
+        model=session.model or (record.recorded_driver if record is not None else ""),
     )
     if problem is not None:
         remedy = "send `/parallel 2 -- TASK`, or `/parallel TASK` for one child"
