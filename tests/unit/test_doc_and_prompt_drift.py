@@ -349,7 +349,7 @@ def test_the_docs_demo_configs_validate(source: str, toml_text: str) -> None:
 
 
 def test_bench_container_config_template_validates() -> None:
-    """in_container.sh's config heredoc validates through Config, so a stray key is caught."""
+    """A run accepts in_container.sh's config: it holds no stray key and names a default model."""
     from agent6.config import model as config_model
 
     script = (REPO / "bench" / "swebench" / "in_container.sh").read_text()
@@ -407,8 +407,8 @@ def test_bench_container_config_template_validates() -> None:
         data = tomllib.loads(rendered)
         data.pop("agent6", None)
         cfg = config_model.Config.model_validate(data)
-        # The template declares `none`: a config that validates and then refuses at preflight
-        # starts no benchmark run.
+        # A config that validates and then refuses at preflight starts no benchmark run.
+        cfg.require_runnable()
         assert cfg.sandbox.isolation == "none"
         assert confine.check_network_support(cfg, "none") is None
         if env.get("AGENT6_SB_EFFORT"):

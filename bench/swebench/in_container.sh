@@ -119,6 +119,9 @@ config_version = 1
 
 $PROVIDER_BLOCK
 
+[models.default]
+model = "$PROVIDER/$MODEL"
+
 [models.worker]
 model = "$PROVIDER/$MODEL"
 ${AGENT6_SB_EFFORT:+effort = \"$AGENT6_SB_EFFORT\"}
