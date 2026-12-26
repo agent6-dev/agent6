@@ -286,7 +286,7 @@ def resolve(
         if (
             child.task_source == "model"
             and chosen is not None
-            and selector not in kinds.BUILTIN_ROLES
+            and selector not in cfg.models.roles
             and (refusal := role_providers.model_id_refusal(cfg, chosen.route))
         ):
             raise ParallelError(refusal)

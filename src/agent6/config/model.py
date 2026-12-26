@@ -10,6 +10,7 @@ are checked by `Config.require_runnable` rather than at load, so `config show` a
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 import tomllib
 from collections.abc import Callable
@@ -294,8 +295,8 @@ class Config(pydantic.BaseModel):
                 raise ValueError(unknown(f"review.reviewers.{index}.model", rm))
         try:
             for selector, _ in self.harness.parallel.judge_counts():
-                if selector not in kinds.BUILTIN_ROLES:
-                    self.model_route(selector)  # refuses an effort prefix child_settings takes
+                if selector not in self.models.roles:
+                    self._selected_route(selector)  # refuses an effort prefix child_settings takes
                     # Ranking resolves the judge as a child, with the worker's temperature.
                     self.child_settings(selector)
         except validation.ConfigError as exc:
@@ -522,7 +523,29 @@ class Config(pydantic.BaseModel):
             )
         return route
 
-    def role_settings(self, role: kinds.BuiltinRole) -> kinds.ModelSettings:
+    def _selected_route(self, selector: str) -> kinds.ModelRoute:
+        """Resolve a child's or a judge's selector that is no role of this config.
+
+        Args:
+            selector: The selector without an effort: a word with a slash is a route.
+
+        Returns:
+            The configured provider and model id.
+
+        Raises:
+            ConfigError: A word without a slash, which names no role, or an unusable route.
+        """
+        if "/" in selector:
+            return self.model_route(selector)
+        # As typed, except for a character no terminal shows.
+        word = json.dumps(selector, ensure_ascii=not selector.isprintable())
+        known = ", ".join(sorted(self.providers)) or "(none)"
+        raise validation.ConfigError(
+            f"{word}: no such role (roles: {', '.join(self.models.roles)}); name a model as"
+            f" provider/model (configured providers: {known})"
+        )
+
+    def role_settings(self, role: str) -> kinds.ModelSettings:
         """Return a role's resolved route, effort and temperature together.
 
         Args:
@@ -549,19 +572,19 @@ class Config(pydantic.BaseModel):
         """Resolve one child selector, the grammar `run --parallel`, `/parallel` and the tool share.
 
         Args:
-            selector: None or "" for the worker's own settings, unchanged; an exact role name
-                (`default`, `worker`, `planner`, `reviewer`, `helper`) for that role's route,
-                effort and temperature together; any other text for a `provider/model`
-                route run with the worker's effort and temperature. A model named like a
-                role is written `provider/reviewer`. Prefix either selector with `EFFORT:`
-                to replace just the effort, `auto:` for the backend's choice.
+            selector: None or "" for the worker's own settings, unchanged; a role of this
+                config, built in or added, for that role's route, effort and temperature
+                together; a word with a slash for a `provider/model` route run with the
+                worker's effort and temperature. A model named like a role is written
+                `provider/reviewer`. Prefix either selector with `EFFORT:` to replace just
+                the effort, `auto:` for the backend's choice.
 
         Returns:
             The child's complete settings, or None for the worker's own.
 
         Raises:
-            ConfigError: The prefix is invalid, no route resolves, or the route cannot take
-                the worker's temperature.
+            ConfigError: The prefix is invalid, a word names no role, no route resolves, or the
+                route cannot take the worker's temperature.
         """
         text = (selector or "").strip()
         if not text:
@@ -576,12 +599,12 @@ class Config(pydantic.BaseModel):
                 f"{text!r}: use EFFORT:role or EFFORT:provider/model, not a prefixed count."
                 f" EFFORT: {', '.join(_EFFORTS)}"
             )
-        if name in kinds.BUILTIN_ROLES:
+        if name in self.models.roles:
             settings = self.role_settings(name)
             source = self.models.source_role(name, "temperature")
         else:
             worker = self.models.resolve("worker")
-            route = self.model_route(name)
+            route = self._selected_route(name)
             source = self.models.source_role("worker", "temperature")
             settings = kinds.ModelSettings(
                 route,

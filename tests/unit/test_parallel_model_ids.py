@@ -87,7 +87,11 @@ def _answer(
                 "p": {"backend": "openai", "base_url": "http://localhost:1/v1"},
                 "cc": {"backend": "claude_code"},
             },
-            "models": {"default": {"model": "p/base"}, "reviewer": {"model": "cc/sonnet[1m]"}},
+            "models": {
+                "default": {"model": "p/base"},
+                "reviewer": {"model": "cc/sonnet[1m]"},
+                "small": {"model": "cc/haiku[1m]"},
+            },
             "harness": {"parallel": {"tool": True, "judges": []}},
         }
     )
@@ -173,10 +177,30 @@ def test_an_effort_on_a_route_does_not_bypass_the_id_check(
     assert "starts with a letter" in answer["message"]
 
 
-@pytest.mark.parametrize("selector", ["reviewer", "low:reviewer"])
+@pytest.mark.parametrize(
+    ("selector", "route"),
+    [
+        ("reviewer", "cc/sonnet[1m]"),
+        ("low:reviewer", "cc/sonnet[1m]"),
+        ("small", "cc/haiku[1m]"),
+        ("low:small", "cc/haiku[1m]"),
+    ],
+)
 def test_a_role_set_to_an_id_of_another_form_starts_by_the_roles_name(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, selector: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, selector: str, route: str
 ) -> None:
     """The operator's role id is outside the rule, and the run's model reaches it by name."""
     answer, started = _answer(tmp_path, monkeypatch, selector)
-    assert answer["dispatched"] and started == ["cc/sonnet[1m]"]
+    assert answer["dispatched"] and started == [route]
+
+
+def test_the_tool_refuses_an_unknown_word_with_the_roles(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's model reads which roles there are, and nothing starts."""
+    answer, started = _answer(tmp_path, monkeypatch, "smal")
+    assert not answer["dispatched"] and started == []
+    assert (
+        '"smal": no such role (roles: default, helper, planner, reviewer, small, worker);'
+        " name a model as provider/model (configured providers: cc, p)"
+    ) in answer["message"]
