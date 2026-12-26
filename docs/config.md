@@ -151,7 +151,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | Field | Default | Meaning |
 |---|---|---|
 | `base_dir` | `"auto"` | Directory for worktrees and clones, grouped by repository; `auto`: `<cache_dir>/worktrees`; container runs use `container.worktree_base_dir` instead |
-| `kind` | `"clone"` | The worktree a fork or a `run --worktree` run works in (children and machine states use clones); `linked` saves space for a large repository when `git.worktree.base_dir` is on another filesystem<ul><li><code>clone</code>: Clone of the repository with its own git data</li><li><code>linked</code>: Linked git worktree sharing the repository&#x27;s git data</li></ul> |
+| `kind` | `"clone"` | The worktree a fork or a `run --worktree` run works in (children and machine states use clones); `linked` saves space for a large repository when `git.worktree.base_dir` is on another filesystem. Under `git.control = "model"`, agent6 refuses `linked` for a fork of a run, and for a `run --worktree` run whose `sandbox.isolation` resolves to `full` or `partial`<ul><li><code>clone</code>: Clone of the repository with its own git data</li><li><code>linked</code>: Linked git worktree sharing the repository&#x27;s git data</li></ul> |
 | `setup_command` | `"auto"` | Command (argv, no shell) run once in each new worktree before the first turn, in the run's sandbox; `auto`: the AGENTS.md `## Setup command` block; `[]`: skip; a nonzero exit or a 600 s timeout ends the session<ul><li><code>auto</code>: Nearest AGENTS.md setup block, else nothing run</li></ul> |
 
 ## `[harness]`

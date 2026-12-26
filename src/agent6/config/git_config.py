@@ -139,7 +139,9 @@ class GitWorktreeConfig(pydantic.BaseModel):
         description=(
             "The worktree a fork or a `run --worktree` run works in (children and machine states "
             "use clones); `linked` saves space for a large repository when "
-            "`git.worktree.base_dir` is on another filesystem"
+            '`git.worktree.base_dir` is on another filesystem. Under `git.control = "model"`, '
+            "agent6 refuses `linked` for a fork of a run, and for a `run --worktree` run whose "
+            "`sandbox.isolation` resolves to `full` or `partial`"
         ),
     )
     setup_command: validation.Argv | Literal["auto"] = pydantic.Field(
