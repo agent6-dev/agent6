@@ -12,6 +12,7 @@ import dataclasses
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -174,12 +175,13 @@ def _search_transcripts(
 
 
 _SNIPPET_HALF = 70  # chars kept either side of the match in a hit's snippet
+_DROPPED = re.compile(r"[^\w ]|_")  # `\w` is `str.isalnum` and the underscore
 
 
 def _normalize(text: str) -> str:
     """Return the text decoded, lowercased and reduced to alphanumerics and spaces."""
-    decoded = _collapse_escapes(text).lower()
-    return "".join(ch for ch in decoded if ch.isalnum() or ch == " ").strip()
+    decoded = _collapse_escapes(text) if "\\" in text else text
+    return _DROPPED.sub("", decoded.lower()).strip()
 
 
 def _match_core(text: str, start: int, end: int) -> str:

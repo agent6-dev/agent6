@@ -568,6 +568,35 @@ def test_ascii_escaped_and_raw_utf8_encodings_share_one_key() -> None:
     assert hits[0].key == hits[1].key
 
 
+def _normalize_by_character(text: str) -> str:
+    """Reduce the text as `_normalize` did when it looked at each character in turn."""
+    decoded = history_cmds._collapse_escapes(text).lower()
+    return "".join(ch for ch in decoded if ch.isalnum() or ch == " ").strip()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"one\ntwo",
+        r"C:\\Users",
+        r"a \"quoted\" word",
+        r"\u00c9t\u00e9",
+        r"a pair \ud834\udd1e joined",
+        r"a lone \ud834 surrogate",
+        r"cut \u12",
+        "a last backslash\\",
+        "snake_case and __init__",
+        "a\ttab, a\nnewline",
+        "  a space at both ends  ",
+        "",
+        "٣ ² ½ ⅷ Straße İstanbul 中文 🦊",
+    ],
+)
+def test_normalize_keeps_what_the_character_loop_kept(text: str) -> None:
+    """A changed key would split one content in two lines, or join two contents in one."""
+    assert history_cmds._normalize(text) == _normalize_by_character(text)
+
+
 def test_distinct_sentences_ending_with_the_query_stay_distinct(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
