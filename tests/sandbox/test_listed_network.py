@@ -366,6 +366,8 @@ def test_a_machine_states_door_reads_the_answers_its_gate_records(
     class _State:
         """Stands in for the state's loop: one command, its ask answered by a front-end."""
 
+        turns_reached = 1
+
         def __init__(self, **kw: Any) -> None:
             self.dispatcher: dispatch.ToolDispatcher = kw["dispatcher"]
 
