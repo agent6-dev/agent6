@@ -7,7 +7,6 @@ from __future__ import annotations
 import pathlib
 import shutil
 import subprocess
-import tempfile
 
 import pytest
 
@@ -78,7 +77,7 @@ def test_install_writes_profile_and_reloads(
     assert "profile agent6-jail /**/agent6/sandbox/_bin/agent6-jail" in sc._APPARMOR_PROFILE
 
 
-def test_bundled_profile_parses_as_apparmor() -> None:
+def test_bundled_profile_parses_as_apparmor(tmp_path: pathlib.Path) -> None:
     """apparmor_parser accepts the bundled profile.
 
     A text assertion would let a rename of AppArmor's own keyword ship, leaving `full` silently
@@ -87,12 +86,20 @@ def test_bundled_profile_parses_as_apparmor() -> None:
     parser = shutil.which("apparmor_parser")
     if parser is None:
         pytest.skip("apparmor_parser not installed")
-    profile = tempfile.NamedTemporaryFile("w", suffix=".aa", delete=False)  # noqa: SIM115
-    with profile as fh:
-        fh.write(sc._APPARMOR_PROFILE)
-    # -d parses and dumps; it never loads into the kernel, so no privileges.
-    done = subprocess.run([parser, "-d", profile.name], capture_output=True, text=True, check=False)
-    pathlib.Path(profile.name).unlink(missing_ok=True)
+    profile = tmp_path / "agent6-jail"
+    profile.write_text(sc._APPARMOR_PROFILE, encoding="utf-8")
+    if not pathlib.Path("/etc/apparmor.d").is_dir():
+        # Empty files stand in for the two that the profile includes from there.
+        for name in ("abi/4.0", "tunables/global"):
+            (tmp_path / name).parent.mkdir()
+            (tmp_path / name).touch()
+    # Nothing loads into the kernel, so the parser needs no privileges and no mounted AppArmor.
+    done = subprocess.run(
+        [parser, "--skip-kernel-load", "--Include", str(tmp_path), "--debug", str(profile)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert done.returncode == 0, done.stderr
 
 

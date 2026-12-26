@@ -23,10 +23,20 @@ def nonce_reader(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     return request.param
 
 
+def _set_mode(directory: pathlib.Path, mode: int) -> None:
+    """Set the mode of the test's own directory; skip where the system refuses a setgid bit."""
+    try:
+        directory.chmod(mode)
+    except PermissionError as exc:
+        if not mode & stat.S_ISGID:
+            raise
+        pytest.skip(f"no setgid directory can be made here: {exc}")
+
+
 def test_mapping_accepts_inherited_setgid_on_private_staging(target: conftest.Target) -> None:
     """Setgid inheritance does not give group access to an owner-only staging directory."""
     root = target.discovery.target.host_root
-    root.chmod(0o2775)
+    _set_mode(root, 0o2775)
     inherited = root / "inherited-mode"
     inherited.mkdir(mode=0o700)
     assert stat.S_IMODE(inherited.stat().st_mode) == 0o2700
@@ -211,7 +221,7 @@ def test_unopened_public_directory_cannot_grant_host_permissions(
 ) -> None:
     """Renaming a host-private directory into a public name must not expose or empty it."""
     root = target.discovery.target.host_root
-    root.chmod(0o777 | special_bits)
+    _set_mode(root, 0o777 | special_bits)
     victim = root / "private"
     victim.mkdir(mode=0o700)
     for entry in ("host", "target"):

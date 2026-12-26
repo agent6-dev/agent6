@@ -182,6 +182,7 @@ def test_sandbox_pass_env_adds_set_names_under_the_command_policy_only(
     monkeypatch.setenv("CI", "yes")
     monkeypatch.setenv("UV_NO_SYNC", "0")
     monkeypatch.setenv("PATH", "/one/bin")
+    monkeypatch.setenv("HOME", "/home/operator")  # not the jail's own, wherever the test runs
     cfg = _config(
         isolation=isolation,
         pass_env=["A6_PROBE", "A6_EMPTY", "A6_MISSING", "PATH", "HOME", "UV_NO_SYNC"],

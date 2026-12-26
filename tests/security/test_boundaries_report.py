@@ -389,6 +389,7 @@ def test_boundaries_report_names_the_opted_in_persistent_home(
 
     Under `home = "cache"` `full`'s is the persistent cache dir, named as such.
     """
+    monkeypatch.setenv("HOME", "/home/operator")  # not the jail's own, wherever the test runs
     _force(monkeypatch, "full")
     check_sandbox.check_sandbox_section(
         config_model.Config(sandbox=sandbox_config.SandboxConfig(home="cache"))

@@ -1098,10 +1098,13 @@ def pki(tmp_path: pathlib.Path) -> pathlib.Path:
     )
     for serial, name in enumerate(("good.test", "other.test"), start=2):
         (tmp_path / f"{name}.ext").write_text(_LEAF_EXTENSIONS.format(name=name))
+        # Without `-config`, `req` fails where the system has no openssl.cnf.
         _openssl(
             tmp_path,
             "req",
             "-new",
+            "-config",
+            "ca.cnf",
             *_EC,
             "-subj",
             f"/CN={name}",
