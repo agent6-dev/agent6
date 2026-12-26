@@ -136,6 +136,24 @@ def test_command_placeholder_adds_each_missing_stream(
         assert (tmp_path / "outputs" / f"{ref.sha256}.txt").read_text() == original
 
 
+@pytest.mark.parametrize("command", [False, True])
+def test_placeholder_marks_a_fitted_excerpt_partial(tmp_path: pathlib.Path, command: bool) -> None:
+    """After a failed save, compaction advertised the fitted excerpt as the full original."""
+    store = result_fit.OutputStore(tmp_path)
+    conversation = loop_conversation.Conversation()
+    blocked = tmp_path / "outputs"
+    blocked.touch()
+    source = _exchange(conversation, store, "x" * 70_000, command=command)
+    assert not source.outputs and "full text not saved" in source.content
+    blocked.unlink()
+    item = _replace(conversation, store, "bare")
+    excerpt = json.loads(source.content)["stdout"] if command else source.content
+    assert not item.outputs[0].complete
+    assert f"Partial {'stdout' if command else 'text'}: {_path(excerpt)}." in item.content
+    if command:
+        assert item.outputs[1].complete and "Full stderr:" in item.content
+
+
 def test_failed_placeholder_save_reports_the_tool_call(tmp_path: pathlib.Path) -> None:
     (tmp_path / "outputs").touch()
     log = tmp_path / "logs.jsonl"

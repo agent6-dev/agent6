@@ -140,16 +140,22 @@ def _parts(item: loop_conversation.ToolResultItem) -> dict[outputs.Part, tuple[s
     """Return each text and whether it is complete, excluding appended AGENTS.md files."""
     text = item.content
     command = item.for_call.name in ("run_command", "run_metric_command", "run_verify_command")
-    if command or "\n\n" in text:
+    if command or "\n\n" in text or '"_tool_result_truncated"' in text:
         try:
             wire, end = json.JSONDecoder().raw_decode(text)
         except ValueError:
             return {"result": (text, True)}
+        if json_shape.is_object(wire) and wire.get("_tool_result_truncated") is True:
+            return {"result": (text[:end], False)}
         if command and json_shape.is_object(wire):
             stdout, stderr = wire.get("stdout"), wire.get("stderr")
             if isinstance(stdout, str) and isinstance(stderr, str):
                 return {
-                    part: (stream, result_format.capture_truncated(stream, stderr) is False)
+                    part: (
+                        stream,
+                        wire.get(f"{part}_truncated") is not True
+                        and result_format.capture_truncated(stream, stderr) is False,
+                    )
                     for part, stream in zip(STREAMS, (stdout, stderr), strict=True)
                     if stream
                 }
