@@ -382,9 +382,9 @@ fn protection_checks_containment_before_kind_and_binds_the_resolved_source() {
 /// and one unlink follows the last name when any file was masked.
 #[test]
 fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
-    // Each kind (missing, directory, file or either link) for each of up to 7 names: 97,656
-    // inputs, 1.0 s in a debug build.
-    const NAMES: usize = 7;
+    // Each kind (missing, directory, file or either link) for each of up to 8 names: 488,281
+    // inputs, 1.3 s in a debug build.
+    const NAMES: usize = 8;
     let root = Path::new("/root");
     let empty = root.join(".agent6-hidden-file");
     let names: Vec<PathBuf> = (0..NAMES).map(|i| format!("/m{i}").into()).collect();
