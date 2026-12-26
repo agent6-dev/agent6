@@ -4,9 +4,12 @@
 
 from __future__ import annotations
 
+import functools
 import pathlib
 from collections.abc import Callable
+from unittest import mock
 
+import httpx2
 import pytest
 
 from agent6.app import role_providers
@@ -15,6 +18,7 @@ from agent6.config import provider_config
 from agent6.models import cache as models_cache
 from agent6.models import listing_store
 from agent6.models import registry as models_registry
+from agent6.providers import transport
 
 _GATEWAY = provider_config.OpenAIProviderEntry(
     backend="openai", base_url="https://gateway.example/v1"
@@ -59,6 +63,28 @@ def test_a_live_window_wins_over_the_bundled_one(
     assert window("gateway", _GATEWAY, "vendor/m") == 262_144
     assert window("gateway", _GATEWAY, "vendor/m-20260101:free") == 262_144
     assert window("gateway", _GATEWAY, "vendor/m:exacto") == 131_072
+
+
+def test_the_window_anthropic_lists_wins_over_the_bundled_one(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Opus 4.8 was sized for 200,000 tokens where the Models API says 1,000,000."""
+    entry = provider_config.AnthropicProviderEntry(backend="anthropic")
+    rows = [
+        {"id": "claude-opus-4-8", "max_input_tokens": 1_000_000},
+        {"id": "claude-sonnet-4-5", "max_input_tokens": None},
+    ]
+    answer = httpx2.Response(
+        200, json={"data": rows}, request=httpx2.Request("GET", f"{entry.base_url}/models")
+    )
+    window = functools.partial(models_registry.context_window, "anthropic", entry)
+    assert window("claude-opus-4-8") == 200_000  # nothing is cached yet
+    with mock.patch.object(transport, "http_request", return_value=answer):
+        assert models_cache.fetch_models_live("anthropic", entry, "k")
+    assert window("claude-opus-4-8") == 1_000_000
+    # Listed without a window, and not listed: the table's.
+    assert window("claude-sonnet-4-5") == window("claude-haiku-4-5") == 200_000
+    assert window("claude-unknown") is None
 
 
 @pytest.mark.parametrize(

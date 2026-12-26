@@ -34,7 +34,7 @@ __all__ = [
 
 # Context windows in tokens, canonical ids only (`normalize_model_id` strips a date or `:tag`).
 # Claude minor ids fall back to their family-major key; specific entries win.
-# The provider's cached listing wins over the table; Anthropic's listing reports no window.
+# The provider's cached listing wins over the table.
 # An entry rests on a published window: Anthropic's model pages, or OpenRouter's listing.
 BUNDLED_CONTEXT_WINDOWS: dict[str, int] = {
     # The 4.x window is 200k with a 1M beta opt-in: pin [compaction] when enabling that beta.

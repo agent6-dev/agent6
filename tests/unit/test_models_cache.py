@@ -597,6 +597,32 @@ def test_caches_context_length_and_reads_it_back(
     assert models_registry.context_window("vendorx", entry, "vendor/nocontext") is None
 
 
+def test_an_anthropic_listing_names_the_window_max_input_tokens(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Models API has no `context_length`, so the bundled table sized each of its models."""
+    rows: list[dict[str, object]] = [
+        {"id": "claude-a", "max_input_tokens": 1_000_000},
+        {"id": "claude-b", "max_input_tokens": 1_000_000, "context_length": 200_000},
+        {"id": "claude-c", "context_length": 500_000},
+        {"id": "claude-d", "max_input_tokens": None},
+        {"id": "claude-e", "max_input_tokens": 0},
+        {"id": "claude-f", "max_input_tokens": True},
+        {"id": "claude-g", "max_input_tokens": "1000000"},
+    ]
+    monkeypatch.setattr(transport, "http_request", _ok_full(rows))
+    entries: dict[str, provider_config.ProviderEntry] = {
+        "anthropic": provider_config.AnthropicProviderEntry(backend="anthropic"),
+        "openai": provider_config.OpenAIProviderEntry(backend="openai"),
+    }
+    written: dict[str, object] = {}
+    for name, entry in entries.items():
+        assert models_cache.fetch_models_live(name, entry, "k") == [row["id"] for row in rows]
+        written[name] = json.loads((cache_home / "models" / f"{name}.json").read_text())["context"]
+    listed = {"claude-b": 200_000, "claude-c": 500_000}
+    assert written == {"anthropic": {"claude-a": 1_000_000, **listed}, "openai": listed}
+
+
 def test_the_listing_keeps_each_models_maximum_output(
     cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

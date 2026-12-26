@@ -206,8 +206,16 @@ def _token_price(rates: dict[str, object]) -> models_pricing.Price | None:
     return dataclasses.replace(price, steps=tuple(steps[least] for least in sorted(steps)))
 
 
-def _parse_listing(payload: Mapping[str, object]) -> Listing:
-    """Return the model IDs and independently usable facts from a `{"data": [...]}` body."""
+def _parse_listing(payload: Mapping[str, object], *, models_api: bool = False) -> Listing:
+    """Return the model IDs and independently usable facts from a `{"data": [...]}` body.
+
+    Args:
+        payload: The decoded JSON of a `/models` response.
+        models_api: Whether the rows are the Models API's, which names a window `max_input_tokens`.
+
+    Returns:
+        The ids and the facts of each row that has them.
+    """
     models: dict[str, None] = {}
     prices: dict[str, models_pricing.Price] = {}
     context: dict[str, int] = {}
@@ -230,6 +238,8 @@ def _parse_listing(payload: Mapping[str, object]) -> Listing:
             continue
         models[model] = None
         window = listing_store.token_count(item.get("context_length"))
+        if window is None and models_api:
+            window = listing_store.token_count(item.get("max_input_tokens"))
         if window is not None:
             context[model] = window
         limit = listing_store.token_count(item.get("max_tokens"))
@@ -405,7 +415,7 @@ def _fetch(
     url, headers = _models_endpoint(entry, api_key)
     resp = transport.http_request("GET", url, headers=headers, timeout=timeout_s)
     resp.raise_for_status()
-    return _parse_listing(_response_fields(resp))
+    return _parse_listing(_response_fields(resp), models_api=entry.backend == "anthropic")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
