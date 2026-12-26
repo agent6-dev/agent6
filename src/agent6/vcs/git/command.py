@@ -139,7 +139,11 @@ def spawn(
             reason = f"timed out after {limit:.0f}s (a stuck filesystem or a held .git/index.lock?)"
             raise errors.GitTimeoutError(f"git {' '.join(args)} {reason}", reason=reason) from exc
         raise
-    return full_argv, proc.wait(), out, err
+    returncode = proc.wait()
+    if returncode == 0:
+        # git exits 0 when an optional filter fails: its errors are all that says so.
+        git_policy.note_errors(args, err)
+    return full_argv, returncode, out, err
 
 
 def _read_to(proc: git_policy.Process, limit: int, *, timeout: float) -> tuple[bytes, bytes]:

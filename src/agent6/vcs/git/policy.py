@@ -302,6 +302,57 @@ _request: contextvars.ContextVar[GitPolicy | None] = contextvars.ContextVar(
 )
 
 
+# The one sink of the process for the errors of a git command that exits 0.
+_ERRORS_SINK: list[Callable[[str, tuple[str, ...]], None] | None] = [None]
+
+
+def report_errors(sink: Callable[[str, tuple[str, ...]], None]) -> Callable[[], None]:
+    """Send the errors of each git command that exits 0 to a sink, and return the restore.
+
+    A command with one set of errors reaches the sink once for this installation.
+
+    Args:
+        sink: Takes the command, such as `git add`, and its distinct error lines.
+
+    Returns:
+        Puts the previous sink back.
+    """
+    previous = _ERRORS_SINK[0]
+    reported: set[tuple[str, tuple[str, ...]]] = set()
+
+    def once(command: str, found: tuple[str, ...]) -> None:
+        if (command, found) not in reported:
+            reported.add((command, found))
+            sink(command, found)
+
+    def restore() -> None:
+        _ERRORS_SINK[0] = previous
+
+    _ERRORS_SINK[0] = once
+    return restore
+
+
+def note_errors(args: tuple[str, ...], stderr: bytes) -> None:
+    """Hand the sink the `error: ` lines that a git command printed before it exited 0.
+
+    Args:
+        args: The git subcommand and its arguments.
+        stderr: What the command wrote to its standard error.
+    """
+    sink = _ERRORS_SINK[0]
+    if sink is None or b"error: " not in stderr:
+        return
+    lines = stderr.decode(errors="replace").splitlines()
+    # Each distinct line once, in git's order, its control characters escaped.
+    found = dict.fromkeys(
+        "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in line.removeprefix("error: "))
+        for line in lines
+        if line.startswith("error: ")
+    )
+    if found:
+        sink(f"git {args[0]}" if args else "git", tuple(found))
+
+
 def set_policy(policy: GitPolicy) -> None:
     """Set the policy every git operation of this process runs under, a deferred one dropped."""
     with _lock:

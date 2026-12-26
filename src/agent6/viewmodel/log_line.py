@@ -290,6 +290,8 @@ def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR09
             salient = str(event.get("message", ""))
         case "driver.set":
             salient = transcript_text.driver_set_body(event)
+        case "git.errors":
+            salient = transcript_text.git_errors_body(event)
         case "compact.too_long":
             salient = transcript_text.compact_too_long_body(event)
         case "compact.dropped":

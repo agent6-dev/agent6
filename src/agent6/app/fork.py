@@ -36,7 +36,7 @@ from agent6.sessions import attachments, event_log, id, journal_gates, layout, o
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import ref_read, status_read, worktree_ops
-from agent6.viewmodel import listing
+from agent6.viewmodel import listing, transcript_text
 from agent6.viewmodel.session import log as session_log
 
 # The DAG artifacts copied verbatim when there is no version to rebuild at.
@@ -537,6 +537,10 @@ def _create_planned(
         return "", 2
     if added:
         review = plan.review
+        # The fork's worktree or clone is made before any session holds its lifecycle.
+        restore_git_errors = git_policy.report_errors(
+            lambda command, found: reporter.warn(transcript_text.git_errors_words(command, found))
+        )
         try:
             path = worktrees.place(plan.cfg, cwd, plan.dst.session_id)
             checkout = fork_worktrees.add_session_worktree(
@@ -554,6 +558,8 @@ def _create_planned(
             else:
                 reporter.error(f"could not add the fork's worktree: {exc}")
             return "", 2 if isinstance(exc, errors.OperatorError) else 1
+        finally:
+            restore_git_errors()
     rc = _materialize_fork(
         plan,
         cwd=cwd,

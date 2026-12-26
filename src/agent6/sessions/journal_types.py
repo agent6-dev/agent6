@@ -55,6 +55,7 @@ EVENT_TYPES: dict[str, type[journal.Event]] = {
     "finish.refused.review": journal_gates.FinishRefusedReview,
     "finish.refused.tasks": journal_gates.FinishRefusedTasks,
     "finish.refused.verify": journal_gates.FinishRefusedVerify,
+    "git.errors": journal_tools.GitErrors,
     "graph.update": journal_operator.GraphUpdate,
     "jail.degraded": journal.JailDegraded,
     "jail.tool_unreachable": journal.JailToolUnreachable,

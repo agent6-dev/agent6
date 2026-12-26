@@ -64,6 +64,7 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
         "compact.too_long",
         "directive.refused",
         "driver.set",
+        "git.errors",
         "jail.degraded",
         "pack.quarantined",
         "parallel.child_activity",

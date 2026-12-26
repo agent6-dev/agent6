@@ -10,6 +10,16 @@ import pydantic
 from agent6.sessions import journal
 
 
+class GitErrors(journal.Event):
+    """A git command of agent6 exited 0 and printed errors."""
+
+    TYPE: ClassVar[str] = "git.errors"
+    command: str = pydantic.Field(description='The git command, such as "git add".')
+    errors: tuple[str, ...] = pydantic.Field(
+        description='Git\'s distinct error lines, without "error: ".'
+    )
+
+
 class CheckpointCommitted(journal.Event):
     """The turn produced a checkpoint commit."""
 

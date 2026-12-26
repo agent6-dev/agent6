@@ -44,7 +44,7 @@ from agent6.context import skills
 from agent6.harness import loop, loop_snapshot, run_chain
 from agent6.providers import provider_types
 from agent6.sandbox import jail_network, jail_sweep
-from agent6.sessions import event_log, journal, process
+from agent6.sessions import event_log, journal, journal_tools, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import (
@@ -57,6 +57,7 @@ from agent6.tools import (
 )
 from agent6.tools import policy as tools_policy
 from agent6.vcs.git import commit_data, ref_read, status_read
+from agent6.vcs.git import policy as git_policy
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
 
@@ -429,6 +430,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
     undo_outcome: list[tuple[str, str]] = []
     dispatcher: dispatch.ToolDispatcher | None = None
     spawner: app_children.GroupSpawner | None = None
+    restore_git_errors: Callable[[], None] | None = None
     mcp_manager = None
     try:
         if not from_next_prompt:
@@ -462,6 +464,12 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                     note=reporter.note,
                 )
             )
+        # Once the journal's subscribers are in place: a row of git's errors reaches them all.
+        restore_git_errors = git_policy.report_errors(
+            lambda command, found: events.emit(
+                journal_tools.GitErrors(command=command, errors=found)
+            )
+        )
         tools = session_runtime.build_session_tools(
             cfg,
             cwd=cwd,
@@ -675,6 +683,9 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 cwd=cwd,
             )
         finally:
+            # After the chain is finished, so that an auto-merge is covered.
+            if restore_git_errors is not None:
+                restore_git_errors()
             # Never leave root-owned run state in the user's repo (the sudo case).
             paths.chown_to_real_user(state_dir)
             # On every end, after the run's commands close: a model's tools can write a pack.json.

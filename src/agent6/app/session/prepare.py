@@ -28,6 +28,8 @@ from agent6.sessions import event_log, lock, process
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.tools import operator_prompts, skill_tools
+from agent6.vcs.git import policy as git_policy
+from agent6.viewmodel import transcript_text
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -164,6 +166,10 @@ def hold(
         The record the lifecycle's stages fill.
     """
     held = Held()
+    # The worktree of a start, the checkout of a resume and the stash run git before a journal.
+    restore_git_errors = git_policy.report_errors(
+        lambda command, found: reporter.warn(transcript_text.git_errors_words(command, found))
+    )
     try:
         yield held
     finally:
@@ -171,6 +177,7 @@ def hold(
             if held.in_session:
                 _end_session(held, layout, frontend=frontend, reporter=reporter)
         finally:
+            restore_git_errors()
             lock.release_single_writer(held.repo_lock_fd)
             lock.release_single_writer(held.worker_lock_fd)
             if held.added_worktree is not None:

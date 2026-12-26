@@ -8,7 +8,7 @@ import difflib
 import math
 import re
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from agent6 import budget_usage, child_records, evidence, grammar, json_shape, kinds, terminal
@@ -564,6 +564,18 @@ def verify_swapped_body(event: dict[str, Any]) -> str:
     return f"verify gate changed on resume: was {was}, now {now}"
 
 
+def git_errors_words(command: str, found: Sequence[object]) -> str:
+    """Return what a git command that exited 0 with errors did, for a warning of any surface."""
+    return f"{command} succeeded with errors: {'; '.join(str(line) for line in found)}"
+
+
+def git_errors_body(event: dict[str, Any]) -> str:
+    """Return the warning of a `git.errors` row."""
+    found = event.get("errors")
+    lines = found if json_shape.is_array(found) else []
+    return f"WARNING: {git_errors_words(str(event.get('command', '')), lines)}"
+
+
 def driver_set_body(event: dict[str, Any]) -> str:
     """Return the line of a change of the session's driver: the driver now, and the one before.
 
@@ -621,6 +633,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "compact.cleared": compact_cleared_body,
     "compact.cold_start": lambda e: str(e.get("message", "")),
     "driver.set": driver_set_body,
+    "git.errors": git_errors_body,
     "verify.inferred": verify_inferred_body,
     "verify.scoped": verify_scoped_body,
     "verify.swapped": verify_swapped_body,

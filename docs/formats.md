@@ -558,6 +558,13 @@ A finish without green verification was returned to the model.
 
 Shared fields: `turn`, `nudges_used`, `trigger`.
 
+### git.errors
+
+A git command of agent6 exited 0 and printed errors.
+
+- `command` (`str`): The git command, such as "git add".
+- `errors` (`list`): Git's distinct error lines, without "error: ".
+
 ### graph.update
 
 The task graph and its current focus.
