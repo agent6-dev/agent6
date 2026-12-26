@@ -19,7 +19,7 @@ from agent6 import paths
 from agent6.machine import journal as machine_journal
 from agent6.machine import schema
 from agent6.sessions import id
-from agent6.ui.cli import common, machine_cmds, plan_watch
+from agent6.ui.cli import common, live, machine_cmds, plan_watch
 from agent6.viewmodel import wire
 
 
@@ -73,8 +73,8 @@ def _machine_watch_tui(machine_dir: pathlib.Path) -> int:
         machine_dir: The machine instance's directory.
 
     Returns:
-        The exit code; 2 for an instance recorded with the old output keys, 1 when the
-        machine cannot be read otherwise, 3 when the TUI cannot be imported.
+        The exit code; 2 for an instance recorded with the old output keys or without a
+        terminal, 1 when the machine cannot be read otherwise, 3 when the TUI cannot be imported.
     """
     spec = machine_cmds._recorded_spec(machine_dir)
     if isinstance(spec, int):
@@ -85,6 +85,12 @@ def _machine_watch_tui(machine_dir: pathlib.Path) -> int:
         common.error(f"{e}")
         print("Drop --tui for the plain text follow.", file=sys.stderr)
         return 3
+    if not live.tui_has_terminal():
+        common.refuse(
+            f"the TUI needs a terminal; `agent6 attach {machine_dir.name}` follows the machine"
+            " without one."
+        )
+        return 2
     return machines.run_machine_watch_tui(machine_dir, spec)
 
 

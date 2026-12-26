@@ -739,3 +739,42 @@ def test_attach_on_a_pipe_names_each_prompt_the_run_waits_on(
     assert waiting in out
     assert "first" not in out
     assert "waits question-2" not in out, "the console names a queued question itself"
+
+
+@pytest.mark.parametrize(
+    ("argv", "instead"),
+    [
+        (["tui"], "`agent6 sessions list` lists the sessions"),
+        (["tui", "done"], "`agent6 attach done-run` follows the session"),
+        (["attach", "--tui", "done"], "`agent6 attach done-run` follows the session"),
+        (["attach", "--tui", "tiny"], "`agent6 attach tiny` follows the machine"),
+    ],
+)
+def test_the_tui_refuses_without_a_terminal_and_names_what_works(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    instead: str,
+) -> None:
+    """It drew into a log file and waited for ever for a key nobody could press."""
+    from agent6.ui.tui import app, home, machines
+
+    def opened(*_args: object, **_kwargs: object) -> int:
+        return 0
+
+    def left(*_args: object) -> None:
+        return
+
+    monkeypatch.setattr(app, "run_tui", opened)
+    monkeypatch.setattr(home, "run_home", left)
+    monkeypatch.setattr(machines, "run_machine_watch_tui", opened)
+    _make_run(tmp_path, "done-run", [{"type": "session.start", "user_task": "t"}])
+    machine_dir = paths.state_dir(tmp_path) / "machines" / "tiny"
+    machine_dir.mkdir(parents=True)
+    (machine_dir / "machine.asm.toml").write_text(TINY, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert entry.main(argv) == 2
+    said = f"REFUSING: the TUI needs a terminal; {instead} without one."
+    assert said in capsys.readouterr().err.splitlines()

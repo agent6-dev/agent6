@@ -76,6 +76,17 @@ def _tui_available() -> bool:
     return importlib.util.find_spec("textual") is not None
 
 
+def tui_has_terminal() -> bool:
+    """Return whether the TUI can be seen and left: it reads stdin and draws on stderr.
+
+    Stdout counts too, as a redirected one asks for text.
+
+    Returns:
+        True when all three standard streams are terminals.
+    """
+    return all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
+
+
 def should_spawn_tui(*, tui: bool, interactive: bool, mode: str) -> bool:
     """Return whether the run opens the dashboard TUI, warning when `--tui` cannot run.
 
@@ -95,7 +106,7 @@ def should_spawn_tui(*, tui: bool, interactive: bool, mode: str) -> bool:
     if interactive or mode not in ("run", "plan"):
         print("[agent6] --tui is not available here; continuing in CLI mode.", file=sys.stderr)
         return False
-    if not sys.stdout.isatty():
+    if not tui_has_terminal():
         print("[agent6] --tui needs a TTY; continuing in CLI mode.", file=sys.stderr)
         return False
     if not _tui_available():

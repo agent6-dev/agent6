@@ -25,7 +25,7 @@ from agent6.sessions import (
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
 from agent6.ui import keymap
-from agent6.ui.cli import answer_cmd, common, console_render, interact, sessions_children
+from agent6.ui.cli import answer_cmd, common, console_render, interact, live, sessions_children
 from agent6.viewmodel import events, format, listing, merges, policy, tail
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -167,7 +167,8 @@ def _cmd_watch(
         config_paths: The `--config` files in command-line order, if any.
 
     Returns:
-        The exit code; 2 when the session cannot be resolved, 3 when the TUI cannot load.
+        The exit code; 2 when the session cannot be resolved or the TUI has no terminal, 3 when
+        the TUI cannot load.
     """
     cwd = pathlib.Path.cwd()
     # Every run-style bucket, by id and for the newest, so a bare `attach` after an `ask` finds it.
@@ -185,8 +186,21 @@ def _cmd_watch(
     if not target.is_dir():
         common.error(f"no such session dir: {target}")
         return 2
-    if not tui:
-        return _cmd_watch_plain(target, since=since) if raw else _watch_transcript(target)
+    if tui:
+        return _watch_tui(target, config_paths)
+    return _cmd_watch_plain(target, since=since) if raw else _watch_transcript(target)
+
+
+def _watch_tui(target: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> int:
+    """Open the full-screen dashboard on a session.
+
+    Args:
+        target: The session dir.
+        config_paths: The `--config` files in command-line order, if any.
+
+    Returns:
+        The exit code; 2 without a terminal, 3 when the TUI cannot load.
+    """
     try:
         from agent6.ui.tui import app  # noqa: PLC0415  # textual is optional
     except ImportError as e:
@@ -196,6 +210,12 @@ def _cmd_watch(
             file=sys.stderr,
         )
         return 3
+    if not live.tui_has_terminal():
+        common.refuse(
+            f"the TUI needs a terminal; `agent6 attach {target.name}` follows the session"
+            " without one."
+        )
+        return 2
     app.run_tui(target, config_paths=config_paths)
     return 0
 
@@ -210,7 +230,7 @@ def _cmd_tui(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         config_paths: The `--config` files in command-line order, if any.
 
     Returns:
-        The exit code; 3 when textual is not installed.
+        The exit code; 2 without a terminal, 3 when textual is not installed.
     """
     try:
         from agent6.ui.tui import (  # noqa: PLC0415  # textual is optional
@@ -221,6 +241,11 @@ def _cmd_tui(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         common.error(f"{e}")
         print("The TUI needs 'textual' (part of the base install).", file=sys.stderr)
         return 3
+    if not live.tui_has_terminal():
+        common.refuse(
+            "the TUI needs a terminal; `agent6 sessions list` lists the sessions without one."
+        )
+        return 2
     cwd = pathlib.Path.cwd()
     # Every bucket lookup goes through `bucket_dir`, which appends `sessions/` itself.
     agent6_dir = paths.state_dir(cwd)

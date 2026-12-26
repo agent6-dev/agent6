@@ -7,6 +7,7 @@ The harness reads the `approvals/<id>.answer` files the TUI writes and spawns th
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import pathlib
@@ -253,10 +254,12 @@ def test_approver_tui_timeout_falls_back_to_stdin(
     assert _events_of(log, "approval.answer")[0]["source"] == "stdin"
 
 
-class _FakeStdout:
+class _FakeStdout(io.StringIO):
     def __init__(self, *, tty: bool) -> None:
+        super().__init__()
         self._tty = tty
 
+    @override
     def isatty(self) -> bool:
         return self._tty
 
@@ -274,7 +277,8 @@ def test_should_spawn_tui_gating(monkeypatch: pytest.MonkeyPatch) -> None:
         return live.should_spawn_tui(**kw)
 
     monkeypatch.setattr(live, "_tui_available", _yes)
-    monkeypatch.setattr(live.sys, "stdout", _FakeStdout(tty=True))
+    for stream in ("stdin", "stdout", "stderr"):
+        monkeypatch.setattr(live.sys, stream, _FakeStdout(tty=True))
     # Headless by default: no --tui -> never spawn.
     assert should(tui=False, interactive=False, mode="run") is False
     # --tui on a TTY with textual + run mode -> spawn.
@@ -287,10 +291,12 @@ def test_should_spawn_tui_gating(monkeypatch: pytest.MonkeyPatch) -> None:
     # textual not installed.
     monkeypatch.setattr(live, "_tui_available", _no)
     assert should(tui=True, interactive=False, mode="run") is False
-    # non-TTY (benches / CI / pipes).
+    # non-TTY (benches / CI / pipes): a dashboard nobody can see, or leave, never opens.
     monkeypatch.setattr(live, "_tui_available", _yes)
-    monkeypatch.setattr(live.sys, "stdout", _FakeStdout(tty=False))
-    assert should(tui=True, interactive=False, mode="run") is False
+    for stream in ("stdin", "stdout", "stderr"):
+        with monkeypatch.context() as redirected:
+            redirected.setattr(live.sys, stream, _FakeStdout(tty=False))
+            assert should(tui=True, interactive=False, mode="run") is False, stream
 
 
 def test_stream_modes(monkeypatch: pytest.MonkeyPatch) -> None:

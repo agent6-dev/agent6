@@ -1176,10 +1176,11 @@ def test_tui_hub_is_pointed_at_the_state_dir_not_the_sessions_root(
     the instance dir. Every other test calls `session_dirs` directly, so
     nothing covered the argument.
     """
-    from agent6.ui.cli import plan_watch
+    from agent6.ui.cli import live, plan_watch
     from agent6.ui.tui import home
 
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
     seen: list[pathlib.Path] = []
 
     def _capture(base: pathlib.Path, _cwd: pathlib.Path, _cp: object = None) -> None:
