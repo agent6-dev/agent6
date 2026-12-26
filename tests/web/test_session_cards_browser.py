@@ -815,13 +815,17 @@ def test_details_and_resolve_say_whether_what_they_open_shows(
     assert not errors
 
 
-def test_latest_commit_card_shows_recorded_reason_without_fetching(
+def test_latest_commit_card_reads_git_behind_a_recorded_failure(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:
-    """A failed preview is final for the latest card, not a reason to ask local git."""
-    from playwright.sync_api import expect
+    """A diff failure recorded at the checkpoint stayed on the latest card once git read it.
+
+    The same commit picked by name showed its diff.
+    """
+    from playwright.sync_api import Route, expect
 
     sha = "5" * 40
+    patch = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n"
     rows = [
         {"type": "checkpoint.committed", "turn": 1, "sha": sha, "subject": "change"},
         {"type": "diff.updated", "patch": "", "sha": sha, "error": "fatal: bad object"},
@@ -830,12 +834,23 @@ def test_latest_commit_card_shows_recorded_reason_without_fetching(
     session = session_logs.write_run(tmp_path, "missing-AAA111", rows)
     (session / "manifest.json").write_text(json.dumps({"version": 0, "mode": "run"}))
     page, errors = open_page(port)
-    requests: list[str] = []
-    page.on("request", lambda request: requests.append(request.url))
     page.goto(f"http://127.0.0.1:{port}/#/session/missing-AAA111")
-    expect(page.locator(".card-diff .card-body")).to_contain_text("fatal: bad object")
-    assert not any("/diff?sha=" in url for url in requests)
-    assert not errors
+    body = page.locator(".card-diff .card-body")
+    # Git cannot read the commit here, so the server answers with the recorded reason.
+    expect(body).to_contain_text("fatal: bad object")
+    held: list[Route] = []
+    page.route(f"**/diff?sha={sha}*", held.append)
+    page.reload()
+    expect(body).to_contain_text("fatal: bad object")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the latest card asked git for no diff"
+    held.pop().fulfill(json={"patch": patch})
+    expect(body).to_contain_text("new")
+    expect(body).not_to_contain_text("fatal: bad object")
+    assert [error for error in errors if "Failed to load resource" not in error] == []
 
 
 def test_a_cut_latest_preview_says_so_and_keeps_the_full_diffs_failure(

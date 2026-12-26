@@ -824,17 +824,14 @@ function paintCommits(cards, s) {
       const request = ++cards._diffGeneration;
       const current = () => request === cards._diffGeneration && body.isConnected;
       const selected = sel.value, sha = selected || commits[0].sha;
-      // The log holds the latest commit's diff; a picked commit's is a fetch away.
-      const loading = el('div', 'muted', 'loading the diff…');
       // The task and budget snapshot belongs to the commit, not to the diff mode.
       if (cards._commitState?.as_of?.sha !== selected) {
         cards._commitState = null; paintDetails(cards, cards._frame, null);
       }
+      // The log holds the latest commit's diff; a picked commit's is a fetch away.
       const recorded = !selected && preview?.sha === sha;
-      if (recorded && preview.error) {
-        body.appendChild(el('div', 'muted', preview.error));
-        return;
-      }
+      // The server reads git before a recorded failure, so the failure only holds the place.
+      const loading = el('div', 'muted', (recorded && preview.error) || 'loading the diff…');
       const latest = recorded && preview.patch;
       // The journal caps its preview; the full diff replaces the preview and this note.
       const cut = latest && preview.truncated ? el('div', 'muted', 'Recorded patch truncated') : null;
