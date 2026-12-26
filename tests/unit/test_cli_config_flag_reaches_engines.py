@@ -54,6 +54,8 @@ def test_merge_planner_passes_the_explicit_config_path(
         run_branch = "agent6/x"
         merged: None = None
         git_control = "agent6"
+        worktree: None = None
+        parallel: None = None
 
     def _exists(cwd: pathlib.Path, b: str) -> bool:
         return True
