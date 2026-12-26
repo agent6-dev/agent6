@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pathlib
+import shlex
 import time
 from typing import Any
 
@@ -119,6 +120,19 @@ def test_login_rereads_the_launch_layers_and_key_on_the_same_connection(
         assert _login(wire, method)["error"]["code"] == -32000
         secret_store.save_secret("work", "from-file")
         assert _login(wire, method)["result"] == {}
+
+
+def test_login_under_a_broken_launch_file_names_it_in_the_check_to_run() -> None:
+    """`agent6 check config` reads no launch file, so it found nothing wrong."""
+    overlay = pathlib.Path("editor.toml")
+    overlay.write_text("[budget]\nbogus_key = 1\n")
+    with contextlib.closing(test_runner._Wire(config_paths=(overlay,))) as wire:
+        _offer(wire, 1)
+        # The operator's terminal stands in another folder than the server.
+        command = shlex.join(("agent6", "--config", str(overlay.resolve()), "check", "config"))
+        assert _login(wire, "authenticate")["error"]["message"] == (
+            f"Cannot read the config. Run `{command}`."
+        )
 
 
 @pytest.mark.parametrize(

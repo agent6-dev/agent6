@@ -14,7 +14,6 @@ from agent6.config import model as config_model
 from agent6.providers import logout, oauth
 from agent6.ui.acp import rpc
 
-_CONFIG_ERROR = "Cannot read the config. Run `agent6 check config`."
 _REMOVAL_ERROR = "Cannot remove the saved credentials from secrets.toml."
 
 
@@ -45,8 +44,12 @@ def status(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> Status:
     try:
         cfg = layer.load_effective(cwd, config_paths).config
     except validation.ConfigError:
-        return Status("unknown", _CONFIG_ERROR)
+        return Status("unknown", _config_error(config_paths))
     return for_config(cfg)
+
+
+def _config_error(config_paths: tuple[pathlib.Path, ...]) -> str:
+    return f"Cannot read the config. Run `{validation.check_command(config_paths)}`."
 
 
 def _default(cfg: config_model.Config) -> tuple[str, provider_config.ProviderEntry] | Status:
@@ -74,7 +77,7 @@ def sign_out(cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...]) -> None:
     try:
         target = _default(layer.load_effective(cwd, config_paths).config)
     except validation.ConfigError as exc:
-        raise rpc.RpcError(rpc.INTERNAL_ERROR, _CONFIG_ERROR) from exc
+        raise rpc.RpcError(rpc.INTERNAL_ERROR, _config_error(config_paths)) from exc
     if isinstance(target, Status):
         raise rpc.RpcError(rpc.INTERNAL_ERROR, target.refusal)
     try:

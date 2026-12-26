@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shlex
 from collections.abc import Iterable
 from typing import Annotated, NoReturn, TypeIs
 
@@ -18,6 +19,19 @@ from agent6 import child_env, errors, kinds
 
 class ConfigError(errors.OperatorError):
     """The config file is missing, malformed or invalid: the operator's file, so a refusal."""
+
+
+def check_command(config_paths: tuple[pathlib.Path, ...]) -> str:
+    """Return the shell command that shows why a config does not load.
+
+    Args:
+        config_paths: The `--config` files the failed read used, in command-line order.
+
+    Returns:
+        `agent6 check config`, which reads the same files.
+    """
+    files = (part for path in config_paths for part in ("--config", str(path)))
+    return shlex.join(("agent6", *files, "check", "config"))
 
 
 # A refused value: its key path inside the validated field, the value and why.

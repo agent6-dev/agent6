@@ -49,7 +49,11 @@ def _prompt_api_key(name: str, *, in_use: str = "", sent_to: str = "") -> str:
     return api_key
 
 
-def _verify_key(entry: provider_config.ProviderEntry | None, api_key: str) -> None:
+def _verify_key(
+    entry: provider_config.ProviderEntry | None,
+    api_key: str,
+    config_paths: tuple[pathlib.Path, ...],
+) -> None:
     """Probe the provider's /models endpoint to confirm the key authenticates.
 
     A read-only GET, within connect's no-remote-execution rule. Prints the outcome and never
@@ -59,10 +63,12 @@ def _verify_key(entry: provider_config.ProviderEntry | None, api_key: str) -> No
         entry: The provider as the config holds it after the write, so the probe dials the
             host a run dials; None when the config does not load.
         api_key: The key to test.
+        config_paths: The `--config` files the entry was read with.
     """
     if entry is None:
         print(
-            "  (key check skipped: the config does not load; `agent6 check config` says why)",
+            "  (key check skipped: the config does not load;"
+            f" `{validation.check_command(config_paths)}` says why)",
             file=sys.stderr,
         )
         return
@@ -286,15 +292,14 @@ def credential_step(
         SecretsError: The secrets file refuses to be read or written.
     """
     entry = connect_entry.current_entry(name, config_paths)
+    unloaded = f"the provider config does not load; run `{validation.check_command(config_paths)}`."
     if backend == "claude_code":
         _claude_code_check(name)
         return 0
     if entry is None or isinstance(entry, provider_config.ClaudeCodeProviderEntry):
         if backend == "chatgpt":
-            raise validation.ConfigError(
-                "the provider config does not load; run `agent6 check config`."
-            )
-        _store_key(name, entry, verify, sent_to)
+            raise validation.ConfigError(unloaded)
+        _store_key(name, entry, verify, sent_to, config_paths)
         return 0
     if entry.token_command:
         print(f"[providers.{name}] gets its token from its token_command; no key is stored.")
@@ -308,9 +313,9 @@ def credential_step(
                 name, to_repo=to_repo, config_paths=config_paths
             )
         if choice == "none":
-            return _answer_none(name, entry)
+            return _answer_none(name, entry, config_paths)
         if choice == "key":
-            _store_key(name, entry, verify, sent_to)
+            _store_key(name, entry, verify, sent_to, config_paths)
             return 0
         entry = connect_entry.current_entry(name, config_paths)
         if (
@@ -318,9 +323,7 @@ def credential_step(
             or isinstance(entry, provider_config.ClaudeCodeProviderEntry)
             or entry.oauth is None
         ):
-            raise validation.ConfigError(
-                "the provider config does not load; run `agent6 check config`."
-            )
+            raise validation.ConfigError(unloaded)
     return _sign_in(name, entry, flow, verify)
 
 
@@ -329,12 +332,14 @@ def _answer_none(
     entry: provider_config.AnthropicProviderEntry
     | provider_config.OpenAIProviderEntry
     | provider_config.ResponsesProviderEntry,
+    config_paths: tuple[pathlib.Path, ...],
 ) -> int:
     """Log out of the provider, then name the key a run still sends or needs.
 
     Args:
         name: The provider name.
         entry: The provider as the config holds it, without a sign-in or a token command.
+        config_paths: The `--config` files the entry was read with.
 
     Returns:
         The exit code; 2 when the stored credentials could not be removed.
@@ -350,7 +355,7 @@ def _answer_none(
             f" (api_key_env in [providers.{name}])."
         )
     elif outcome == "absent" or session_setup.key_refusal(name, entry, None) is not None:
-        _report_blank_key(name, entry, "")
+        _report_blank_key(name, entry, "", config_paths)
     return 0
 
 
@@ -363,6 +368,7 @@ def _store_key(
     | None,
     verify: bool,
     sent_to: str,
+    config_paths: tuple[pathlib.Path, ...],
 ) -> None:
     secrets = secret_store.load_secrets()
     if entry is not None:
@@ -376,9 +382,9 @@ def _store_key(
         saved = secret_store.save_secret(name, api_key)
         print(f"Saved key to {saved} (0600).")
         if verify:
-            _verify_key(entry, api_key)
+            _verify_key(entry, api_key, config_paths)
     else:
-        _report_blank_key(name, entry, in_use)
+        _report_blank_key(name, entry, in_use, config_paths)
 
 
 def _report_blank_key(
@@ -389,6 +395,7 @@ def _report_blank_key(
     | provider_config.ResponsesProviderEntry
     | None,
     in_use: str,
+    config_paths: tuple[pathlib.Path, ...],
 ) -> None:
     """Print which key a run here sends when none was entered, or why it refuses to start.
 
@@ -396,11 +403,13 @@ def _report_blank_key(
         name: The provider name.
         entry: The provider as the config holds it; None when the config does not load.
         in_use: Where the key a run sends comes from; "" for none.
+        config_paths: The `--config` files the entry was read with.
     """
     if in_use:
         print(f"No key entered; the key from {in_use} stays in use.")
     elif entry is None:
-        print("No key entered. The config does not load; `agent6 check config` says why.")
+        why = validation.check_command(config_paths)
+        print(f"No key entered. The config does not load; `{why}` says why.")
     elif isinstance(entry, provider_config.ClaudeCodeProviderEntry):
         print("No key entered; a run here uses Claude Code's own login.")
     elif (refusal := session_setup.key_refusal(name, entry, None)) is not None:

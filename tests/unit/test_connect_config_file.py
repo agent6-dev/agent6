@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import pathlib
+import re
+import shlex
 import tomllib
 from unittest import mock
 
@@ -188,6 +190,40 @@ def test_a_write_that_breaks_a_config_file_that_loaded_is_refused(
     assert cli_entry.main(["--config", str(file), "acp", "connect"]) == 2
     assert "models.default.temperature = 0.3" in capsys.readouterr().err
     assert not paths.global_config_path().exists()
+
+
+@pytest.mark.parametrize(
+    ("answers", "key"),
+    [
+        (("one", "openai", "https://one.example/v1"), ""),
+        (("one", "openai", "https://one.example/v1"), "sk-typed"),
+        (("one", "chatgpt", ""), ""),
+    ],
+    ids=["no key", "unchecked key", "sign-in"],
+)
+def test_a_config_file_that_does_not_load_is_named_in_the_check_to_run(
+    file: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answers: tuple[str, ...],
+    key: str,
+) -> None:
+    """`agent6 check config` reads no --config file, so it found nothing wrong."""
+    fine, broken = file.with_name("fine.toml"), file.with_name("my file.toml")
+    fine.write_text("[budget]\nmax_usd = 1.0\n")
+    broken.write_text("[budget]\nbogus_key = 1\n")
+    _answer(monkeypatch, *answers)
+    monkeypatch.setattr(common, "read_secret", mock.Mock(return_value=key))
+    flags = ["--config", fine.name, "--config", broken.name]
+    assert cli_entry.main([*flags, "acp", "connect"]) == 2
+    shown = capsys.readouterr()
+    commands = re.findall(r"`(agent6 [^`]*check config)`", shown.out + shown.err)
+    # `acp connect` names it once more when it checks the default model at its end.
+    assert commands == ["agent6 --config fine.toml --config 'my file.toml' check config"] * (
+        1 if "chatgpt" in answers else 2
+    )
+    assert cli_entry.main(shlex.split(commands[0])[1:]) == 1
+    assert "budget.bogus_key" in capsys.readouterr().out
 
 
 @_VERBS
