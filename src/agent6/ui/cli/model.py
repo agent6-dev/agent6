@@ -137,10 +137,11 @@ def _show_assignments(config_paths: tuple[pathlib.Path, ...]) -> int:
             print(f"  {r:<{width}} {rm.provider}/{rm.model}  effort={effort}  [{origin}]")
     for provider in sorted({rm.provider for rm in eff.config.models.configured().values()}):
         _warn_unusable_provider(config_paths, provider)
-    print(
-        "\nSet one with: agent6 model default provider/model"
-        " [--effort low|medium|high|xhigh|max]  (prompted if omitted on a terminal)"
-    )
+    if eff.config.models.resolve("default") is None:
+        print(
+            "\nSet one with: agent6 model default provider/model"
+            " [--effort low|medium|high|xhigh|max]  (prompted if omitted on a terminal)"
+        )
     return 0
 
 

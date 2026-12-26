@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from agent6.config import layer
+from agent6.config import layer, write
 from agent6.ui.cli import mcp_add as cli_mcp_add
 
 # The interpreter a jailed probe can reach: the run's sandbox grants /usr,
@@ -179,6 +179,13 @@ def test_the_enable_hint_names_the_config_the_entry_went_to(
     assert "agent6 config set --repo mcp.enabled true" in out
     assert cli_mcp_add.cmd_mcp_list() == 0
     assert "disabled (agent6 config set --repo mcp.enabled true)" in capsys.readouterr().out
+
+    assert write.set_config_value(tmp_path, "mcp.enabled", "true", to_repo=True) is None
+    rc = cli_mcp_add.cmd_mcp_add(
+        "second", command=_server_argv(), url="", token_env="", pass_env=[], to_repo=True
+    )
+    assert rc == 0
+    assert capsys.readouterr().out.endswith("\nwritten to the repo config.\n")
 
 
 def test_a_second_add_under_the_same_name_says_it_replaces(

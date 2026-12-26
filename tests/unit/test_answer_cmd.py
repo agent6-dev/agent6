@@ -800,6 +800,7 @@ def test_answer_with_no_session_on_a_terminal_asks_the_picked_set(
     assert "Keep the cache?" in asked[0][0]
     assert ipc_questions.read_question_answers(second, "question-1", timeout_s=1.0) == ("yes",)
     out = capsys.readouterr().out.splitlines()
+    assert not [line for line in out if "answer with:" in line], "the prompt below asks which"
     assert out[-2:] == [
         "answered steady-owl-BBBB22 question-1; the session reads it at its next turn",
         "  1. yes",

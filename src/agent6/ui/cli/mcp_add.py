@@ -268,8 +268,9 @@ def cmd_mcp_add(
         common.error(f"{written}")
         return 2
     print(f"\n{_written_line(effective, name, to_repo)}")
-    # The master switch is a security default: named, never flipped on the operator's behalf.
-    print(f"enable MCP for sessions with:  {_enable_command(to_repo)}")
+    if not cfg.mcp.enabled:
+        # The master switch is a security default: named, never flipped on the operator's behalf.
+        print(f"enable MCP for sessions with:  {_enable_command(to_repo)}")
     return _store_sign_in(name, sign_in)
 
 

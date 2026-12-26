@@ -156,16 +156,16 @@ def _cmd_answer_open(question_id: str | None) -> int:
         command = f"answer {a.session_id} OPTION" if a.session_id else f"attach --tui {a.machine}"
         print(_approval_text(a.asker, a.prompt, f"agent6 {command}"))
     now = time.time()
+    # On a terminal the prompt below the list takes a set's number; it offers no approval.
+    asks = sys.stdin.isatty() and sys.stdout.isatty()
     for n, s in enumerate(sets, start=1):
         kind = s.status() + (f"; {ipc_questions.DRAFT_SAVED}" if s.drafted else "")
         age = s.age(now)
         when = f", asked {age} ago" if age else ""
         head = f"{n}) {s.asker} {s.prompt.id} ({kind}{when})"
-        command = _answer_command(s.session_id, s.prompt) if s.session_id else ""
+        command = _answer_command(s.session_id, s.prompt) if s.session_id and not asks else ""
         print(_set_text(head, s.answer_dir, s.prompt, command, s.note))
-    if not sets or not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return 0
-    return _answer_picked(sets)
+    return _answer_picked(sets) if sets and asks else 0
 
 
 def _answer_picked(sets: tuple[questions.OpenSet, ...]) -> int:
