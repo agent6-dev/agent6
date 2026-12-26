@@ -316,20 +316,26 @@ def test_a_fresh_run_records_its_model_flag(repo: pathlib.Path) -> None:
     assert stamp.models.driver is not None and stamp.models.driver.model == "claude-y"
 
 
-@pytest.mark.parametrize("worker", [False, True])
-def test_model_flag_does_not_invent_a_worker_block(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, worker: bool
+@pytest.mark.parametrize(
+    ("worker", "renames"),
+    [
+        ("", False),
+        ('[models.worker]\neffort = "high"\n', False),
+        ('[models.worker]\nmodel = "openrouter/old"\n', True),
+    ],
+    ids=["no-table", "no-model", "model"],
+)
+def test_a_missing_default_names_the_worker_table_only_when_it_holds_a_model(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, worker: str, renames: bool
 ) -> None:
-    """The refusal told the operator to rename a block created only by the flag."""
+    """The refusal said to rename a table that only `--model` created, or one without a model."""
     repo = tmp_path / "repo"
     child_env.init_repo(repo)
     monkeypatch.setenv("AGENT6_ALLOW_ROOT", "1")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     config = paths.global_config_path()
     config.parent.mkdir(parents=True)
-    original = _GLOBAL.partition("[models.default]")[0]
-    if worker:
-        original += '[models.worker]\nmodel = "openrouter/old"\n'
+    original = _GLOBAL.partition("[models.default]")[0] + worker
     config.write_text(original)
     result = subprocess.run(
         [spawn.agent6_exe(), "run", "--model", "openrouter/m", "task"],
@@ -346,7 +352,7 @@ def test_model_flag_does_not_invent_a_worker_block(
         "ERROR: No models.default.model configured. Run `agent6 model default PROVIDER/MODEL`"
         ' or add a [models.default] block with model = "PROVIDER/MODEL".'
     )
-    if worker:
+    if renames:
         expected += (
             " [models.worker] is an optional override, not the default;"
             " rename [models.worker] to [models.default] to keep it as the baseline."

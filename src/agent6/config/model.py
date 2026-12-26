@@ -849,7 +849,7 @@ class Config(pydantic.BaseModel):
             legacy = (
                 " [models.worker] is an optional override, not the default;"
                 " rename [models.worker] to [models.default] to keep it as the baseline."
-                if self.models.worker is not None
+                if self.models.worker is not None and self.models.worker.model
                 else ""
             )
             raise validation.ConfigError(
