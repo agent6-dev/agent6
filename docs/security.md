@@ -46,6 +46,7 @@ The holds below describe the local jail, `full` and `partial` `sandbox.isolation
       A machine tool also gets `AGENT6_MACHINE_DATA_DIR` when the machine has a data directory.
       A jailed MCP server's base drops `DISPLAY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, and `XDG_RUNTIME_DIR` (`curated_env(desktop=False)`)
     - `full` `sandbox.isolation` does not expose them; under `sandbox.network = "host"` a daemon on an abstract unix socket (an X server) is scoped out on Landlock ABI 6 and reachable below it, warned
+- An MCP server with `mcp.servers.<name>.sandbox.unconfined = true` runs on the host with your rights and works in the workspace, where a jailed command can change what it reads and runs: the jail does not bound a session that can call it
 
 ## Defense layers
 

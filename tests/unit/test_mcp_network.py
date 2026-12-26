@@ -175,8 +175,8 @@ def test_a_server_agent6_does_not_jail_gets_no_network_warning(
     assert mgr is not None
     mgr.close()
     err = capsys.readouterr().err
-    assert "WARNING: MCP server 'jailed'" in err  # the jailed sibling still degrades
-    assert "WARNING: MCP server 's'" not in err
+    assert "WARNING: MCP server 'jailed' uses the host network" in err  # the sibling degrades
+    assert "MCP server 's' uses the host network" not in err
 
 
 @pytest.mark.parametrize("value", ["auto", "session", "host"])  # the shared words

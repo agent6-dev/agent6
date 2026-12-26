@@ -95,7 +95,9 @@ def _mcp_lines(
         elif (policy := session_setup.mcp_server_policy(cfg, root, selected, srv)) is None:
             where = "spawned UNCONFINED"
             confinement = (
-                "the whole filesystem and network (mcp.servers.*.sandbox.unconfined = true)"
+                "the whole filesystem and network, with your rights; a jailed command can change"
+                " what it reads and runs in the workspace"
+                f" (mcp.servers.{name}.sandbox.unconfined = true)"
             )
         else:
             where = "spawned in the jail"

@@ -787,6 +787,7 @@ def start_mcp_manager_if_enabled(
         for s in roster.starts
     ]
     _warn_servers_that_keep_the_network(roster, isolation, reporter=reporter)
+    _warn_servers_outside_the_jail(roster, isolation, reporter=reporter)
     manager = mcp_client.MCPManager.start(configs, logger=reporter.err, session_net=session_net)
     if events is not None:
         for failure in manager.failures:
@@ -806,6 +807,32 @@ def start_mcp_manager_if_enabled(
                 )
             )
     return manager
+
+
+def _warn_servers_outside_the_jail(
+    roster: mcp_roster.Roster, isolation: kinds.IsolationLevel, *, reporter: app_reporter.Reporter
+) -> None:
+    """Warn per server that `unconfined = true` starts outside the jail, naming the cost.
+
+    The server works in the workspace, which jailed commands write.
+
+    Args:
+        roster: The servers selected for startup.
+        isolation: The resolved isolation level; `none` jails nothing, and its start says so.
+        reporter: Where the warnings go.
+    """
+    if isolation == "none":
+        return
+    for server in sorted(roster.starts, key=lambda s: s.name):
+        sandbox = server.entry.sandbox
+        if sandbox is not None and sandbox.unconfined:
+            name = server.name
+            reporter.warn(
+                f"MCP server {name!r} runs on this host with your rights, outside the jail"
+                f" (mcp.servers.{name}.sandbox.unconfined = true). It works in this workspace,"
+                " where a jailed command can change what it reads and runs, so the jail does not"
+                " bound a session that can call it."
+            )
 
 
 def _warn_servers_that_keep_the_network(
