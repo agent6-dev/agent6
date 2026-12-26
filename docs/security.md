@@ -379,6 +379,7 @@ They then search the folders in this list that exist and are not already on `PAT
 Under `partial` and `full`, commands see a folder only if a grant or a `sandbox.tool_paths` folder covers it.
 Both keep any other folder off the commands' `PATH`.
 A run warns once at startup for each existing `PATH` folder the sandbox leaves out, except `/snap/bin` and `/var/lib/snapd/snap/bin`: snap programs do not start in a jail.
+It does not name a folder that `sandbox.hide_paths` hides.
 A hand-made link in the folders from `/usr/local/bin` to `/snap/bin` needs its target's folder in `sandbox.tool_paths`; `agent6 check sandbox` lists such links.
 
 Start agent6 from a shell where the tool is active.
