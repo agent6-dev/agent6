@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from agent6 import kinds
-from agent6.app.machine import run, state_configs
+from agent6.app.machine import agent, run, state_configs
 from agent6.config import model as config_model
 from agent6.machine import contracts, execution, live_world, semantics
 from agent6.machine import engine as machine_engine
@@ -1797,6 +1797,55 @@ def test_keep_state_logs_minus_one_disables_pruning(tmp_path: pathlib.Path) -> N
             contracts.AgentRequest(prompt="x", timeout_s=1.0, state_name="s", step_seq=seq)
         )
     assert len(list(states_root.iterdir())) == 5
+
+
+def _start_state(instance: pathlib.Path, name: str, *, asked: str = "") -> None:
+    """Write a state folder, with the id of the one question it asked."""
+    folder = instance / "states" / name
+    folder.mkdir(parents=True)
+    row = {"type": "question.prompt", "id": asked} if asked else {}
+    (folder / "logs.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+
+def _starts(instance: pathlib.Path, step: int, *, keep: int) -> int:
+    """Start state `s` at a step and return the number that its first question takes."""
+    world = live_world.LiveWorld(
+        cwd=instance,
+        journal=machine_journal.MachineJournal(instance),
+        state_log_root=instance / "states",
+        keep_state_logs=keep,
+    )
+    log = world._state_log("s", step)
+    assert log is not None
+    return agent._first_question(instance, log)
+
+
+@pytest.mark.parametrize("keep", [50, 2, 1])
+def test_a_state_does_not_ask_under_an_id_that_a_crashed_start_used(
+    tmp_path: pathlib.Path, keep: int
+) -> None:
+    """The folder that a crash retired was pruned first, and its state asked `question-1` again.
+
+    A front-end names a question by the state's folder and the id, so the second question took
+    the first one's answer.
+    """
+    for step in range(54):
+        _start_state(tmp_path, f"{step:04d}-s")
+    crashed = "crashed-2026-12-24T100000Z-0054-s", "crashed-2026-12-24T110000Z-0054-s"
+    _start_state(tmp_path, crashed[0], asked="question-1")
+    _start_state(tmp_path, crashed[1])
+
+    assert _starts(tmp_path, 54, keep=keep) == 2
+    left = sorted(p.name for p in (tmp_path / "states").iterdir())
+    # Both folders of the step stay, over the limit where it is lower.
+    assert left[-2:] == list(crashed) and len(left) == max(keep - 1, 2)
+
+    # A later step prunes them, the oldest start of the step first.
+    _start_state(tmp_path, "0054-s")
+    _starts(tmp_path, 55, keep=3)
+    assert sorted(p.name for p in (tmp_path / "states").iterdir()) == ["0054-s", crashed[1]]
+    _starts(tmp_path, 56, keep=1)
+    assert not list((tmp_path / "states").iterdir())
 
 
 def test_per_state_log_disabled_without_root(tmp_path: pathlib.Path) -> None:

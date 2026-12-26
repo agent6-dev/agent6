@@ -12,6 +12,7 @@ import contextlib
 import dataclasses
 import json
 import pathlib
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -30,29 +31,36 @@ __all__ = ["LiveWorld", "ToolPolicyFactory"]
 ToolPolicyFactory = Callable[[str, tuple[str, ...], float, tuple[str, ...]], kinds.JailPolicy]
 
 
-def _state_log_seq(p: pathlib.Path) -> int:
-    """Return the seq of a `<seq>-<state>` log dir name, so the sort is numeric."""
-    prefix = p.name.split("-", 1)[0]
-    return int(prefix) if prefix.isdigit() else -1
+# `<seq>-<state>`, or `crashed-<timestamp>-<seq>-<state>` once a crash retired it.
+_STATE_LOG_DIR = re.compile(r"(crashed-\d+-\d+-[^-]+-)?(\d+)-")
 
 
-def _prune_state_logs(root: pathlib.Path, *, keep: int) -> None:
+def _state_log_order(p: pathlib.Path) -> tuple[int, bool, str]:
+    """Return the sort key of a state's log dir: by seq, then the retired starts, oldest first."""
+    match = _STATE_LOG_DIR.match(p.name)
+    return (int(match[2]), not match[1], p.name) if match else (-1, True, p.name)
+
+
+def _prune_state_logs(root: pathlib.Path, *, keep: int, step: int) -> None:
     """Keep the newest per-state log dirs, leaving room for the one about to be written.
 
-    Best effort; the journal keeps the full history regardless.
+    Best effort; the journal keeps the full history regardless. The dirs of the step about to run
+    stay whatever the limit: they hold the question ids that its earlier starts used.
 
     Args:
         root: The per-state log root.
         keep: The number to keep, including the next; -1 prunes nothing.
+        step: The seq of the step about to run.
     """
     if keep <= 0:
         return
     try:
-        dirs = sorted((p for p in root.iterdir() if p.is_dir()), key=_state_log_seq)
+        dirs = sorted((p for p in root.iterdir() if p.is_dir()), key=_state_log_order)
     except OSError:
         return
     for stale in dirs[: max(0, len(dirs) - keep + 1)]:
-        shutil.rmtree(stale, ignore_errors=True)
+        if _state_log_order(stale)[0] != step:
+            shutil.rmtree(stale, ignore_errors=True)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -187,7 +195,7 @@ class LiveWorld:
         """
         if self.state_log_root is None or not state:
             return None
-        _prune_state_logs(self.state_log_root, keep=self.keep_state_logs)
+        _prune_state_logs(self.state_log_root, keep=self.keep_state_logs, step=step_seq)
         return self.state_log_root / f"{step_seq:04d}-{state}" / layout.LOGS_NAME
 
     def now(self) -> float:

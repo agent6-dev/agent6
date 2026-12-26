@@ -55,8 +55,8 @@ def highest_question_number(logs_path: pathlib.Path) -> int:
 def carried_questions(logs_path: pathlib.Path) -> CarriedQuestions:
     """Read the journal's questions for the execution that resumes.
 
-    A question agent6 asked outside an execution (the start gate) is left out: nothing
-    delivers its answer.
+    A question agent6 asked outside an execution (the start gate) is not carried: nothing
+    delivers its answer. The number of its id is taken all the same.
 
     Args:
         logs_path: The session journal.
@@ -76,9 +76,6 @@ def carried_questions(logs_path: pathlib.Path) -> CarriedQuestions:
 
     state = viewmodel_state.fold_session(rows())
     asked = [q for q in state.questions if not q.from_harness]
-    numbers = [
-        int(match.group(1)) for q in asked if (match := re.fullmatch(r"question-(\d+)", q.id))
-    ]
 
     def questions(prompt: state_types.QuestionPrompt) -> tuple[schema.UserQuestion, ...]:
         return tuple(
@@ -86,7 +83,7 @@ def carried_questions(logs_path: pathlib.Path) -> CarriedQuestions:
         )
 
     return CarriedQuestions(
-        next_number=max(numbers, default=0) + 1,
+        next_number=highest_question_number(logs_path) + 1,
         pending=tuple(
             operator_prompts.QuestionRequest(q.id, questions(q), None, wait=q.wait)
             for q in asked

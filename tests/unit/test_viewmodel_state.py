@@ -1621,7 +1621,7 @@ def test_a_question_outside_an_execution_is_nobodys_to_answer_later(tmp_path: pa
     assert session_log.scan_session_log(log).pending_questions == 0
     assert viewmodel_state.pending_questions(tmp_path) == ()
     carried = resume_questions.carried_questions(log)
-    assert (carried.pending, carried.next_number) == ((), 1)
+    assert (carried.pending, carried.next_number) == ((), 2)  # its id is taken all the same
     process.write_worker_pid(tmp_path, os.getpid())
     assert [q.id for q in viewmodel_state.pending_questions(tmp_path)] == ["question-1"]
     assert resume_questions.carried_questions(log).pending == ()
