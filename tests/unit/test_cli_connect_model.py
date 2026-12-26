@@ -19,7 +19,8 @@ import httpx2
 import pytest
 
 from agent6 import paths
-from agent6.config import provider_config, secret_store
+from agent6.app.session import setup as session_setup
+from agent6.config import layer, provider_config, secret_store
 from agent6.models import cache
 from agent6.providers import oauth, oauth_chatgpt, oauth_protocol, provider_types, transport
 from agent6.ui.cli import common, connect_oauth
@@ -778,23 +779,32 @@ def test_model_piped_without_model_lists_the_catalog(
     )
 
 
-def test_model_set_warns_when_the_provider_has_no_key(
+@pytest.mark.parametrize(
+    ("entry", "refused"),
+    [
+        ('backend = "anthropic"', True),
+        ('backend = "openai"\nbase_url = "https://x/v1"\napi_key_env = "UNSET_KEY"', True),
+        ('backend = "openai"\nbase_url = "http://localhost:11434/v1"', False),
+    ],
+    ids=["anthropic", "api_key_env", "keyless"],
+)
+def test_model_set_warns_when_a_run_refuses_the_missing_key(
     iso: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
+    entry: str,
+    refused: bool,
 ) -> None:
-    # A configured but keyless provider is valid config; the warning names the first run's refusal.
-    (tmp_path / "g" / "agent6").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "g" / "agent6" / "config.toml").write_text(
-        '[providers.anthropic]\nbackend = "anthropic"\n', encoding="utf-8"
-    )
-    monkeypatch.setattr("agent6.config.secret_store.resolve_api_key", _key_stub(None))
-    rc = cli_entry.main(["model", "worker", "anthropic/claude-x"])
-    assert rc == 0
+    """A keyless endpoint, which a run accepts, drew a warning about its missing key."""
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True)
+    config.write_text(f"[providers.p]\n{entry}\n", encoding="utf-8")
+    monkeypatch.setattr("agent6.models.cache.list_models", _models_stub([]))
+    assert cli_entry.main(["model", "default", "p/m"]) == 0
     err = capsys.readouterr().err
-    assert err.startswith("[agent6] WARNING: provider 'anthropic' has no stored API key")
-    assert "agent6 connect" in err
+    refusal = session_setup.check_provider_keys(layer.load_effective(pathlib.Path.cwd()).config)
+    assert (refusal is not None) is refused
+    assert err == (f"[agent6] WARNING: {refusal}\n" if refused else "")
 
 
 def test_model_set_stays_quiet_when_the_key_resolves(
@@ -810,7 +820,7 @@ def test_model_set_stays_quiet_when_the_key_resolves(
     monkeypatch.setattr("agent6.config.secret_store.resolve_api_key", _key_stub("sk-x"))
     rc = cli_entry.main(["model", "worker", "anthropic/claude-x"])
     assert rc == 0
-    assert "note:" not in capsys.readouterr().err
+    assert capsys.readouterr().err == ""
 
 
 def test_model_set_requires_the_provider_before_an_openrouter_slug(

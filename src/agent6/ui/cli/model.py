@@ -169,13 +169,9 @@ def _warn_unusable_provider(config_paths: tuple[pathlib.Path, ...], provider: st
         return
     if entry.auth_style == "none" or entry.token_command:
         return
-    if secret_store.resolve_api_key(provider, entry.api_key_env) is None:
-        remedy = (
-            f"export {entry.api_key_env} or run `agent6 connect`"
-            if entry.api_key_env
-            else "run `agent6 connect`"
-        )
-        common.warn(f"provider {provider!r} has no stored API key; {remedy} before using it.")
+    key = secret_store.resolve_api_key(provider, entry.api_key_env)
+    if (err := session_setup.key_refusal(provider, entry, key)) is not None:
+        common.warn(err)
 
 
 def _read_route(
