@@ -115,6 +115,9 @@ OVERLAY_INIT_SCRIPT = r"""
 })();
 """
 
+# Hides the cursor and the toast while a still is taken.
+BARE_STYLE = "#__a6_cursor, #__a6_toast { visibility: hidden }"
+
 
 # Whether the narration banner is drawn. Mutated, never rebound, so every
 # call site sees main()'s choice without a `global` statement.
@@ -279,11 +282,9 @@ def drive(page: Page, base: str, mode: str, t0: float, shot: Path | None = None)
     click(page, ".item", label="Open a run", settle=1100)
     page.wait_for_selector(".conv .ci")
     if shot is not None:  # the curated web still for the README cover (make_cover.py):
-        # taken BEFORE the narration toast so neither it nor the cursor is baked in.
-        page.evaluate("document.getElementById('__a6_cursor').style.visibility = 'hidden'")
+        # without the cursor and the toast.
         page.wait_for_timeout(400)
-        page.screenshot(path=str(shot))
-        page.evaluate("document.getElementById('__a6_cursor').style.visibility = ''")
+        page.screenshot(path=str(shot), style=BARE_STYLE)
     toast(page, "A run: the conversation, task graph, tools, budget")
     page.wait_for_timeout(1400)
     scroll_card(page, ".card-conv .conv-box", 400, wait=1600)
@@ -502,9 +503,7 @@ def drive_workflow(
     page.wait_for_selector(".item")
     page.wait_for_timeout(500)
     if shot is not None:  # the poster, without the cursor
-        page.evaluate("document.getElementById('__a6_cursor').style.visibility = 'hidden'")
-        page.screenshot(path=str(shot))
-        page.evaluate("document.getElementById('__a6_cursor').style.visibility = ''")
+        page.screenshot(path=str(shot), style=BARE_STYLE)
     ready = time.monotonic() - t0
     starts = [ready]
     for _title, stop in WORKFLOW_PARTS:
