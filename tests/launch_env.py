@@ -17,7 +17,7 @@ import pytest
 from agent6 import kinds, paths
 from agent6.app import stamps
 from agent6.app.parallel import launch as child_launch
-from agent6.sessions import layout, manifest
+from agent6.sessions import child_dispatch, layout, manifest
 
 FINISH: tuple[str, dict[str, Any]] = ("finish_session", {"summary": "Local child completed."})
 
@@ -140,7 +140,10 @@ def scripted_provider(
 def dispatched(
     session_dir: pathlib.Path, *, parent: str, parent_answers: bool, number: int = 1
 ) -> None:
-    """Record a written session as another's child: its manifest and its parent's launch file.
+    """Record a written session as another's child, as its parent's dispatch leaves it.
+
+    The manifest places the child; the launch file and the running dispatch record are the
+    parent's.
 
     Args:
         session_dir: The child's session dir.
@@ -176,6 +179,24 @@ def dispatched(
             parent_answers=parent_answers,
         ),
     )
+    child = child_dispatch.ChildRecord(
+        session_id=session_dir.name,
+        number=number,
+        task=f"task of {session_dir.name}",
+        submitted=True,
+        reported=True,
+    )
+    record = child_dispatch.DispatchRecord(
+        identity=group,
+        source="model",
+        owner="exec-1",
+        turn=1,
+        base="a" * 40,
+        spec="",
+        children=(child,),
+        state="running",
+    )
+    child_dispatch.write_record(session_dir.with_name(parent), record, now=0.0)
 
 
 def mark_child(

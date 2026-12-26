@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent6.sessions import child_dispatch, process
+from agent6.sessions import process
 from agent6.ui.cli import console_render, sessions_children
 from agent6.ui.tui import dashboard_children
 from agent6.viewmodel import children, transcript, transcript_style
@@ -148,21 +148,6 @@ def test_the_childs_row_shows_its_status_and_no_word_of_the_question(
         (runs / name / "logs.jsonl").write_text(journal, encoding="utf-8")
         process.write_worker_pid(runs / name, os.getpid())
     launch_env.dispatched(runs / CHILD, parent="atlas", parent_answers=True)
-    record = child_dispatch.DispatchRecord(
-        identity="atlas-p1",
-        source="model",
-        owner="exec-1",
-        turn=1,
-        base="a" * 40,
-        spec="",
-        children=(
-            child_dispatch.ChildRecord(
-                session_id=CHILD, number=1, task="write the port", submitted=True, reported=True
-            ),
-        ),
-        state="running",
-    )
-    child_dispatch.write_record(runs / "atlas", record, now=at)
 
     (row,) = children.children_of(runs / "atlas")
     assert row.status_label == status

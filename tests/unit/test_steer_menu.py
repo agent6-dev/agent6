@@ -802,6 +802,17 @@ def test_pause_menu_continuation_aligns_with_task(
     assert original.index("original task") == continued.index("continued:")
 
 
+def test_pause_menu_of_a_parent_holds_no_question_its_model_answers(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The parent's journal names the child's question; `/answer` offers the run's own alone."""
+    asked = {"type": "parallel.child_activity", "child": "c", "activity": "asked"}
+    rows = [{"type": "session.start", "mode": "run"}, {**asked, "detail": "question-1"}]
+    (tmp_path / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/answer", ""])) == ""
+    assert capsys.readouterr().out == "[agent6] no pending question\n"
+
+
 def test_pause_menu_answer_asks_a_pending_question_on_the_terminal(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

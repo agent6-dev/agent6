@@ -343,6 +343,14 @@ def parent_can_answer(session_dir: pathlib.Path, prompt: state_types.QuestionPro
     return json_shape.is_object(launch) and launch.get("parent_answers") is True
 
 
+def waits_on_parent(session_dir: pathlib.Path) -> bool:
+    """Return whether a session is paused on a question its parent's model can answer."""
+    return any(
+        prompt.blocking and parent_can_answer(session_dir, prompt)
+        for prompt in session_state.pending_questions(session_dir)
+    )
+
+
 def _machine_sets(
     state_dir: pathlib.Path, folds: Folds, journals: set[pathlib.Path]
 ) -> list[OpenSet]:

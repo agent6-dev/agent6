@@ -654,3 +654,52 @@ def test_attach_prompts_for_no_queued_or_carried_question(tmp_path: pathlib.Path
     fe.react({**queued, "id": "question-3"})
     fe.react({"type": "question.prompt", "id": "question-4", "questions": [{"question": "b?"}]})
     assert handled == ["question-4"]
+
+
+@pytest.mark.parametrize("at_attach", [True, False], ids=["open at attach", "asked later"])
+def test_attach_asks_a_childs_question_at_the_child_and_not_at_its_parent(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, at_attach: bool
+) -> None:
+    """A question that goes to the parent's model takes no terminal but the one on the child.
+
+    The parent's journal names it and asks nothing; a child's approval still prompts there.
+    """
+    parent, child = tmp_path / "parent", tmp_path / "parent-p1-l1"
+    asked: dict[str, Any] = {
+        "type": "parallel.child_activity",
+        "child": child.name,
+        "activity": "asked",
+        "detail": "question-1",
+    }
+    waiting: dict[str, Any] = {
+        "type": "question.prompt",
+        "id": "question-1",
+        "questions": [{"question": "Which DB?"}],
+    }
+    put: list[str] = []
+
+    def questioner(questions: tuple[Any, ...], **_k: object) -> tuple[str, ...]:
+        put.extend(q.question for q in questions)
+        return ("pg",)
+
+    monkeypatch.setattr(interact, "default_stdin_questioner", questioner)
+    monkeypatch.setattr(interact, "default_stdin_approver", _typist("yes", put))
+    ends: dict[pathlib.Path, plan_watch._CliFrontEnd] = {}
+    for session, row in ((parent, asked), (child, waiting)):
+        session.mkdir()
+        log = session / "logs.jsonl"
+        _write_log(log, [{"type": "session.start"}, *([row] if at_attach else [])])
+        process.write_worker_pid(session, os.getpid())
+        ends[session] = plan_watch._CliFrontEnd(session, _view())
+        for event in ends[session].open_prompts_at_attach(log):
+            ends[session].handle(event)
+        if not at_attach:
+            _append_log(log, row)
+        _follow(ends[session], log)
+        assert put == ([] if session == parent else ["Which DB?"])
+    assert ipc_questions.peek_question_answers(child, "question-1") == ("pg",)
+
+    relayed = f"[attempt 1 {child.name}] Allow run_command: ls"
+    ends[parent].react({"type": "approval.prompt", "id": "approval-1", "prompt": relayed})
+    assert put[1:] == [relayed]
+    assert ipc_approvals.answer_written(parent, "approval-1")

@@ -50,6 +50,7 @@ from agent6.ui.tui import (
 )
 from agent6.viewmodel import format
 from agent6.viewmodel import listing as viewmodel_listing
+from agent6.viewmodel import questions as viewmodel_questions
 from agent6.viewmodel.session import status as session_status
 
 # The poll cadence, the web hub's, so a session that ends while watched stops reading as running.
@@ -272,15 +273,22 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self.action_refresh()
 
     def _announce(self, rows: dict[str, viewmodel_listing.SessionSummary]) -> None:
-        """Toast and desktop-notify a session that started waiting or ended since the last poll."""
+        """Toast and desktop-notify a session that started waiting or ended since the last poll.
+
+        A child whose question its parent's model can answer needs nobody.
+        """
         if self._statuses is not None:
-            for sid, summary in rows.items():
-                before = self._statuses.get(sid)
+            for session_dir in self._runs:
+                summary = rows[session_dir.name]
+                before = self._statuses.get(session_dir.name)
                 notice = attention_notice(before, summary) if before is not None else None
-                if notice is not None:
-                    title, body = notice
-                    self.app.notify(body or title, title=title, timeout=8.0)
-                    notify.desktop_notify(f"agent6: {title}", body)
+                if notice is None or (
+                    summary.status == "waiting" and viewmodel_questions.waits_on_parent(session_dir)
+                ):
+                    continue
+                title, body = notice
+                self.app.notify(body or title, title=title, timeout=8.0)
+                notify.desktop_notify(f"agent6: {title}", body)
         self._statuses = {sid: s.status for sid, s in rows.items()}
 
     def _poll(self) -> None:
