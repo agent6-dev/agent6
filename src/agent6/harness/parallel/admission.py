@@ -133,7 +133,7 @@ def cancel(
                 child=child.session_id, activity="never_started", detail=cause
             )
         )
-    if group.completed is not None:
+    if group.completed is not None and not children[0].submitted:
         dispatcher.write(group.completed)
         del dispatcher.open[group.record.identity]
         if group.completed.node_id:
@@ -155,6 +155,9 @@ def cancel(
         )
         group.children.append(child_records.StartedChild(child.session_id, future))
         group.record = group.record.with_child(child.model_copy(update={"end": end}))
+    if group.completed is not None:
+        # A refused submission follows the same restoration path as a watch that never started.
+        return
     group.children.sort(key=lambda c: group.record.child(c.session_id).number)
     group.record = dispatcher.charged(group.record, {})
     if dispatcher.budget is not None:

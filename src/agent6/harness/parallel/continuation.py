@@ -106,6 +106,9 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
     group = admission.enqueue(dispatcher, running, tasks, completed=record)
     admission.admit(dispatcher, group)
     if group.failure:
+        if group.children:
+            dispatcher.restored(group, [dispatcher.result_of(group.record, group.children[0])])
+            del dispatcher.open[record.identity]
         raise tool_errors.ToolError(f"child {session_id} could not continue: {group.failure}")
     if group.waiting:
         return f"[parallel] child {session_id}: continuation queued."

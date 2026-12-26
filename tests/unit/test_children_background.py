@@ -593,6 +593,36 @@ def test_cancel_waiting_continuation_restores_result(tmp_path: pathlib.Path) -> 
     dispatcher.close(3)
 
 
+@pytest.mark.parametrize("queued", [False, True])
+def test_refused_continuation_tells_the_parent(tmp_path: pathlib.Path, queued: bool) -> None:
+    """A deferred refusal restored the earlier result without telling the worker."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, children)
+    dispatcher.max_children = 1
+    conversation = loop_conversation.Conversation()
+    (sid,) = _start(dispatcher, ("", "first")).children
+    children.stop(sid)
+    dispatcher.settle(conversation, 2)
+    prior = dispatcher.record("root-p1")
+    if queued:
+        (busy,) = _start(dispatcher, ("", "busy")).children
+        assert "queued" in child_work.steer(dispatcher, sid, "try again")
+        children.end(busy)
+    dispatcher.child_spawner = mock.Mock(spec=children, side_effect=OSError("clone missing"))
+    if not queued:
+        with pytest.raises(tool_errors.ToolError, match="could not continue: clone missing"):
+            child_work.steer(dispatcher, sid, "try again")
+        assert not dispatcher.open
+    dispatcher.wait()
+    dispatcher.settle(conversation, 3)
+    assert dispatcher.record("root-p1").children == prior.children
+    assert not dispatcher.open and not dispatcher.settle(conversation, 4)
+    notice = f"child {sid} could not continue: clone missing. Its earlier result stands."
+    assert str(conversation.to_wire()).count(notice) == int(queued)
+
+
 def test_wait_accepts_queued_child_after_the_last_watch_ends(tmp_path: pathlib.Path) -> None:
     wf, children, graph = _listed_task(tmp_path)
     wf.parallel.max_children = 1
