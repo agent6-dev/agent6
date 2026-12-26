@@ -43,19 +43,19 @@ Budgets limit spending, tokens for unpriced calls, and supported subscription us
 
 The model can queue a question and keep working, or wait for your answer before it goes on.
 You answer from the CLI, terminal UI, browser UI, or editor.
-[Answer questions](usage.md#answer-a-parked-prompt)
+[Answer questions](usage.md#answer-questions-and-approvals)
 
 ### Verification and review
 
 The model can run a configured or inferred verification command; agent6 reports the result or marks the final tree unverified.
 Reviews the diff with a panel of models you configure and keeps each finding open until you resolve it.
-[Session findings](usage.md#session-findings)
+[Session findings](usage.md#review-and-findings)
 
 ### Resume and fork
 
 Saves conversations, tool activity, and Git checkpoints so you can inspect, resume, or fork a session from an earlier turn.
 Pinned instructions survive compaction; repository memory carries facts across runs.
-[Session recovery](usage.md#when-a-run-goes-wrong)
+[Session recovery](usage.md#resume-and-fork)
 
 ### Terminal, browser, and editor
 

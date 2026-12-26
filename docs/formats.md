@@ -1616,7 +1616,7 @@ Source: `ui.cli.sessions_show._cmd_status`.
 
 The end-of-run summary groups usage by provider/model route.
 The journal's `budget.update` event carries the cumulative totals above.
-The run-end block also prints session-wide worker cache use from `CacheUsage`, shared with the receipt; see [Session receipts](usage.md#session-receipts).
+The run-end block also prints session-wide worker cache use from `CacheUsage`, shared with the receipt; see [Session receipts](usage.md#review-and-findings).
 
 Source: `budget_summary.format_summary`.
 

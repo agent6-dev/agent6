@@ -20,7 +20,7 @@ CLI menus also check for unknown commands.
 - **next**: the end-of-session prompt, which refuses a lone slash word except `/undo` and `/exit`.
 
 A valid opening `/parallel` is text in a plan, an ask or a child's task.
-See [parallel task syntax and examples](usage.md#parallel-directive).
+See [parallel task syntax and examples](usage.md#worktrees-and-parallel-attempts).
 The editor offers `/parallel` only in a top-level run.
 The web composer withholds `/undo` when `git.control = "model"`.
 Use the name of an enabled skill in place of `/<skill>`.

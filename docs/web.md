@@ -81,15 +81,15 @@ The Conversation card opens at its end, every other card at its top.
 While a prompt waits and another card shows, a dot marks the menu button and its Conversation entry.
 In a composer, Enter sends and Shift+Enter types a new line; on a touch screen, Enter types the new line, and a button or Ctrl+Enter sends.
 In the Sessions or run composer, type `/` for commands and use the arrow keys to scroll through the choices.
-Type [`/parallel [SPEC --] TASK`](usage.md#parallel-directive) to preview the selector and child count for each task.
-For [path completion](usage.md#path-completion), press Tab, press Enter on a selected row or click a path.
-Paste or drop an image there, or press **Image…** on the entry's label line, to send [images with the message](usage.md#images-with-a-message); each shows above the entry with a button that removes it.
+Type [`/parallel [SPEC --] TASK`](usage.md#worktrees-and-parallel-attempts) to preview the selector and child count for each task.
+For [path completion](usage.md#files-and-images-in-a-message), press Tab, press Enter on a selected row or click a path.
+Paste or drop an image there, or press **Image…** on the entry's label line, to send [images with the message](usage.md#files-and-images-in-a-message); each shows above the entry with a button that removes it.
 
-On the run, machine and **Questions** pages, answers stay in a [draft](usage.md#drafts) until **Send**.
+On the run, machine and **Questions** pages, answers stay in a [draft](usage.md#answer-questions-and-approvals) until **Send**.
 The page saves after 600 milliseconds without input or when a field loses focus, then shows **Draft saved** beside **Send**.
 Sending an empty set opens a confirmation on **Cancel**.
 The **Questions** link counts the repository's open sets.
-Answer each in place, including [queued questions and those from ended runs](usage.md#answer-a-parked-prompt).
+Answer each in place, including [queued questions and those from ended runs](usage.md#answer-questions-and-approvals).
 
 A failure, a warning and Prune's undelete commands stay on screen until dismissed, the newest by Esc; any other message fades 4 seconds after it shows or after the pointer leaves it.
 A message that repeats one still on screen takes its place.
@@ -111,7 +111,7 @@ When the server stops answering, the Sessions and State machines lists, a sessio
 
 ### Sessions page
 
-- every session (mode, status, last activity, usage), newest activity first, a group's children folded under its row, each row carrying its [merge note](usage.md#a-rows-merge-note)
+- every session (mode, status, last activity, usage), newest activity first, a group's children folded under its row, each row carrying its [merge note](usage.md#review-and-findings)
 - a row's copy buttons copy its session id; a click elsewhere on the row opens the session
 - a run's row names its worktree and its branch while the branch exists; **Review…** fills the composer with `/review <branch>`, and **Merge…** merges the branch as `sessions merge` does when the run holds unmerged commits, after a confirm that names the unmerged runs that changed some of the same paths; on a conflict in a run with its own worktree it offers **Resume and resolve**, the `agent6 resume <id> --merge <branch>` that merges the base into the run's work for the run to resolve
 - the list is one Tab stop: ↑ ↓, Home and End move between rows, and Tab reaches the focused row's buttons; a Ctrl, Cmd, Shift or middle click on a row opens it as one on its title does, in a new tab or window
@@ -155,8 +155,8 @@ Start a machine on the State machines page and watch the current state stream, a
 - In **Findings**, choose **Resolve…**, pick a disposition and give a reason.
   The form keeps your reason and focus while the finding still accepts the same action.
   To request fixes for all eligible findings, choose **Fix all open…** or **Resume to fix all open…**.
-  Each [finding](usage.md#session-findings) links to its reviewed diff and file version.
-  A [rule source](usage.md#code-review-rules) link opens the recorded base-tree file, not the checkout.
+  Each [finding](usage.md#review-and-findings) links to its reviewed diff and file version.
+  A [rule source](usage.md#agentsmd) link opens the recorded base-tree file, not the checkout.
 - **Children** folds to one line in Details, such as `children: 1 merged, 1 retained, 1 running`.
   A finished child counts by what its parent did with its work, any other child by its status.
   On a phone, choose **Children** from **Widgets**.
@@ -307,7 +307,7 @@ Start a machine on the State machines page and watch the current state stream, a
 
 ## Receipts
 
-The Findings card's **Receipt** button opens a wide dialog with Testing, Review, Children and How to revert from the [recorded session evidence](usage.md#session-receipts); each child named links to its own view.
+The Findings card's **Receipt** button opens a wide dialog with Testing, Review, Children and How to revert from the [recorded session evidence](usage.md#review-and-findings); each child named links to its own view.
 **Ask a run to revert…** fills the Sessions page's new-work composer with a proposed task; it does not submit the task or run a git command.
 `GET /api/session/<id>/receipt` returns the same derived receipt as JSON.
 
@@ -374,13 +374,13 @@ curl -sN -H "$A" "localhost:7658/api/session/$id/events"     # SSE: a snapshot p
 - `GET /metrics` answers Prometheus text when `web.metrics_route = true`, with the web secret as the bearer, not the sign-in token ([telemetry export](cli.md#telemetry-export))
 - reads: `/api/server_metadata` (version and launch target), `/api/hub`, `/api/questions` (the open question sets), `/api/model_routes?mode=&preset=` (model choices, default and spend cap)
 - completion (`GET`):
-    - `/api/path/completion?q=&session=` lists [workspace paths](usage.md#path-completion) matching the text after `@`
+    - `/api/path/completion?q=&session=` lists [workspace paths](usage.md#files-and-images-in-a-message) matching the text after `@`
     - `/api/directive/completion/<kind>?session=` lists model routes for `models` or live child and unfinished command IDs for `running` (only in a session)
     - `/api/config/completion/<key>?provider=<name>` lists config values with an optional provider filter
 - config reads: `/api/config`, `/api/config/entry_tables` and `/api/config/reviewer_choices`
 - session reads: `/api/session/<id>` (what `attach --json` prints; `?commit=<sha>` folds up to that commit) with `/conversation` (`?recent=1` reads the live conversation tail), `/restate`, `/diff` (`?sha=&cumulative=1`), `/events`, `/receipt`, `/findings`, `/merge` (merge preview) and `/resume_defaults?preset=`
 - reviews: `/api/reviews/<panel_id>` with `/diff` and `/file`
-- [draft answers](usage.md#drafts): `/api/session/<id>/draft?id=` and `/api/machine/<name>/draft?id=&state=`
+- [draft answers](usage.md#answer-questions-and-approvals): `/api/session/<id>/draft?id=` and `/api/machine/<name>/draft?id=&state=`
 - machine reads: `/api/machine/<name>` with `/reasoning`, `/conversation` and `/events`, `/api/draft/<name>` with `/conversation`, `/diff` and `/events`
 - git reads, all of the repository the server runs in: `/api/git/refs`, `/api/git/graph` (`?refs=<full ref name or resolved sha>` repeated, `&limit=&skip=`), `/api/git/commit/<rev>`, `/api/git/compare?base=&head=`, `/api/git/diff?base=&head=&path=&old_path=`, `/api/git/search?q=`, `/api/git/worktree`
     - ref graph pages return `tips`, the resolved shas to pass as `refs` with the next `skip`. **Refresh** starts from live refs.
@@ -460,7 +460,7 @@ A missing preview or a cumulative request before import returns 422 with the rea
 `GET /api/session/<id>/findings` returns the shared review evidence and its `version`, with open finding rows.
 `?status=all` includes resolved rows.
 
-`POST /api/session/<id>/findings/<finding-id>/{fix,resolve,reopen}` calls the same application path as the [CLI finding actions](usage.md#session-findings).
+`POST /api/session/<id>/findings/<finding-id>/{fix,resolve,reopen}` calls the same application path as the [CLI finding actions](usage.md#review-and-findings).
 Fix builds steering text from stored evidence, never a request-supplied instruction.
 Resolve and Reopen validate reasons and duplicate references before writing.
 The [finding action format](formats.md#findingaction) defines concurrency checks and idempotency.

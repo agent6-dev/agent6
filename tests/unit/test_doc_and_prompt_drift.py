@@ -148,17 +148,17 @@ def test_security_holds_has_one_line_per_boundary() -> None:
 
 
 def test_jail_instructions_and_protocol_have_linked_owners() -> None:
-    """A refusal or a hand-back leads to Usage; the channel contract lives in Architecture."""
+    """A refusal leads to Usage, a hand-back to Configuration, the channel to Architecture."""
     docs = REPO / "docs"
     sandbox = (docs / "security.md").read_text().split("### 2. Sandbox")[1].split("### 3.")[0]
     usage = (docs / "usage.md").read_text()
     recovery = usage.split("## Carry your state with the workspace")[1].split("\n## ")[0]
     assert "a pack you did not make" in recovery and "extra_read_paths" in recovery
     assert "usage.md#carry-your-state-with-the-workspace" in sandbox
-    commands = usage.split("### Command check-in")[1].split("\n#")[0]
-    for term in ("command_checkin_s", "background_id", "600", "timed_out", "124"):
-        assert term in commands
-    assert "usage.md#command-check-in" in sandbox
+    config = (docs / "config.md").read_text().splitlines()
+    (checkin,) = [line for line in config if line.startswith("| `command_checkin_s` |")]
+    assert "600 s" in checkin
+    assert "[Command check-in](config.md#harness)" in sandbox
     architecture = (docs / "architecture.md").read_text()
     protocol = architecture.split("## Jail supervisor protocol")[1].split("\n## ")[0]
     for term in ("one serving launcher", "nonblocking", "cancel", "EOF", "/dev/null", "stderr"):
@@ -265,7 +265,7 @@ def test_usage_names_an_offered_approval_label() -> None:
     from agent6.ui import keymap
 
     usage = (REPO / "docs/usage.md").read_text()
-    section = usage.split("## Answer a parked prompt", 1)[1].split("###", 1)[0]
+    section = usage.split("## Answer questions and approvals", 1)[1].split("\n## ", 1)[0]
     (label,) = [a.label for a in keymap.offered(ipc.SCOPE_ANSWERS) if a.answer == "session"]
     assert f'offered label, for example "{label}"' in section
 

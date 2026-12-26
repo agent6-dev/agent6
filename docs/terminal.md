@@ -24,9 +24,9 @@ At 140 columns or more the table adds a run's branch.
 For a non-live run with a branch, `R` opens the composer with `/review <branch>`.
 Before `m` merges a run, the confirmation names up to four other ended, unmerged runs that changed some of the same paths, excluding attempts this run ranked out.
 On a conflict in a run with its own worktree, the hub offers **Resume and resolve**: `agent6 resume <id> --merge <branch>`, which merges the base into the run's work for the run to resolve.
-Type [`/parallel [SPEC --] TASK`](usage.md#parallel-directive) to preview the selector and child count for each task.
+Type [`/parallel [SPEC --] TASK`](usage.md#worktrees-and-parallel-attempts) to preview the selector and child count for each task.
 A session that starts waiting on an answer or ends is announced with a toast and a desktop notification (`notify-send`, when present).
-**View > Questions** lists every open question set of the repository; Enter answers the selected one ([drafts](usage.md#drafts)).
+**View > Questions** lists every open question set of the repository; Enter answers the selected one ([drafts](usage.md#answer-questions-and-approvals)).
 
 ![The hub](screenshots/out/01-hub.png)
 
@@ -49,7 +49,7 @@ Use `Up` if your terminal sends `Shift+Enter` as `Enter`.
 `Esc` or `Ctrl+K` returns to the hub if you opened the run there; otherwise it closes the view.
 The composer takes [slash commands](slash-commands.md).
 Tab completes model ids in a `/parallel` spec.
-Tab accepts a [path completion](usage.md#path-completion) in the session and new-session composers.
+Tab accepts a [path completion](usage.md#files-and-images-in-a-message) in the session and new-session composers.
 On an ended child, and on an ended run whose worktree is gone or whose manifest cannot be read, the composer says why, as `agent6 sessions show` does; Enter resumes nothing and **Run > Resume this session** is dimmed.
 **Run > Fork this session** continues a child in a worktree of its own.
 When the manifest cannot be read, **Run > Fork this session** is dimmed too, as is the hub's **Merge selected run…** for it.
@@ -63,7 +63,7 @@ When the manifest cannot be read, **Run > Fork this session** is dimmed too, as 
   While watching a machine, use **Machine > Answer a question…**.
   If someone answers elsewhere, Esc closes the notice.
 - Pick an option or type an answer.
-  The dialog saves a [draft](usage.md#drafts) after 500 milliseconds without input.
+  The dialog saves a [draft](usage.md#answer-questions-and-approvals) after 500 milliseconds without input.
   Esc keeps the draft and closes the dialog.
   `Ctrl+S` sends the answers, with a confirmation if all are empty.
   Enter alone sends nothing when all fields are empty.
@@ -110,13 +110,13 @@ The task graph for a selected commit is read-only.
 Open Findings from the hub's View menu (`v`) or the run dashboard's View menu or command palette (`Ctrl+P`, then `Findings`).
 
 Press `f` to request a fix for the selected finding or `F` for **Fix all open**.
-See [finding actions](usage.md#session-findings) and [code-review rules](usage.md#code-review-rules).
+See [finding actions](usage.md#review-and-findings) and [code-review rules](usage.md#agentsmd).
 
 ![The findings screen](screenshots/out/06-findings.png)
 
 ## Receipts
 
-Open **Receipt** (`e`) from the Findings screen to inspect [recorded evidence](usage.md#session-receipts).
+Open **Receipt** (`e`) from the Findings screen to inspect [recorded evidence](usage.md#review-and-findings).
 
 **Ask a run to revert…** opens a proposed task for you to review and submit.
 

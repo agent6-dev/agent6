@@ -94,7 +94,7 @@ flowchart TD
 - Only the pre-call write also writes `checkpoints/<NNNN>.json`, so `fork --at-turn N` has one meaning.
 - `agent6 resume` rehydrates from `loop_state.json`, and `agent6 fork --at-turn N` materializes the matching checkpoint.
 - `turn_in_flight.json` records a turn's tool calls, and each result that returned, while they dispatch.
-- Snapshots, checkpoints and in-flight results keep [saved output](usage.md#compaction) references off the provider wire.
+- Snapshots, checkpoints and in-flight results keep [saved output](security.md#saved-outputs) references off the provider wire.
   A fork copies the files its checkpoint names.
 - A resume after a stop or a crash during dispatch runs none of that turn's calls again.
   The model gets the results that returned, and one line for each other call saying it was interrupted.
@@ -103,7 +103,7 @@ flowchart TD
 
 - `harness/verify/gate.py` schedules automatic verification according to `harness.verify.when`.
 - The harness's run goes through the same dispatcher path as the model's `run_verify_command`, approvals included.
-- A pytest gate that overruns `harness.verify.timeout_s` can re-run scoped to the tests nearest the run's diff (`harness/verify/scope.py`; [Verify timeouts](usage.md#verify-timeouts) lists the conditions).
+- A pytest gate that overruns `harness.verify.timeout_s` can re-run scoped to the tests nearest the run's diff (`harness/verify/scope.py`).
 - A failed gate returns the finish request to the model up to `harness.verify.retries` times.
 - In a plain run, after a green verify or an editing step, `harness.settled_notice_after_turns` idle turns draw one nudge saying `finish_session` ends the run; progress or a command restarts the count.
 - `evidence.VerificationEvidence` records each attempt with its command, scope, before and after trees and outcome.
@@ -124,7 +124,7 @@ flowchart TD
 - Files untracked at start are the operator's: the run records them in `untracked-at-start` and never commits them.
 - Uncommitted changes to tracked files follow `[git].dirty_tree` at a run's start and on a resume (`app/resume_tree.py`).
 - `app/resume_chain.py` decides where a resumed run's chain continues from after a merge.
-- [Git](security.md#7-git), [`[git]`](config.md#git) and [When a run goes wrong](usage.md#when-a-run-goes-wrong) state the rules.
+- [Git](security.md#7-git), [`[git]`](config.md#git) and [Resume and fork](usage.md#resume-and-fork) state the rules.
 
 ## The curator and its locks
 
@@ -358,7 +358,7 @@ On Linux a spawn starts one command on the caller's own descriptors.
 - Retention never moves the operator's index, HEAD, visible branches or run chain.
 - `app/review/actions.py` owns Fix, Resolve and Reopen for every front-end, and live requests cross `sessions.ipc`.
 - `app.merge.execute_merge` enforces the merge guard for the CLI, the web, the TUI and auto-merge: an open grounded block refuses the merge unless `review.block_on = "none"`.
-- [Session findings](usage.md#session-findings), [`[review]`](config.md#review) and the [finding actions API](web.md#finding-actions-api) state the behaviour.
+- [Review and findings](usage.md#review-and-findings), [`[review]`](config.md#review) and the [finding actions API](web.md#finding-actions-api) state the behaviour.
 
 ## Parallel runs
 
@@ -407,7 +407,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 - The child bootstrap sends the launch refusal to the parent on stdout, separate from startup messages on stderr.
 - After a worker exits without reporting its start, the launcher checks for a start or model call in this execution's journal entries before undoing the launch.
 - A refused import leaves the clone in place.
-- [Children](usage.md#children), [Parallel children](security.md#10-parallel-children) and [`[harness.parallel]`](config.md#harnessparallel) state the behaviour.
+- [Worktrees and parallel attempts](usage.md#worktrees-and-parallel-attempts), [Parallel children](security.md#10-parallel-children) and [`[harness.parallel]`](config.md#harnessparallel) state the behaviour.
 
 ## Session state on disk
 
@@ -434,7 +434,7 @@ Work starts through `run --parallel`, a composer's `/parallel` directive, a live
 | `outputs/<sha256>.txt` | [saved outputs](security.md#saved-outputs) named by the SHA-256 of their UTF-8 bytes |
 | `pruned.json` | explicit artifact pruning time, file counts and last transcript sequence |
 | `worker.pid` | the worker process and its [execution id](formats.md#execution-stop), if recorded |
-| `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` the operator's unsent `<id>.draft` ([drafts](usage.md#drafts)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
+| `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` the operator's unsent `<id>.draft` ([drafts](usage.md#answer-questions-and-approvals)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
 | `frontends/` | one file per front-end registered to answer this run, named for its pid |
 | `review-actions/` | one request and one reply file per finding action (Fix, Resolve, Reopen) a surface put to the run |
 | `queue/` | the operator's queued tasks, standing goal and retirements (`/task`, `/standing`, `/retire`), read at the turn boundary |
@@ -487,7 +487,7 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
   The pause menu writes the session's own stop request through `ipc.request_live_stop`.
 - `/stop ID` requests a child stop through `stop_session` or asks the worker to stop one background command before its next model call.
 - `viewmodel/receipt.py` derives `ReceiptView` from the journal and manifest, with no second receipt file.
-- [Exit codes and end reasons](cli.md#exit-codes-and-end-reasons) lists every end, and [Session receipts](usage.md#session-receipts) the receipt.
+- [Exit codes and end reasons](cli.md#exit-codes-and-end-reasons) lists every end, and [Session receipts](usage.md#review-and-findings) the receipt.
 
 ## Sign-in
 
@@ -507,7 +507,7 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 - `inspect_media` in `tools/media_files.py` checks bounded container bytes without decoding pixels.
 - `provider_call.call_with_media_recovery` retries one recognized `MediaInputError` without rerunning tools.
 - Missing modality data means unknown: a model's name never implies support.
-- [Tools](usage.md#tools) lists the image and PDF limits, and [Media retention](security.md#media-retention) covers persistence.
+- [Media retention](security.md#media-retention) lists the image and PDF limits and covers persistence.
 
 ## Bench and development switches
 

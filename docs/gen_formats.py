@@ -876,7 +876,7 @@ def build_markdown() -> str:
         "The end-of-run summary groups usage by provider/model route.\n"
         "The journal's `budget.update` event carries the cumulative totals above.\n"
         "The run-end block also prints session-wide worker cache use from `CacheUsage`, "
-        "shared with the receipt; see [Session receipts](usage.md#session-receipts).\n\n"
+        "shared with the receipt; see [Session receipts](usage.md#review-and-findings).\n\n"
         "Source: `budget_summary.format_summary`.\n\n"
         + _list(
             Field(name, "text", meaning)

@@ -21,11 +21,11 @@ To connect a provider and start your first run, see [Usage](usage.md).
   The web and TUI resume composers default to that route and offer the config's routes as choices.
   A resume that changes the route prints both the chosen and recorded routes.
 - `--parallel SPEC`: start isolated attempts at one task, for example `--parallel 3` or `--parallel low:reviewer,max:provider/model-a`.
-  See [selectors, ranking and merge rules](usage.md#parallel-directive).
+  See [selectors, ranking and merge rules](usage.md#worktrees-and-parallel-attempts).
   `sessions list --children` expands the attempts under the parent.
   `--max-usd` caps the children and the judges together; `--auto-approve` forwards to every child.
 - `--worktree`: from the repository's top level, the run works in its own git worktree at HEAD's commit, under `[git.worktree].base_dir`
-    - your checkout and its uncommitted changes stay as they are and are not carried, and neither is anything git does not track ([worktrees](usage.md#worktrees)), so you can keep working there or start more runs
+    - your checkout and its uncommitted changes stay as they are and are not carried, and neither is anything git does not track ([worktrees](usage.md#worktrees-and-parallel-attempts)), so you can keep working there or start more runs
     - `sessions merge` merges the run's work into its target branch and `sessions prune` then removes the worktree, as it does for a run that committed nothing and left no edits
 - `--metric SPEC`: [measure a run](usage.md#measure-a-run), for example `--metric 'minimize -- python3 elapsed.py'`
 - `--standing "<goal>"`: a fallback goal the run returns to whenever its queue drains; only the operator retires it, and ceilings still end the run (`harness.standing_patience`)
@@ -37,7 +37,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
   In benchmarks this helped mistral-small finish multi-part tasks but cost more capable models 2 to 5 times as many turns.
 - `--skill NAME`: a skill in the prompt (a skill whose text waits on a person stalls an unattended run in `ask_user`; `agent6 skills disable NAME` keeps it out)
 - `--image PATH`: attach a local image to the task in `run` or `plan`.
-  Repeat the flag for each image, subject to the [message limits](usage.md#images-with-a-message).
+  Repeat the flag for each image, subject to the [message limits](usage.md#files-and-images-in-a-message).
 - `--session-id ID`: name the new session in `run`, `plan run` or `ask`
 - `agent6 prompt show [--mode run|plan|ask|read_only] [--json]`: preview the system prompt, built-in tools and first message with a task placeholder; MCP tools are discovered at run start and are not included.
   The prompt lists top-level folders before files in up to 4,096 UTF-8 bytes, including the count of entries left out for space.
@@ -172,12 +172,12 @@ Persistence also lets a poisoned cache or tool configuration reach later runs in
 - `--file PATH`: include the text of the file at PATH in the question; repeat it for more files.
   A file that cannot be read or is not UTF-8 text is refused with the reason; for an image, the reason names `--image`.
 - `--image PATH`: attach a local image, for example `agent6 ask --image shot.png "Why is this button cut off?"`.
-  You can omit the question or repeat the flag for more images within the [message limits](usage.md#images-with-a-message).
+  You can omit the question or repeat the flag for more images within the [message limits](usage.md#files-and-images-in-a-message).
 
 ## Foreground runs
 
 `agent6 run` executes in the foreground; Ctrl-C opens its pause menu to steer it.
-For [`@` path completion](usage.md#path-completion), use the TUI or web composer.
+For [`@` path completion](usage.md#files-and-images-in-a-message), use the TUI or web composer.
 
 - Tab completes the pause menu's [slash commands](slash-commands.md).
   Up recalls past messages and Ctrl-R searches them.
@@ -186,7 +186,7 @@ For [`@` path completion](usage.md#path-completion), use the TUI or web composer
 - `/exit` and `/stop` leave the run resumable; `/stop`, `abort` or Ctrl-C at a pause, approval or question prompt stops it now, as `agent6 stop ID` does
 - `run -i` prompts after every commit.
   Enter continues the run.
-  A [`/parallel` line](usage.md#parallel-directive) previews first.
+  A [`/parallel` line](usage.md#worktrees-and-parallel-attempts) previews first.
   Repeat it to send.
 - hub-started runs run detached; `agent6 attach` follows them (conversation by default; `--tui`, `--raw`)
 
@@ -220,7 +220,7 @@ agent6 ps                     # live sessions of every repository on the machine
 
 ### Answer questions and approvals
 
-- `agent6 answer` lists the repository's [open question sets](usage.md#drafts).
+- `agent6 answer` lists the repository's [open question sets](usage.md#answer-questions-and-approvals).
   On a terminal, choose a set to answer its questions in order.
 - `agent6 answer ID` lists the session's pending questions and live approval, including prompts and options.
   `draft saved` marks a set with drafted answers, shown below their questions.
@@ -233,7 +233,7 @@ Enter keeps a drafted answer, and no key clears it.
 Ctrl-C keeps the draft and prints `draft saved`.
 The last Enter sends the set unless every answer is empty.
 At `Send empty answers? [y/N]`, declining starts the set over.
-See [when answers reach the run](usage.md#answer-a-parked-prompt).
+See [when answers reach the run](usage.md#answer-questions-and-approvals).
 
 ## Inspect and merge a session
 
@@ -252,7 +252,7 @@ agent6 history search TEXT    # search this repository's saved conversations; --
 
 For a parallel group's saved verdict, pass its ID alone to `sessions compare`.
 By default, the reviewer model ranks the runs.
-If no judge returns a ranking, agent6 [orders the attempts by verification and cost](usage.md#parallel-directive).
+If no judge returns a ranking, agent6 [orders the attempts by verification and cost](config.md#harnessparallel).
 
 With `git.merge_method = "tasks"`, `sessions merge` combines each subtask's consecutive checkpoints into one commit.
 Its message is the subtask title and acceptance criteria, appended to the model's message under `model`.
@@ -285,6 +285,7 @@ A run you merged by hand (a squash, a cherry-pick, a rebase) has no merge record
 When that base branch is gone, prune checks the checked-out branch.
 A later change to the same lines on the base can hide that match: such a run stays unmerged until you delete its ref.
 Only deletion of their unreachable branches and chain refs needs `--delete-squashed`.
+`sessions remove <id>` deletes the session's review snapshot refs, its children's records and its reviewers' records with its record; `sessions remove --asks --yes` does the same for the removed asks, while `sessions prune` leaves review snapshots alone.
 
 `sessions prune --history --older-than DAYS` removes `transcripts/`, `checkpoints/`, `objects/` and `outputs/` together from finished sessions whose last execution ended more than DAYS ago.
 It prints each session's id and file counts and leaves a `pruned.json` receipt.
@@ -425,7 +426,7 @@ Set the away mode, command permissions and checkout for each unattended run:
   With no away mode, a run under `sandbox.run_commands = "ask"` refuses to start (exit 2).
 - `--auto-approve`, or `agent6 config set --repo sandbox.run_commands allow`, lets the run start commands in the sandbox.
   Without either, a run under the `deny` away mode has no command tools and no verify gate.
-- `--worktree` gives each start [its own worktree](usage.md#worktrees) and leaves the checkout as it is.
+- `--worktree` gives each start [its own worktree](usage.md#worktrees-and-parallel-attempts) and leaves the checkout as it is.
   Without it, a start refuses (exit 2) while the last run's unmerged edits to tracked files are in the checkout.
 
 The unit and its timer differ from the machine's in three lines, here for a start every day at 03:00:
@@ -524,7 +525,7 @@ Every end has one reason (`stop_reason` in `agent6 sessions show --json` and `se
 
 When a child handles a stop that names its cause, its `session.stop` records `stopped_by` (`parent`, `deadline`, `budget` or `parent_exit`).
 An import error does not change that end.
-`sessions list --children` shows the child's own headline and [what the parent did with its work](usage.md#the-parallel-tool).
+`sessions list --children` shows the child's own headline and [what the parent did with its work](formats.md#childmerge).
 While the parent's stop request stays on disk, repeat requests keep its first count of live descendants.
 If the parent reads that list when recording a stop, it names them under `live at stop:`, even on a handled signal.
 A failed write can leave the count and the list out of step.

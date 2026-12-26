@@ -1,7 +1,7 @@
 # Handoff by task id or copied text
 
 Does handing a listed task to a child by id change how much work the parent does at the same task acceptance?
-Both arms use the same build of agent6 with the [parallel tool](../../docs/usage.md#the-parallel-tool).
+Both arms use the same build of agent6 with the [parallel tool](../../docs/usage.md#worktrees-and-parallel-attempts).
 Only one instruction in the [parent brief](job.py) differs.
 
 | Arm | Instruction to the parent |

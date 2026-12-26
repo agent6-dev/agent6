@@ -81,6 +81,7 @@ Discovery starts programs and contacts endpoints before the first call asks for 
 - adding a tool needs a security review note ([AGENTS.md](https://github.com/agent6-dev/agent6/blob/master/AGENTS.md))
 
 `read_session` reads numbered entries from a project journal.
+`read_session` without an id lists the project's 40 newest sessions; `max_chars` bounds the list.
 By default a child can also read a session in its parent's project by full id. Listing and prefix searches stay in the clone.
 Tool entries show the journal's argument preview and result summary, up to 200 characters per value.
 Only visible text is searchable.
@@ -222,7 +223,7 @@ On macOS, agent6 cannot enforce a positive `sandbox.memory_limit_mib` and refuse
 The native supervisor requires `memory_limit_mib = 0` (no cap) in the wire policy and each command request.
 The Linux launcher inside a container enforces the configured cap even on a Mac host.
 If the selected launcher cannot start, execution fails ([supervisor protocol](architecture.md#jail-supervisor-protocol)).
-See [Command check-in](usage.md#command-check-in) for deadlines and background jobs.
+See [Command check-in](config.md#harness) for deadlines and background jobs.
 
 The read-only system set is `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64` and `/etc/alternatives` under `full`; `partial` grants all of `/etc` instead of just `/etc/alternatives`.
 Host networking adds `/etc/resolv.conf`, `/etc/hosts` and `/etc/nsswitch.conf` for name resolution.
@@ -385,7 +386,7 @@ These protections do not provide filesystem confinement under `none`.
 Output is untrusted data, never a completion signal.
 The host log keeps raw bytes for commands started in the background or handed back while running.
 For a command that finishes in the foreground, the launcher's capture ends with the job.
-agent6 scrubs terminal escapes from command output and marks a [cut](usage.md#compaction) with the omitted count and the saved file or the reason the save failed.
+agent6 scrubs terminal escapes from command output and marks a [cut](#saved-outputs) with the omitted count and the saved file or the reason the save failed.
 Background completion comes from supervisor status and stop responses; losing the channel records an unknown outcome unless an exit code was already received.
 Copied bytes survive channel loss, but unread target bytes may be lost.
 The per-response bound does not limit total log storage; capture and host persistence failures are reported rather than treated as command success.
@@ -512,7 +513,7 @@ It cannot change the grounding check or `review.block_on`.
 Model obedience is not a security boundary.
 
 Review text notices escape control characters in rule paths and refusal reasons.
-See [Code-review rules](usage.md#code-review-rules) for discovery, limits and recorded sources.
+See [Code-review rules](usage.md#agentsmd) for discovery and limits.
 
 **Review evidence retention.** Session-owned panels anchor the exact base and head trees on hidden git refs until their session record is removed.
 Uncommitted reviewed bytes therefore survive git garbage collection, even when verification failed or per-turn commits are disabled.
@@ -526,7 +527,7 @@ The parent validates the completion artifact's session, panel, reviewer and exac
 Reviewers and judges count only `answered` replies without tool calls, including on the last allowed turn.
 Failed, timed-out, missing, mismatched and unparseable evidence abstains with its diagnostic.
 Neither child prose nor a successful process exit certifies the parent's tree.
-See [Usage](usage.md#plan-review-and-ask) for cleanup ownership.
+See [Clean up sessions](cli.md#clean-up-sessions) for cleanup ownership.
 
 **Repo memory** is a prompt-injection persistence channel: the rendered index joins the system prompt of later runs on the same repo.
 Memory (`<state_dir>/memory/`) holds facts the model may correct; rules belong in the repo's committed `AGENTS.md` or the operator rulings file `<state_dir>/decisions.md`, which the harness appends to, the operator edits with any editor, and the model sees only as read-only text injected into its prompt.
@@ -1024,7 +1025,7 @@ There is no auto-update or remote control plane.
 - Target and lifecycle observations grant no stop authority and do not prove restrictions beyond their recorded enforcement owner and probe state.
 - Reversal guidance uses recorded object IDs and checks commit relationships through read-only git operations.
   A missing stamp or object cannot authorize a guessed reversal.
-  See [Session receipts](usage.md#session-receipts) for evidence limits.
+  See [VerificationEvidence](formats.md#verificationevidence) for evidence limits.
 
 **A `git` the model runs through `run_command`** runs like any other command: unconfined under `none`, inside the container under `container`, in the local jail under `full` or `partial`.
 Agent6 does not screen its argv.
@@ -1069,7 +1070,7 @@ Agent6 does not screen its argv.
     - a fetch of an import that runs past 1,800 s (the transfer limit) is stopped, and the import fails; the sender ends with its fetch
     - under `none` `sandbox.isolation` nothing confines it; under `container` it runs in the host's jail, at the level `auto` resolves to
     - `agent6-gitoxide` reads the repository it fetches from on the host, so agent6 refuses a fetch through that helper, naming `git.backend`, where git would run the sending side in a jail: an import's under the sender's own jail, any other fetch's in a recorded repository's git jail at `full` or `partial`.
-      With `git.backend = "gitoxide"`, the parent [checks the sender's isolation before dispatching work](usage.md#the-parallel-tool), including a continuation.
+      With `git.backend = "gitoxide"`, the parent checks the sender's isolation before dispatching work, including a continuation.
     - a clone of the repository holds only what the repository's git jail can read (**A clone's object files**, below)
     - every other fetch out of the repository (seeding its clone, a resume, a machine state, the Git page's Fetch of a local remote) runs the repository's `git upload-pack` in its git jail, and brings only what that jail can read.
       git also serves `<path>.git` where the path a fetch names holds no repository: a fetch whose path no record covers refuses where a record covers `<path>.git` and its git jail runs at `full` or `partial`
@@ -1782,7 +1783,10 @@ The structural defenses above confine a model that follows an injection.
 
 `read_file` sends supported static images and PDFs from the workspace or an explicit read grant to the calling provider.
 The read uses `Workspace.resolve_read` and `open_contained`, retaining hidden-path, regular-file and symlink-race checks.
-It reads media under the 10 MiB document cap plus one byte, checks [image dimensions](usage.md#tools) and containers without decoding pixels, and recognizes PDFs by their header.
+It reads media under the 10 MiB document cap plus one byte, checks image dimensions and containers without decoding pixels, and recognizes PDFs by their header.
+
+- Images: at most 2 MiB and 8,000 pixels per side per image, at most four images and 4 MiB total per turn and outbound request.
+- PDFs: 10 MiB each, at most one per turn and outbound request, counted separately from images.
 
 Transcripts, snapshots, checkpoints and shared message objects omit recognized payloads and retain metadata (path, media type, SHA-256 and byte size).
 A resume or fork needs a fresh `read_file`; it never reopens a saved workspace path automatically.
@@ -1826,7 +1830,7 @@ On Linux, agent6 also copies each saved command stream and harness verify notice
 
 ### Images an operator sends
 
-The web composer, an ACP prompt and `--image PATH` on `agent6 run`, `plan` and `ask` send [images with a message](usage.md#images-with-a-message).
+The web composer, an ACP prompt and `--image PATH` on `agent6 run`, `plan` and `ask` send [images with a message](usage.md#files-and-images-in-a-message).
 
 - The web and ACP bytes come from the request alone: a client's path or URL is never opened or fetched.
 - `--image` reads the operator's own file on the host, as `ask --file` does, and stops reading just past the 2 MiB limit; its bytes set the type, and the container check and limits below apply.

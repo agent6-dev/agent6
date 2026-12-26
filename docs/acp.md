@@ -132,16 +132,16 @@ Session updates:
 - the block's inline `data` is read; its `uri` is never opened
 - a prompt with images needs no text block
 - the images go with the task a first prompt starts, or with the instruction a later prompt resumes the run with, after the prompt's text
-- the limits and the refusals are the ones [every image has](usage.md#images-with-a-message); a refused image answers the request with a JSON-RPC error that names it
+- the limits and the refusals are the ones [every image has](security.md#images-an-operator-sends); a refused image answers the request with a JSON-RPC error that names it
 - a prompt that is a directive (`/review`, `/parallel`) takes no image
 - The request line limit is 9,786,712 bytes: 4 MiB plus the space to encode 4 MiB of image data as base64.
 
 ## Parallel work
 
-`/parallel [SPEC --] TASK` starts child attempts on the [same terms as a run](usage.md#parallel-directive).
+`/parallel [SPEC --] TASK` starts child attempts on the [same terms as a run](usage.md#worktrees-and-parallel-attempts).
 Repeat `/parallel` in the prompt to start another task.
 A first prompt can dispatch these tasks without a parent model call.
-By default, a run's model can [start and steer children](usage.md#the-parallel-tool) without `/parallel`.
+By default, a run's model can [start and steer children](usage.md#worktrees-and-parallel-attempts) without `/parallel`.
 Set `harness.parallel.tool = false` to withhold `parallel` and `steer_child` without disabling the directive.
 
 Child steps appear as labelled messages in the parent conversation while the children run.
@@ -154,8 +154,8 @@ They get no editor filesystem, terminal or connection.
 
 Findings and dispositions appear as `[agent6]` transcript notices, not native review threads.
 Commands act on the conversation's recorded run.
-Use `/findings` to inspect [line-origin evidence](usage.md#session-findings).
-[Code-review rules](usage.md#code-review-rules) come from the reviewed base tree.
+Use `/findings` to inspect [line-origin evidence](formats.md#lineorigin).
+[Code-review rules](usage.md#agentsmd) come from the reviewed base tree.
 
 Use `/fix` with `--resume` to confirm **Resume to fix** when the session is idle.
 `--all` selects every open finding without a queued Fix.
@@ -167,12 +167,12 @@ Fix does not support mid-run steering through ACP.
 
 ## Receipts
 
-The advertised `/receipt` command reads [testing, review and reversal evidence](usage.md#session-receipts) without calling the worker or rerunning checks.
+The advertised `/receipt` command reads [testing, review and reversal evidence](usage.md#review-and-findings) without calling the worker or rerunning checks.
 Ask for a reversal in a subsequent prompt or a new isolated run; displayed git commands are explanations, not executable actions.
 
 ## Approvals
 
-Use `/answer` for a [queued question](usage.md#answer-a-parked-prompt).
+Use `/answer` for a [queued question](usage.md#answer-questions-and-approvals).
 An ended run receives the answer on its next prompt, which resumes it.
 
 `session/request_permission` carries every approval the CLI would prompt for:
@@ -364,7 +364,7 @@ An editor that requests `protocolVersion: 2` gets the same runs through v2's mes
 - Mid-run steering under v1: v1 has no message for a prompt while the previous prompt is running.
 - `fs/*` and `terminal/*` (v1): ACP lets the client own the filesystem and the terminal, and agent6 keeps both behind the jail the operator configured.
 - Free-text answers to a waiting `ask_user` question: the editor gets option buttons only, so a waiting question without options is unanswered and not queued (see the [frontend cases](#approvals)); `/answer` takes any text.
-- A question's [draft](usage.md#drafts): an editor's option button answers at once.
+- A question's [draft](usage.md#answer-questions-and-approvals): an editor's option button answers at once.
 - Embedded resources in a prompt: text, `resource_link` and `image` blocks are read (a link rides in as its uri; the workspace boundary still decides what it reaches)
     - v1 drops an embedded resource, as `promptCapabilities.embeddedContext` says; v2 refuses the prompt
 - The SSE transport for [MCP servers from the editor](#mcp-servers-from-the-editor).
