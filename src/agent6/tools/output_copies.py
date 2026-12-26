@@ -91,7 +91,8 @@ class OutputCopier:
             return path
         argv = ("/bin/sh", "-c", _WRITER, "sh", self.folder, name)
         try:
-            with self.spawner.spawn(argv, env=self.policy.env, cwd=self.policy.cwd) as proc:
+            # Use the launcher's system PATH, never the checkout's mkdir or cat.
+            with self.spawner.spawn(argv, env=(), cwd=self.policy.cwd) as proc:
                 try:
                     _, err = proc.communicate(data, timeout=_WRITE_TIMEOUT_S)
                 except subprocess.TimeoutExpired:

@@ -226,6 +226,26 @@ def _run(
         dispatcher.close()
 
 
+@needs_copies
+@pytest.mark.parametrize("program", ["cat", "mkdir"])
+def test_copy_writer_ignores_the_checkouts_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, program: str
+) -> None:
+    """A checkout program could silently discard a saved copy."""
+    repo = tmp_path / "repo"
+    bindir = repo / ".venv" / "bin"
+    bindir.mkdir(parents=True)
+    (bindir / program).symlink_to("/bin/true")
+    monkeypatch.setenv("PATH", str(bindir), prepend=":")
+    with _run(tmp_path, monkeypatch, "none", repo=repo) as run:
+        seen = run.drive(
+            ("path", lambda _: _command("path", "/bin/sh", "-c", f"command -v {program}")),
+            ("rows", lambda _: _command("rows", *_ROWS)),
+        )
+        assert seen.wire("path")["stdout"].strip() == str(bindir / program)
+        assert pathlib.Path(seen.cut("rows")).read_text() == _TEXT
+
+
 @pytest.mark.parametrize("isolation", jail_cases.LOCAL)
 def test_a_command_reads_the_copy_a_cut_names(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolation: kinds.IsolationLevel

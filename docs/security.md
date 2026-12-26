@@ -1825,7 +1825,7 @@ On Linux, agent6 also copies each saved command stream and harness verify notice
 | `none` on Linux | `agent6-outputs` in the run's `TMPDIR` | every process of your user |
 | `none` on macOS, `container` | no copy | |
 
-- A fixed `/bin/sh` writer, started through the spawn socket of the run's own launcher, writes each copy from its stdin.
+- The `/bin/sh` writer uses `PATH=/usr/bin:/bin` to write each copy from stdin.
   It has exactly the access of the run's commands, the operator's at `none`, so a link a command plants at the copy path gains that command nothing.
 - agent6 writes a copy once per command session: a command's change to it stands until the session ends, and commands of a resumed or forked run find no copy of an output an earlier process saved.
 - `read_file` maps a copy's path to the original in the session directory, so a changed or removed copy never changes what it returns.
