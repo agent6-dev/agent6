@@ -163,6 +163,9 @@ A machine adds `AGENT6_MACHINE_ID/DIR/STATE`.
 
 <!-- config-table: providers providers.<name> -->
 
+`responses` and `chatgpt` use `stream_block_idle_timeout_s` while reasoning or receiving tool arguments.
+Chat Completions (`openai`) has no block markers: the first reasoning or tool-call delta starts the block, and visible text or the end of the choice closes it.
+
 ### Provider templates
 
 `agent6 connect <name>` copies the template's settings into `[providers.<name>]`.

@@ -465,6 +465,7 @@ class OpenAIProvider:
                 clock.mark_data()
                 data_str = data.strip()
                 if data_str == "[DONE]":
+                    clock.exit_block()
                     done_seen = True
                     return
                 if not data_str:
@@ -504,6 +505,7 @@ class OpenAIProvider:
                 fr = choice.get("finish_reason")
                 if fr is not None:
                     finish_reason = openai_parse.response_string(fr, "finish_reason")
+                    clock.exit_block()
                 delta = choice.get("delta")
                 if not json_shape.is_object(delta):
                     continue
@@ -514,6 +516,7 @@ class OpenAIProvider:
                     )
                 if isinstance(content, str) and content:
                     clock.mark_output()
+                    clock.exit_block()
                     text_parts.append(content)
                     if text_delta_callback is not None:
                         with contextlib.suppress(Exception):
@@ -527,6 +530,8 @@ class OpenAIProvider:
                     )
                 if isinstance(reasoning, str) and reasoning:
                     clock.mark_output()
+                    if not content and fr is None:
+                        clock.enter_block("mid-thinking")
                     reasoning_parts.append(reasoning)
                     if thinking_delta_callback is not None:
                         with contextlib.suppress(Exception):
@@ -536,6 +541,8 @@ class OpenAIProvider:
                     continue
                 if raw_tc:
                     clock.mark_output()
+                    if fr is None:
+                        clock.enter_block("mid-tool-call")
                 for tc in raw_tc:
                     if not json_shape.is_object(tc):
                         continue

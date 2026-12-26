@@ -24,7 +24,7 @@ import pytest
 
 from agent6 import budget as agent6_budget
 from agent6 import kinds
-from agent6.providers import provider_types, stream_lifecycle
+from agent6.providers import openai, provider_types, responses, stream_lifecycle
 
 
 def _serve(resp: object) -> Callable[..., object]:
@@ -198,6 +198,63 @@ def test_idle_budget_gives_an_open_tool_call_block_the_block_limit() -> None:
     assert clock.idle_budget() == (3.0, "mid-tool-call")
     clock.exit_block()
     assert clock.idle_budget() == (2.0, "mid-stream")
+
+
+@pytest.mark.parametrize("backend", ["responses", "openai"])
+def test_reasoning_and_tool_frames_switch_the_idle_budget(backend: str) -> None:
+    """Reasoning and tool arguments waited only for the prefill or ordinary idle limit."""
+    clock = stream_lifecycle.StreamClock(kinds.StreamLimits(120, 45, 200))
+    budgets: list[tuple[float, str]] = []
+    frames: list[dict[str, Any]]
+    if backend == "responses":
+        provider = responses.ResponsesProvider(api_key="", model="m", base_url="https://api.test")
+        frames = [
+            {"type": "response.output_item.added", "item": {"type": "reasoning"}},
+            {"type": "response.reasoning_summary_text.delta", "delta": "a"},
+            {"type": "response.output_item.done", "item": {"type": "reasoning"}},
+            {"type": "response.output_item.added", "item": {"type": "function_call"}},
+            {"type": "response.function_call_arguments.delta", "delta": "{}"},
+            {"type": "response.function_call_arguments.done", "arguments": "{}"},
+            {"type": "response.completed", "response": {"status": "completed"}},
+        ]
+    else:
+        provider = openai.OpenAIProvider(api_key="", model="m", base_url="https://api.test")
+        frames = [
+            {"choices": [{"delta": {"reasoning_content": "a"}}]},
+            {"choices": [{"delta": {"reasoning": "b"}}]},
+            {"choices": [{"delta": {"content": "c"}}]},
+            {
+                "choices": [
+                    {"delta": {"tool_calls": [{"index": 0, "id": "id", "function": {"name": "f"}}]}}
+                ]
+            },
+            {
+                "choices": [
+                    {"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{}"}}]}}
+                ]
+            },
+            {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+        ]
+
+    def events(_resp: httpx2.Response) -> Iterator[tuple[str, str]]:
+        for frame in frames:
+            yield "", json.dumps(frame)
+            budgets.append(clock.idle_budget())
+
+    with (
+        mock.patch.object(stream_lifecycle, "StreamClock", return_value=clock),
+        mock.patch.object(stream_lifecycle, "sse_events", events),
+        mock.patch("httpx2.stream", side_effect=_serve(_ParkedResponse())),
+    ):
+        provider.call(system="s", messages=[], text_delta_callback=print)
+    assert budgets == [
+        (200, "mid-thinking"),
+        (200, "mid-thinking"),
+        (45, "mid-stream"),
+        (200, "mid-tool-call"),
+        (200, "mid-tool-call"),
+        (45, "mid-stream"),
+    ]
 
 
 def test_idle_kill_in_thinking_reports_mid_thinking(monkeypatch: pytest.MonkeyPatch) -> None:

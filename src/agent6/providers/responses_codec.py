@@ -43,6 +43,16 @@ _REASONING_DELTAS = frozenset(
         "response.reasoning_text.delta",
     }
 )
+_BLOCK_ENDS = frozenset(
+    {
+        "response.function_call_arguments.done",
+        "response.output_item.done",
+        "response.output_text.delta",
+        "response.reasoning.done",
+        "response.reasoning_summary_text.done",
+        "response.reasoning_text.done",
+    }
+)
 MAX_OUTPUT_TOKENS_FIELD = "max_output_tokens"
 
 
@@ -550,6 +560,42 @@ class ResponsesStreamState:
     done: bool = False
 
 
+def _track_block(
+    clock: stream_lifecycle.StreamClock,
+    blocks: dict[int, str],
+    kind: str,
+    evt: Mapping[str, object],
+) -> None:
+    """Keep the block timeout while any parallel call or reasoning item is open."""
+    index = evt.get("output_index")
+    slot = index if isinstance(index, int) else 0
+    item = evt.get("item")
+    added = (
+        item.get("type")
+        if kind == "response.output_item.added" and json_shape.is_object(item)
+        else None
+    )
+    if added == "function_call" or kind == "response.function_call_arguments.delta":
+        blocks[slot] = "mid-tool-call"
+        clock.mark_output()
+    elif (
+        added == "reasoning"
+        or kind in _REASONING_DELTAS
+        or kind == "response.reasoning_summary_part.added"
+    ):
+        blocks[slot] = "mid-thinking"
+    elif kind in TERMINAL_EVENTS or kind in ("error", "response.failed"):
+        blocks.clear()
+    elif kind in _BLOCK_ENDS:
+        blocks.pop(slot, None)
+    else:
+        return
+    if blocks:
+        clock.enter_block(next(reversed(blocks.values())))
+    else:
+        clock.exit_block()
+
+
 def consume_stream(  # noqa: PLR0912
     call: stream_lifecycle.SseCall,
     resp: httpx2.Response,
@@ -581,6 +627,7 @@ def consume_stream(  # noqa: PLR0912
         ProviderError: A failed response or an unknown terminal status.
     """  # `error_of` builds the ProviderError named above
     summary_pieces = 0
+    blocks: dict[int, str] = {}
     for _event, data in stream_lifecycle.sse_events(resp):
         clock.mark_data()
         data_str = data.strip()
@@ -592,6 +639,7 @@ def consume_stream(  # noqa: PLR0912
             continue
         call.transcript.observe_serving(evt.get("response"))
         kind = str(evt.get("type", ""))
+        _track_block(clock, blocks, kind, evt)
         if kind == "response.output_text.delta":
             piece = str(evt.get("delta", ""))
             if piece:
