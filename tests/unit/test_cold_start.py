@@ -165,7 +165,8 @@ def test_first_cold_worker_request(
     (row,) = [r for r in rows if r["type"] == "compact.cold_start"]
     assert row["reason"] == ("idle" if cause == "idle" else "route_changed")
     assert row["action"] == mode and (row["chars_not_sent"] > 0) is (mode != "resend")
-    assert any(row["message"] in line for line in lines)
+    assert row["message"].startswith("Cold start: ")
+    assert not any(row["message"] in line for line in lines)  # a view prints the row
     assert mode in row["message"] and str(row["chars_not_sent"]) in row["message"]
     if cause == "idle":
         assert row["gap_s"] >= row["idle_compact_s"] == 5
@@ -439,7 +440,8 @@ def test_a_terminal_cold_helper_refusal_reports_unchanged_history(
         "p/m",
     )
     assert (row["mode"], row["action"], row["chars_not_sent"]) == ("summarize", "summary_failed", 0)
-    assert any(row["message"] in line for line in lines)
+    assert row["message"].startswith("Cold start: ")
+    assert not any(row["message"] in line for line in lines)  # a view prints the row
 
 
 @pytest.mark.parametrize("stream", [False, True])

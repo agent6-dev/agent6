@@ -121,7 +121,7 @@ def test_the_change_and_its_cold_start_are_one_line_each_on_every_surface(
     endpoint.script.append(picking("s-AAAAAA", {"model": "deep"}))
     assert run("s-AAAAAA") == 0
     printed = said(capsys)
-    assert printed.count(_LINE) == 1 and _COLD in printed
+    assert printed.count(_LINE) == 1 and printed.count(_COLD) == 1
     assert printed.index(_LINE) < printed.index(_COLD)
     fold = transcript.TranscriptFold()
     markers = [
@@ -214,3 +214,21 @@ def test_a_row_whose_mode_says_nothing_names_both_roles(mode: dict[str, str]) ->
         "now anthropic/claude-base (worker), effort high"
         " (was anthropic/claude-plan (planner), effort auto)"
     )
+
+
+@pytest.mark.parametrize("console", [True, False], ids=["console", "text log"])
+def test_a_resume_prints_its_cold_start_once(
+    endpoint: Endpoint,  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    console: bool,
+) -> None:
+    """The loop logged the line and wrote its row, and a console view prints both."""
+    assert run("s-AAAAAA") == 0
+    said(capsys)
+    if not console:
+        monkeypatch.setenv("AGENT6_STREAM_TO_LOG", "1")
+    assert roles.cli("resume", "s-AAAAAA", "--steer", "Go on", "--model", "deep") == 0
+    printed = said(capsys)
+    assert printed.count(_COLD) == 1
+    assert (f"[agent6] {_COLD}" in printed) is not console

@@ -60,6 +60,7 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
     """
     listed = event.get("type") in (
         "agents_md.loaded",
+        "compact.cold_start",
         "compact.refused",
         "compact.too_long",
         "directive.refused",

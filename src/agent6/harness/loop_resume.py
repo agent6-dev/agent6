@@ -186,15 +186,14 @@ def report_cold_start(
     """Report the cold step once for the resumed execution.
 
     Args:
-        harness: The execution that owns the log and journal.
+        harness: The execution that owns the journal.
         state: The execution with the pending cold trigger.
         action: What happened to the history.
         saved: The reduction in characters in the prepared worker history.
     """
     assert state.cold_start is not None
-    record = state.cold_start.record(harness.parts.compaction.cold_start, action, saved)
-    harness.log(record.message)
-    harness.emit(record)
+    # The row alone: each view of the conversation prints it as a marker.
+    harness.emit(state.cold_start.record(harness.parts.compaction.cold_start, action, saved))
     state.cold_start = None
 
 
