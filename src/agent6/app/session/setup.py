@@ -325,15 +325,20 @@ def load_session_config(
         ConfigError: The layers do not load, a flag fails validation, or the role cannot run.
     """
     envelope = child_launch.read()
+    sources: dict[str, str] = {}
     if envelope is not None:
         path = child_snapshot.marked_path(config_paths, envelope.config)
         # A continuation reuses the snapshot its Git preflight checked.
         effective = _child_config or child_snapshot.load(cwd, path, preset=envelope.preset)
+        # A child's flag layers are the snapshot and the preset of its launch: nobody typed them.
+        launched = {lyr.source for lyr in effective.layers if lyr.name == "flag"}
+        sources.update(
+            (leaf, "launch") for leaf, source in effective.sources.items() if source in launched
+        )
     else:
         effective = layer.load_effective(cwd, config_paths, preset=preset)
     cfg = effective.config
     apply_git_ops_policy(cfg)
-    sources: dict[str, str] = {}
     if budget_overrides is not None:
         cfg = budget_overrides.apply(cfg)
         sources.update(
@@ -343,8 +348,6 @@ def load_session_config(
         )
     role = kinds.session_kind(mode).role
     if envelope is not None:
-        # The launch file named the preset: nobody typed `--preset` for the child.
-        sources.update({"agent6.preset": "launch"} if envelope.preset else {})
         cfg = cfg.with_model_settings(role, envelope.settings)
         sources.update(
             (f"models.{role}.{leaf}", "launch") for leaf in cfg.models.effective(role).model_dump()

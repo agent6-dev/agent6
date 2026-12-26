@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 import tomllib
 from unittest import mock
@@ -428,6 +429,45 @@ def test_a_child_of_a_parent_without_a_preset_starts_and_continues_without_the_g
             ).harness
             assert (stamp.preset, stamp.preset_from_flag) == ("none", False)
     assert len(calls) == 2
+
+
+def test_a_child_names_the_launch_as_the_source_of_what_its_parent_set(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A child gave its config snapshot's path as a `--config` file the operator had typed."""
+    repo, clone = short_repo / "origin", short_repo / "clone"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "deny")
+    with launch_env.scripted_provider() as (url, _calls):
+        parent = child_env.config(url).model_dump(mode="python")
+        parent["models"]["reviewer"] = {"effort": "low"}
+        parent["budget"]["max_usd"] = 3.5
+        parent["providers"]["p"]["extra_body"] = {"reasoning_effort": "low"}
+        cfg = config_model.Config.model_validate(parent)
+        path, launch = child_env.launch_worker(repo, clone, cfg, monkeypatch)
+        assert child_agent.main() == 0
+    session = (
+        layout.bucket_dir(paths.state_dir(repo), kinds.session_bucket("run")) / launch.session_id
+    )
+    journal_text = (session / layout.LOGS_NAME).read_text()
+    printed = capsys.readouterr()
+    for text in (journal_text, (session / manifest.MANIFEST_NAME).read_text(), printed.err):
+        assert str(path.parent) not in text and launch.config.name not in text
+    start = next(row for row in map(json.loads, journal_text.splitlines()) if "settings" in row)
+    settings = {row["key"]: (row["source"], row["file"]) for row in start["settings"]}
+    for key in ("models.reviewer.effort", "budget.max_usd", "sandbox.protect_git"):
+        assert settings[key] == ("launch", None), key
+    # The launch's own turn cap landed after the load.
+    assert settings["harness.max_turns"] == ("execution", None)
+    exported = {
+        row["key"]: row["source"] for row in execution_settings.export_settings(start["settings"])
+    }
+    assert exported["models.reviewer.effort"] == exported["budget.max_usd"] == "launch"
+    models = manifest.read_manifest(session).models
+    assert models.driver is not None and models.reviewer is not None
+    assert models.driver.effort_source == "providers.p.extra_body.reasoning_effort (launch)"
+    assert models.reviewer.effort_source == models.driver.effort_source
 
 
 @pytest.mark.parametrize(
