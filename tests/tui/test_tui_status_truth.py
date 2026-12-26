@@ -879,6 +879,37 @@ def test_crash_then_resume_recovers_liveness(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
+def test_the_notice_of_a_stop_to_come_goes_when_the_session_ends(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`ID stops after its current turn` stood beside the end line of the stopped session."""
+    d = tmp_path / "stopping-run"
+    _mk_crashed(d)
+    process.write_worker_pid(d, os.getpid(), "execution-1")
+    # No notice leaves by its own clock here.
+    monkeypatch.setattr(tui_app.Agent6TUI, "NOTIFICATION_TIMEOUT", 60.0)
+    notice = "stopping-run stops after its current turn"
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(120, 40), notifications=True) as pilot:
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation screen")
+
+            def shown() -> list[str]:
+                return [str(toast.render()) for toast in app.screen.query("Toast")]
+
+            app.notify("some other notice")
+            app._stop_session(after_turn=True)
+            app._stop_session(after_turn=True)
+            await waits.wait_for(pilot, lambda: shown().count(notice) == 2, "both stop notices")
+            _append(d, {"type": "session.stop", "reason": "steer_abort", "turns": 1})
+            process.clear_worker_pid(d)
+            await waits.wait_for(pilot, lambda: notice not in shown(), "the stop notices to go")
+            assert shown() == ["some other notice"]
+
+    asyncio.run(scenario())
+
+
 def test_conversation_bar_tells_the_truth_about_a_dead_worker(tmp_path: pathlib.Path) -> None:
     """The conversation view keys its composer on the host's liveness, not its own events.
 

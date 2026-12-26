@@ -26,7 +26,7 @@ from agent6.viewmodel.session import status as session_status
 try:
     import textual
     from textual import app as textual_app
-    from textual import binding
+    from textual import binding, notifications
     from textual import screen as textual_screen
     from textual import worker as textual_worker
     from textual.css import query
@@ -116,6 +116,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.dir_status: tuple[str, format.StatusReason] = ("", "")
         self._review_running = False  # Run > Review this session…: one call at a time
         self._review_landed = ""  # a landed review the next pick opens
+        self._stop_notices: list[notifications.Notification] = []  # of a stop still to come
         # The invocation's `--config` files; a detach-resume it spawns re-applies them.
         self.config_paths = config_paths
         # From the hub loop, Esc returns to it and q quits it; standalone, both close the view.
@@ -455,6 +456,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self.unreadable = unreadable
             self.manifest_resume_blocker = blocker
             self._dirty = True
+            while self._stop_notices and not self.session_controllable():
+                self._unnotify(self._stop_notices.pop())
             self._conv.refresh_liveness()
 
     def _read_merge_state(
@@ -794,9 +797,16 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
     def _stop_session(self, *, after_turn: bool) -> None:
         """Stop the run off the UI thread, since a stop now waits for the run to end."""
         out = stop.stop_session(self.session_dir, after_turn=after_turn)
-        self.call_from_thread(
-            self.notify, out.message, severity="information" if out.ok else "warning"
-        )
+        self.call_from_thread(self._say_stop, out)
+
+    def _say_stop(self, out: stop.StopOutcome) -> None:
+        """Say what a stop did; the notice of one still to come goes when the session ends."""
+        if out.how != "after_turn":
+            self.notify(out.message, severity="information" if out.ok else "warning")
+        elif self.session_controllable():
+            notice = notifications.Notification(out.message, timeout=self.NOTIFICATION_TIMEOUT)
+            self._stop_notices.append(notice)
+            self.post_message(notifications.Notify(notice))
 
     def action_delete_session(self) -> None:
         """Confirm, delete this run's history and return to the hub; the branch stays git's."""
