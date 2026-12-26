@@ -73,6 +73,7 @@ _PROMPT_CONSTANTS = (
     prompts.READONLY_COMMAND_RULE,
     prompts.AUTO_COMMIT_RULE,
     prompts.MODEL_GIT_RULE,
+    prompts.CHILD_HEAD_RULE,
     prompts.MODEL_GIT_RULE_NO_COMMANDS,
     prompts.CREATE_HINT,
 )

@@ -25,6 +25,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop_snapshot, run_chain
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.verify import verdict as verify_verdict
+from agent6.prompts import loop as prompts_loop
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import dispatch
 from agent6.vcs.git import read as git_read
@@ -698,6 +699,35 @@ def test_prompt_git_rules_match_git_control(tmp_path: pathlib.Path) -> None:
     block = gateless[start : gateless.index("</no-verify-command>", start)]
     assert "finish_session" not in block and "finish_session requests the run end" in gateless
     assert "commits each editing turn" not in block
+
+
+@pytest.mark.parametrize(
+    ("control", "commands", "is_child", "rule"),
+    [
+        ("model", True, True, prompts_loop.MODEL_GIT_RULE + prompts_loop.CHILD_HEAD_RULE),
+        ("model", True, False, prompts_loop.MODEL_GIT_RULE),
+        ("model", False, True, prompts_loop.MODEL_GIT_RULE_NO_COMMANDS),
+        ("agent6", True, True, prompts_loop.AUTO_COMMIT_RULE),
+    ],
+    ids=["child", "no-child", "commands-withheld", "agent6-commits"],
+)
+def test_only_a_child_that_commits_for_itself_reads_that_its_head_is_kept(
+    tmp_path: pathlib.Path, control: str, commands: bool, is_child: bool, rule: str
+) -> None:
+    """Children warned that no branch held their commit, which agent6 keeps from HEAD."""
+    cfg = config_model.Config.model_validate(
+        {"git": {"control": control}, "sandbox": {"protect_git": "off"}}
+    )
+    prompt = prompt_blocks.build_system_prompt(
+        config=cfg,
+        repo=_repo(tmp_path),
+        mode="run",
+        skills=None,
+        commands_allowed=commands,
+        is_child=is_child,
+    )
+    before, _, after = prompt.partition(rule)
+    assert after and "reachable from HEAD" not in before + after
 
 
 def test_model_git_rule_does_not_offer_a_withheld_run_command(tmp_path: pathlib.Path) -> None:

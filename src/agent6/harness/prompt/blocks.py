@@ -198,7 +198,7 @@ def _plan_budget_line(config: config_model.Config) -> str:
     return loop.PLAN_BUDGET_LINE.format(percent_cap=cap)
 
 
-def _commit_rule(config: config_model.Config, *, commands_allowed: bool) -> str:
+def _commit_rule(config: config_model.Config, *, commands_allowed: bool, is_child: bool) -> str:
     """Return the commit fact the run prompt states.
 
     Under `[git].control = "model"` nothing commits automatically; with `commit_per_turn` off
@@ -208,12 +208,15 @@ def _commit_rule(config: config_model.Config, *, commands_allowed: bool) -> str:
     Args:
         config: The run's config.
         commands_allowed: Whether the model may run commands.
+        is_child: Whether another run started this one.
 
     Returns:
         The rule text.
     """
     if config.git.control == "model":
-        return loop.MODEL_GIT_RULE if commands_allowed else loop.MODEL_GIT_RULE_NO_COMMANDS
+        if not commands_allowed:
+            return loop.MODEL_GIT_RULE_NO_COMMANDS
+        return loop.MODEL_GIT_RULE + (loop.CHILD_HEAD_RULE if is_child else "")
     if not config.git.commit_per_turn:
         return loop.NO_AUTO_COMMIT_RULE
     return loop.AUTO_COMMIT_RULE
@@ -240,6 +243,7 @@ def build_system_prompt(
     dag_available: bool = True,
     container_roots: tuple[str, str] | None = None,
     web_search: bool = False,
+    is_child: bool = False,
 ) -> str:
     """Assemble the system prompt from the static blocks and the run's context.
 
@@ -263,6 +267,7 @@ def build_system_prompt(
         container_roots: The command root inside the container and the host root, when the
             commands run in a container; None otherwise.
         web_search: Whether the worker's turns offer the provider's hosted web search.
+        is_child: Whether another run started this one, which decides what becomes of its HEAD.
 
     Returns:
         The prompt text.
@@ -319,7 +324,7 @@ def build_system_prompt(
     )
     base = base.replace(
         "__AUTO_COMMIT_RULE__",
-        _commit_rule(config, commands_allowed=allowed),
+        _commit_rule(config, commands_allowed=allowed, is_child=is_child),
     )
     parts = [base, notices.SYSTEM_LINE]
 

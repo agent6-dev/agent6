@@ -59,6 +59,11 @@ MODEL_GIT_RULE = """- You own git in this run: agent6 keeps no shadow record and
   as you see fit); uncommitted changes exist only in the worktree.
 """
 
+# Follows MODEL_GIT_RULE in a child: its parent fetches HEAD, or keeps the clone when it cannot.
+CHILD_HEAD_RULE = """  When this run ends, agent6 keeps every commit reachable from HEAD for
+  the run that started this one, whether or not HEAD is on a branch.
+"""
+
 MODEL_GIT_RULE_NO_COMMANDS = """- Nothing commits automatically in this run. Command tools are
   withheld, so your work stays in the worktree, uncommitted, for the operator.
 """

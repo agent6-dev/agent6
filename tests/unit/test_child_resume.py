@@ -162,6 +162,9 @@ def test_the_cli_continues_the_same_child_and_refuses_direct_resume(
     stopped = json.dumps(parents[3]["messages"])
     assert "conversation at last call: 1 tokens; last ran" in stopped
     assert "last ran: unknown" not in stopped
+    if control == "model":
+        # `CHILD_HEAD_RULE` holds for a stopped child: its clone was on a detached HEAD.
+        assert f"refs/agent6/{child.session_id}/head holds 1 commit" in stopped
     assert children_cli._turn(continued[0]) > 0
     assert "earlier history was left out" in json.dumps(continued[0]["messages"])
     (cold,) = [

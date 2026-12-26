@@ -48,6 +48,11 @@ def _text(message: dict[str, Any]) -> str:
     return "\n".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
 
 
+def _system(body: dict[str, Any]) -> str:
+    """Return a request's system prompt on one line."""
+    return " ".join(_text(next(m for m in body["messages"] if m["role"] == "system")).split())
+
+
 def _first_task(body: dict[str, Any]) -> str:
     """Return the first user message of a request: the session's own task."""
     return _text(next(m for m in body["messages"] if m["role"] == "user"))
@@ -290,6 +295,9 @@ def test_a_parent_reads_each_result_and_marks_both_tasks(
     parent = [body for who, _turn_no, body in seen if who == "PARENT"]
     assert [turn for who, turn, _body in seen if who == "PARENT"] == [0, 1, 2, 3, 4]
     assert _started(parent[1]) == [one, two]
+    # A child commits on a detached HEAD, so it reads that its commits are kept all the same.
+    told = {who for who, _turn_no, body in seen if "commit reachable from HEAD" in _system(body)}
+    assert told == ({"CHILD-A", "CHILD-B"} if control == "model" else set())
 
     def notices(body: dict[str, Any]) -> list[str]:
         return [

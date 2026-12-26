@@ -60,6 +60,7 @@ def open_task(
         dag_available=harness.dispatcher.dag_available,
         container_roots=container_roots(harness),
         web_search=harness.web_search,
+        is_child=harness.is_child,
     )
 
     # The root task is what `add_task` with `parent_id=None` attaches under.

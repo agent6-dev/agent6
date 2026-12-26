@@ -91,6 +91,7 @@ class Harness:
             finish_session payload; None leaves finishes ungated.
         bridge: What the operator can do to the run, as the front-end injects it.
         task_source: Who supplied the initial task.
+        is_child: Another run started this one.
         sibling_notice: The other children as the parent saw them at launch.
         settings: The non-default settings written at each execution start.
         call: The worker call's knobs: retries, temperature, output caps.
@@ -134,6 +135,7 @@ class Harness:
     logger: Callable[[str], None] = dataclasses.field(default=print)
     events: event_log.EventSink | None = None
     task_source: loop_conversation.TaskSource = "operator"
+    is_child: bool = False
     sibling_notice: str = ""
     settings: tuple[journal.SettingObservation, ...] = ()
     curator: graph_curator.GraphCurator | None = None
