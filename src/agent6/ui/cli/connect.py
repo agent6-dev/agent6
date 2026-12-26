@@ -35,7 +35,7 @@ from agent6.providers import (
 from agent6.ui.cli import common, connect_mcp, connect_oauth, connect_status, model
 
 
-def _prompt_api_key(name: str, *, in_use: str = "") -> str:
+def _prompt_api_key(name: str, *, in_use: str = "", sent_to: str = "") -> str:
     """Prompt for an API key without leaking it.
 
     On a terminal each keystroke shows as `*`; off one, a summary prints the key's length.
@@ -44,11 +44,14 @@ def _prompt_api_key(name: str, *, in_use: str = "") -> str:
     Args:
         name: The provider name, for the prompt.
         in_use: Where the key a run sends comes from, which a blank keeps; "" for none.
+        sent_to: The hosts a kept key goes to when this command changed the endpoint; else "".
 
     Returns:
         The key as entered.
     """
     blank = f"blank keeps the key from {in_use}" if in_use else "blank for none"
+    if in_use and sent_to:
+        blank += f" and sends it to {sent_to}"
     prompt = f"API key for {name} (input masked, {blank}): "
     try:
         api_key = common.read_secret(prompt).strip()
@@ -438,8 +441,37 @@ def _prompt_backend(name: str, template_format: str, current_format: str) -> str
     return backend
 
 
+def _log_out(
+    name: str, entry: provider_config.ProviderEntry | None, fallback_backend: str = ""
+) -> logout.Result:
+    """Remove the stored credentials, reporting issuer revocation and local removal separately.
+
+    Args:
+        name: The provider name.
+        entry: The provider as the config holds it; None when the config does not load.
+        fallback_backend: The block or template backend when there is no entry.
+
+    Returns:
+        The outcome, printed unless nothing was stored.
+    """
+    result = logout.provider(name, entry, fallback_backend=fallback_backend)
+    if result.state == "external":
+        print(result.error, file=sys.stderr)
+        return result
+    if result.revoked_at:
+        print(f"Revoked the sign-in for {name!r} at {result.revoked_at}.")
+    if result.warning:
+        common.warn(result.warning)
+    if result.state == "failed":
+        common.error(result.error)
+    elif result.state == "removed":
+        scope = "" if result.revoked_at else " (locally only)"
+        print(f"Removed stored credentials for {name!r} from secrets.toml{scope}.")
+    return result
+
+
 def _cmd_logout(name: str, fallback_backend: str) -> int:
-    """Report issuer revocation and local removal separately.
+    """Run `--logout`, naming the provider when it had nothing stored.
 
     Args:
         name: The provider name.
@@ -448,28 +480,14 @@ def _cmd_logout(name: str, fallback_backend: str) -> int:
     Returns:
         2 for an external login or a refused rewrite, otherwise 0.
     """
-    result = logout.provider(name, _current_entry(name), fallback_backend=fallback_backend)
-    if result.state == "external":
-        print(result.error, file=sys.stderr)
-        return 2
-    if result.revoked_at:
-        print(f"Revoked the sign-in for {name!r} at {result.revoked_at}.")
-    if result.warning:
-        common.warn(result.warning)
-    if result.state == "failed":
-        common.error(result.error)
-        return 2
-    print(
-        f"Removed stored credentials for {name!r} from secrets.toml"
-        f"{'.' if result.revoked_at else ' (locally only).'}"
-        if result.state == "removed"
-        else f"No stored credentials for {name!r}."
-    )
-    return 0
+    state = _log_out(name, _current_entry(name), fallback_backend).state
+    if state == "absent":
+        print(f"No stored credentials for {name!r}.")
+    return 0 if state in ("removed", "absent") else 2
 
 
-def _token_hosts(name: str, current: _Current, to_repo: bool, here: str, default: str) -> str:
-    """Name the hosts a token command written to the target sends its token to.
+def _credential_hosts(name: str, current: _Current, to_repo: bool, here: str, default: str) -> str:
+    """Name the hosts the provider's token or key goes to under the config this command writes.
 
     Args:
         name: The provider name.
@@ -498,6 +516,24 @@ def _token_hosts(name: str, current: _Current, to_repo: bool, here: str, default
         f"{host} here, where {above.described} sets base_url above the {target} config this"
         f" command writes, and to {other} where {above.described} does not set base_url"
     )
+
+
+def _moved_to(name: str, before: _Current, after: _Current, to_repo: bool) -> str:
+    """Name the hosts a kept key goes to when this command changed the endpoint.
+
+    Args:
+        name: The provider name.
+        before: The provider's state before the write.
+        after: The provider's state after it.
+        to_repo: The target is the repo config.
+
+    Returns:
+        The hosts; "" when the endpoint did not change.
+    """
+    url = after.target.base_url or after.effective.base_url
+    if url == (before.target.base_url or before.effective.base_url):
+        return ""
+    return _credential_hosts(name, after, to_repo, after.effective.base_url, url)
 
 
 def _write_shown_values(
@@ -567,7 +603,7 @@ def _write_shown_values(
         destination = (
             current.effective.base_url if "base_url" in current.effective.explicit else url
         )
-        hosts = _token_hosts(name, current, to_repo, destination, fallback)
+        hosts = _credential_hosts(name, current, to_repo, destination, fallback)
         print(
             f"[providers.{name}] runs this command on this machine, outside the sandbox,"
             f" and sends the token it prints to {hosts}:\n  {shlex.join(command)}"
@@ -596,6 +632,7 @@ def _credential_step(
     flow: str,
     verify: bool,
     *,
+    sent_to: str,
     to_repo: bool,
     config_paths: tuple[pathlib.Path, ...],
 ) -> int:
@@ -606,6 +643,7 @@ def _credential_step(
         backend: The format the prompt settled.
         flow: The `--flow` value for ChatGPT or a configured issuer.
         verify: Use the key or configured-issuer grant once after storing it.
+        sent_to: The hosts a kept key goes to when this command changed the endpoint; else "".
         to_repo: Save a new issuer in the repo config instead of the global one.
         config_paths: Provider overlays from the launch command.
 
@@ -614,6 +652,7 @@ def _credential_step(
 
     Raises:
         ConfigError: The credential choice is invalid or the sign-in settings do not load.
+        SecretsError: The secrets file refuses to be read or written.
     """
     entry = _current_entry(name, config_paths)
     if backend == "claude_code":
@@ -624,18 +663,24 @@ def _credential_step(
             raise validation.ConfigError(
                 "the provider config does not load; run `agent6 check config`."
             )
-        return _store_key(name, backend, entry, verify)
+        _store_key(name, backend, entry, verify, sent_to)
+        return 0
     if entry.token_command:
         print(f"[providers.{name}] gets its token from its token_command; no key is stored.")
         return 0
     if not isinstance(entry, provider_config.ChatGPTProviderEntry) and entry.oauth is None:
         choice = "key"
         if name not in provider_templates.PROVIDER_TEMPLATES:
+            if secret_store.resolve_api_key(name, None):
+                print(f"A key for {name!r} is saved in secrets.toml; `none` removes it.")
             choice = connect_oauth.prompt_credential(
                 name, to_repo=to_repo, config_paths=config_paths
             )
-        if choice in ("key", "none"):
-            return _store_key(name, backend, entry, verify, ask=choice == "key")
+        if choice == "none":
+            return _answer_none(name, backend, entry)
+        if choice == "key":
+            _store_key(name, backend, entry, verify, sent_to)
+            return 0
         entry = _current_entry(name, config_paths)
         if (
             entry is None
@@ -648,45 +693,64 @@ def _credential_step(
     return _sign_in(name, entry, flow, verify)
 
 
+def _answer_none(
+    name: str,
+    backend: str,
+    entry: provider_config.AnthropicProviderEntry
+    | provider_config.OpenAIProviderEntry
+    | provider_config.ResponsesProviderEntry,
+) -> int:
+    """Log out of the provider, then name the key a run still sends or needs.
+
+    Args:
+        name: The provider name.
+        backend: The format the prompt settled.
+        entry: The provider as the config holds it, without a sign-in or a token command.
+
+    Returns:
+        The exit code; 2 when the stored credentials could not be removed.
+    """
+    outcome = _log_out(name, entry).state
+    if outcome == "failed":
+        return 2
+    # With nothing stored, only the variable can supply a key.
+    source, state = connect_status.credential_status(name, entry, {})
+    if entry.api_key_env and state == "ok":
+        common.warn(
+            f"the variable {source} still supplies a key for {name!r}"
+            f" (api_key_env in [providers.{name}])."
+        )
+    elif outcome == "absent" or backend == "anthropic":
+        _report_blank_key(name, backend, "", state)
+    return 0
+
+
 def _store_key(
     name: str,
     backend: str,
     entry: provider_config.ProviderEntry | None,
     verify: bool,
-    *,
-    ask: bool = True,
-) -> int:
-    try:
-        secrets = secret_store.load_secrets()
-    except secret_store.SecretsError as exc:
-        common.error(f"{exc}")
-        return 2
-    source, state = (
-        connect_status.credential_status(name, entry, secrets)
-        if entry is not None
-        else ("none", "key unset")
-    )
+    sent_to: str,
+) -> None:
+    secrets = secret_store.load_secrets()
+    if entry is not None:
+        source, state = connect_status.credential_status(name, entry, secrets)
+    else:  # the config does not load; a saved key still goes out once it does
+        saved_key = secret_store.resolve_api_key(name, None, secrets=secrets)
+        source, state = "secrets.toml", "ok" if saved_key else "key unset"
     in_use = source if state == "ok" and source != "none" else ""
-    try:
-        api_key = _prompt_api_key(name, in_use=in_use) if ask else ""
-    except EOFError:
-        api_key = ""
+    api_key = _prompt_api_key(name, in_use=in_use, sent_to=sent_to)
     if api_key:
-        try:
-            saved = secret_store.save_secret(name, api_key)
-        except secret_store.SecretsError as exc:
-            common.error(f"{exc}")
-            return 2
+        saved = secret_store.save_secret(name, api_key)
         print(f"Saved key to {saved} (0600).")
         if verify:
             _verify_key(entry, api_key)
     else:
         _report_blank_key(name, backend, in_use, state)
-    return 0
 
 
 def _report_blank_key(name: str, backend: str, in_use: str, state: str) -> None:
-    """Print the credential a run sends after a blank key: the one in use, else none.
+    """Print the credential a run sends when no key was entered: the one in use, else none.
 
     Args:
         name: The provider name.
@@ -783,20 +847,24 @@ def _cmd_connect(  # noqa: PLR0911
     if backend is None:
         return 2
     _shadow_notice(current, "backend", to_repo, backend)
-    rc = _write_shown_values(name, backend, current, template, target, to_repo)
-    if rc == 0:
-        try:
+    try:
+        # The model step reads the --config files, so a kept key goes where they send it.
+        before = _current(name, target, to_repo, config_paths)
+        rc = _write_shown_values(name, backend, current, template, target, to_repo)
+        if rc == 0:
+            after = _current(name, target, to_repo, config_paths)
             rc = _credential_step(
                 name,
                 backend,
                 flow or "auto",
                 verify is not False,
+                sent_to=_moved_to(name, before, after, to_repo),
                 to_repo=to_repo,
                 config_paths=provider_paths,
             )
-        except validation.ConfigError as exc:
-            common.error(str(exc))
-            return 2
+    except (validation.ConfigError, secret_store.SecretsError) as exc:
+        common.error(str(exc))
+        return 2
     if rc == 0:
         model.offer_default_model(config_paths, name, to_repo=to_repo)
     return rc

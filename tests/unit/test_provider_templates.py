@@ -387,18 +387,225 @@ connect.model.offer_default_model = mock.Mock()
         assert "oauth" not in saved and "auth_style" not in saved
 
 
-def test_no_credential_names_the_saved_key_a_new_endpoint_receives(
-    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Choosing none after a URL change: the saved key stays in use and connect says so."""
-    config.write_text('[providers.work]\nbackend = "openai"\nbase_url = "https://old.example/v1"\n')
+_WORK = '[providers.work]\nbackend = "openai"\nbase_url = "https://old.example/v1"\n'
+_SAVED = "A key for 'work' is saved in secrets.toml; `none` removes it."
+_REMOVED = "Removed stored credentials for 'work' from secrets.toml (locally only)."
+
+
+def test_none_removes_the_saved_key_before_a_request_leaves(config: pathlib.Path) -> None:
+    """After `none`, the model picker of the same command sent the saved key to the new URL."""
+    config.write_text(_WORK)
     secret_store.save_secret("work", "sk-old")
-    answers = ["", "https://new.example/v1", "none"]
-    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=answers))
+    setup = """
+import httpx2
+from agent6.config import secret_store
+from agent6.providers import transport
+
+def request(method, url, *, headers, **_):
+    saved = secret_store.resolve_api_key("work", None)
+    print(f"SENT {url} authorization={headers.get('authorization')} saved={saved}")
+    return httpx2.Response(200, json={"data": [{"id": "m1"}]}, request=httpx2.Request(method, url))
+
+transport.http_request = request
+"""
+    with _connect_on_terminal("work", setup=setup) as (master, proc):
+        terminal.read_pty(master, b"[openai]: ")
+        os.write(master, b"\n")
+        terminal.read_pty(master, b"Base URL [https://old.example/v1]: ")
+        os.write(master, b"https://new.example/v1\n")
+        asked = terminal.read_pty(master, b"Credential for work (key/oauth/none) [key]: ")
+        os.write(master, b"none\n")
+        after = terminal.read_pty(master, b"Model (name or number): ")
+        os.write(master, b"\n")
+        assert proc.wait(timeout=20) == 0
+    assert _SAVED in asked
+    sent = "SENT https://new.example/v1/models authorization=None saved=None"
+    assert [line for line in after.splitlines() if line in (_REMOVED, sent)] == [_REMOVED, sent]
+    assert after.count("SENT ") == 1
+    assert secret_store.resolve_api_key("work", None) is None
+
+
+_VARIABLE_KEY = (
+    "[agent6] WARNING: the variable CST_NONE_KEY still supplies a key for 'work'"
+    " (api_key_env in [providers.work])."
+)
+_NEEDS_KEY = "[agent6] WARNING: no key entered, but the Anthropic backend requires one."
+_KEYLESS = "No key entered; assuming an unauthenticated/local endpoint."
+
+
+@pytest.mark.parametrize(
+    ("backend", "stored", "variable", "out", "err"),
+    [
+        ("openai", "key", False, [_SAVED, _REMOVED], ""),
+        ("openai", "key", True, [_SAVED, _REMOVED], _VARIABLE_KEY),
+        ("openai", "", True, [], _VARIABLE_KEY),
+        ("anthropic", "key", False, [_SAVED, _REMOVED], _NEEDS_KEY),
+        ("openai", "sign-in", False, [_REMOVED], ""),
+        ("openai", "", False, [_KEYLESS], ""),
+    ],
+    ids=["key", "key-and-variable", "variable", "key-required", "old-sign-in", "nothing"],
+)
+def test_none_says_what_it_removed_and_what_a_run_still_sends(
+    config: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    backend: str,
+    stored: str,
+    variable: bool,
+    out: list[str],
+    err: str,
+) -> None:
+    """`none` read "No key entered; the key from secrets.toml stays in use." and kept the key."""
+    config.write_text(
+        _WORK.replace("openai", backend) + 'api_key_env = "CST_NONE_KEY"\n' * variable
+    )
+    if variable:
+        monkeypatch.setenv("CST_NONE_KEY", "sk-env")
+    if stored == "key":
+        secret_store.save_secret("work", "sk-old")
+    elif stored:
+        secret_store.save_oauth_grant(
+            "work", secret_store.StoredGrant("b1", "AT", "RT", 1.0, None, "", 0.0, None)
+        )
+    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=["", "", "none"]))
     monkeypatch.setattr(connect.model, "offer_default_model", mock.Mock())
     assert cli_entry.main(["connect", "work"]) == 0
+    shown = capsys.readouterr()
+    assert shown.out.splitlines()[2:] == out
+    assert shown.err.partition("\n")[0] == err
+    assert "work" not in secret_store.load_secrets().get("providers", {})
+
+
+@pytest.mark.parametrize("refusal", ["unsafe permissions", "could not take the lock"])
+def test_a_key_none_cannot_remove_ends_the_command(
+    config: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    refusal: str,
+) -> None:
+    """The model picker never runs beside a key `none` left; an unreadable file asks nothing."""
+    config.write_text(_WORK)
+    path = secret_store.save_secret("work", "sk-old")
+    if refusal == "unsafe permissions":
+        path.chmod(0o644)
+    else:
+        path.with_name("secrets.toml.lock").mkdir()  # no process can open it as a file
+    asked = mock.Mock(side_effect=["", "https://new.example/v1", "none"])
+    monkeypatch.setattr("builtins.input", asked)
+    offer = mock.Mock()
+    monkeypatch.setattr(connect.model, "offer_default_model", offer)
+    assert cli_entry.main(["connect", "work"]) == 2
+    shown = capsys.readouterr()
+    assert refusal in shown.err and _REMOVED not in shown.out
+    assert asked.call_count == (2 if refusal == "unsafe permissions" else 3)
+    offer.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("block", "repo_url", "answers", "hosts"),
+    [
+        (_WORK, "", ["", "https://new.example/v1", ""], "new.example"),
+        (_WORK, "", ["", "https://old.example/v1", ""], ""),
+        (_WORK, "", ["", "", ""], ""),
+        ('[providers.work]\nbackend = "anthropic"\n', "", ["openai", "", ""], "api.openai.com"),
+        (
+            _WORK,
+            "https://repo.example/v1",
+            ["", "https://new.example/v1", ""],
+            "repo.example here, where the repo config sets base_url above the global config this"
+            " command writes, and to new.example where the repo config does not set base_url",
+        ),
+        (_WORK, "https://repo.example/v1", ["", "", ""], "repo.example"),
+        (_WORK, "https://repo.example/v1", ["", "https://old.example/v1", ""], ""),
+        (_WORK + "[budget]\nbogus = 1\n", "", ["", "https://new.example/v1"], "new.example"),
+    ],
+    ids=[
+        "typed",
+        "typed-same",
+        "enter",
+        "backend",
+        "shadowed",
+        "shadowed-enter",
+        "shadowed-same",
+        "config-does-not-load",
+    ],
+)
+def test_the_blank_key_prompt_names_the_new_host_of_a_kept_key(
+    config: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    block: str,
+    repo_url: str,
+    answers: list[str],
+    hosts: str,
+) -> None:
+    """A blank kept the saved key for the endpoint just typed, and no prompt named its host."""
+    config.write_text(block)
+    if repo_url:
+        repo = paths.repo_config_path(pathlib.Path.cwd())
+        repo.parent.mkdir(parents=True)
+        repo.write_text(f'[providers.work]\nbase_url = "{repo_url}"\n')
+    secret_store.save_secret("work", "sk-old")
+    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=answers))
+    read = mock.Mock(return_value="")
+    monkeypatch.setattr(connect.common, "read_secret", read)
+    monkeypatch.setattr(connect.model, "offer_default_model", mock.Mock())
+    assert cli_entry.main(["connect", "work"]) == 0
+    kept = "blank keeps the key from secrets.toml" + f" and sends it to {hosts}" * bool(hosts)
+    read.assert_called_once_with(f"API key for work (input masked, {kept}): ")
     assert "No key entered; the key from secrets.toml stays in use." in capsys.readouterr().out
     assert secret_store.resolve_api_key("work", None) == "sk-old"
+
+
+@pytest.mark.parametrize(
+    ("block", "typed"),
+    [(_WORK, "https://new.example/v1"), ('[providers.work]\nbackend = "anthropic"\n', "")],
+    ids=["changed", "unchanged"],
+)
+def test_the_blank_key_prompt_names_the_host_a_config_file_sends_a_kept_key_to(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch, block: str, typed: str
+) -> None:
+    """The model picker reads `--config`: it sent the kept key to a host no prompt named."""
+    config.write_text(block)
+    overlay = config.with_name("overlay.toml")
+    overlay.write_text('[providers.work]\nbase_url = "https://overlay.example/v1"\n')
+    secret_store.save_secret("work", "sk-old")
+    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=["", typed, ""]))
+    read = mock.Mock(return_value="")
+    monkeypatch.setattr(connect.common, "read_secret", read)
+    monkeypatch.setattr(connect.model, "offer_default_model", mock.Mock())
+    assert cli_entry.main(["--config", str(overlay), "connect", "work"]) == 0
+    hosts = (
+        f" and sends it to overlay.example here, where --config {overlay} sets base_url above the"
+        f" global config this command writes, and to new.example where --config {overlay} does not"
+        " set base_url"
+    )
+    read.assert_called_once_with(
+        "API key for work (input masked, blank keeps the key from secrets.toml"
+        f"{hosts * bool(typed)}): "
+    )
+
+
+def test_a_template_names_the_new_host_of_a_key_its_variable_supplies(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A template name has no `none`, so its key prompt alone says where the kept key goes."""
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "env-key")
+    url = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
+    config.write_text(
+        f'[providers.bedrock-openai]\nbackend = "openai"\nbase_url = "{url}"\n'
+        'api_key_env = "AWS_BEARER_TOKEN_BEDROCK"\n'
+    )
+    moved = url.replace("us-east-1", "eu-west-1")
+    monkeypatch.setattr("builtins.input", mock.Mock(side_effect=[moved]))
+    read = mock.Mock(return_value="")
+    monkeypatch.setattr(connect.common, "read_secret", read)
+    monkeypatch.setattr(connect.model, "offer_default_model", mock.Mock())
+    assert cli_entry.main(["connect", "bedrock-openai"]) == 0
+    read.assert_called_once_with(
+        "API key for bedrock-openai (input masked, blank keeps the key from"
+        " AWS_BEARER_TOKEN_BEDROCK and sends it to bedrock-runtime.eu-west-1.amazonaws.com): "
+    )
 
 
 def test_refusing_an_insecure_issuer_leaves_the_auth_style_alone(

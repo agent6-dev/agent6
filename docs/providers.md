@@ -7,7 +7,7 @@ A ChatGPT sign-in adds the account's plan reading: the binding window's used per
 It refreshes an expired access token as a run does, spends nothing, and exits 0 even for a refusal.
 With no name, a row `mcp.<name>` follows for each `url` MCP server with a stored sign-in: its state, and the check `agent6 check mcp` makes.
 
-For a custom HTTP endpoint, choose `key` (the default), `oauth` to [configure a sign-in](config.md#configured-oauth), or `none` to skip storing credentials.
+For a custom HTTP endpoint, choose `key` (the default), `oauth` to [configure a sign-in](config.md#configured-oauth), or `none` to send no credential: it removes the saved key, but not one from `api_key_env`.
 With a `[providers.<name>.oauth]` table, `agent6 connect <name>` signs in at that issuer and stores the grant, bound to the entry's settings.
 `--flow browser|device|paste` picks the way in (default `auto`), including for `agent6 connect chatgpt`.
 
