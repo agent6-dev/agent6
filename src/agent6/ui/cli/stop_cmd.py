@@ -11,7 +11,7 @@ from agent6 import paths
 from agent6.app import stop
 from agent6.sessions import id
 from agent6.sessions import manifest as sessions_manifest
-from agent6.ui.cli import common
+from agent6.ui.cli import common, machine_cmds
 from agent6.viewmodel import listing
 
 
@@ -21,6 +21,17 @@ def _is_child(session_dir: pathlib.Path) -> bool:
         return sessions_manifest.read_manifest(session_dir).parallel is not None
     except sessions_manifest.ManifestError:
         return False
+
+
+def _unresolved(session_id: str, cwd: pathlib.Path, exc: id.SessionIdError) -> str:
+    """Return why no session was stopped, naming `machine stop` for a machine of this directory."""
+    machine = machine_cmds.machine_instance_root(session_id, cwd)
+    if exc.no_match and machine is not None and machine.is_dir():
+        return (
+            f"{session_id} is a machine, not a session:"
+            f" `agent6 machine stop {session_id}` parks it after its current state"
+        )
+    return str(exc)
 
 
 def _cmd_stop(session_id: str, *, all_sessions: bool, after_turn: bool) -> int:
@@ -58,7 +69,7 @@ def _cmd_stop(session_id: str, *, all_sessions: bool, after_turn: bool) -> int:
         try:
             layout = common.resolve_session_layout(cwd, session_id)
         except id.SessionIdError as exc:
-            common.error(f"{exc}")
+            common.error(_unresolved(session_id, cwd, exc))
             return 2
         targets = [layout.session_dir]
     code = 0

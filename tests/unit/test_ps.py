@@ -387,6 +387,21 @@ def test_a_session_command_names_no_live_machine(
     assert "no session matches 'waiter-demo'" in capsys.readouterr().err
 
 
+def test_stop_of_a_machine_here_names_machine_stop(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It said only that no session matches; a prefix of the name still does."""
+    monkeypatch.chdir(tmp_path)
+    (paths.state_dir(tmp_path) / "machines/waiter-demo").mkdir(parents=True)
+    assert entry.main(["stop", "waiter-demo"]) == 2
+    assert capsys.readouterr().err == (
+        "ERROR: waiter-demo is a machine, not a session:"
+        " `agent6 machine stop waiter-demo` parks it after its current state\n"
+    )
+    assert entry.main(["stop", "waiter"]) == 2
+    assert "no session matches 'waiter'" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "args",
     [["sessions"], ["sessions", "show", "step-AAAAAA"], ["ps"]],
