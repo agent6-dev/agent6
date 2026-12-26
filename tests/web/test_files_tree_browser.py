@@ -449,6 +449,29 @@ def test_the_tree_insets_its_messages(
     assert [e for e in errors if "422" not in e] == []  # the unknown revision's response
 
 
+def test_a_cut_tree_says_that_its_counts_are_not_whole(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    big_tree: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cut tree's head read `5 files+`; a folder's note gave the listed files as all of them."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(big_tree)
+    page.goto(f"http://127.0.0.1:{big_tree}/#/files/HEAD")
+    counts, note = page.locator(".files-counts"), page.locator(_row("dir") + " .gtree-note")
+    expect(counts).to_have_text(re.compile(r"^\d+ files$"))
+    expect(note).to_have_text("1 file · 7B")
+    monkeypatch.setattr(git_model, "TREE_MAX", 5)
+    page.reload()
+    expect(counts).to_have_text("5+ files")
+    expect(note).to_have_text("1+ files")
+    page.get_by_role("searchbox", name="filter files").fill("dir/")
+    expect(counts).to_have_text("1 of 5+ files")
+    expect(note).to_have_text("1+ files")
+    assert not errors
+
+
 def test_a_failed_listing_shows_no_count(
     open_page: Callable[[int], tuple[Page, list[str]]], big_tree: int
 ) -> None:

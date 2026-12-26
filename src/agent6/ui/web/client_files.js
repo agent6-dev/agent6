@@ -423,13 +423,19 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     row.onkeydown = e => { if (e.key === ' ') { e.preventDefault(); row.click(); } };
     return row;
   };
-  const folderNote = (d) => { const under = treeFiles(d); let size = 0; for (const f of under) size += f.size; return plural(under.length, 'file') + ' · ' + fmtBytes(size); };
+  // A folder of a cut listing can hold more files than are listed.
+  const folderNote = (d) => {
+    const under = treeFiles(d);
+    if (truncated) return plural(under.length + '+', 'file');
+    let size = 0; for (const f of under) size += f.size;
+    return plural(under.length, 'file') + ' · ' + fmtBytes(size);
+  };
   const paintTree = () => {
     tree.innerHTML = '';
     const q = filter.value.trim().toLowerCase();
     const kept = q ? entries.filter(f => f.path.toLowerCase().includes(q)) : entries;
     unopened.hidden = !kept.length;
-    counts.textContent = (q ? kept.length + ' of ' : '') + plural(entries.length, 'file') + (truncated ? '+' : '');
+    counts.textContent = (q ? kept.length + ' of ' : '') + plural(truncated ? entries.length + '+' : entries.length, 'file');
     if (entries.length) tree.appendChild(counts);
     if (truncated) tree.appendChild(el('div', 'err gf-note', 'the list is cut: more files than are shown'));
     // A large tree starts folded and keeps the folders opened by hand; a filter opens every folder holding a match.

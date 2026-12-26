@@ -289,6 +289,26 @@ def test_commit_lists_its_files_against_the_first_parent(
     assert _ok(port, "/api/git/commit/v1")["sha"] == shas["root"]
 
 
+def test_a_cut_list_of_changed_files_counts_them_all(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A commit of 60,000 files read `2000 files changed`: no payload held the total."""
+    path, shas = repo
+    make_dirty(path)
+    totals = {
+        f"/api/git/commit/{shas['root']}": 3,
+        "/api/git/worktree": 5,
+        "/api/git/compare?base=refs/tags/v1&head=refs/tags/v2": 5,
+    }
+    for route, total in totals.items():
+        whole = _ok(port, route)
+        assert (len(whole["files"]), whole["total"], whole["truncated"]) == (total, total, False)
+    monkeypatch.setattr(git_model, "FILES_MAX", 2)
+    for route, total in totals.items():
+        cut = _ok(port, route)
+        assert (len(cut["files"]), cut["total"], cut["truncated"]) == (2, total, True)
+
+
 def test_compare_reads_like_the_commits_own_diff(
     repo: tuple[pathlib.Path, dict[str, str]], port: int
 ) -> None:
@@ -513,6 +533,7 @@ def test_worktree_lists_the_uncommitted_files_against_head(
     assert _ok(port, "/api/git/worktree") == {
         "base": shas["merge"],
         "files": [],
+        "total": 0,
         "truncated": False,
     }
     make_dirty(path)

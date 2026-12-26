@@ -2345,6 +2345,7 @@ Source: `ui.web.git_model.commit_payload`.
 - `is_merge` (`JSON`): Whether the commit has more than one parent.
 - `base` (`JSON`): The first parent, or the empty tree for a root commit.
 - `files` (`JSON`): Changed-file rows against the base.
+- `total` (`JSON`): The number of files that changed, those past the cap included.
 - `truncated` (`JSON`): Whether the file list reached its cap.
 
 ### `/api/git/compare` payload
@@ -2362,6 +2363,7 @@ Source: `ui.web.git_model.compare_payload`.
 - `commit_range.behind` (`JSON`): Commits reachable only from the base.
 - `worktree_dirty` (`JSON`): True for a working-tree head with uncommitted changes against HEAD.
 - `files` (`JSON`): Changed-file rows between the endpoints.
+- `total` (`JSON`): The number of files that changed, those past the cap included.
 - `truncated` (`JSON`): Whether the file list reached its cap.
 
 ### `/api/git/worktree` payload
@@ -2372,6 +2374,7 @@ Source: `ui.web.git_model.worktree_payload`.
 
 - `base` (`JSON`): HEAD's commit, or the empty tree on an unborn branch.
 - `files` (`JSON`): Changed-file rows, with tracked changes before untracked files.
+- `total` (`JSON`): The number of files that changed, those past the cap included.
 - `truncated` (`JSON`): Whether the file list reached its cap.
 
 ### `/api/git/diff` payload
@@ -2488,6 +2491,7 @@ Source: `ui.web.review_routes.panel`.
 - `review` (`JSON`): The shared review evidence.
 - `panel` (`JSON`): The selected PanelView.
 - `files` (`JSON`): Changed-file records between the reviewed trees.
+- `total` (`JSON`): The number of files that changed, those past the cap included.
 - `truncated` (`JSON`): Whether the changed-file list reached its cap.
 
 ### `/api/reviews/<panel_id>/diff` payload

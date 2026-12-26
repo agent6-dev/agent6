@@ -259,6 +259,7 @@ def panel(
         review: The shared review evidence.
         panel: The selected PanelView.
         files: Changed-file records between the reviewed trees.
+        total: The number of files that changed, those past the cap included.
         truncated: Whether the changed-file list reached its cap.
 
     Args:
@@ -292,6 +293,7 @@ def panel(
                 review=payload,
                 panel=next(p for p in payload["panels"] if p["panel_id"] == panel_id),
                 files=[dataclasses.asdict(f) for f in files[: git_model.FILES_MAX]],
+                total=len(files),
                 truncated=len(files) > git_model.FILES_MAX,
             )
         except (pydantic.ValidationError, git_model.GitRequestError, errors.GitError) as exc:

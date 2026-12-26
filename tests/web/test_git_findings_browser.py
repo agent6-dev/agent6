@@ -269,6 +269,29 @@ def test_a_reviewed_comparisons_rules_read_as_a_note_above_its_files(
     assert not errors
 
 
+def test_a_cut_reviews_note_leaves_out_the_file_a_link_adds(
+    open_page: Callable[[int], tuple[Page, list[str]]],
+    evidence: tuple[int, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A finding's file outside the list gets a row, which is none of the first files."""
+    from playwright.sync_api import expect
+
+    monkeypatch.setattr(git_model, "FILES_MAX", 2)
+    port, revs = evidence
+    page, errors = open_page(port)
+    page.goto(
+        f"http://127.0.0.1:{port}/#/git/compare/{revs['base']}..{revs['head']}"
+        "?panel=panel&path=context.txt"
+    )
+    page.locator(".git-diff-head").get_by_role("button", name="Files", exact=True).click()
+    expect(page.locator(".gcmp .gf")).to_have_count(3)
+    expect(page.locator(".gcmp .gf-count")).to_have_text("3 files changed")
+    note = page.locator(".gcmp .gf-note")
+    expect(note).to_have_text("the list is cut: the first 2 files are shown")
+    assert not errors
+
+
 def test_a_rule_separates_findings_without_framing_each_one(
     open_page: Callable[[int], tuple[Page, list[str]]], evidence: tuple[int, dict[str, Any]]
 ) -> None:

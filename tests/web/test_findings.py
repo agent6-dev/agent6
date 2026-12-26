@@ -13,7 +13,7 @@ from agent6 import paths
 from agent6.app.review import actions as review_actions
 from agent6.sessions import event_log, journal, layout, lock, process
 from agent6.ui import spawn
-from agent6.ui.web import server
+from agent6.ui.web import git_model, server
 from tests import review_helpers
 from tests.web import signin
 
@@ -33,13 +33,16 @@ def api(tmp_path: pathlib.Path) -> Iterator[int]:
 
 
 def _request(
-    port: int, path: str = "", body: dict[str, Any] | None = None
+    port: int,
+    path: str = "",
+    body: dict[str, Any] | None = None,
+    root: str = "/api/session/review-run/findings",
 ) -> tuple[int, dict[str, Any]]:
     conn = signin.SignedIn(port, timeout=10)
     try:
         conn.request(
             "GET" if body is None else "POST",
-            "/api/session/review-run/findings" + path,
+            root + path,
             None if body is None else json.dumps(body),
             {"Content-Type": "application/json"},
         )
@@ -92,6 +95,20 @@ def test_findings_routes_return_line_evidence(tmp_path: pathlib.Path, api: int) 
     assert origin["base_location"]["path"] == "old.txt"
     assert origin["commits"] == [view["panels"][0]["target"]["base_commit"]]
     assert len(view["merge_guard"]["open_block_ids"]) == 4
+
+
+def test_a_cut_panel_counts_every_changed_file(
+    tmp_path: pathlib.Path, api: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recorded comparison's cut list held no word on how many files changed."""
+    review_helpers.reviewed_repo(tmp_path)
+    code, whole = _request(api, root="/api/reviews/panel")
+    assert code == 200, whole
+    total = len(whole["files"])
+    assert total > 1 and (whole["total"], whole["truncated"]) == (total, False)
+    monkeypatch.setattr(git_model, "FILES_MAX", 1)
+    _, cut = _request(api, root="/api/reviews/panel")
+    assert (len(cut["files"]), cut["total"], cut["truncated"]) == (1, total, True)
 
 
 @pytest.mark.parametrize("acknowledge_before_return", [False, True])

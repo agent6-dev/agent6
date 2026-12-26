@@ -792,6 +792,31 @@ def test_the_git_toggles_and_the_open_commit_expose_their_state(
     assert errors == [], errors
 
 
+def test_a_cut_list_of_files_gives_the_total(
+    open_page: OpenPage, dirty_git_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A commit of 60,000 files read `2000 files changed`; a folder's note left out the rest."""
+    from playwright.sync_api import expect
+
+    page, errors = open_page(dirty_git_port)
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/compare/v1..v2")
+    head, note = page.locator(".git-side .gf-count"), page.locator(".git-side .gf-note")
+    folder = page.locator(".git-side .gtree-dir[data-path='dir'] .gtree-note")
+    worktree = page.locator(".gc-wt")
+    page.get_by_role("button", name="tree", exact=True).click()
+    expect(head).to_have_text("5 files changed")
+    expect(note).to_have_count(0)
+    expect(folder).to_have_text("1 file · +1 −0")  # noqa: RUF001
+    monkeypatch.setattr(git_model, "FILES_MAX", 3)
+    page.reload()
+    expect(note).to_have_text("the list is cut: the first 3 files are shown")
+    expect(head).to_have_text("5 files changed")
+    expect(folder).to_have_text("1+ files")
+    expect(worktree.locator(".gc-text")).to_have_text("Working tree · 5 uncommitted files")
+    expect(worktree).to_have_accessible_name("working tree, 5 uncommitted files")
+    assert errors == [], errors
+
+
 def test_a_segmented_toggle_draws_one_seam_and_a_whole_focus_ring(
     open_page: OpenPage, git_port: int
 ) -> None:

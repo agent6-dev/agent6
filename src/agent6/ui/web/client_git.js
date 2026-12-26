@@ -219,14 +219,15 @@ function imagePair(ctx, f) {
 
 // A changed-file list shared by the commit, working-tree and compare views, as a flat
 // list or a folder tree (the choice kept per browser): a row per file, reachable by
-// `data-path`; a click opens the file's diff over the whole tab.
+// `data-path`; a click opens the file's diff over the whole tab. `total` counts the files that a
+// cut list leaves out too.
 const FILES_VIEW_KEY = 'a6-files-view';
-function fileList(files, truncated, open, actions) {
+function fileList({files, total, truncated}, open, actions) {
   const root = el('div', 'gfiles');
   const head = el('div', 'row gf-head'); root.appendChild(head);
-  head.appendChild(el('div', 'muted gf-count', plural(files.length, 'file') + ' changed'));
+  head.appendChild(el('div', 'muted gf-count', plural(total, 'file') + ' changed'));
   const view = el('span', 'gview'); head.appendChild(view);
-  if (truncated) root.appendChild(el('div', 'err gf-note', 'the list is cut: more files changed than are shown'));
+  if (truncated) root.appendChild(el('div', 'err gf-note', 'the list is cut: the first ' + files.filter(f => !f.unlisted).length + ' files are shown'));
   const body = el('div'); root.appendChild(body);
   let mode = recall(FILES_VIEW_KEY, 'list');
   const stop = rovingRows(body, '.gf-open, .gtree-dir', '.gf');
@@ -259,6 +260,7 @@ function fileList(files, truncated, open, actions) {
   };
   const folderNote = (d) => {
     const under = treeFiles(d);
+    if (truncated) return plural(under.length + '+', 'file');
     let add = 0, del = 0;
     for (const f of under) if (!f.binary) { add += f.additions; del += f.deletions; }
     return plural(under.length, 'file') + ' · +' + add + ' −' + del;
@@ -600,11 +602,11 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       const row = el('div', 'gc-row gc-wt');
       row.dataset.sha = GIT_WORKTREE;
       row.appendChild(gitColumnsSvg(lays.shift(), cols, 'wt', false));
-      const n = wt.truncated ? wt.files.length + '+' : wt.files.length;
+      const n = plural(wt.total, 'uncommitted file');
       const subj = el('div', 'gc-subj');
-      subj.appendChild(el('span', 'gc-text', 'Working tree · ' + plural(n, 'uncommitted file')));
+      subj.appendChild(el('span', 'gc-text', 'Working tree · ' + n));
       row.appendChild(subj);
-      actionable(row, (e) => e.shiftKey ? pickRange(GIT_WORKTREE) : showWorktree(), 'working tree, ' + n + ' uncommitted files');
+      actionable(row, (e) => e.shiftKey ? pickRange(GIT_WORKTREE) : showWorktree(), 'working tree, ' + n);
       markCompared(row, GIT_WORKTREE, counted);
       graph.appendChild(row);
     }
@@ -854,7 +856,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
       });
       return row.children.length ? row : null;
     };
-    pad.appendChild(fileList(wt.files, wt.truncated, (i) => showDiff({ base: wt.base, head: GIT_WORKTREE, files: wt.files }, i), fileActions));
+    pad.appendChild(fileList(wt, (i) => showDiff({ base: wt.base, head: GIT_WORKTREE, files: wt.files }, i), fileActions));
     openSide();
     refocus(held === msg ? msg : [...pad.querySelectorAll('.gf')].find(r => r.dataset.path === path)?.querySelector('.gf-open'));
   };
@@ -916,7 +918,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     pad.appendChild(acts);
     if (c.body) pad.appendChild(commitBody(c.body));
     const ctx = {base: c.base, head: c.sha, files: c.files, commit: true, query: selection};
-    pad.appendChild(fileList(c.files, c.truncated, (i) => showDiff(ctx, i)));
+    pad.appendChild(fileList(c, (i) => showDiff(ctx, i)));
     const path = selection.get('path');
     const selectedFile = c.files.findIndex(f => f.path === path);
     if (selectedFile >= 0) await showDiff(ctx, selectedFile);
@@ -945,7 +947,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         const target = panel?.panel.target;
         const reviewed = target && [target.base_tree, target.base_commit].includes(base.rev) && [target.head_tree, target.head_commit].includes(h.rev);
         const d = reviewed ? {base: {sha: target.base_tree, short: target.base_tree.slice(0, 7), subject: 'reviewed base'},
-          head: {sha: target.head_tree, short: target.head_tree.slice(0, 7), subject: 'reviewed head'}, files: panel.files, truncated: panel.truncated}
+          head: {sha: target.head_tree, short: target.head_tree.slice(0, 7), subject: 'reviewed head'}, files: panel.files, total: panel.total, truncated: panel.truncated}
           : await getJSON('/api/git/compare?base=' + encodeURIComponent(base.rev) + '&head=' + encodeURIComponent(h.rev));
         // A working-tree head reads the status again, so the graph's working-tree row agrees with Compare.
         if (h.rev === GIT_WORKTREE) wt = await getJSON('/api/git/worktree');
@@ -971,10 +973,10 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
         let selectedFile = d.files.findIndex(f => path === f.path || path === f.old_path);
         if (reviewed && path && selectedFile < 0) {
           selectedFile = d.files.length;
-          d.files.push({path, status: 'M', old_path: '', additions: 0, deletions: 0});
+          d.files.push({path, status: 'M', old_path: '', additions: 0, deletions: 0, unlisted: true});
         }
         const ctx = {base: d.base.sha, head: d.head.sha, files: d.files, panel: reviewed ? query.get('panel') : '', query};
-        result.appendChild(fileList(d.files, d.truncated, (i) => showDiff(ctx, i)));
+        result.appendChild(fileList(d, (i) => showDiff(ctx, i)));
         reveal = { sha: d.head.sha, top };
         // Without a range (an empty-tree base or a recorded review tree), the head may still be a commit.
         const r = d.commit_range, tips = r ? [r.base, r.head] : reviewed || d.head.sha === GIT_WORKTREE ? [] : [d.head.sha];

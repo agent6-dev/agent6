@@ -261,8 +261,8 @@ def _file_row(f: git_history.ChangedFile, state: str = "") -> dict[str, Any]:
     }
 
 
-def _files(repo: pathlib.Path, base: str, head: str) -> tuple[list[dict[str, Any]], bool, bool]:
-    """Return the changed files, whether the list was cut and whether the head has local edits."""
+def _files(repo: pathlib.Path, base: str, head: str) -> tuple[list[dict[str, Any]], int, bool]:
+    """Return the first changed files, how many changed and whether the head has local edits."""
     if head == git_history.WORKTREE:
         rows = git_history.worktree_files(repo, base)
         states: dict[str, str] = {rel: code for code, rel in git_read.porcelain_entries(repo)}
@@ -270,7 +270,7 @@ def _files(repo: pathlib.Path, base: str, head: str) -> tuple[list[dict[str, Any
         rows = git_history.changed_files(repo, base, head)
         states = {}
     files = [_file_row(f, states.get(f.path, "")) for f in rows[:FILES_MAX]]
-    return files, len(rows) > FILES_MAX, bool(states)
+    return files, len(rows), bool(states)
 
 
 def _log_row(c: git_history.LogCommit) -> dict[str, Any]:
@@ -432,6 +432,7 @@ def commit_payload(repo: pathlib.Path, rev: str) -> dict[str, Any]:
         is_merge: Whether the commit has more than one parent.
         base: The first parent, or the empty tree for a root commit.
         files: Changed-file rows against the base.
+        total: The number of files that changed, those past the cap included.
         truncated: Whether the file list reached its cap.
 
     Args:
@@ -439,7 +440,7 @@ def commit_payload(repo: pathlib.Path, rev: str) -> dict[str, Any]:
         rev: The revision as the browser sent it.
 
     Returns:
-        The commit's header, message, refs, `base`, `files` and `truncated`.
+        The commit's header, message, refs, `base`, `files`, `total` and `truncated`.
 
     Raises:
         GitRequestError: The revision is malformed or unknown.
@@ -448,7 +449,7 @@ def commit_payload(repo: pathlib.Path, rev: str) -> dict[str, Any]:
     sha = _resolve(repo, rev)
     info = git_history.commit_info(repo, sha)
     base = info.parents[0] if info.parents else tree_read.empty_tree(repo)
-    files, truncated, _ = _files(repo, base, sha)
+    files, total, _ = _files(repo, base, sha)
     return {
         "sha": sha,
         "short": sha[:7],
@@ -465,7 +466,8 @@ def commit_payload(repo: pathlib.Path, rev: str) -> dict[str, Any]:
         "is_merge": len(info.parents) > 1,
         "base": base,
         "files": files,
-        "truncated": truncated,
+        "total": total,
+        "truncated": total > len(files),
     }
 
 
@@ -475,19 +477,20 @@ def worktree_payload(repo: pathlib.Path) -> dict[str, Any]:
     Attributes:
         base: HEAD's commit, or the empty tree on an unborn branch.
         files: Changed-file rows, with tracked changes before untracked files.
+        total: The number of files that changed, those past the cap included.
         truncated: Whether the file list reached its cap.
 
     Args:
         repo: The repository.
 
     Returns:
-        `base` (HEAD's sha, the empty tree on an unborn branch), `files` and `truncated`.
+        `base` (HEAD's sha, the empty tree on an unborn branch), `files`, `total` and `truncated`.
     """
     _repo(repo)
     sha, _branch = status_read.head_commit(repo)
     base = sha or tree_read.empty_tree(repo)
-    files, truncated, _ = _files(repo, base, git_history.WORKTREE)
-    return {"base": base, "files": files, "truncated": truncated}
+    files, total, _ = _files(repo, base, git_history.WORKTREE)
+    return {"base": base, "files": files, "total": total, "truncated": total > len(files)}
 
 
 def _writable(repo: pathlib.Path) -> None:
@@ -734,6 +737,7 @@ def compare_payload(repo: pathlib.Path, base: str, head: str) -> dict[str, Any]:
 
     Attributes:
         files: Changed-file rows between the endpoints.
+        total: The number of files that changed, those past the cap included.
         truncated: Whether the file list reached its cap.
 
         base: The base revision as an endpoint object.
@@ -759,7 +763,7 @@ def compare_payload(repo: pathlib.Path, base: str, head: str) -> dict[str, Any]:
     _repo(repo)
     base_sha = _resolve(repo, base, tree_ok=True)
     head_sha = _resolve(repo, head, worktree_ok=True)
-    files, truncated, worktree_dirty = _files(repo, base_sha, head_sha)
+    files, total, worktree_dirty = _files(repo, base_sha, head_sha)
     empty_tree = tree_read.empty_tree(repo)
     tip = git_history.resolve_commit(repo, "HEAD") if head_sha == git_history.WORKTREE else head_sha
     commit_range = None
@@ -772,7 +776,8 @@ def compare_payload(repo: pathlib.Path, base: str, head: str) -> dict[str, Any]:
         "commit_range": commit_range,
         "worktree_dirty": worktree_dirty,
         "files": files,
-        "truncated": truncated,
+        "total": total,
+        "truncated": total > len(files),
     }
 
 
