@@ -98,8 +98,9 @@ def resolve_compaction_thresholds(
         if sizing is not None:
             limits_from = "window"
             source = (
-                f"adaptive from {model} (context {sizing:,} tok,"
-                f" {models_registry.CHARS_PER_TOKEN} chars per token until a request is measured)"
+                f"adaptive: {model}, context window {sizing:,} tok,"
+                f" {models_registry.CHARS_PER_TOKEN} chars per token until agent6 measures"
+                " the ratio for a request"
             )
         else:
             limits_from = "default"

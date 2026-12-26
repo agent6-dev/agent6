@@ -202,8 +202,8 @@ def test_the_compaction_line_names_a_family_only_for_a_bundled_window(
     family = "" if live else "; family fallback from claude-opus-5"
     (line,) = logs
     assert line.endswith(
-        f"[adaptive from claude-opus-5-6 (context {window} tok,"
-        f" 4 chars per token until a request is measured){family}]"
+        f"[adaptive: claude-opus-5-6, context window {window} tok,"
+        f" 4 chars per token until agent6 measures the ratio for a request{family}]"
     )
 
 
