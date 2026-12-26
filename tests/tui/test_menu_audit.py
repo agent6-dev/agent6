@@ -8,15 +8,18 @@ An unawaited coroutine made Quit do nothing; the quit tests below cover the disp
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import pathlib
 import tempfile
+import time
 from collections.abc import Callable
 from typing import cast
 
 import pytest
 from rich import text
+from textual import _xterm_parser, events, widgets
 from textual import app as textual_app
 
 from agent6.sessions import process
@@ -33,6 +36,7 @@ from agent6.ui.tui import (
     new_work,
     questions,
     review,
+    screen_chrome,
 )
 from tests.tui import waits
 
@@ -153,6 +157,72 @@ def test_f10_opens_menu_bar(tmp_path: pathlib.Path) -> None:
             assert len(list(app.screen.query(menubar._Dropdown))) == 1
 
     asyncio.run(scenario())
+
+
+def _keys_read(typed: str) -> list[events.Key]:
+    """Return the keys textual reads when a terminal sends these bytes."""
+    parser = _xterm_parser.XTermParser()
+    read = list(parser.feed(typed))
+    # A lone escape prefix is a key of its own once the parser's delay passes.
+    deadline = time.monotonic() + waits.TIMEOUT_S
+    while not read and time.monotonic() < deadline:
+        read = list(parser.tick())
+    return [event for event in read if isinstance(event, events.Key)]
+
+
+@pytest.mark.parametrize("view", ["new session", "conversation", "dashboard"])
+def test_each_menu_key_help_names_opens_its_menu_from_the_message_box(
+    tmp_path: pathlib.Path, view: str
+) -> None:
+    """Alt+V typed a v into the message box, and Help named Alt+F, which moves the cursor."""
+    run = tmp_path / "some-run"
+    run.mkdir()
+    ended = [{"type": "session.start", "mode": "run"}, {"type": "session.stop"}]
+    (run / "logs.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ended), "utf-8")
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(100, 30)) as pilot:
+            shown: screen_chrome.ScreenChrome = await waits.mounted(
+                pilot, conversation.ConversationScreen
+            )
+            if view == "dashboard":
+                await pilot.press("ctrl+d")
+                shown = await waits.mounted(pilot, dashboard.DashboardScreen)
+            elif view == "new session":
+                app.push_screen(new_work.NewWorkScreen(tmp_path))
+                shown = await waits.mounted(pilot, new_work.NewWorkScreen)
+            box = app.screen.query_one(composer.SteerInput)
+            box.focus()
+            await pilot.pause()
+            bar = app.screen.query_one(menubar.MenuBar)
+            first, *others = shown.MENUS
+            for typed, menu in (("\x1b[21~", first), *((f"\x1b{m.mnemonic}", m) for m in others)):
+                for key in _keys_read(typed):
+                    app.post_message(key)
+                await waits.wait_for(
+                    pilot, functools.partial(bar.is_open, menu.mnemonic), f"the {menu.title} menu"
+                )
+                bar.close_menu()
+                assert app.focused is box and box.text == ""
+            shown.action_help()
+            page = await waits.mounted(pilot, menubar.HelpScreen)
+            foot = str(page.query_one("#help-foot", widgets.Static).content)
+            assert foot.startswith("F10 opens the first menu · Alt+<letter> opens another")
+
+    asyncio.run(scenario())
+
+
+def test_a_terminal_can_send_the_alt_key_of_each_menu_after_the_first() -> None:
+    """Esc f and esc b read as a word motion, so F10 alone opens a menu named with F or B."""
+    assert [key.key for key in _keys_read("\x1bf")] == ["ctrl+right"]
+    unread = [
+        (screen.__name__, menu.title)
+        for screen in screen_chrome.ScreenChrome.__subclasses__()
+        for menu in screen.MENUS[1:]
+        if [key.key for key in _keys_read(f"\x1b{menu.mnemonic}")] != [f"alt+{menu.mnemonic}"]
+    ]
+    assert unread == []
 
 
 def test_q_key_quits_home() -> None:

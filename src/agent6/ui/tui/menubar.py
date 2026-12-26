@@ -5,8 +5,8 @@
 Titles with a mnemonic letter, each opening a dropdown of actions with their
 shortcut keys. Selecting an item runs the host screen's `action_<id>`, else the
 app's, so the menu, the key bindings and the command palette reach the same
-handlers. Every action is reachable by mouse, by `Alt+<letter>` and the arrows,
-and by name in the palette.
+handlers. Every action is reachable by mouse, by F10 or `Alt+<letter>` and the
+arrows, and by name in the palette.
 """
 
 from __future__ import annotations
@@ -79,7 +79,8 @@ def menu_bindings(
 
     A comma in the key table joins an action's aliases: the first key carries the
     footer entry, which names them all. The menu openers come last: `Alt+<mnemonic>`
-    per menu, and F10 for the first, since some terminals eat Alt+f.
+    per menu, before a focused text field types the letter, and F10 for the first,
+    since most terminals send Alt+F as the bytes textual reads as a word motion.
 
     Args:
         screen: The screen's name in the key table.
@@ -117,7 +118,9 @@ def menu_bindings(
             for alias in aliases
         )
     binds.extend(
-        textual_binding.Binding(f"alt+{m.mnemonic}", f"menu('{m.mnemonic}')", show=False)
+        textual_binding.Binding(
+            f"alt+{m.mnemonic}", f"menu('{m.mnemonic}')", show=False, priority=True
+        )
         for m in menus
     )
     if menus:
@@ -395,7 +398,10 @@ class HelpScreen(textual_screen.Screen[None]):
                     with containers.Vertical(classes="help-col"):
                         yield from column
         yield widgets.Static(
-            text.Text("F10 or Alt+<letter> opens a menu · Esc/q closes this page", style="dim"),
+            text.Text(
+                "F10 opens the first menu · Alt+<letter> opens another · Esc/q closes this page",
+                style="dim",
+            ),
             id="help-foot",
         )
 
