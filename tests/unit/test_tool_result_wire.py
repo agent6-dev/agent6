@@ -595,10 +595,10 @@ def test_dispatch_keeps_streams_whole_for_the_fit(
         jail_session.JailSession, "run", return_value=_cmd_result(stdout="CYCLES: 42")
     ):
         out = d.dispatch("run_metric_command", {})
-    # score is APPENDED after the exec fields, in that order.
     assert _dumps(out) == (
         '{"returncode": 0, "stdout": "CYCLES: 42", "stderr": "", "duration_s": 0.5,'
-        ' "exec_failed": false, "score": 42.0}'
+        ' "exec_failed": false, "score": 42.0,'
+        ' "stdout_truncated": false, "stderr_truncated": false}'
     )
 
 

@@ -9,6 +9,7 @@ from unittest import mock
 
 import pytest
 
+from agent6 import kinds
 from agent6.harness import (
     loop_conversation,
     loop_drive,
@@ -20,7 +21,7 @@ from agent6.harness import (
 )
 from agent6.harness.compaction import rules
 from agent6.sessions import event_log
-from agent6.tools import results
+from agent6.tools import result_format, results
 from tests.unit import test_cold_start, test_cold_start_rule, test_fork_checkpoint, test_harness
 
 
@@ -51,7 +52,10 @@ def _exchange(
     assistant = conversation.assistant(
         [{"type": "tool_use", "name": name, "input": args, "id": f"t{len(conversation)}"}]
     )
-    result = results.ExecResult(0, text, "warning", 1, False) if command else None
+    result = None
+    if command:
+        raw_command = kinds.CommandResult(("test",), 0, text, "warning", 1, False)
+        result = result_format.exec_result(raw_command)
     raw = json.dumps(result.to_wire() if result else {"content": text})
     stub = "Repeated." if repeat else None
     item = tool_effects.bounded_result(

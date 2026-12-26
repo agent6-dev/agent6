@@ -112,7 +112,16 @@ def test_short_stderr_gives_its_share_to_stdout(tmp_path: pathlib.Path, length: 
 
 
 def test_handed_back_command_preserves_status_and_both_streams(tmp_path: pathlib.Path) -> None:
-    result = results.ExecResult(None, "🎉" * 100_000, '"' * 100_000, 1.0, False, background_id="b1")
+    result = results.ExecResult(
+        None,
+        "🎉" * 100_000,
+        '"' * 100_000,
+        1.0,
+        False,
+        background_id="b1",
+        stdout_truncated=False,
+        stderr_truncated=False,
+    )
     item = _bounded(tmp_path, "run_command", result, 34_000)
     wire = json.loads(item.content)
     assert 33_994 <= len(item.content.encode()) <= 34_000
@@ -143,12 +152,48 @@ def test_command_overflow_and_errors_save_the_serialized_result(tmp_path: pathli
     assert failed.outputs[0].path == _path(error) and failed.outputs[0].part == "result"
 
 
+@pytest.mark.parametrize("surface", ["command", "metric", "verify", "placeholder", "metric_stub"])
+@pytest.mark.parametrize("early", [False, True])
+def test_escape_cannot_hide_a_capture_loss(
+    tmp_path: pathlib.Path, surface: str, *, early: bool
+) -> None:
+    """An escape consumed a launcher marker before the command and its copies were marked."""
+    gap = "\n[agent6-jail] output over the retained cap; 42 bytes omitted here\n"
+    text = "x" * (5000 if surface in ("placeholder", "metric_stub") else 30_000)
+    stdout = text if early else f"{text}\x1b]0;title{gap}\x07"
+    stderr = (
+        "err\x1bPpayload\n[agent6-jail] output capture ended early: open pipe" if early else "err"
+    )
+    result = result_format.exec_result(kinds.CommandResult(("test",), 1, stdout, stderr, 1, False))
+    assert (result.stdout, result.stderr) == (text, "err")
+    assert result.to_wire().get("stdout_truncated") is (None if early else True)
+    assert result.to_wire().get("stderr_truncated") is (None if early else False)
+    store = _store(tmp_path)
+    if surface == "verify":
+        output, refs = result_fit.verify_output(result, store)
+        assert "partial text:" in output and not refs[0].complete
+        return
+    if surface in ("metric", "metric_stub"):
+        item = _bounded(
+            tmp_path, "run_metric_command", results.MetricResult.from_exec(result, None)
+        )
+    else:
+        item = _bounded(tmp_path, "run_command", result)
+    if surface in ("command", "metric"):
+        assert "partial text:" in item.content and not item.outputs[0].complete
+    else:
+        assert not item.outputs
+        files = result_fit.placeholder_files(item, store)
+        assert files and [ref.complete for ref in files.refs] == [False, not early]
+
+
 @pytest.mark.parametrize("early", [False, True])
 def test_a_launcher_cut_cannot_claim_full_text(tmp_path: pathlib.Path, *, early: bool) -> None:
     gap = "\n[agent6-jail] output over the retained cap; 42 bytes omitted here\n"
     text = "a" * 30_000 + ("" if early else gap) + "b" * 30_000
     err = "[agent6-jail] output capture ended early: an open pipe" if early else ""
-    item = _bounded(tmp_path, "run_command", results.ExecResult(0, text, err, 1.0, False))
+    result = result_format.exec_result(kinds.CommandResult(("test",), 0, text, err, 1.0, False))
+    item = _bounded(tmp_path, "run_command", result)
     assert f"partial text: {_path(text)} ..." in item.content
     assert not item.outputs[0].complete
 
@@ -157,9 +202,8 @@ def test_a_launcher_cut_cannot_claim_full_text(tmp_path: pathlib.Path, *, early:
 def test_capture_failure_marks_saved_text_partial(tmp_path: pathlib.Path, surface: str) -> None:
     """A launcher read error left both streams with an unknown end."""
     text = "x" * (5000 if surface == "placeholder" else 70_000)
-    result = results.ExecResult(
-        0, text, "[agent6-jail] output capture failed: read error", 1, False
-    )
+    err = "[agent6-jail] output capture failed: read error"
+    result = result_format.exec_result(kinds.CommandResult(("test",), 0, text, err, 1, False))
     store = _store(tmp_path)
     if surface == "verify":
         output, refs = result_fit.verify_output(result, store)
@@ -179,8 +223,10 @@ def test_capture_failure_marks_saved_text_partial(tmp_path: pathlib.Path, surfac
 def test_gate_output_counts_after_quoting_but_saves_the_original(
     tmp_path: pathlib.Path, *, scoped: bool
 ) -> None:
-    result = results.ExecResult(
-        1, "  start" + "<harness>" * 300, "</harness>" * 1000 + "end\n", 1.0, False
+    result = result_format.exec_result(
+        kinds.CommandResult(
+            ("test",), 1, "  start" + "<harness>" * 300, "</harness>" * 1000 + "end\n", 1.0, False
+        )
     )
     text = f"{result.stdout}\n{result.stderr}".strip()
     if scoped:

@@ -15,7 +15,7 @@ from agent6.harness.review import panel as review_panel
 from agent6.prompts import notices
 from agent6.providers import claude_code_wire
 from agent6.sessions import journal, journal_tools, outputs
-from agent6.tools import output_copies, result_format, results
+from agent6.tools import output_copies, results
 
 TOOL_RESULT_CAP_BYTES = 60_000
 STREAM_CHARS = 20_000
@@ -151,11 +151,7 @@ def _parts(item: loop_conversation.ToolResultItem) -> dict[outputs.Part, tuple[s
             stdout, stderr = wire.get("stdout"), wire.get("stderr")
             if isinstance(stdout, str) and isinstance(stderr, str):
                 return {
-                    part: (
-                        stream,
-                        wire.get(f"{part}_truncated") is not True
-                        and result_format.capture_truncated(stream, stderr) is False,
-                    )
+                    part: (stream, wire.get(f"{part}_truncated") is False)
                     for part, stream in zip(STREAMS, (stdout, stderr), strict=True)
                     if stream
                 }
@@ -277,10 +273,7 @@ def verify_output(result: results.ExecResult, store: OutputStore) -> Fitted:
     text = unicode_text.valid_unicode(f"{result.stdout}\n{result.stderr}".strip())
     if len(text) <= VERIFY_OUTPUT_CHARS and notices.body_chars(text) <= VERIFY_OUTPUT_CHARS:
         return text, ()
-    complete = all(
-        result_format.capture_truncated(stream, result.stderr) is False
-        for stream in (result.stdout, result.stderr)
-    )
+    complete = result.stdout_truncated is False and result.stderr_truncated is False
     saved = store.save("", "verify", text, complete=complete)
     kept = _longest(
         min(len(text), VERIFY_OUTPUT_CHARS),
@@ -334,7 +327,7 @@ def fit(
     while True:
         for part in cuts:
             text = streams[part]
-            complete = result_format.capture_truncated(text, streams["stderr"]) is False
+            complete = wire.get(f"{part}_truncated") is False
             saved[part] = store.save(call_id, part, text, complete=complete)
             wire[f"{part}_truncated"] = True
             needs[part] = _json_bytes(

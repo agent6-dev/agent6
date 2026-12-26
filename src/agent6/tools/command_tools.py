@@ -205,6 +205,8 @@ def run_model_command(
         )
     return results.ExecResult(
         returncode=view.returncode if stopped_by_operator else None,
+        stdout_truncated=result_format.capture_truncated(outcome.stdout, outcome.stderr),
+        stderr_truncated=result_format.capture_truncated(outcome.stderr, outcome.stderr),
         stdout=terminal.scrub_terminal_escapes(outcome.stdout),
         stderr=terminal.scrub_terminal_escapes(outcome.stderr),
         duration_s=outcome.duration_s,

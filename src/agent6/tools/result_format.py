@@ -229,14 +229,12 @@ def capture_truncated(text: str, stderr: str) -> bool | None:
 
 def exec_result(res: kinds.CommandResult, *, timeout_s: float = 0.0) -> results.ExecResult:
     """Return both scrubbed streams before the harness fits them to the provider's limit."""
-    stdout = terminal.scrub_terminal_escapes(res.stdout)
-    stderr = terminal.scrub_terminal_escapes(res.stderr)
     return results.ExecResult(
         returncode=res.returncode,
-        stdout=stdout,
-        stderr=stderr,
-        stdout_truncated=capture_truncated(stdout, stderr),
-        stderr_truncated=capture_truncated(stderr, stderr),
+        stdout_truncated=capture_truncated(res.stdout, res.stderr),
+        stderr_truncated=capture_truncated(res.stderr, res.stderr),
+        stdout=terminal.scrub_terminal_escapes(res.stdout),
+        stderr=terminal.scrub_terminal_escapes(res.stderr),
         duration_s=res.duration_s,
         exec_failed=res.exec_failed,
         timeout_s=timeout_s,

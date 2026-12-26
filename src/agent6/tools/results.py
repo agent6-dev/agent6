@@ -520,6 +520,10 @@ class MetricResult(ToolResult):
         }
         if self.network:
             wire["network"] = list(self.network)
+        if self.stdout_truncated is not None:
+            wire["stdout_truncated"] = self.stdout_truncated
+        if self.stderr_truncated is not None:
+            wire["stderr_truncated"] = self.stderr_truncated
         if self.timed_out:
             wire["timed_out"] = True
             wire["timeout_s"] = self.timeout_s
