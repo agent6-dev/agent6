@@ -338,5 +338,4 @@ def test_an_agent_state_reads_its_dollar_and_token_meters(
     )
     prov = _run(tmp_path, monkeypatch, owner, log, request, Records(None))
     assert isinstance(prov, Records)
-    line = '<harness topic=\\"budget\\">this execution: metered=$0/$2.00; fallback tokens=0/2000000'
-    assert line in prov.requests[0]
+    assert "; elapsed=0 min; metered=$0/$2.00; fallback tokens=0/2000000" in prov.requests[0]

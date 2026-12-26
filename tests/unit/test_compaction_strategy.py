@@ -59,4 +59,6 @@ def test_standalone_strategy_replaces_the_history_the_worker_receives(
     assert "TASK: keep the newest exchange" not in str(last)
     assert "Kept the newest exchange." in str(last)
     assert "tu-1a" not in str(last) and "tu-1b" not in str(last)
-    assert last[-2]["content"][0]["id"] == last[-1]["content"][0]["tool_use_id"] == "tu-3"
+    call, answer, line = (message["content"][0] for message in last[-3:])
+    assert call["id"] == answer["tool_use_id"] == "tu-3"
+    assert line["text"].startswith('<harness topic="budget">')

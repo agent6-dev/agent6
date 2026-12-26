@@ -5898,7 +5898,7 @@ def test_drive_loop_no_progress_rearms_after_a_pass_or_a_different_failure(
     assert result.completed
     received: list[tuple[str, str]] = []
     for call in provider.call.call_args_list[1:]:
-        check, *texts = call.kwargs["messages"][-1]["content"]
+        check, *texts = call.kwargs["messages"][-2]["content"]  # before the budget line
         for block in texts:
             if block["text"].startswith('<harness topic="verify">'):
                 received.append((check["tool_use_id"], block["text"]))
@@ -6637,7 +6637,7 @@ def test_verify_that_changes_the_tree_reports_no_verdict(
     )
     result = wf.run("Check the tree.")
     assert result.verification == "unverified"
-    check, notice = provider.call.call_args.kwargs["messages"][-1]["content"]
+    check, notice = provider.call.call_args.kwargs["messages"][-2]["content"]
     assert (check["type"], check["tool_use_id"]) == ("tool_result", "verify")
     assert json.loads(check["content"])["returncode"] == 0
     assert notice["text"] == (
@@ -6684,7 +6684,7 @@ def test_verify_reports_only_the_first_fast_startup_match(
     assert result.verification == "failed"
     requests = provider.call.call_args_list[2:]
     for (tool_id, attempt), call in zip(attempts.items(), requests, strict=True):
-        check, *texts = call.kwargs["messages"][-1]["content"]
+        check, *texts = call.kwargs["messages"][-2]["content"]  # before the budget line
         assert (check["type"], check["tool_use_id"]) == ("tool_result", tool_id)
         payload = json.loads(check["content"])
         assert payload["returncode"] == 1
@@ -6718,7 +6718,7 @@ def test_missing_runner_withdraws_only_an_adopted_command(
     )
     with mock.patch.object(command_tools, "run_argv_in_jail", return_value=failure):
         result = wf.run("Create the project and check the tree.")
-    check, notice = provider.call.call_args.kwargs["messages"][-1]["content"]
+    check, notice = provider.call.call_args.kwargs["messages"][-2]["content"]
     assert (check["type"], check["tool_use_id"]) == ("tool_result", "verify")
     if adopted:
         assert result.verification == "not_applicable"
@@ -7115,7 +7115,7 @@ def test_drive_loop_gateless_run_adopts_verify_when_the_repo_materializes(
             original_task="t",
         )
     assert dispatcher.adopted == ("python3", "-m", "pytest", "-q")
-    edit, notice = provider.call.call_args.kwargs["messages"][-1]["content"]
+    edit, notice = provider.call.call_args.kwargs["messages"][-2]["content"]
     assert (edit["type"], edit["tool_use_id"]) == ("tool_result", "e1")
     assert notice["text"] == (
         '<harness topic="verify">A verify command was adopted: `python3 -m pytest -q`. '
@@ -8448,7 +8448,7 @@ def test_a_resume_clears_a_marker_whose_turn_completed(tmp_path: pathlib.Path) -
     wf = _wf(root=tmp_path, provider=ProviderStub(), resume_state_path=snapshot_path)
     result = wf.resume()
     assert result.turns == 5
-    assert len(sent[0]) == 1  # the task alone: nothing folded in
+    assert len(sent[0]) == 2  # the task and the budget line: nothing folded in
     assert not marker.exists()
 
 
@@ -9726,7 +9726,7 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
     )
     assert isinstance(response, provider_types.ProviderResponse) and response.text == "seen"
     assert provider.call.call_count == 2
-    assert "Cannot deliver" in conv.to_wire()[-1]["content"][0]["content"]
+    assert "Cannot deliver" in conv.to_wire()[-2]["content"][0]["content"]
     saved = json.loads((tmp_path / "loop_state.json").read_text())
     assert saved["messages"] == conv.to_wire()
     assert "cHJpdmF0ZSBwaXhlbHM=" not in json.dumps(saved)
@@ -9745,7 +9745,7 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
     )
     assert provider.call.call_count == 3
     assert (
-        "Cannot deliver" in provider.call.call_args.kwargs["messages"][-1]["content"][0]["content"]
+        "Cannot deliver" in provider.call.call_args.kwargs["messages"][-2]["content"][0]["content"]
     )
     dispatcher.dispatch.assert_not_called()
 

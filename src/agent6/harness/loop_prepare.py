@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import functools
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -169,7 +170,7 @@ def turn_pre_call(
         prefix_chars=context.prefix_chars,
         last=state.last_prompt,
     )
-    show_run_state(harness, conversation, ctx, meter)
+    show_run_state(harness, conversation, state, ctx, meter)
     # On a warm continuation a second roll would drop the previous call's cache mark.
     if local_cold or restarted or harness.contract is not None:
         conversation.roll_cache_marks()
@@ -243,17 +244,19 @@ def maybe_inject_plan(
 def show_run_state(
     harness: loop.Harness,
     conversation: loop_conversation.Conversation,
+    state: loop_state.LoopState,
     ctx: advice.TurnContext,
     meter: nudges.ContextMeter | None = None,
 ) -> None:
-    """Apply command stops, then show the worker its budget and queue when either changes.
+    """Apply command stops, then show the worker its budget line, and its queue when it changed.
 
-    The history holds the last line shown, so a line a restart replaced shows again.
-    A reviewer reads its reply count on every request instead.
+    The history holds the last queue shown, so a queue a restart replaced shows again.
+    A reviewer reads its reply count on every request instead of both.
 
     Args:
         harness: The execution's harness.
         conversation: The conversation the line enters.
+        state: The execution's state, which holds when its first turn began.
         ctx: This turn's context.
         meter: The worker's context reading, when available.
     """
@@ -275,14 +278,16 @@ def show_run_state(
             origin="reply_count",
         )
         return
-    line = nudges.budget_line(
-        harness.budget.snapshot() if harness.budget is not None else None,
-        turn=ctx.turn - ctx.execution_start + 1,
-        max_turns=harness.max_turns,
-        context=meter,
+    conversation.notice(
+        nudges.budget_line(
+            harness.budget.snapshot() if harness.budget is not None else None,
+            today=datetime.date.today(),
+            turn=ctx.turn - ctx.execution_start + 1,
+            max_turns=harness.max_turns,
+            elapsed_s=state.stagnation.elapsed_s(),
+            context=meter,
+        )
     )
-    if line and conversation.latest_notice(notices.Topic.BUDGET) != line:
-        conversation.notice(line)
     if harness.mode == "run":
         running = harness.children.running() if harness.children is not None else 0
         waiting = harness.children.queued() if harness.children is not None else 0

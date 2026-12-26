@@ -389,7 +389,8 @@ def test_clear_with_signed_thinking(tmp_path: pathlib.Path, endpoint: bool, stri
             "OPERATOR STEERING (a mid-run instruction from the operator):\nUnread instruction"
         )
         assert re.fullmatch(
-            r'<harness topic="budget">this execution: fallback tokens=20/1000; turn=2/2; '
+            r'<harness topic="budget">this execution: date=\d{4}-\d\d-\d\d; turn=2/2; '
+            r"elapsed=0 min; fallback tokens=20/1000; "
             r"context tokens=about \d+/1000000 \(0%\)</harness>",
             budget_line["text"],
         )

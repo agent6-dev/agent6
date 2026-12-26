@@ -93,7 +93,11 @@ def test_resumed_ask_sends_the_answer_before_the_follow_up(tmp_path: pathlib.Pat
             steer_prompt=lambda: ipc_steer.take_steer_answer(directory),
         )
         assert resumed.resume(steer="Use digits.").reason == "answered"
-    messages = [m for m in calls[1]["messages"] if m["role"] != "system"]
+    messages = [
+        m
+        for m in calls[1]["messages"]
+        if m["role"] != "system" and '<harness topic="budget">' not in str(m)
+    ]
     assert [m["role"] for m in messages] == ["user", "assistant", "user"], messages
     assert "Six times seven?" in str(messages[0])
     assert "Forty-two." in str(messages[1]) and "Use digits." in str(messages[2])

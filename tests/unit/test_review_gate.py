@@ -154,6 +154,18 @@ _MSGS: list[dict[str, Any]] = [
 ]
 
 
+def _texts_beside_result(
+    conversation: loop_conversation.Conversation, tool_use_id: str
+) -> list[dict[str, Any]]:
+    """Return the text blocks of the user message that answers one tool call."""
+    (blocks,) = [
+        message["content"]
+        for message in conversation.to_wire()
+        if any(block.get("tool_use_id") == tool_use_id for block in message["content"])
+    ]
+    return [block for block in blocks if block.get("type") == "text"]
+
+
 def test_before_finish_panel_revokes_finish_and_injects_findings() -> None:
     """A NEEDS-WORK panel verdict on finish_session revokes the finish and injects the findings.
 
@@ -196,9 +208,7 @@ def test_before_finish_panel_revokes_finish_and_injects_findings() -> None:
     assert result.turns == 4
     assert result.reason == "silent_finish"
     assert panel.calls == 2
-    iter1_user_msg = conversation.to_wire()[2]
-    assert iter1_user_msg["role"] == "user"
-    blocks = [b for b in iter1_user_msg["content"] if b.get("type") == "text"]
+    blocks = _texts_beside_result(conversation, "tu1")
     assert any('<harness topic="review">' in b["text"] for b in blocks)
     assert any("TODOs" in b["text"] for b in blocks)
 
@@ -439,8 +449,7 @@ def test_periodic_panel_injects_text_into_next_user_msg() -> None:
             root_task_id=None,
             original_task="t",
         )
-    iter1_user_msg = conversation.to_wire()[2]
-    text_blocks = [b for b in iter1_user_msg["content"] if b.get("type") == "text"]
+    text_blocks = _texts_beside_result(conversation, "v1")
     assert any('<harness topic="review">' in b["text"] for b in text_blocks)
     assert any("CONSIDER X" in b["text"] for b in text_blocks)
 
@@ -486,8 +495,7 @@ def test_on_verify_fail_panel_fires_only_on_nonzero_exit() -> None:
     assert result.turns == 4
     assert result.reason == "finish_session"
     assert panel.calls == 1
-    iter2_user_msg = conversation.to_wire()[4]
-    text_blocks = [b for b in iter2_user_msg["content"] if b.get("type") == "text"]
+    text_blocks = _texts_beside_result(conversation, "v2")
     assert any('<harness topic="review">' in b["text"] for b in text_blocks)
 
 

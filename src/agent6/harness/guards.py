@@ -281,6 +281,10 @@ class StagnationGuard:
     background_wait_s: float = 0.0
     nudged: bool = False
 
+    def elapsed_s(self) -> float:
+        """Return the seconds since the window opened, every wait included."""
+        return _now() - self.started_monotonic
+
 
 def tool_error_ladder(
     turn: loop_state.TurnState, state: loop_state.LoopState, ctx: advice.TurnContext
@@ -423,7 +427,7 @@ def stagnation(
     ):
         return None
     not_the_models = guard.harness_gate_s + guard.background_wait_s
-    elapsed = _now() - guard.started_monotonic - not_the_models
+    elapsed = guard.elapsed_s() - not_the_models
     if elapsed >= after:
         elapsed -= ctx.operator_wait_s() - guard.wait_at_start
     if elapsed < after:

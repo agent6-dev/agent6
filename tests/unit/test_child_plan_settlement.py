@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import datetime
 import json
 import os
 import pathlib
@@ -166,7 +167,10 @@ def test_a_call_cut_off_on_a_plan_leaves_no_dollars_unknown(
     summary = budget_summary.format_summary(parent).splitlines()
     (line,) = [text for text in summary if text.startswith("  Total:")]
     assert line.endswith(f" {total}"), line
-    assert metered in nudges.budget_line(parent.snapshot(), turn=1, max_turns=-1)
+    today = datetime.date(2026, 12, 23)
+    assert metered in nudges.budget_line(
+        parent.snapshot(), today=today, turn=1, max_turns=-1, elapsed_s=0.0
+    )
 
 
 def test_the_summary_names_a_cut_off_child_beside_a_childs_unpriced_calls() -> None:

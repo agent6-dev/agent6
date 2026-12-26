@@ -39,7 +39,8 @@ class _Scripted:
             return test_harness._tool_resp("run_command", {"argv": argv}, tool_id="copy")
 
         assert self.calls == 2, "finish: the CLI requested another turn after finish_session"
-        results = [b for b in messages[-1]["content"] if b["type"] == "tool_result"]
+        blocks = [block for message in messages for block in message["content"]]
+        results = [b for b in blocks if b["type"] == "tool_result"]
         assert len(results) == 1 and results[0]["tool_use_id"] == "copy", (
             f"returned output: expected the result of the copy command, got {results}"
         )

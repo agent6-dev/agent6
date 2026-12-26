@@ -15,13 +15,23 @@ uv run python tests/unit/test_loop_wire_golden.py
 from __future__ import annotations
 
 import copy
+import datetime
 import json
 import pathlib
 import types
 from typing import Any, override
+from unittest import mock
 
 from agent6.config import model as config_model
-from agent6.harness import loop, loop_conversation, loop_drive, operator_bridge, run_chain
+from agent6.harness import (
+    guards,
+    loop,
+    loop_conversation,
+    loop_drive,
+    loop_prepare,
+    operator_bridge,
+    run_chain,
+)
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
 from agent6.tools import background, mcp_catalog, results
@@ -269,6 +279,17 @@ _RESPONSES = [
 ]
 
 
+def _today() -> datetime.date:
+    return datetime.date(2026, 12, 23)
+
+
+def _stopped() -> float:
+    return 0.0
+
+
+# The budget line reads the date and the clock: both stand still, so each run sends the same bytes.
+@mock.patch.object(loop_prepare, "datetime", mock.Mock(date=mock.Mock(today=_today)))
+@mock.patch.object(guards, "time", mock.Mock(monotonic=_stopped))
 def _run_scenario(tmp_dir: pathlib.Path) -> dict[str, Any]:
     snap_path = tmp_dir / "loop_state.json"
     compact_flag = [False]
@@ -374,7 +395,7 @@ def test_scenario_exercises_the_shaping_paths(tmp_path: pathlib.Path) -> None:
     got = _run_scenario(tmp_path)
     calls = [json.loads(c["messages"]) for c in got["worker_calls"]]
     # The broken-verify text rides after the results: a text block ahead of a tool_result 400s.
-    results_message = calls[1][2]["content"]
+    results_message = calls[1][3]["content"]
     assert [b["type"] for b in results_message] == ["tool_result", "tool_result", "text"]
     # The thinking-only message is popped, so every surviving assistant message is substantive.
     assert "focus on the parser first" in json.dumps(calls[2])

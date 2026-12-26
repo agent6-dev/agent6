@@ -9,6 +9,7 @@ detects and injects; this module holds the tuning values and the words.
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import re
 from collections.abc import Sequence
@@ -236,8 +237,6 @@ STAGNATION_NUDGE_GATELESS = (
     " workspace change (timer: {minutes} min, rounded down, minimum 1 min)."
 )
 
-# The budget line: what the execution has used of each cap, read before each worker call.
-
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ContextMeter:
@@ -251,25 +250,33 @@ class ContextMeter:
 def budget_line(
     snap: budget_usage.BudgetSnapshot | None,
     *,
+    today: datetime.date,
     turn: int,
     max_turns: int,
+    elapsed_s: float,
     context: ContextMeter | None = None,
 ) -> str:
-    """Return the budget line: each capped meter as used/cap, or "" when nothing is capped.
+    """Return the budget line: the date, the turn, the minutes, then each capped ledger as used/cap.
 
     A cap of 0 refuses its ledger's first call, so that ledger holds no reading to state.
     The plan meter names the provider entry and the window that moved those points.
 
     Args:
         snap: The tracker's counters; None for an execution with no tracker.
+        today: The machine's local date.
         turn: The turn about to call, counted from the execution's first.
         max_turns: The execution's turn cap; -1 for none.
+        elapsed_s: The seconds since the execution's first turn began.
         context: The prompt size and window when both are known.
 
     Returns:
         The line; dollars and fallback tokens include the running children's, as the caps count.
     """
-    meters: list[str] = []
+    meters = [
+        f"date={today.isoformat()}",
+        f"turn={turn}/{max_turns}" if max_turns >= 0 else f"turn={turn}",
+        f"elapsed={int(elapsed_s // 60)} min",
+    ]
     if snap is not None:
         if snap.max_plan_points > 0:
             moved = f"plan moved={snap.plan_observed_points:g}/{snap.max_plan_points:g}pt"
@@ -282,10 +289,6 @@ def budget_line(
         if snap.max_tokens_fallback > 0:
             used_tokens = snap.unmetered_tokens + snap.tokens_running_children
             meters.append(f"fallback tokens={used_tokens}/{snap.max_tokens_fallback}")
-    if max_turns >= 0:
-        meters.append(f"turn={turn}/{max_turns}")
-    if not meters:
-        return ""
     if context is not None:
         label = (
             "context tokens=about " if context.estimated else "last worker request input tokens="

@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import datetime
+
 from agent6.prompts import notices
 
 
@@ -33,7 +35,9 @@ def test_quoted_notice_cannot_hide_a_reading() -> None:
     from agent6.harness import loop_conversation
 
     conv = loop_conversation.Conversation()
-    line = '<harness topic="budget">this execution: turn=1/2</harness>'
+    line = (
+        '<harness topic="budget">this execution: date=2026-12-23; turn=1/2; elapsed=0 min</harness>'
+    )
     conv.notice(line, origin="operator")
     assert conv.latest_notice(notices.Topic.BUDGET) is None
     conv.notice(line)
@@ -54,10 +58,15 @@ def test_review_cut_counts_utf8_and_quoted_delimiters() -> None:
 def test_budget_shows_the_measured_window() -> None:
     from agent6.harness import nudges
 
-    assert (
-        nudges.budget_line(
-            None, turn=3, max_turns=20, context=nudges.ContextMeter(112000, 272000, estimated=False)
-        )
-        == '<harness topic="budget">this execution: turn=3/20; '
+    line = nudges.budget_line(
+        None,
+        today=datetime.date(2026, 12, 23),
+        turn=3,
+        max_turns=20,
+        elapsed_s=125.0,
+        context=nudges.ContextMeter(112000, 272000, estimated=False),
+    )
+    assert line == (
+        '<harness topic="budget">this execution: date=2026-12-23; turn=3/20; elapsed=2 min; '
         "last worker request input tokens=112000/272000 (41%)</harness>"
     )
