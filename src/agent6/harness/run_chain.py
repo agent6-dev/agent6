@@ -86,6 +86,7 @@ class RunChain:
         mirror_into: Where a session in a clone copies each commit; None in the repository
             itself or a linked worktree of it.
         model_git: Whether the model's index determines which working files are tracked.
+        parent_task_id: The task this chain belongs to in the parent's graph, if any.
     """
 
     root: pathlib.Path
@@ -99,6 +100,7 @@ class RunChain:
     base_sha: str = ""
     mirror_into: MirrorTarget | None = None
     model_git: bool = False
+    parent_task_id: str | None = None
 
     @property
     def excluded(self) -> frozenset[str]:
@@ -114,14 +116,15 @@ class RunChain:
 
         Args:
             subject: The commit subject.
-            task_id: The task graph subtask the commit worked on, carried as the
-                `Agent6-Task` trailer `sessions merge` groups by; None for none.
+            task_id: The local subtask, or None for the root.
 
         Returns:
             The commit's sha; "" when nothing changed since the tip or there is no chain.
         """
         if self.ref is None:
             return ""
+        # The parent groups its chain by task ids from its own graph, not the child's.
+        task_id = self.parent_task_id or task_id
         sha = merge_ops.chain_commit(
             self.root,
             subject,

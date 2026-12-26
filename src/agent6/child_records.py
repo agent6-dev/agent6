@@ -184,6 +184,7 @@ class ChildTask:
         continuation: The existing child and its next instruction; None starts a new child.
         task_source: Who supplied the task.
         parent_answers: Whether the parent's model answers the child's `ask_user` questions.
+        parent_task_id: The task this child holds in the parent's graph, if any.
     """
 
     task: str
@@ -198,6 +199,7 @@ class ChildTask:
     task_source: DispatchSource = "operator"
     number: int = 0
     parent_answers: bool = False
+    parent_task_id: str | None = None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -214,6 +216,7 @@ class ChildSpec:
         mode: The child's session mode, which names its bucket under the origin's state.
         task_source: Who supplied the task.
         sibling_notice: The parent's snapshot of the other children, empty for a sole child.
+        parent_task_id: The task this child holds in the parent's graph, if any.
     """
 
     number: int
@@ -224,6 +227,7 @@ class ChildSpec:
     mode: kinds.LoopMode = "run"
     task_source: DispatchSource = "operator"
     sibling_notice: str = ""
+    parent_task_id: str | None = None
 
     @property
     def number_label(self) -> str:

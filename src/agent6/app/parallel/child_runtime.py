@@ -252,6 +252,7 @@ def bridge_spawner(
                     session_id=spec.session_id,
                     task=task,
                     task_source=spec.task_source,
+                    parent_task_id=spec.parent_task_id,
                     sibling_notice=spec.sibling_notice,
                     saved_notice=notices.render(
                         notices.Topic.SAVED,

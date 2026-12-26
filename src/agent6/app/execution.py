@@ -332,9 +332,10 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
         console_stream = frontend.console_stream(inputs.tui_enabled)
         if console_stream:
             frontend.attach_console_view(events, mode)
+        launch = child_launch.read()
         conversations = conversation_state.Conversations(
             path=layout.session_dir / conversation_state.FILE_NAME,
-            is_subagent=stamps.parallel_lineage() is not None,
+            is_subagent=launch is not None,
         )
         session = session_runtime.build_session_providers(
             cfg,
@@ -479,7 +480,7 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                     cfg.notify,
                     session_id=layout.session_id,
                     session_dir=layout.session_dir,
-                    launch=child_launch.read(),
+                    launch=launch,
                     note=reporter.note,
                 )
             )
@@ -576,7 +577,9 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             spawner=spawner,
             after_auto_commit=after_auto_commit,
             undo_outcome=undo_outcome,
-            chain=dataclasses.replace(chain, mirror_into=mirror),
+            chain=dataclasses.replace(
+                chain, mirror_into=mirror, parent_task_id=launch.parent_task_id if launch else None
+            ),
             loop_log=loop_log,
             console_stream=console_stream,
             from_next_prompt=from_next_prompt,

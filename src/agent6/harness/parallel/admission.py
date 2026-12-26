@@ -300,6 +300,7 @@ def _launch(
                 limits=limits,
                 allowance=ceiling,
                 task_source=group.record.source,
+                parent_task_id=None if child.detached else group.record.node_id,
             )
         )
         group.record = group.record.with_child(

@@ -109,6 +109,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         session_id: The child's session id.
         task: The task text, exactly as the child's manifest records it.
         task_source: Who supplied the task.
+        parent_task_id: The task this child holds in the parent's graph, if any.
         sibling_notice: The other children at launch, separate from the task and pins.
         saved_notice: The commit the parent holds for a continued child, as the child's model
             reads it; empty when the parent holds none beyond the child's base.
@@ -147,6 +148,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     session_id: str = pydantic.Field(min_length=1)
     task: str = pydantic.Field(min_length=1)
     task_source: child_records.DispatchSource = "operator"
+    parent_task_id: str | None = None
     sibling_notice: str = ""
     saved_notice: str = ""
     pins: tuple[str, ...] = ()

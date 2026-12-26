@@ -489,6 +489,7 @@ def build_child_spawner(
                 driver_role=driver_role(cfg, child),
                 mode="reviewer" if child.contract is not None else "run",
                 task_source="panel" if child.contract is not None else child.task_source,
+                parent_task_id=child.parent_task_id,
             )
             for position, child in enumerate(children, start=1)
             for i in (

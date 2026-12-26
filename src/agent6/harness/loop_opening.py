@@ -217,7 +217,7 @@ def move_cursor(harness: loop.Harness, task_id: str | None) -> None:
 
 
 def emit_graph_snapshot(harness: loop.Harness) -> None:
-    """Release focus on held work and emit the task graph for the live viewers.
+    """Release focus on held or accepted child work and emit the graph for live viewers.
 
     Each node projects to the fields the viewers render; a full dump would carry
     unbounded model text into the event log.
@@ -233,9 +233,17 @@ def emit_graph_snapshot(harness: loop.Harness) -> None:
         move_cursor(harness, dag_focus.current_task_id(graph, cursor))
         cursor = harness.curator.cursor()
     if harness.tool_turn:
-        focus = harness.tool_turn[1].focus
-        if (surfaced := graph.get(focus.surfaced_task_id or "")) and surfaced.held_by:
+        state = harness.tool_turn[1]
+        focus = state.focus
+        surfaced = graph.get(focus.surfaced_task_id or "")
+        if surfaced and surfaced.held_by:
             focus.surfaced_task_id = None
+        elif surfaced and surfaced.status == "passed" and surfaced.commit_sha:
+            # The child's work already has a commit. This turn's checkpoint is the parent's.
+            focus.surfaced_task_id = None
+            if cursor == surfaced.id:
+                move_cursor(harness, dag_focus.current_task_id(graph, cursor) or state.root_task_id)
+                cursor = harness.curator.cursor()
     # A frozen wire shape, pinned by test_graph_update_snapshot_payload_is_wire_stable.
     nodes = {
         nid: {
