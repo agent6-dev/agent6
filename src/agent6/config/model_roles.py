@@ -202,18 +202,23 @@ class ModelsConfig(pydantic.BaseModel):
 
         Args:
             role: The driving role.
-            settings: The complete settings for this execution.
+            settings: The complete settings for this execution: the role inherits none.
 
         Returns:
             The roles with the selected driver.
         """
-        entry = self.baseline.effective(role).model_copy(
-            update={
-                "provider": settings.route.provider,
-                "model": settings.route.model,
-                "effort": settings.effort or "auto",
-                "temperature": settings.temperature,
-            }
+        entry = harness_config.RoleModel(
+            provider=settings.route.provider,
+            model=settings.route.model,
+            effort=settings.effort or "auto",
+            temperature=settings.temperature,
+            verify=settings.verify,
+            decompose=settings.decompose,
+            task_checkoff=settings.task_checkoff,
+            settled_notice_after_turns=settings.settled_notice_after_turns,
+            stagnation_notice_after_s=settings.stagnation_notice_after_s,
+            task_finish_retries=settings.task_finish_retries,
+            task_stuck_notice_after_turns=settings.task_stuck_notice_after_turns,
         )
         models = self.baseline.model_copy(update={role: entry})
         models._baseline = self.baseline

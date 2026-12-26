@@ -41,7 +41,7 @@ class Judge:
 
     Attributes:
         selector: The entry as written: a role name or `provider/model`.
-        settings: The route, effort and temperature the reviewer runs with.
+        settings: What the reviewer runs with.
     """
 
     selector: str

@@ -160,6 +160,22 @@ class RoleModel(pydantic.BaseModel):
         """The level a call requests; None for `auto` or unset: the backend works it out."""
         return None if self.effort is None or self.effort == "auto" else self.effort
 
+    @property
+    def settings(self) -> kinds.ModelSettings:
+        """The role as a child's record carries it."""
+        return kinds.ModelSettings(
+            kinds.ModelRoute(self.provider, self.model),
+            effort=self.level,
+            temperature=self.temperature,
+            verify=self.verify,
+            decompose=self.decompose,
+            task_checkoff=self.task_checkoff,
+            settled_notice_after_turns=self.settled_notice_after_turns,
+            stagnation_notice_after_s=self.stagnation_notice_after_s,
+            task_finish_retries=self.task_finish_retries,
+            task_stuck_notice_after_turns=self.task_stuck_notice_after_turns,
+        )
+
 
 class ReviewerConfig(pydantic.BaseModel):
     """One reviewer's focus and optional model settings."""
@@ -211,7 +227,7 @@ class ReviewerConfig(pydantic.BaseModel):
         return data
 
     def resolve(self, reviewer: RoleModel | None) -> RoleModel | None:
-        """Resolve the route and effort against the reviewer role.
+        """Resolve the entry's route and effort over the reviewer role.
 
         Args:
             reviewer: The resolved reviewer role, or None when unconfigured.
@@ -222,15 +238,9 @@ class ReviewerConfig(pydantic.BaseModel):
         route = validation.model_route(self.model) if self.model is not None else reviewer
         if route is None:
             return None
-        effort = self.effort
-        if effort is None and reviewer is not None:
-            effort = reviewer.effort
-        return RoleModel(
-            provider=route.provider,
-            model=route.model,
-            temperature=reviewer.temperature if reviewer is not None else None,
-            effort=effort,
-        )
+        base = reviewer or RoleModel()
+        own = {"provider": route.provider, "model": route.model, "effort": self.effort}
+        return base.model_copy(update={key: v for key, v in own.items() if v is not None})
 
 
 class ParallelConfig(pydantic.BaseModel):

@@ -550,7 +550,7 @@ class Config(pydantic.BaseModel):
         )
 
     def role_settings(self, role: str) -> kinds.ModelSettings:
-        """Return a role's resolved route, effort and temperature together.
+        """Return a role's resolved settings together.
 
         Args:
             role: The role.
@@ -566,22 +566,17 @@ class Config(pydantic.BaseModel):
             raise validation.ConfigError(
                 f"models.{role}: no model route; set models.default.model or models.{role}.model."
             )
-        return kinds.ModelSettings(
-            kinds.ModelRoute(resolved.provider, resolved.model),
-            effort=resolved.level,
-            temperature=resolved.temperature,
-        )
+        return resolved.settings
 
     def child_settings(self, selector: str | None) -> kinds.ModelSettings | None:
         """Resolve one child selector, the grammar `run --parallel`, `/parallel` and the tool share.
 
         Args:
             selector: None or "" for the worker's own settings, unchanged; a role of this
-                config, built in or added, for that role's route, effort and temperature
-                together; a word with a slash for a `provider/model` route run with the
-                worker's effort and temperature. A model named like a role is written
-                `provider/reviewer`. Prefix either selector with `EFFORT:` to replace just
-                the effort, `auto:` for the backend's choice.
+                config, built in or added, for that role's settings together; a word with a
+                slash for a `provider/model` route run with the worker's other settings. A
+                model named like a role is written `provider/reviewer`. Prefix either selector
+                with `EFFORT:` to replace just the effort, `auto:` for the backend's choice.
 
         Returns:
             The child's complete settings, or None for the worker's own.
@@ -607,14 +602,10 @@ class Config(pydantic.BaseModel):
             settings = self.role_settings(name)
             source = self.models.source_role(name, "temperature")
         else:
-            worker = self.models.resolve("worker")
             route = self._selected_route(name)
             source = self.models.source_role("worker", "temperature")
-            settings = kinds.ModelSettings(
-                route,
-                effort=worker.level if worker is not None else None,
-                temperature=worker.temperature if worker is not None else None,
-            )
+            worker = self.models.effective("worker").settings
+            settings = dataclasses.replace(worker, route=route)
         if effort is not None:
             settings = dataclasses.replace(settings, effort=None if effort == "auto" else effort)
         if refusal := self._temperature_refusal(
@@ -630,7 +621,7 @@ class Config(pydantic.BaseModel):
 
         Args:
             role: The role.
-            settings: The route, effort and temperature to run; None keeps the role as it is.
+            settings: The settings to run; None keeps the role as it is.
 
         Returns:
             The config with the role's entry replaced, or self for None.

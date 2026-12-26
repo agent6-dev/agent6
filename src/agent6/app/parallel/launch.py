@@ -116,7 +116,7 @@ class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
         standing_dir: The dir that holds the standing answers of the run that answers this
             child's prompts; None for a child nobody answers.
         config: The child's config snapshot, beside this file; the child's sole `--config`.
-        settings: The driving role's route, effort and temperature.
+        settings: What the driving role runs with.
         parent: The session every listing nests the child under.
         group: The group the child belongs to.
         number: The child's number, from 1.

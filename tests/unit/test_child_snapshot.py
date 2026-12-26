@@ -82,12 +82,13 @@ def test_snapshot_writes_resolved_roles(child: child_records.ChildSpec) -> None:
         resolved_config(), child, explicit_leaves=frozenset(), into=child.worktree.parent / "launch"
     )
     models = tomllib.loads(path.read_text())["models"]
+    keys = harness_config.RoleModel().model_dump(exclude={"model", "effort", "temperature"})
     assert models == {
         "default": {"model": "p/base"},
-        "worker": {"model": "p/base"},
-        "planner": {"model": "p/plan", "effort": "off", "temperature": 0.0},
-        "reviewer": {"model": "p/base", "effort": "low", "temperature": 0.2},
-        "helper": {"model": "p/base", "effort": "high", "temperature": 0.7},
+        "worker": {"model": "p/base", **keys},
+        "planner": {"model": "p/plan", "effort": "off", "temperature": 0.0, **keys},
+        "reviewer": {"model": "p/base", "effort": "low", "temperature": 0.2, **keys},
+        "helper": {"model": "p/base", "effort": "high", "temperature": 0.7, **keys},
     }
 
 

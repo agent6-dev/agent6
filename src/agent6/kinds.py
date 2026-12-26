@@ -764,17 +764,33 @@ class ModelRoute:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ModelSettings:
-    """A route with the sampling settings that travel with it.
+    """What a role runs with, as a child's record carries it.
+
+    A harness key has its config key's name and default, so a record without the key still reads.
 
     Attributes:
         route: The provider and model.
         effort: The reasoning effort, None for the backend's default.
         temperature: The sampling temperature, None for the provider's default.
+        verify: When the harness runs the verify gate.
+        decompose: Whether the run prompt asks for a plan of subtasks first.
+        task_checkoff: Whether a summary can complete and add tasks.
+        settled_notice_after_turns: The idle turns before the reminder to finish; 0 for none.
+        stagnation_notice_after_s: The seconds with no edit or verify before the notice; 0 for none.
+        task_finish_retries: The finish requests returned for open model-created tasks.
+        task_stuck_notice_after_turns: The turns between reminders on one task; 0 for none.
     """
 
     route: ModelRoute
     effort: EffortLevel | None = None
     temperature: float | None = None
+    verify: VerifyWhen = "never"
+    decompose: Literal["off", "on"] = "off"
+    task_checkoff: bool = True
+    settled_notice_after_turns: int = 3
+    stagnation_notice_after_s: float = 300.0
+    task_finish_retries: int = 3
+    task_stuck_notice_after_turns: int = 20
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

@@ -2565,7 +2565,7 @@ Source: `app.parallel.launch.ChildLaunch`.
 - `away` (`Literal['wait', 'deny', 'approve']`): The child's away mode: `wait` parks a question for `agent6 attach`, `deny` answers it empty.
 - `standing_dir` (`pathlib.Path | None`): The dir that holds the standing answers of the run that answers this child's prompts; None for a child nobody answers.
 - `config` (`pathlib.Path`): The child's config snapshot, beside this file; the child's sole `--config`.
-- `settings` (`ModelSettings`): The driving role's route, effort and temperature.
+- `settings` (`ModelSettings`): What the driving role runs with.
 - `parent` (`str`): The session every listing nests the child under.
 - `group` (`str`): The group the child belongs to.
 - `number` (`int`): The child's number, from 1.
@@ -3123,13 +3123,20 @@ Source: `budget_usage.BudgetAllowance`.
 
 ### ModelSettings
 
-**Support: durable but private.** A route with the sampling settings that travel with it.
+**Support: durable but private.** What a role runs with, as a child's record carries it.
 
 Source: `kinds.ModelSettings`.
 
 - `route` (`ModelRoute`): The provider and model.
 - `effort` (`Literal['off', 'low', 'medium', 'high', 'xhigh', 'max'] | None`): The reasoning effort, None for the backend's default.
 - `temperature` (`float | None`): The sampling temperature, None for the provider's default.
+- `verify` (`Literal['finish', 'turn', 'never']`): When the harness runs the verify gate.
+- `decompose` (`Literal['off', 'on']`): Whether the run prompt asks for a plan of subtasks first.
+- `task_checkoff` (`bool`): Whether a summary can complete and add tasks.
+- `settled_notice_after_turns` (`int`): The idle turns before the reminder to finish; 0 for none.
+- `stagnation_notice_after_s` (`float`): The seconds with no edit or verify before the notice; 0 for none.
+- `task_finish_retries` (`int`): The finish requests returned for open model-created tasks.
+- `task_stuck_notice_after_turns` (`int`): The turns between reminders on one task; 0 for none.
 
 ### ChildLimits
 

@@ -268,8 +268,8 @@ Inspect the parent with `agent6 sessions list --children`, `agent6 sessions show
 To act on one running child, use `agent6 steer <child-id> "<message>"` or `agent6 stop <child-id>`.
 
 `SPEC` is a comma-separated list of positive counts or `[EFFORT:]SELECTOR` entries, the same as `run --parallel`.
-An exact role name (`default`, `worker`, `planner`, `reviewer`, `helper` or [a role you added](config.md#modelsrole)) selects that role's model, effort and temperature together.
-`provider/model` uses the worker's effort and temperature, even for a model named like a role (`provider/reviewer`).
+An exact role name (`default`, `worker`, `planner`, `reviewer`, `helper` or [a role you added](config.md#modelsrole)) selects that role's model, effort, temperature and settings together.
+`provider/model` uses the worker's effort, temperature and settings, even for a model named like a role (`provider/reviewer`).
 Prefix either selector, not a count, with `EFFORT:` to replace only that attempt's effort.
 Claude Code refuses `off`; Anthropic models that use a thinking budget refuse `xhigh` and `max`.
 The spec ends at a whitespace-delimited `--` token.

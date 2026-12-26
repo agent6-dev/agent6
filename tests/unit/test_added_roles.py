@@ -260,8 +260,9 @@ def test_a_child_snapshot_carries_the_added_roles(
     spec, written = _snapshot(cfg, tmp_path, tmp_path / "launch")
     models = tomllib.loads(written.read_text())["models"]
     assert models["default"] == {"model": "p/base"}
-    assert models["small"] == {"model": "p/tiny", "effort": "low", "temperature": 0.7}
-    assert models["same"] == {"model": "p/base", "effort": "high", "temperature": 0.7}
+    keys = harness_config.RoleModel().model_dump(exclude={"model", "effort", "temperature"})
+    assert models["small"] == {"model": "p/tiny", "effort": "low", "temperature": 0.7, **keys}
+    assert models["same"] == {"model": "p/base", "effort": "high", "temperature": 0.7, **keys}
     # The child reads the snapshot alone: a role its own global config adds later is not there.
     path.write_text(_PROVIDERS + '[models.later]\nmodel = "p/late"\n')
     assert spec.settings is not None

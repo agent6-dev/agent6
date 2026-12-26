@@ -345,7 +345,7 @@ def load_session_config(
     if envelope is not None:
         cfg = cfg.with_model_settings(role, envelope.settings)
         sources.update(
-            (f"models.{role}.{leaf}", "launch") for leaf in ("model", "effort", "temperature")
+            (f"models.{role}.{leaf}", "launch") for leaf in cfg.models.effective(role).model_dump()
         )
     elif model:
         route = cfg.model_route(model) if isinstance(model, str) else model

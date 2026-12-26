@@ -842,12 +842,5 @@ def resolve_reviewers(cfg: config_model.Config) -> list[review_gate.Reviewer]:
                 f"reviewer {entry.focus!r} names provider {rm.provider!r} but"
                 f" [providers.{rm.provider}] is missing"
             )
-        reviewers.append(
-            review_gate.Reviewer(
-                focus=entry.focus,
-                settings=kinds.ModelSettings(
-                    kinds.ModelRoute(rm.provider, rm.model), rm.level, rm.temperature
-                ),
-            )
-        )
+        reviewers.append(review_gate.Reviewer(focus=entry.focus, settings=rm.settings))
     return reviewers

@@ -28,9 +28,9 @@ def build(cfg: config_model.Config, *, explicit_leaves: frozenset[str]) -> str:
         if role == "default":
             roles[role] = harness_config.RoleModel(provider=resolved.provider, model=resolved.model)
             continue
-        roles[role] = resolved.model_copy(
-            update={"effort": resolved.effort, "temperature": resolved.temperature}
-        )
+        # Each field set: `models.default` holds only the route, so an unset one would be lost.
+        fields = harness_config.RoleModel.model_fields
+        roles[role] = resolved.model_copy(update={name: getattr(resolved, name) for name in fields})
     snapshot = cfg.model_copy(update={"models": cfg.models.baseline.model_copy(update=roles)})
     return layer.materialize(snapshot, explicit_leaves=explicit_leaves)
 

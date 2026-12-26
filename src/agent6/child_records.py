@@ -184,8 +184,8 @@ class ChildSpec:
         number: The child's index in its group.
         session_id: The child's session id.
         worktree: The child's workspace clone.
-        settings: The child's route, effort and temperature, resolved from its selector; None
-            for the worker's own, which the child's config carries unchanged.
+        settings: What the child's role runs with, resolved from its selector; None for the
+            worker's own, which the child's config carries unchanged.
         mode: The child's session mode, which names its bucket under the origin's state.
         task_source: Who supplied the task.
         sibling_notice: The parent's snapshot of the other children, empty for a sole child.
