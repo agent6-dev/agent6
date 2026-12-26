@@ -708,12 +708,11 @@ function paintRun(cards, s) {
   // conversation: the live in-progress turn paints from this frame at once (a
   // heartbeat ticks via hbTick() on a live-but-silent run so it reads as alive,
   // not hung); completed turns re-fold on a debounce.
-  const streaming = s.last_model_call && (s.last_model_call.streamed_thinking || s.last_model_call.streamed_text);
   cards._conv.setLive(s);
   cards._conv.poke();
   hbState = {
     // The conversation shows its own line while the run waits on the operator.
-    active: !notLive(s) && !!s.last_model_call && !streaming && s.status !== 'waiting',
+    active: !notLive(s) && !!s.last_model_call && s.status !== 'waiting',
     actor: (s.last_model_call && s.last_model_call.actor) || 'worker',
     // Server-computed age: replayed history must not read as fresh activity
     // (an arrival anchor would show a 40-minute-wedged run as "working… 3s").

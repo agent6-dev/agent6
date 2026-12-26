@@ -753,6 +753,42 @@ def test_dead_worker_stream_pane_drops_stale_partial_text(tmp_path: pathlib.Path
     asyncio.run(scenario())
 
 
+def test_words_that_a_row_takes_along_mid_call_show_once(tmp_path: pathlib.Path) -> None:
+    """A child's end moved the words before it to the scrollback, and the live pane kept them."""
+    d = tmp_path / "parts-AAA111"
+    _mk_crashed(d)
+    (d / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")  # its call streams
+
+    def say(*rows: dict[str, object]) -> None:
+        with (d / "logs.jsonl").open("a", encoding="utf-8") as fh:
+            fh.writelines(json.dumps({"actor": "worker", **row}) + "\n" for row in rows)
+
+    say({"type": "model.text_delta", "text": "First part."})
+    child: dict[str, object] = {"type": "parallel.child_activity", "child": "kid-AAA111"}
+    child["activity"] = "finished"
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(d)
+        async with app.run_test(size=(100, 30)) as pilot:
+            live = app._conv.query_one("#conv-live", widgets.Static)
+            await waits.wait_for(pilot, lambda: str(live.render()) == "First part.", "the words")
+            say(child, {"type": "model.text_delta", "text": " Second part."})
+            await waits.wait_for(
+                pilot, lambda: "kid-AAA111" in app._conv._content.plain, "the child's end"
+            )
+            assert app._conv._content.plain.count("First part.") == 1
+            await waits.wait_for(
+                pilot, lambda: str(live.render()) == "Second part.", "only the words after it"
+            )
+            say({"type": "model.result", "ok": True, "text": "First part. Second part."})
+            await waits.wait_for(
+                pilot, lambda: "Second part." in app._conv._content.plain, "the rest of the words"
+            )
+            assert app._conv._content.plain.count("part.") == 2
+
+    asyncio.run(scenario())
+
+
 def test_crash_then_resume_recovers_liveness(tmp_path: pathlib.Path) -> None:
     """The dead-worker state is derived, not latched: a resume in place clears it.
 

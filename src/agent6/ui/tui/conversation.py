@@ -383,6 +383,10 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 self._pending[item.call_id] = item
                 return False
             self._pending.pop(item.call_id, None)
+        elif item.kind in ("thinking", "text"):
+            # A row that lands mid-call, such as a child's end, takes the words before it along.
+            self._live_think.clear()
+            self._live_text.clear()
         self._item_starts.append(self._content_lines)
         wrote = False
         lines = _item_renderables(item, detail="expanded" if self._find.display else self._detail)

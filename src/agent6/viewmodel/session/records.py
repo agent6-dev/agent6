@@ -379,8 +379,8 @@ class ModelCallView:
             registry's context-window lookup.
         context_tokens: The full prompt in tokens at the last completed call (fresh input
             plus cache reads and writes); 0 until a result lands.
-        streamed_text: The live text, reset on every call, appended per delta, kept to
-            the last `state._STREAM_TAIL` characters.
+        streamed_text: The text of the call in flight, appended per delta, kept to the last
+            `state._STREAM_TAIL` characters; empty once the call has returned.
         streamed_thinking: The live reasoning, with the same lifecycle.
     """
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A prompt is answered once, with one click or key, whatever else the page shows."""
+"""The run page around its prompts: one click or key answers, and each thing shows once."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from agent6.sessions import ipc, ipc_approvals, ipc_questions
+from agent6.ui.web import model
 from tests.web import (
     captures,
     session_logs,
@@ -21,7 +22,7 @@ from tests.web import (
 )
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Locator, Page
+    from playwright.sync_api import Locator, Page, Route
 
 pytestmark = pytest.mark.browser
 browser = test_files_preview_browser.browser
@@ -376,4 +377,239 @@ def test_a_machines_answered_question_does_not_come_back(
     expect(box).to_have_count(0)
     state = machine / "states" / "0000-work"
     assert ipc_questions.peek_question_answers(state, "question-1") == ("8080",)
+    assert not errors
+
+
+# Record how many times the conversation shows a text, at every frame from now on.
+COUNT = """text => {
+  const card = document.querySelector('.card-conv, .conv-card'), seen = new Set();
+  (window.counts ||= {})[text] = seen;
+  const look = () => {
+    seen.add(card.innerText.split(text).length - 1);
+    requestAnimationFrame(look);
+  };
+  look();
+}"""
+CALL = {"type": "model.call", "actor": "worker", "model": "m", "provider": "p"}
+RETURNED = {"type": "model.result", "actor": "worker", "ok": True}
+
+
+def _says(text: str) -> dict[str, Any]:
+    """Return a `model.text_delta` row."""
+    return {"type": "model.text_delta", "actor": "worker", "text": text}
+
+
+def _runs(number: int) -> dict[str, Any]:
+    """Return the `tool.call` row of a command."""
+    argv = {"argv": ["make", f"check-{number}"]}
+    return {"type": "tool.call", "name": "run_command", "call_id": number, "args_preview": argv}
+
+
+def _ran(number: int) -> dict[str, Any]:
+    """Return the `tool.result` row of a command."""
+    result = {"type": "tool.result", "name": "run_command", "call_id": number, "ok": True}
+    return {**result, "summary": "exit 0"}
+
+
+def _counts(page: Page) -> dict[str, list[int]]:
+    """Return the counts each recorded text had, over every frame since its record began."""
+    return page.evaluate(
+        "Object.fromEntries(Object.entries(counts).map(([text, seen]) => [text, [...seen]]))"
+    )
+
+
+@SIZES
+def test_the_models_words_show_once_from_its_stream_to_the_end_of_its_command(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, width: int, height: int
+) -> None:
+    """After Allow they showed in the conversation and again under it until the command ended.
+
+    They move there in one paint: at no frame are they gone.
+    """
+    from playwright.sync_api import expect
+
+    thought, said, done = "Weigh the options.", "I will run the checks.", "All checks pass."
+    streams = [CALL, {"type": "model.thinking_delta", "text": thought}, _says(said)]
+    session = session_logs.write_run(tmp_path, "once-AAA111", streams, live=True)
+    page, errors = open_page(port)
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"http://127.0.0.1:{port}/#/session/once-AAA111")
+    live, items = page.locator(".card-conv .conv-live"), page.locator(".card-conv .ci")
+    page.get_by_role("button", name="detail: collapsed").click()
+    for text in (thought, said):
+        expect(live).to_contain_text(text)
+        page.evaluate(COUNT, text)
+    append(session, {**RETURNED, "text": said}, _runs(1), {**_approval(1), "call_id": 1})
+    expect(items.filter(has_text=said)).to_be_visible()
+    with page.expect_response("**/approve"):
+        page.locator(".prompt-box").get_by_role("button", name="Allow", exact=True).click()
+    append(session, _allowed(1))
+    expect(live).to_contain_text("worker working…")
+    captures.save(page, "command-runs")
+    append(session, _ran(1), CALL, _says(done))
+    expect(live).to_have_text(done)
+    page.evaluate(COUNT, done)
+    stop = {"type": "session.stop", "reason": "finish_session", "verification": "passed"}
+    append(session, {**RETURNED, "text": done}, stop)
+    expect(items.filter(has_text="passed")).to_be_visible()
+    expect(live).to_be_hidden()
+    assert _counts(page) == {thought: [1], said: [1], done: [1]}
+    assert not errors
+
+
+def test_words_that_a_row_takes_along_mid_call_show_once(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """A child's end moved the words before it to the conversation, and the live block kept them.
+
+    The words of a call that follows at once do not blank the last call's before they are there.
+    """
+    from playwright.sync_api import expect
+
+    thought = "Weigh it.\nThen weigh it again."
+    long = "A frame carries the last 6000 characters. " * 200
+    streams = [CALL, {"type": "model.thinking_delta", "text": thought}, _says(f"{long}First part.")]
+    session = session_logs.write_run(tmp_path, "parts-AAA111", streams, live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/parts-AAA111")
+    live, items = page.locator(".card-conv .conv-live"), page.locator(".card-conv .ci")
+    page.get_by_role("button", name="detail: collapsed").click()
+    for text in ("Then weigh it again.", "First part."):
+        expect(live).to_contain_text(text)
+        page.evaluate(COUNT, text)
+    child = {"type": "parallel.child_activity", "activity": "finished", "detail": ""}
+    append(session, {**child, "child": "kid-AAA111"}, _says(" Second part."))
+    expect(items.last).to_contain_text("child kid-AAA111 finished")
+    expect(live).to_have_text("Second part.")
+    page.evaluate(COUNT, "Second part.")
+    append(session, {**child, "child": "kid-BBB222"})
+    expect(items.last).to_contain_text("child kid-BBB222 finished")
+    expect(live).to_contain_text("worker working…")
+    append(session, _says(" Third part."))
+    expect(live).to_have_text("Third part.")
+    page.evaluate(COUNT, "Third part.")
+    append(session, RETURNED, _runs(1), _ran(1), CALL, _says("Another call."))
+    expect(live).to_have_text("Another call.")
+    expect(items.filter(has_text="make check-1")).to_be_visible()
+    parts = ("Then weigh it again.", "First part.", "Second part.", "Third part.")
+    assert _counts(page) == {part: [1] for part in parts}
+    assert not errors
+
+
+def test_a_read_ahead_of_the_frames_shows_the_words_once(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The conversation is read from the log, up to a poll ahead of the frame that ends the call.
+
+    Here the read has the call's end and no frame does.
+    """
+    from playwright.sync_api import expect
+
+    rows = [CALL, _says("I will run ")]
+    session = session_logs.write_run(tmp_path, "ahead-AAA111", rows, live=True)
+    start = {"type": "session.start", "mode": "run", "user_task": "Parse CSV rows"}
+    ahead = [start, *rows, _says("the checks."), RETURNED, _runs(1)]
+    body: dict[str, Any] = {"items": model.conversation_items(ahead), "operator_inputs": []}
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/ahead-AAA111")
+    live, items = page.locator(".card-conv .conv-live"), page.locator(".card-conv .ci")
+    expect(live).to_have_text("I will run")
+    expect(items).to_have_count(1)
+    page.evaluate(COUNT, "I will run")
+    page.route("**/conversation", lambda route: route.fulfill(json=body))
+    append(session, _says("the "))  # a frame, so the page reads the conversation again
+    expect(items.filter(has_text="I will run the checks.")).to_be_visible()
+    expect(live).to_contain_text("worker working…")
+    page.unroute("**/conversation")
+    append(session, _says("checks."), RETURNED, _runs(1))
+    expect(page.locator(".card-tools .call")).to_have_count(1)
+    expect(items.filter(has_text="I will run the checks.")).to_be_visible()
+    assert _counts(page) == {"I will run": [1]}
+    assert not errors
+
+
+def test_a_read_under_way_when_the_call_ends_is_followed_by_another(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """That read lacks the call's words: they stay in the live block until the next one has them."""
+    from playwright.sync_api import expect
+
+    said = "I will run the checks."
+    rows = [CALL, _says(said)]
+    session = session_logs.write_run(tmp_path, "under-AAA111", rows, live=True)
+    start = {"type": "session.start", "mode": "run", "user_task": "Parse CSV rows"}
+    before: dict[str, Any] = {"items": model.conversation_items([start, *rows])}
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/under-AAA111")
+    live, items = page.locator(".card-conv .conv-live"), page.locator(".card-conv .ci")
+    expect(live).to_have_text(said)
+    expect(items).to_have_count(1)
+    page.evaluate(COUNT, said)
+    reads: list[Route] = []
+
+    def hold_the_first(route: Route) -> None:
+        reads.append(route)
+        if len(reads) > 1:
+            route.continue_()
+
+    page.route("**/conversation", hold_the_first)
+    with page.expect_request("**/conversation"):
+        append(session, _says(" Now."))
+    append(session, RETURNED, _runs(1))
+    expect(page.locator(".card-tools .call")).to_have_count(1)
+    page.wait_for_timeout(1000)  # past the 900 ms a frame's read is held back
+    assert len(reads) == 1  # one at a time: each folds the whole log
+    reads[0].fulfill(json=before)
+    expect(items.filter(has_text=said)).to_be_visible()
+    expect(live).to_contain_text("worker working…")
+    assert _counts(page) == {said: [1]}
+    assert not errors
+
+
+def test_the_live_block_goes_on_while_the_conversation_cannot_be_read(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The block waits for a read once a call ends, and no longer than until that read fails."""
+    from playwright.sync_api import expect
+
+    said, done = "I will run the checks.", "All checks pass."
+    session = session_logs.write_run(tmp_path, "fails-AAA111", [CALL, _says(said)], live=True)
+    page, _errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/fails-AAA111")
+    live, items = page.locator(".card-conv .conv-live"), page.locator(".card-conv .ci")
+    expect(live).to_have_text(said)
+    expect(items).to_have_count(1)
+    page.route("**/conversation", lambda route: route.fulfill(status=500, json={"error": "no"}))
+    append(session, RETURNED, _runs(1))
+    expect(live).to_contain_text("worker working…")
+    append(session, _ran(1), CALL, _says(done))
+    expect(live).to_have_text(done)
+    page.unroute("**/conversation")
+    append(session, _says(" Good."))
+    expect(items.filter(has_text=said)).to_be_visible()
+    expect(live).to_have_text(f"{done} Good.")
+
+
+def test_a_machines_words_show_once_after_its_call_returns(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    """The machine page keeps its agent state's words in the same live block."""
+    from playwright.sync_api import expect
+
+    said = "I will run the checks."
+    rows = [*test_machine_browser._talk(1), CALL, _says(said)]
+    loop = test_machine_browser.LOOP
+    machine = test_machine_browser._machine(tmp_path, "asking", loop, [], rows, alive=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/machine/asking")
+    live, items = page.locator(".conv-card .conv-live"), page.locator(".conv-card .ci")
+    expect(live).to_have_text(said)
+    page.evaluate(COUNT, said)
+    append(machine / "states" / "0000-work", {**RETURNED, "text": said}, _runs(9))
+    expect(items.filter(has_text="make check-9")).to_be_visible()
+    expect(live).to_contain_text("worker working…")
+    assert _counts(page) == {said: [1]}
+    # The next call's words show whole, though they hold the last call's.
+    append(machine / "states" / "0000-work", _ran(9), CALL, _says(f"{said} They pass."))
+    expect(live).to_have_text(f"{said} They pass.")
     assert not errors

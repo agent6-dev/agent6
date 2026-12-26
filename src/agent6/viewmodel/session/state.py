@@ -201,7 +201,12 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
             return dataclasses.replace(
                 state,
                 last_model_call=dataclasses.replace(
-                    last, in_flight=False, context_tokens=ctx if ctx > 0 else last.context_tokens
+                    last,
+                    in_flight=False,
+                    context_tokens=ctx if ctx > 0 else last.context_tokens,
+                    # The transcript has the words now; a view paints both.
+                    streamed_text="",
+                    streamed_thinking="",
                 ),
             )
 

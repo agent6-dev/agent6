@@ -157,18 +157,46 @@ function makeConv(url, box, body, empty = {}) {
     if (stop) { stop.tabIndex = 0; if (refocus) stop.focus({ preventScroll: true }); }
   };
 
+  // The live block shows the words of the call in flight that the items do not hold. A log line can
+  // move words to the items, so once one lands the block waits for a read and repaints with the items.
+  let spoken = null, since = 0; // the call whose words show, and how many items stood before them
+  let waits = false, reading = false, again = false;
+  const speaking = (s) => {
+    const call = !s || notLive(s) || s.operator_blocked ? null : s.last_model_call;
+    return call?.streamed_thinking || call?.streamed_text ? call : null;
+  };
+  // A line that lands mid-call, such as a child's end, takes the words before it along; and a read
+  // can be ahead of the frame that ends the call.
+  const unsaid = (kind, words) => {
+    const item = conv.items.slice(since).findLast(it => it.kind === kind);
+    if (!item) return words;
+    // A thinking line leads with a mark or an indent, two characters wide.
+    const said = (item.full || item.lines).map(line => line.map(([text]) => text).join('').slice(kind === 'thinking' ? 2 : 0)).join('\n');
+    if (said.includes(words.trim())) return '';
+    const last = said.slice(-200), at = words.lastIndexOf(last); // the frame cuts a long text's start
+    return at < 0 ? words : words.slice(at + last.length).trimStart();
+  };
   conv.refresh = async () => {
     if (conv.closed || !box.isConnected) return;
-    let data; try { data = await getJSON(url); } catch (_) { return; }
+    if (reading) { again = true; return; } // one at a time: each folds the whole log
+    reading = true; again = false;
+    const settles = waits;
+    let data; try { data = await getJSON(url); } catch (_) { data = null; } // the live block goes on without it
+    reading = false;
     if (!box.isConnected) return;
     // Repainting unchanged text would discard a selection on every frame.
-    const key = JSON.stringify(data.items || []);
-    if (key === conv.itemsKey) return;
-    conv.itemsKey = key;
-    conv.items = data.items || [];
-    recordedDetail = conv.items.some(it => it.full || it.kind === 'thinking' || it.kind === 'tool');
-    showControl();
-    paintItems();
+    const key = data && JSON.stringify(data.items || []);
+    if (data && key !== conv.itemsKey) {
+      conv.itemsKey = key;
+      conv.items = data.items || [];
+      recordedDetail = conv.items.some(it => it.full || it.kind === 'thinking' || it.kind === 'tool');
+      showControl();
+      paintItems();
+    }
+    if (settles) waits = false;
+    if (!waits) spoken = speaking(liveState);
+    if (liveState) paintLive();
+    if (again) conv.refresh();
   };
   conv.poke = () => {
     if (conv.timer) return;
@@ -176,32 +204,31 @@ function makeConv(url, box, body, empty = {}) {
   };
   conv.close = () => { conv.closed = true; if (conv.timer) { clearTimeout(conv.timer); conv.timer = null; } };
   let revealedThinking = false;
-  // The live lines for a state; sets whether the live block and the empty note show.
-  const liveLines = (s) => {
-    const r = s.last_model_call;
+  // The live lines: the words, else the state's own; sets whether the live block and the empty note show.
+  const liveLines = (s, think, text) => {
+    const mute = !think && !text;
     const note = itemsHost.querySelector('.conv-empty');
-    if (notLive(s)) {
+    if (mute && notLive(s)) {
       const dead = s.dead_state || '';
       liveHost.style.display = dead ? '' : 'none';
       if (note) { note.textContent = emptyNote(); note.style.display = dead ? 'none' : ''; }
       return dead ? [el('div', 'muted', dead)] : [];
     }
     // An unanswered prompt means neither thinking nor working.
-    if (s.operator_blocked) {
+    if (mute && s.operator_blocked) {
       const waiting = s.status === 'waiting';
       liveHost.style.display = waiting ? '' : 'none';
       if (note) note.style.display = 'none';
       return waiting ? [el('div', 'muted', '· ' + runState(s))] : [];
     }
-    if (!r) {
+    if (mute && !s.last_model_call) {
       liveHost.style.display = 'none';
       if (note) { note.textContent = emptyNote(); note.style.display = ''; }
       return [];
     }
-    const think = r.streamed_thinking, text = r.streamed_text;
     liveHost.style.display = '';
     if (note) note.style.display = 'none';
-    if (!think && !text) {
+    if (mute) {
       const hb = el('div', 'muted'); hb.id = 'hb-line';
       return [hb];
     }
@@ -229,12 +256,21 @@ function makeConv(url, box, body, empty = {}) {
     return lines;
   };
   conv.setLive = (s) => {
+    const grew = s.log_count !== liveState?.log_count, call = speaking(s);
     liveState = s;
     conv.finished = notLive(s);
-    liveThinking = !conv.finished && !s.operator_blocked && !!s.last_model_call?.streamed_thinking;
+    if (spoken && grew) { waits = true; conv.refresh(); }
+    if (waits) return;
+    if (!spoken) since = conv.items.length;
+    spoken = call;
+    paintLive();
+  };
+  const paintLive = () => {
+    const think = unsaid('thinking', spoken?.streamed_thinking || ''), text = unsaid('text', spoken?.streamed_text || '');
+    liveThinking = !!think;
     if (!liveThinking) revealedThinking = false;
     showControl();
-    const lines = liveLines(s), shown = liveHost.childNodes;
+    const lines = liveLines(liveState, think, text), shown = liveHost.childNodes;
     // Replacing unchanged lines would cancel a find's pending reveal in them and drop a selection.
     if (lines.length === shown.length && lines.every((line, i) => line.isEqualNode(shown[i]))) return;
     liveHost.replaceChildren(...lines);
@@ -253,7 +289,7 @@ function makeConv(url, box, body, empty = {}) {
     conv.open.clear();
     revealedThinking = false;
     paintItems();
-    if (liveThinking) conv.setLive(liveState);
+    if (liveThinking) paintLive();
   };
   return conv;
 }

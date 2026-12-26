@@ -287,12 +287,11 @@ function paintMachine(structBody, pathBody, cards, ctx, data) {
   // Gate on agentLive, not the fold's `finished`: a state whose worker died never logs its stop.
   cards._conv.setLive(agentLive ? r : { finished: true });
   cards._conv.poke();
-  const streaming = r.last_model_call && (r.last_model_call.streamed_thinking || r.last_model_call.streamed_text);
   hbState = {
     // agentLive quiets the beat for a machine that is not working;
     // operator_blocked still quiets a running state blocked on an
     // approval/question (the run pane's rule).
-    active: agentLive && !!r.last_model_call && !streaming && !r.operator_blocked,
+    active: agentLive && !!r.last_model_call && !r.operator_blocked,
     actor: (r.last_model_call && r.last_model_call.actor) || 'agent',
     // Server-computed age, as the run pane uses: anchoring to this frame's
     // arrival would show a state wedged for forty minutes as "working… 3s".

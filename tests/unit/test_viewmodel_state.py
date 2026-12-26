@@ -761,6 +761,22 @@ def test_fold_run_reduces_events_to_a_snapshot() -> None:
     assert state.last_model_call is not None and state.last_model_call.streamed_text == "hi"
 
 
+def test_a_call_that_returned_streams_nothing() -> None:
+    """Its words stayed on the live call after the transcript took them, so a page showed both."""
+    state = viewmodel_state.fold_session(
+        [
+            {"type": "session.start", "user_task": "do it"},
+            {"type": "model.call", "actor": "worker", "model": "m"},
+            {"type": "model.thinking_delta", "text": "weigh it"},
+            {"type": "model.text_delta", "text": "hi"},
+            {"type": "model.result", "actor": "worker", "ok": True, "input_tokens": 7},
+        ]
+    )
+    assert state.last_model_call == state_types.ModelCallView(
+        actor="worker", model="m", in_flight=False, context_tokens=7
+    )
+
+
 def test_run_state_as_dict_is_json_serializable() -> None:
     import json
 
