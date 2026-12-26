@@ -615,6 +615,7 @@ Agent6 does not screen its argv.
   agent6 runs the sending side of an import under the sender's own jail, so an import brings only what the sender's commands could read.
   Your own `git` in such a checkout is your act: it follows that `.git` as git does.
   The sentence every surface prints is: "A model's commands could write this checkout's .git: treat .git there like any file the model wrote."
+    - under `none` `sandbox.isolation` nothing confines an import's sending side; under `container` it runs in the host's jail, at the level `auto` resolves to
 
 ## Secrets and `connect`
 
@@ -717,6 +718,7 @@ The runtime and container configuration are the command boundary: agent6 adds no
 **Container access includes its host exposures.** Commands can reach writable host mounts, runtime sockets and credentials exposed by the container or its environment.
 Sharing the container also shares its network and HOME.
 Every session's worktree lies under `container.worktree_base_dir` inside the mounted workspace, so one session's commands reach the worktrees of the others.
+The host file tools and session records remain outside this transport.
 
 **Installation trusts the selected binary and target utilities.** No runtime download, build, cross-architecture fallback or host execution fallback occurs.
 
