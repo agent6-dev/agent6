@@ -211,11 +211,18 @@ def test_second_run_parks_with_the_verbatim_task(repo: pathlib.Path) -> None:
     assert (row.status, row.detail) == ("parked", "checkout busy")
 
 
+@pytest.mark.parametrize(
+    ("holder", "who", "steered"),
+    [("run-LIVE", "session 'run-LIVE'", "'run-LIVE'"), ("", "another session", "it")],
+)
 def test_the_parked_message_offers_a_run_in_its_own_worktree(
-    repo: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    repo: pathlib.Path, capsys: pytest.CaptureFixture[str], holder: str, who: str, steered: str
 ) -> None:
-    """A run parked on a busy checkout was offered a resume and a child, never `run --worktree`."""
-    holder_fd = lock.acquire_repo_writer(paths.state_dir(repo), repo, "run-LIVE")
+    """A run parked on a busy checkout was offered a resume and a child, never `run --worktree`.
+
+    A holder that stamped no id read "session 'another run'", steered as if that were its id.
+    """
+    holder_fd = lock.acquire_repo_writer(paths.state_dir(repo), repo, holder)
     try:
         rc = app_run.run_task(
             _load_cfg(),
@@ -229,8 +236,9 @@ def test_the_parked_message_offers_a_run_in_its_own_worktree(
         lock.release_single_writer(holder_fd)
     assert rc == 2
     err = capsys.readouterr().err
-    assert "PARKED: session 'run-LIVE' is already driving this checkout" in err
-    assert "agent6 resume run-PARKED" in err and "/parallel 1 -- <the same task>" in err
+    assert f"PARKED: {who} is already driving this checkout, and a second run-mode" in err
+    assert "agent6 resume run-PARKED" in err
+    assert f"by steering {steered} with:\n    /parallel 1 -- <the same task>" in err
     assert 'agent6 run --worktree "<the same task>"' in err
 
 
@@ -281,12 +289,25 @@ def test_resume_starts_a_parked_run_with_the_saved_task(
     lock.release_single_writer(fd)
 
 
+@pytest.mark.parametrize(
+    ("holder", "who", "remedy"),
+    [
+        ("run-A", "session 'run-A'", "\n    agent6 stop run-A\n"),
+        ("", "another session", " `agent6 ps` lists the live sessions.\n"),
+    ],
+)
 def test_resume_refuses_while_another_run_drives_the_checkout(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    holder: str,
+    who: str,
+    remedy: str,
 ) -> None:
     """Resuming run B while run A's worker is live in the same checkout refuses.
 
-    A resumed worker drives the tree exactly like a fresh one.
+    A resumed worker drives the tree exactly like a fresh one. For a holder that stamped no id
+    the refusal offered `agent6 stop another run`.
     """
     from agent6.app import resume as resume_mod
 
@@ -308,7 +329,7 @@ def test_resume_refuses_while_another_run_drives_the_checkout(
         + "\n",
         encoding="utf-8",
     )
-    holder_fd = lock.acquire_repo_writer(state, repo, "run-A")
+    holder_fd = lock.acquire_repo_writer(state, repo, holder)
     try:
         rc = resume_mod.resume_task(
             (), "run-B", started_at=time.time(), frontend=mock.MagicMock(), force=False
@@ -317,16 +338,24 @@ def test_resume_refuses_while_another_run_drives_the_checkout(
         lock.release_single_writer(holder_fd)
     assert rc == 2
     err = capsys.readouterr().err
-    assert "run-A" in err and "checkout" in err
+    assert err.endswith(
+        f"REFUSING: {who} is already driving this checkout; a second run-mode worker would"
+        " interleave auto-commits on the one working tree. Wait for it, or stop it first:"
+        f"{remedy}"
+    )
 
 
+@pytest.mark.parametrize(
+    ("holder", "who"), [("run-LIVE", "session run-LIVE"), ("", "another session")]
+)
 def test_hub_new_work_preflight_refuses_while_checkout_busy(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, holder: str, who: str
 ) -> None:
     """A hub refuses a New Work `run` submission up front while the checkout is busy.
 
     The refusal names the live run instead of spawning a detached run that parks and times out the
-    locate; plan submissions are read-only and spawn freely.
+    locate; plan submissions are read-only and spawn freely. A holder that stamped no id read
+    "session another session".
     """
     from agent6.ui import spawn
 
@@ -335,13 +364,13 @@ def test_hub_new_work_preflight_refuses_while_checkout_busy(
 
     monkeypatch.setattr(spawn, "spawn_and_locate", must_not_spawn)
     state = paths.state_dir(repo)
-    holder_fd = lock.acquire_repo_writer(state, repo, "run-LIVE")
+    holder_fd = lock.acquire_repo_writer(state, repo, holder)
     try:
         session_dir, err = spawn.spawn_new_work(repo, "run", "another task")
     finally:
         lock.release_single_writer(holder_fd)
     assert session_dir is None
-    assert "run-LIVE" in err and "checkout" in err
+    assert err.startswith(f"{who} is already driving this checkout; steer it with this task")
 
 
 def test_hub_new_work_fans_out_while_checkout_busy(

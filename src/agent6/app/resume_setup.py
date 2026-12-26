@@ -213,11 +213,12 @@ def take_checkout(
         return None
     fd, holder = lock.take_checkout_writer(target.cwd, target.layout.session_id)
     if fd is None:
+        who = f"session {holder!r}" if holder else "another session"
+        stop = f"\n    agent6 stop {holder}" if holder else " `agent6 ps` lists the live sessions."
         reporter.refuse(
-            f"session {holder!r} is already driving this checkout; a"
+            f"{who} is already driving this checkout; a"
             " second run-mode worker would interleave auto-commits on the"
-            " one working tree. Wait for it, or stop it first:\n"
-            f"    agent6 stop {holder}"
+            f" one working tree. Wait for it, or stop it first:{stop}"
         )
         raise preflight.SessionRefusedError(2)
     return fd

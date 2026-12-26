@@ -236,10 +236,11 @@ def _checkout_writer_lock(
         )
     lock_fd, holder = lock.take_checkout_writer(checkout, undone.session_id)
     if lock_fd is None:
+        who = f"run {holder!r} is" if holder else "another session is already"
+        stop = f"\n    agent6 stop {holder}" if holder else " `agent6 ps` lists the live sessions."
         return None, (
-            f"run {holder!r} is driving this checkout, and /undo would put the tree back"
-            " under it. Stop it first:\n"
-            f"    agent6 stop {holder}"
+            f"{who} driving this checkout, and /undo would put the tree back"
+            f" under it. Stop it first:{stop}"
         )
     return lock_fd, ""
 

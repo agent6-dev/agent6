@@ -390,16 +390,17 @@ def settle_checkout(
     # One run-mode worker per checkout, taken before any tree mutation.
     held.repo_lock_fd, holder = lock.take_checkout_writer(cwd, layout.session_id)
     if held.repo_lock_fd is None:
+        who = f"session {holder!r}" if holder else "another session"
         park(
             start,
             "checkout busy",
-            f"session {holder!r} is already driving this checkout, and a second run-mode"
+            f"{who} is already driving this checkout, and a second run-mode"
             " worker would interleave auto-commits on the one working tree",
             hint=(
                 "or run it now in its own worktree, beside the live session:\n"
                 '    agent6 run --worktree "<the same task>"\n'
-                f"or hand it to the live run as an isolated child by steering"
-                f" {holder!r} with:\n    /parallel 1 -- <the same task>"
+                "or hand it to the live run as an isolated child by steering"
+                f" {repr(holder) if holder else 'it'} with:\n    /parallel 1 -- <the same task>"
             ),
             reporter=reporter,
         )

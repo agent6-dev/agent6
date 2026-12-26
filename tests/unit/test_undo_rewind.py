@@ -500,11 +500,18 @@ def test_undo_refuses_while_another_live_run_drives_the_checkout(
 ) -> None:
     """A rewind under a live worker is refused, naming the run, before anything is committed.
 
-    Only the process holding the checkout is exempt.
+    Only the process holding the checkout is exempt. A holder that stamped no id read
+    "run 'another run'", with `agent6 stop another run` under it.
     """
     repo, _c1, c2 = _run_that_moved_on(tmp_path, monkeypatch)
     state = paths.state_dir(repo)
-    for holder in ("other-LIVE11", "run-AAAA11"):
+    kept = "this checkout, and /undo would put the tree back under it. Stop it first:"
+    unnamed = " `agent6 ps` lists the live sessions."
+    for holder, refusal in (
+        ("other-LIVE11", f"run 'other-LIVE11' is driving {kept}\n    agent6 stop other-LIVE11"),
+        ("run-AAAA11", f"run 'run-AAAA11' is driving {kept}\n    agent6 stop run-AAAA11"),
+        ("", f"another session is already driving {kept}{unnamed}"),
+    ):
         said: list[str] = []
         fd = lock.acquire_repo_writer(state, repo, holder)
         try:
@@ -514,7 +521,7 @@ def test_undo_refuses_while_another_live_run_drives_the_checkout(
         finally:
             lock.release_single_writer(fd)
         assert result is None
-        assert any(holder in line for line in said)
+        assert [line.partition("REFUSING: ")[2] for line in said] == [refusal]
         assert (repo / "a.txt").read_text(encoding="utf-8") == "three\n"
         assert ref_read.chain_tip(repo, ref_read.chain_ref_for("run-AAAA11")) == c2
         assert not (state / "lineage.jsonl").exists()

@@ -131,7 +131,7 @@ def repo_writer_holder(state_dir: pathlib.Path, checkout: pathlib.Path) -> str:
         checkout: Any path inside the checkout.
 
     Returns:
-        The stamped id, or "" when the file is unreadable.
+        The stamped id, or "" when the file is unreadable or holds none.
     """
     try:
         return checkout_lock_path(state_dir, checkout).read_text(encoding="utf-8").strip()
@@ -140,10 +140,10 @@ def repo_writer_holder(state_dir: pathlib.Path, checkout: pathlib.Path) -> str:
 
 
 def take_checkout_writer(checkout: pathlib.Path, session_id: str) -> tuple[int | None, str]:
-    """Return the held checkout lock, or its holder when another writer has it."""
+    """Return the held checkout lock, or None and its holder's id, "" when that is unknown."""
     state = paths.state_dir(checkout)
     fd = acquire_repo_writer(state, checkout, session_id)
-    return fd, "" if fd is not None else repo_writer_holder(state, checkout) or "another run"
+    return fd, "" if fd is not None else repo_writer_holder(state, checkout)
 
 
 def repo_writer_held(state_dir: pathlib.Path, checkout: pathlib.Path) -> bool:
