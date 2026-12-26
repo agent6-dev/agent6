@@ -402,10 +402,38 @@ def test_status_with_nothing_configured_says_so_in_one_line(
     assert capsys.readouterr().out == (
         "no providers configured. Set one up with `agent6 connect <provider>`.\n"
     )
-    assert cli_entry.main(["connect", "--status", "work"]) == 0
+
+
+@pytest.mark.parametrize("config", ["", '[providers.work]\nbackend = "anthropic"\n'])
+def test_status_of_a_provider_that_is_not_configured_exits_2(
+    status_config: pathlib.Path, capsys: pytest.CaptureFixture[str], config: str
+) -> None:
+    """`connect TYPO --status` warned and exited 0, so a script read success."""
+    status_config.write_text(config)
+    assert cli_entry.main(["connect", "typo", "--status"]) == 2
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "ERROR: provider 'typo' is not configured.\n")
+
+
+@pytest.mark.parametrize(
+    ("name", "code", "said"),
+    [("work", 0, "is not valid TOML"), ("typo", 2, "provider 'typo' is not configured.")],
+)
+def test_status_with_unreadable_secrets_exits_2_only_for_a_typo(
+    status_config: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    code: int,
+    said: str,
+) -> None:
+    """An unreadable secrets file hid that a typo names no provider; a configured one exits 0."""
+    status_config.write_text('[providers.work]\nbackend = "anthropic"\n')
+    secret_store.save_secret("work", "stored-secret")
+    paths.secrets_path().write_text("not toml")
+    assert cli_entry.main(["connect", name, "--status"]) == code
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "provider 'work' is not configured." in captured.err
+    assert said in captured.err
 
 
 @pytest.mark.parametrize(

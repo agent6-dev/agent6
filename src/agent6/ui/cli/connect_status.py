@@ -152,7 +152,7 @@ def _plan_status(name: str, entry: provider_config.ProviderEntry, live: str) -> 
 
 
 def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
-    """Print configured providers, local state and live checks, always returning zero.
+    """Print configured providers, local state and live checks.
 
     With no provider named, a row `mcp.<name>` follows for each `url` MCP server with a
     stored sign-in.
@@ -162,10 +162,14 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
         config_paths: Explicit config overlays.
 
     Returns:
-        Zero, including when a credential or config cannot be read.
+        2 when the named provider is not configured; else 0, including when a credential or
+        the config cannot be read.
     """
     try:
         cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
+        if provider and provider not in cfg.providers:
+            common.error(f"provider {provider!r} is not configured.")
+            return 2
         secrets = secret_store.load_secrets()
     except (validation.ConfigError, secret_store.SecretsError) as exc:
         common.error(str(exc))
@@ -177,12 +181,9 @@ def show(provider: str, config_paths: tuple[pathlib.Path, ...]) -> int:
                 live = _live_status(name, entry, secrets, state)
                 plan = _plan_status(name, entry, live)
                 rows.append((name, entry.backend, source, state, live, plan))
-        if provider and provider not in cfg.providers:
-            common.warn(f"provider {provider!r} is not configured.")
         rows.extend([] if provider else connect_mcp.status_rows(cfg))
         if len(rows) == 1:
-            if not provider:
-                print("no providers configured. Set one up with `agent6 connect <provider>`.")
+            print("no providers configured. Set one up with `agent6 connect <provider>`.")
             return 0
         widths = [max(len(row[i]) for row in rows) for i in range(5)]
         for name, backend, source, state, live, plan in rows:
