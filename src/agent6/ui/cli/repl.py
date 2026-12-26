@@ -87,8 +87,12 @@ def build_repl_hook(
                 return "continue"
             if cmd in {"/quit", "/q", "/stop"}:
                 return "stop"
-            if (typed := directive.parse_stop(raw)) is not None:
-                print(f"[agent6] {directive_actions.stop_refusal(typed)}", file=sys.stderr)
+            if directive.parse_stop(raw) is not None:
+                # The owner every prompt shares stops the target or says why it does not.
+                run = layout.SessionLayout(paths.state_dir(root), session_id, subdir="runs")
+                acted = directive_actions.act_on_directive(run.session_dir, raw)
+                assert acted is not None
+                print(f"[agent6] {acted[1]}", file=sys.stderr)
                 continue
             if cmd == "/exit":
                 return "exit"

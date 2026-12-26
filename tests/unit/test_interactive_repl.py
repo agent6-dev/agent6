@@ -18,7 +18,7 @@ import pytest
 
 from agent6 import budget, directive, paths
 from agent6.harness import operator_bridge, run_chain
-from agent6.sessions import ipc_steer, process
+from agent6.sessions import ipc, ipc_steer, process
 from agent6.ui import steer
 from agent6.ui.cli import entry, repl
 from tests.unit import turn_context
@@ -572,13 +572,21 @@ def test_parallel_previews_before_the_repeated_line_sends(
     assert ipc_steer.take_steer_answer(run) == line
 
 
-def test_stop_with_an_id_refuses_and_reprompts(
+def test_stop_with_an_id_stops_that_target_and_reprompts(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """The commit prompt refused every id, a running one too, while its help offered /stop [ID]."""
     from tests import stop_env
 
-    lines = iter(["/stop nonsense", "/stop bg1", "/stop"])
+    run = stop_env.family(tmp_path)
+    child = run.parent / stop_env.IDS[0]
+    lines = iter(["/stop nonsense", "/stop bg1", "/stop bg2", f"/stop {child.name}", "/stop"])
     monkeypatch.setattr("builtins.input", lambda _p="": next(lines))
-    assert repl.build_repl_hook(tmp_path, _budget())(3, "abc") == "stop"
+    assert repl.build_repl_hook(tmp_path, _budget(), session_id=run.name)(3, "abc") == "stop"
     errors = capsys.readouterr().err
     assert all(stop_env.refusal(typed) in errors for typed in ("nonsense", "bg1"))
+    assert "[agent6] stop requested for background command bg2" in errors
+    assert ipc.read_background_stops(run) == {"bg2"}
+    assert f"[agent6] {child.name} stop requested" in errors
+    assert (request := ipc.read_stop_request(child)) and request.now
+    assert ipc.read_stop_request(run) is None

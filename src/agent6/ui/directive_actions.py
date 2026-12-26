@@ -142,7 +142,7 @@ _COMMAND_ID = re.compile(r"bg[0-9]+")
 
 
 def stop_refusal(typed: str) -> str:
-    """Return the refusal shared with the interactive commit prompt."""
+    """Return the refusal for a `/stop` argument that names no running target."""
     return (
         f'"{typed}" is not a running child session or background command of this session. '
         "/stop alone stops the whole session; /stop followed by an id stops only that child "
