@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import Any, ClassVar, Literal
 
 from agent6 import evidence, json_shape
+from agent6.config import provider_config
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import (
     execution_settings,
@@ -51,9 +52,7 @@ def _route(span: telemetry_records.OpenSpan | None) -> tuple[str, str]:
     """Return the model and provider an open call's span names, for a row that leaves them out."""
     if span is None:
         return "unattributed", "unattributed"
-    return str(span.attributes["gen_ai.request.model"]), str(
-        span.attributes["gen_ai.provider.name"]
-    )
+    return str(span.attributes["gen_ai.request.model"]), str(span.attributes["agent6.provider"])
 
 
 def tool_label(name: str) -> str:
@@ -237,14 +236,23 @@ class TelemetryFold:
         if reviewer is not None and execution.panels:
             parent = next(reversed(execution.panels.values())).span_id
         model = str(event.get("model", ""))
+        provider = str(event.get("provider", ""))
+        entry = f"providers.{provider}"
         actor = str(event.get("actor", ""))
         if actor.startswith("reviewer:"):
             actor = "reviewer" if self.capture == "metadata" else telemetry_records.excerpt(actor)
         fields: dict[str, telemetry_records.AttributeValue] = {
             "gen_ai.operation.name": telemetry_records.OPERATION_CHAT,
-            "gen_ai.provider.name": str(event.get("provider", "")),
+            "gen_ai.provider.name": provider_config.genai_provider_name(
+                provider,
+                backend=execution.settings.get(f"{entry}.backend", ""),
+                base_url=execution.settings.get(f"{entry}.base_url", ""),
+                # `direct` is the default, so the journal has no row for it.
+                deployment=execution.settings.get(f"{entry}.deployment", "direct"),
+            ),
             "gen_ai.request.model": model,
             "gen_ai.conversation.id": self.session_id,
+            "agent6.provider": provider,
             "agent6.actor": actor,
         }
         if reviewer is not None:
@@ -329,7 +337,11 @@ class TelemetryFold:
             span.attributes["agent6.model.error"] = telemetry_records.excerpt(event["error"])
         step.spans.append(execution.end(span, step.now, "unset" if ok else "error"))
         if not ok:
-            fields = {"gen_ai.request.model": model, "gen_ai.provider.name": provider}
+            fields = {
+                "gen_ai.request.model": model,
+                "gen_ai.provider.name": span.attributes["gen_ai.provider.name"],
+                "agent6.provider": provider,
+            }
             step.logs.append(
                 execution.log(step.now, "ERROR", "model call failed", fields, span.span_id)
             )
@@ -674,6 +686,11 @@ class TelemetryFold:
     def _settings(self, step: telemetry_records.Step) -> None:
         rows = step.event.get("settings")
         if json_shape.is_array(rows):
+            step.execution.settings = {
+                str(row.get("key")): str(row.get("value"))
+                for row in rows
+                if json_shape.is_object(row)
+            }
             step.logs.append(
                 step.execution.log(
                     step.now,

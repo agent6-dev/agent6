@@ -816,6 +816,12 @@
                       }
                     },
                     {
+                      "key": "agent6.provider",
+                      "value": {
+                        "stringValue": "p"
+                      }
+                    },
+                    {
                       "key": "agent6.actor",
                       "value": {
                         "stringValue": ""
@@ -1480,6 +1486,12 @@
                     "key": "gen_ai.conversation.id",
                     "value": {
                       "stringValue": "run-AAAAAA"
+                    }
+                  },
+                  {
+                    "key": "agent6.provider",
+                    "value": {
+                      "stringValue": "p"
                     }
                   },
                   {

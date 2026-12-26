@@ -12,8 +12,15 @@ from typing import Any
 import pytest
 
 from agent6 import review_records
+from agent6.config import model as config_model
 from agent6.harness.review import panel as review_panel
-from agent6.viewmodel import telemetry, telemetry_metrics, telemetry_records
+from agent6.sessions import journal
+from agent6.viewmodel import (
+    execution_settings,
+    telemetry,
+    telemetry_metrics,
+    telemetry_records,
+)
 from tests import review_helpers
 
 _T0 = datetime.datetime(2026, 10, 25, 10, 0, tzinfo=datetime.UTC)
@@ -799,6 +806,7 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
         "gen_ai.provider.name": "p",
         "gen_ai.request.model": "m",
         "gen_ai.conversation.id": "run-AAAAAA",
+        "agent6.provider": "p",
         "agent6.actor": "worker",
         "agent6.ok": True,
         "gen_ai.usage.input_tokens": 42,
@@ -817,7 +825,108 @@ def test_model_and_tool_spans_follow_the_genai_conventions() -> None:
     assert _attr(failed_call, "error.type") == "_OTHER"
     assert _attr(failed_call, "gen_ai.usage.input_tokens") is None
     (failure,) = (log for log in logs if log.body == "model call failed")
-    assert dict(failure.attributes) == {"gen_ai.request.model": "m", "gen_ai.provider.name": "p"}
+    assert dict(failure.attributes) == {
+        "gen_ai.request.model": "m",
+        "gen_ai.provider.name": "p",
+        "agent6.provider": "p",
+    }
+
+
+def _failed_call(entry: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """One failed call through provider `p`, after the settings row its config entry records."""
+    settings: list[dict[str, Any]] = []
+    if entry is not None:
+        config = config_model.Config.model_validate({"providers": {"p": entry}})
+        observed = execution_settings.observations(config, None)
+        event = journal.ExecutionSettings(execution_id="e", settings=observed)
+        settings = [{"type": event.TYPE, "ts": _ts(0), **event.model_dump(mode="json")}]
+    call = {"model": "m", "provider": "p", "model_call_id": "c"}
+    return [
+        *settings,
+        {"type": "model.call", "ts": _ts(1), "actor": "worker", **call},
+        {"type": "model.result", "ts": _ts(2), "model_call_id": "c", "ok": False},
+    ]
+
+
+_AZURE = {"backend": "openai", "deployment": "azure", "extra_query": {"api-version": "1"}}
+_VERTEX = {"backend": "anthropic", "deployment": "vertex"}
+
+
+@pytest.mark.parametrize(
+    ("entry", "name"),
+    [
+        ({"backend": "claude_code"}, "anthropic"),
+        ({"backend": "anthropic"}, "anthropic"),
+        ({"backend": "openai", "base_url": "https://api.anthropic.com/v1"}, "anthropic"),
+        ({"backend": "chatgpt"}, "openai"),
+        ({"backend": "openai"}, "openai"),
+        ({"backend": "responses", "base_url": "https://api.openai.com/v1"}, "openai"),
+        (
+            {**_AZURE, "base_url": "https://r.openai.azure.com/openai/deployments"},
+            "azure.ai.openai",
+        ),
+        ({**_AZURE, "base_url": "https://api.openai.com/v1"}, "azure.ai.openai"),
+        ({**_VERTEX, "base_url": "https://aiplatform.googleapis.com/v1"}, "gcp.vertex_ai"),
+        ({**_VERTEX, "base_url": "https://api.anthropic.com/v1"}, "gcp.vertex_ai"),
+        (
+            {
+                "backend": "anthropic",
+                "base_url": "https://bedrock-runtime.eu-west-1.amazonaws.com/anthropic/v1",
+            },
+            "aws.bedrock",
+        ),
+        ({"backend": "anthropic", "base_url": "https://gateway.example/v1"}, "p"),
+        ({"backend": "openai", "base_url": "https://openrouter.ai/api/v1"}, "p"),
+        ({"backend": "openai", "base_url": "http://localhost:11434/v1"}, "p"),
+        (None, "p"),
+    ],
+    ids=[
+        "claude_code",
+        "anthropic",
+        "anthropic's openai endpoint",
+        "chatgpt",
+        "openai",
+        "openai responses",
+        "azure",
+        "azure outranks the host",
+        "vertex",
+        "vertex outranks the host",
+        "bedrock",
+        "gateway",
+        "openrouter",
+        "ollama",
+        "no settings row",
+    ],
+)
+def test_a_model_call_names_its_provider_as_the_convention_does(
+    entry: dict[str, Any] | None, name: str
+) -> None:
+    """`gen_ai.provider.name` held the configured name; `agent6.provider` and the label keep it."""
+    start = {"type": "session.start", "ts": _ts(0), "execution_id": "e"}
+    fold, spans, logs = _run([start, *_failed_call(entry)])
+    call = _by_name(spans)[telemetry_records.OPERATION_CHAT]
+    (failure,) = (log for log in logs if log.body == "model call failed")
+    for record in (call, failure):
+        assert _attr(record, "gen_ai.provider.name") == name
+        assert _attr(record, "agent6.provider") == "p"
+    failed = _counter(fold, "agent6_model_calls_total", model="m", outcome="error", provider="p")
+    assert failed == 1
+
+
+def test_a_resume_names_a_provider_from_its_own_settings() -> None:
+    """An entry can change between executions, so an earlier execution's rows name nothing."""
+    rows = [
+        {"type": "session.start", "ts": _ts(0), "execution_id": "e1"},
+        *_failed_call({"backend": "claude_code"}),
+        {"type": "session.resume", "ts": _ts(3), "execution_id": "e2"},
+        *_failed_call(None),
+        {"type": "session.resume", "ts": _ts(4), "execution_id": "e3"},
+        *_failed_call({"backend": "chatgpt"}),
+    ]
+    _fold, spans, _logs = _run(rows)
+    calls = [s for s in spans if _op(s) == telemetry_records.OPERATION_CHAT]
+    names = [_attr(call, "gen_ai.provider.name") for call in calls]
+    assert names == ["anthropic", "p", "openai"]
 
 
 def test_an_old_mixed_total_is_not_attributed_to_the_sessions_calls() -> None:

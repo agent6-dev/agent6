@@ -182,6 +182,7 @@ class Execution:
 
     trace_id: str
     span: OpenSpan
+    settings: dict[str, str] = dataclasses.field(default_factory=dict)
     ended: bool = False
     turn: OpenSpan | None = None
     turn_number: int | None = None

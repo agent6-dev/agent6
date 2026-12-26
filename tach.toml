@@ -770,6 +770,7 @@ depends_on = [
   "agent6.config.layer_data",
   "agent6.config.layer_presets",
   "agent6.config.model",
+  "agent6.config.provider_config",
   "agent6.credit_usage",
   "agent6.errors",
   "agent6.evidence",

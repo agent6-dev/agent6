@@ -531,9 +531,41 @@ class _ProviderBase(pydantic.BaseModel):
         return self
 
 
+def is_anthropic_direct(base_url: str, deployment: str) -> bool:
+    """Return whether requests go to api.anthropic.com itself."""
+    return deployment == "direct" and parse.urlsplit(base_url).hostname == "api.anthropic.com"
+
+
 def is_openai_direct(base_url: str, deployment: str) -> bool:
     """Return whether requests go to api.openai.com itself, whose parameters differ."""
     return deployment == "direct" and parse.urlsplit(base_url).hostname == "api.openai.com"
+
+
+_BEDROCK_HOST = re.compile(r"bedrock-runtime\.[^.]+\.amazonaws\.com")  # one per region
+
+
+def genai_provider_name(name: str, *, backend: str, base_url: str, deployment: str) -> str:
+    """Return the `gen_ai.provider.name` of a provider entry, which telemetry exports.
+
+    Args:
+        name: The entry's configured name.
+        backend: The entry's `backend`.
+        base_url: The entry's `base_url`, or "" for a backend without one.
+        deployment: The entry's `deployment`, which outranks the host of `base_url`.
+
+    Returns:
+        The value OpenTelemetry's GenAI conventions give the vendor, else the configured name.
+    """
+    if deployment == "azure":
+        return "azure.ai.openai"
+    if deployment == "vertex":
+        return "gcp.vertex_ai"
+    if backend == "claude_code" or is_anthropic_direct(base_url, deployment):
+        return "anthropic"
+    if backend == "chatgpt" or is_openai_direct(base_url, deployment):
+        return "openai"
+    host = parse.urlsplit(base_url).hostname or ""
+    return "aws.bedrock" if _BEDROCK_HOST.fullmatch(host) else name
 
 
 # OpenRouter's public model list: the rates of every vendor it routes, readable without a key.
@@ -578,8 +610,7 @@ class PricedProviderEntry(_ProviderBase):
         """The vendor of a direct API endpoint, or an empty string for a gateway."""
         if self.backend != "anthropic":
             return "openai" if is_openai_direct(self.base_url, self.deployment) else ""
-        host = parse.urlsplit(self.base_url).hostname
-        return "anthropic" if self.deployment == "direct" and host == "api.anthropic.com" else ""
+        return "anthropic" if is_anthropic_direct(self.base_url, self.deployment) else ""
 
     @pydantic.model_validator(mode="after")
     def _default_price_list(self) -> PricedProviderEntry:
