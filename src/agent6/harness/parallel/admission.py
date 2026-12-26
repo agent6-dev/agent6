@@ -220,7 +220,7 @@ def _launch(
     group: OpenDispatch,
     batch: list[child_dispatch.ChildRecord],
 ) -> None:
-    """Record submission before starting the watches, retaining even a partial return."""  # noqa: DOC501
+    """Record submission before starting the watches, retaining valid partial returns."""
     spawner = dispatcher.child_spawner
     assert spawner is not None
     start = spawner.start if isinstance(spawner, child_records.ResolvingSpawner) else spawner
@@ -265,24 +265,33 @@ def _launch(
         dispatcher.emit_graph_snapshot()
     identity = group.record.identity
     started: list[child_records.StartedChild] = []
+    failure = ""
     try:
         started = start(
             launches,
             identity.removeprefix(f"{dispatcher.session_id}-"),
             at=None if group.completed else group.record.base or None,
         )
-        if [c.session_id for c in started] != [c.session_id for c in batch]:
-            raise child_records.SelectionError(
-                f"group spawner returned {len(started)} children for {len(batch)} reservations"
-                " with mismatched ids"
-            )
     except Exception as exc:
-        group.failure = str(exc) or type(exc).__name__
-        returned = {c.session_id for c in started}
+        failure = str(exc) or type(exc).__name__
+    expected = [c.session_id for c in batch]
+    ids = [c.session_id for c in started]
+    if ids != expected:
+        group.failure = failure or (
+            f"group spawner returned {len(started)} children for {len(batch)} reservations"
+            " with mismatched ids"
+        )
+        returned = set(ids)
+        # A partial return still identifies each watch once, in reservation order.
+        if ids != [sid for sid in expected if sid in returned]:
+            for child in started:
+                child.stop()
+            started = []
+            returned.clear()
         cancel(
             dispatcher,
             group,
-            [group.record.child(c.session_id) for c in batch if c.session_id not in returned],
+            [group.record.child(sid) for sid in expected if sid not in returned],
             group.failure,
         )
     group.children.extend(started)

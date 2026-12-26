@@ -680,6 +680,35 @@ def test_invalid_last_segment_prevents_the_first_clone(tmp_path: pathlib.Path) -
     assert not child_dispatch.read_records(graph.layout.session_dir)
 
 
+@pytest.mark.parametrize("ids", [(1, 9), (1, 1), (2, 1)], ids=["foreign", "duplicate", "reversed"])
+def test_mismatched_submission_stops_the_batch(
+    tmp_path: pathlib.Path, ids: tuple[int, int]
+) -> None:
+    """A spawner returning unexpected ids must not leave unwatched children running."""
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    spawn = _Children(repo, "root")
+    dispatcher = _dispatcher(repo, spawn)
+
+    def mismatched(
+        children: list[child_records.ChildTask], group: str, *, at: str | None = None
+    ) -> list[child_records.StartedChild]:
+        watches = spawn(children, group, at=at)
+        return [
+            dataclasses.replace(watch, session_id=f"root-{group}-l{number}")
+            for watch, number in zip(watches, ids, strict=True)
+        ]
+
+    dispatcher.child_spawner = mismatched
+    result = _start(dispatcher, ("2", "work"))
+    assert not result.children and "mismatched ids" in result.message
+    assert spawn.stopped == ["root-p1-l1", "root-p1-l2"] and not spawn.running()
+    assert not dispatcher.open
+    record = dispatcher.record("root-p1")
+    assert record.state == "complete"
+    assert all(c.end and c.end.status == "never_started" for c in record.children)
+
+
 def test_partial_submission_keeps_the_submitted_watch(tmp_path: pathlib.Path) -> None:
     repo = tmp_path / "repo"
     _init_repo(repo)
