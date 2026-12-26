@@ -15,6 +15,7 @@ A renamed or removed config key stops the config from loading with a message tha
   The default is `"off"`.
 - `agent6 model ROLE PROVIDER/MODEL` adds a role under `[models]`.
   Start the name with an ASCII letter, then use ASCII letters, digits, `-` or `_`.
+  `all` names the built-in roles together.
   Each role inherits unset fields from `models.default`.
 - `agent6 run`, `plan run`, `ask`, `resume` and `fork` take `--model ROLE` for the role's settings, `--model PROVIDER/MODEL` for the route alone and `--effort LEVEL` for the reasoning effort.
 - `/model` and `/effort` show or change a live session's choices before its next model call.
@@ -24,8 +25,8 @@ A renamed or removed config key stops the config from loading with a message tha
 - `/task TEXT` at the end of a run resumes it with the task queued.
 - `/stop ID` stops one child, queued or running, or one background command such as `bg1`.
 - `agent6 run --parallel` and `/parallel` take an effort per attempt, as in `/parallel low:worker,max:reviewer -- compare the designs`.
-- Children, reviewers and judges can use roles you add.
-  Each child uses its role's verify gate, including when judges rank the attempts.
+- `parallel`, `review.reviewers[].model` and `harness.parallel.judges` take roles you add.
+  Each attempt uses its role's `verify` setting.
 - `harness.parallel.parent_answers = true` lets the parent's model answer a child's questions with `answer_child`.
   You can still answer first, and only you can approve a call.
   The default is `false`.
@@ -36,11 +37,12 @@ A renamed or removed config key stops the config from loading with a message tha
 - `models.<role>.settled_notice_after_turns` sets the idle turns after an edit or a passing verify before a reminder to finish.
 - `models.<role>.task_stuck_notice_after_turns` sets the turns between reminders to split or finish the task.
   Both reminders default to `0` (off).
-- `read_session` includes answers to questions and takes `regex = true` to search with a ripgrep pattern.
+- `read_session` includes answers to questions and takes `regex = true` to search with a case-sensitive ripgrep pattern on one line.
 - A cut tool result shows both ends and a path for `read_file` to page through the saved text, even after compaction.
   Commands can also read saved command output.
 - Linux and macOS wheels include `rg` for searches and jailed commands.
-- On Apple silicon, `sandbox.isolation = "none"` runs commands on macOS without a container.
+- The macOS wheel for Apple silicon includes a supervisor for local commands without a container.
+  They require `sandbox.memory_limit_mib = -1` and run without a jail.
 - `sandbox.pass_env` lists environment variables to pass to commands under `full` and `partial` isolation.
   agent6 refuses provider `api_key_env` names and `AGENT6_WEB_SECRET`.
 - `agent6 connect bedrock-claude` and `agent6 connect bedrock-openai` ask for the base URL with your region in place of `{region}` and set `api_key_env = "AWS_BEARER_TOKEN_BEDROCK"`.
@@ -48,8 +50,10 @@ A renamed or removed config key stops the config from loading with a message tha
 - `agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE` saves a stdio server's key in `secrets.toml`.
   `agent6 config unset --secret mcp.servers.NAME.env.VARIABLE` removes it, and `agent6 mcp remove NAME` removes the server's keys.
 - `agent6 acp connect` signs in through the editor's terminal and checks the default model.
+- ACP `auth/status` checks the current config and credentials in the launch directory.
 - ACP editors can set a title without changing the task, preview session options and change the model or effort while a prompt runs.
 - With `mcp.enabled = true`, `mcp.acp_stdio_servers = true` lets an ACP editor start programs under the run's isolation before tool approval.
+  agent6 skips them under `container` and runs them without a jail under `none`.
   `mcp.acp_http_servers = true` lets the editor supply HTTP endpoints and headers for discovery from the host before tool approval.
   Both default to `false`.
 - In the TUI, `Ctrl+F` searches the conversation, including collapsed entries.
@@ -65,8 +69,8 @@ A renamed or removed config key stops the config from loading with a message tha
   You can still read, merge and prune them or start a new run with their context using `agent6 run --from ID`.
   For a start that 0.0.47 parked, copy the task from `agent6 sessions show ID` and start again.
 - **Breaking:** a config written by `agent6 config fill` in 0.0.47 no longer loads.
-  Copy the settings you want to keep before `agent6 config fix` drops invalid keys without moving their values.
-  Fix provider entries, reviewer lists and presets by hand.
+  Move the values you want to keep, including those in presets, before `agent6 config fix` drops the old keys.
+  Fix provider entries and reviewer lists by hand.
 - **Breaking:** rename `git.auto_prune` to `git.auto_delete_branch`.
 - **Breaking:** rename `harness.parallel.max_children` to `harness.parallel.concurrency`.
   Children beyond that limit wait in order, up to 1,024 children per request.
@@ -80,7 +84,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - **Breaking:** replace `review.reviewers[].temperature` with `models.reviewer.temperature`.
   A judge named by `provider/model` takes the reviewer settings, not the worker's.
 - **Breaking:** config load refuses `temperature` on Anthropic when `effort` enables thinking.
-  Remove `temperature` from the role.
+  Remove it from the role that sets it, for example with `agent6 config unset models.default.temperature`.
 - **Breaking:** update moved keys in a machine's `[config]` and its states too.
   A waiting instance cannot continue with a changed machine file.
 - **Breaking:** `telemetry.prometheus_file` must be absolute and `telemetry.endpoint` must be a URL without a user or password.
@@ -91,13 +95,16 @@ A renamed or removed config key stops the config from loading with a message tha
 - **Breaking:** `sandbox.protect_workspace = "auto"` keeps the workspace read-only to commands in `ask` and `plan` under `full`, unless the execution has a worktree setup command to run.
   A read-only workspace uses the same command approvals as `run`.
   Set `"off"` for a writable workspace with a prompt, or `"on"` to require protection under `full`.
-- **Breaking:** `harness.parallel.tool` defaults to `true`, so the model can start and steer children.
+- **Breaking:** `harness.parallel.tool` defaults to `true`, so a top-level run's model can start and steer children.
   Set `harness.parallel.tool = false` to withhold those tools.
 - **Breaking:** `agent6 mcp serve` calls its patch tool `apply_patch_and_verify` in place of `apply_patch_in_sandbox`.
+- **Breaking:** `read_file` refuses an image wider or taller than 8,000 pixels, even under 2 MiB.
 - **Breaking:** a session keeps its model, role, effort and preset across resumes and forks.
   Changing `agent6.preset` no longer selects another preset for an existing session, even for its sandbox settings.
   Use `agent6 resume ID --preset NAME` to switch.
-  Budget flags last one invocation.
+- **Breaking:** budget flags last one invocation.
+- **Breaking:** a resume reads `harness.verify.command` from the current config.
+  `"auto"` restores only a gate the session inferred or adopted.
 - **Breaking:** a number after `/parallel` needs `--` before the task, as in `/parallel 2 -- fix it`.
 - **Breaking:** sessions stream even to a pipe or file, including the model's reasoning.
   With no terminal on standard error, runs and plans stream to standard output, as do the agent states of `agent6 machine run`.
@@ -106,7 +113,11 @@ A renamed or removed config key stops the config from loading with a message tha
   Under `[providers.<name>]`, `stream_first_token_timeout_s` defaults to 120 seconds, `stream_idle_timeout_s` to 45 and `stream_block_idle_timeout_s` to 300 inside thinking or tool calls.
 - **Breaking:** `agent6 sessions show ID --json` replaces `parent_session_id` with `forked_from_session_id` and `model_from_flag` with `role`.
 - **Breaking:** session manifests replace `models.driver_from_flag` with `models.driver_role` and `harness.preset_from_flag` with `harness.preset_source`, and drop `budget`.
+  The fork parent moves from `parent_session_id` to `forked_from_session_id`.
+- **Breaking:** manifests group `parked_task`, `parked_operator_task` and `parked_reason` under `parked` as `task`, `operator_task` and `reason`.
+  `review_base_tree` and `review_refs` become `review.base_tree` and `review.refs`.
 - **Breaking:** `stop.request` now holds JSON naming the execution, not an empty file or `now`.
+  If agent6 reports a damaged request, remove the file before resuming.
 - **Breaking:** journal readers take the last `execution.settings` per `execution_id` and `directive.refused` in place of `task.request_refused` and `pin.refused`.
 - **Breaking:** OpenTelemetry names the root span `invoke_agent` instead of `agent6.execution` and puts children in their parent's trace.
   The root carries `gen_ai.operation.name` and `gen_ai.conversation.id`.
@@ -115,27 +126,37 @@ A renamed or removed config key stops the config from loading with a message tha
   Successful spans leave status unset.
 - **Breaking:** read the configured provider name from `agent6.provider` instead of `gen_ai.provider.name`, which uses the OpenTelemetry name where one exists.
   `gen_ai.response.model` names the model the provider reports.
-- The journal records model changes (`driver.set`), errors from git commands that exited 0 (`git.errors`) and background command endings (`command.ended`), which also get spans.
+- The journal records model changes (`driver.set`), context clears (`compact.cleared`) and errors from git commands that exited 0 (`git.errors`).
+- A background command gets a `command.ended` event and an OpenTelemetry span.
 - `diff.updated` includes `additions` and `deletions`, and `verify.inferred` includes `dropped` and `why`.
 - `agent6 attach ID --json` includes `answered_by` and `unseen` on questions and `last_model_call.retry_at` while the provider waits to retry.
   `provider.retry` records `delay_s`.
 - A session at its budget or turn limit reads `stopped` instead of `failed`.
-  A machine whose worker died reads `dead` instead of `stopped`.
+- A machine whose worker died has `status` `dead` instead of `stopped`.
 - Set `AGENT6_DEBUG=1` to see `LOOP:` lines alongside the conversation.
 - `agent6 sessions prune` can remove a clean worktree even when the session committed nothing.
 - `agent6 sessions merge --method ff_only` refuses `-m`.
+- `agent6 sessions show ID` says why a parent cannot continue a child.
+  The dispatch record holds the reason in `continue_error`.
 - `agent6 plan show`, `sessions graph` and `sessions transcript` exit 0 when the named session has no plan, graph or transcript yet.
   `sessions transcript --seq` refuses a missing call.
 - In the TUI, `Alt+S` opens **Session** in place of `Alt+R` for **Run**.
 - In a task, `exit`, `detach` and `abort` without a slash go to the model.
+- After `/undo`, resume the fork to continue, not the session you took the message back from.
+- An approval prompt asks again when you type an answer outside the choices.
 - `agent6 connect mcp.NAME` uses `mcp.servers.NAME.startup_timeout_s` (10 seconds by default) per request and exits 1 on an HTTP error.
 - On Anthropic, a worker turn uses the model's listed output limit or 32,000 tokens without one, unless `providers.<name>.extra_body.max_tokens` sets it.
+- On `responses`, agent6 no longer sends an output cap, even for `compaction.summary_max_tokens`.
+  `providers.<name>.extra_body.max_output_tokens` caps every call.
+- Claude Code takes up to 50,000 UTF-16 units per tool result.
 - The context meter and automatic compaction use the window from the provider's model list, with `providers.<name>.price_list_fallback` as a source for unknown windows.
 - `harness.went_quiet_max_nudges` also limits retries when replies end at the output or context limit without a complete tool call.
+  A complete call before the cut still runs.
 
 ### Removed
 
 - **Breaking:** agent6 keeps no file of your answers and no longer reads or sends `decisions.md` in the state folder.
+  Put rules that should apply to later sessions in `AGENTS.md`.
   `agent6 memory decisions` and the journal events `decision.recorded`, `decision.unrecorded` and `nudge.memory_flip` are gone.
 - **Breaking:** delete `harness.memory_advisory` from the config.
   A passing verify no longer prompts the model to save a memory.
@@ -147,7 +168,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - **Breaking:** findings no longer have `category`, including in `list_findings`, `review.verdict` and `review.panel`.
   `agent6 sessions findings` refuses saved findings with that field.
 - **Breaking:** child launch files drop `notes` and require `driver_role`, so agent6 cannot import or continue a child from a 0.0.47 launch file.
-  Manifests drop `parallel.config_notes` and `agent6 sessions show ID --json` drops `config_notes`.
+  Manifests and `agent6 sessions show ID --json` drop `parallel.config_notes`.
 - `AGENT6_FORCE_STREAM` no longer controls streaming.
 - The journal no longer records `steer.aborted`.
 
@@ -157,20 +178,24 @@ A renamed or removed config key stops the config from loading with a message tha
   A change to the gate, metric or command permissions reaches the next request.
 - A stop interrupts a model call even when output goes to a file.
 - A message you send during a question waits behind it instead of answering it.
+- After `/undo` of the opening message, the model gets your replacement as its task without the text you took back.
+- `update_task` can no longer mark the root task complete before the run finishes.
 - A child uses its parent's preset and git identity, and its approval shows the isolation and network the command gets.
 - `agent6 sessions compare` waits for every judge it started and marks the spend as partial if one fails.
 - A review panel reports `inconclusive` when a reviewer cannot start.
-- A repository with no commit supports session diffs, comparisons and merges.
+- `agent6 sessions diff`, `sessions compare`, `sessions merge` and `run --from` work with sessions that started before the repository's first commit.
 - If `agent6 run --worktree` cannot copy commits back, agent6 reports the failure, skips `git.auto_merge` and keeps the commits for resume.
 - `agent6 sessions list` still lists sessions if git cannot run in the jail and says why it omitted the unmerged marks.
 - A git process that keeps writing past its output limit no longer grows agent6's memory without bound.
 - `agent6 config fix` leaves a list of several items intact when one is invalid and names what to fix by hand.
 - `agent6 config set`, `add` and `remove` with `--machine-file` refuse a missing file.
-- At a setup prompt, Ctrl+D no longer accepts the default.
+- At a setup prompt, `Ctrl+D` no longer accepts the default.
   `agent6 init` skips the step and `connect`, `model` and `answer` stop.
 - `agent6 connect mcp.NAME` and `agent6 mcp add NAME --url URL` handle a sign-in request at any step of startup.
+- `agent6 config fix` checks presets even when you have not selected them.
 - After a provider refuses a worker request for its length, agent6 compacts once and retries.
 - On Claude Code, a reply no longer trails the conversation by one message after a refused tool call.
+- After Anthropic rejects the text before a signed thinking block, agent6 retries with `prefix_mismatch_behavior = "drop_block"` unless you set it yourself.
 - A model with several price tiers uses the rate for the prompt length.
 - `budget.max_plan_points` keeps counting when a plan window resets during a run.
 - An ACP editor can use an OpenAI-compatible endpoint without a key.
@@ -189,12 +214,12 @@ A renamed or removed config key stops the config from loading with a message tha
 
 ### Security
 
-- In 0.0.47 and earlier, a jailed command could make later jails read a folder through a link in a tool folder, without granting writes or exposing `sandbox.hide_paths` under `full`.
+- In 0.0.47 and earlier, a jailed command could give later jails read access through a link in a tool folder, but writes still failed and `full` still hid `sandbox.hide_paths`.
   agent6 now takes tool folders from `sandbox.tool_paths` and follows no links to discover more.
 - In 0.0.47 and earlier, `agent6 config presets` printed custom presets' `extra_headers`, `extra_query` and `extra_body` values and MCP URLs with keys in the query.
   It now masks them.
-  If you shared that output, replace the credentials it showed.
 - `agent6 config show` and `agent6 mcp list` hide MCP URL queries.
+  If you shared output from these commands or `agent6 config presets`, replace the credentials it showed.
 - `agent6 mcp list` and `agent6 check mcp` list the names of a stdio server's private environment variables without their values.
 - Config errors no longer print passwords from provider, MCP, OAuth or telemetry URLs or `sandbox.hosts` entries.
 - `agent6 connect` names the hosts that receive a `token_command` token before you accept the command.
@@ -237,6 +262,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - When a machine supervisor dies, command approvals expire at the next start and denials stand.
 - Machine agent states no longer send control sequences from model output to the terminal.
 - `agent6 pack` and `agent6 unpack` warn in a project inside another git checkout.
+  `unpack` warns before it asks.
 - A start checks the linked worktree's own `.agent6/` and refuses commands if it cannot inspect `.agent6/`.
 - Under `full`, `sandbox.protect_git = "on"` refuses a write grant from another checkout over the repository or into its git directory.
   `"auto"` warns with `git.control = "agent6"`.
