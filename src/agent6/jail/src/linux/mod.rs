@@ -9,6 +9,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use ::landlock::RulesetCreated;
+use nix::sys::resource::{getrlimit, setrlimit, Resource};
 use nix::sys::wait::{waitpid, WaitStatus};
 use nix::unistd::{fork, ForkResult};
 
@@ -23,6 +24,7 @@ pub mod plan;
 pub mod probe;
 mod process;
 mod seccomp;
+mod sources;
 pub mod wait;
 
 pub fn initialize() {
@@ -67,22 +69,34 @@ impl Session {
     pub fn new(plan: &plan::Plan, user: Option<RawFd>, net: Option<RawFd>) -> Self {
         use plan::SetupStep::*;
         let mut rules = None;
+        let mut opened = sources::Sources::new();
+        // A long list of grants has more handles open at once than the usual soft limit allows.
+        // A refused raise changes nothing: the open that finds no descriptor names its path.
+        let files = Resource::RLIMIT_NOFILE;
+        let raised = getrlimit(files)
+            .and_then(|(soft, hard)| setrlimit(files, hard, hard).map(|()| (soft, hard)));
         for step in plan.setup_steps(user, net).unwrap_or_else(|e| die(e)) {
             match step {
                 Namespaces(network) => namespaces::setup_namespaces(network)
                     .unwrap_or_else(|e| die(format!("namespace setup failed: {e}"))),
                 ForkAndTie => fork_namespace_child(),
-                Root => filesystem::setup_rootfs(&plan.policy)
+                OpenSources { mounts } => {
+                    opened = sources::open(&plan.policy, mounts).unwrap_or_else(|e| die(e));
+                }
+                Root => filesystem::setup_rootfs(&plan.policy, &opened)
                     .unwrap_or_else(|e| die(format!("rootfs setup failed: {e}"))),
                 FullRules => {
                     let set = landlock::landlock_full(&plan.policy)
                         .unwrap_or_else(|e| die(format!("landlock failed: {e}")));
                     rules = Some(Rules::Full(set));
+                    // A handle of a host folder leads a command around the jail's root.
+                    opened.clear();
                 }
                 PartialRules => {
                     let set = landlock::landlock_partial(&plan.policy)
                         .unwrap_or_else(|e| die(format!("landlock failed: {e}")));
                     rules = Some(Rules::Partial(set));
+                    opened.clear();
                 }
                 Scopes(scopes) => landlock::scope_to_jail(scopes)
                     .unwrap_or_else(|e| die(format!("landlock scope failed: {e}"))),
@@ -94,6 +108,10 @@ impl Session {
                     rules = Some(Rules::Unconfined);
                 }
             }
+        }
+        if let Ok((soft, hard)) = raised {
+            setrlimit(files, soft, hard)
+                .unwrap_or_else(|e| die(format!("RLIMIT_NOFILE failed: {e}")));
         }
         if let Err(e) = process::hide_from_children() {
             die(format!("PR_SET_DUMPABLE failed: {e}"));

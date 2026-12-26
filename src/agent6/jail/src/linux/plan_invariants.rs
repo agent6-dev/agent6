@@ -44,6 +44,7 @@ fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
     let host = [
         Namespaces(Network::Host),
         ForkAndTie,
+        OpenSources { mounts: true },
         Root,
         FullRules,
         Scopes(Scope::AbstractUnixSocket.into()),
@@ -52,6 +53,7 @@ fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
     let session = [
         Namespaces(Network::Session([(7, user), (5, net)])),
         ForkAndTie,
+        OpenSources { mounts: true },
         Root,
         FullRules,
         Seccomp,
@@ -59,11 +61,13 @@ fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
     let alone = [
         Namespaces(Network::Private),
         ForkAndTie,
+        OpenSources { mounts: true },
         Root,
         FullRules,
         Seccomp,
     ];
     let partial = [
+        OpenSources { mounts: false },
         PartialRules,
         Scopes(Scope::AbstractUnixSocket | Scope::Signal),
         Seccomp,
@@ -110,6 +114,7 @@ fn only_literal_none_opts_out_and_unknown_networks_never_run() {
         Ok(vec![
             Namespaces(Network::Private),
             ForkAndTie,
+            OpenSources { mounts: true },
             Root,
             FullRules,
             Seccomp,
@@ -370,47 +375,37 @@ mod floors {
 
     /// docs/security.md, Devices and processes, Mount flags: "ordinary binds and their submounts".
     #[test]
-    fn each_remount_keeps_its_floor_and_only_its_own_locked_flags() {
-        let mut facts = vec![(FsFlags::empty(), MsFlags::empty())];
-        for (observed, expected) in [
-            (FsFlags::ST_NOSUID, MsFlags::MS_NOSUID),
-            (FsFlags::ST_NODEV, MsFlags::MS_NODEV),
-            (FsFlags::ST_NOEXEC, MsFlags::MS_NOEXEC),
-            (FsFlags::ST_NOATIME, MsFlags::MS_NOATIME),
-            (FsFlags::ST_NODIRATIME, MsFlags::MS_NODIRATIME),
-            (FsFlags::from_bits_retain(0x1000), MsFlags::MS_RELATIME),
-            (
-                FsFlags::ST_RDONLY | FsFlags::ST_SYNCHRONOUS,
-                MsFlags::empty(),
-            ),
-        ] {
-            for i in 0..facts.len() {
-                let (source, flags) = facts[i];
-                facts.push((source | observed, flags | expected));
+    fn each_floor_is_set_whole_and_only_read_only_is_ever_cleared() {
+        let attributes = [
+            (MsFlags::MS_RDONLY, libc::MOUNT_ATTR_RDONLY),
+            (MsFlags::MS_NOSUID, libc::MOUNT_ATTR_NOSUID),
+            (MsFlags::MS_NODEV, libc::MOUNT_ATTR_NODEV),
+            (MsFlags::MS_NOEXEC, libc::MOUNT_ATTR_NOEXEC),
+        ];
+        let other = MsFlags::MS_BIND | MsFlags::MS_REC | MsFlags::MS_NOATIME | MsFlags::MS_RELATIME;
+        for picks in 0..16 {
+            let mut floor = MsFlags::empty();
+            let mut set = 0;
+            for (i, (flag, attribute)) in attributes.into_iter().enumerate() {
+                if picks & (1 << i) != 0 {
+                    floor |= flag;
+                    set |= attribute;
+                }
             }
-        }
-        // A bare remount exposes missing carries that the ordinary floor would supply.
-        for floor in [MsFlags::empty(), RW, RO, RO | MsFlags::MS_NOEXEC] {
-            let base = MsFlags::MS_BIND | MsFlags::MS_REMOUNT | floor;
+            let clear = libc::MOUNT_ATTR_RDONLY & !set;
+            assert_eq!(floor_attributes(floor), (set, clear), "floor={floor:?}");
             assert_eq!(
-                remount_flags(floor, None),
-                base,
-                "floor={floor:?} statvfs failed"
+                floor_attributes(floor | other),
+                (set, clear),
+                "floor={floor:?}"
             );
-            for &(observed, carry) in &facts {
-                assert_eq!(
-                    remount_flags(floor, Some(observed)),
-                    base | carry,
-                    "floor={floor:?} observed={observed:?}"
-                );
-            }
         }
     }
 
     /// docs/security.md, Devices and processes, Mount flags: "`nosuid` and `nodev` to the private root".
     /// "Private devpts uses `nosuid` and `noexec`; `/proc` also has `noexec`."
     #[test]
-    fn only_the_workspace_tree_is_writable_and_remounts_from_null() {
+    fn only_the_workspace_tree_is_writable() {
         let policy = &parsed(json!({"tool_paths": ["/tmp/bin", "/opt/tool"]})).policy;
         let stage = Path::new("/stage");
         let root = Path::new("/stage/root");
@@ -418,19 +413,19 @@ mod floors {
         let mut mounts = Vec::new();
         for step in root_steps(policy, stage, root) {
             match step {
-                RootStep::Tree(bind, source, floor, _) => {
+                RootStep::Tree(bind, floor, _) => {
                     assert_eq!(
                         bind.flags,
                         MsFlags::MS_BIND | MsFlags::MS_REC,
                         "{policy:?} {bind:?}"
                     );
-                    trees.push((bind.source, source, floor));
+                    trees.push((bind.source, floor));
                 }
                 RootStep::Mount(m) => mounts.push((m.target, m.fs_type, m.flags)),
                 _ => {}
             }
         }
-        let read = |name| (Path::new(name), Some(""), RO);
+        let read = |name| (Path::new(name), RO);
         assert_eq!(
             trees,
             [
@@ -443,7 +438,7 @@ mod floors {
                 read("/etc/fonts"),
                 read("/tmp/bin"),
                 read("/opt/tool"),
-                (Path::new("/ws"), None, RW)
+                (Path::new("/ws"), RW)
             ],
             "{policy:?}"
         );
@@ -470,8 +465,8 @@ mod floors {
         );
     }
 
-    /// docs/security.md, Devices and processes, Mount flags: "at its destination after the bind,
-    /// including grants reopened through a mask".
+    /// docs/security.md, Devices and processes, Mount flags: "including grants
+    /// reopened through a mask".
     #[test]
     fn aliases_do_not_take_each_others_floor() {
         let root = Path::new("/stage/root");
@@ -502,33 +497,46 @@ mod floors {
         }
     }
 
-    /// docs/security.md, Devices and processes, Mount flags: "reapplies each grant's flags to the mounts nested at its destination".
+    /// docs/security.md, Devices and processes, Mount flags: "clones the source of each
+    /// bind with its nested mounts, sets the flags on the whole clone, then attaches it".
     #[test]
-    fn nested_mounts_take_the_top_floor_and_probe_their_own_destination() {
+    fn the_flags_go_onto_the_whole_clone_before_it_is_attached() {
+        let mounts = adapter_code(include_str!("filesystem/mounts.rs"));
+        let (_, bind) = mounts.split_once("pub fn bind(").unwrap();
+        let (bind, _) = bind.split_once("fn attach(").unwrap();
+        let places = [
+            "if bind.flags.contains(MsFlags::MS_REC) { libc::AT_RECURSIVE as libc::c_uint }",
+            "let clone = open_tree(source.as_fd(), whole).map_err(BindError::Bind)?;",
+            "if let Err(error) = mount_setattr(clone.as_fd(), whole, attributes) {",
+            "return Err(BindError::Submount(nested, error)); } }",
+            "attach(clone.as_fd(), &bind.target).map_err(BindError::Bind) }",
+        ]
+        .map(|step| {
+            bind.find(step)
+                .unwrap_or_else(|| panic!("no {step} in {bind}"))
+        });
+        assert!(places.is_sorted(), "{places:?} {bind}");
+        // No other function clones, sets or attaches.
+        let root = include_str!("filesystem.rs");
+        let grants = include_str!("filesystem/grants.rs");
+        for adapter in [root, grants].map(adapter_code) {
+            for call in ["open_tree(", "mount_setattr(", "move_mount(", "MS_REMOUNT"] {
+                assert!(!adapter.contains(call), "{call}");
+            }
+        }
         check_adapter(
-            include_str!("filesystem.rs"),
+            root,
             &[
-                "remount_bind(remount_source, dst, floor) .map_err(io_err) \
-             .and_then(|()| floor_submounts(dst, floor))",
-                "floor_submounts(target, floor)?;",
-                "bind_grant(grant.map_err(io::Error::other)?, new_root)?;",
+                "mounts::bind(source, tree, Some(floor))",
+                "mounts::bind(source, node, None)",
+                "mounts::bind(&sources[name], &bind, Some(floor))",
             ],
         );
         check_adapter(
-            include_str!("filesystem/grants.rs"),
+            grants,
             &[
-                "let bind = paths::recursive_bind(grant.source, dst);",
-                "let floor = grant.floor(); remount_bind(Some(\"\"), &bind.target, floor)",
-                "floor_submounts(&bind.target, floor)",
-            ],
-        );
-        check_adapter(
-            include_str!("filesystem/mounts.rs"),
-            &[
-                "remount_submounts(dst, flags, submounts(&read_mounts()?, &dir))",
-                "for mp in paths { remount_bind(Some(\"\"), &mp, flags)",
-                "let observed = statvfs(dst).ok().map(|stat| stat.flags());",
-                "mount( source, dst, Some(\"\"), plan::remount_flags(floor, observed),",
+                "mounts::bind(source, &bind, Some(grant.floor()))",
+                "mounts::bind(source, &bind, Some(floor))",
             ],
         );
     }
@@ -636,30 +644,24 @@ mod devices {
         }
     }
 
-    /// docs/security.md, Devices and processes: "Each must be a character or block device on the host or launch fails."
+    /// docs/security.md, Devices and processes: "Each must be a character or block device".
     #[test]
-    fn both_adapters_check_the_node_itself_before_exposing_it() {
-        let full = include_str!("filesystem.rs");
-        let partial = include_str!("landlock.rs");
+    fn a_configured_node_is_bound_from_the_handle_the_open_checked() {
         check_adapter(
-            full,
+            include_str!("sources.rs"),
             &[
-                "CheckedDevice(bind) => bind_device(&bind, true)?",
-                "if checked { let meta = fs::symlink_metadata(src).map_err(",
-                "} else if !src.exists() { return Ok(()); }",
+                "if source.kind == SourceKind::Device && !fstat(handle).is_ok_and(is_device) { \
+               return Err(",
             ],
         );
-        check_adapter(partial, &[
+        check_adapter(
+            include_str!("filesystem.rs"),
+            &["CheckedDevice(node) => bind_device(&node, &sources[node.source])?,"],
+        );
+        check_adapter(include_str!("landlock.rs"), &[
             "FsRule::HostDevice(dev, access) => { let meta = fs::symlink_metadata(dev).map_err(",
             "grant(ruleset, dev, access,",
         ]);
-        for adapter in [full, partial] {
-            check_adapter(
-                adapter,
-                &["})?; let ft = meta.file_type(); \
-                if !(ft.is_char_device() || ft.is_block_device()) { return Err("],
-            );
-        }
     }
 
     /// docs/security.md, Devices and processes: "private `/dev/shm` and private devpts at `/dev/pts`"
@@ -752,7 +754,6 @@ mod grants {
             Grants(Outside),
             Tree(
                 paths::recursive_bind(Path::new("/p/ws"), ws.clone()),
-                None,
                 RW,
                 TreeFailure::Required,
             ),
@@ -830,29 +831,6 @@ mod grants {
                 }
             }
         }
-    }
-
-    /// docs/security.md, Grants and precedence: "The launcher skips absent grant sources".
-    #[test]
-    fn a_repeated_grant_rechecks_the_source_after_the_first_bind() {
-        use std::cell::Cell;
-        let policy = &parsed(json!({
-            "extra_ro_paths": ["/ws/r", "/ws/r"], "extra_rw_paths": ["/ws/r"],
-            "grant_sources": [["/ws/r", "/source"]]
-        }))
-        .policy;
-        let present = Cell::new(true);
-        let mut grants = Inside.grants(policy, |p| {
-            assert_eq!(p, Path::new("/source"), "{policy:?}");
-            present.get()
-        });
-        let first = grants.next();
-        assert!(
-            matches!(&first, Some(Ok(g)) if g.floor() == RO),
-            "{policy:?} present: {first:?}"
-        );
-        present.set(false);
-        assert_eq!(grants.next(), None, "{policy:?} source gone");
     }
 
     /// docs/security.md, Grants and precedence: "both fail by name" and
@@ -940,15 +918,13 @@ mod grants {
 
     /// docs/security.md, Grants and precedence: "A tool directory the launcher cannot mount can be absent."
     #[test]
-    fn a_failed_tool_bind_can_be_skipped_but_an_unsecured_bind_must_detach() {
+    fn a_tool_folder_that_fails_at_any_step_is_never_attached() {
         let policy = &parsed(json!({"tool_paths": ["/opt/a", "/opt/b"]})).policy;
         let steps = root_steps(policy, Path::new("/stage"), Path::new("/stage/root"));
         let tools: Vec<_> = steps
             .iter()
             .filter_map(|step| match step {
-                RootStep::Tree(bind, _, floor, TreeFailure::SkipOrDetach) => {
-                    Some((bind.source, *floor))
-                }
+                RootStep::Tree(bind, floor, TreeFailure::SkipFailed) => Some((bind.source, *floor)),
                 _ => None,
             })
             .collect();
@@ -957,11 +933,15 @@ mod grants {
             [(Path::new("/opt/a"), RO), (Path::new("/opt/b"), RO)],
             "{policy:?}"
         );
-        check_adapter(include_str!("filesystem.rs"), &[
-            "if failure == TreeFailure::SkipOrDetach && bound.is_err() { return Ok(()); } bound?;",
-            "if failure == TreeFailure::SkipOrDetach && secured.is_err() { \
-             return umount2(dst, MntFlags::MNT_DETACH).map_err(io_err); } secured",
-        ]);
+        // A bind attaches last, so its error means that nothing is there to detach.
+        check_adapter(
+            include_str!("filesystem.rs"),
+            &[
+                "TreeFailure::SkipFailed => sources.get(tree.source).map(OwnedFd::as_fd),",
+                "let Some(source) = source else { return Ok(()); };",
+                "if failure == TreeFailure::SkipFailed { return Ok(()); } bound }",
+            ],
+        );
     }
 }
 
@@ -1107,7 +1087,7 @@ mod masks {
     }
 
     /// docs/security.md, Masks and refusals: "the launcher rebinds grants through a covering mask."
-    /// Mount flags: "including grants reopened through a mask."
+    /// Mount flags: "including grants reopened through a mask".
     #[test]
     fn only_present_strict_descendants_reopen_before_non_recursive_sealing() {
         use paths::GrantPass::ThroughMasks;
@@ -1485,7 +1465,7 @@ mod carving {
             }
         }
         check_adapter(include_str!("landlock.rs"), &[
-            ".extra_protect_paths .iter() .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))",
+            "let protect_set = policy.extra_protect_paths.iter().cloned().collect();",
             "let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf()); \
              if plan::shadows_protection(&canon, protect_set) {",
             "continue; } grant(ruleset, path, access,",
@@ -1524,13 +1504,15 @@ fn a_resolved_root_workspace_stops_confined_setup_before_any_grant_lookup() {
             assert!(checked.is_empty(), "{facts} looked up {checked:?}");
         }
     }
-    // Unlike a grant, the workspace must resolve even under none.
+    // A confined launcher is given the real path, and its open refuses a link.
     check_adapter(
         include_str!("../main.rs"),
         &[
             "fn workspace(&self) -> PathBuf { self.cwd.canonicalize().unwrap_or_else(|e| { \
              let path = self.cwd.display(); die(",
-            "plan.prepare_paths(plan.policy.workspace(), |path| path.canonicalize().ok()) \
+            "let cwd = if plan.confined() { plan.policy.cwd.clone() } else { \
+             plan.policy.workspace() }; \
+             plan.prepare_paths(cwd, |path| path.canonicalize().ok()) \
              .unwrap_or_else(|e| die(e)); let session = system::Session::new(",
         ],
     );
@@ -1539,43 +1521,39 @@ fn a_resolved_root_workspace_stops_confined_setup_before_any_grant_lookup() {
 /// docs/security.md, Grants and precedence: "refuse `/` as workspace or write grant."
 /// Inside the jail: "`none` adds no command boundary".
 #[test]
-fn only_a_successful_root_write_lookup_refuses_the_named_grant() {
+fn only_a_root_write_source_refuses_the_named_grant() {
     for level in ["full", "partial", "none"] {
-        for (name, source) in [("/", "/"), ("/alias", "/first"), ("/plain", "/plain")] {
-            for resolved in [None, Some("/safe"), Some("/")] {
-                let mut plan = parsed(json!({
-                    "isolation": level, "extra_ro_paths": ["/read"],
-                    "extra_rw_paths": ["/missing", name, "/last"], "hide_paths": ["/hidden"],
-                    "grant_sources": [["/alias", "/first"], ["/alias", "/later"], ["/read", "/"]]
-                }));
-                let facts = format!("{:?} {source} -> {resolved:?}", plan.policy);
-                let mut checked = Vec::new();
-                let result = plan.prepare_paths("/ws".into(), |p| {
-                    checked.push(p.to_owned());
-                    if p == Path::new(source) {
-                        resolved.map(PathBuf::from)
-                    } else {
-                        None
-                    }
-                });
-                if level == "none" {
-                    assert_eq!(checked, [Path::new("/hidden")], "{facts}");
-                    assert_eq!(result, Ok(()), "{facts}");
-                } else if resolved == Some("/") {
-                    assert_eq!(checked, ["/missing", source].map(PathBuf::from), "{facts}");
-                    let prefix = format!("write grant {name} is the whole filesystem;");
-                    assert!(
-                        result.as_ref().is_err_and(|e| e.starts_with(&prefix)),
-                        "{facts} {result:?}"
-                    );
-                } else {
-                    assert_eq!(
-                        checked,
-                        ["/missing", source, "/last", "/hidden"].map(PathBuf::from),
-                        "{facts}"
-                    );
-                    assert_eq!(result, Ok(()), "{facts}");
-                }
+        for (name, source) in [
+            ("/", "/"),
+            ("/alias", "/first"),
+            ("/alias", "/"),
+            ("/plain", "/plain"),
+        ] {
+            let mut sources = vec![["/read", "/"]];
+            if name != source {
+                sources.extend([[name, source], [name, "/later"]]);
+            }
+            let mut plan = parsed(json!({
+                "isolation": level, "extra_ro_paths": ["/read"],
+                "extra_rw_paths": ["/missing", name, "/last"], "hide_paths": ["/hidden"],
+                "grant_sources": sources
+            }));
+            let facts = format!("{:?} {name} -> {source}", plan.policy);
+            let mut checked = Vec::new();
+            let result = plan.prepare_paths("/ws".into(), |p| {
+                checked.push(p.to_owned());
+                None
+            });
+            if level != "none" && source == "/" {
+                assert!(checked.is_empty(), "{facts} looked up {checked:?}");
+                let prefix = format!("write grant {name} is the whole filesystem;");
+                assert!(
+                    result.as_ref().is_err_and(|e| e.starts_with(&prefix)),
+                    "{facts} {result:?}"
+                );
+            } else {
+                assert_eq!(checked, [Path::new("/hidden")], "{facts}");
+                assert_eq!(result, Ok(()), "{facts}");
             }
         }
     }

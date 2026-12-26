@@ -68,7 +68,7 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
   Run `agent6 system apparmor install` or set the sysctl to `0`.
   `agent6 system apparmor remove` removes the profile, not the sysctl setting.
 - **Debian**: unprivileged user namespaces are on by default.
-- **Kernels without user namespaces**: `sandbox.isolation = "auto"` falls back to `partial` with Landlock, or `none` without it.
+- **Kernels without user namespaces, or before Linux 5.12**: they cannot run `full`, and `sandbox.isolation = "auto"` falls back to `partial` with Landlock, or `none` without it.
 - **macOS** (Apple silicon only): macOS has no local sandbox.
     - `sandbox.isolation = "auto"` resolves to `none` with a warning: local commands have your filesystem, process and network access.
       With `sandbox.run_commands = "allow"`, the interactive CLI asks once before starting an unconfined run.

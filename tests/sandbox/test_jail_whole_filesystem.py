@@ -43,6 +43,7 @@ def test_the_launcher_refuses_a_workspace_or_write_grant_of_root(
         network="none",
         timeout_s=30.0,
         extra_rw_paths=grants,
+        grant_sources=((link, root),),
     )
     with pytest.raises(jail_launcher.JailUnavailableError) as refused:
         jail.run_in_jail(built)

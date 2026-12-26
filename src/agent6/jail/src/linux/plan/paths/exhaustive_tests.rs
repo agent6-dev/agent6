@@ -462,14 +462,14 @@ fn masks_observe_each_target_in_turn_and_unlink_one_shared_file() {
     }
 }
 
-/// A confined level refuses a workspace at `/` before any lookup and a write grant whose first
-/// source resolves to `/` at that lookup; otherwise each level looks up every hidden name in turn
-/// and masks what resolves, with its aliases.
+/// A confined level refuses a workspace at `/` and a write grant whose first source is `/`, both
+/// before any lookup; otherwise each level looks up every hidden name in turn and masks what
+/// resolves, with its aliases.
 #[test]
-fn only_a_successful_root_write_lookup_refuses_the_named_grant() {
+fn only_a_root_workspace_or_write_source_refuses_and_only_hidden_names_are_looked_up() {
     // 4 levels; the workspace / or /a; up to 2 write grants and 2 hidden names among /, /a and
-    // /b; up to 1 source entry; each answer (nothing, / or /s) of each lookup:
-    // 264,992 inputs, 2.0 s in a debug build.
+    // /b; up to 1 source entry, to / or /s; each answer (nothing, / or /s) of each lookup:
+    // 66,248 inputs, 0.4 s in a debug build.
     const WRITES: usize = 2;
     const HIDDEN: usize = 2;
     let names = every_path(&["a", "b"], 1);
@@ -478,7 +478,7 @@ fn only_a_successful_root_write_lookup_refuses_the_named_grant() {
     let hidden_lists: Vec<_> = every_list(&names, HIDDEN).collect();
     let entries: Vec<_> = names
         .iter()
-        .map(|name| (name.clone(), "/s".into()))
+        .flat_map(|name| ["/", "/s"].map(|source| (name.clone(), PathBuf::from(source))))
         .collect();
     let entry_lists: Vec<_> = every_list(&entries, 1).collect();
     let mut want = parsed(json!({})).policy;
@@ -489,8 +489,7 @@ fn only_a_successful_root_write_lookup_refuses_the_named_grant() {
             for writes in &write_lists {
                 for hidden in &hidden_lists {
                     for sources in &entry_lists {
-                        let lookups = (writes.len() + hidden.len()) as u32;
-                        for answers in 0..3_u32.pow(lookups) {
+                        for answers in 0..3_u32.pow(hidden.len() as u32) {
                             plan.policy.extra_rw_paths.clone_from(writes);
                             plan.policy.hide_paths.clone_from(hidden);
                             plan.policy.grant_sources.clone_from(sources);
@@ -540,8 +539,8 @@ fn only_a_successful_root_write_lookup_refuses_the_named_grant() {
         } else if confined {
             for name in &policy.extra_rw_paths {
                 let first = policy.grant_sources.iter().find(|(entry, _)| entry == name);
-                lookups.push(first.map_or(name.as_path(), |(_, real)| real.as_path()));
-                if answer(answers, lookups.len() - 1).as_deref() == Some(Path::new("/")) {
+                let source = first.map_or(name.as_path(), |(_, real)| real.as_path());
+                if source == Path::new("/") {
                     let name = name.display();
                     refusal = Some(format!("write grant {name} is the whole filesystem;"));
                     break;

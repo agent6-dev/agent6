@@ -67,11 +67,10 @@ struct Policy {
     extra_ro_paths: Vec<PathBuf>,
     #[serde(default)]
     extra_rw_paths: Vec<PathBuf>,
-    /// For a grant above whose path is a symlink or passes through one,
-    /// (the grant, the path it resolved to when the run started). The resolved
-    /// tree is bound at the grant's path and carries the Landlock rule, so no
-    /// link is followed at launch and every launch of a run binds the same
-    /// tree. A grant not listed here is bound from its own path.
+    /// For a grant above or a tool folder whose path is a symlink or passes through one,
+    /// (the path, the path it resolved to). The resolved tree is bound at the first path and
+    /// carries the Landlock rule. The launcher follows no link: one on the resolved path, or on
+    /// a path not listed here, fails the start.
     #[serde(default)]
     grant_sources: Vec<(PathBuf, PathBuf)>,
     /// Operator-granted device nodes under /dev ([sandbox].extra_device_paths),
@@ -231,14 +230,19 @@ fn main() {
     if spawn.is_some() && plan.mode != plan::Mode::Serve {
         die("--spawn-fd needs mode = \"serve\"");
     }
-    // The workspace is mounted, granted and entered at its real path: under a
-    // symlinked name, a grant on its real parent shows the same tree without
-    // the read-only protect binds.
     if args.iter().any(|a| a == "--installed") {
         system::probe::open_directory(&plan.policy.cwd)
             .unwrap_or_else(|e| die(format!("workspace mapping directory: {e}")));
     }
-    plan.prepare_paths(plan.policy.workspace(), |path| path.canonicalize().ok())
+    // The workspace is mounted, granted and entered at its real path: under a
+    // symlinked name, a grant on its real parent shows the same tree without
+    // the read-only protect binds. A confined launcher is given that path.
+    let cwd = if plan.confined() {
+        plan.policy.cwd.clone()
+    } else {
+        plan.policy.workspace()
+    };
+    plan.prepare_paths(cwd, |path| path.canonicalize().ok())
         .unwrap_or_else(|e| die(e));
     let session = system::Session::new(&plan, userns_fd, netns_fd);
     dispatch(&plan, spawn, session)

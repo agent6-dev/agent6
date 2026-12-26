@@ -33,11 +33,7 @@ pub fn landlock_full(policy: &Policy) -> io::Result<RulesetCreated> {
 pub fn landlock_partial(policy: &Policy) -> io::Result<RulesetCreated> {
     let sets = plan::landlock_sets();
     let ruleset = create(&sets)?;
-    let protect_set: HashSet<PathBuf> = policy
-        .extra_protect_paths
-        .iter()
-        .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))
-        .collect();
+    let protect_set = policy.extra_protect_paths.iter().cloned().collect();
     apply(ruleset, sets.partial_rules(policy, &protect_set))
 }
 

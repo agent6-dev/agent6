@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use landlock::{Access, AccessFs, BitFlags, Scope, ABI};
 use nix::mount::MsFlags;
 use nix::sched::CloneFlags;
-use nix::sys::statvfs::FsFlags;
 
 use crate::Policy;
 
@@ -58,6 +57,10 @@ pub fn decide(policy: Policy) -> Plan {
 pub enum SetupStep {
     Namespaces(Network),
     ForkAndTie,
+    /// `mounts`: check the three calls that a bind takes first.
+    OpenSources {
+        mounts: bool,
+    },
     Root,
     FullRules,
     PartialRules,
@@ -67,6 +70,11 @@ pub enum SetupStep {
 }
 
 impl Plan {
+    pub fn confined(&self) -> bool {
+        matches!(self.isolation, Isolation::Full | Isolation::Partial)
+    }
+
+    /// A handle opened before the new mount namespace exists can be bound nowhere in it.
     pub fn setup_steps(
         &self,
         user: Option<RawFd>,
@@ -78,14 +86,20 @@ impl Plan {
         match self.isolation {
             Isolation::Full => {
                 let scopes = network.full_scopes();
-                let mut steps = vec![Namespaces(network), ForkAndTie, Root, FullRules];
+                let sources = OpenSources { mounts: true };
+                let mut steps = vec![Namespaces(network), ForkAndTie, sources, Root, FullRules];
                 if let Some(scopes) = scopes {
                     steps.push(Scopes(scopes));
                 }
                 steps.push(Seccomp);
                 Ok(steps)
             }
-            Isolation::Partial => Ok(vec![PartialRules, Scopes(partial_scopes()), Seccomp]),
+            Isolation::Partial => Ok(vec![
+                OpenSources { mounts: false },
+                PartialRules,
+                Scopes(partial_scopes()),
+                Seccomp,
+            ]),
             Isolation::Unconfined => Ok(vec![Unconfined]),
             Isolation::Unknown => Err(format!(
                 "unknown sandbox isolation: {}",
@@ -154,28 +168,21 @@ pub fn id_map(id: u32) -> String {
 pub const RW_FLOOR: MsFlags = MsFlags::MS_NOSUID.union(MsFlags::MS_NODEV);
 pub const RO_FLOOR: MsFlags = RW_FLOOR.union(MsFlags::MS_RDONLY);
 
-/// Clearing a locked flag in a user namespace fails with EPERM. The floor
-/// applies even when statvfs could not report the bind's inherited flags.
-pub fn remount_flags(floor: MsFlags, observed: Option<FsFlags>) -> MsFlags {
-    let mut flags = MsFlags::MS_BIND | MsFlags::MS_REMOUNT | floor;
-    let Some(source) = observed else {
-        return flags;
-    };
-    // Linux ABI bit: nix does not define ST_RELATIME on musl.
-    const RELATIME: FsFlags = FsFlags::from_bits_retain(0x1000);
-    for (inherited, carry) in [
-        (FsFlags::ST_NOSUID, MsFlags::MS_NOSUID),
-        (FsFlags::ST_NODEV, MsFlags::MS_NODEV),
-        (FsFlags::ST_NOEXEC, MsFlags::MS_NOEXEC),
-        (FsFlags::ST_NOATIME, MsFlags::MS_NOATIME),
-        (FsFlags::ST_NODIRATIME, MsFlags::MS_NODIRATIME),
-        (RELATIME, MsFlags::MS_RELATIME),
-    ] {
-        if source.contains(inherited) {
-            flags |= carry;
-        }
-    }
-    flags
+/// The mount attributes that give a bind its floor: those to set, then those to clear.
+///
+/// A flag of the source stays. Only read-only is cleared, where the floor is writable: the
+/// kernel then refuses a tree with a mount that is locked read-only, which would stay so unsaid.
+pub fn floor_attributes(floor: MsFlags) -> (u64, u64) {
+    let set = [
+        (MsFlags::MS_RDONLY, libc::MOUNT_ATTR_RDONLY),
+        (MsFlags::MS_NOSUID, libc::MOUNT_ATTR_NOSUID),
+        (MsFlags::MS_NODEV, libc::MOUNT_ATTR_NODEV),
+        (MsFlags::MS_NOEXEC, libc::MOUNT_ATTR_NOEXEC),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| floor.contains(*flag))
+    .fold(0, |set, (_, attribute)| set | attribute);
+    (set, libc::MOUNT_ATTR_RDONLY & !set)
 }
 
 const SYSTEM_BINDS: [&str; 7] = [
@@ -200,9 +207,9 @@ pub struct MountSpec<'a> {
 #[derive(Debug, PartialEq)]
 pub enum TreeFailure {
     Required,
+    /// A system folder, bound by name with links followed: a merged /usr makes /bin a link.
     SkipMissing,
-    /// Skip a failed bind. If a bound tree cannot be secured, detach it or fail.
-    SkipOrDetach,
+    SkipFailed,
 }
 
 /// Steps fail the launch unless the step specifies what to skip.
@@ -212,8 +219,8 @@ pub enum RootStep<'a> {
     CreateRoot,
     Dir(PathBuf),
     Home(PathBuf),
-    /// Recursive bind, top remount source, floor for the whole tree, failure policy.
-    Tree(MountSpec<'a>, Option<&'static str>, MsFlags, TreeFailure),
+    /// Recursive bind, floor for the whole tree, failure policy.
+    Tree(MountSpec<'a>, MsFlags, TreeFailure),
     DeviceIfPresent(MountSpec<'a>),
     CheckedDevice(MountSpec<'a>),
     Symlink(&'static str, PathBuf),
@@ -267,7 +274,6 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     for path in SYSTEM_BINDS {
         steps.push(Tree(
             bind(Path::new(path), recursive),
-            Some(""),
             RO_FLOOR,
             SkipMissing,
         ));
@@ -277,12 +283,11 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     steps.push(tmpfs(Path::new(""), root.join("tmp"), "size=1g"));
     steps.push(Home(root.join("tmp/agent6-home")));
     for path in &policy.tool_paths {
-        steps.push(Tree(
-            bind(path, recursive),
-            Some(""),
-            RO_FLOOR,
-            SkipOrDetach,
-        ));
+        let tool = MountSpec {
+            source: paths::grant_source(policy, path),
+            ..bind(path, recursive)
+        };
+        steps.push(Tree(tool, RO_FLOOR, SkipFailed));
     }
     steps.push(Dir(root.join("proc")));
     // Plain binds keep the nodes usable. No /dev/tty: it would give the child
@@ -310,7 +315,7 @@ pub fn root_steps<'a>(policy: &'a Policy, stage: &Path, root: &'a Path) -> Vec<R
     steps.push(Grants(paths::GrantPass::Outside));
     let workspace = bind(&policy.cwd, recursive);
     let cwd = workspace.target.clone();
-    steps.push(Tree(workspace, None, RW_FLOOR, Required));
+    steps.push(Tree(workspace, RW_FLOOR, Required));
     steps.push(Grants(paths::GrantPass::Inside));
     steps.push(Protect(&policy.extra_protect_paths, cwd));
     // Keep directory masks writable until every grant beneath them is back.

@@ -371,6 +371,7 @@ def test_jail_partial_symlinked_rw_path_cannot_shadow_a_protect_path(
             isolation="partial",
             extra_protect_paths=(protected,),
             extra_rw_paths=(tmp_path / "rwlink",),
+            grant_sources=((tmp_path / "rwlink", secret),),
             timeout_s=10.0,
         )
     )

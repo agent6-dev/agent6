@@ -255,12 +255,13 @@ Built-in tools: <!-- generated: tool-names -->.
   In `linux/plan.rs`, `decide` maps the policy's mode and isolation level to a `Plan` without system calls.
   The plan checks resolved paths before the network settings and orders the setup steps for `Session::new`.
   `linux/plan.rs` selects namespaces and Landlock scopes and formats the identity maps.
-  For `full`, it orders mounts, protection, masks and rebinds and selects the flags for each bind remount.
+  For `full`, it orders mounts, protection, masks and rebinds and selects the flags for each bind.
   It orders the filesystem rules and decides where the `partial` workspace walk descends.
   `linux/plan/paths.rs` selects grant sources, protected mounts and the names to mask.
+  `linux/sources.rs` opens each configured path once, before the first mount.
   `linux/filesystem.rs` builds the root, pivots into it and removes the stage.
   `linux/filesystem/grants.rs` checks each grant or mask target after applying earlier mounts.
-  `linux/filesystem/mounts.rs` reads each bind's flags at its destination just before remounting it.
+  `linux/filesystem/mounts.rs` makes each bind from an open handle, through the kernel calls in `linux/filesystem/mount_calls.rs`.
   `linux/landlock.rs` walks the directories, opens paths and enforces the rules.
   Under `full`, `linux/namespaces.rs` closes each namespace descriptor as soon as its `setns` call returns.
   Under `full` and `partial` the serving launcher checks Landlock enforcement in a child before readiness and applies the filesystem rules in each worker.

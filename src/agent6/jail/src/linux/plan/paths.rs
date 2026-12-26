@@ -2,23 +2,26 @@
 //! Path decisions for the Linux root plan, given the launcher's observations.
 
 use std::fmt;
+use std::io;
 use std::path::{Path, PathBuf};
 
+use nix::errno::Errno;
 use nix::mount::MsFlags;
 
-use super::{Isolation, MountSpec, Plan, RO_FLOOR, RW_FLOOR, SYSTEM_BINDS};
+use super::{MountSpec, Plan, RO_FLOOR, RW_FLOOR, SYSTEM_BINDS};
 use crate::Policy;
 
 impl Plan {
-    /// Check each confined write source before looking up any hidden name.
+    /// Check the workspace and each confined write source, then look up the hidden names.
     pub fn prepare_paths(
         &mut self,
         cwd: PathBuf,
-        mut resolve: impl FnMut(&Path) -> Option<PathBuf>,
+        resolve: impl FnMut(&Path) -> Option<PathBuf>,
     ) -> Result<(), String> {
+        let confined = self.confined();
         let policy = &mut self.policy;
         policy.cwd = cwd;
-        if matches!(self.isolation, Isolation::Full | Isolation::Partial) {
+        if confined {
             // A recursive write grant on / under partial would cover the host.
             let root = Path::new("/");
             if policy.cwd == root {
@@ -27,7 +30,7 @@ impl Plan {
                 );
             }
             for grant in &policy.extra_rw_paths {
-                if resolve(grant_source(policy, grant)).as_deref() == Some(root) {
+                if grant_source(policy, grant) == root {
                     return Err(format!(
                         "write grant {} is the whole filesystem; grant the folders a command writes",
                         grant.display()
@@ -39,11 +42,105 @@ impl Plan {
         let real_hidden = policy
             .hide_paths
             .iter()
-            .filter_map(|path| resolve(path))
+            .map(PathBuf::as_path)
+            .filter_map(resolve)
             .collect();
         extend_hidden(policy, real_hidden);
         Ok(())
     }
+}
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum SourceKind {
+    Workspace,
+    ReadGrant,
+    WriteGrant,
+    ToolFolder,
+    Device,
+    ProtectedPath,
+}
+
+/// A configured path and the path the launcher opens for it, once and following no link.
+#[derive(Debug, PartialEq)]
+pub struct Source<'a> {
+    pub kind: SourceKind,
+    name: &'a Path,
+    pub path: &'a Path,
+}
+
+pub fn sources(policy: &Policy) -> impl Iterator<Item = Source<'_>> {
+    use SourceKind::*;
+    let workspace = std::iter::once((Workspace, policy.cwd.as_path()));
+    let listed = [
+        (ReadGrant, &policy.extra_ro_paths),
+        (WriteGrant, &policy.extra_rw_paths),
+        (ToolFolder, &policy.tool_paths),
+        (Device, &policy.extra_device_paths),
+        (ProtectedPath, &policy.extra_protect_paths),
+    ]
+    .into_iter()
+    .flat_map(|(kind, names)| names.iter().map(move |name| (kind, name.as_path())));
+    workspace.chain(listed).map(|(kind, name)| Source {
+        kind,
+        name,
+        path: match kind {
+            ReadGrant | WriteGrant | ToolFolder => grant_source(policy, name),
+            Workspace | Device | ProtectedPath => name,
+        },
+    })
+}
+
+impl Source<'_> {
+    /// Say why the start fails on an open error; None leaves the path out as absent.
+    pub fn refusal(&self, error: Errno) -> Option<String> {
+        use SourceKind::*;
+        let system = io::Error::from(error);
+        match (error, self.kind) {
+            (Errno::ENOSYS | Errno::EPERM, _) => Some(format!(
+                "the launcher cannot open paths without following links (openat2: {}): this needs \
+                 Linux 5.6 and a seccomp profile that allows the call.",
+                error.desc()
+            )),
+            (Errno::ELOOP, kind) => Some(format!(
+                "{self}: a symbolic link is on this path, and a jail follows none. {}",
+                if kind == Device {
+                    "Name the device the link leads to."
+                } else {
+                    "The path became a link after agent6 resolved it. Start again to have it \
+                     checked again."
+                }
+            )),
+            // The launcher's own shortage says nothing about the path.
+            (Errno::EMFILE | Errno::ENFILE | Errno::ENOMEM, _) => {
+                Some(format!("{self} cannot be opened: {system}"))
+            }
+            (_, Workspace) => Some(format!("{self} cannot be resolved: {system}")),
+            (_, Device) => Some(format!("{self} is not present on the host: {system}")),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Source<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = match self.kind {
+            SourceKind::Workspace => "workspace",
+            SourceKind::ReadGrant => "read grant",
+            SourceKind::WriteGrant => "write grant",
+            SourceKind::ToolFolder => "tool folder",
+            SourceKind::Device => "extra_device path",
+            SourceKind::ProtectedPath => "protected path",
+        };
+        write_name(f, kind, self.name, self.path)
+    }
+}
+
+fn write_name(f: &mut fmt::Formatter<'_>, kind: &str, name: &Path, source: &Path) -> fmt::Result {
+    write!(f, "{kind} {}", name.display())?;
+    if source != name {
+        write!(f, " (bound from {})", source.display())?;
+    }
+    Ok(())
 }
 
 pub fn grant_source<'a>(policy: &'a Policy, grant: &'a Path) -> &'a Path {
@@ -125,7 +222,6 @@ impl GrantPass {
         }
     }
 
-    /// Check each source only when the preceding grant has finished.
     pub fn grants(
         self,
         policy: &Policy,
@@ -173,14 +269,10 @@ impl GrantPass {
 impl fmt::Display for Grant<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let kind = match self.access {
-            GrantAccess::Read => "read",
-            GrantAccess::Write => "write",
+            GrantAccess::Read => "read grant",
+            GrantAccess::Write => "write grant",
         };
-        write!(f, "{kind} grant {}", self.name.display())?;
-        if self.source != self.name {
-            write!(f, " (bound from {})", self.source.display())?;
-        }
-        Ok(())
+        write_name(f, kind, self.name, self.source)
     }
 }
 

@@ -158,7 +158,8 @@ An explicit command path skips this advisory lookup, not command approval or con
 | `container` | None from agent6: commands run inside the selected container through the launcher's `none` branch; the runtime and the container's mounts bound them ([container transport boundary](#container-transport-boundary)) |
 | `auto` *(default)* | The strongest of `full`, `partial` and `none` this host supports; never `container` |
 
-Under `full` `sandbox.isolation` a kernel without Landlock skips that layer, warned once per run; under `partial` Landlock is the only filesystem boundary.
+`full` `sandbox.isolation` needs Linux 5.12.
+Under it a kernel without Landlock skips that layer, warned once per run; under `partial` Landlock is the only filesystem boundary.
 
 **Resolution**
 
@@ -259,7 +260,8 @@ Under `partial` a command can still pass work to a host daemon ([threat model](#
 [File access](#3-file-access) explains which grants survive resolution at run start.
 agent6 follows a link in a granted path only where root owns the link and its folder and you cannot write that folder.
 Any other link refuses the start, which names the link and the path to set in the entry's place.
-A path inside a folder that another running session can write can become a link between agent6's check and the mount.
+The launcher opens each granted path once with no link followed: a link fails the start, and the mounts come from that handle.
+A mount point inside a tree that another running session can write is still looked up by name.
 Repointing a link during the run cannot redirect a grant: `partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name on each launch.
 For example, under `full`, `/opt/tool` still shows `/opt/tool-1.2` after the link changes.
 
@@ -340,7 +342,7 @@ See [pack recovery](usage.md#carry-your-state-with-the-workspace) before grantin
 
 Both levels grant reads of `/dev/null`, `/dev/zero`, `/dev/urandom`, `/dev/random` and `/dev/full`; Landlock allows writes to `null`, `zero` and `full`.
 `sandbox.extra_device_paths` grants named nodes read-write (for example for GPU compute), by bind under `full` and Landlock rule under `partial`.
-Each must be a character or block device on the host or launch fails; `full` refuses an entry that its own `/dev/ptmx`, `/dev/pts` or `/dev/shm` covers.
+Each must be a character or block device on the host, named with no link on its path, or launch fails; `full` refuses an entry that its own `/dev/ptmx`, `/dev/pts` or `/dev/shm` covers.
 
 - `full` provides private `/dev/shm` and private devpts at `/dev/pts` with `/dev/ptmx` pointing into it, not the host's terminals or `/dev/tty`.
 - `full` mounts a fresh private `/proc` or leaves it empty on failure, never substituting the host's.
@@ -371,7 +373,7 @@ A setuid bit created this way remains on the host inode, owned by the operator, 
 Under `full`, `nosuid` prevents the jail from honoring the bit, not the host.
 
 **Mount flags.** `full` applies `nosuid` and `nodev` to the private root, ordinary binds and their submounts, `/tmp`, `/dev/shm` and `/proc`.
-In the private mount namespace, the launcher reapplies each grant's flags to the mounts nested at its destination after the bind, including grants reopened through a mask.
+In the private mount namespace, the launcher clones the source of each bind with its nested mounts, sets the flags on the whole clone, then attaches it, including grants reopened through a mask.
 Bound device nodes, including explicit grants, keep their source flags because `nodev` would disable them.
 Private devpts uses `nosuid` and `noexec`; `/proc` also has `noexec`.
 

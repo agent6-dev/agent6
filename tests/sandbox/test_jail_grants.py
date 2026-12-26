@@ -231,14 +231,18 @@ def test_a_grant_is_never_mounted_through_a_link_an_earlier_grant_shows(
     target.write_text("host content\n", encoding="utf-8")
     link = held / "link.txt"
     link.symlink_to(target)
-    base = kinds.JailPolicy(cwd=ws, argv=("readlink", str(link)), isolation="full")
+    base = kinds.JailPolicy(
+        cwd=ws,
+        argv=("readlink", str(link)),
+        isolation="full",
+        grant_sources=((link, target),),
+    )
     res = jail.run_in_jail(dataclasses.replace(base, extra_ro_paths=(held, link)))
     assert res.returncode == 0 and res.stdout.strip() == str(target), res
     assert target.read_text(encoding="utf-8") == "host content\n"
-    with pytest.raises(
-        jail_launcher.JailUnavailableError, match=f"write grant {link}: a symbolic link"
-    ):
+    with pytest.raises(jail_launcher.JailUnavailableError) as refused:
         jail.run_in_jail(dataclasses.replace(base, extra_ro_paths=(held,), extra_rw_paths=(link,)))
+    assert f"write grant {link} (bound from {target}): a symbolic link" in str(refused.value)
     assert target.read_text(encoding="utf-8") == "host content\n"
 
 

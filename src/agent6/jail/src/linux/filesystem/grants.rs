@@ -3,13 +3,16 @@
 
 use std::fs::{self, File};
 use std::io;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
-use super::apply_mount;
-use super::mounts::{floor_submounts, remount_bind};
-use crate::system::plan::paths::{self, Grant, MaskStep, MountPoint};
+use nix::sys::stat::fstat;
 
-pub fn bind_grant(grant: Grant, new_root: &Path) -> io::Result<()> {
+use super::{apply_mount, mounts};
+use crate::system::plan::paths::{self, Grant, MaskStep, MountPoint};
+use crate::system::sources::is_folder;
+
+pub fn bind_grant(grant: Grant, source: &OwnedFd, new_root: &Path) -> io::Result<()> {
     let named = |what: &dyn std::fmt::Display| io::Error::other(format!("{grant}: {what}"));
     let dst = grant.target(new_root).map_err(io::Error::other)?;
     let link = fs::symlink_metadata(&dst)
@@ -20,7 +23,7 @@ pub fn bind_grant(grant: Grant, new_root: &Path) -> io::Result<()> {
         MountPoint::Reuse => {}
         MountPoint::Create => fs::create_dir_all(dst.parent().unwrap_or(Path::new("/")))
             .and_then(|()| {
-                if grant.source.is_dir() {
+                if is_folder(&fstat(source)?) {
                     fs::create_dir_all(&dst)
                 } else {
                     File::create(&dst).map(drop)
@@ -29,17 +32,13 @@ pub fn bind_grant(grant: Grant, new_root: &Path) -> io::Result<()> {
             .map_err(|e| named(&format_args!("mount point: {e}")))?,
     }
     let bind = paths::recursive_bind(grant.source, dst);
-    apply_mount(&bind).map_err(|e| named(&format_args!("bind: {e}")))?;
-    let floor = grant.floor();
-    remount_bind(Some(""), &bind.target, floor)
-        .map_err(|e| named(&format_args!("remount: {e}")))?;
-    // Read after the bind: a rename on the host can move a mount under the
-    // source until the bind copies it.
-    floor_submounts(&bind.target, floor).map_err(|e| named(&e))
+    mounts::bind(source, &bind, Some(grant.floor()))
+        .map_err(|e| named(&e.text("bind: ", "remount: ")))
 }
 
 pub fn mask_hidden_paths(root: &Path, names: &[PathBuf], empty: &Path) -> io::Result<Vec<PathBuf>> {
     let mut directories = Vec::new();
+    let mut empty_file = None;
     let is_dir = |target: &Path| fs::symlink_metadata(target).ok().map(|m| m.is_dir());
     for step in paths::mask_steps(root, names, empty, is_dir) {
         match step {
@@ -55,13 +54,14 @@ pub fn mask_hidden_paths(root: &Path, names: &[PathBuf], empty: &Path) -> io::Re
                 floor,
             } => {
                 if create {
-                    File::create(bind.source)?;
+                    empty_file = Some(File::create(bind.source)?);
                 }
-                apply_mount(&bind).map_err(|e| {
-                    io::Error::other(format!("mask {}: {e}", bind.target.display()))
-                })?;
-                remount_bind(Some(""), &bind.target, floor).map_err(|e| {
-                    io::Error::other(format!("mask remount-ro {}: {e}", bind.target.display()))
+                let source = empty_file.as_ref().expect("the first file mask creates it");
+                mounts::bind(source, &bind, Some(floor)).map_err(|e| {
+                    let at = bind.target.display();
+                    io::Error::other(
+                        e.text(&format!("mask {at}: "), &format!("mask remount-ro {at}: ")),
+                    )
                 })?;
             }
             MaskStep::Unlink(path) => fs::remove_file(path)?,

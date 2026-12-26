@@ -211,12 +211,14 @@ fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
         };
         let want = match level {
             "full" => {
-                let mut want = vec![Namespaces(joined), ForkAndTie, Root, FullRules];
+                let sources = OpenSources { mounts: true };
+                let mut want = vec![Namespaces(joined), ForkAndTie, sources, Root, FullRules];
                 want.extend(scopes.map(Scopes));
                 want.push(Seccomp);
                 Ok(want)
             }
             "partial" => Ok(vec![
+                OpenSources { mounts: false },
                 PartialRules,
                 Scopes(Scope::AbstractUnixSocket | Scope::Signal),
                 Seccomp,
@@ -297,10 +299,9 @@ fn child_environment_preserves_every_pair_and_defaults_only_missing_keys() {
 }
 
 /// Every tree is a recursive bind at its real path: the six system trees and then each tool tree,
-/// after the private `/tmp`, mount read-only with an empty remount source, and the workspace is
-/// the only writable tree and the only one remounted with no source.
+/// after the private `/tmp`, mount read-only, and the workspace is the only writable tree.
 #[test]
-fn only_the_workspace_tree_is_writable_and_remounts_from_null() {
+fn only_the_workspace_tree_is_writable() {
     // The workspace and up to 5 tools among the 7 paths of depth 2 over a and tmp:
     // 137,256 inputs, 3.7 s in a debug build.
     const TOOLS: usize = 5;
@@ -331,17 +332,17 @@ fn only_the_workspace_tree_is_writable_and_remounts_from_null() {
         ];
         let mut want: Vec<_> = system
             .iter()
-            .map(|path| (Path::new(path), Some(""), RO, SkipMissing))
+            .map(|path| (Path::new(path), RO, SkipMissing))
             .collect();
         let tools = policy.tool_paths.iter();
-        want.extend(tools.map(|path| (path.as_path(), Some(""), RO, SkipOrDetach)));
-        want.push((policy.cwd.as_path(), None, RW, Required));
+        want.extend(tools.map(|path| (path.as_path(), RO, SkipFailed)));
+        want.push((policy.cwd.as_path(), RW, Required));
         let mut trees = Vec::new();
         let mut mounts = Vec::new();
         let mut private_tmp = false;
         for step in root_steps(policy, Path::new("/stage"), root) {
             match step {
-                RootStep::Tree(bind, remount, floor, failure) => {
+                RootStep::Tree(bind, floor, failure) => {
                     let at = rebased(root, bind.source, 1);
                     let recursive = bind.flags == MsFlags::MS_BIND | MsFlags::MS_REC
                         && bind.target == at
@@ -350,9 +351,9 @@ fn only_the_workspace_tree_is_writable_and_remounts_from_null() {
                     ensure(recursive, || {
                         format!("{bind:?} is not a recursive bind at {at:?}")
                     })?;
-                    let early = failure == SkipOrDetach && !private_tmp;
+                    let early = failure == SkipFailed && !private_tmp;
                     ensure(!early, || format!("{bind:?} comes before the private /tmp"))?;
-                    trees.push((bind.source, remount, floor, failure));
+                    trees.push((bind.source, floor, failure));
                 }
                 RootStep::Mount(mount) => {
                     private_tmp |= mount.target == root.join("tmp");

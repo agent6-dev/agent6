@@ -14,7 +14,8 @@ fn full_builds_the_root_in_the_namespace_child_before_rules_and_filters() {
         input.network = name.into();
         let plan = decide(input);
         assert_eq!(plan.mode, Mode::Once);
-        let mut expected = vec![Namespaces(net), ForkAndTie, Root, FullRules];
+        let sources = OpenSources { mounts: true };
+        let mut expected = vec![Namespaces(net), ForkAndTie, sources, Root, FullRules];
         if name == "host" {
             expected.push(Scopes(Scope::AbstractUnixSocket.into()));
         }
@@ -34,6 +35,7 @@ fn full_builds_the_root_in_the_namespace_child_before_rules_and_filters() {
                 (5, CloneFlags::CLONE_NEWNET),
             ])),
             ForkAndTie,
+            OpenSources { mounts: true },
             Root,
             FullRules,
             Seccomp,
@@ -53,6 +55,7 @@ fn partial_scopes_the_host_without_joining_and_only_none_runs_unconfined() {
     assert_eq!(
         plan.setup_steps(Some(7), Some(5)).unwrap(),
         [
+            OpenSources { mounts: false },
             PartialRules,
             Scopes(Scope::AbstractUnixSocket | Scope::Signal),
             Seccomp
@@ -94,25 +97,20 @@ fn every_level_checks_the_network_and_pair_before_refusing_unknown_isolation() {
 }
 
 #[test]
-fn only_confined_roots_are_checked_and_only_a_resolved_write_source_can_refuse() {
+fn only_confined_roots_are_checked_and_a_write_source_is_compared_not_looked_up() {
     for level in ["full", "partial", "none", "other"] {
         let mut input = policy();
         input.isolation = level.into();
-        input.extra_rw_paths = vec!["/".into(), "/grant".into(), "/later".into()];
-        input.grant_sources = vec![("/grant".into(), "/source".into())];
+        input.extra_rw_paths = vec!["/plain".into(), "/grant".into(), "/later".into()];
+        input.grant_sources = vec![("/grant".into(), "/".into())];
         let mut plan = decide(input);
-        let mut checked = Vec::new();
-        let result = plan.prepare_paths("/resolved".into(), |source| {
-            checked.push(source.to_owned());
-            (source == Path::new("/source")).then(|| PathBuf::from("/"))
-        });
-        let workspace = plan.prepare_paths("/".into(), |_| panic!("unexpected source lookup"));
-        if matches!(level, "full" | "partial") {
-            assert_eq!(checked, [Path::new("/"), Path::new("/source")]);
+        assert_eq!(plan.confined(), matches!(level, "full" | "partial"));
+        let result = plan.prepare_paths("/resolved".into(), |_| panic!("unexpected lookup"));
+        let workspace = plan.prepare_paths("/".into(), |_| panic!("unexpected lookup"));
+        if plan.confined() {
             assert!(result.unwrap_err().starts_with("write grant /grant "));
             assert!(workspace.unwrap_err().starts_with("workspace / "));
         } else {
-            assert!(checked.is_empty());
             result.unwrap();
             workspace.unwrap();
         }
@@ -120,7 +118,7 @@ fn only_confined_roots_are_checked_and_only_a_resolved_write_source_can_refuse()
 }
 
 #[test]
-fn hidden_names_expand_after_the_last_write_lookup() {
+fn hidden_names_alone_are_looked_up_and_expand_through_a_grant() {
     let mut input = policy();
     input.extra_rw_paths.push("/grant".into());
     input.grant_sources.push(("/grant".into(), "/real".into()));
@@ -132,7 +130,7 @@ fn hidden_names_expand_after_the_last_write_lookup() {
         (path == Path::new("/secret")).then(|| PathBuf::from("/real/data"))
     })
     .unwrap();
-    assert_eq!(checked, [Path::new("/real"), Path::new("/secret")]);
+    assert_eq!(checked, [Path::new("/secret")]);
     assert_eq!(plan.policy.cwd, Path::new("/resolved"));
     assert_eq!(
         plan.policy.hide_paths,
@@ -199,13 +197,15 @@ fn identity_map_is_one_complete_line() {
 }
 
 #[test]
-fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source() {
+fn root_mounts_keep_real_paths_and_a_linked_tool_folder_its_name() {
     use RootStep::*;
     use TreeFailure::*;
     let policy: Policy = serde_json::from_str(
         r#"{"cwd":"/ws", "argv":["true"], "memory_limit_mib":0,
             "extra_rw_paths":["/write"], "extra_ro_paths":["/ws/read"],
-            "tool_paths":["/tmp/bin"], "extra_device_paths":["/dev/fuse"],
+            "tool_paths":["/tmp/bin", "/opt/tool"], "extra_device_paths":["/dev/fuse"],
+            "grant_sources":[["/opt/tool", "/opt/tool-1.2"], ["/ws", "/other"], ["/usr", "/other"],
+                             ["/dev/fuse", "/other"]],
             "extra_protect_paths":["/ws/.git", "/ws/file"], "hide_paths":["/ws/private"]}"#,
     )
     .unwrap();
@@ -222,7 +222,8 @@ fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source(
     };
     let bind = |path, flags| spec(path, &format!("/stage/root{path}"), "", flags, "");
     let recursive = MsFlags::MS_BIND | MsFlags::MS_REC;
-    let system = |path| Tree(bind(path, recursive), Some(""), ro, SkipMissing);
+    let system = |path| Tree(bind(path, recursive), ro, SkipMissing);
+    let linked = spec("/opt/tool-1.2", "/stage/root/opt/tool", "", recursive, "");
     let node = |path| DeviceIfPresent(bind(path, MsFlags::MS_BIND));
     assert_eq!(
         root_steps(&policy, stage, root),
@@ -246,7 +247,8 @@ fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source(
             system("/etc/fonts"),
             Mount(spec("", "/stage/root/tmp", "tmpfs", rw, "size=1g")),
             Home(root.join("tmp/agent6-home")),
-            Tree(bind("/tmp/bin", recursive), Some(""), ro, SkipOrDetach),
+            Tree(bind("/tmp/bin", recursive), ro, SkipFailed),
+            Tree(linked, ro, SkipFailed),
             Dir(root.join("proc")),
             node("/dev/null"),
             node("/dev/zero"),
@@ -272,7 +274,7 @@ fn root_mounts_keep_real_paths_and_only_the_workspace_remount_has_a_null_source(
             )),
             Symlink("pts/ptmx", root.join("dev/ptmx")),
             Grants(GrantPass::Outside),
-            Tree(bind("/ws", recursive), None, rw, Required),
+            Tree(bind("/ws", recursive), rw, Required),
             Grants(GrantPass::Inside),
             Protect(&["/ws/.git".into(), "/ws/file".into()], root.join("ws")),
             Mask(&["/ws/private".into()], root.join(".agent6-hidden-file")),
@@ -310,38 +312,15 @@ fn only_a_successful_pivot_moves_the_stage_and_proc_precedes_detach() {
     );
 }
 
+/// The kernel's numbers: read-only 1, nosuid 2, nodev 4, noexec 8.
 #[test]
-fn bind_remounts_carry_only_the_six_locked_flags() {
-    let base = MsFlags::MS_BIND | MsFlags::MS_REMOUNT;
-    // Isolate each input from the floor, which already includes nosuid and nodev.
-    for (source, carry) in [
-        (FsFlags::ST_NOSUID, MsFlags::MS_NOSUID),
-        (FsFlags::ST_NODEV, MsFlags::MS_NODEV),
-        (FsFlags::ST_NOEXEC, MsFlags::MS_NOEXEC),
-        (FsFlags::ST_NOATIME, MsFlags::MS_NOATIME),
-        (FsFlags::ST_NODIRATIME, MsFlags::MS_NODIRATIME),
-        (FsFlags::from_bits_retain(0x1000), MsFlags::MS_RELATIME),
-        (
-            FsFlags::ST_RDONLY | FsFlags::ST_SYNCHRONOUS,
-            MsFlags::empty(),
-        ),
-    ] {
-        assert_eq!(remount_flags(MsFlags::empty(), Some(source)), base | carry);
-    }
-}
-
-#[test]
-fn statvfs_failure_cannot_clear_the_bind_floor() {
-    let source = FsFlags::ST_NOEXEC | FsFlags::ST_NOATIME | FsFlags::ST_NODIRATIME;
-    for floor in [RW_FLOOR, RO_FLOOR, RO_FLOOR | MsFlags::MS_NOEXEC] {
-        let minimum = MsFlags::MS_BIND | MsFlags::MS_REMOUNT | floor;
-        assert_eq!(remount_flags(floor, None), minimum);
-        assert_eq!(remount_flags(floor, Some(FsFlags::empty())), minimum);
-        assert_eq!(
-            remount_flags(floor, Some(source)),
-            minimum | MsFlags::MS_NOEXEC | MsFlags::MS_NOATIME | MsFlags::MS_NODIRATIME
-        );
-    }
+fn a_floor_is_set_in_the_kernels_numbers_and_a_writable_one_clears_read_only() {
+    assert_eq!(floor_attributes(RW_FLOOR), (2 | 4, 1));
+    assert_eq!(floor_attributes(RO_FLOOR), (1 | 2 | 4, 0));
+    assert_eq!(
+        floor_attributes(RO_FLOOR | MsFlags::MS_NOEXEC),
+        (1 | 2 | 4 | 8, 0)
+    );
 }
 
 #[test]
