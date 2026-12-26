@@ -6,6 +6,7 @@ import functools
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from agent6 import terminal
 from agent6.graph import models
 from agent6.harness import (
     advice,
@@ -242,12 +243,14 @@ def show_run_state(
         ctx: This turn's context.
         meter: The worker's context reading, when available.
     """
-    for shell_id in harness.dispatcher.stop_requested_commands():
-        conversation.notice(
-            notices.render(
-                notices.Topic.TOOL, f"The operator stopped background command {shell_id}."
-            )
-        )
+    for command in harness.dispatcher.stop_requested_commands():
+        if command.state == "stop failed":
+            detail = terminal.line_preview(command.detail)
+            message = f"Stop failed for background command {command.id}: {detail}"
+            harness.steering.tell_operator(message)
+        else:
+            message = f"The operator stopped background command {command.id}."
+        conversation.notice(notices.render(notices.Topic.TOOL, message))
     if harness.contract is not None:
         conversation.notice(
             review_prompts.reply_notice(

@@ -712,7 +712,7 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 - After the front-end stays dead 30 consecutive seconds, the answer poll follows the [away mode](security.md#6-approvals) or falls back to stdin in an interactive terminal run.
 - A bare `/stop` in the TUI, the web and `agent6 steer` calls `stop_session` in `app/stop.py`, as do `agent6 stop`, the TUI's Run menu, the web stop route and an ACP cancel.
   The pause menu writes the session's own stop request through `ipc.request_live_stop`.
-- `/stop ID` requests a child stop through `stop_session` or asks the worker to stop one background command before its next model call.
+- `/stop ID` requests a child stop through `stop_session` or a background command stop before the next model call; the worker reports failed command stops to the operator and model.
 - `viewmodel/receipt.py` derives `ReceiptView` from the journal and manifest, with no second receipt file.
 - [Exit codes and end reasons](cli.md#exit-codes-and-end-reasons) lists every end, and [Session receipts](usage.md#review-and-findings) the receipt.
 

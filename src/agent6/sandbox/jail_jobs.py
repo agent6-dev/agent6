@@ -82,6 +82,12 @@ class SessionJob:
                 else stopped.error
             )
             self._capture_error = stopped.capture_error or self._capture_error
+            if error and code is None:
+                # A failed stop alone is not an exit. A result record would hide a live job.
+                status = self.status()
+                if status.running:
+                    return error
+                code = status.returncode
             self._settle(jail_session.BackgroundStatus(running=False, returncode=code, error=error))
             self._stopped = not error
             return error

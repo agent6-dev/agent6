@@ -24,7 +24,7 @@ from agent6.config import model as config_model
 from agent6.harness import loop, loop_conversation, loop_drive, operator_bridge, run_chain
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
-from agent6.tools import mcp_catalog, results
+from agent6.tools import background, mcp_catalog, results
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_loop_wire.json"
 
@@ -92,7 +92,7 @@ class _StubDispatcher:
     def running_commands(self) -> int:
         return 0
 
-    def stop_requested_commands(self) -> tuple[str, ...]:
+    def stop_requested_commands(self) -> tuple[background.ShellView, ...]:
         return ()
 
     def settle_background(self) -> None:

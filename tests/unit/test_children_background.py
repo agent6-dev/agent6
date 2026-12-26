@@ -1937,6 +1937,62 @@ def test_pause_stop_ends_a_live_child_with_the_parent(tmp_path: pathlib.Path) ->
     assert children.stopped == ["run-p1-l1"] and not children.running()
 
 
+def test_failed_background_stop_reaches_both_readers_and_allows_retry(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unconfirmed stop vanished and hid a live command from a second /stop."""
+    import os
+
+    from agent6 import kinds, paths
+    from agent6.sandbox import jail_session
+    from agent6.sessions import process
+    from agent6.ui import directive_actions
+
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    run = sessions_layout.SessionLayout(paths.state_dir(repo), "run")
+    run.ensure()
+    directory = run.session_dir
+    failure = "Stop failed for background command bg1: cleanup unconfirmed"
+
+    def request() -> None:
+        assert directive_actions.submit_composer_line(directory, "/stop bg1")[0]
+
+    def retry() -> None:
+        assert failure in provider.seen[-1]
+        assert "The operator stopped background command bg1" not in provider.seen[-1]
+        rows = [json.loads(line) for line in run.logs_path.read_text().splitlines()]
+        assert [r["text"] for r in rows if r["type"] == "steer.feedback"] == [failure]
+        assert not ipc.read_background_stops(directory)
+        assert wf.dispatcher.running_commands() == 1
+        request()
+
+    provider = _Script((request, _calls(READ)), (retry, _calls(READ)), (None, _calls(READ)))
+    wf = _harness(repo, directory, provider, _Children(repo, "run"), max_turns=3)
+    process.write_worker_pid(directory, os.getpid(), wf.execution_id)
+    shells = wf.dispatcher.tool_context().get_background()
+    stop = jail_session.JailSession.stop_background
+
+    def fail_once(session: jail_session.JailSession, handle: str) -> jail_session.Stopped:
+        monkeypatch.setattr(jail_session.JailSession, "stop_background", stop)
+        return jail_session.Stopped(None, frozenset(), error="cleanup unconfirmed")
+
+    try:
+        shells.start(
+            ("/bin/sleep", "60"),
+            lambda argv, rw: kinds.JailPolicy(
+                cwd=repo, argv=argv, isolation="none", extra_rw_paths=rw
+            ),
+        )
+        monkeypatch.setattr(jail_session.JailSession, "stop_background", fail_once)
+        wf.run("start")
+        assert provider.seen[-1].count(failure) == 1
+        assert provider.seen[-1].count("The operator stopped background command bg1.") == 1
+        assert shells.roster()[0].state == "stopped"
+    finally:
+        wf.dispatcher.close()
+
+
 def test_worker_stops_commands_before_the_next_request(tmp_path: pathlib.Path) -> None:
     """A stop during a reply waits for its boundary, never kills a sibling or repeats a notice."""
     import os

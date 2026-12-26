@@ -647,27 +647,28 @@ class ToolDispatcher:
         """Return the number of running background commands in this execution."""
         return self._shells.running() if self._shells is not None else 0
 
-    def stop_requested_commands(self) -> tuple[str, ...]:
+    def stop_requested_commands(self) -> tuple[background.ShellView, ...]:
         """Apply operator stops on the loop thread.
 
         Returns:
-            The ids actually stopped, in roster order.
+            Confirmed and failed stops, in roster order.
         """
         if self._session_dir is None:
             return ()
         pending = ipc.read_background_stops(self._session_dir)
         if not pending:
             return ()
-        stopped: list[str] = []
+        outcomes: list[background.ShellView] = []
         if self._shells is not None:
             for command in self._shells.roster():
-                if command.id not in pending or command.state != "running":
+                if command.id not in pending or not command.running:
                     continue
-                if self._shells.stop(command.id).state == "stopped":
-                    stopped.append(command.id)
+                outcome = self._shells.stop(command.id)
+                if outcome.state in ("stopped", "stop failed"):
+                    outcomes.append(outcome)
         for shell_id in pending:
             ipc.discard_background_stop(self._session_dir, shell_id)
-        return tuple(stopped)
+        return tuple(outcomes)
 
     def settle_background(self) -> None:
         """Write down the ending of any background command that has finished.

@@ -63,7 +63,7 @@ from agent6.sessions import (
     journal_model,
     process,
 )
-from agent6.tools import command_tools, mcp_catalog, operator_prompts
+from agent6.tools import background, command_tools, mcp_catalog, operator_prompts
 from agent6.tools import dispatch as tools_dispatch
 from agent6.tools import policy as tools_policy
 from agent6.tools import results as tools_results
@@ -140,7 +140,7 @@ class _StubDispatcher:
     def running_commands(self) -> int:
         return 0
 
-    def stop_requested_commands(self) -> tuple[str, ...]:
+    def stop_requested_commands(self) -> tuple[background.ShellView, ...]:
         return ()
 
     def settle_background(self) -> None:

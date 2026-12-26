@@ -345,7 +345,7 @@ class BackgroundShells:
 
     def running(self) -> int:
         """Return how many commands the roster reports as running."""
-        return sum(view.state == "running" for view in self.roster())
+        return sum(view.running is True for view in self.roster())
 
     def settle(self) -> None:
         """Observe every command, which is what writes an ending down.
