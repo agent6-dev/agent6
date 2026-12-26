@@ -64,13 +64,13 @@ class BudgetTracker:
     The call that brings a ledger to or over its cap trips `BudgetExceededError` on
     the next `check`, so one call may cross the line and no further call is issued.
     `max_plan_points` meters observed movement: the rise in the account's reported used percent
-    across this run's readings, in the order agent6 received them, accumulated across window
-    resets. A reset time later by more than `RESET_SLACK_S` is a new window. A lower percent,
-    or a reset time earlier by that much, is a plan reset in place, and the count goes on from
-    there; within `RESET_SLACK_S` of the last reading it is an answer out of order and counts
-    nothing. The reading is account-global, so it includes other runs' spend. The sum spans a
-    window's resets and can pass 100, so every surface prints it in points (`3pt`), never as a
-    percent of the plan.
+    across this run's readings, accumulated across window resets. A reading that agent6 received
+    before the window's last one counts nothing. A reset time later by more than `RESET_SLACK_S`
+    is a new window. A lower percent, or a reset time earlier by that much, is a plan reset in
+    place, and the count goes on from there; within `RESET_SLACK_S` of the last reading it is an
+    answer out of order and counts nothing. The reading is account-global, so it includes other
+    runs' spend. The sum spans a window's resets and can pass 100, so every surface prints it in
+    points (`3pt`), never as a percent of the plan.
     `settle` reads each metered plan once more, so the run's last calls count.
 
     Attributes:

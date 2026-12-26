@@ -22,7 +22,7 @@ from agent6.viewmodel.session import view
 def test_ancestor_folds_descendant_providers_without_recharging_inclusive_usage(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A worker's latest account reading cannot hide a panel provider's high-water mark."""
+    """A worker's latest account reading cannot hide the movement of a panel's provider."""
     state = paths.state_dir(tmp_path)
     worker = layout.bucket_dir(state, "runs") / "parent-p1-l1"
     leaf = layout.bucket_dir(state, "reviewers") / "parent-p1-l1-rpanel-l1"
