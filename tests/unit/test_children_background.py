@@ -1764,7 +1764,7 @@ def test_a_child_can_continue_without_reopening_its_passed_task(tmp_path: pathli
     graph.update_status(models.UpdateStatusIntent(id="0002", new_status="passed"))
     before = graph.nodes()["0002"]
     assert before.status == "passed"
-    assert "continues" in work.steer(sid, "Check the count again")
+    assert "is starting" in work.steer(sid, "Check the count again")
     assert graph.nodes()["0002"] == before and not work.roster()[0].holds_task
     children.stop(sid, path="")
     wf.parallel.settle(conversation, 3)

@@ -23,7 +23,7 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
         instruction: Its next instruction, marked as from its parent.
 
     Returns:
-        The notice that the continuation started.
+        The line that says the continuation is queued, or where its child is starting.
 
     Raises:
         ToolError: The child cannot continue; no execution was started.
@@ -114,7 +114,10 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
     if group.waiting:
         return f"[parallel] child {session_id}: continuation queued."
     workspace = group.children[0].workspace or "its kept clone"
-    return f"[parallel] child {session_id} continues in {workspace}; read_background follows it."
+    return (
+        f"[parallel] child {session_id} is starting in {workspace}. A notice arrives if the child"
+        " cannot start. read_background shows the child's state."
+    )
 
 
 def already_merged(

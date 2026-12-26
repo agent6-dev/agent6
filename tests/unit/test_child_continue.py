@@ -51,7 +51,7 @@ def test_a_parent_continues_its_stopped_child(tmp_path: pathlib.Path, control: s
     dispatcher.child_spawner = start
     dispatcher.execution_id = "continuing-parent"
     answer = child_work.steer(dispatcher, sid, "finish the test")
-    assert "continues" in answer
+    assert "is starting in its kept clone" in answer
     assert continued[0].task == "work"
     assert child_work.unmerged(dispatcher) == ((sid, "starting"),)
     record = child_dispatch.read_records(tmp_path / "parent")[0]
@@ -199,7 +199,10 @@ def test_a_refused_restart_preserves_the_stopped_record(tmp_path: pathlib.Path) 
 def test_a_continuation_that_never_starts_leaves_the_completed_record(
     tmp_path: pathlib.Path, boundary: str
 ) -> None:
-    """A continuation stopped before its start replaced the child's merge and usage."""
+    """A continuation stopped before its start replaced the child's merge and usage.
+
+    The answer said the child "continues" while its process could still refuse to start.
+    """
     repo = tmp_path / "repo"
     background._init_repo(repo)
     children = background._Children(repo, "parent")
@@ -216,7 +219,10 @@ def test_a_continuation_that_never_starts_leaves_the_completed_record(
     ended = children.results[sid].result()
     # The second round continues the restored record: its usage is known and its number free.
     for turn in (3, 4):
-        child_work.steer(dispatcher, sid, "continue")
+        assert child_work.steer(dispatcher, sid, "continue") == (
+            f"[parallel] child {sid} is starting in its kept clone. A notice arrives if the child"
+            " cannot start. read_background shows the child's state."
+        )
         continuation = child_dispatch.read_records(tmp_path / "parent")[0].child(sid).continuation
         assert continuation is not None and continuation.sequence == 1
         children.results[sid].set_result(
