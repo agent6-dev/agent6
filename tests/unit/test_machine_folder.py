@@ -234,6 +234,26 @@ def test_a_link_to_the_files_of_a_machine_warns_once(
     assert (ws / "real") in full[0].extra_protect_paths
 
 
+def test_a_link_to_a_file_of_a_machine_is_replaced_by_the_file(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, full: list[kinds.JailPolicy]
+) -> None:
+    """The warning for the machine file's own link said to put a folder in its place."""
+    ws = tmp_path.resolve() / "ws"
+    _bundle(ws / "real")
+    names = {"checker.asm.toml": "file", "scripts": "folder"}
+    for name in names:
+        (ws / name).symlink_to(f"real/{name}")
+    monkeypatch.chdir(ws)
+    _operator('[sandbox]\nisolation = "full"\n')
+    assert _moved(_started(pathlib.Path("checker.asm.toml"))) == [
+        f"jailed commands can change the link {ws / name} -> {ws / 'real' / name}, which leads to"
+        " this machine's files. A command could then put other machine files in its place. Replace"
+        f" the link with the {what} it leads to."
+        for name, what in names.items()
+    ]
+    assert full
+
+
 @pytest.mark.parametrize("case", ["partial", "outside", "beside", "inner link"])
 def test_a_machine_whose_files_keep_their_place_draws_no_warning(
     tmp_path: pathlib.Path,

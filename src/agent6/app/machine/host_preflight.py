@@ -208,7 +208,7 @@ def movable_warnings(
         lines += [
             f"jailed commands can change the link {link.link} -> {link.target}, which leads to this"
             " machine's files. A command could then put other machine files in its place. Replace"
-            " the link with the folder it leads to."
+            f" the link with the {'file' if link.target.is_file() else 'folder'} it leads to."
             for link in links
             if link is not None
         ]
