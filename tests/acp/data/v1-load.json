@@ -249,7 +249,7 @@
     "sessionUpdate": "agent_message_chunk",
     "content": {
      "type": "text",
-     "text": "[agent6] committed 29251c4be62e · 3 lines\n"
+     "text": "[agent6] committed 29251c4be62e · 1 line\n"
     },
     "messageId": "2026-07-14T10:00:07.100000+00:00"
    }

@@ -19,7 +19,7 @@ from agent6.tools import dispatch
 from agent6.vcs.git import command as git_command
 from agent6.vcs.git import read as git_read
 from agent6.vcs.git import tree_read, worktree_ops
-from agent6.viewmodel import events
+from agent6.viewmodel import events, log_line, transcript
 
 
 def _wf(
@@ -149,6 +149,47 @@ def test_the_checkpoint_records_whether_the_decoded_patch_was_cut(
     assert diff["patch"] == full[:8000]
     assert diff["truncated"] is (length > 8000)
     assert diff["error"] == ""
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "size"),
+    [
+        ({"f.py": b"a\nc\n"}, {"f.py": b"a\nb\nc\n"}, "1 line"),
+        ({"f.py": b"a\n"}, {"f.py": b"b\n"}, "2 lines"),
+        # Neither file ends in a newline, so git adds a line that marks it.
+        ({"f.py": b"a"}, {"f.py": b"b"}, "2 lines"),
+        # The changed text reads `--- note` and `+++i` in the patch, as a file's head does.
+        ({"f.c": b"-- note\n"}, {"f.c": b"++i\n", "g.c": b"x\n"}, "3 lines"),
+        ({"f.py": b"a\n" * 40}, {"f.py": b"b\n" + b"a\n" * 38 + b"c\n"}, "4 lines"),
+        ({"f.png": b"\x00a\n"}, {"f.png": b"\x00b\n"}, "0 lines"),
+        ({"f.sh": b"a\n"}, {}, "0 lines"),  # a mode change alone
+        # The journal keeps 8,000 characters of a longer patch: no number is true of the commit.
+        ({}, {"f.py": b"a\n" * 5000}, ""),
+    ],
+    ids=["added", "replaced", "no-newline", "head-like", "two-hunks", "binary", "mode", "cut"],
+)
+def test_a_commits_size_is_its_added_and_removed_lines(
+    tmp_path: pathlib.Path, before: dict[str, bytes], after: dict[str, bytes], size: str
+) -> None:
+    """Every line of the patch text counted, so a one-line change read `7 lines`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    wf = _wf(repo, "agent6")
+    for name, content in before.items():
+        (repo / name).write_bytes(content)
+    wf.chain.commit("before")
+    for name, content in after.items():
+        (repo / name).write_bytes(content)
+    if not after:
+        (repo / "f.sh").chmod(0o755)
+    sha = wf.chain.commit("after")
+    assert sha
+    logs = tmp_path / "logs.jsonl"
+    event_log.EventSink(logs).emit(run_checkpoint.diff_event(repo, sha))
+    row = json.loads(logs.read_text())
+    assert log_line.format_log_line(row).partition("diff.updated")[2].strip() == size
+    (item,) = transcript.fold_transcript([row])
+    assert item.detail == " · ".join(filter(None, (sha[:12], size)))
 
 
 def test_checkpoint_diff_keeps_the_missing_objects_reason(tmp_path: pathlib.Path) -> None:

@@ -649,6 +649,13 @@ def test_failed_diff_log_shows_the_reason() -> None:
     assert log_line.format_log_line(row).endswith("bad object")
 
 
+def test_an_older_diff_row_at_the_cap_has_no_size() -> None:
+    """An older row does not say that its patch was cut, so its lines can be too few."""
+    row = {"type": "diff.updated", "sha": "abc", "patch": "@@ -0,0 +1 @@\n+a\n".ljust(8000)}
+    assert log_line.diff_summary(row) == ""
+    assert log_line.diff_summary({**row, "truncated": False}) == "1 line"
+
+
 def test_failed_diff_keeps_the_error_separate_from_patch_text() -> None:
     """The next patch clears the error, including on replay of an older journal."""
     rows = [

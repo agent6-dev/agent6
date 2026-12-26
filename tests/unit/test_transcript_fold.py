@@ -696,7 +696,7 @@ def test_done_item_is_a_receipt_when_the_journal_carries_the_pieces() -> None:
             "sha": "abc123",
             "subject": "fix median for even length",
         },
-        {"type": "diff.updated", "sha": "abc123", "patch": "+x\n-y\n"},
+        {"type": "diff.updated", "sha": "abc123", "patch": "@@ -1 +1 @@\n-y\n+x\n"},
         {"type": "tool.call", "name": "finish_session", "args_preview": {"summary": "Fixed."}},
         {
             "type": "session.stop",
@@ -954,7 +954,7 @@ def _return_row(*children: tuple[str, child_records.MergeStatus]) -> dict[str, A
 def test_the_end_line_counts_the_children_merged_into_the_branch() -> None:
     """A run whose branch held a child's work ended on `0 commits`."""
     start = {"type": "session.start", "mode": "run", "user_task": "t"}
-    commit = {"type": "diff.updated", "patch": "x", "sha": "b" * 40}
+    commit = {"type": "diff.updated", "patch": "@@ -0,0 +1 @@\n+x\n", "sha": "b" * 40}
     stop = {"type": "session.stop", "reason": "finish_session"}
     # A requested merge counts, a second merge of one child and one that conflicted do not.
     merges = [_merge_row("kid"), _merge_row("kid"), _merge_row("clash", "conflict")]
@@ -1006,7 +1006,7 @@ def test_a_resumed_executions_receipt_is_its_own() -> None:
         {"type": "tool.call", "name": "apply_edit", "args_preview": {"path": "a.py"}},
         {"type": "tool.result", "name": "apply_edit", "ok": True, "summary": "ok"},
         {"type": "checkpoint.committed", "sha": "abc123", "subject": "first"},
-        {"type": "diff.updated", "sha": "abc123", "patch": "+x\n"},
+        {"type": "diff.updated", "sha": "abc123", "patch": "@@ -0,0 +1 @@\n+x\n"},
         {"type": "budget.update", "usd_total": 0.01},
         {"type": "session.stop", "ts": "2026-08-09T20:00:45+00:00", "reason": "stopped"},
         {"type": "session.resume", "ts": "2026-08-09T20:10:00+00:00", "user_task": "t"},

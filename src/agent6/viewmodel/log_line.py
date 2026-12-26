@@ -9,7 +9,8 @@ import shlex
 from collections.abc import Mapping
 from typing import Any
 
-from agent6 import budget_usage, evidence, json_shape, terminal
+from agent6 import budget_usage, evidence, grammar, json_shape, terminal
+from agent6.sessions import journal_tools
 from agent6.viewmodel import events, format, review, transcript_text
 
 
@@ -182,11 +183,39 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "\u2026"
 
 
+_HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+
+
+def _changed_lines(patch: str) -> int:
+    """Return how many lines a unified diff adds and removes, counted inside its hunks."""
+    changed = old = new = 0
+    for line in patch.split("\n"):
+        if old <= 0 and new <= 0:
+            if match := _HUNK.match(line):
+                old, new = (int(count or 1) for count in match.groups())
+        elif (mark := line[:1]) != "\\":  # git's `\ No newline at end of file` is no line
+            changed += mark in ("+", "-")
+            old -= mark != "+"
+            new -= mark != "-"
+    return changed
+
+
 def diff_summary(event: dict[str, Any]) -> str:
-    """Return the recorded failure or patch size for the log and transcript."""
+    """Return a commit's recorded failure or its changed lines, for the log and transcript.
+
+    Args:
+        event: The `diff.updated` row.
+
+    Returns:
+        The failure, or the lines added and removed; "" for a patch the journal holds cut.
+    """
     if error := event.get("error"):
         return terminal.scrub_terminal_controls(str(error))
-    return f"{len(str(event.get('patch', '')).splitlines())} lines"
+    patch = str(event.get("patch", ""))
+    # An older row does not say whether its patch was cut; one at the cap can be.
+    if event.get("truncated", len(patch) == journal_tools.DiffUpdated.MAX_CHARS):
+        return ""
+    return grammar.plural(_changed_lines(patch), "line")
 
 
 def format_log_line(event: dict[str, Any]) -> str:  # noqa: C901, PLR0912, PLR0915  # one branch per event type

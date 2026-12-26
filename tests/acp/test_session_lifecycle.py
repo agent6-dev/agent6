@@ -513,7 +513,7 @@ def test_options_previews_a_run_that_is_running(tmp_path: pathlib.Path) -> None:
         process.clear_worker_pid(d)
 
 
-@pytest.mark.parametrize(("error", "detail"), [("", "1 lines"), ("bad object", "bad object")])
+@pytest.mark.parametrize(("error", "detail"), [("", "1 line"), ("bad object", "bad object")])
 def test_load_replays_the_recorded_conversation_before_answering(
     tmp_path: pathlib.Path, error: str, detail: str
 ) -> None:
@@ -526,6 +526,10 @@ def test_load_replays_the_recorded_conversation_before_answering(
     panel["injected_finding_ids"] = ["f1"]
     task = "Inspect the parser\n\n" + "Keep every detail. " * 20
     d = _record(cwd, "quiet-run-AAAAAA", task, mtime=time.time())
+    patch = (
+        "diff --git a/parser.py b/parser.py\n--- a/parser.py\n+++ b/parser.py\n@@ -1,2 +1,3 @@\n"
+        " def parse(text):\n+    guard(text)\n     return text[0]\n"
+    )
     rows = [
         {"type": "session.start", "mode": "run", "user_task": task},
         {"type": "model.thinking_delta", "text": "Check the empty input."},
@@ -552,7 +556,7 @@ def test_load_replays_the_recorded_conversation_before_answering(
         {
             "type": "diff.updated",
             "sha": "abc1234",
-            "patch": "" if error else "+guard",
+            "patch": "" if error else patch,
             "error": error,
         },
         {"type": "session.stop", "reason": "finish_session", "verification": "passed"},

@@ -309,12 +309,11 @@ class TranscriptFold:
             return self._calls.complete_tool(event)
         if etype == "diff.updated":
             self._commits += 1
-            summary = log_line.diff_summary(event)
             sha = str(event.get("sha", ""))
             return [
                 transcript_items.TranscriptItem(
                     "commit",
-                    detail=f"{sha[:12]} · {summary}" if sha else summary,
+                    detail=" · ".join(filter(None, (sha[:12], log_line.diff_summary(event)))),
                     # An older journal may hold the hash abbreviated: then nothing copies it.
                     sha=sha if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha) else "",
                 )
