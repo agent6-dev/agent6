@@ -12,6 +12,7 @@ import pathlib
 import shutil
 import tempfile
 import termios
+import warnings
 from collections.abc import Callable, Generator, Iterator, Sequence
 from typing import Any
 
@@ -99,8 +100,17 @@ def pytest_report_to_serializable() -> Generator[None, object, object]:
     return _escape_surrogates((yield))
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_warning_recorded(warning_message: warnings.WarningMessage) -> None:
+    """Let a worker send a warning whose text is not UTF-8: a refused one ends the whole run."""
+    text = str(warning_message.message)
+    escaped = _escape_surrogates(text)
+    if escaped != text:
+        warning_message.message = str(escaped)
+
+
 def _escape_surrogates(value: object) -> object:
-    """Return a report's data with each lone surrogate in its texts written as an escape."""
+    """Return a report's or a warning's data with each lone surrogate written as an escape."""
     match value:
         case str():
             return value.encode("utf-8", "backslashreplace").decode("utf-8")

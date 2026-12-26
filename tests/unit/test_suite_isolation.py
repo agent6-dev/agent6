@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """What a test leaves in the pytest process reaches neither the operator nor the next test.
 
-A test's failure always reaches the report.
+A test's failure and its warnings always reach the report.
 """
 
 from __future__ import annotations
@@ -54,6 +54,19 @@ def test_fails_with_a_name_that_is_not_utf8():
 
 def test_passes():
     pass
+"""
+
+
+_WARNS_ABOUT_A_NAME = """\
+import warnings
+
+import pytest
+
+
+@pytest.mark.parametrize("number", range(60))
+def test_passes(number):
+    if number == 3:
+        warnings.warn("bad \\udcff name")
 """
 
 
@@ -125,6 +138,15 @@ def test_a_failure_whose_message_is_not_utf8_is_reported(tmp_path: pathlib.Path)
     assert "INTERNALERROR" not in said, said
     assert code == 1 and "1 failed, 1 passed" in said, said
     assert r"AssertionError: bad\udcff.txt" in said, said
+
+
+def test_a_warning_that_is_not_utf8_does_not_end_the_run(tmp_path: pathlib.Path) -> None:
+    """No worker could send the warning: the run ended there with exit 3 and left tests out."""
+    inner = _inner(tmp_path, _WARNS_ABOUT_A_NAME)
+    code, said = _session(tmp_path, "-n", "2", "-p", "tests.conftest", inner)
+    assert "INTERNALERROR" not in said, said
+    assert code == 0 and "60 passed, 1 warning" in said, said
+    assert r"UserWarning: bad \udcff name" in said, said
 
 
 @pytest.mark.parametrize(
