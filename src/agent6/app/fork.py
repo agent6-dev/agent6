@@ -210,8 +210,8 @@ class _ForkPlan:
         preset_from_flag: Whether the source's preset came from a flag.
         driver_from_flag: Whether the source's driver came from `--model`.
         cfg: The child's config.
-        gate: The source's pinned verify command and its origin, inherited since an
-            inferred or adopted gate has no config to derive from.
+        gate: The source's inferred or adopted gate, which no config can give again; one with no
+            command where the source ran a configured gate or none.
         worktree_git_dir: The source's recorded git grant for a fork that keeps its checkout.
         review: What the source review compares, None for any other source.
     """
@@ -364,7 +364,9 @@ def _plan_fork(
         driver_from_flag=sm.models.driver_from_flag,
         cfg=cfg,
         config_sources=effective.sources,
-        gate=sm.harness.gate,
+        gate=sm.harness.gate
+        if sm.harness.gate.command == sm.harness.gate.replay_command
+        else sessions_manifest.GateStamp(availability="pending"),
         worktree_git_dir=sm.worktree_git_dir,
         review=sm.review,
     )

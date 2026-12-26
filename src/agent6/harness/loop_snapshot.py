@@ -190,8 +190,8 @@ class SessionSnapshot(pydantic.BaseModel):
         operator_task: The words before composition; absent in old snapshots.
         base_sha: The base the run's work starts from, which `baseline_ok` describes; a resume
             whose work merged moves it.
-        verify_command: The gate the run resolved, () when gateless; a resume reuses it rather
-            than inferring again.
+        verify_command: The gate the execution ran, () when gateless; a resume tells the model
+            of another one.
         review_rejections_total: The ends the before-finish panel rejected in the run; at
             `max_rejections` it advises.
         verify_ever_passed: Whether any verify passed.

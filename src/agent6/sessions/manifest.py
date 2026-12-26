@@ -99,7 +99,7 @@ class GateStamp(pydantic.BaseModel):
     """The pinned gate and its availability for this execution.
 
     Attributes:
-        command: The pinned argv; only operator config can replace it on resume.
+        command: The pinned argv.
         source: `configured` from operator config, `inferred` from repo signals,
             `adopted` mid-run, or "" for no gate.
         availability: `ready` after resolution, `pending` before resolution, or `withheld`
@@ -111,6 +111,14 @@ class GateStamp(pydantic.BaseModel):
     command: tuple[str, ...] = ()
     source: GateSource = ""
     availability: Literal["ready", "pending", "withheld"] = "ready"
+
+    @property
+    def replay_command(self) -> tuple[str, ...]:
+        """The command a resume or a fork restores under `auto`: a guessed one, or ().
+
+        A configured one comes from the config of each command alone.
+        """
+        return self.command if self.source in ("adopted", "inferred") else ()
 
 
 class HarnessStamp(pydantic.BaseModel):

@@ -3880,7 +3880,7 @@ Source: `sessions.manifest.ModelBrief`.
 
 Source: `sessions.manifest.GateStamp`.
 
-- `command` (`tuple[str, ...]`): The pinned argv; only operator config can replace it on resume.
+- `command` (`tuple[str, ...]`): The pinned argv.
 - `source` (`Literal['', 'configured', 'inferred', 'adopted']`): `configured` from operator config, `inferred` from repo signals, `adopted` mid-run, or "" for no gate.
 - `availability` (`Literal['ready', 'pending', 'withheld']`): `ready` after resolution, `pending` before resolution, or `withheld` when this execution cannot run the command.
 

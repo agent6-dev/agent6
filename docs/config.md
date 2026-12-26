@@ -184,7 +184,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 | Field | Default | Meaning |
 |---|---|---|
-| `command` | `"auto"` | Command (argv, no shell) that checks whether a step passed; `auto` on resume reuses the recorded gate; `[]`: no gate on a run or resume, none inferred or adopted<ul><li><code>auto</code>: Inferred and printed per run, else gateless</li></ul> |
+| `command` | `"auto"` | Command (argv, no shell) that checks whether a step passed; `auto` on resume reuses the session's inferred or adopted gate; `[]`: no gate on a run or resume, none inferred or adopted<ul><li><code>auto</code>: Inferred and printed per run, else gateless</li></ul> |
 | `timeout_s` | `600.0` | Seconds before agent6 stops a verify or metric command, leaving no verdict; pytest may retry fewer tests (harness call or model's `run_verify_command`); `run_command` uses `harness.command_checkin_s` |
 | `at_start` | `false` | Run the gate once before the first turn of a fresh run to check for existing failures; needs `models.worker.verify = "finish"` or `"turn"` and `sandbox.run_commands` other than `"deny"` |
 | `retries` | `2` | How many times the harness returns a failed gate at finish to the model; `0`: end on the first failure; a gate that failed at the start gets no retries unless it passed during the run |

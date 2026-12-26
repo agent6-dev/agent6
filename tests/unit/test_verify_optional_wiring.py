@@ -438,22 +438,24 @@ def test_resume_uses_the_gate_pin_newer_than_a_crash_snapshot(
         )
         == 0
     )
-    expected_gate = ("configured-gate",) if configured else manifest_gate
+    # A gate that an earlier config named is no guess: it does not come back.
+    restored = manifest_gate if source != "configured" else ()
+    expected_gate = ("configured-gate",) if configured else restored
     assert used == [expected_gate if run_commands == "allow" else ()]
     persisted = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
     assert persisted["harness"]["gate"] == {
         "command": list(expected_gate),
-        "source": "configured" if configured else source,
+        "source": "configured" if configured else source if restored else "",
         "availability": "withheld" if expected_gate and run_commands == "deny" else "ready",
     }
 
 
-def test_a_withheld_resumed_execution_is_not_regated_by_the_snapshot(
+def test_a_withheld_resumed_execution_is_not_regated_by_the_restored_gate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The drop must have the last word at execution start.
 
-    With commands withheld, the snapshot-reuse block ran AFTER drop_gate_if_unrunnable and handed
+    With commands withheld, the block that restores the gate ran AFTER the drop and handed
     the dropped gate straight back: the execution resumed gated-but-unwinnable, printed two
     contradictory preamble lines, committed nothing all execution, and exited 4 over a gate that
     never ran.
@@ -470,7 +472,13 @@ def test_a_withheld_resumed_execution_is_not_regated_by_the_snapshot(
     session_dir.mkdir(parents=True)
     (session_dir / "manifest.json").write_text(
         json.dumps(
-            {"version": 0, "session_id": "withheld-AAAA11", "mode": "run", "user_task": "t"}
+            {
+                "version": 0,
+                "session_id": "withheld-AAAA11",
+                "mode": "run",
+                "user_task": "t",
+                "harness": {"gate": {"command": ["pytest", "-q"], "source": "inferred"}},
+            }
         ),
         encoding="utf-8",
     )
@@ -1072,7 +1080,12 @@ def test_a_gate_withheld_on_resume_is_one_clipped_line(
                 "session_id": "withheld-AAAA11",
                 "mode": "run",
                 "user_task": "t",
-                "harness": {"gate": {"command": list(gate), "source": "configured"}},
+                "harness": {
+                    "gate": {
+                        "command": list(gate),
+                        "source": "configured" if configured else "inferred",
+                    }
+                },
             }
         ),
         encoding="utf-8",

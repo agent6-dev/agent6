@@ -370,8 +370,8 @@ class VerifyConfig(pydantic.BaseModel):
         default="auto",
         description=(
             "Command (argv, no shell) that checks whether a step passed; `auto` on resume "
-            "reuses the recorded gate; `[]`: no gate on a run or resume, none inferred or "
-            "adopted"
+            "reuses the session's inferred or adopted gate; `[]`: no gate on a run or resume, "
+            "none inferred or adopted"
         ),
     )
     # Matches the jail's general 600s; a bench with a 2s gate detects a runaway edit sooner at 30.

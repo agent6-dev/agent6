@@ -49,12 +49,15 @@ def replay_gate(
     events: event_log.EventSink,
     reporter: app_reporter.Reporter,
 ) -> config_model.Config:
-    """Run a resumed execution's gate step: reuse the run's gate, then pin what it runs with.
+    """Run a resumed execution's gate step: restore a guessed gate, then pin what it runs with.
+
+    A config that names a gate, or `[]` for none, wins. Under `auto` the session's inferred or
+    adopted gate comes back; with neither the execution starts with no gate.
 
     Args:
         cfg: The config with the execution's own gate, when it configures one.
         layout: The session's directory layout.
-        snapshot: The run's last snapshot, which names the gate before any pin resolved.
+        snapshot: The run's last snapshot, whose gate a fork that has pinned none came from.
         events: The run's event sink.
         reporter: Receives the reuse and change notes.
 
@@ -64,29 +67,28 @@ def replay_gate(
     pinned = sessions_manifest.GateStamp(availability="pending")
     with contextlib.suppress(sessions_manifest.ManifestError, OSError):
         pinned = sessions_manifest.read_manifest(layout.session_dir).harness.gate
-    # A resolved pin outranks a snapshot that predates adoption or un-adoption.
-    replayed = pinned.command if pinned.availability != "pending" else snapshot.verify_command
     execution_configured = not cfg.harness.verify.auto
-    reused = not execution_configured and bool(replayed)
-    if reused:
+    replayed = () if execution_configured else pinned.replay_command
+    if replayed:
         cfg = cfg.with_verify_command(replayed)
     # Dropped last when commands are withheld, so nothing hands the gate back.
     cfg, withheld = session_prepare.settle_gate(
         cfg,
         layout,
-        source="configured" if execution_configured else pinned.source or "inferred",
+        source="configured" if execution_configured else pinned.source,
         events=events,
         reporter=reporter,
     )
     # A withheld gate is neither a reuse nor a change.
-    if reused and not withheld:
+    if replayed and not withheld:
         reporter.note(f"reusing this run's verify command: {preflight.gate_text(replayed)}")
-    # The manifest says which gate this execution used.
-    if pinned.command != cfg.harness.verify.argv and not withheld:
+    # A resolved pin outranks a snapshot that predates adoption or un-adoption.
+    was = pinned.command if pinned.availability != "pending" else snapshot.verify_command
+    if was != cfg.harness.verify.argv and not withheld:
         # Both directions: the frozen system prompt names the old gate either way.
         reporter.note(
             "this run's verify gate changed:"
-            f" was {preflight.gate_text(pinned.command)},"
+            f" was {preflight.gate_text(was)},"
             f" now {preflight.gate_text(cfg.harness.verify.argv)}"
         )
     return cfg

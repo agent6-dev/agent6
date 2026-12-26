@@ -7,16 +7,20 @@ Every viewer, the baseline check and the next execution read the gate from here.
 
 from __future__ import annotations
 
+import json
 import pathlib
 
 import pytest
 
+from agent6 import paths
 from agent6.app import reporter as app_reporter
 from agent6.app import stamps
 from agent6.config import model as config_model
 from agent6.sessions import event_log, journal_gates
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
+from agent6.ui.cli import entry
+from tests import child_env, launch_env
 
 
 def _layout(tmp_path: pathlib.Path) -> sessions_layout.SessionLayout:
@@ -125,6 +129,98 @@ def test_a_fork_inherits_the_gate_its_source_was_judged_by(tmp_path: pathlib.Pat
     pinned = sessions_manifest.read_manifest(dst.session_dir).harness
     assert pinned.gate.command == ("pytest", "-q")
     assert pinned.gate.source == "adopted"
+
+
+def _run_once(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    source: sessions_manifest.GateSource,
+) -> pathlib.Path:
+    """Run a session to its end under a gate from one source; return its directory.
+
+    A `--config` file names the configured one; a guess is stamped as the run leaves it.
+    """
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+    config = paths.global_config_path()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
+        '[models.default]\nmodel = "p/m"\n[review]\nwhen = "never"\n'
+        '[sandbox]\nisolation = "none"\nrun_commands = "allow"\n'
+        f'[git.worktree]\nbase_dir = "{tmp_path / "clones"}"\n'
+    )
+    gate = tmp_path / "gate.toml"
+    gate.write_text('[harness.verify]\ncommand = ["true"]\n')
+    flags = ["--config", str(gate)] if source == "configured" else []
+    assert entry.main(["run", "--session-id", "first-AAAAAA", *flags, "Inspect it"]) == 0
+    session = sessions_layout.SessionLayout(paths.state_dir(repo), "first-AAAAAA").session_dir
+    if source != "configured":
+        stamps.stamp_verify_gate(
+            session, sessions_manifest.GateStamp(command=("true",), source=source)
+        )
+        snapshot = json.loads((session / "loop_state.json").read_text())
+        for path in (session / "loop_state.json", *session.glob("checkpoints/*.json")):
+            path.write_text(json.dumps(snapshot | {"verify_command": ["true"]}))
+    return session
+
+
+@pytest.mark.parametrize("way", ["resume", "fork"])
+@pytest.mark.parametrize("source", ["configured", "inferred", "adopted"])
+def test_a_later_start_restores_only_a_gate_that_agent6_guessed(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    source: sessions_manifest.GateSource,
+    way: str,
+) -> None:
+    """The gate a `--config` file named for one command ran in each later one, without the file."""
+    with launch_env.scripted_provider() as (url, calls):
+        session = _run_once(tmp_path, monkeypatch, url, source)
+        capsys.readouterr()
+        if way == "fork":
+            entry.main(["fork", session.name, "--session-id", "fork-AAAAAA", "--no-run"])
+            session = session.with_name("fork-AAAAAA")
+            held = sessions_manifest.read_manifest(session).harness.gate
+            assert held.source == ("" if source == "configured" else source)
+        entry.main(["resume", session.name, "--steer", "more"])
+    said = capsys.readouterr().err.splitlines()
+    told = json.dumps(calls[-1]["messages"])
+    gate = sessions_manifest.read_manifest(session).harness.gate
+    swapped = (
+        "This run's verify gate changed between executions: it was `true`, it is now `none`."
+        " The instructions above still name the old one."
+    )
+    if source == "configured":
+        assert (gate.command, gate.source) == ((), "")
+        assert "[agent6] this run's verify gate changed: was true, now none" in said
+        assert swapped in told
+    else:
+        assert (gate.command, gate.source) == (("true",), source)
+        assert "[agent6] reusing this run's verify command: true" in said
+        assert "changed between executions" not in told
+        assert not [line for line in said if "verify gate changed" in line]
+
+
+@pytest.mark.parametrize("way", ["resume", "fork"])
+@pytest.mark.parametrize("named", [["test", "-d", "."], []], ids=["command", "none"])
+def test_a_gate_in_the_config_of_the_moment_outranks_a_guess(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, named: list[str], way: str
+) -> None:
+    """A guess comes back under `auto` alone: a command, or `[]` for no gate, replaces it."""
+    with launch_env.scripted_provider() as (url, _calls):
+        session = _run_once(tmp_path, monkeypatch, url, "inferred")
+        config = tmp_path / "moment.toml"
+        config.write_text(f"[harness.verify]\ncommand = {json.dumps(named)}\n")
+        argv = [way, session.name, "--steer", "more", "--config", str(config)]
+        if way == "fork":
+            argv += ["--session-id", "fork-AAAAAA"]
+            session = session.with_name("fork-AAAAAA")
+        entry.main(argv)
+    gate = sessions_manifest.read_manifest(session).harness.gate
+    assert (list(gate.command), gate.source) == (named, "configured" if named else "")
 
 
 def test_nothing_runs_a_second_gate_at_the_end_of_a_run(tmp_path: pathlib.Path) -> None:
