@@ -209,12 +209,26 @@ class Sessions:
         Raises:
             RpcError: The directory's config does not load; the block does not run.
         """
-        try:
-            cfg = layer.load_effective(cwd, self.config_paths).config
-        except validation.ConfigError as exc:
-            raise rpc.RpcError(rpc.INTERNAL_ERROR, str(exc)) from exc
+        cfg = self._load_config(cwd)
         with git_policy.use(session_setup.git_ops_policy(cfg)):
             yield cfg
+
+    def _load_config(self, cwd: pathlib.Path) -> config_model.Config:
+        """Return the directory's effective config.
+
+        Args:
+            cwd: The directory.
+
+        Returns:
+            The config.
+
+        Raises:
+            RpcError: It does not load.
+        """
+        try:
+            return layer.load_effective(cwd, self.config_paths).config
+        except validation.ConfigError as exc:
+            raise rpc.RpcError(rpc.INTERNAL_ERROR, str(exc)) from exc
 
     def _opening(
         self, params: dict[str, Any], version: int, *, declared: tuple[str, ...]
@@ -321,9 +335,8 @@ class Sessions:
         ranked: list[tuple[float, dict[str, Any]]] = []
         for cwd in cwds:
             state_dir = self.state_dir_for(cwd)
-            with self.git_under_config(cwd):
-                rows, _winners = listing.rows_for(cwd, listing.session_dirs(state_dir, (bucket,)))
-            for row in history.flat(rows):
+            self._load_config(cwd)  # an open repository whose config does not load refuses
+            for row in _recorded_rows(state_dir):
                 saved = sessions_layout.SessionLayout(
                     state_dir, row.summary.session_id, subdir=bucket
                 )
@@ -420,10 +433,7 @@ class Sessions:
         session = self._recorded(cwd, params)
         state_dir = self.state_dir_for(session.cwd)
         saved = session.layout(state_dir)
-        with self.git_under_config(session.cwd):
-            rows, _winners = listing.rows_for(
-                session.cwd, listing.session_dirs(state_dir, (kinds.session_bucket(ACP_MODE),))
-            )
+        rows = _recorded_rows(state_dir)
         setup = self._register(session, params, version, servers)
         if replay:
             updates.replay(
@@ -434,9 +444,7 @@ class Sessions:
                 notify=lambda update: notify(session.acp_id, update),
             )
             notify(session.acp_id, model.ReplayComplete())
-        row = next(
-            (r for r in history.flat(rows) if r.summary.session_id == session.session_id), None
-        )
+        row = next((r for r in rows if r.summary.session_id == session.session_id), None)
         if row is None:
             row = listing.ListingRow(listing.summarize_session_dir(saved.session_dir))
         notify(session.acp_id, history.info(row, saved.session_dir))
@@ -662,6 +670,21 @@ class Sessions:
         if not out.ok:
             # A notification has no reply: stderr is the one channel left.
             print(f"[agent6] {out.message}", file=sys.stderr)
+
+
+def _recorded_rows(state_dir: pathlib.Path) -> list[listing.ListingRow]:
+    """Return a repository's runs and their children, each once, in listing order.
+
+    No reply has a field for the unmerged mark, so the rows are read without git.
+
+    Args:
+        state_dir: The repository's state dir.
+
+    Returns:
+        The rows.
+    """
+    dirs = listing.session_dirs(state_dir, (kinds.session_bucket(ACP_MODE),))
+    return history.flat(listing.nested_rows(listing.summarize_session_dir(d) for d in dirs))
 
 
 def _replays(params: dict[str, Any]) -> bool:

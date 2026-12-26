@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import subprocess
 import threading
 import time
 from typing import Any
@@ -16,8 +17,10 @@ from typing import Any
 import pytest
 
 from agent6 import kinds, paths
+from agent6.app import preflight
 from agent6.sessions import ipc_approvals, process
-from agent6.ui.acp import runner
+from agent6.ui.acp import model as acp_model
+from agent6.ui.acp import rpc, runner
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
 from tests import review_helpers
@@ -664,6 +667,56 @@ def test_resume_refusal_uses_the_modes_article(
         _msg(1, "session/resume", cwd=str(cwd), sessionId=saved.name) + b"\n", _sessions(None)
     )
     assert reply["error"]["message"] == f"{saved.name} is {article}; an editor resumes runs"
+
+
+def test_list_and_resume_start_no_git_past_the_workspace_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both requests read every run ref for the unmerged marks, which no ACP row carries."""
+    cwd = _repo(tmp_path)
+    saved = _record(cwd, "run-AAAAAA", "task", mtime=1_700_000_000.0)
+    child = {"parallel": {"parent": saved.name, "group": "g", "number": 1}}
+    _record(cwd, "run-BBBBBB", "child task", mtime=1_700_000_600.0, extra=child)
+    started: list[object] = []
+    check, start = preflight.git_repo_refusal, subprocess.Popen.__init__
+
+    def checked(root: pathlib.Path) -> str | None:
+        refusal = check(root)
+        assert started, "the workspace check itself runs git"
+        started.clear()
+        return refusal
+
+    def recorded(self: subprocess.Popen[Any], args: Any, *rest: Any, **kw: Any) -> None:
+        started.append(args)
+        start(self, args, *rest, **kw)
+
+    monkeypatch.setattr(preflight, "git_repo_refusal", checked)
+    monkeypatch.setattr(subprocess.Popen, "__init__", recorded)
+    sessions, sent = _sessions(None), list[Any]()
+    # The parent's row carries its child's later activity, and the child is not reopened.
+    row = {"sessionId": saved.name, "cwd": str(cwd), "title": "task"}
+    rows = {"sessions": [row | {"updatedAt": "2023-11-14T22:23:20+00:00"}]}
+    assert sessions.list({"cwd": str(cwd)}) == rows and started == []
+    request = {"sessionId": saved.name, "cwd": str(cwd)}
+    sessions.resume(request, notify=lambda _sid, update: sent.append(update))
+    assert sent[0] == acp_model.SessionInfoUpdate("task", "2023-11-14T22:23:20+00:00")
+    assert started == []
+    assert sessions.list({}) == rows and started == []
+
+
+def test_list_without_cwd_refuses_an_open_repository_whose_config_does_not_load(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The listing needs no config; one that does not load is still said, not passed over."""
+    cwd = _repo(tmp_path)
+    sessions = _sessions(None)
+    sessions.new({"cwd": str(cwd)})
+    config = paths.repo_config_path(cwd)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("[nope]\nx = 1\n", encoding="utf-8")
+    with pytest.raises(rpc.RpcError, match="nope") as refused:
+        sessions.list({})
+    assert refused.value.code == rpc.INTERNAL_ERROR
 
 
 def test_list_without_cwd_only_includes_open_repositories(tmp_path: pathlib.Path) -> None:
