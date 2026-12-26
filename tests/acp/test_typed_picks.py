@@ -203,13 +203,19 @@ def test_a_line_between_two_prompts_picks_as_the_option_does(
     for line, why in (
         ("/model tiny", '"tiny": no such role (roles: '),
         ("/effort hi", "'hi': /effort takes auto, off, low, medium, high, xhigh or max"),
-        ("/preset quick", "/preset is not available over ACP, which has no preset option: "),
-        ("/preset", "/preset is not available over ACP, which has no preset option: "),
     ):
         error = editor.prompt(line)[-1]["error"]
         assert error["code"] == -32602 and error["message"].startswith(why)
-    assert error["message"].endswith(f"agent6 resume {editor.session_id} --preset NAME")
+    refusal = (
+        "/preset is not available over ACP, which has no preset option: set agent6.preset in the"
+        " config"
+    )
+    for line in ("/preset quick", "/preset"):  # no run is recorded that a resume could take
+        assert editor.prompt(line)[-1]["error"] == {"code": -32602, "message": refusal}
     editor.prompt("Inspect it")
+    resume = f"{refusal}, or run agent6 resume {editor.run_dir().name} --preset "
+    for line, name in (("/preset", "NAME"), ("/preset quick", "quick")):
+        assert editor.prompt(line)[-1]["error"]["message"] == resume + name
     editor.prompt("/model reviewer")
     editor.prompt("Go on")
     editor.prompt("And again")

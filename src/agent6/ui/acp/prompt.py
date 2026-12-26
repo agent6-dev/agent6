@@ -397,12 +397,14 @@ def pick(
         return False
     name, value = typed
     if name == "preset":
-        raise rpc.RpcError(
-            rpc.INVALID_PARAMS,
+        refusal = (
             "/preset is not available over ACP, which has no preset option: set agent6.preset in"
-            f" the config, or run agent6 resume {session.session_id or session.acp_id}"
-            f" --preset {value or 'NAME'}",
+            " the config"
         )
+        if session.recorded(state_dir):
+            resume = f"agent6 resume {session.session_id} --preset {value or 'NAME'}"
+            refusal += f", or run {resume}"
+        raise rpc.RpcError(rpc.INVALID_PARAMS, refusal)
     session_dir = session.layout(state_dir).session_dir
     if session.is_running():
         _require_steerable(session)

@@ -343,6 +343,7 @@ def test_a_pick_typed_during_a_run_is_a_request_and_no_message(
         wire.collect(lambda f: f.get("id") == 3)
         assert started.wait(timeout=5.0)
         session_dir = sessions_layout.SessionLayout(paths.state_dir(cwd), session).session_dir
+        (session_dir / "manifest.json").write_text('{"version": 0, "mode": "run"}')
         frames: list[Frame] = []
         for req_id, line in enumerate(("/model small", "/Effort high"), start=4):
             wire.prompt(session, line, req_id=req_id)
