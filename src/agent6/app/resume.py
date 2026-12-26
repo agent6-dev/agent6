@@ -30,6 +30,7 @@ from agent6.app import frontend as app_frontend
 from agent6.app import reporter as app_reporter
 from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
+from agent6.config import layer_data
 from agent6.config import model as config_model
 from agent6.harness import loop_snapshot
 from agent6.harness.prompt import repo_context
@@ -197,6 +198,7 @@ def resume_task(
     model: str = "",
     effort: kinds.EffortSetting | None = None,
     merge_from: str = "",
+    _child_config: layer_data.EffectiveConfig | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> int:
     """Resume a paused or crashed session from its snapshot.
@@ -228,6 +230,7 @@ def resume_task(
         effort: The reasoning effort this execution's role runs at; None keeps the config's.
         merge_from: A branch to merge into the run's chain before the first turn, its
             conflicts left as markers for the run to resolve; "" merges nothing.
+        _child_config: The snapshot the continuing child's Git preflight used.
         reporter: Receives every refusal and note.
 
     Returns:
@@ -278,6 +281,7 @@ def resume_task(
                 snapshot,
                 carried,
                 config_paths=config_paths,
+                _child_config=_child_config,
                 frontend=frontend,
                 from_next_prompt=from_next_prompt,
                 tui=tui,

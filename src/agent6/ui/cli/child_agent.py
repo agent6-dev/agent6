@@ -135,10 +135,6 @@ def main(*, reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER) -> in
     os.environ["AGENT6_CHILD"] = "1"
     os.environ["AGENT6_DETACHED_AWAY"] = launch.away
     os.chdir(launch.worktree)
-    # The clone is recorded when its commands could write its `.git`: git there needs its jail.
-    session_setup.defer_git_ops_policy(launch.worktree, (launch.config,))
-    if not preflight.require_git_repo(launch.worktree, reporter=reporter):
-        return 2
     budget = (
         session_setup.BudgetOverrides(
             max_usd=launch.allowance.usd,
@@ -162,6 +158,9 @@ def main(*, reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER) -> in
     except validation.ConfigError as exc:
         reporter.error(str(exc))
         return 2
+    # The marked snapshot sets the clone's git policy before its first git operation.
+    if not preflight.require_git_repo(launch.worktree, reporter=reporter):
+        return 2
     cfg = child_launch.apply_limits(effective.config, launch.limits)
     bucket = sessions_layout.bucket_dir(launch.record_state, kinds.session_bucket(mode))
     session_dir = bucket / launch.session_id
@@ -184,6 +183,7 @@ def main(*, reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER) -> in
                 force=False,
                 started_at=started_at,
                 execution_id=execution,
+                _child_config=effective,
                 budget_overrides=budget,
                 sandbox_overrides=sandbox,
                 steer=f"{operator_bridge.PARENT_STEERING}\n{launch.continuation}",

@@ -297,6 +297,7 @@ def load_session_config(
     config_paths: tuple[pathlib.Path, ...],
     *,
     mode: str,
+    _child_config: layer_data.EffectiveConfig | None = None,
     preset: str = "",
     budget_overrides: BudgetOverrides | None = None,
     sandbox_overrides: SandboxOverrides | None = None,
@@ -309,6 +310,7 @@ def load_session_config(
         cwd: The workspace.
         config_paths: The `--config` files the effective config is read under.
         mode: The session mode.
+        _child_config: The snapshot the continuing child's Git preflight used.
         preset: The preset to apply.
         budget_overrides: The `--max-*` flags.
         sandbox_overrides: The sandbox and approval flags, landing last.
@@ -322,13 +324,12 @@ def load_session_config(
         ConfigError: The layers do not load, a flag fails validation, or the role cannot run.
     """
     envelope = child_launch.read()
-    effective = (
-        child_snapshot.load(
-            cwd, child_snapshot.marked_path(config_paths, envelope.config), preset=preset
-        )
-        if envelope is not None
-        else layer.load_effective(cwd, config_paths, preset=preset)
-    )
+    if envelope is not None:
+        path = child_snapshot.marked_path(config_paths, envelope.config)
+        # Resume replays the recorded route and caps over the same private snapshot.
+        effective = _child_config or child_snapshot.load(cwd, path, preset=preset)
+    else:
+        effective = layer.load_effective(cwd, config_paths, preset=preset)
     cfg = effective.config
     apply_git_ops_policy(cfg)
     sources: dict[str, str] = {}

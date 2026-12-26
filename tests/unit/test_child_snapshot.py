@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import tomllib
+from unittest import mock
 
 import pytest
 
@@ -12,9 +13,11 @@ from agent6 import child_records, kinds, paths
 from agent6.app import worktrees
 from agent6.app.parallel import launch as child_launch
 from agent6.app.session import setup as session_setup
-from agent6.config import harness_config, validation
+from agent6.config import child_snapshot, harness_config, validation
 from agent6.config import model as config_model
-from tests import launch_env
+from agent6.ui.cli import child_agent
+from agent6.vcs.git import policy as git_policy
+from tests import child_env, launch_env
 
 
 @pytest.fixture
@@ -218,6 +221,42 @@ def test_only_internal_snapshot_discards_global_model_contributions(
     assert "sandbox.home" not in effective.explicit_leaves
     assert effective.config.budget.max_usd == 3.5
     assert effective.sources["budget.max_usd"] == f"flag ({path})"
+
+
+def test_child_git_preflight_uses_the_same_snapshot_as_the_worker(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git preflight inherited the global temperature the worker had cleared."""
+    repo, clone = short_repo / "origin", short_repo / "clone"
+    child_env.init_repo(repo)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", "deny")
+    global_path = paths.global_config_path()
+    global_path.parent.mkdir(parents=True, exist_ok=True)
+    global_path.write_text("[models.worker]\ntemperature = 0.7\n")
+    with launch_env.scripted_provider() as (url, calls):
+        path, launch = child_env.launch_worker(repo, clone, child_env.config(url), monkeypatch)
+        temperatures: list[float | None] = []
+        policy = session_setup.git_ops_policy
+
+        def observe(cfg: config_model.Config) -> git_policy.GitPolicy:
+            worker = cfg.models.resolve("worker")
+            assert worker is not None
+            temperatures.append(worker.temperature)
+            return policy(cfg)
+
+        monkeypatch.setattr(session_setup, "git_ops_policy", observe)
+        for continuation in ("", "finish"):
+            if continuation:
+                child_launch.write(
+                    path.parent, launch.model_copy(update={"continuation": continuation})
+                )
+            temperatures.clear()
+            with mock.patch.object(child_snapshot, "load", wraps=child_snapshot.load) as load:
+                assert child_agent.main() == 0
+                assert temperatures and set(temperatures) == {None}, temperatures
+                load.assert_called_once()
+    assert len(calls) == 2 and all("temperature" not in body for body in calls)
 
 
 @pytest.mark.parametrize("temperature", [None, 0.0, 0.6])

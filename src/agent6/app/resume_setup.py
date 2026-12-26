@@ -59,6 +59,7 @@ def load_config(
     target: resume_record.ResumeTarget,
     config_paths: tuple[pathlib.Path, ...],
     *,
+    _child_config: layer_data.EffectiveConfig | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
     effort: kinds.EffortSetting | None,
@@ -69,6 +70,7 @@ def load_config(
     Args:
         target: The session.
         config_paths: The `--config` files.
+        _child_config: The snapshot the continuing child's Git preflight used.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
         effort: The reasoning effort of this execution's role.
@@ -87,6 +89,7 @@ def load_config(
             config_paths,
             mode=target.mode,
             preset=preset or target.manifest.harness.replay_preset,
+            _child_config=_child_config,
             budget_overrides=target.budget,
             sandbox_overrides=sandbox_overrides,
             model=target.route,
@@ -225,6 +228,7 @@ def resume_start(
     snapshot: loop_snapshot.SessionSnapshot,
     carried: resume_questions.CarriedQuestions,
     *,
+    _child_config: layer_data.EffectiveConfig | None = None,
     from_next_prompt: bool = False,
     config_paths: tuple[pathlib.Path, ...],
     frontend: app_frontend.SessionFrontend,
@@ -241,6 +245,7 @@ def resume_start(
         target: The session.
         snapshot: The run's last snapshot, for the questions it already delivered.
         carried: The questions the journal carries over.
+        _child_config: The snapshot the continuing child's Git preflight used.
         from_next_prompt: Whether to keep this terminal command's grants.
         config_paths: The `--config` files.
         frontend: The surface's seam.
@@ -262,6 +267,7 @@ def resume_start(
     effective = load_config(
         target,
         config_paths,
+        _child_config=_child_config,
         sandbox_overrides=sandbox_overrides,
         preset=preset,
         effort=effort,
