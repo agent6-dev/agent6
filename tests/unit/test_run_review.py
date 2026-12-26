@@ -462,6 +462,7 @@ def test_a_parents_answer_is_none_of_the_operators(repo: pathlib.Path) -> None:
 @dataclasses.dataclass
 class _FakeProvider:
     response_text: str = "## Outcome\nfinished green"
+    stop_reason: str = "end_turn"
     raise_error: bool = False
     last_system: str = ""
     last_user: str = ""
@@ -482,7 +483,7 @@ class _FakeProvider:
         return provider_types.ProviderResponse(
             text=self.response_text,
             tool_uses=(),
-            stop_reason="end_turn",
+            stop_reason=self.stop_reason,
             input_tokens=10,
             output_tokens=5,
             cache_read_tokens=0,
@@ -511,6 +512,24 @@ def test_run_review_hands_the_record_and_agents_md_to_the_reviewer() -> None:
         review_recap.review_digest(_FakeProvider(raise_error=True), digest="x")  # pyrefly: ignore[bad-argument-type]
     with pytest.raises(review_recap.RunReviewError, match="empty"):
         review_recap.review_digest(_FakeProvider(response_text="  "), digest="x")  # pyrefly: ignore[bad-argument-type]
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "reason"),
+    [
+        ("length", "the reviewer's reply ended on the output cap"),
+        (
+            "model_context_window_exceeded",
+            "the reviewer's reply ended at the end of the context window",
+        ),
+    ],
+)
+def test_a_cut_run_review_is_no_review(stop_reason: str, reason: str) -> None:
+    """The half that arrived was saved as the review."""
+    cut = _FakeProvider(stop_reason=stop_reason)
+    with pytest.raises(review_recap.RunReviewError) as refused:
+        review_recap.review_digest(cut, digest="x")  # pyrefly: ignore[bad-argument-type]
+    assert str(refused.value) == reason
 
 
 def _reviewer_config() -> config_model.Config:

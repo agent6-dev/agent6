@@ -105,14 +105,29 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
     assert deadlines == [1000 + window] * 5
 
 
-def test_real_panel_runs_bound_reviewer_sessions(short_repo: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    ("case", "error", "requests", "end"),
+    [
+        ("tools", "no verdict within 3 turns", 3, "max_turns"),
+        (
+            "truncated",
+            "output hit the cap mid-answer (stop_reason=length, 20 output tokens); raise max_tokens"
+            " or use a model with more output headroom",
+            1,
+            "reply_cut",
+        ),
+    ],
+)
+def test_real_panel_runs_bound_reviewer_sessions(
+    short_repo: pathlib.Path, case: str, error: str, requests: int, end: str
+) -> None:
     from agent6.harness.review import panel as review_panel
     from agent6.viewmodel import receipt
 
     repo = short_repo / "origin"
     child_env.init_repo(repo)
     directory = child_env.create_record(repo, "parent")
-    with review_traces.server("tools") as (url, calls):
+    with review_traces.server(case) as (url, calls):
         cfg = child_env.config(url)
         meter = budget.BudgetTracker(max_usd=10, max_tokens_fallback=1000, max_plan_points=20)
         executor = child_env.dispatcher(repo, directory, cfg, meter)
@@ -132,8 +147,8 @@ def test_real_panel_runs_bound_reviewer_sessions(short_repo: pathlib.Path) -> No
             tools=("apply_edit", "finish_session", "parallel", "read_file", "run_command"),
         )
     assert result.abstaining_reviewer_count == 1 and result.per_reviewer[0].verdict == "abstain"
-    assert result.per_reviewer[0].error == "no verdict within 3 turns"
-    assert len(calls) == 3
+    assert result.per_reviewer[0].error == error
+    assert len(calls) == requests
     # A reviewer's reply has the output limit every session's has.
     assert {c["max_tokens"] for c in calls} == {16384}
     # The parent's list, within the reviewer mode's surface: no edit, no child, no finish tool.
@@ -144,8 +159,8 @@ def test_real_panel_runs_bound_reviewer_sessions(short_repo: pathlib.Path) -> No
     record = completion.read_completion(directory.parent.parent / "reviewers" / child.session_id)
     assert record is not None and record.review_binding is not None
     assert record.review_binding.panel_id == "test"
-    assert record.stop_reason == "max_turns" and record.asked_for_tools
-    assert record.text == review_traces.PASS
+    assert (record.stop_reason, record.asked_for_tools) == (end, end == "max_turns")
+    assert record.text == review_traces.response(case, requests)[0]
     assert result.per_reviewer[0].session_id == child.session_id
     assert (repo / "README.md").read_text() == "base\nchanged\n"
 

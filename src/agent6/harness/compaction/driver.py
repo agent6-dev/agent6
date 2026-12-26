@@ -587,7 +587,11 @@ def distill_gists(
         context.log(f"  gist distillation failed: {exc}; eliding without gists")
         context.emit(journal_context.CompactGistFailed(error=str(exc)[:200]))
         return {}
-    return compaction_elision.parse_gist_lines(resp.text or "", paths=[r.path for r in requests])
+    text = resp.text or ""
+    if provider_types.cut_by(resp.stop_reason) is not None:
+        # The last line can hold half a gist.
+        text = text.rpartition("\n")[0]
+    return compaction_elision.parse_gist_lines(text, paths=[r.path for r in requests])
 
 
 def write_summary(

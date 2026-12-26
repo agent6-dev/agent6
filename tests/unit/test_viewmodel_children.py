@@ -985,6 +985,18 @@ def test_a_reviewer_has_a_child_row_and_its_verdict(tmp_path: pathlib.Path) -> N
     # The record still names the reviewer, found in its own bucket, for the panel's surfaces.
     (child,) = vm_children.children_of(parent)
     assert child.source == "panel" and child.launched and child.settled
+    # A judge's cut reply ranks nothing, so the row shows no order of it.
+    completion.write_completion(
+        reviewer_dir,
+        completion.CompletionRecord(
+            text='{"order":["b","a"],"summary":"b covers both cases"}',
+            stop_reason="reply_cut",
+            output_tokens=10,
+            calls=1,
+        ),
+    )
+    (row,) = wire.manifest_header(parent)["children"]
+    assert (tuple(row["verdict_order"]), row["verdict_summary"]) == ((), "")
     text = receipt.render(receipt.read_receipt(parent, tmp_path))
     roster = text.partition("\nChildren\n")[2].partition("\nHow to revert")[0]
     assert f"run-abc-rpanel reviewer 1: {reviewer_id}" in roster

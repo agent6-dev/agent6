@@ -15,13 +15,16 @@ from unittest import mock
 
 import pytest
 
-from agent6 import directive, paths
+from agent6 import directive, kinds, paths
 from agent6.harness import loop_drive, loop_snapshot, operator_bridge, quiet_turns
+from agent6.harness.compaction import driver, elision
 from agent6.providers import provider_types
-from agent6.sessions import event_log
+from agent6.sessions import completion, event_log
 from agent6.ui.cli import entry
 from tests import child_env, provider_endpoint
+from tests.unit import test_compaction_writers as compaction_env
 from tests.unit import test_harness as harness_env
+from tests.unit import test_reviewer_session as reviewer_env
 from tests.unit import test_went_quiet_nudge as quiet_env
 from tests.unit.turn_context import turn_context
 
@@ -310,6 +313,75 @@ def test_a_closing_text_holds_the_cut_replies_directly_before_it(tmp_path: pathl
     """An early prose turn that is returned to the model ends the chain."""
     ran = _run(tmp_path, _cut("One"), _DONE, _DONE, _cut("Two"), quiet_env._resp_text("Three"))
     assert (ran.result.reason, ran.result.summary) == ("silent_finish", "Two\n\nThree")
+
+
+# --- a bounded session -------------------------------------------------------------------------
+
+
+def _bounded(
+    tmp_path: pathlib.Path, *replies: provider_types.ProviderResponse
+) -> tuple[loop_snapshot.SessionResult, completion.CompletionRecord, mock.MagicMock, list[str]]:
+    """Drive a reviewer session and return its end, its record, its provider and its log."""
+    repo, leaf = tmp_path / "repo", tmp_path / "leaf"
+    reviewer_env._init_repo(repo)
+    provider = mock.MagicMock()
+    provider.call.side_effect = replies
+    contract = kinds.ConversationContract(
+        system="Review it.", opening="+x", max_turns=5, allowed_tools=("read_file",)
+    )
+    wf, _dispatcher = reviewer_env._harness(repo, leaf, provider, contract)
+    lines: list[str] = []
+    wf.logger = lines.append
+    result = wf.run("review")
+    record = completion.read_completion(leaf)
+    assert record is not None
+    return result, record, provider, lines
+
+
+@_STOPS
+def test_a_bounded_session_ends_at_once_on_a_cut_reply(tmp_path: pathlib.Path, stop: str) -> None:
+    """It ended as `answered`, so its half reply counted as the answer."""
+    text = '{"findings": []}'
+    result, record, provider, lines = _bounded(tmp_path, _cut(text, stop), _DONE)
+    assert (result.completed, result.reason, result.summary) == (False, "reply_cut", text)
+    assert (record.text, record.stop_reason) == (text, "reply_cut")
+    assert (record.response_stop_reason, record.asked_for_tools) == (stop, False)
+    assert provider.call.call_count == 1
+    assert lines[-1] == "[agent6] LOOP: reply_cut at turn 1"
+
+
+def test_a_bounded_session_goes_on_after_a_complete_call_of_a_cut_reply(
+    tmp_path: pathlib.Path,
+) -> None:
+    read = _call("read_file", "length", path="README.md")
+    result, record, provider, _lines = _bounded(tmp_path, read, _DONE)
+    assert (result.reason, record.text) == ("answered", "done")
+    _reply, after = _after_reply(provider.call.call_args.kwargs["messages"])
+    assert [block["type"] for block in after["content"]] == ["tool_result", "text"]
+    assert _texts(after) == [_OUTPUT]
+
+
+# --- a side call -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "stop", "gists"),
+    [
+        ("a.py: parses\nb.py: wri", "end_turn", {"a.py": "parses", "b.py": "wri"}),
+        ("a.py: parses\nb.py: wri", "length", {"a.py": "parses"}),
+        ("a.py: parses\nb.py: wri", "model_context_window_exceeded", {"a.py": "parses"}),
+        ("a.py: parses\nb.py: writes\n", "length", {"a.py": "parses", "b.py": "writes"}),
+        ("a.py: par", "length", {}),
+    ],
+    ids=["whole", "the cap", "the window", "cut after a line", "one line"],
+)
+def test_a_cut_gist_reply_loses_its_unfinished_line(
+    text: str, stop: str, gists: dict[str, str]
+) -> None:
+    helper = compaction_env.Writer(compaction_env.response(text, stop_reason=stop))
+    context = compaction_env.context(helper, helper, [])
+    files = tuple(elision.GistRequest(path=path, content="x") for path in ("a.py", "b.py"))
+    assert driver.distill_gists(context, files) == gists
 
 
 # --- over HTTP ---------------------------------------------------------------------------------

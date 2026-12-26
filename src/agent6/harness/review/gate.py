@@ -199,9 +199,9 @@ def run_panel(
                 )
             except completion.CompletionError as exc:
                 error = str(exc)
-        # A turn limit has its own abstention diagnostic unless the deadline stopped the child.
+        # A turn limit and a cut reply have their own diagnostics unless the deadline stopped it.
         if end is not None and not end.has_result:
-            ceiling = artifact is not None and artifact.stop_reason == "max_turns"
+            ceiling = artifact is not None and artifact.stop_reason in ("max_turns", "reply_cut")
             if not ceiling or end.stopped_by == "deadline":
                 diagnostic = (
                     "; ".join(artifact.diagnostics)

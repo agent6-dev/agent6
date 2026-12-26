@@ -6,7 +6,7 @@ import json
 
 import pydantic
 
-from agent6 import budget, review_records
+from agent6 import budget, kinds, review_records
 from agent6.prompts import review
 from agent6.providers import provider_calls, provider_types
 
@@ -33,6 +33,10 @@ def merge(
         )
     except (provider_types.ProviderError, budget.BudgetExceededError) as exc:
         return review_records.RepeatMerge(skipped=str(exc) or "reviewer call failed")
+    if (cut := provider_types.cut_by(response.stop_reason)) is not None:
+        return review_records.RepeatMerge(
+            skipped=f"the reviewer's reply {kinds.REPLY_CUT_WORDS[cut]}"
+        )
     try:
         if response.tool_uses:
             return review_records.RepeatMerge(skipped="unexpected tool call")

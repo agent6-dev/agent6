@@ -505,9 +505,10 @@ def contract_turn(
 ) -> loop_snapshot.SessionResult | None:
     """End a bounded conversation on a response with no tool call, or at its turn limit.
 
-    The response's text is the deliverable either way. A response with no tool call is an
-    answer, on the last allowed turn too; the tool calls of a response at the limit are
-    not executed, and the completion record names them.
+    The response's text is the deliverable either way. A complete response with no tool call is
+    an answer, on the last allowed turn too; one that was cut off is none, and its session ends
+    at once. The tool calls of a response at the limit are not executed, and the completion
+    record names them.
 
     Args:
         harness: The execution's harness.
@@ -523,6 +524,11 @@ def contract_turn(
         return None
     harness.contract_response = resp
     text = (resp.text or "").strip()
+    if not assistant.tool_uses and provider_types.cut_by(resp.stop_reason) is not None:
+        harness.log(f"LOOP: reply_cut at turn {turn}")
+        return loop_finish.finish(
+            harness, state, loop_snapshot.End("reply_cut", text, checkpoint=False), turn=turn
+        )
     if not assistant.tool_uses:
         harness.log(f"LOOP: answered at turn {turn}")
         return loop_finish.finish(

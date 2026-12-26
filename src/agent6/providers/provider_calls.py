@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
+from agent6 import kinds
 from agent6.providers import provider_types, request_headers
 
 
@@ -74,7 +75,8 @@ def call_for_text(provider: Provider, *, system: str, user: str, max_tokens: int
         The stripped reply, or None for an empty reply.
 
     Raises:
-        provider_types.ProviderError: The call failed. The message gives the reason.
+        provider_types.ProviderError: The call failed, or the reply was cut off. The message
+            gives the reason.
     """
     try:
         resp = provider.call(
@@ -87,6 +89,8 @@ def call_for_text(provider: Provider, *, system: str, user: str, max_tokens: int
         raise
     except Exception as exc:
         raise provider_types.ProviderError(f"{type(exc).__name__}: {exc}") from exc
+    if (cut := provider_types.cut_by(resp.stop_reason)) is not None:
+        raise provider_types.ProviderError(f"the model's reply {kinds.REPLY_CUT_WORDS[cut]}")
     return (resp.text or "").strip() or None
 
 

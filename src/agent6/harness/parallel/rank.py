@@ -264,7 +264,8 @@ def read_reply(
         session_dir: The judge's session dir, where its completion record is.
         ids: The attempts' session ids.
         max_turns: The judge's reply cap.
-        failed: Why its run failed, "" when it did not. A turn limit has its own diagnostic.
+        failed: Why its run failed, "" when it did not. A turn limit and a cut reply have their
+            own diagnostics.
 
     Returns:
         The order with the judge's reason, or no order with why.
@@ -274,7 +275,8 @@ def read_reply(
         found = completion.read_completion(session_dir)
     except completion.CompletionError as exc:
         error = str(exc)
-    if failed and (found is None or found.stop_reason != "max_turns") and not error:
+    ceiling = found is not None and found.stop_reason in ("max_turns", "reply_cut")
+    if failed and not ceiling and not error:
         error = failed
     return reply_of(selector, found, ids, max_turns=max_turns, error=error)
 

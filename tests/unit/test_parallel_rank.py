@@ -168,6 +168,41 @@ def test_a_reply_with_no_usable_order_says_why(
 ) -> None:
     reply = parallel_rank.reply_of("reviewer", record, ("a", "b"), max_turns=20)
     assert reply.order is None and why in reply.said
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "why"),
+    [
+        (
+            "length",
+            "output hit the cap mid-answer (stop_reason=length, 900 output tokens);"
+            " raise max_tokens or use a model with more output headroom",
+        ),
+        (
+            "model_context_window_exceeded",
+            "output hit the end of the context window mid-answer"
+            " (stop_reason=model_context_window_exceeded, 900 output tokens);"
+            " use a model with a larger context window",
+        ),
+    ],
+)
+def test_a_judges_cut_reply_ranks_nothing(
+    tmp_path: pathlib.Path, stop_reason: str, why: str
+) -> None:
+    """An order that closes before the cut ranked the attempts without the judge's reason."""
+    record = _said(
+        '{"order": ["b", "a"], "summary": "b"}',
+        response_stop_reason=stop_reason,
+        response_output_tokens=900,
+    )
+    unranked = parallel_rank.JudgeReply("reviewer", None, why)
+    assert parallel_rank.reply_of("reviewer", record, ("a", "b"), max_turns=20) == unranked
+    # The session of a cut reply fails, and the judge's record says more than its end does.
+    completion.write_completion(tmp_path, record.model_copy(update={"stop_reason": "reply_cut"}))
+    read = parallel_rank.read_reply(
+        "reviewer", tmp_path, ("a", "b"), max_turns=20, failed="failed · reply cut"
+    )
+    assert read == unranked
     failed = parallel_rank.reply_of("reviewer", record, ("a", "b"), max_turns=20, error="it died")
     assert (failed.order, failed.said) == (None, "it died")
 

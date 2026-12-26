@@ -17,7 +17,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
 from agent6.harness.review import verdict as review_verdict
 from agent6.providers import provider_calls, provider_types
-from agent6.sessions import journal_tools
+from agent6.sessions import completion, journal_tools
 from agent6.tools import results
 from tests import review_env
 
@@ -177,7 +177,68 @@ def test_structured_review_starved_output_names_the_cap() -> None:
         cast(provider_calls.Provider, cut), _ctx(), reviewer_index=0, focus="s", model_route="m1"
     )
     assert v2.error is not None
-    assert "before the verdict JSON completed" in v2.error
+    assert "mid-answer" in v2.error
+
+
+_CUT_ERRORS = {
+    "length": (
+        "output hit the cap {where} (stop_reason=length, 1500 output tokens);"
+        " raise max_tokens or use a model with more output headroom"
+    ),
+    "model_context_window_exceeded": (
+        "output hit the end of the context window {where}"
+        " (stop_reason=model_context_window_exceeded, 1500 output tokens);"
+        " use a model with a larger context window"
+    ),
+}
+
+
+@pytest.mark.parametrize("stop", _CUT_ERRORS)
+@pytest.mark.parametrize(
+    ("text", "where"),
+    [
+        ('{"findings": [], "summary": "ok"}', "mid-answer"),
+        ("", "before emitting any content (likely all reasoning)"),
+    ],
+    ids=["parses", "empty"],
+)
+def test_a_cut_reply_gives_no_verdict_even_where_its_json_parses(
+    text: str, where: str, stop: str
+) -> None:
+    """JSON that closes before the cut read as the verdict: findings after it were lost."""
+    cut = _FakeProvider("")
+    reply = _Resp(text, stop_reason=stop, output_tokens=1500)
+    cut.call = lambda **_kw: reply  # pyrefly: ignore[method-assign]
+    v = review_env.single_verdict(
+        cast(provider_calls.Provider, cut), _ctx(), reviewer_index=0, focus="s", model_route="m1"
+    )
+    assert (v.verdict, v.error) == ("abstain", _CUT_ERRORS[stop].format(where=where))
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "asked_for_tools", "error"),
+    [
+        ("answered", False, _CUT_ERRORS["length"].format(where="mid-answer")),
+        ("reply_cut", False, _CUT_ERRORS["length"].format(where="mid-answer")),
+        ("answered", True, "the limit"),
+        ("max_turns", True, "the limit"),
+        ("provider_error", False, '{"findings": []}'),
+    ],
+)
+def test_a_record_of_a_cut_reply_names_the_cut(
+    stop_reason: str, asked_for_tools: bool, error: str
+) -> None:
+    """An older record calls the same reply `answered`."""
+    record = completion.CompletionRecord(
+        text='{"findings": []}',
+        stop_reason=stop_reason,
+        output_tokens=1500,
+        calls=1,
+        response_stop_reason="length",
+        response_output_tokens=1500,
+        asked_for_tools=asked_for_tools,
+    )
+    assert review_verdict.completion_error(record, limit_error="the limit") == error
 
 
 def test_an_empty_reviewer_response_says_it_returned_nothing() -> None:
@@ -642,7 +703,7 @@ def test_a_verdict_cut_off_after_a_finding_names_the_truncation() -> None:
         cast(provider_calls.Provider, cut), _ctx(), reviewer_index=0, focus="s", model_route="m1"
     )
     assert v.verdict == "abstain"
-    assert v.error is not None and "before the verdict JSON completed" in v.error
+    assert v.error is not None and "mid-answer" in v.error
 
 
 def test_extract_json_ignores_braces_inside_strings() -> None:

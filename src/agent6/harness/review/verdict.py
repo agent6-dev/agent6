@@ -8,7 +8,7 @@ import dataclasses
 
 import pydantic
 
-from agent6 import errors, json_shape, llm_json, review_records
+from agent6 import errors, json_shape, kinds, llm_json, review_records
 from agent6.harness.review import panel as review_panel
 from agent6.providers import provider_types
 from agent6.sessions import completion
@@ -64,6 +64,13 @@ def coerce_findings(raw: object) -> tuple[review_records.Finding, ...]:
     return tuple(out)
 
 
+# What a cut reply hit, and what gives the next one more room.
+_CUT_ERRORS: dict[kinds.ReplyCut, tuple[str, str]] = {
+    "context_window": ("the end of the context window", "use a model with a larger context window"),
+    "output_cap": ("the cap", "raise max_tokens or use a model with more output headroom"),
+}
+
+
 def completion_error(record: completion.CompletionRecord, *, limit_error: str) -> str | None:
     """Return why a reviewer or judge did not finish an answer.
 
@@ -72,8 +79,24 @@ def completion_error(record: completion.CompletionRecord, *, limit_error: str) -
         limit_error: The diagnostic for a reply cut off at the turn limit.
 
     Returns:
-        None only for an answer without tool calls.
+        None only for a complete answer without tool calls.
     """
+    cut = provider_types.cut_by(record.response_stop_reason)
+    if (
+        cut is not None
+        and record.stop_reason in ("answered", "reply_cut")
+        and not record.asked_for_tools
+    ):
+        limit, advice = _CUT_ERRORS[cut]
+        where = (
+            "mid-answer"
+            if record.text.strip()
+            else "before emitting any content (likely all reasoning)"
+        )
+        return (
+            f"output hit {limit} {where} (stop_reason={record.response_stop_reason},"
+            f" {record.response_output_tokens} output tokens); {advice}"
+        )
     if record.stop_reason == "answered" and not record.asked_for_tools:
         return None
     if record.stop_reason in ("answered", "max_turns"):
@@ -82,7 +105,7 @@ def completion_error(record: completion.CompletionRecord, *, limit_error: str) -
 
 
 def no_verdict_error(resp: completion.CompletionRecord) -> str:
-    """Return why a reviewer produced no verdict JSON: the output cap, no content, or junk.
+    """Return why a complete reviewer reply holds no verdict JSON: no content, or junk.
 
     Args:
         resp: The reviewer's response.
@@ -90,18 +113,6 @@ def no_verdict_error(resp: completion.CompletionRecord) -> str:
     Returns:
         The error text for the abstaining verdict.
     """
-    if provider_types.cut_by(resp.response_stop_reason) == "output_cap":
-        detail = (
-            "before emitting any content (likely all reasoning)"
-            if not resp.text.strip()
-            else "mid-answer, before the verdict JSON completed"
-        )
-        return (
-            f"output hit the cap {detail}"
-            f" (stop_reason={resp.response_stop_reason},"
-            f" {resp.response_output_tokens} output tokens);"
-            " raise max_tokens or use a model with more output headroom"
-        )
     if not resp.text.strip():
         # The reasoning produced tells a starved reasoner from an upstream error.
         thought = resp.reasoning_chars

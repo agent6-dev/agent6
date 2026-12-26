@@ -12,14 +12,15 @@ from agent6.providers import provider_calls, provider_types
 
 
 class _Resp:
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, stop_reason: str) -> None:
         self.text = text
+        self.stop_reason = stop_reason
 
 
-def _prov(text: str) -> provider_calls.Provider:
+def _prov(text: str, stop_reason: str = "end_turn") -> provider_calls.Provider:
     class P:
         def call(self, **kw: Any) -> Any:
-            return _Resp(text)
+            return _Resp(text, stop_reason)
 
     return cast(provider_calls.Provider, P())
 
@@ -33,6 +34,24 @@ def test_returns_the_stripped_reply() -> None:
 
 def test_empty_reply_is_none() -> None:
     assert provider_calls.call_for_text(_prov("   \n"), system="s", user="u", max_tokens=10) is None
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "reason"),
+    [
+        ("max_tokens", "the model's reply ended on the output cap"),
+        (
+            "model_context_window_exceeded",
+            "the model's reply ended at the end of the context window",
+        ),
+    ],
+)
+@pytest.mark.parametrize("text", ["Fix the par", ""])
+def test_a_cut_reply_is_no_draft(text: str, stop_reason: str, reason: str) -> None:
+    """Half a message became the commit's message."""
+    with pytest.raises(provider_types.ProviderError) as cut:
+        provider_calls.call_for_text(_prov(text, stop_reason), system="s", user="u", max_tokens=10)
+    assert str(cut.value) == reason
 
 
 def test_a_failure_keeps_its_reason() -> None:

@@ -358,7 +358,7 @@ def _session_child(
         else:
             obj = (
                 llm_json.extract_json(verdict.text, prefer=("order", "findings"))
-                if verdict
+                if verdict and verdict.stop_reason != "reply_cut"
                 else None
             )
             if obj is not None:

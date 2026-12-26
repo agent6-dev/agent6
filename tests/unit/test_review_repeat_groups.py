@@ -33,10 +33,13 @@ _LOCK = observation("lock", "the retry sleeps while it holds the lock", 1)
 
 
 def _merge(
-    answer: str, observations: tuple[review_records.FindingObservation, ...]
+    answer: str,
+    observations: tuple[review_records.FindingObservation, ...],
+    stop_reason: str = "end_turn",
 ) -> review_records.RepeatMerge:
     provider = mock.MagicMock()
     provider.call.return_value.text = answer
+    provider.call.return_value.stop_reason = stop_reason
     result = repeats.merge(review_env.ResponseAdapter(provider), observations)
     provider.call.assert_called_once()
     args = provider.call.call_args.kwargs
@@ -46,6 +49,22 @@ def _merge(
     for row in rows:
         assert set(row) == {"id", "severity", "title", "detail", "location", "suggestion"}
     return result
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "skipped"),
+    [
+        ("length", "the reviewer's reply ended on the output cap"),
+        (
+            "model_context_window_exceeded",
+            "the reviewer's reply ended at the end of the context window",
+        ),
+    ],
+)
+def test_a_cut_repeat_list_merges_nothing(stop_reason: str, skipped: str) -> None:
+    """A list that closes before the cut was used as the whole answer."""
+    result = _merge('[{"id":"lock","repeat_of":"loop"}]', (_LOOP, _LOCK), stop_reason)
+    assert (result.skipped, result.groups) == (skipped, ())
 
 
 def test_repeat_count_counts_reviewers_not_reports() -> None:

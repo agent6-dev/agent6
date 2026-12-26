@@ -22,7 +22,7 @@ from collections.abc import Callable, Sized
 from typing import Literal
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_summary, evidence, json_shape, paths
+from agent6 import budget_summary, evidence, json_shape, kinds, paths
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
@@ -412,7 +412,7 @@ def review_digest(
         The review as markdown.
 
     Raises:
-        RunReviewError: When the call fails or returns nothing.
+        RunReviewError: When the call fails, returns nothing or returns a reply that was cut off.
     """
     parts: list[str] = []
     if agents_md.strip():
@@ -427,6 +427,8 @@ def review_digest(
         )
     except provider_types.ProviderError as exc:
         raise RunReviewError(f"provider call failed: {exc}") from exc
+    if (cut := provider_types.cut_by(resp.stop_reason)) is not None:
+        raise RunReviewError(f"the reviewer's reply {kinds.REPLY_CUT_WORDS[cut]}")
     text = resp.text.strip()
     if not text:
         raise RunReviewError("reviewer returned empty response")
