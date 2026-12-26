@@ -217,11 +217,13 @@ def test_a_continuation_that_never_starts_leaves_the_completed_record(
     dispatcher.settle(conversation, 2)
     before = child_dispatch.read_records(tmp_path / "parent")[0]
     ended = children.results[sid].result()
+    left = "$9.75"
     # The second round continues the restored record: its usage is known and its number free.
     for turn in (3, 4):
         assert child_work.steer(dispatcher, sid, "continue") == (
-            f"[parallel] child {sid} is starting in its kept clone. A notice arrives if the child"
-            " cannot start. read_background shows the child's state."
+            f"[parallel] child {sid} is starting in its kept clone. Its budget is what this"
+            f" session had left: max_usd {left}. A notice arrives if the child cannot start."
+            " read_background shows the child's state."
         )
         continuation = child_dispatch.read_records(tmp_path / "parent")[0].child(sid).continuation
         assert continuation is not None and continuation.sequence == 1
@@ -248,6 +250,7 @@ def test_a_continuation_that_never_starts_leaves_the_completed_record(
             dispatcher = background._harness(
                 repo, tmp_path / "parent", None, children, max_turns=10
             ).parallel
+            left = "$10.00"  # the next execution's own meter
         assert not dispatcher.open
         after = child_dispatch.read_records(tmp_path / "parent")[0]
         assert after.children == before.children

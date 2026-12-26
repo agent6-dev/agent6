@@ -265,7 +265,7 @@ def test_parent_resumes_then_steers_its_ended_child(
             assert child.end is not None
             assert (child.end.status, child.end.error, child.end.ref, child.end.commits) == (
                 "failed",
-                "failed · budget exhausted",
+                "failed · budget exhausted: 2 unmetered tokens >= 2 (at turn 2)",
                 ref,
                 1,
             )

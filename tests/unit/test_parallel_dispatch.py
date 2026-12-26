@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import child_records, directive, errors
+from agent6 import budget, budget_usage, child_records, directive, errors, kinds
 from agent6.app.parallel import child_results
 from agent6.harness.parallel import dispatch as parallel_dispatch
 from agent6.harness.parallel import merge as parallel_merge
@@ -284,6 +284,86 @@ def test_an_operators_dispatch_says_who_asked_and_what() -> None:
     )
 
 
+def test_the_budget_comes_before_the_closing_sentence_and_the_task_after() -> None:
+    """One sentence serves every child of the dispatch, the operator's too."""
+    left = budget_usage.BudgetAllowance(usd=2.5, tokens=-1, plan_points=1)
+    assert parallel_merge.started_text(
+        ["A", "B"], states=["starting", "queued"], task="fix it", allowance=left
+    ) == (
+        "[parallel] the operator dispatched 2 attempts at one task: A (starting), B (queued)."
+        " The budget of a started child is what this session had left: max_plan_points 1,"
+        " max_usd $2.50. A notice arrives when the dispatch completes.\ntask: fix it"
+    )
+    for state in ("queued", "never_started"):
+        assert "budget" not in parallel_merge.started_text(["A"], states=[state], allowance=left)
+
+
+def _spent(currency: str) -> str:
+    """Return the end sentence of a run whose own meter refused its next call."""
+    if currency == "plan":
+        tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=1)
+        for used in (29.0, 30.0):
+            reading = budget_usage.PlanUsage.single(used, 10080, 2e9)
+            tracker.record_plan_preflight("claude", reading)
+    elif currency == "overage":
+        tracker = budget.BudgetTracker(max_usd=-1, max_tokens_fallback=-1, max_plan_points=0)
+        tracker.record_plan_preflight("claude", budget_usage.PlanUsage.single(9.0, 10080, 2e9))
+    else:
+        tracker = budget.BudgetTracker(max_usd=2.5, max_tokens_fallback=-1, max_plan_points=-1)
+        tracker.record(
+            route=kinds.ModelRoute("p", "m"),
+            input_tokens=1,
+            output_tokens=1,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+            cost_usd=2.75,
+        )
+    with pytest.raises(budget.BudgetExceededError) as refused:
+        tracker.check()
+    return f"{refused.value} (at turn 12)"
+
+
+@pytest.mark.parametrize(
+    ("currency", "cap"),
+    [
+        (
+            "plan",
+            "the plan moved ~1.0 percentage points >= max_plan_points 1"
+            " (claude: account at 30% on its 7-day window) (at turn 12)",
+        ),
+        (
+            "usd",
+            "~$2.75 >= $2.50 (includes cache_read/cache_write cost and purchased credits)"
+            " (at turn 12)",
+        ),
+        ("overage", "percent budget is 0: "),
+    ],
+)
+def test_a_child_that_passed_its_own_cap_names_the_cap(
+    tmp_path: pathlib.Path, currency: str, cap: str
+) -> None:
+    """The parent read `failed · budget exhausted` and not which cap, or how high it was."""
+    record = tmp_path / "spent"
+    sentence = _spent(currency)
+    _ended_child(record, reason="budget_exhausted", verification="unverified", summary=sentence)
+    spec = child_records.ChildSpec(1, "A", tmp_path / "gone", None)
+    res = child_results.recorded_result(
+        spec, "", record, child_records.Imported(record), origin=tmp_path
+    )
+    named = f"failed · budget exhausted: {cap}"
+    if currency == "overage":
+        # A refusal without those opening words is named whole.
+        assert (
+            sentence.startswith(cap) and res.end.error == f"failed · budget exhausted: {sentence}"
+        )
+        return
+    assert res.end.error == named
+    held = dataclasses.replace(res.end, ref="agent6/A", commits=3)
+    assert parallel_merge.end_notice(dataclasses.replace(res, end=held)) == (
+        f"[parallel] child A ended without a result ({named}); agent6/A holds 3 commits"
+    )
+
+
 def test_summary_text_says_a_stopped_child_did_not_merge() -> None:
     """A stopped child's line says what stopped it, that nothing merged, and what holds its work.
 
@@ -336,7 +416,12 @@ def test_summary_hands_a_conflicted_child_to_the_operator() -> None:
 
 
 def _ended_child(
-    dest: pathlib.Path, *, reason: str, verification: str, stopped_by: child_records.StoppedBy = ""
+    dest: pathlib.Path,
+    *,
+    reason: str,
+    verification: str,
+    stopped_by: child_records.StoppedBy = "",
+    summary: str = "",
 ) -> None:
     dest.mkdir()
     (dest / "manifest.json").write_text(json.dumps({"mode": "run", "session_id": dest.name}))
@@ -352,6 +437,7 @@ def _ended_child(
             "reason": reason,
             "verification": verification,
             "stopped_by": stopped_by,
+            "summary": summary,
         },
     ]
     (dest / "logs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))

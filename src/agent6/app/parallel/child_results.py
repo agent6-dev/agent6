@@ -143,10 +143,15 @@ def recorded_result(
     status: child_records.EndStatus = (
         "failed" if not ok else "stopped" if summary.status == "stopped" else "finished"
     )
+    error = "" if ok else format.status_label(summary.status, summary.detail)
+    if error and recorded.stop_reason == "budget_exhausted" and recorded.end_summary:
+        # The label holds the sentence's opening words; the rest names the cap.
+        _, opening, cap = recorded.end_summary.partition("budget exhausted: ")
+        error += f": {cap if opening else recorded.end_summary}"
     end = child_records.ChildEnd(
         status,
         stopped_by=recorded.core.lifecycle.stopped_by if status == "stopped" else "",
-        error="" if ok else format.status_label(summary.status, summary.detail),
+        error=error,
         ref=imported.ref,
         commits=child_commits(origin, dest, imported),
         context=context,

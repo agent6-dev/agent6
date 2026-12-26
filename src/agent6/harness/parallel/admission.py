@@ -18,7 +18,11 @@ REVIEW_WINDOW_S = 1800.0
 
 @dataclasses.dataclass(slots=True)
 class OpenDispatch:
-    """One group in the run's line, including its submitted watches and any judges."""
+    """One group in the run's line, including its submitted watches and any judges.
+
+    `allowance` is what the budget had left at the group's last launch, the caps of the
+    children it started; None before one.
+    """
 
     record: child_dispatch.DispatchRecord
     children: list[child_records.StartedChild] = dataclasses.field(default_factory=list)
@@ -27,6 +31,7 @@ class OpenDispatch:
     judging: OpenDispatch | None = None
     completed: child_dispatch.DispatchRecord | None = None
     failure: str = ""
+    allowance: budget_usage.BudgetAllowance | None = None
 
     @property
     def waiting(self) -> list[child_dispatch.ChildRecord]:
@@ -261,7 +266,9 @@ def _launch(
     spawner = dispatcher.child_spawner
     assert spawner is not None
     start = spawner.start if isinstance(spawner, child_records.ResolvingSpawner) else spawner
-    ceiling = dispatcher.budget.available() if dispatcher.budget is not None else None
+    ceiling = group.allowance = (
+        dispatcher.budget.available() if dispatcher.budget is not None else None
+    )
     launches: list[child_records.ChildTask] = []
     now = dispatcher.clock()
     for child in batch:

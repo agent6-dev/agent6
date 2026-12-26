@@ -5,6 +5,7 @@ from __future__ import annotations
 from agent6 import child_records
 from agent6.harness.parallel import admission
 from agent6.harness.parallel import dispatch as parallel_dispatch
+from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import merge_request as child_merge
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.sessions import child_dispatch
@@ -114,9 +115,10 @@ def start(  # noqa: PLR0912  # each refusal precedes the durable state change
     if group.waiting:
         return f"[parallel] child {session_id}: continuation queued."
     workspace = group.children[0].workspace or "its kept clone"
+    caps = parallel_merge.budget_text("Its budget", group.allowance)
     return (
-        f"[parallel] child {session_id} is starting in {workspace}. A notice arrives if the child"
-        " cannot start. read_background shows the child's state."
+        f"[parallel] child {session_id} is starting in {workspace}.{caps} A notice arrives if the"
+        " child cannot start. read_background shows the child's state."
     )
 
 

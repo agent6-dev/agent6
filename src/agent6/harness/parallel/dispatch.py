@@ -330,6 +330,7 @@ class ParallelDispatcher:
                         for c in record.children
                     ],
                     task=record.children[0].task if record.source == "operator" else "",
+                    allowance=group.allowance,
                 )
             )
         return child_records.Started(tuple(ids), tuple(lines), tuple(accepted))

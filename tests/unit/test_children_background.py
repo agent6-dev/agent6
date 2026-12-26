@@ -1535,6 +1535,7 @@ def test_the_operators_dispatch_is_a_task_only_the_operator_retires(
 
     told = json.dumps(
         '<harness topic="parallel">the operator dispatched child run-p1-l1 (starting).'
+        " The budget of a started child is what this session had left: max_usd $10.00."
         " A notice arrives when the dispatch completes.\ntask: " + task.replace("\n", "\n  ")
     )
     assert told[1:-1] in provider.seen[1]
@@ -1548,6 +1549,71 @@ def test_the_operators_dispatch_is_a_task_only_the_operator_retires(
     # The focus banner quotes an operator task's rationale as the operator's words.
     assert node.title.startswith("fix the parser") and node.rationale == task
     assert result.reason == "finish_session"
+
+
+@pytest.mark.parametrize(
+    ("caps", "first", "later"),
+    [
+        ((-1.0, -1, 1.0), "max_plan_points 1", "max_plan_points 1"),
+        (
+            (2.5, 5000, 0.5),
+            "max_plan_points 0.5, max_usd $2.50, max_tokens_fallback 5000",
+            "max_plan_points 0.5, max_usd $2.00, max_tokens_fallback 5000",
+        ),
+        ((0.0, 5000, -1.0), "max_tokens_fallback 5000", "max_tokens_fallback 5000"),
+        ((-1.0, -1, -1.0), "", ""),
+        (None, "", ""),
+    ],
+    ids=["plan", "every cap", "a cap of 0", "uncapped", "no meter"],
+)
+def test_a_parent_reads_the_budget_of_each_child_it_starts(
+    tmp_path: pathlib.Path, caps: tuple[float, int, float] | None, first: str, later: str
+) -> None:
+    """Two children ended `budget exhausted` under a cap of 1 point that nothing had named.
+
+    A queued child gets its caps when it starts, so the call that queues it names none.
+    """
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    children = _Children(repo, "root")
+    meter = None
+    if caps is not None:
+        meter = agent6_budget.BudgetTracker(
+            max_usd=caps[0], max_tokens_fallback=caps[1], max_plan_points=caps[2]
+        )
+    dispatcher = _dispatcher(repo, children, budget=meter)
+    dispatcher.max_children = 1
+    conversation = loop_conversation.Conversation()
+
+    def start(task: str) -> child_records.Started:
+        return dispatcher.dispatch(
+            conversation,
+            1,
+            loop_state.LoopState(original_task="t", execution_id="exec-1", tool_calls=0),
+            [directive.Segment(spec="", task=task)],
+            source="model",
+        )
+
+    left = "is what this session had left"
+    stated = f" The budget of a started child {left}: {first}." if first else ""
+    closing = "A notice arrives when the dispatch completes."
+    one, two = "root-p1-l1", "root-p2-l1"
+    assert start("count").message == (
+        f"[parallel] dispatched child {one} (starting).{stated} {closing}"
+    )
+    assert start("sort").message == f"[parallel] dispatched child {two} (queued). {closing}"
+    children.stop(one)
+    dispatcher.settle(conversation, 2)
+    children.end(two)
+    dispatcher.settle(conversation, 3)
+    # Each of the two spent a quarter of a dollar.
+    stated = f" Its budget {left}: {later}." if later else ""
+    assert child_work.steer(dispatcher, one, "count again") == (
+        f"[parallel] child {one} is starting in its kept clone.{stated} A notice arrives if the"
+        " child cannot start. read_background shows the child's state."
+    )
+    children.end(one)
+    dispatcher.close(4)
 
 
 def _listed_task(

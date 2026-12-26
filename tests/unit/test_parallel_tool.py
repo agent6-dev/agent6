@@ -527,7 +527,11 @@ def test_the_model_starts_attempts_and_the_call_returns_their_ids_at_once(
     assert answer == {
         "dispatched": True,
         "children": ids,
-        "message": parallel_merge.started_text(ids, states=["finished"] * len(ids)),
+        "message": parallel_merge.started_text(
+            ids,
+            states=["finished"] * len(ids),
+            allowance=budget_usage.BudgetAllowance(usd=10.0, tokens=-1, plan_points=-1),
+        ),
     }
     # The fake's children had ended, so the first boundary told their ends and merged the task.
     wire = json.dumps(messages)

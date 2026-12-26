@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 
 import pydantic
 
-from agent6 import child_records, errors, grammar, task_text, terminal
+from agent6 import budget_usage, child_records, errors, grammar, task_text, terminal
 from agent6.graph import curator as graph_curator
 from agent6.graph import models as graph_models
 from agent6.harness.tasks import focus as dag_focus
@@ -218,13 +218,43 @@ def delivery(message: str) -> str:
     return notices.render(notices.Topic.PARALLEL, message.removeprefix("[parallel] "))
 
 
-def started_text(children: Sequence[str], *, states: Sequence[str], task: str = "") -> str:
+def budget_text(whose: str, allowance: budget_usage.BudgetAllowance | None) -> str:
+    """Return the sentence that states the caps a started child took from its parent's budget.
+
+    Args:
+        whose: The sentence's subject.
+        allowance: What the parent had left at the launch; None for a call that launched none.
+
+    Returns:
+        The sentence after a space, or "" when no cap above 0 is left: -1 and 0 are the
+        configuration's own, not a remainder.
+    """
+    if allowance is None:
+        return ""
+    usd = budget_usage.format_usd(allowance.usd)
+    caps = (
+        f"max_plan_points {allowance.plan_points:g}" if allowance.plan_points > 0 else "",
+        f"max_usd {usd}" if allowance.usd > 0 else "",
+        f"max_tokens_fallback {allowance.tokens}" if allowance.tokens > 0 else "",
+    )
+    left = ", ".join(cap for cap in caps if cap)
+    return f" {whose} is what this session had left: {left}." if left else ""
+
+
+def started_text(
+    children: Sequence[str],
+    *,
+    states: Sequence[str],
+    task: str = "",
+    allowance: budget_usage.BudgetAllowance | None = None,
+) -> str:
     """Return the dispatch notice with each child's session id.
 
     Args:
         children: The dispatched children's session ids, in child order.
         states: Each child's state at admission.
         task: The task of an operator's dispatch; "" for the model's own, which wrote it.
+        allowance: The caps of the children this call launched; None when it launched none.
 
     Returns:
         The tool's answer, or a steer's notice: who asked, and the whole task under it.
@@ -232,8 +262,11 @@ def started_text(children: Sequence[str], *, states: Sequence[str], task: str = 
     rows = ", ".join(f"{sid} ({state})" for sid, state in zip(children, states, strict=True))
     what = "child" if len(children) == 1 else f"{len(children)} attempts at one task:"
     who = "the operator " if task else ""
+    started = any(state not in ("queued", "never_started") for state in states)
+    caps = budget_text("The budget of a started child", allowance) if started else ""
     line = (
-        f"[parallel] {who}dispatched {what} {rows}. A notice arrives when the dispatch completes."
+        f"[parallel] {who}dispatched {what} {rows}.{caps}"
+        " A notice arrives when the dispatch completes."
     )
     return f"{line}\ntask: " + task.replace("\n", "\n  ") if task else line
 
