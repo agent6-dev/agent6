@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import pathlib
+import time
 
 import pytest
 from textual import widgets
@@ -34,8 +35,13 @@ async def _scenario(repo: pathlib.Path) -> None:
         with child.logs_path.open("a") as log:
             log.write('{"type":"budget.update","usd_total":1.25}\n')
             log.write('{"type":"session.stop","reason":"steer_abort"}\n')
-        await pilot.pause(1.2)
-        assert {"stopped", "$1.25"} <= set(map(str, table.get_row_at(0)))
+        # The table reads again each second, and later after a stall.
+        row: set[str] = set()
+        deadline = time.monotonic() + 10
+        while not {"stopped", "$1.25"} <= row and time.monotonic() < deadline:
+            await pilot.pause(0.1)
+            row = set(map(str, table.get_row_at(0)))
+        assert {"stopped", "$1.25"} <= row, row
         assert isinstance(tui.screen, dashboard.DashboardScreen)
         table.focus()
         await pilot.press("enter")

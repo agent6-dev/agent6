@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent6 import paths
+from agent6 import paths, portable
 from agent6.sessions import process
 from tests.web import session_logs, test_web_browser
 
@@ -946,7 +946,8 @@ def test_a_machine_that_loses_its_worker_says_how_in_its_status_word(
     expect(pill).to_have_text("running")
 
     if status == "dead":
-        (machine / "worker.pid").write_text("999999999\nturn", encoding="utf-8")
+        # Never empty: the server's poll reads an empty file as no worker.
+        portable.atomic_write(machine / "worker.pid", "999999999\nturn")
     else:
         process.clear_worker_pid(machine)
     expect(page.locator("#toasts .toast")).to_have_text(

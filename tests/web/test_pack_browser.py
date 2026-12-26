@@ -29,5 +29,9 @@ def test_an_open_hub_sets_aside_a_running_sessions_pack(
     (directory / "pack.json").write_text("{}", encoding="utf-8")
     page.goto(f"http://127.0.0.1:{port}/#/session/active")
     page.get_by_text("Do not run agent6 unpack", exact=False).first.wait_for(timeout=15000)
-    assert (directory / "pack.invalid" / "pack.json.invalid").is_file()
-    assert not errors
+    # Two reads can set the pack aside at once, and the second takes the next name.
+    (aside,) = directory.glob("pack.invalid*/pack.json.invalid")
+    assert aside.is_file()
+    # A read under way as the pack arrives answers 409.
+    conflict = "Failed to load resource: the server responded with a status of 409 (Conflict)"
+    assert [error for error in errors if error != conflict] == []
