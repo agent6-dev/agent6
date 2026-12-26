@@ -273,8 +273,8 @@ def _system_rows(
                 "a private tmpfs the run's commands share, gone at teardown",
                 exact_only=True,
             ),
-            Row("rw", _DEV_SHM, "private shared memory, gone at teardown"),
-            Row("rw", _DEV_PTS, "private pseudo-terminals, gone at teardown"),
+            Row("rw", _DEV_SHM, "private shared memory, gone at teardown", exact_only=True),
+            Row("rw", _DEV_PTS, "private pseudo-terminals, gone at teardown", exact_only=True),
             Row(
                 "ro",
                 pathlib.Path("/proc"),
@@ -360,7 +360,7 @@ def _command_rules(
     )
     rows.append(logs)
     rules.append(logs)
-    # Private tmpfs rows name jail paths, not grants on the host files below the same names.
+    # An exact_only row names a jail path, not a grant on the host files below the same name.
     by_path: dict[pathlib.Path, list[tuple[int, Row]]] = {}
     for order, rule in enumerate(rules):
         by_path.setdefault(rule.path, []).append((order, rule))

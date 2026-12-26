@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import pathlib
 import shutil
+import tempfile
 from typing import Any
 
 import pytest
@@ -21,7 +23,7 @@ from agent6.app import sandbox_paths
 from agent6.app.machine import check
 from agent6.config import model as config_model
 from agent6.sandbox import detect, tool_paths
-from agent6.tools import dispatch
+from agent6.tools import dispatch, policy
 from agent6.ui.cli import check_cmds, exec_cmds
 from tests.unit import test_child_start as child_start
 from tests.unit import test_exec_new
@@ -85,6 +87,38 @@ def test_the_commands_path_holds_only_the_folders_a_command_sees(
     assert entries[0] == str(folder)
     search = sandbox_paths.command_search_path(cfg, checkout, selected=level)
     assert search.split(":") == (entries if shown else entries[1:])
+
+
+def test_full_leaves_a_folder_below_the_hosts_dev_shm_off_the_commands_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The jail mounts its own /dev/shm, and the folder stayed on the PATH of its commands."""
+    shm = pathlib.Path("/dev/shm")
+    if not os.access(shm, os.W_OK):
+        pytest.skip("needs a writable /dev/shm")
+    levels: tuple[kinds.IsolationLevel, ...] = ("full", "none")
+    with tempfile.TemporaryDirectory(prefix="agent6-path-", dir=shm) as folder:
+        monkeypatch.setenv("PATH", f"{folder}:{_SYSTEM}")
+        searched = {
+            level: sandbox_paths.command_search_path(
+                config_model.Config(), tmp_path, selected=level
+            ).split(":")
+            for level in levels
+        }
+    assert {level: folder in entries for level, entries in searched.items()} == {
+        "full": False,
+        "none": True,
+    }
+
+
+def test_full_shows_its_own_dev_pts_and_nothing_below_the_hosts(tmp_path: pathlib.Path) -> None:
+    """The jail mounts its own devpts, and a path below the host's read as shown."""
+    cfg = config_model.Config()
+    grants = policy.resolve_grants(cfg, tmp_path)
+    ws = policy.workspace_for(cfg, tmp_path, grants=grants)
+    _rows, _masked, access = sandbox_paths._command_rules(cfg, ws, grants, "full", None, 6)
+    pts = pathlib.Path("/dev/pts")
+    assert (access(pts), access(pts / "0")) == ("rw", "--")
 
 
 def test_exec_new_opens_the_shell_a_command_finds(
