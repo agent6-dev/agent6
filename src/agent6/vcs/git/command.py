@@ -8,10 +8,12 @@ import contextlib
 import dataclasses
 import os
 import pathlib
+import selectors
 import shutil
 import signal
 import subprocess
 import tempfile
+import time
 from collections.abc import Generator, Sequence
 
 from agent6 import errors, kinds, paths
@@ -24,6 +26,8 @@ GIT_TIMEOUT_S = 120.0
 GIT_TRANSFER_TIMEOUT_S = 1800.0
 # How long a timed-out git gets to unlink its lockfiles on SIGTERM before SIGKILL.
 GIT_TERM_GRACE_S = 5.0
+# The most one read takes from a pipe.
+_CHUNK = 65536
 
 
 def invocation(
@@ -77,6 +81,7 @@ def spawn(
     *,
     own_group: bool = False,
     timeout: float | None = None,
+    stdout_limit: int | None = None,
 ) -> tuple[tuple[str, ...], int, bytes, bytes]:
     """Run one hardened git command.
 
@@ -88,9 +93,12 @@ def spawn(
         repo: The repository to harden when git runs elsewhere.
         own_group: Signal git and its helpers together on timeout.
         timeout: Seconds before git is stopped; None means `GIT_TIMEOUT_S`.
+        stdout_limit: End git once its stdout passes this many bytes; None reads it all. A
+            call with a limit takes no `stdin_text`.
 
     Returns:
-        The full argv, exit code, stdout and stderr.
+        The full argv, exit code, stdout and stderr. A stdout past the limit has one byte more
+        than it, and the exit code is then 0: agent6 ended git.
 
     Raises:
         GitTimeoutError: The command got no answer within its timeout.
@@ -101,14 +109,8 @@ def spawn(
     index_lock = (repo or cwd) / ".git" / "index.lock"
     lock_preexisted = index_lock.exists()
     proc = git_policy.start(full_argv, cwd, extra=extra, stdin=stdin_text is not None, repo=repo)
-    try:
-        # fsencode: a name decoded with surrogateescape goes back to git byte for byte.
-        stdin_bytes = os.fsencode(stdin_text) if stdin_text is not None else None
-        out, err = proc.communicate(input=stdin_bytes, timeout=limit)
-    except errors.GitError:
-        raise  # the jail failed or its deadline fired: no git of this call runs
-    except BaseException as exc:
-        # git's session is its own, so Ctrl-C reaches agent6 alone: every way out ends git.
+
+    def end() -> None:
         # git's TERM handler unlinks its own lockfiles, so a lock left afterwards is another git's.
         killed = _end(proc, own_group=own_group)
         # SIGKILL skips git's cleanup: clear the lock only when it appeared under this child.
@@ -117,11 +119,66 @@ def spawn(
                 file_command(
                     repo or cwd, 'rm -f -- "$1"', str(index_lock), timeout=GIT_TERM_GRACE_S
                 )
+
+    try:
+        if stdout_limit is not None:
+            out, err = _read_to(proc, stdout_limit, timeout=limit)
+            if len(out) > stdout_limit:
+                end()
+                return full_argv, 0, out, err
+        else:
+            # fsencode: a name decoded with surrogateescape goes back to git byte for byte.
+            stdin_bytes = os.fsencode(stdin_text) if stdin_text is not None else None
+            out, err = proc.communicate(input=stdin_bytes, timeout=limit)
+    except errors.GitError:
+        raise  # the jail failed or its deadline fired: no git of this call runs
+    except BaseException as exc:
+        # git's session is its own, so Ctrl-C reaches agent6 alone: every way out ends git.
+        end()
         if isinstance(exc, subprocess.TimeoutExpired):
             reason = f"timed out after {limit:.0f}s (a stuck filesystem or a held .git/index.lock?)"
             raise errors.GitTimeoutError(f"git {' '.join(args)} {reason}", reason=reason) from exc
         raise
     return full_argv, proc.wait(), out, err
+
+
+def _read_to(proc: git_policy.Process, limit: int, *, timeout: float) -> tuple[bytes, bytes]:
+    """Read git's output to its end, or until stdout passes a limit, under one deadline.
+
+    Args:
+        proc: The git process, which takes no input.
+        limit: The bytes of stdout to read; one more tells that there are more.
+        timeout: Seconds before the read is given up.
+
+    Returns:
+        Stdout and stderr. git still runs when stdout is longer than the limit.
+
+    Raises:
+        subprocess.TimeoutExpired: The timeout passed first.
+        GitError: The jail could not run git, or its deadline killed it.
+    """
+    assert proc.stdout is not None and proc.stderr is not None
+    out, err = bytearray(), bytearray()
+    deadline = time.monotonic() + timeout
+    with selectors.DefaultSelector() as pipes:
+        for pipe in (proc.stdout, proc.stderr):
+            pipes.register(pipe, selectors.EVENT_READ)
+        while pipes.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(proc.args, timeout)
+            for key, _ in pipes.select(remaining):
+                stdout = key.fileobj is proc.stdout
+                room = limit + 1 - len(out) if stdout else _CHUNK
+                chunk = os.read(key.fd, min(_CHUNK, room))
+                if not chunk:
+                    pipes.unregister(key.fileobj)
+                (out if stdout else err).extend(chunk)
+                if len(out) > limit:
+                    return bytes(out), bytes(err)
+    # Both pipes are at their end: this closes them and waits for git's.
+    proc.communicate(timeout=max(0.0, deadline - time.monotonic()))
+    return bytes(out), bytes(err)
 
 
 def _end(proc: git_policy.Process, *, own_group: bool) -> bool:
@@ -422,6 +479,7 @@ def run(
     repo: pathlib.Path | None = None,
     own_group: bool = False,
     timeout: float | None = None,
+    stdout_limit: int | None = None,
 ) -> kinds.CommandResult:
     """Run one hardened git command in the repository.
 
@@ -434,6 +492,7 @@ def run(
         repo: The repository, when git runs elsewhere; None means `cwd`.
         own_group: Signal git and its helpers together on timeout.
         timeout: Seconds before git is stopped; None means `GIT_TIMEOUT_S`.
+        stdout_limit: End git once its stdout passes this many bytes, as `spawn` does.
 
     Returns:
         The command's result, its output decoded lossily.
@@ -443,7 +502,14 @@ def run(
             the repository's config or name its checkout.
     """
     full_argv, returncode, out, err = spawn(
-        cwd, args, env_extra, stdin_text, repo=repo, own_group=own_group, timeout=timeout
+        cwd,
+        args,
+        env_extra,
+        stdin_text,
+        repo=repo,
+        own_group=own_group,
+        timeout=timeout,
+        stdout_limit=stdout_limit,
     )
     result = kinds.CommandResult(
         argv=full_argv,

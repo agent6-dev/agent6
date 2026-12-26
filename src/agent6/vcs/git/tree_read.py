@@ -352,13 +352,15 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
 
 
 @backend.routed
-def diff_range(path: pathlib.Path, base_sha: str, ref: str) -> str:
+def diff_range(path: pathlib.Path, base_sha: str, ref: str, *, max_bytes: int | None = None) -> str:
     """Return the diff a committed range introduces.
 
     Args:
         path: The repository.
         base_sha: The range's start.
         ref: Its end.
+        max_bytes: Read one byte more than this of a longer diff, which tells that it goes on;
+            None reads it all.
 
     Returns:
         The diff; "" when the range changes nothing.
@@ -366,7 +368,9 @@ def diff_range(path: pathlib.Path, base_sha: str, ref: str) -> str:
     Raises:
         GitError: git could not read the range.
     """
-    return git_command.run(path, "diff", "--end-of-options", f"{base_sha}..{ref}").stdout
+    return git_command.run(
+        path, "diff", "--end-of-options", f"{base_sha}..{ref}", stdout_limit=max_bytes
+    ).stdout
 
 
 @backend.routed
@@ -405,7 +409,17 @@ def commit_diff(
         GitError: The checked command failed, or git could not run or timed out.
     """
     res = git_command.run(
-        path, "show", "--format=", "--no-color", "--end-of-options", sha, "--", ".", check=check
+        path,
+        "show",
+        "--format=",
+        "--no-color",
+        "--end-of-options",
+        sha,
+        "--",
+        ".",
+        check=check,
+        # A character takes at most four bytes, so one cut at the end is past `max_chars`.
+        stdout_limit=4 * max_chars,
     )
     if not res.ok:
         return ""

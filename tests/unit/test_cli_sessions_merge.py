@@ -1396,7 +1396,7 @@ def test_model_squash_message_spends_the_runs_budget_and_reaches_the_log(
     def _no_files(*_a: object) -> list[tuple[str, str]]:
         return []
 
-    def _no_diff(*_a: object) -> str:
+    def _no_diff(*_a: object, **_k: object) -> str:
         return ""
 
     monkeypatch.setattr(transport, "http_post", post)

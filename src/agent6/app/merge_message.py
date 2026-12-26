@@ -85,6 +85,33 @@ def squash_message(
     return base_msg
 
 
+# The most of a base-to-tip diff that the model reads, in bytes.
+DIFF_BYTES = 65536
+
+
+def diff_excerpt(cwd: pathlib.Path, base_sha: str, run_branch: str) -> str:
+    """Return the base-to-tip diff, cut to whole lines within `DIFF_BYTES`.
+
+    Args:
+        cwd: The repository.
+        base_sha: The commit the run started from.
+        run_branch: The run's branch or chain ref.
+
+    Returns:
+        The diff; a cut one ends in a line that counts the lines kept.
+
+    Raises:
+        GitError: git could not read the range.
+    """
+    diff = tree_read.diff_range(cwd, base_sha, run_branch, max_bytes=DIFF_BYTES)
+    diff_bytes = diff.encode("utf-8")
+    if len(diff_bytes) <= DIFF_BYTES:
+        return diff
+    # Keep whole lines, including when one line alone exceeds the byte budget.
+    kept = diff_bytes[:DIFF_BYTES].rpartition(b"\n")[0].decode("utf-8")
+    return f"{kept}\n[diff truncated after {len(kept.splitlines())} lines]"
+
+
 def model_squash_message(
     cwd: pathlib.Path,
     cfg: config_model.Config,
@@ -148,12 +175,7 @@ def model_squash_message(
         files = "\n".join(
             f"{s}\t{p}" for s, p in tree_read.range_name_status(cwd, base_sha, run_branch)[:200]
         )
-        diff = tree_read.diff_range(cwd, base_sha, run_branch)
-        diff_bytes = diff.encode("utf-8")
-        if len(diff_bytes) > 65536:
-            # Keep whole lines, including when one line alone exceeds the byte budget.
-            diff = diff_bytes[:65536].rpartition(b"\n")[0].decode("utf-8")
-            diff += f"\n[diff truncated after {len(diff.splitlines())} lines]"
+        diff = diff_excerpt(cwd, base_sha, run_branch)
         conventions = repo_context.agents_md_text(cwd, cfg.sandbox.hide_paths)
         system = (
             "Write a git commit message describing the entire base-to-tip diff being merged,"

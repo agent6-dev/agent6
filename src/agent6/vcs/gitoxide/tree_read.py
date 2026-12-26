@@ -195,12 +195,12 @@ def diff_since(path: pathlib.Path, base_sha: str, *, exclude: Collection[str] = 
     return patch_text(patch)
 
 
-def diff_range(path: pathlib.Path, base_sha: str, ref: str) -> str:
-    """Return the diff a committed range introduces."""
+def diff_range(path: pathlib.Path, base_sha: str, ref: str, *, max_bytes: int | None = None) -> str:
+    """Return the diff a committed range introduces; the helper's answer comes whole."""
     patch = helper.run(
         path, "patch", gitoxide_read._BYTES, base=os.fsencode(base_sha), head=os.fsencode(ref)
     )
-    return patch_text(patch)
+    return patch_text(patch if max_bytes is None else patch[: max_bytes + 1])
 
 
 def revision_diff(path: pathlib.Path, revisions: str) -> str:

@@ -672,7 +672,9 @@ def _patch(
     Raises:
         GitError: git exited with another code.
     """
-    argv, rc, out, err = git_command.spawn(path, args, git_read.LITERAL_PATHSPECS, None)
+    argv, rc, out, err = git_command.spawn(
+        path, args, git_read.LITERAL_PATHSPECS, None, stdout_limit=max_bytes
+    )
     if rc not in ok:
         error = git_command.failure(
             args,
