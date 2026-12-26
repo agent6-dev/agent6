@@ -30,6 +30,8 @@ Env COLORTERM "truecolor"
 # Open on the failing suite, already printed.
 Hide
 Type "cd ${AGENT6_DEMO_REPO:-.}" Enter
+# A run warns of each PATH folder its commands cannot run programs from; the caller's stay out.
+Type `alias agent6="$(command -v agent6)" && export PATH=/usr/local/bin:/usr/bin:/bin` Enter
 Type "export PS1='$ '" Enter
 Type "export PYTHONDONTWRITEBYTECODE=1" Enter
 Type "clear" Enter
