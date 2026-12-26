@@ -101,6 +101,8 @@ uv sync
 uv run agent6 --help
 ```
 
+To use the pinned `rg`, run `python3 ripgrep_fetch.py TARGET` with `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` or `aarch64-apple-darwin` as `TARGET`; otherwise agent6 runs an `rg` from `PATH`.
+
 `AGENT6_JAIL_BIN` overrides the launcher path.
 To build a local supervisor separately on the Mac, run `cargo build --release --locked --manifest-path src/agent6/jail/Cargo.toml` and set `AGENT6_JAIL_BIN` to the absolute path of `src/agent6/jail/target/release/agent6-jail`.
 
