@@ -227,16 +227,17 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
 def mirror_session(
     path: pathlib.Path,
     clone: pathlib.Path,
-    ref: str,
+    ref: str | None,
     branch: str | None,
     *,
     sender: kinds.JailPolicy | None,
     head: bool = False,
 ) -> str:
     """Return why the branch was refused, the session's hidden refs copied before it."""
-    space = ref.rsplit("/", 1)[0]
-    hidden = f"+HEAD:{ref}" if head else f"+{space}/*:{space}/*"
-    gitoxide_ops._fetch_local(path, clone, [hidden], sender=sender)
+    if ref is not None:
+        space = ref.rsplit("/", 1)[0]
+        hidden = f"+HEAD:{ref}" if head else f"+{space}/*:{space}/*"
+        gitoxide_ops._fetch_local(path, clone, [hidden], sender=sender)
     if branch and ref_read.branch_exists(clone, branch):
         spec = f"+refs/heads/{branch}:refs/heads/{branch}"
         try:

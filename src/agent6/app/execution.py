@@ -19,7 +19,7 @@ import sys
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_summary, directive, kinds, pack, paths, review_records
+from agent6 import budget_summary, directive, errors, kinds, pack, paths, review_records
 from agent6.app import (
     conversation_state,
     execution_finish,
@@ -397,6 +397,12 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
                 inputs.mirror_into,
                 tools_policy.workspace_jail(cwd, cfg, ran_under=inputs.isolation),
             )
+            if inputs.resuming and chain.ref is not None:
+                # What an earlier copy left behind; where git refuses again, the end says so.
+                with contextlib.suppress(errors.GitError):
+                    copied = ref_read.chain_tip(inputs.mirror_into, chain.ref)
+                    if copied != ref_read.chain_tip(cwd, chain.ref):
+                        dataclasses.replace(chain, mirror_into=mirror).mirror()
 
         steer_state = frontend.make_steer_state(
             events,

@@ -260,3 +260,85 @@ def test_a_linked_worktree_holds_no_commit_of_its_own(
     repo = _repo(tmp_path, monkeypatch, "git")
     clones._run(repo, monkeypatch, "wt-LINK01")
     assert _uncopied(repo, "wt-LINK01") is None
+
+
+def _chain(where: pathlib.Path, repo: pathlib.Path, session_id: str) -> list[str]:
+    """Return the files that the session's chain adds in a repository, a commit each."""
+    base = clones._manifest(repo, session_id).base_sha
+    log = f"{base}..{ref_read.chain_ref_for(session_id)}"
+    return clones._git(where, "log", "--reverse", "--name-only", "--format=", log).split()
+
+
+@pytest.mark.parametrize("copied", [False, True], ids=["none copied", "one of three copied"])
+@pytest.mark.parametrize("mended", [True, False], ids=["cause gone", "cause there"])
+def test_a_resume_keeps_the_commits_that_a_failed_copy_left(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    backend: str,
+    copied: bool,
+    mended: bool,
+) -> None:
+    """The repository's older chain replaced the clone's, and the later commits left it."""
+    repo = _repo(tmp_path, monkeypatch, backend)
+    lock = None if copied else _locked(repo, "cl-KEEP01")
+    worktree = clones._run(repo, monkeypatch, "cl-KEEP01")
+    held = ["new.txt"]
+    if lock is None:
+        lock = _locked(repo, "cl-KEEP01")
+        clones._script(monkeypatch, clones._edit("b.txt", "2\n"), clones._edit("c.txt", "3\n"))
+        _said(capfd, "resume", "cl-KEEP01", "--steer", "two more")
+        held += ["b.txt", "c.txt"]
+    assert _chain(worktree, repo, "cl-KEEP01") == held
+    assert ref_read.chain_tip(repo, ref_read.chain_ref_for("cl-KEEP01")) != ref_read.chain_tip(
+        worktree, ref_read.chain_ref_for("cl-KEEP01")
+    )
+
+    if mended:
+        lock.unlink()
+    before_the_first_turn: list[list[str]] = []
+
+    def work(clone: pathlib.Path) -> None:
+        before_the_first_turn.append(_chain(repo, repo, "cl-KEEP01") if mended else held)
+        (clone / "d.txt").write_text("4\n", encoding="utf-8")
+
+    clones._works(monkeypatch, repo, "cl-KEEP01", work)
+    end, _err = _said(capfd, "resume", "cl-KEEP01", "--steer", "one more")
+
+    assert before_the_first_turn == [held]
+    held.append("d.txt")
+    assert _chain(worktree, repo, "cl-KEEP01") == held
+    if mended:
+        assert _chain(repo, repo, "cl-KEEP01") == held
+        assert "\nchanges are on agent6/cl-KEEP01\n" in end
+        assert ref_read.branch_tip_sha(repo, "agent6/cl-KEEP01") == ref_read.chain_tip(
+            repo, ref_read.chain_ref_for("cl-KEEP01")
+        )
+    else:
+        lost = len(held) - copied
+        assert f"\n{lost} commits are only in the worktree {worktree}, not in this" in end
+
+
+def test_a_resume_of_a_clone_ahead_refuses_an_operators_commit_on_the_branch(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    backend: str,
+) -> None:
+    """The operator's commit on `agent6/ID` is no older chain: the refusal names it, as ever."""
+    repo = _repo(tmp_path, monkeypatch, backend)
+    clones._git(repo, "checkout", "-q", "--", "a.py")
+    clones._run(repo, monkeypatch, "cl-THEIR1")
+    lock = _locked(repo, "cl-THEIR1")
+    clones._script(monkeypatch, clones._edit("b.txt", "2\n"))
+    _said(capfd, "resume", "cl-THEIR1", "--steer", "one more")
+    lock.unlink()
+    clones._git(repo, "checkout", "-q", "agent6/cl-THEIR1")
+    clones._git(repo, "commit", "-q", "--allow-empty", "-m", "the operator's")
+    theirs = clones._git(repo, "rev-parse", "HEAD").strip()
+    clones._git(repo, "checkout", "-q", "main")
+
+    clones._script(monkeypatch)
+    _out, err = _said(capfd, "resume", "cl-THEIR1", "--steer", "go on", code=2)
+    refusal = f"REFUSING: agent6/cl-THEIR1 is at {theirs[:12]}, a commit this session's chain"
+    assert refusal in err

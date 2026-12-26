@@ -521,7 +521,7 @@ def switch_branch(path: pathlib.Path, name: str) -> None:
 def mirror_session(
     path: pathlib.Path,
     clone: pathlib.Path,
-    ref: str,
+    ref: str | None,
     branch: str | None,
     *,
     sender: kinds.JailPolicy | None,
@@ -536,7 +536,8 @@ def mirror_session(
     Args:
         path: The repository.
         clone: The session's clone.
-        ref: The session's chain ref; every ref beside it is copied with it.
+        ref: The session's chain ref; every ref beside it is copied with it. None copies the
+            branch alone.
         branch: The session's run branch, copied when the clone has it; None for none.
         sender: The clone's jail policy, as `fetch_branch` takes it.
         head: Copy the clone's HEAD onto the chain ref, for a model that commits itself.
@@ -547,8 +548,10 @@ def mirror_session(
     Raises:
         GitError: The commits or the hidden refs could not be copied; no ref moves then.
     """
-    space = ref.rsplit("/", 1)[0]
-    specs = [f"+HEAD:{ref}"] if head else [f"+{space}/*:{space}/*"]
+    specs: list[str] = []
+    if ref is not None:
+        space = ref.rsplit("/", 1)[0]
+        specs.append(f"+HEAD:{ref}" if head else f"+{space}/*:{space}/*")
     visible = f"refs/heads/{branch}"
     if branch and ref_read.branch_exists(clone, branch):
         specs.append(f"+{visible}:{visible}")

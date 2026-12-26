@@ -303,6 +303,42 @@ def require_worktree(
         raise preflight.SessionRefusedError(2)
 
 
+def _refs_into_clone(target: ResumeTarget) -> str:
+    """Bring the session's refs from the repository into its clone.
+
+    They are the record between executions: a fork's seed, a merge. A clone whose chain goes on
+    from the repository's holds commits that no copy took, so it keeps its chain, and its branch
+    unless the repository's has a commit of the operator's.
+
+    Args:
+        target: The session, in a clone.
+
+    Returns:
+        Why git refused, "" when it did not.
+    """
+    clone, manifest = target.cwd, target.manifest
+    chain = ref_read.chain_ref_for(target.layout.session_id)
+    branch = manifest.run_branch or None
+    try:
+        copied, tip = ref_read.chain_tip(target.repo, chain), ref_read.chain_tip(clone, chain)
+        ahead = (
+            manifest.git_control != "model"
+            and copied is not None
+            and tip not in (None, copied)
+            and ref_read.is_ancestor(clone, copied, chain)
+        )
+        if ahead:
+            held = ref_read.branch_tip_sha(target.repo, branch) if branch else None
+            if held is None or ref_read.is_ancestor(clone, held, chain):
+                return ""
+        # The repository is the sender, as it was when the clone was made.
+        return worktree_ops.mirror_session(
+            clone, target.repo, None if ahead else chain, branch, sender=None
+        )
+    except errors.GitError as exc:
+        return str(exc)
+
+
 def reopen_record(
     target: ResumeTarget, *, steer: str, merge_from: str, reporter: app_reporter.Reporter
 ) -> session_log.LogScan:
@@ -321,26 +357,15 @@ def reopen_record(
         preflight.SessionRefusedError: The clone lacks the run's commits, or the session
             has nothing to resume.
     """
-    layout, manifest, session_id = target.layout, target.manifest, target.layout.session_id
-    if fork_worktrees.mirror_origin(target.repo, target.cwd) is not None:
-        # The repository's refs are the record between executions: a fork's seed, a merge.
-        try:
-            # The repository is the sender, as it was when the clone was made.
-            refused = worktree_ops.mirror_session(
-                target.cwd,
-                target.repo,
-                ref_read.chain_ref_for(session_id),
-                manifest.run_branch or None,
-                sender=None,
-            )
-        except errors.GitError as exc:
-            refused = str(exc)
-        if refused:
-            reporter.error(
-                f"cannot resume {session_id}: its worktree {target.cwd} has no copy of its"
-                f" commits and git could not fetch them: {refused}"
-            )
-            raise preflight.SessionRefusedError(1)
+    layout, session_id = target.layout, target.layout.session_id
+    if fork_worktrees.mirror_origin(target.repo, target.cwd) is not None and (
+        refused := _refs_into_clone(target)
+    ):
+        reporter.error(
+            f"cannot resume {session_id}: its worktree {target.cwd} has no copy of its"
+            f" commits and git could not fetch them: {refused}"
+        )
+        raise preflight.SessionRefusedError(1)
     # A finished run has nothing to continue without --steer; every other ending resumes.
     scan = session_log.scan_session_log(layout.logs_path)
     new_work = listing.needs_new_work(
