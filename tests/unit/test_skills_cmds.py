@@ -396,6 +396,37 @@ class TestRemoveListComplete:
         assert "[disabled]" in out
         assert "Use when testing tidy." in out
 
+    def test_list_puts_the_extra_dirs_first_then_the_sources_by_heading(
+        self, env: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A source stood where its first skill's name sorted, so its heading was in no order."""
+        for name, url in (
+            ("aaa", "https://zz.example/pack.git"),
+            ("mmm", "git://bb.example/pack"),
+            ("zzz", "https://aa.example/pack"),
+        ):
+            _publish(env, name, url=url, kind="git")
+        for skill in ("zulu/one", "alpha/two", "alpha/three"):
+            _write_skill_file(env / skill / "SKILL.md", pathlib.Path(skill).name)
+        config = env / "config" / "agent6" / "config.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(f'[skills]\nextra_dirs = ["{env}/zulu", "{env}/alpha"]\n')
+        assert cli_skills_cmds._cmd_skills_list() == 0
+        rows = capsys.readouterr().out.splitlines()[1:]
+        assert [row.split()[0] for row in rows if row] == [
+            installs.short_source(f"{env}/zulu"),
+            "one",
+            installs.short_source(f"{env}/alpha"),
+            "three",
+            "two",
+            "aa.example/pack",
+            "zzz",
+            "bb.example/pack",
+            "mmm",
+            "zz.example/pack",
+            "aaa",
+        ]
+
     def test_list_prints_no_control_character_from_an_escape(
         self, env: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

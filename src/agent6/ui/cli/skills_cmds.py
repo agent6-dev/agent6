@@ -566,6 +566,8 @@ def _cmd_skills_update(name: str) -> int:
 def _cmd_skills_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     """List the installed skills grouped by origin, with their state when any is not enabled.
 
+    The `skills.extra_dirs` folders come first, in config order, then the origins by heading.
+
     Args:
         config_paths: The `--config` files in command-line order, if any.
 
@@ -612,9 +614,16 @@ def _cmd_skills_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     show_state = any(st != "enabled" for st in states)
     name_w = min(32, max(len(s.name) for s in skills))
     tag_w = len("[disabled]")
-    for src, items in groups.items():
+
+    def place(src: str) -> tuple[int, str, str]:
+        """Return the sort key of a source: the search dir that holds it, then its heading."""
+        first = groups[src][0].dir
+        searched = next(i for i, d in enumerate(dirs) if d in (first, first.parent))
+        return searched, installs.short_source(src), src
+
+    for src in sorted(groups, key=place):
         print(f"\n{common.sgr(installs.short_source(src), '2')}")
-        for s in sorted(items, key=lambda k: k.name):
+        for s in sorted(groups[src], key=lambda k: k.name):
             st = state.get(s.name, "enabled")
             name = s.name if len(s.name) <= name_w else s.name[: name_w - 1] + "…"
             prefix = f"  {name:<{name_w}}  "
