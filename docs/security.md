@@ -323,6 +323,7 @@ It masks a hidden path in every mount that shows it, whatever name the mount has
 Inside the workspace or a write grant, a hidden path must lie directly below the root of that folder or inside another hidden path: a command can rename a folder, and a mount moves with it.
 A start refuses a deeper one, and one named through a link that commands can change.
 A write grant that holds one of agent6's private directories below its first level warns instead: a command can rename the folder above it, and a later run then shows the directory or loads another config.
+A link in the workspace on the way to one of these directories warns too.
 A hidden file or directory looks empty; writes fail with `Read-only file system`.
 Landlock permits directory listings across the private root, including synthetic parents and empty masks, without granting file reads, execution or writes there.
 

@@ -1071,7 +1071,7 @@ def _private_folder_warnings(
     root: pathlib.Path,
     worktree_git_dir: pathlib.Path | None,
 ) -> list[str]:
-    """Return the warnings for the private folders that a grant exposes or lets commands move.
+    """Return the warnings for the private folders that commands can read, move or replace.
 
     Args:
         cfg: The resolved config.
@@ -1080,7 +1080,8 @@ def _private_folder_warnings(
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
 
     Returns:
-        One per exposed folder; under `full` one per folder and write grant that moves it too.
+        One per exposed folder. Under `full` also one per folder behind a link in the workspace,
+        and one per folder and write grant that moves it.
     """
     out = [
         exposure_warning(hidden, region, source, writes=writes)
@@ -1090,11 +1091,20 @@ def _private_folder_warnings(
     ]
     if isolation != "full":
         return out
-    # Without the workspace, the first of each: no grant is behind it.
+    # Without the workspace, the first of each: no grant is behind it, and its line comes first.
     jails = [jail[1:] for jail in jail_writes(cfg, root, worktree_git_dir)]
-    pinned = pinned_paths(cfg, root)
-    for private in paths.private_dirs():
+    pinned, workspace = pinned_paths(cfg, root), root.resolve()
+    variables = ("XDG_CONFIG_HOME", "XDG_STATE_HOME")
+    for private, variable in zip(paths.private_dirs(), variables, strict=True):
         real = private.resolve()
+        link = changeable_link(private, (workspace,), pinned)
+        if link is not None:
+            out.append(
+                f"jailed commands can change the link {link.link} -> {link.target}, because it sits"
+                f" inside the workspace {workspace}. A later run would then take what the link"
+                f" leads to as agent6's folder. Set {variable} to a path that does not go through"
+                " the workspace."
+            )
         linked = set[tools_policy.WriteGrant]()
         for grant in dict.fromkeys(grant for jail in jails for grant in jail):
             link = changeable_link(private, (grant.real,), pinned)

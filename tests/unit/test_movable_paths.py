@@ -452,6 +452,78 @@ def test_a_private_folder_behind_a_link_in_a_write_grant_warns_of_the_link(
         ]
 
 
+_VARIABLES = ("XDG_CONFIG_HOME", "XDG_STATE_HOME")
+
+
+def _through(ws: pathlib.Path, link: pathlib.Path, target: pathlib.Path, variable: str) -> str:
+    return (
+        f"jailed commands can change the link {link} -> {target}, because it sits inside the"
+        f" workspace {ws}. A later run would then take what the link leads to as agent6's folder."
+        f" Set {variable} to a path that does not go through the workspace."
+    )
+
+
+@pytest.mark.parametrize("variable", _VARIABLES)
+@pytest.mark.parametrize("at", ["dot", "conf/dot", "dot/agent6"])
+def test_a_private_folder_behind_a_link_in_the_workspace_warns_once(
+    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch, variable: str, at: str
+) -> None:
+    """The start said nothing, and a command could choose what a later run loads."""
+    ws, dotfiles = disk / "ws", disk / "dotfiles"
+    (dotfiles / "agent6").mkdir(parents=True)
+    link = ws / at
+    own = link.name == "agent6"
+    link.parent.mkdir(exist_ok=True)
+    target = dotfiles / "agent6" if own else dotfiles
+    link.symlink_to(target, target_is_directory=True)
+    monkeypatch.setenv(variable, str(link.parent if own else link))
+    assert confine.config_refusal(_cfg(), "full", ws) is None
+    assert _warned(_cfg(), ws) == [_through(ws, link, target, variable)]
+    for level in ("partial", "none"):
+        assert not [line for line in _warned(_cfg(), ws, level) if "the workspace" in line]
+    # The advice works.
+    monkeypatch.setenv(variable, str(dotfiles))
+    assert _warned(_cfg(), ws) == []
+
+
+def test_both_private_folders_behind_one_link_in_the_workspace_warn_beside_a_grant(
+    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each line names a cause of its own: the workspace, and a grant that holds the link too."""
+    ws, dotfiles = disk / "ws", disk / "dotfiles"
+    dotfiles.mkdir()
+    link = ws / "dot"
+    link.symlink_to(dotfiles, target_is_directory=True)
+    for variable in _VARIABLES:
+        monkeypatch.setenv(variable, str(link))
+    granted = (
+        f"jailed commands can change the link {link} -> {dotfiles}, because it sits inside {disk}"
+        f" ({_KEY}). A later run would then take what the link leads to as agent6's folder. Grant"
+        f" the folders below {disk} that commands write."
+    )
+    said = _warned(_cfg(extra_write_paths=[str(disk)], protect_git="off"), ws)
+    assert [line for line in said if "can change the link" in line] == [
+        line
+        for variable in _VARIABLES
+        for line in (_through(ws, link, dotfiles, variable), granted)
+    ]
+
+
+def test_a_link_that_no_command_of_the_workspace_can_change_draws_no_warning(
+    disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One in a hidden folder of the workspace, and one outside it."""
+    ws, dotfiles = disk / "ws", disk / "dotfiles"
+    dotfiles.mkdir()
+    for link, cfg in (
+        (ws / "conf" / "dot", _cfg(hide_paths=[str(ws / "conf")])),
+        (disk / "dot", _cfg()),
+    ):
+        link.symlink_to(dotfiles, target_is_directory=True)
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(link))
+        assert _warned(cfg, ws) == [], link
+
+
 @pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
 def test_a_workspace_that_a_grant_lets_commands_move_loses_its_protected_git(
     disk: pathlib.Path, key: str
