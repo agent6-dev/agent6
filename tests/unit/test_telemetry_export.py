@@ -4,17 +4,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import datetime
 import http.server
 import json
 import os
 import pathlib
+import signal
 import stat
+import subprocess
 import sys
 import threading
 import time
 import types
+from collections.abc import Generator
 from typing import Any, override
 
 import httpx2
@@ -67,6 +71,52 @@ class _Collector:
 
     def paths(self) -> list[str]:
         return [url.rsplit("/v1/", 1)[-1] for url, _headers, _body in self.requests]
+
+
+@contextlib.contextmanager
+def _served(collector: _Collector, folder: pathlib.Path) -> Generator[list[str]]:
+    """Serve the collector over HTTP and yield the export command that selects every signal."""
+
+    class Backend(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            content = self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(collector.post(self.path, {}, content).status_code)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+    config = folder / "otlp.toml"
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
+        thread = threading.Thread(target=backend.serve_forever, daemon=True)
+        thread.start()
+        try:
+            config.write_text(
+                '[telemetry]\ntraces = "otlp"\nmetrics = "otlp"\nlogs = "otlp"\n'
+                f'endpoint = "http://127.0.0.1:{backend.server_port}"\n',
+                encoding="utf-8",
+            )
+            yield ["--config", str(config), "telemetry", "export"]
+        finally:
+            backend.shutdown()
+            thread.join()
+
+
+def _full_batch() -> list[dict[str, Any]]:
+    """Return a session whose spans fill a request before it ends, and one gate's log record."""
+    ts = fold_tests._ts
+    rows: list[dict[str, Any]] = [
+        {"type": "session.start", "ts": ts(0), "execution_id": "e"},
+        {"type": "verify.start", "ts": ts(1), "verify_id": "v"},
+        {"type": "verify.end", "ts": ts(2), "verify_id": "v", "exit_code": 0},
+    ]
+    for i in range(export.BATCH):
+        tool = {"ts": ts(3), "name": "read_file", "call_id": i}
+        rows += [{"type": "tool.call", **tool}, {"type": "tool.result", "ok": True, **tool}]
+    rows.append({"type": "session.stop", "ts": ts(4), "reason": "finish_session"})
+    return rows
 
 
 def _write_session(repo: pathlib.Path, session_id: str, rows: list[dict[str, Any]]) -> int:
@@ -389,60 +439,96 @@ def test_a_backend_without_logs_gets_every_span_and_the_metrics(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A 404 on `/v1/logs` also stopped the spans after the first batch, and the metrics."""
-    ts = fold_tests._ts
-    rows: list[dict[str, Any]] = [
-        {"type": "session.start", "ts": ts(0), "execution_id": "e"},
-        {"type": "verify.start", "ts": ts(1), "verify_id": "v"},
-        {"type": "verify.end", "ts": ts(2), "verify_id": "v", "exit_code": 0},
-    ]
-    for i in range(export.BATCH):
-        tool = {"ts": ts(3), "name": "read_file", "call_id": i}
-        rows += [{"type": "tool.call", **tool}, {"type": "tool.result", "ok": True, **tool}]
-    rows.append({"type": "session.stop", "ts": ts(4), "reason": "finish_session"})
-    size = _write_session(repo, "run-a", rows)
+    size = _write_session(repo, "run-a", _full_batch())
     collector = _Collector(refused={"logs": 404})
-
-    class Backend(http.server.BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            content = self.rfile.read(int(self.headers["Content-Length"]))
-            self.send_response(collector.post(self.path, {}, content).status_code)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        @override
-        def log_message(self, format: str, *args: object) -> None:
-            del format, args
-
     monkeypatch.chdir(repo)
-    config = tmp_path / "otlp.toml"
-    command = ["--config", str(config), "telemetry", "export"]
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
-        thread = threading.Thread(target=backend.serve_forever, daemon=True)
-        thread.start()
-        try:
-            config.write_text(
-                '[telemetry]\ntraces = "otlp"\nmetrics = "otlp"\nlogs = "otlp"\n'
-                f'endpoint = "http://127.0.0.1:{backend.server_port}"\n',
-                encoding="utf-8",
-            )
-            assert entry.main(command) == 1
-            assert collector.paths() == ["traces", "logs", "traces", "metrics"]
-            assert len(_spans(collector)) == export.BATCH + 2  # the gate and the execution
-            assert _cursors(repo) == {"run-a.traces.offset": size}
-            assert capsys.readouterr().out.splitlines() == [
-                f"[telemetry] 1 session, {export.BATCH + 2} spans, 0 log records, 1 metrics posts",
-                "[telemetry] /v1/logs: HTTP 404; this signal is off for this export",
-            ]
+    with _served(collector, tmp_path) as command:
+        assert entry.main(command) == 1
+        assert collector.paths() == ["traces", "logs", "traces", "metrics"]
+        assert len(_spans(collector)) == export.BATCH + 2  # the gate and the execution
+        assert _cursors(repo) == {"run-a.traces.offset": size}
+        assert capsys.readouterr().out.splitlines() == [
+            f"[telemetry] 1 session, {export.BATCH + 2} spans, 0 log records, 1 metrics posts",
+            "[telemetry] /v1/logs: HTTP 404; this signal is off for this export",
+        ]
 
-            collector.refused.clear()
-            collector.requests.clear()
-            assert entry.main(command) == 0
-            assert collector.paths() == ["logs", "metrics"]
-            assert " 0 spans, 2 log records, " in capsys.readouterr().out
-            assert _cursors(repo) == {"run-a.logs.offset": size, "run-a.traces.offset": size}
+        collector.refused.clear()
+        collector.requests.clear()
+        assert entry.main(command) == 0
+        assert collector.paths() == ["logs", "metrics"]
+        assert " 0 spans, 2 log records, " in capsys.readouterr().out
+        assert _cursors(repo) == {"run-a.logs.offset": size, "run-a.traces.offset": size}
+
+
+def test_a_follow_names_a_refused_signal_when_it_happens(
+    repo: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A follow printed nothing of a refused signal until it ended."""
+    _write_session(repo, "run-a", _full_batch())
+    cli = "from agent6.ui.cli import entry\nraise SystemExit(entry.cli_main())\n"
+    with _served(_Collector(refused={"logs": 404}), tmp_path) as command:
+        follow = subprocess.Popen(
+            [sys.executable, "-c", cli, *command, "run-a", "--follow"],
+            cwd=repo,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert follow.stdout is not None
+        # A follow that names nothing would run on: end it, and its first line is the summary.
+        late = threading.Timer(30, follow.send_signal, [signal.SIGINT])
+        late.start()
+        try:
+            named = follow.stdout.readline()
+            follow.send_signal(signal.SIGINT)
+            summary = follow.stdout.read()
+            code = follow.wait(timeout=30)
         finally:
-            backend.shutdown()
-            thread.join()
+            late.cancel()
+            follow.kill()
+            follow.wait()
+            follow.stdout.close()
+    assert named == "[telemetry] /v1/logs: HTTP 404; this signal is off for this export\n"
+    [last] = summary.splitlines()  # the end does not name it again
+    assert last.startswith(f"[telemetry] 1 session, {export.BATCH + 2} spans, 0 log records, ")
+    assert code == 1
+
+
+def test_a_follow_names_each_count_of_rejected_metrics_once(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each metrics request repeats the whole reading, and so did the note of what it rejects."""
+    monkeypatch.setattr(export, "FLUSH_S", 0.0)
+    monkeypatch.setattr(export, "POLL_S", 0.0)
+    _write_session(repo, "run-a", fold_tests._journal())
+    journal = paths.state_dir(repo) / "sessions" / "runs" / "run-a" / "logs.jsonl"
+    collector = _Collector()
+    rejected = [3, 1, 1]
+    told: list[str] = []
+
+    def stop() -> bool:
+        if not rejected:
+            return True
+        reply = {"partialSuccess": {"rejectedDataPoints": str(rejected.pop())}}
+        collector.reply = json.dumps(reply).encode()
+        with journal.open("a") as fh:
+            fh.write(json.dumps({"type": "budget.update", "usd_own_calls": 0.0}) + "\n")
+        return False
+
+    report = export.export(
+        repo,
+        _config(traces="none", logs="none"),
+        session_id="run-a",
+        follow=True,
+        post=collector.post,
+        should_stop=stop,
+        on_note=told.append,
+    )
+    assert collector.paths() == ["metrics"] * 4
+    assert told == [
+        "/v1/metrics: the collector rejected 1 records",
+        "/v1/metrics: the collector rejected 3 records",
+    ]
+    assert report.notes == tuple(told)
 
 
 def test_a_failed_last_batch_keeps_its_cursor_for_the_next_run(repo: pathlib.Path) -> None:

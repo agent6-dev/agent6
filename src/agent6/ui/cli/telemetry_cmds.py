@@ -13,8 +13,15 @@ from agent6.ui.cli import common
 from agent6.ui.telemetry import export
 
 
+def _print_note(note: str) -> None:
+    """Print a problem, flushed: a follow's output can go to a file or a pipe."""
+    print(f"[telemetry] {note}", flush=True)
+
+
 def cmd_export(config_paths: tuple[pathlib.Path, ...], session_id: str, *, follow: bool) -> int:
     """Export the journals, print what was delivered, and fail loudly on a refused signal.
+
+    A follow prints each problem when it happens; a plain export prints them after its summary.
 
     Args:
         config_paths: The `--config` files in command-line order.
@@ -56,6 +63,7 @@ def cmd_export(config_paths: tuple[pathlib.Path, ...], session_id: str, *, follo
             follow=follow,
             headers=headers,
             should_stop=stop.is_set,
+            on_note=_print_note if follow else None,
         )
     except export.ExportError as exc:
         common.error(str(exc))
@@ -69,6 +77,7 @@ def cmd_export(config_paths: tuple[pathlib.Path, ...], session_id: str, *, follo
     if report.prometheus_file:
         delivered.append(f"metrics written to {report.prometheus_file}")
     print("[telemetry] " + ", ".join(delivered))
-    for note in report.notes:
-        print(f"[telemetry] {note}")
+    if not follow:
+        for note in report.notes:
+            _print_note(note)
     return 1 if report.notes else 0

@@ -584,7 +584,7 @@ agent6 config show telemetry            # every key with its origin
 - The default `capture = "metadata"` exports outcomes, counts, timings and the journal's ids, never the task, arguments, outputs or diffs; `capture = "content"` adds the capped excerpts `telemetry.capture` lists ([config](config.md#telemetry)).
 - `--follow` posts what it holds every five seconds while events arrive and once more on Ctrl-C; a live run's unfinished work is sent when the run finishes it, not at the export's end.
   A crashed run's unfinished work is sent once, marked incomplete.
-- A request the collector answers with 429, 502, 503 or 504 is tried three times with backoff; a third failure or any other refusal turns the request's signal off for that export, and the command exits 1 naming it.
+- A request the collector answers with 429, 502, 503 or 504 is tried three times with backoff; a third failure or any other refusal turns the request's signal off for that export; the command names it (with `--follow`, when it happens) and exits 1.
   The other signals continue.
 - `agent6_cost_usd_total` sums the reported or estimated cost of each session's own calls.
   A child contributes its calls through its own journal.

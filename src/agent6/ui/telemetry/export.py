@@ -137,13 +137,20 @@ class _Destination:
         headers: Mapping[str, str],
         post: Post,
         sleep: Callable[[float], None],
+        on_note: Callable[[str], None] | None,
     ) -> None:
         self._base = endpoint.rstrip("/")
         self._headers = {"Content-Type": "application/json", **headers}
         self._post = post
         self._sleep = sleep
+        self._on_note = on_note
         self.off: set[str] = set()  # the paths of the signals that failed
         self.notes: list[str] = []
+
+    def _note(self, text: str) -> None:
+        self.notes.append(text)
+        if self._on_note is not None:
+            self._on_note(text)
 
     def send(self, path: str, body: dict[str, Any]) -> bool:
         """Post one body, retrying what the collector may take later.
@@ -180,7 +187,7 @@ class _Destination:
         else:
             failure += f" after {ATTEMPTS} attempts"
         self.off.add(path)
-        self.notes.append(f"{path}: {failure}; this signal is off for this export")
+        self._note(f"{path}: {failure}; this signal is off for this export")
         return False
 
     def _partial_success(self, path: str, response: httpx2.Response) -> None:
@@ -198,8 +205,11 @@ class _Destination:
             and isinstance(value, (int, str))
             and _COUNT.fullmatch(str(value))
         )
-        if rejected:
-            self.notes.append(f"{path}: the collector rejected {rejected} records")
+        note = f"{path}: the collector rejected {rejected} records"
+        # Every metrics request repeats the whole reading, so what one rejects the next does too.
+        repeated = path == otlp.METRICS_PATH and note in self.notes
+        if rejected and not repeated:
+            self._note(note)
 
 
 def _journal_id(journal: pathlib.Path) -> str:
@@ -478,6 +488,7 @@ def export(
     post: Post = default_post,
     sleep: Callable[[float], None] = time.sleep,
     should_stop: Callable[[], bool] | None = None,
+    on_note: Callable[[str], None] | None = None,
 ) -> ExportReport:
     """Export the repository's journals, or one session's, as `[telemetry]` selects.
 
@@ -490,6 +501,7 @@ def export(
         post: The HTTP POST; the tests inject one.
         sleep: The retry pause; the tests inject one.
         should_stop: Polled while following; once true, the export drains and returns.
+        on_note: Called with each of the report's notes when it is made.
 
     Returns:
         The report.
@@ -508,7 +520,9 @@ def export(
         # A single session and the whole repository are different cumulative series.
         ("agent6.export.scope", session_id or "repository"),
     )
-    destination = _Destination(config.endpoint, headers or {}, post, sleep) if config.otlp else None
+    destination = (
+        _Destination(config.endpoint, headers or {}, post, sleep, on_note) if config.otlp else None
+    )
     sink = _MetricsSink(config, destination, resource)
     sessions = [
         _Session(d, config, destination, state_dir, resource)
