@@ -37,6 +37,11 @@ NodeActor = Literal[
 ]
 
 
+# The mark of a task the operator queued, in every text: a model reads some, and to it
+# "you" is the model.
+QUEUED_BY_OPERATOR = "queued by the operator"
+
+
 def owner_note(*, created_by: str, parent_id: str | None, standing: bool) -> str:
     """Return what every surface says beside a task the operator owns.
 
@@ -46,13 +51,13 @@ def owner_note(*, created_by: str, parent_id: str | None, standing: bool) -> str
         standing: The node is the standing goal, which only the operator's steering sets.
 
     Returns:
-        `standing goal`, `queued by you` for a task the operator queued or dispatched, or ""
-        for the model's own tasks and the root.
+        `standing goal`, `queued by the operator` for a task the operator queued or dispatched,
+        or "" for the model's own tasks and the root.
     """
     if standing:
         return "standing goal"
     if created_by == "user" and parent_id is not None:
-        return "queued by you"
+        return QUEUED_BY_OPERATOR
     return ""
 
 

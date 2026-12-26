@@ -38,7 +38,7 @@ def _graph(
     ).id
     actors: tuple[tuple[str, models.NodeActor], ...] = (
         ("the model's own", "worker"),
-        ("queued by you", "user"),
+        ("queued by the operator", "user"),
     )
     kids = [
         curator.add_subtask(

@@ -126,7 +126,7 @@ def test_the_graph_and_attach_show_the_queued_request_but_no_root_rationale(
     assert entry.main(["sessions", "graph", "queue"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[2].endswith("Opening job")
-    assert lines[3].endswith("Add a --json flag  (queued by you)")
+    assert lines[3].endswith("Add a --json flag  (queued by the operator)")
     assert lines[4:] == ["           " + line for line in SPEC.splitlines()]
 
 

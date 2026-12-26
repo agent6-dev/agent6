@@ -80,9 +80,9 @@ def test_an_end_over_an_operator_task_names_it_as_theirs() -> None:
 
     summary = advice.with_open_tasks("stopped", advice.open_subtasks(nodes))
 
-    assert "add a --json flag (queued by you)" in summary
+    assert "add a --json flag (queued by the operator)" in summary
     assert "refactor the parser" in summary
-    assert "refactor the parser (queued by you)" not in summary
+    assert "refactor the parser (queued by the operator)" not in summary
 
 
 def test_an_end_over_a_long_task_cuts_its_title_at_a_word_and_marks_the_cut() -> None:
@@ -132,7 +132,7 @@ def test_a_note_of_several_lines_stays_under_its_task() -> None:
 def test_every_surface_reads_one_owner_note() -> None:
     """One owner note on the view marks queued and standing tasks, with the id leading every line.
 
-    The TUI and web decided "queued by you" for themselves and the CLI tree marked nothing.
+    The TUI and web decided "queued by the operator" for themselves and the CLI tree marked nothing.
     """
     from agent6.ui.cli import task_tree
 
@@ -172,11 +172,11 @@ def test_every_surface_reads_one_owner_note() -> None:
     assert [(v.short_id, v.note) for v in views] == [
         ("1", ""),
         ("2", "awaiting parent mark; child finished with no changes"),
-        ("3", "queued by you"),
+        ("3", "queued by the operator"),
         ("4", "standing goal"),
     ]
     assert models.owner_note(created_by="user", parent_id=None, standing=False) == ""
     lines = task_tree.task_tree_lines(nodes, "0002")
     assert "awaiting parent mark; child finished with no changes" in lines[1]
-    assert lines[2].startswith("  3    ") and lines[2].endswith("queued  (queued by you)")
+    assert lines[2].startswith("  3    ") and lines[2].endswith("queued  (queued by the operator)")
     assert lines[3].endswith("keep the suite green  (standing goal)")
