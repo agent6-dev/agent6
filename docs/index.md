@@ -33,6 +33,18 @@ Under `partial`, commands can read the keys stored there if a granted path conta
 agent6 warns about that grant.
 [Security model](security.md)
 
+### Models and budgets
+
+The worker, planner, and reviewer can use different models and reasoning effort.
+Budgets limit spending, tokens for unpriced calls, and supported subscription usage.
+[Budgets](config.md#budget)
+
+### Queued questions
+
+The model can queue a question and keep working, or wait for your answer before it goes on.
+You answer from the CLI, terminal UI, browser UI, or editor.
+[Answer questions](usage.md#answer-a-parked-prompt)
+
 ### Verification and review
 
 The model can run a configured or inferred verification command; agent6 reports the result or marks the final tree unverified.
@@ -66,11 +78,5 @@ When agent6 controls git, it merges the winner into the parent's chain; merging 
 
 Supports repository `AGENTS.md` instructions, SKILL.md packs, MCP servers, and background commands for development servers and watchers.
 [Skills](config.md#skills)
-
-### Models and budgets
-
-The worker, planner, and reviewer can use different models and reasoning effort.
-Budgets limit spending, tokens for unpriced calls, and supported subscription usage.
-[Budgets](config.md#budget)
 
 No telemetry unless you [configure an export](cli.md#telemetry-export), and no automatic updates.
