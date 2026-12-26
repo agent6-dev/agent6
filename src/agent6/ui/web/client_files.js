@@ -107,8 +107,8 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
     const error = el('p', 'err'); error.setAttribute('role', 'status');
     row.append(accept, cancel); dialog.append(row, error);
     cancel.onclick = () => dialog.close();
-    accept.onclick = async () => {
-      accept.disabled = true; error.textContent = '';
+    runOnce(accept, async () => {
+      error.textContent = '';
       try {
         if (proposal) await postJSON('/api/files/text', {path: proposal.path, text: proposal.text, digest: proposal.digest});
         else await postJSON('/api/files/preview/remote', {key});
@@ -116,8 +116,8 @@ async function openFilePreview(host, rev, path, ignored, {digest = '', anchor = 
         dialog.close();
         if (form) savedAnswers(path, proposal);
         if (proposal) await afterSave(); else frame.src = opened.url;
-      } catch (e) { error.textContent = e.message; accept.disabled = false; }
-    };
+      } catch (e) { error.textContent = e.message; }
+    });
   };
   const close = () => {
     closed = true; clearTimeout(timer); clearTimeout(asking); frame.remove(); theme.disconnect(); previewDialog?.close();
@@ -255,16 +255,17 @@ async function editFileText(path, afterSave) {
   let loaded = null, latest = null, busy = false, timer;
   const read = () => getJSON('/api/files/text?path=' + encodeURIComponent(path));
   const buttons = () => {
-    save.disabled = busy || !loaded;
-    load.disabled = busy || latest?.text == null;
-    overwrite.disabled = copy.disabled = busy;
+    save.disabled = !loaded;
+    load.disabled = latest?.text == null;
+    for (const button of [save, load, overwrite, copy]) setBusy(button, busy);
     text.readOnly = busy;
   };
-  const changed = (snapshot, held = document.activeElement === save) => {
+  const changed = (snapshot) => {
+    const held = row.contains(document.activeElement);
     latest = snapshot;
     disk.value = snapshot.text ?? 'The file was removed.';
     conflict.hidden = false; row.replaceChildren(load, overwrite, copyAs, cancel); buttons();
-    // Save left the footer: the focus it held goes to the disk version, where a repeated Enter changes nothing.
+    // The footer is new: the focus it held goes to the disk version, where a repeated Enter changes nothing.
     if (held) disk.focus();
   };
   const poll = async () => {
@@ -277,7 +278,7 @@ async function editFileText(path, afterSave) {
     if (dialog.open) timer = setTimeout(poll, 2000);
   };
   const write = async (destination, digest) => {
-    const held = document.activeElement === save;
+    if (busy) return;
     busy = true; buttons(); error.textContent = '';
     try {
       const response = await serverFetch('/api/files/text', {method: 'POST',
@@ -285,7 +286,7 @@ async function editFileText(path, afterSave) {
       const result = await response.json();
       if (!dialog.open) return;
       if (!response.ok) {
-        if (response.status === 409 && destination === path) changed(await read(), held);
+        if (response.status === 409 && destination === path) changed(await read());
         throw new Error(result.error || 'Save failed');
       }
       dialog.close();
@@ -294,6 +295,7 @@ async function editFileText(path, afterSave) {
     finally { busy = false; buttons(); }
   };
   load.onclick = () => {
+    if (busy) return;
     loaded = latest; text.value = loaded.text; conflict.hidden = true; error.textContent = '';
     row.replaceChildren(save, cancel); buttons(); text.focus();
   };
@@ -569,6 +571,8 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     const modes = el('span', 'gview files-md-mode'), sourceBox = el('div', 'files-source');
     const markdownMode = line ? 'source' : anchor ? 'rendered' : recall(MARKDOWN_MODE_KEY, 'rendered');
     let md = null;
+    // A save draws the file anew: the focus goes to the new button of the same name.
+    const redraw = async (path, held) => { if (!current()) return; await loadTree(path); refocus(held, pane); };
     const selectMode = mode => {
       const rendered = mode !== 'source';
       blame.hidden = rendered;
@@ -578,7 +582,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
       }
       if (!md) return;
       md.hidden = !rendered; sourceBox.hidden = rendered;
-      if (rendered) openFilePreview(md, rev, f.path, ignored, {digest: t.digest, anchor, filesPrefix: filesHash() + '/', afterSave: () => current() && loadTree(f.path)});
+      if (rendered) openFilePreview(md, rev, f.path, ignored, {digest: t.digest, anchor, filesPrefix: filesHash() + '/', afterSave: () => redraw(f.path, modes.querySelector('.active'))});
       else closeFilePreview();
     };
     if (rendersMarkdown) {
@@ -606,7 +610,7 @@ async function renderFiles(gen, revision, path = '', query = new URLSearchParams
     }
     if (rev === GIT_WORKTREE && !f.path.split('/').some(part => part.startsWith('.'))) {
       const edit = el('button', 'mini', 'Edit…'); edit.setAttribute('aria-haspopup', 'dialog');
-      edit.onclick = () => editFileText(f.path, savedPath => current() && loadTree(savedPath));
+      edit.onclick = () => editFileText(f.path, savedPath => redraw(savedPath, edit));
       head.insertBefore(edit, note);
     }
     facts.push(plural(t.lines, 'line'));

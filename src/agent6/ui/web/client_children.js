@@ -62,17 +62,16 @@ function childRow(sid, card, readOnly) {
       if (entry === document.activeElement) controls.scrollIntoView({ block: 'nearest' });
     }
   };
-  send.onclick = async () => {
+  runOnce(send, async () => {
     const draft = entry.value;
-    if (!draft.trim() || send.disabled) return;
-    send.disabled = true;
+    if (!draft.trim()) return;
     try {
       const d = await postJSON(base + '/steer', { text: draft });
       if (entry.value === draft) entry.value = '';
       toast(d.message || 'message sent');
     } catch (err) { toast(err.message, true); }
-    finally { if (entry.readOnly) offer(false); else send.disabled = false; } // the child can end meanwhile
-  };
+    if (entry.readOnly) offer(false); // the child ended meanwhile
+  }, () => !entry.readOnly);
   entry.onkeydown = e => { if (enterSends(e)) { e.preventDefault(); send.click(); } };
 
   let child, busy = false, live = false, seenStatus = null;

@@ -48,12 +48,26 @@ function closeBox(box, why) {
   note.classList.toggle('err', !!why); note.classList.toggle('muted', !why);
 }
 
-// A busy button stays focusable while its action is in flight.
+// Take a prompt off the page. An empty mark holds the focus it had until that moves on: the next Tab
+// goes on from its place, and the prompt that lands there next takes nothing.
+function dropPrompt(shell) {
+  if (!shell.contains(document.activeElement)) { shell.remove(); return; }
+  const mark = el('span', 'closed place');
+  mark.tabIndex = -1;
+  mark.onblur = () => { if (document.activeElement !== mark) mark.remove(); }; // it stays when the window loses the focus
+  shell.replaceWith(mark);
+  mark.focus({ preventScroll: true });
+}
+
+// A busy control reads disabled and keeps the focus, which disabling it would drop to the page.
+function setBusy(control, busy) { if (busy) control.setAttribute('aria-disabled', 'true'); else control.removeAttribute('aria-disabled'); }
+
+// Run a button's action one at a time.
 function runOnce(button, action, ready = () => true, home = null) {
   let busy = false;
   button.sync = () => {
     button.disabled = !ready();
-    if (busy) button.setAttribute('aria-disabled', 'true'); else button.removeAttribute('aria-disabled');
+    setBusy(button, busy);
   };
   const run = async (...args) => {
     if (busy || !ready()) return;

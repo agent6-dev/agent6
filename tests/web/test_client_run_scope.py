@@ -212,7 +212,7 @@ def test_a_submitted_prompt_disables_its_controls_until_repaint() -> None:
     assert body.count("postPrompt(box, base + '/approve'") == 1
     helper = page.CLIENT_JS[page.CLIENT_JS.index("function setPromptBusy(") : start]
     assert "querySelectorAll('button,input')" in helper
-    assert "disabled = busy" in helper
+    assert "setBusy(control, busy)" in helper
     assert "setPromptBusy(box, false)" in helper
 
 

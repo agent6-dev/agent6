@@ -272,8 +272,12 @@ async function renderRun(id, opts, gen) {
   if (!hbTimer) hbTimer = setInterval(() => { hbState.spin++; hbTick(); }, 1000);
 }
 
+// A box whose answer is on its way takes no other.
+const refuseClick = (e) => { e.preventDefault(); e.stopPropagation(); };
 function setPromptBusy(box, busy) {
-  for (const control of box.querySelectorAll('button,input')) control.disabled = busy;
+  if (busy) box.addEventListener('click', refuseClick, true); else box.removeEventListener('click', refuseClick, true);
+  for (const control of box.querySelectorAll('button,input')) setBusy(control, busy);
+  for (const field of box.querySelectorAll('input')) field.readOnly = busy;
 }
 async function postPrompt(box, url, body) {
   setPromptBusy(box, true);
@@ -391,10 +395,10 @@ function questionBox(q, base, extra) {
 // `shell` is the box, or the Questions page's card around it. A frame can close a question before
 // the reply to this box's own Send: an answer that landed takes the box with it.
 async function closePrompt(shell, why, keep) {
-  if (!keep) { shell.remove(); return; }
+  if (!keep) { dropPrompt(shell); return; }
   shell.classList.add('closed');
   const box = shell.closest('.prompt-box') || shell.querySelector('.prompt-box');
-  if (await box.sent) { shell.remove(); return; }
+  if (await box.sent) { dropPrompt(shell); return; }
   box.setNote('');
   closeBox(box, why);
 }

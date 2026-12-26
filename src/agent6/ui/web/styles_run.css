@@ -120,9 +120,10 @@
 .run-more-items:not([popover]) { display: contents; }
 .run-more-items .delete-btn { margin-inline-start: auto; }
 /* A run's prompt boxes follow its conversation's last line, 10px under it and 10px apart. */
-.conv-box .prompts:not(:empty) { margin-top: 0.625rem; }
+.conv-box .prompts:has(> .prompt-box) { margin-top: 0.625rem; }
 .prompt-box { background: var(--surface2); border-left: 3px solid var(--warn); padding: 0.75rem; }
-.prompt-box + .prompt-box { margin-top: 0.625rem; }
+.prompt-box ~ .prompt-box { margin-top: 0.625rem; }
+.place { position: absolute; outline: none; } /* dropPrompt's mark takes no room and shows nothing */
 .prompt-box .q { margin-bottom: 0.5rem; white-space: pre-wrap; }
 .approval-policy { margin-bottom: 0.625rem; }
 /* The Questions page: a section per open set, its asker, task and status over its question box. */
