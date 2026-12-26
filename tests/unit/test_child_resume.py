@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import child_records, paths
+from agent6 import child_records, errors, paths
 from agent6.app import worktrees
 from agent6.app.parallel import child_runtime
 from agent6.app.parallel import launch as child_launch
@@ -558,3 +558,28 @@ def test_only_the_current_workers_preflight_can_receive_an_answer(
     )
     assert ipc.answer_written(directory, "approval-1") is (owner == "ours")
     assert asked == ([] if owner == "other" else ["[attempt 1 root-p1-l1] Current setup?"])
+
+
+def test_a_refused_worktree_base_leaves_the_child_out_of_the_continuation_offer(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A base_dir with '..' below the checkout raised out of the resumed parent's offer.
+
+    The parent then failed to resume before its first model call; a launch still refuses.
+    """
+    repo = tmp_path / "repo"
+    child_env.init_repo(repo)
+    base = str(repo / "a" / ".." / "wt")
+    cfg = config_model.Config.model_validate({"git": {"worktree": {"base_dir": base}}})
+    child = child_dispatch.ChildRecord(
+        session_id="co-p1-l1",
+        number=1,
+        task="work",
+        model=None,
+        merge=child_records.ChildMerge("retained"),
+    )
+    with pytest.raises(errors.OperatorError, match=r"git\.worktree\.base_dir"):
+        worktrees.child_worktree_root(cfg, repo, "co-p1")
+    assert not child_resume.recoverable(
+        "co-p1", child, cfg=cfg, origin=repo, record_state=paths.state_dir(repo), parent="co"
+    )
