@@ -25,6 +25,7 @@ from agent6.sessions import ipc, ipc_approvals, ipc_questions, process
 from agent6.ui import keymap
 from agent6.ui.cli import interact, plan_watch
 from agent6.viewmodel import tail
+from tests import launch_env
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process.*is multi-threaded, use of fork:DeprecationWarning"
@@ -703,3 +704,33 @@ def test_attach_asks_a_childs_question_at_the_child_and_not_at_its_parent(
     ends[parent].react({"type": "approval.prompt", "id": "approval-1", "prompt": relayed})
     assert put[1:] == [relayed]
     assert ipc_approvals.answer_written(parent, "approval-1")
+
+
+@pytest.mark.parametrize("asker", ["the model", "agent6"])
+def test_a_piped_attach_says_that_a_childs_parent_can_answer(
+    tmp_path: pathlib.Path, asker: str
+) -> None:
+    """The printed set left that out: one journal row does not say that the model asked it.
+
+    A question agent6 itself asks, before the child starts, goes to the parent's operator.
+    """
+    runs = tmp_path / "sessions" / "runs"
+    parent, child = runs / "atlas", runs / "atlas-p1-l1"
+    for session in (parent, child):
+        session.mkdir(parents=True)
+        process.write_worker_pid(session, os.getpid())
+    launch_env.dispatched(child, parent=parent.name, parent_answers=True)
+    started: list[dict[str, Any]] = [{"type": "session.start"}] if asker == "the model" else []
+    asked = {"id": "question-1", "questions": [{"question": "Which DB?"}]}
+    _write_log(child / "logs.jsonl", [*started, {"type": "question.prompt", **asked}])
+    view = _view()
+    front_end = plan_watch._CliFrontEnd(child, view, terminal=False)
+    for event in front_end.open_prompts_at_attach(child / "logs.jsonl"):
+        front_end.handle(event)
+    (printed,) = view.notices
+    assert printed.splitlines() == [
+        f"{child.name} question-1 (waiting): 1 question",
+        *(["  its parent can answer"] if started else []),
+        "  1. Which DB?",
+        f"  answer with: agent6 answer {child.name} --question question-1 TEXT",
+    ]

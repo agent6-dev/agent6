@@ -14,7 +14,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
 from agent6.ui import keymap
 from agent6.ui.cli import common, interact, steer_tty
-from agent6.viewmodel import format, listing, questions
+from agent6.viewmodel import format, listing, questions, tail
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
 
@@ -123,10 +123,13 @@ def prompt_text(answer_dir: pathlib.Path, event: dict[str, object], *, machine: 
     asker = questions.machine_asker(machine, name) if machine else name
     # `agent6 answer` takes a session id, which an agent state has not.
     view = f"agent6 attach --tui {machine}" if machine else ""
+    # The row alone does not say who asks, the model or agent6 itself: the rows before it do.
+    journal = tail.tail_events(answer_dir / sessions_layout.LOGS_NAME, follow=False)
+    known = {q.id: q for q in session_state.fold_session(journal).questions}
     return "\n".join(
         [_approval_text(asker, p, view or f"agent6 answer {name} OPTION") for p in asked.approvals]
         + [
-            _pending_text(answer_dir, p, asker, view or _answer_command(name, p))
+            _pending_text(answer_dir, known.get(p.id, p), asker, view or _answer_command(name, p))
             for p in asked.questions
         ]
     )
