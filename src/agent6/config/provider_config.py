@@ -388,6 +388,7 @@ class _ProviderBase(pydantic.BaseModel):
         """
         if not validation.is_input_dict(data):
             return data
+        data = dict(data)  # the input is the parsed file, which an edit can still write back
         fmt = data.get("backend")
         dep = data.get("deployment", "direct")
         if fmt == "anthropic" and dep == "azure":
@@ -395,7 +396,6 @@ class _ProviderBase(pydantic.BaseModel):
         if fmt in ("chatgpt", "responses") and dep != "direct":
             raise ValueError(f"backend {fmt!r} supports deployment 'direct' only")
         if fmt == "anthropic":
-            data = dict(data)
             data.setdefault("server_compaction", dep == "direct" and "base_url" not in data)
         if not data.get("base_url"):
             default = _default_base_url(fmt, dep) if isinstance(fmt, str) else None

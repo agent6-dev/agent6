@@ -547,16 +547,16 @@ def test_config_fill_serializes_against_a_concurrent_set(iso: pathlib.Path) -> N
 
     fill_holds_lock = threading.Event()
     release_fill = threading.Event()
-    real_load = config_layer.load_global_only
+    real_read = config_layer.filled_global
     results: dict[str, object] = {}
 
-    def gated_load() -> object:
+    def gated_read(repo_root: pathlib.Path) -> str:
         fill_holds_lock.set()  # reached inside `with locked_file(target)`
         release_fill.wait(timeout=5)
-        return real_load()
+        return real_read(repo_root)
 
     def run_fill() -> None:
-        with mock.patch.object(config_layer, "load_global_only", gated_load):
+        with mock.patch.object(config_layer, "filled_global", gated_read):
             results["fill"] = _run(["config", "fill", "--force"])
 
     def run_set() -> None:

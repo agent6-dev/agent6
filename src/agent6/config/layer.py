@@ -12,6 +12,7 @@ A selected preset is spliced in above its selecting layer, per `layer_presets.ap
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import pathlib
 from collections.abc import Sequence
@@ -86,11 +87,10 @@ def shadowing_layer(
 
 
 def load_global_only() -> layer_data.EffectiveConfig:
-    """Load the defaults plus the global config: what `agent6 config fill` materializes.
+    """Load the defaults plus the global config: what an edit of the global file starts from.
 
-    A fill writes the global file, so the repo layer would follow the operator to every
-    other repo, and a preset's effects would freeze as explicit values while its selector
-    kept applying.
+    A repo value would follow the operator to every other repo, and a preset's would stay in
+    force once the preset is deselected.
 
     Returns:
         The effective config with no repo layer and no preset applied.
@@ -616,24 +616,16 @@ def materialize(
     config: config_model.Config,
     *,
     explicit_leaves: frozenset[str] | None = None,
-    keep_presets_from: pathlib.Path | None = None,
-    keep_preset_selector: bool = False,
 ) -> str:
-    """Render the resolved config as TOML, optionally omitting unset defaults.
+    """Render the resolved config as a `--config` file, optionally omitting unset defaults.
 
     Args:
         config: The validated config.
         explicit_leaves: Write these dotted leaves and values differing from `Config()`.
-            None writes every value, as `config fill` does.
-        keep_presets_from: A file whose own `[presets.*]` tables the document carries; no
-            `Config` holds them, and a fill rewriting the operator's file would otherwise
-            delete definitions it cannot see.
-        keep_preset_selector: Keep `agent6.preset`. A `--config FILE` layer refuses
-            one (a child's snapshot drops it); the global config `config fill` writes keeps
-            it, or the fill would deselect the preset and freeze the current values.
+            None writes every value.
 
     Returns:
-        The TOML text.
+        The TOML text, without `agent6.preset`: a `--config FILE` layer refuses one.
     """
     data: dict[str, object] = config.model_dump(mode="python")
     if explicit_leaves is not None:
@@ -659,15 +651,68 @@ def materialize(
             return out
 
         data = select_leaves(data)
-    if not keep_preset_selector and json_shape.is_object(settings := data.get("agent6")):
+    if json_shape.is_object(settings := data.get("agent6")):
         settings.pop("preset", None)
-    lines: list[str] = [
-        "# agent6 effective config."
-        if explicit_leaves is not None
-        else "# agent6 effective config, materialized by `agent6 config fill`.",
-        "# Every value below is explicit; edit freely.",
-        "",
+    return _document("# agent6 effective config.", data)
+
+
+def filled_global(repo_root: pathlib.Path) -> str:
+    """Render the global config with each key it leaves unset at its default: `config fill`.
+
+    The preset the file selects takes part in the check alone: a value of it would stay in
+    force once the preset is deselected.
+
+    Args:
+        repo_root: The repo, whose config can define the preset the global one selects.
+
+    Returns:
+        The TOML text, with the file's own selector and `[presets.*]` tables.
+
+    Raises:
+        ConfigError: A layer is unreadable, or the global config does not load with its preset.
+    """
+    layers = layer_data.discover_layers(repo_root, ())
+    own = dict(next((lyr.data for lyr in layers if lyr.name == "global"), {}))
+    # The repo config lends its presets and no value of its own.
+    lent = [
+        lyr
+        if lyr.name == "global"
+        else dataclasses.replace(lyr, data={"presets": lyr.data.get("presets")})
+        for lyr in layers
     ]
+    layer_data.effective_from_layers(
+        layer_presets.apply_preset(lent, ""), source="(global config)", presets=[]
+    )
+    presets = own.pop("presets", None)
+    return _document(
+        "# agent6 effective config, materialized by `agent6 config fill`.",
+        _over_defaults(own),
+        presets if json_shape.is_object(presets) else {},
+    )
+
+
+def _over_defaults(own: dict[str, object]) -> dict[str, object]:
+    """Return a file's values over the defaults, each top-level table validated alone.
+
+    A table that is valid only with the preset keeps what was typed over the table's defaults.
+
+    Args:
+        own: The file's tables, without its presets.
+
+    Returns:
+        Every table of the config.
+    """
+    filled = layer_data.deep_merge(config_model.Config().model_dump(mode="python"), own)
+    for name, field in config_model.Config.model_fields.items():
+        table: pydantic.TypeAdapter[object] = pydantic.TypeAdapter(field.annotation)
+        with contextlib.suppress(pydantic.ValidationError):
+            filled[name] = table.dump_python(table.validate_python(own.get(name, {})))
+    return filled
+
+
+def _document(title: str, data: dict[str, object], presets: dict[str, object] | None = None) -> str:
+    """Return config tables as a TOML file: the tables by name, then the `[presets.*]` tables."""
+    lines = [title, "# Every value below is explicit; edit freely.", ""]
     for section in sorted(data):
         value = data[section]
         if json_shape.is_object(value):
@@ -676,8 +721,8 @@ def materialize(
             _emit_table(section, value, lines)
         elif _is_table_array(value):
             _emit_array(section, value, lines)
-    if kept := _file_presets(keep_presets_from):
-        _emit_table("presets", kept, lines)
+    if presets:
+        _emit_table("presets", presets, lines)
     return "\n".join(lines).rstrip("\n") + "\n"
 
 

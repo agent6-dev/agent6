@@ -12,7 +12,7 @@ import pydantic
 import pytest
 
 from agent6 import kinds, paths
-from agent6.config import layer, layer_data
+from agent6.config import layer, layer_data, validation
 from agent6.config import model as config_model
 from agent6.models import choices as models_choices
 from agent6.models import registry
@@ -213,19 +213,19 @@ def test_config_presets_names_the_key_first_and_ends_with_its_last_preset(
     assert capsys.readouterr().out.startswith("agent6.preset = review  [global]\n")
 
 
-def test_a_filled_config_can_be_used_as_an_explicit_config(
+def test_a_materialized_config_can_be_used_as_an_explicit_config(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`config fill` emits no `preset` selector, so its file loads as an explicit `--config`.
+    """A materialized config holds no `preset` selector, so its file loads as a `--config`.
 
     A preset selects other leaves; once they are materialized the selector would apply twice.
     """
-    filled = tmp_path / "filled.toml"
-    filled.write_text(layer.materialize(layer.load_effective(tmp_path).config), encoding="utf-8")
+    written = tmp_path / "written.toml"
+    written.write_text(layer.materialize(layer.load_effective(tmp_path).config), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
     # The point: this must not raise.
-    reloaded = layer.load_effective(tmp_path, (filled,)).config
+    reloaded = layer.load_effective(tmp_path, (written,)).config
     assert reloaded.agent6.config_version == 1
 
 
@@ -255,6 +255,105 @@ def test_config_fill_keeps_the_presets_the_file_defines(
     # The selector survives and the preset's effect is not baked; the filled leaf is the default.
     assert 'preset = "myfast"' in text
     assert 'run_commands = "ask"' in text, f"the preset's effect was baked in:\n{text}"
+
+
+# Each loads with the preset `team` and not without it.
+_NEEDS_ITS_PRESET = {
+    "judge": (
+        '[providers.anthropic]\nbackend = "anthropic"\n[models.default]\nmodel = "anthropic/m"\n'
+        '[harness.parallel]\njudges = ["tester"]\n'
+        '[presets.team.models.tester]\nmodel = "anthropic/judge"\n'
+    ),
+    "route": (
+        '[providers.anthropic]\nbackend = "anthropic"\n[models.default]\nmodel = "local/m"\n'
+        '[presets.team.providers.local]\nbackend = "openai"\nbase_url = "http://localhost:1/v1"\n'
+    ),
+    "rule-over-two-tables": (
+        '[git]\ncontrol = "model"\n[sandbox]\nprotect_git = "on"\n'
+        '[presets.team.sandbox]\nprotect_git = "auto"\n'
+    ),
+    "masked-value": "[budget]\nmax_usd = -5\n[presets.team.budget]\nmax_usd = 5\n",
+    "partial-provider": (
+        '[providers.local]\nbase_url = "http://localhost:1/v1"\n'
+        '[presets.team.providers.local]\nbackend = "openai"\n'
+    ),
+}
+
+
+@pytest.mark.parametrize("text", _NEEDS_ITS_PRESET.values(), ids=_NEEDS_ITS_PRESET)
+def test_config_fill_checks_the_file_with_the_preset_it_selects(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    """A fill checked the file without its preset, so it refused a config that loads.
+
+    It writes no value of the preset, which would stay in force once the preset is deselected.
+    """
+    monkeypatch.chdir(tmp_path)
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[agent6]\npreset = "team"\n' + text, encoding="utf-8")
+    typed, before = tomllib.loads(path.read_text()), layer.load_effective(tmp_path).config
+
+    assert cli_entry.main(["config", "fill", "--force"]) == 0
+
+    filled = tomllib.loads(path.read_text(encoding="utf-8"))
+    presets = typed.pop("presets")
+    assert filled.pop("presets") == presets
+    own, written = layer_data.flatten_leaves(typed), layer_data.flatten_leaves(filled)
+    defaults = layer_data.flatten_leaves(config_model.Config().model_dump())
+    assert {leaf: written[leaf] for leaf in own} == own
+    for leaf in layer_data.flatten_leaves(presets["team"]):
+        assert written.get(leaf) == own.get(leaf, defaults.get(leaf))
+    assert written["budget.max_plan_points"] == defaults["budget.max_plan_points"]
+    assert layer.load_effective(tmp_path).config == before
+
+
+def test_config_fill_knows_a_preset_the_repo_config_defines(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The global file can select a repo's preset; the fill takes nothing else from that repo."""
+    monkeypatch.chdir(tmp_path)
+    path, repo = paths.global_config_path(), paths.repo_config_path(tmp_path)
+    for file in (path, repo):
+        file.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[agent6]\npreset = "team"\n[harness.parallel]\njudges = ["tester"]\n')
+    repo.write_text('[presets.team.models.tester]\nmodel = "p/m"\n[budget]\nmax_usd = 3\n')
+
+    assert cli_entry.main(["config", "fill", "--force"]) == 0
+
+    filled = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert filled["harness"]["parallel"]["judges"] == ["tester"]
+    assert filled["budget"]["max_usd"] == config_model.Config().budget.max_usd
+    assert "presets" not in filled and filled["models"] == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        (
+            '[harness.parallel]\njudges = ["absent"]\n[presets.team.budget]\nmax_usd = 5\n',
+            '"absent": no such role',
+        ),
+        (
+            "[presets.team.budget]\nmax_usd = -5\n",
+            "budget.max_usd: .*\n    set by the preset layer",
+        ),
+        ("", "unknown preset 'team'"),
+    ],
+    ids=["judge-in-neither", "preset-value", "no-such-preset"],
+)
+def test_config_fill_refuses_a_file_that_does_not_load_with_its_preset(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, text: str, why: str
+) -> None:
+    """The refusal leaves the file as it was."""
+    monkeypatch.chdir(tmp_path)
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[agent6]\npreset = "team"\n' + text, encoding="utf-8")
+    before = path.read_bytes()
+    with pytest.raises(validation.ConfigError, match=why):
+        cli_entry.main(["config", "fill", "--force"])
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("verb", ["get", "show"])

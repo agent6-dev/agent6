@@ -195,14 +195,11 @@ def _cmd_config_fill(*, force: bool) -> int:
     _open_target(target)
     # Read and publish under the lock: a read before it would lose a concurrent `config set`.
     with write.writing_config(target):
-        eff = layer.load_global_only()
+        text = layer.filled_global(pathlib.Path.cwd())
         if target.is_file() and not force:
             common.error(f"{target} already exists. Re-run with --force to overwrite.")
             return 2
-        portable.atomic_write(
-            target,
-            layer.materialize(eff.config, keep_presets_from=target, keep_preset_selector=True),
-        )
+        portable.atomic_write(target, text)
     print(f"Wrote fully-resolved config to {target}")
     return 0
 
