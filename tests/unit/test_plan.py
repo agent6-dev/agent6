@@ -360,7 +360,7 @@ def test_build_system_prompt_warns_against_git_checkout_revert(tmp_path: pathlib
         recent_log="",
     )
     text = prompt_blocks.build_system_prompt(
-        config=cfg, repo=repo, mode="run", skills=None, isolation="full"
+        config=cfg, repo=repo, mode="run", skills=None, isolation="full", commands_allowed=True
     )
     assert "git checkout" in text
     assert ".git/" in text
