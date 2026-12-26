@@ -277,6 +277,7 @@ Under `full` the last mount at a path wins:
    In each group read grants precede write grants.
    A repeated or nested bind covers an existing entry.
    A link at a mount point or on the way to it leaves out a read grant or a tool folder, and fails the launch for every other mount.
+   A start refuses a read grant or a configured tool folder that this leaves out, unless the jail shows the path it leads to.
 4. Protected workspace paths (including `.git` with `protect_git` and machine bundles) become read-only after all grants; in `ask` and `plan` modes under `full`, the whole workspace is one of them.
    Under `full`, a machine whose files lie deeper than the workspace's first level has the whole first-level folder protected.
 5. [Masks](#masks-and-refusals) cover the result.

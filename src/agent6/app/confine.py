@@ -461,6 +461,57 @@ def check_grant_links(cfg: config_model.Config, root: pathlib.Path) -> str | Non
     return stopped[0].line() if stopped else None
 
 
+def check_grant_mounts(
+    cfg: config_model.Config,
+    isolation: kinds.IsolationLevel,
+    root: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None = None,
+) -> str | None:
+    """Return the refusal for a grant that a link inside another one keeps out of a `full` jail.
+
+    A write grant there fails the launch. A default tool folder is left out, and the start names
+    it where it is on PATH.
+
+    Args:
+        cfg: The resolved config.
+        isolation: The resolved isolation level.
+        root: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when the run is in one.
+
+    Returns:
+        The refusal for the first such entry of the commands' jail, else of the first jailed MCP
+        server's by name; None where each jail shows what its entries lead to.
+    """
+    if isolation != "full":
+        return None
+    sb = cfg.sandbox
+    tools = tuple(p for p in sb.tool_paths if p not in sandbox_config.DEFAULT_TOOL_PATHS)
+    shared = [("sandbox.tool_paths", tools), ("sandbox.extra_read_paths", sb.extra_read_paths)]
+    jails = [(tools_policy.resolve_grants(cfg, root), shared)]
+    for name, srv in sorted(cfg.mcp.enabled_servers.items()):
+        if srv.jailed and srv.sandbox is not None:
+            own = (f"mcp.servers.{name}.sandbox.extra_read_paths", srv.sandbox.extra_read_paths)
+            grants = session_setup.mcp_server_grants(cfg, root, srv, name)
+            jails.append((grants, [*shared, own]))
+    for grants, listed in jails:
+        reals = dict((*grants.read, *grants.tools))
+        for key, entry in ((key, entry) for key, entries in listed for entry in entries):
+            path = pathlib.Path(entry).expanduser()
+            kept_out = sandbox_paths.link_in_grant(path, grants) if path in reals else None
+            if kept_out is None:
+                continue
+            pair = path, reals[path]
+            if sandbox_paths.shows_target(cfg, root, grants, pair, worktree_git_dir):
+                continue
+            stop, folder = kept_out
+            return (
+                f"{key} entry {entry} goes through a link inside the granted folder {folder}:"
+                f" {stop.link} -> {stop.target}. A jail shows the link, and no mount goes through"
+                f" one. Add the path it leads to: {reals[path]}."
+            )
+    return None
+
+
 def check_workspace_outside_private_dirs(root: pathlib.Path) -> str | None:
     """Return the refusal when the workspace and a private dir overlap, or it holds a store.
 
@@ -1335,6 +1386,7 @@ def config_refusal(
         # Before `check_hide_paths_support`, which builds a policy from the grants.
         lambda: check_grant_links(cfg, workspace),
         lambda: check_hide_paths_support(cfg, isolation, workspace, worktree_git_dir),
+        lambda: check_grant_mounts(cfg, isolation, workspace, worktree_git_dir),
         lambda: check_write_grants_outside_git_dir(cfg, workspace, worktree_git_dir),
         lambda: check_workspace_outside_private_dirs(workspace),
         lambda: host_path.install_refusal(workspace),

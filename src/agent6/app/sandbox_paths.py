@@ -36,7 +36,7 @@ class Row:
     """A report path with effective access, purpose tags and provenance.
 
     A rule with no mode opens nothing itself: its row stays only where another rule opens the path.
-    A row with `leads_to` is no rule: it shows the access of the place its path leads to.
+    A row with `leads_to` is no rule: it has the access of the first of these places commands see.
     """
 
     mode: str
@@ -45,7 +45,7 @@ class Row:
     tag: str = ""
     warning: bool = False
     exact_only: bool = False
-    leads_to: pathlib.Path | None = None
+    leads_to: tuple[pathlib.Path, ...] = ()
 
 
 def own_device(path: pathlib.Path) -> pathlib.Path | None:
@@ -53,7 +53,9 @@ def own_device(path: pathlib.Path) -> pathlib.Path | None:
     return next((own for own in _OWN_DEVICES if path.is_relative_to(own)), None)
 
 
-def link_in_grant(path: pathlib.Path, grants: tools_policy.Grants) -> pathlib.Path | None:
+def link_in_grant(
+    path: pathlib.Path, grants: tools_policy.Grants
+) -> tuple[tools_policy.LinkStop, pathlib.Path] | None:
     """Return the link that keeps the mount of a grant out of a `full` jail.
 
     The jail shows a granted folder as the host has it, links included, and no mount goes through
@@ -66,15 +68,47 @@ def link_in_grant(path: pathlib.Path, grants: tools_policy.Grants) -> pathlib.Pa
 
     Returns:
         The first name on the way, the last one included, that is a link inside another granted
-        folder; None where nothing keeps the mount out.
+        folder, and the nearest such folder; None where nothing keeps the mount out.
     """
     folders = [folder for folder, _real in (*grants.read, *grants.write)]
     folders += tool_paths.bound(folder for folder, _real in grants.tools)
     for name in (*reversed(path.parents), path):
-        inside = any(folder in name.parents for folder in folders)
-        if inside and os.path.islink(name):  # noqa: PTH114 - this one never raises
-            return name
+        holding = [folder for folder in folders if folder in name.parents]
+        if not holding:
+            continue
+        try:
+            target = name.readlink()
+        except OSError:
+            continue  # no link
+        absolute = os.path.normpath(name.parent.resolve() / target)
+        nearest = max(holding, key=lambda folder: len(folder.parts))
+        return tools_policy.LinkStop(name, pathlib.Path(absolute)), nearest
     return None
+
+
+def _linked_names(grants: tools_policy.Grants) -> set[pathlib.Path]:
+    """Return the names a `full` jail makes to mount the grants whose configured path has a link.
+
+    None of them is a link in the jail, whatever the host has.
+    """
+    bound = tool_paths.bound(path for path, _real in grants.tools)
+    pairs = (*grants.read, *grants.write, *(pair for pair in grants.tools if pair[0] in bound))
+    return _with_parents(p for p, real in pairs if p != real and link_in_grant(p, grants) is None)
+
+
+def _places(
+    path: pathlib.Path, real: pathlib.Path, grants: tools_policy.Grants
+) -> tuple[pathlib.Path, ...]:
+    """Return where the path of a grant with no mount there leads, in a `full` jail and on the host.
+
+    The two differ where the other grant is spelled through a link: the jail has its folder there.
+    """
+    *_, end = _steps(path, "full", _linked_names(grants))
+    return end, real
+
+
+def _shown(places: Iterable[pathlib.Path], access: Callable[[pathlib.Path], str]) -> str:
+    return next((mode for place in places if (mode := access(place)) != "--"), "--")
 
 
 def _merge(rows: list[Row], access: Callable[[pathlib.Path], str]) -> list[Row]:
@@ -83,7 +117,7 @@ def _merge(rows: list[Row], access: Callable[[pathlib.Path], str]) -> list[Row]:
         grouped.setdefault(row.path, []).append(row)
     return [
         Row(
-            access(next((r.leads_to for r in group if r.leads_to is not None), path)),
+            _shown(next((r.leads_to for r in group if r.leads_to), (path,)), access),
             path,
             "; ".join(dict.fromkeys(r.note for r in group if r.note)),
             ",".join(dict.fromkeys(r.tag for r in group if r.tag)),
@@ -118,7 +152,8 @@ def _grant_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row
             elif link_in_grant(path, grants) is None:
                 rows.append(Row(mode, path, f"{note}, bound from {real}"))
             else:
-                rows.append(Row("--", path, f"{note}, leads to {real}", leads_to=real))
+                places = _places(path, real, grants)
+                rows.append(Row("--", path, f"{note}, leads to {real}", leads_to=places))
     rows += [
         Row(
             "--",
@@ -168,7 +203,8 @@ def _tool_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]
         # No mode: the launcher binds nothing there, so the other rows say what commands see.
         row = Row("ro" if folder in launched else "", folder, "; ".join(notes), "tool")
         if bound and link_in_grant(folder, grants) is not None:
-            row = dataclasses.replace(row, mode="--", leads_to=listed.get(folder))
+            places = _places(folder, listed.get(folder, folder), grants)
+            row = dataclasses.replace(row, mode="--", leads_to=places)
         rows.append(row)
     rows += [
         Row(
@@ -177,7 +213,7 @@ def _tool_rows(grants: tools_policy.Grants, *, bound: bool = False) -> list[Row]
             f"{left_out.key}: not granted, it goes through a link you can change, to"
             f" {left_out.real}",
             "tool",
-            leads_to=left_out.real,
+            leads_to=(left_out.real,),
         )
         for left_out in grants.skipped
     ]
@@ -446,6 +482,31 @@ def _command_rules(
     return [r for r in rows if r.mode or access(r.path / "*") != "--"], masked, access
 
 
+def shows_target(
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    grants: tools_policy.Grants,
+    pair: tuple[pathlib.Path, pathlib.Path],
+    git_grant: pathlib.Path | None = None,
+) -> bool:
+    """Return whether a `full` jail shows what a grant with no mount at its path leads to.
+
+    Args:
+        cfg: The config.
+        root: The workspace.
+        grants: The grants of the jail.
+        pair: The grant: its configured path and its resolved path.
+        git_grant: A fork's read grant on its repository git dir, when there is one.
+
+    Returns:
+        True where another mount shows that folder, by its own path or by a link the jail shows.
+    """
+    ws = tools_policy.workspace_for(cfg, root, grants=grants)
+    abi = detect.probe_landlock_abi()
+    _rows, _masked, access = _command_rules(cfg, ws, grants, "full", git_grant, abi)
+    return _shown(_places(*pair, grants), access) != "--"
+
+
 def command_rows(
     cfg: config_model.Config,
     ws: path_safety.Workspace,
@@ -658,10 +719,8 @@ def program_lookup(
             cfg, ws, grants, level, git_grant, abi, resolved_skills=resolved_skills
         )
         # Names that are no links in a full jail: for a PATH folder the grants', else every mount's.
-        mounts = {r.path for r in rules if r.mode not in ("", "--")}
-        pairs = (*grants.read, *grants.write, *grants.tools)
-        linked = _with_parents(p for p, real in pairs if p != real and p in mounts)
-        made = _with_parents(mounts)
+        linked = _linked_names(grants)
+        made = _with_parents(r.path for r in rules if r.mode not in ("", "--"))
 
     def hidden(path: pathlib.Path) -> pathlib.Path | None:
         return next((step for step in _steps(path, level, made) if access(step) == "--"), None)

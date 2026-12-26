@@ -511,6 +511,14 @@ class _Nested:
     folder: pathlib.Path
     real: pathlib.Path
 
+    def kept_out(self, key: str, entry: pathlib.Path) -> str:
+        """Return the refusal of a start at `full` that grants the outer folder and the entry."""
+        return (
+            f"{key} entry {entry} goes through a link inside the granted folder {self.outer}:"
+            f" {self.link} -> {self.real}. A jail shows the link, and no mount goes through one."
+            f" Add the path it leads to: {entry.resolve()}."
+        )
+
 
 @pytest.fixture
 def nested(bins: pathlib.Path, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Nested:
@@ -535,15 +543,21 @@ def test_a_grant_through_a_link_inside_another_is_not_shown_at_full(
 ) -> None:
     """`full` shows the outer folder with its link, and no mount goes through one.
 
-    The folder read `ro` and stayed on the PATH, and `check verify` passed its program.
+    The folder read `ro` and stayed on the PATH, `check verify` passed its program, and the start
+    ran with the grant missing.
     """
     reads = [getattr(nested, name) for name in entries]
-    told = _look(level, nested.folder, _config(level, reads=reads), monkeypatch)
+    cfg = _config(level, reads=reads)
+    told = _look(level, nested.folder, cfg, monkeypatch)
+    refusal = confine.config_refusal(cfg, level, pathlib.Path.cwd())
     by_path = _ask(level, str(nested.folder / "gate-tool"), *reads)
     if level == "partial":
-        assert (told, by_path.status, by_path.stdout) == (_SHOWN, "PASS", "ran\n")
+        assert (told, refusal) == (_SHOWN, None)
+        assert (by_path.status, by_path.stdout) == ("PASS", "ran\n")
         return
-    assert told == _unshown(nested.folder)
+    assert (told.mode, told.searched, told.stdout) == ("--", False, None)
+    (entry,) = (path for path in reads if path != nested.outer)
+    assert refusal == nested.kept_out(_READ, entry)
     gate, target = nested.folder / "gate-tool", nested.real / "bin" / "gate-tool"
     assert by_path == _grantable(gate, target)
 
@@ -572,6 +586,24 @@ def test_a_grant_through_a_link_that_stays_in_the_outer_grant_is_shown(
     folder = outer / "cur" / "bin"
     cfg = _config(level, reads=[outer, folder])
     assert _look(level, folder, cfg, monkeypatch) == _SHOWN
+
+
+@pytest.mark.usefixtures("bins")
+def test_a_link_inside_a_grant_that_is_itself_a_link_leads_on_by_the_jails_names(
+    level: kinds.IsolationLevel, disk: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`tool -> tool-1.2` and `cur -> v2`: `full` shows `tool/v2`, and nothing at `tool-1.2`."""
+    _tool(disk / "opt" / "tool-1.2" / "v2" / "bin")
+    outer = disk / "opt" / "tool"
+    outer.symlink_to("tool-1.2", target_is_directory=True)
+    (disk / "opt" / "tool-1.2" / "cur").symlink_to("v2", target_is_directory=True)
+    link_env.system_links(monkeypatch, outer, disk / "opt" / "tool-1.2" / "cur")
+    folder = outer / "cur" / "bin"
+    cfg = _config(level, reads=[outer, folder])
+    assert _look(level, folder, cfg, monkeypatch) == _SHOWN
+    assert confine.config_refusal(cfg, level, pathlib.Path.cwd()) is None
+    (row,) = _rows(level, cfg, folder if level == "full" else folder.resolve())
+    assert row.mode == "ro"
 
 
 @pytest.mark.usefixtures("bins")
@@ -637,11 +669,14 @@ def test_a_tool_folder_through_a_link_inside_a_grant_is_not_shown_at_full(
     """`check verify` took the entry for a mount, and passed a program no command starts."""
     cfg = _config(level, reads=[nested.outer], tools=[nested.folder])
     told = _look(level, nested.folder, cfg, monkeypatch)
+    refusal = confine.config_refusal(cfg, level, pathlib.Path.cwd())
     by_path = _ask(level, str(nested.folder / "gate-tool"), nested.outer, tools=(nested.folder,))
     if level == "partial":
-        assert (told, by_path.status, by_path.stdout) == (_SHOWN, "PASS", "ran\n")
+        assert (told, refusal) == (_SHOWN, None)
+        assert (by_path.status, by_path.stdout) == ("PASS", "ran\n")
         return
-    assert told == _unshown(nested.folder)
+    assert (told.mode, told.searched, told.stdout) == ("--", False, None)
+    assert refusal == nested.kept_out("sandbox.tool_paths", nested.folder)
     gate, target = nested.folder / "gate-tool", nested.real / "bin" / "gate-tool"
     assert by_path == _grantable(gate, target)
 
