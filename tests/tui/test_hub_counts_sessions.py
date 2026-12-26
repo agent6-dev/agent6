@@ -12,8 +12,10 @@ import asyncio
 import json
 import pathlib
 
+import pytest
 from textual import widgets
 
+from agent6 import errors, pack
 from agent6.sessions import layout
 from agent6.ui.tui import home
 from tests.tui import waits
@@ -124,3 +126,50 @@ def test_the_hub_names_the_repository_by_its_directory(tmp_path: pathlib.Path) -
     _session(state, "runs", "runny-one-AAAAAA", "run")
     sub = _subtitle(state, repo)
     assert sub.startswith("some-repo · ") and str(tmp_path) not in sub
+
+
+def _title_rows(state: pathlib.Path, repo: pathlib.Path, *expected: tuple[int, str]) -> None:
+    """Wait, at each width in turn, until the title is all that the hub's top row draws."""
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(state, repo)
+        async with app.run_test(size=(expected[0][0], 24)) as pilot:
+            await waits.mounted(pilot, home.HomeScreen)
+
+            def drawn() -> str:
+                strips = app.screen._compositor.render_strips()
+                return strips[0].text.partition("Help")[2].strip() if strips else ""
+
+            for width, title in expected:
+                await pilot.resize_terminal(width, 24)
+                await waits.wait_for(pilot, lambda t=title: drawn() == t, f"{width}: {title}")
+
+    asyncio.run(scenario())
+
+
+def test_the_hub_title_drops_a_part_whole(tmp_path: pathlib.Path) -> None:
+    """The title of an empty hub ended inside a parenthesis at 80 columns."""
+    repo = tmp_path / "r14"
+    repo.mkdir()
+    short = "agent6 · r14 · no sessions yet"
+    whole = f'{short} · n starts one, or: agent6 run "<task>"'
+    _title_rows(tmp_path / "state", repo, (80, short), (120, whole), (80, short))
+
+
+def test_the_hub_title_drops_a_long_repository_name_whole(tmp_path: pathlib.Path) -> None:
+    """A name that does not fit left the separator before it at the end of the row."""
+    repo = tmp_path / ("r" * 30)
+    repo.mkdir()
+    _title_rows(tmp_path / "state", repo, (80, "agent6"))
+
+
+def test_the_hub_title_keeps_the_start_of_a_refusal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No other place on the hub shows a pack's refusal, so its title is cut, never dropped."""
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise errors.PackError("the refusal of a pack is longer than the room at 80 columns")
+
+    monkeypatch.setattr(pack, "check_session_read", refuse)
+    _title_rows(tmp_path / "state", tmp_path, (80, "agent6 · the refusal of a pack is"))

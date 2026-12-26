@@ -19,7 +19,7 @@ from typing import ClassVar, override
 
 try:
     import textual
-    from rich import text
+    from rich import cells, text
     from textual import app as textual_app
     from textual import binding as textual_binding
     from textual import containers, events, geometry, message, widgets
@@ -537,10 +537,17 @@ class MenuBar(containers.Horizontal):
             if inspect.isawaitable(result):
                 await result
 
-    def __init__(self, menus: tuple[Menu, ...]) -> None:
-        """Create the bar for a screen's menus."""
+    def __init__(self, menus: tuple[Menu, ...], *, whole_parts: bool = False) -> None:
+        """Create the bar for a screen's menus.
+
+        Args:
+            menus: The menus, left to right.
+            whole_parts: A title too long for the bar drops ` · ` parts from its end; else the bar
+                cuts it at a word.
+        """
         super().__init__()
         self._menus = menus
+        self.whole_parts = whole_parts
         # Held as state, not inferred from focus, so a dropdown's blur can tell a dismiss from a
         # switch without a race.
         self._open: str | None = None
@@ -565,11 +572,20 @@ class MenuBar(containers.Horizontal):
         self.watch(self.app, "sub_title", self._refresh_title, init=False)
         self._refresh_title()
 
+    def on_resize(self) -> None:
+        """Fit the title to the new width."""
+        self._refresh_title()
+
     def _refresh_title(self, *_: object) -> None:
         """Repaint the app title as text, never markup: the sub-title carries a typed task."""
         app = self.app
-        parts = [p for p in (app.title, app.sub_title) if p]
-        self.query_one(".app-title", widgets.Static).update(text.Text(" · ".join(parts)))
+        title = " · ".join(p for p in (app.title, app.sub_title) if p)
+        if self.whole_parts and self.size.width:  # 0 before the first layout
+            menus = sum(cells.cell_len(m.title) + 2 for m in self._menus)
+            room = self.size.width - menus - 2  # each 2 is a title's padding
+            while cells.cell_len(title) > room and " · " in title:
+                title = title.rpartition(" · ")[0]
+        self.query_one(".app-title", widgets.Static).update(text.Text(title))
 
     def open(self, mnemonic: str) -> None:
         """Open a menu by mnemonic; opening the one already open toggles it shut."""

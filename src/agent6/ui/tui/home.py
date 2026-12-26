@@ -246,7 +246,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         Yields:
             The menu bar, the sessions table and the footer.
         """
-        yield menubar.MenuBar(self.MENUS)
+        yield menubar.MenuBar(self.MENUS, whole_parts=True)
         yield screen_chrome.ActionTable(id="sessions")
         yield screen_chrome.Footer()
 
@@ -291,11 +291,14 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
 
     def action_refresh(self) -> None:
         """Rebuild the table, keeping the selection by session id, since activity reorders rows."""
+        bar = self.query_one(menubar.MenuBar)
         try:
             pack.check_session_read(self.repo_cwd, warn=self.app.notify)
         except errors.PackError as exc:
+            bar.whole_parts = False  # only the title shows the refusal: cut it, never drop it
             self.app.sub_title = str(exc)
             return
+        bar.whole_parts = True
         self._check_config()
         self._refresh_table()
 
@@ -403,7 +406,7 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         count = len(listing)
         # The empty state says what to do next, as the CLI and the web do.
         tally = (
-            'no sessions yet (n starts one, or: agent6 run "<task>")'
+            'no sessions yet · n starts one, or: agent6 run "<task>"'
             if not count
             else f"{count} session{'' if count == 1 else 's'}"
         )
