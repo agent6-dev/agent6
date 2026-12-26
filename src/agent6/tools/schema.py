@@ -493,7 +493,8 @@ class ReadBackgroundInput(_ToolInput):
     CHILDREN_NOTE: ClassVar[str] = (
         " A child id returns `id`, `attempt`, `state`, `task` (preview), `running`, `mergeable`,"
         " `commits` (null if unknown) and the transcript tail in `output`. With no `id`,"
-        " `children` lists one line per child when present. A positive `wait_s` waits for the"
+        " `children` lists one line per child that has not ended and per child of the ten that"
+        " ended last, then `N ended earlier` when more ended. A positive `wait_s` waits for the"
         " next child to end."
     )
 

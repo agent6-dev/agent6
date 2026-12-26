@@ -824,25 +824,29 @@ class ChildAnswerResult(ToolResult):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class BackgroundRosterResult(ToolResult):
-    """The full roster for a read without an id, or the selected row for a stop.
+    """The roster for a read without an id, or the selected row for a stop.
 
     Attributes:
         shells: The formatted command roster.
         output: The check-in note when a wait for the next child reaches its bound.
         running: That wait saw no child end, and one still runs.
         children: The formatted roster of the run's children; off the wire when it has none.
+        earlier: The children that ended before the ones `children` lists; its last line on the
+            wire counts them.
     """
 
     shells: tuple[str, ...]
     output: str | None = None
     running: bool = False
     children: tuple[str, ...] = ()
+    earlier: int = 0
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""
         wire: dict[str, Any] = {"shells": list(self.shells)}
         if self.children:
-            wire["children"] = list(self.children)
+            counted = [f"{self.earlier} ended earlier"] if self.earlier else []
+            wire["children"] = [*self.children, *counted]
         if self.output is not None:
             wire["output"] = self.output
         return wire
@@ -851,7 +855,7 @@ class BackgroundRosterResult(ToolResult):
     def summary(self) -> str:
         """Return the one-line summary."""
         lines = (*self.shells, *self.children)
-        return lines[0] if len(lines) == 1 else f"{len(lines)} background"
+        return lines[0] if len(lines) == 1 else f"{len(lines) + self.earlier} background"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

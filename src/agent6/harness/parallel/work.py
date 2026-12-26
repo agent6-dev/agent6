@@ -133,6 +133,13 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
         if task.record.source != "panel"
         for started in task.children
     }
+    # Until the next boundary a new end is in its watch's result alone.
+    ends = {
+        started.session_id: dispatcher.result_of(task.record, started).end
+        for task in dispatcher.open.values()
+        for started in task.children
+        if started.result.done()
+    }
     lines: list[child_tools.ChildLine] = []
     for record in records:
         for child in record.children if record.source != "panel" else ():
@@ -152,6 +159,8 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
             )
             # A wait has something to wait for: the child itself, or the judges ranking it.
             running = live or state == "being ranked"
+            end = ends.get(sid, child.end)
+            last_run_at = end.context.last_run_at if end is not None else None
             mergeable = child_merge.available(child, model_git=not dispatcher.chain.ref)
             if child_merge.pending(child):
                 state = "merge requested"
@@ -173,6 +182,7 @@ def roster(dispatcher: parallel_dispatch.ParallelDispatcher) -> tuple[child_tool
                     mergeable,
                     commits,
                     holds_task=record.node_id if sid in record.holders else None,
+                    ended_at=None if live or child.queued else last_run_at or 0.0,
                 )
             )
     return tuple(lines)

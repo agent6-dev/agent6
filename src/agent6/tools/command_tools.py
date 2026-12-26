@@ -451,8 +451,8 @@ def read_background(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.B
             interrupted=ctx.background_wait_interrupted,
         )
         if isinstance(result, results.BackgroundRosterResult):
-            lines = tuple(child.line() for child in roster)
-            result = dataclasses.replace(result, children=lines)
+            lines, earlier = child_tools.listed(roster)
+            result = dataclasses.replace(result, children=lines, earlier=earlier)
     if (
         limited
         and result.running

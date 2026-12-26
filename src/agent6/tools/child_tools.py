@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
 # The characters of a child's transcript a read renders before it keeps the last lines.
 _TRANSCRIPT_CHARS = 20_000
+# The ended children a read without an id lists: the ones that ended last.
+_ENDED_LISTED = 10
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -36,6 +38,8 @@ class ChildLine:
         mergeable: Whether the child stopped or its continued work awaits an explicit merge.
         commits: Its measured commits beyond start, None when unknown.
         holds_task: The id of the listed task the child holds, or None.
+        ended_at: Epoch of its last activity once it has ended, 0 when no time was recorded;
+            None while it has not ended. Off the wire.
     """
 
     id: str
@@ -46,10 +50,12 @@ class ChildLine:
     mergeable: bool = False
     commits: int | None = None
     holds_task: str | None = None
+    ended_at: float | None = None
 
     def to_wire(self) -> dict[str, object]:
         """Return the fields beside the child's transcript tail."""
         fields = dataclasses.asdict(self)
+        del fields["ended_at"]
         if not self.holds_task:
             del fields["holds_task"]
         return fields
@@ -101,6 +107,22 @@ class Children(Protocol):
         ...
 
 
+def listed(roster: tuple[ChildLine, ...]) -> tuple[tuple[str, ...], int]:
+    """Return the lines of a read without an id, and how many ended children they leave out.
+
+    Args:
+        roster: The run's children, in dispatch order.
+
+    Returns:
+        A line per child that has not ended and per child of the `_ENDED_LISTED` that ended
+        last, in the roster's order; then the count of the others.
+    """
+    ended = [(c.ended_at, place) for place, c in enumerate(roster) if c.ended_at is not None]
+    earlier = {place for _, place in sorted(ended)[:-_ENDED_LISTED]}
+    lines = tuple(child.line() for place, child in enumerate(roster) if place not in earlier)
+    return lines, len(earlier)
+
+
 def addressed(args: schema.ReadBackgroundInput, roster: tuple[ChildLine, ...]) -> bool:
     """Return whether a read is of the children: a child's id, or a wait for the next to end.
 
@@ -143,8 +165,10 @@ def read(
     roster = children.roster()
     if not args.id:
         running = not ended and any(child.running for child in roster)
-        lines = tuple(child.line() for child in roster)
-        return results.BackgroundRosterResult(shells=shells, children=lines, running=running)
+        lines, earlier = listed(roster)
+        return results.BackgroundRosterResult(
+            shells=shells, children=lines, earlier=earlier, running=running
+        )
     child = next(child for child in roster if child.id == args.id)
     # A queued continuation has the same id as the execution that ended.
     text = (
