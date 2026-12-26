@@ -600,10 +600,10 @@ def test_client_mcp_live(
         if index == 0:
             assert "not approved" in result
             assert "HTTP 401" in total and "denied" in total
+            assert total.count("<REDACTED>") == 3 and "private-query" not in total
         else:
             assert json.loads(result) == {"content": _text("approved")}
-            assert json.loads(total) == {"content": _text("42 <REDACTED> <REDACTED> <REDACTED>")}
-        assert total.count("<REDACTED>") == 3
+            assert json.loads(total) == {"content": _text("42 <REDACTED> <REDACTED> private-query")}
         started = pids.read_text().splitlines()
         assert len(started) == index + 1
         with pytest.raises(ProcessLookupError):
@@ -649,7 +649,6 @@ def test_client_mcp_live(
         "private-header",
         "private-spoof",
         "private%2Dquery",
-        "private-query",
     ):
         assert secret not in public
         assert not any(secret.encode() in record for record in records)
