@@ -418,7 +418,7 @@ def replay(
             # A journal from before execution ids numbers its executions instead.
             execution = str(event.get("execution_id") or executions)
             announced.clear()
-    for item in fold.settle_open_calls("the run died"):
+    for item in fold.settle_open_calls("the execution died"):
         send(item)
     if usage is not None:
         notify(usage)

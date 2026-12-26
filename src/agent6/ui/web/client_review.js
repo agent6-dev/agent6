@@ -425,7 +425,7 @@ function drawReceipt(host, receipt) {
       block.appendChild(el('pre', null, v[stream + '_tail']));
     }
   }
-  const ask = el('button', 'mini', 'Ask a run to revert…'); host.appendChild(ask);
+  const ask = el('button', 'mini', 'Ask a session to revert…'); host.appendChild(ask);
   ask.onclick = () => {
     handToNewWork({ task: receipt.revert_request });
     location.hash = '#/';

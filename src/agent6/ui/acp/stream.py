@@ -215,7 +215,7 @@ def project(  # noqa: PLR0912
                 order.flush(consumed[0])
     finally:
         announced.close()
-        for item in fold.settle_open_calls("the run died"):
+        for item in fold.settle_open_calls("the execution died"):
             within = updates.execution_call_id(item)
             for update in updates.updates_for(
                 item,

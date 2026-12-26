@@ -3433,7 +3433,7 @@ def test_fork_creates_an_unstarted_run_from_the_latest_checkpoint(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The CLI has `fork` and the TUI Run > Fork; the web run view had only /undo.
+    """The CLI has `fork` and the TUI Session > Fork; the web run view had only /undo.
 
     The verb forks through the same lifecycle call and answers with the new session's id, which the
     page opens so its composer can start it.

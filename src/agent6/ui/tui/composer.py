@@ -292,7 +292,7 @@ class ResumeOptions(containers.Vertical):
 
 # The run-control menu both run views share; every action resolves on the app.
 RUN_MENU = menubar.Menu(
-    "Run",
+    "Session",
     (
         menubar.MenuItem("Search past messages…", "history_search", priority=True),
         menubar.MenuItem(keymap.ANSWER_QUESTION, "answer_question"),
@@ -342,7 +342,7 @@ class ApprovalKeys:
     APPROVAL_DOCK_BEFORE: ClassVar[str] = ""
     APPROVAL_FOCUS_AFTER: ClassVar[str] = ""
     APPROVAL_ROW_SHOWS_PROMPT: ClassVar[bool] = True
-    APPROVAL_LOST: ClassVar[str] = "the run is gone: the answer reached nothing"
+    APPROVAL_LOST: ClassVar[str] = "the session is not live; the answer reached nothing"
 
     _prompts: tui_prompts.PromptDispatcher | None = None
     _row: ApprovalRow | None = None
@@ -574,7 +574,7 @@ class SteerInput(widgets.TextArea):
     policy = ""  # the session policy's short form, set once the session dir is known
     mode: ComposerMode = "steer"
     allow_empty = False  # Enter on an empty bar submits "": a seeded run needs no task
-    _resumes_bare = False  # the Run menu can resume the session without a message
+    _resumes_bare = False  # the Session menu can resume the session without a message
 
     def set_mode(
         self,
@@ -640,7 +640,7 @@ class SteerInput(widgets.TextArea):
             else:
                 said = "nothing to send: the message box is empty"
                 if self._resumes_bare:
-                    said += "\nRun menu: Resume this session needs no message"
+                    said += "\nSession menu: Resume this session needs no message"
                 self.notify(said, severity="warning")
         elif event.key in ("ctrl+j", "shift+enter"):
             event.prevent_default()

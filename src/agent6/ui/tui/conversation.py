@@ -215,7 +215,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Ask the app whether the session takes an action of the Run menu.
+        """Ask the app whether the session takes an action of the Session menu.
 
         Args:
             action: The menu or binding action.
@@ -517,7 +517,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         if current is not None:
             self._approval = (current.id, current.prompt)
             # On a dead run the fact stays visible; the key row, whose answer reaches nothing, goes.
-            note = "approval needed" if live else "approval pending when the run ended"
+            note = "approval needed" if live else "approval pending when the execution ended"
             item.update(composer.approval_text(current.prompt, note, dim=not live))
             item.display = True
             return
@@ -613,7 +613,7 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         # Only after reading the tail: the host can see the stop before this view sees results.
         wrote = False
         if self._pending and self._host.worker_lost:
-            for item in self._fold.settle_open_calls("the run died"):
+            for item in self._fold.settle_open_calls("the execution died"):
                 wrote = self._append(item) or wrote
         if wrote or self._ending != self._state_ending():
             self._flush_tail()

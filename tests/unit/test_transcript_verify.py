@@ -146,7 +146,7 @@ def test_denial_and_worker_death_do_not_leave_a_running_verification() -> None:
     assert "denied" in item.body and "not approved" in item.body
     assert item.ok is False
     (item,) = transcript.fold_transcript(rows, worker_dead=True)
-    assert item.ok is False and "no result (the run died)" in item.body
+    assert item.ok is False and "no result (the execution died)" in item.body
 
 
 @pytest.mark.parametrize("model", [False, True])

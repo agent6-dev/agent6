@@ -391,7 +391,7 @@ def test_model_git_or_a_torn_manifest_disables_fork_and_merge(
                 if dashboard_view:
                     await pilot.press("ctrl+d")
                     await pilot.pause()
-                app.screen.query_one(menubar.MenuBar).open("r")
+                app.screen.query_one(menubar.MenuBar).open("s")
                 await pilot.pause()
                 dd = next(iter(app.screen.query(menubar._Dropdown)))
                 assert dd.get_option("fork").disabled == (control != "agent6")
@@ -451,7 +451,7 @@ def test_the_run_menu_dims_what_the_session_cannot_take(
                 if app.screen is not view:
                     await pilot.press("ctrl+d")
                     await waits.mounted(pilot, dashboard.DashboardScreen)
-                view.query_one(menubar.MenuBar).open("r")
+                view.query_one(menubar.MenuBar).open("s")
                 await pilot.pause()
                 (dropdown,) = view.query(menubar._Dropdown)
                 shown = [dropdown.get_option_at_index(i) for i in range(dropdown.option_count)]

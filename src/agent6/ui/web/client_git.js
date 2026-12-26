@@ -15,7 +15,7 @@ const DIFF_MODES = ['inline', 'split', 'old', 'new'];
 const GIT_WORKTREE_PICK = { rev: GIT_WORKTREE, label: 'working tree' };
 // Column n draws in class `l<n mod 8>`, one of the theme's eight colours (styles_git.css).
 const GIT_COLUMN_COLORS = 8;
-const GIT_KIND_TITLE = { branch: 'branch', remote: 'remote-tracking branch', tag: 'tag', agent6: 'agent6 run ref', head: 'detached HEAD' };
+const GIT_KIND_TITLE = { branch: 'branch', remote: 'remote-tracking branch', tag: 'tag', agent6: 'agent6 ref', head: 'detached HEAD' };
 const gitState = {
   groupOn: { branch: true, remote: true, tag: true, agent6: false }, // agent6 chain refs are off until asked for
   refOff: new Set(),                 // refs unticked one by one, by full name
@@ -1083,7 +1083,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   const paintFilter = () => {
     filter.innerHTML = '';
     const groups = el('div', 'row wrap gfilter-groups');
-    const kinds = [['branch', 'Branches'], ['remote', 'Remotes'], ['tag', 'Tags'], ['agent6', 'agent6 runs']];
+    const kinds = [['branch', 'Branches'], ['remote', 'Remotes'], ['tag', 'Tags'], ['agent6', 'agent6 refs']];
     for (const [kind, label] of kinds) {
       const n = refs.filter(r => r.kind === kind).length;
       const l = el('label', 'gfilter-group');

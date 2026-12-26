@@ -105,7 +105,7 @@ Answer each in place, including [queued questions and those from ended runs](usa
 - In **Findings**, choose **Resolve…**, pick a [disposition](usage.md#review-and-findings) and give a reason.
   To request fixes for all eligible findings, choose **Fix all open…** or **Resume to fix all open…**.
 - The Findings card's **Receipt** button opens a wide dialog with Testing, Review, Children and How to revert from the [recorded session evidence](usage.md#review-and-findings); each child named links to its own view.
-  **Ask a run to revert…** fills the Sessions page's new-work composer with a proposed task; it does not submit the task or run a git command.
+  **Ask a session to revert…** fills the Sessions page's new-work composer with a proposed task; it does not submit the task or run a git command.
 - Open the **Children** card to see each task, its status, and its recorded model, tool, turn, tokens, spend and elapsed time.
   Open a row to read the prompt and recent conversation in place.
   **Send** messages the live child.

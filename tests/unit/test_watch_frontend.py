@@ -489,7 +489,7 @@ def test_a_worker_that_dies_ends_the_attach_prompt(tmp_path: pathlib.Path) -> No
     finally:
         worker.kill()
         worker.wait()
-    assert tail_out.count(b"[agent6] the run ended before this prompt was answered") == 1
+    assert tail_out.count(b"[agent6] the execution ended before this prompt was answered") == 1
     assert not (ipc_approvals.approvals_dir(tmp_path) / "approval-1.answer").exists()
 
 
@@ -537,7 +537,7 @@ def test_a_prompt_whose_execution_ended_takes_no_answer(
     fe = plan_watch._CliFrontEnd(tmp_path, view)
     for event in fe.open_prompts_at_attach(log):
         fe.handle(event)
-    assert view.notices == ["[agent6] the run ended before this prompt was answered"]
+    assert view.notices == ["[agent6] the execution ended before this prompt was answered"]
     assert not list(ipc_approvals.approvals_dir(tmp_path).glob("*.answer"))
 
 

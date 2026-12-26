@@ -72,13 +72,13 @@ def test_the_key_hint_shows_whole_beside_the_policy_at_100_columns() -> None:
 
 
 _EMPTY = "nothing to send: the message box is empty"
-_BARE = f"{_EMPTY}\nRun menu: Resume this session needs no message"
+_BARE = f"{_EMPTY}\nSession menu: Resume this session needs no message"
 
 
 @pytest.mark.parametrize(
     ("end", "said"),
     [
-        ("max_iterations", _BARE),  # stopped short: the Run menu continues it as it is
+        ("max_iterations", _BARE),  # stopped short: the Session menu continues it as it is
         ("finish_session", _EMPTY),  # finished: a resume needs new work
         ("", _EMPTY),  # live
     ],

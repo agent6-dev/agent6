@@ -140,7 +140,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             ),
         ),
         menubar.Menu(
-            "Run",
+            "Session",
             (
                 menubar.MenuItem("Message child…", "message_child"),
                 menubar.MenuItem("Stop child…", "stop_child", danger=True),
@@ -216,7 +216,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Enable what the row's child takes, and ask the app about the rest of the Run menu.
+        """Enable what the row's child takes, and ask the app about the rest of the Session menu.
 
         Args:
             action: The menu or binding action.

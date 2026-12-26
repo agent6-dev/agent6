@@ -904,7 +904,7 @@ def search_payload(repo: pathlib.Path, query: str, *, regex: bool = False) -> di
 
     An empty query lists every ref and the newest commits, the picker's opening list.
     Each list stops at `SEARCH_MAX`; `truncated` says when one did.
-    Refs come in the page's order of kinds, so the cap drops agent6 run refs first.
+    Refs come in the page's order of kinds, so the cap drops agent6 refs first.
 
     Attributes:
         refs: Matching ref rows; empty with `regex=1`.

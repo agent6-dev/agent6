@@ -1256,7 +1256,7 @@ def test_watch_screen_reopens_a_question_esc_kept_as_a_draft(tmp_path: pathlib.P
     """At 120x40: Esc keeps the draft in the agent state's dir; the Machine menu reopens it.
 
     Esc sent an empty answer per question, and the watch screen had no way back to the question.
-    Its notice named the Run menu, which the watch screen does not have.
+    Its notice named the Session menu, which the watch screen does not have.
     """
     from agent6.sessions import ipc_questions
 

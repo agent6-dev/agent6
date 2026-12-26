@@ -60,8 +60,8 @@ def test_run_view_announces_a_dead_workers_question(
                 app._tick()
                 await pilot.pause()
             assert not isinstance(app.screen, modals.QuestionModal)
-            assert [n for n in app.notices if "Run menu: Answer a question" in n] == [
-                "question-1 waiting: Which DB?\nRun menu: Answer a question"
+            assert [n for n in app.notices if "Session menu: Answer a question" in n] == [
+                "question-1 waiting: Which DB?\nSession menu: Answer a question"
             ]
 
     asyncio.run(scenario())
@@ -211,7 +211,7 @@ def test_each_saved_answer_has_its_line(
                 "both saved answers' lines",
             )
             assert [n for n in app.notices if n.startswith("question-")] == [
-                "question-2 queued: Which port?\nRun menu: Answer a question"
+                "question-2 queued: Which port?\nSession menu: Answer a question"
             ]
 
     asyncio.run(scenario())
@@ -402,7 +402,7 @@ def test_the_question_dialog_keeps_a_draft_until_send(
                 pilot, lambda: not isinstance(app.screen, modals.QuestionModal), "Esc to close"
             )
             assert (
-                "question-1 left unanswered; draft saved\nRun menu: Answer a question"
+                "question-1 left unanswered; draft saved\nSession menu: Answer a question"
                 in app.notices
             )
             assert not ipc_questions.question_answers_written(saved, "question-1")

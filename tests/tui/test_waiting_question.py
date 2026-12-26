@@ -105,7 +105,7 @@ def test_a_waiting_question_stands_over_the_message_box_until_its_answer(
             await pilot.press("h", "i")
             worker.start()
             await waits.wait_for(pilot, lambda: _row(app) == f"{ROW}\n    +2 more", "the row")
-            toast = f"question-1 waiting: {asked[0]}\nRun menu: Answer a question"
+            toast = f"question-1 waiting: {asked[0]}\nSession menu: Answer a question"
             await waits.wait_for(pilot, lambda: toast in app.notices, "the toast")
             app.clear_notifications()
             await pilot.pause()

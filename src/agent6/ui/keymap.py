@@ -157,7 +157,7 @@ REVIEW_TEXT = {
     "reopen": "Reopen",
     "refresh": "Refresh",
     "receipt": "Receipt",
-    "revert": "Ask a run to revert…",
+    "revert": "Ask a session to revert…",
     "help": "Help",
     "keys": "Keys & actions",
     "palette": "Command palette",

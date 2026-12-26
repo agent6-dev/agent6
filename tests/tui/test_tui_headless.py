@@ -878,7 +878,7 @@ def test_a_submit_on_a_question_answered_elsewhere_writes_nothing(tmp_path: path
         _App(),  # pyrefly: ignore[bad-argument-type]
         answerable=lambda: True,
         lost="lost",
-        menu="Run",
+        menu="Session",
     )
     question = state_types.QuestionPrompt(
         id="question-1", questions=(state_types.Question("Which?"),)
@@ -906,7 +906,7 @@ def test_a_covered_question_answered_elsewhere_returns_to_a_notice(
         app = _Host()
         async with app.run_test() as pilot:
             dispatcher = prompts.PromptDispatcher(
-                app, answerable=lambda: True, lost="lost", menu="Run"
+                app, answerable=lambda: True, lost="lost", menu="Session"
             )
             question = state_types.QuestionPrompt(
                 id="question-1", questions=(state_types.Question("Which?"),)
@@ -1338,7 +1338,7 @@ def _no_kill(_session_dir: pathlib.Path, _worker: object, _grace_s: float) -> tu
 def test_stop_now_aborts_via_bridge(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Run > Stop now… on a live run confirms, then lands only the stop record."""
+    """Session > Stop now… on a live run confirms, then lands only the stop record."""
     import os
 
     from agent6.app import stop as stop_mod
@@ -1526,7 +1526,7 @@ def test_a_typed_stop_is_the_one_stop(
 
 
 def test_stop_after_turn_drops_the_marker(tmp_path: pathlib.Path) -> None:
-    """Run > Stop after this turn… on a live run confirms, then drops the stop.request marker."""
+    """Session > Stop after this turn… on a live run confirms, then drops a stop.request marker."""
     import os
 
     async def scenario() -> None:
@@ -1711,7 +1711,7 @@ def test_budget_meter_reads_this_executions_spend_not_the_runs_total(
 
 
 def test_compact_now_drops_the_marker_for_a_live_run(tmp_path: pathlib.Path) -> None:
-    """Run > Compact context now drops the compact.request marker; a finished run refuses."""
+    """Session > Compact context now drops the compact.request marker; a finished run refuses."""
     import os
 
     async def scenario() -> None:
@@ -2667,7 +2667,7 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
         def __init__(self) -> None:
             super().__init__()
             self.dispatcher = prompts.PromptDispatcher(
-                self, answerable=lambda: False, lost="lost", menu="Run"
+                self, answerable=lambda: False, lost="lost", menu="Session"
             )
             self.notices: list[str] = []
 
@@ -2683,7 +2683,7 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
             await pilot.pause()
             assert not isinstance(app.screen, modals.QuestionModal)
             assert [n for n in app.notices if "question-2 queued" in n] == [
-                "question-2 queued: Which DB?\nRun menu: Answer a question"
+                "question-2 queued: Which DB?\nSession menu: Answer a question"
             ]
             assert app.dispatcher.open_pending(tmp_path, folded) is True
             await pilot.pause()
@@ -2693,7 +2693,7 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
             assert not isinstance(app.screen, modals.QuestionModal)
             assert not ipc_questions.question_answers_written(tmp_path, "question-2")
             # Esc names the set and where it opens again, with no draft to keep.
-            assert app.notices[-1] == "question-2 left unanswered\nRun menu: Answer a question"
+            assert app.notices[-1] == "question-2 left unanswered\nSession menu: Answer a question"
             assert app.dispatcher.open_pending(tmp_path, folded) is True
             await pilot.pause()
             modal = app.screen
@@ -2715,7 +2715,10 @@ def test_a_queued_question_pops_no_modal_until_asked_for(tmp_path: pathlib.Path)
 def test_a_waiting_question_of_a_dead_run_is_answered_for_the_resume(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A question a dead worker left waiting opens no modal on its own; the Run menu answers it."""
+    """A question a dead worker left waiting opens no modal on its own.
+
+    The Session menu answers it.
+    """
     folded = state.fold_session(
         [
             {"type": "session.start", "mode": "run", "user_task": "t"},
@@ -2731,7 +2734,7 @@ def test_a_waiting_question_of_a_dead_run_is_answered_for_the_resume(
         def __init__(self) -> None:
             super().__init__()
             self.dispatcher = prompts.PromptDispatcher(
-                self, answerable=lambda: False, lost="lost", menu="Run"
+                self, answerable=lambda: False, lost="lost", menu="Session"
             )
             self.notices: list[str] = []
 
@@ -2746,7 +2749,7 @@ def test_a_waiting_question_of_a_dead_run_is_answered_for_the_resume(
             app.dispatcher.dispatch(tmp_path, folded)
             await pilot.pause()
             assert not isinstance(app.screen, modals.QuestionModal)
-            assert len([n for n in app.notices if "Run menu: Answer a question" in n]) == 1
+            assert len([n for n in app.notices if "Session menu: Answer a question" in n]) == 1
             assert app.dispatcher.open_pending(tmp_path, folded) is True
             await pilot.pause()
             modal = app.screen

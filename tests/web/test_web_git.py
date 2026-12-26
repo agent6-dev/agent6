@@ -1158,7 +1158,7 @@ def test_a_commit_search_in_a_repository_without_commits_finds_nothing(
 def test_search_caps_its_lists_and_says_so(
     repo: tuple[pathlib.Path, dict[str, str]], port: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The cap cut refs in git's order: agent6 run refs led a picker's list, ahead of branches."""
+    """The cap cut refs in git's order: agent6 refs led a picker's list, ahead of branches."""
     monkeypatch.setattr(git_model, "SEARCH_MAX", 2)
     body = _ok(port, "/api/git/search?q=")
     assert (len(body["refs"]), len(body["commits"]), body["truncated"]) == (2, 2, True)

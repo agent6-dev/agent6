@@ -854,7 +854,7 @@ def test_verify_finishes_while_the_dashboard_covers_the_conversation(
             await pilot.press("ctrl+d")
             body = _body_text(app)
             assert "verify: ✗ exit 1" in body
-            assert "the run died" not in body
+            assert "the execution died" not in body
 
     asyncio.run(scenario())
 

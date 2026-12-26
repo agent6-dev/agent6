@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Run > Review this session… shells out to `sessions review` off the UI thread.
+"""Session > Review this session… shells out to `sessions review` off the UI thread.
 
 The landed review is a notice; the next pick opens it. A live run is refused before any call,
 as the CLI refuses it.
@@ -64,7 +64,7 @@ def test_a_landed_review_leaves_the_focus_and_opens_on_the_next_pick(
             assert calls == [["review", "--", "done-run-AAAAAA"]]
             assert not isinstance(app.screen, modals.TextModal)
             assert app.focused is focused
-            notice = "review of done-run-AAAAAA landed; Run > Review this session… opens it"
+            notice = "review of done-run-AAAAAA landed; Session > Review this session… opens it"
             assert notice in [n.message for n in app._notifications]
             app.action_review_run()
             await pilot.pause()
@@ -128,7 +128,7 @@ def test_a_refused_review_is_a_notice_not_a_modal(tmp_path: pathlib.Path, monkey
 def test_a_second_pick_while_a_review_runs_starts_no_second_call(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """Run > Review this session… picked twice during a call ran a second reviewer."""
+    """Session > Review this session… picked twice during a call ran a second reviewer."""
     import threading
 
     gate = threading.Event()

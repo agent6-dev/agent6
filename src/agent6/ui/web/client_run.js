@@ -112,7 +112,7 @@ async function renderRun(id, opts, gen) {
     planBtn.style.display = 'none';
     planBtn.onclick = () => { handToNewWork({ seed_from: id }); location.hash = '#/'; };
     // A new run from the latest checkpoint, unstarted (the CLI's `fork --no-run`,
-    // the TUI's Run > Fork): the new session's composer takes the instruction
+    // the TUI's Session > Fork): the new session's composer takes the instruction
     // that starts it, the way /undo hands over its fork.
     const forkBtn = el('button', null, 'Fork');
     cards._fork_btn = forkBtn;

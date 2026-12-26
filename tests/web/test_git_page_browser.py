@@ -74,7 +74,7 @@ def test_a_graph_row_shows_its_first_ref_and_counts_the_rest(
 ) -> None:
     """A row's ref badges hid its subject; one badge in git's order hid HEAD's branch.
 
-    The row shows HEAD's ref, else a branch, a remote-tracking branch, a tag, an agent6 run ref.
+    The row shows HEAD's ref, else a branch, a remote-tracking branch, a tag, an agent6 ref.
     """
     page, errors = open_page(git_port)
     page.goto(f"http://127.0.0.1:{git_port}/#/git")
@@ -902,7 +902,7 @@ def test_the_compare_pickers_reached_option_stays_in_view_and_is_named(
 def test_a_revision_picker_lists_refs_in_the_refs_filters_order(
     open_page: OpenPage, git_port: int
 ) -> None:
-    """A revision picker listed refs in git's refname order: agent6 run refs before branches."""
+    """A revision picker listed refs in git's refname order: agent6 refs before branches."""
     page, errors = open_page(git_port)
     page.goto(f"http://127.0.0.1:{git_port}/#/git")
     page.get_by_role("button", name="Compare", exact=True).click()
@@ -1325,7 +1325,7 @@ def test_a_segmented_toggle_draws_one_seam_and_a_whole_focus_ring(
 
 
 def test_the_refs_filter_lists_refs_in_its_groups_order(open_page: OpenPage, git_port: int) -> None:
-    """The Refs list ran in git's refname order: the switched-off agent6 run refs came first."""
+    """The Refs list ran in git's refname order: the switched-off agent6 refs came first."""
     page, errors = open_page(git_port)
     page.goto(f"http://127.0.0.1:{git_port}/#/git")
     page.get_by_role("button", name="Refs", exact=True).click()
@@ -1334,7 +1334,7 @@ def test_the_refs_filter_lists_refs_in_its_groups_order(open_page: OpenPage, git
     )
     groups = page.locator(".gfilter-group").all_inner_texts()
     assert kinds == ["branch", "remote", "tag", "agent6"], kinds
-    assert [g.split(" (")[0] for g in groups] == ["Branches", "Remotes", "Tags", "agent6 runs"]
+    assert [g.split(" (")[0] for g in groups] == ["Branches", "Remotes", "Tags", "agent6 refs"]
     assert errors == [], errors
 
 
@@ -1364,7 +1364,7 @@ def test_a_disabled_ref_in_the_filter_reads_not_allowed(open_page: OpenPage, git
     page, errors = open_page(git_port)
     page.goto(f"http://127.0.0.1:{git_port}/#/git")
     page.get_by_role("button", name="Refs", exact=True).click()
-    off = page.locator(".gfilter-item.off").first  # the agent6 run refs' group starts unticked
+    off = page.locator(".gfilter-item.off").first  # the agent6 refs' group starts unticked
     off.wait_for()
     assert off.evaluate("e => getComputedStyle(e).cursor") == "not-allowed"
     assert errors == [], errors

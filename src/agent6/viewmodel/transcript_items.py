@@ -404,8 +404,8 @@ class PendingItems:
         """Settle every call still in flight as one that never returned.
 
         Args:
-            why: The reason, "the run ended" at an execution boundary or "the run died"
-                from a reader whose probe found the worker gone.
+            why: The reason, "the execution ended" at an execution boundary or "the execution
+                died" from a reader whose probe found the worker gone.
 
         Returns:
             The settled items.

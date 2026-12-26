@@ -1862,7 +1862,7 @@ def test_a_dead_workers_open_tool_call_is_settled(tmp_path: pathlib.Path) -> Non
 
     statuses = [message["params"]["update"]["status"] for message in sent]
     assert statuses == ["in_progress", "failed"]
-    assert "run died" in json.dumps(sent[-1])
+    assert "no result (the execution died)" in json.dumps(sent[-1])
 
 
 def test_a_relative_config_path_keeps_the_launch_directory(

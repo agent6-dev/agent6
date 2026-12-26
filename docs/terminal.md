@@ -34,14 +34,14 @@ Opening a run lands on its conversation: the task, the model's reasoning and eve
 `Esc` closes find and returns to the previous control without changing your draft.
 `Esc` or `Ctrl+K` returns to the hub if you opened the run there; otherwise it closes the view.
 The composer takes [slash commands](slash-commands.md).
-**Run > Fork this session** continues a child in a worktree of its own.
+**Session > Fork this session** continues a child in a worktree of its own.
 
 - `Ctrl+C` copies the selection, or the whole transcript when nothing is selected
 - `Ctrl+Z` leaves the view.
   A live run started with `agent6 run --tui` detaches after its current turn (`agent6 attach` reattaches); one opened with `attach --tui` or from the hub keeps running as it was.
 
 - A question the run waits on stays over the message box until it has an answer.
-  **Run > Answer a question…** also opens queued questions.
+  **Session > Answer a question…** also opens queued questions.
   While watching a machine, use **Machine > Answer a question…**.
   If someone answers elsewhere, what you typed stays read-only until you close the dialog.
 - Pick an option or type an answer.
@@ -63,7 +63,7 @@ The composer takes [slash commands](slash-commands.md).
 - `x` asks for confirmation before requesting an immediate stop for the selected live or queued child.
 
 In the live task graph, press `Enter` on a pending or in-progress task to select it.
-Press `r` or choose **Run > Retire task…** and confirm.
+Press `r` or choose **Session > Retire task…** and confirm.
 Retirement marks the task obsolete at the next step without stopping a worker.
 The task graph for a selected commit is read-only.
 
@@ -84,7 +84,7 @@ See [finding actions](usage.md#review-and-findings) and [code-review rules](usag
 
 Open **Receipt** (`e`) from the Findings screen to inspect [recorded evidence](usage.md#review-and-findings).
 
-**Ask a run to revert…** opens a proposed task for you to review and submit.
+**Ask a session to revert…** opens a proposed task for you to review and submit.
 
 ![A receipt](screenshots/out/07-receipt.png)
 

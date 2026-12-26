@@ -573,7 +573,7 @@ def test_a_run_whose_manifest_cannot_be_read_says_why_in_its_composer(
     """Its composer offered "continue this session", and Enter spawned a resume that refused.
 
     The refusal then sat in the border title, which an 80-column terminal cut before the remedy;
-    the empty bar holds it whole, wrapped. Run > Fork, which reads the manifest too, is dimmed.
+    the empty bar holds it whole, wrapped. Session > Fork, which reads the manifest too, is dimmed.
     """
     from tests.unit import test_viewmodel_listing
 
@@ -629,7 +629,7 @@ def test_an_ended_child_closes_its_composer_with_the_reason_sessions_show_prints
 ) -> None:
     """Its composer offered "continue this session", and Enter spawned a resume that refused.
 
-    Run > Fork, which the reason names, stays offered.
+    Session > Fork, which the reason names, stays offered.
     """
     from agent6.viewmodel import listing
     from tests.unit import test_viewmodel_listing
@@ -679,7 +679,7 @@ def test_an_ended_child_closes_its_composer_with_the_reason_sessions_show_prints
 
 
 def test_the_palette_leaves_out_an_action_the_menu_dims(tmp_path: pathlib.Path) -> None:
-    """Ctrl+P offered Run > Resume this session, dimmed on a record whose resume refuses."""
+    """Ctrl+P offered Session > Resume this session, dimmed on a record whose resume refuses."""
     from tests.unit import test_viewmodel_listing
 
     d = tmp_path / "stuck-run"
@@ -1102,7 +1102,7 @@ def test_a_dead_workers_open_call_settles_into_the_scrollback(tmp_path: pathlib.
                 str(w.content) for w in app._conv.query(".conv-chunk").results(widgets.Static)
             )
             assert "→ run_command  sleep 60" in body
-            assert "no result (the run died)" in body
+            assert "no result (the execution died)" in body
             assert "running" not in body
 
     asyncio.run(scenario())
@@ -1232,7 +1232,7 @@ def test_answer_after_death_reports_instead_of_writing(tmp_path: pathlib.Path) -
             assert not (d / "approvals" / "ap1.answer").exists()
             assert not app._conv.query(composer.ApprovalRow)
             item = app._conv.query_one("#conv-approval", widgets.Static)
-            assert "approval pending when the run ended" in str(item.render())
+            assert "approval pending when the execution ended" in str(item.render())
 
     asyncio.run(scenario())
 

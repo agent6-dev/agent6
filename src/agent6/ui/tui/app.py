@@ -135,7 +135,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._dash: dashboard.DashboardScreen
         self._conv: conversation.ConversationScreen
         self.dir_status: tuple[str, format.StatusReason] = ("", "")
-        self._review_running = False  # Run > Review this session…: one call at a time
+        self._review_running = False  # Session > Review this session…: one call at a time
         self._review_landed = ""  # a landed review the next pick opens
         self._stop_notices: list[notifications.Notification] = []  # of a stop still to come
         # The invocation's `--config` files; a detach-resume it spawns re-applies them.
@@ -148,7 +148,10 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._transcript = transcript.TranscriptFold()
         self.verification_item: transcript_items.TranscriptItem | None = None
         self._prompts = prompts.PromptDispatcher(
-            self, answerable=self.session_controllable, lost=prompts.SESSION_ANSWER_LOST, menu="Run"
+            self,
+            answerable=self.session_controllable,
+            lost=prompts.SESSION_ANSWER_LOST,
+            menu="Session",
         )
         self._seen_steer = 0
         self._dirty = False  # a structural event arrived; _tick coalesces the repaint
@@ -158,7 +161,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.exit_on_end = exit_on_end
         # The run ended under exit_on_end and the dashboard is holding.
         self._end_hold = False
-        # The fork this view created (/undo, Run > Fork); continue_as routes the follow-up there.
+        # The fork this view created (/undo, Session > Fork); continue_as routes follow-ups there.
         self._continue_child = ""
         # Set by action_detach_exit; run_tui reads it to print the reattach hint.
         self.detached = False
@@ -1022,7 +1025,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         return super().check_action(action, parameters)
 
     def _cannot_take(self, action: str) -> bool:
-        """Return whether a Run menu action could only refuse, or do nothing, in this state."""
+        """Return whether a Session menu action could only refuse, or do nothing, in this state."""
         live = self.session_controllable()
         refused = False
         match action:
@@ -1126,7 +1129,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """Hold the landed review and say how to open it; the focus stays where the user left it."""
         self._review_landed = text
         name = self.session_dir.name
-        self.notify(f"review of {name} landed; Run > Review this session… opens it")
+        self.notify(f"review of {name} landed; Session > Review this session… opens it")
 
     def sync_composer(self, bar: composer.SteerInput, options: composer.ResumeOptions) -> None:
         """Show the run's input mode, policy and resume controls on either screen."""

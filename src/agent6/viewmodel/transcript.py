@@ -339,7 +339,7 @@ class TranscriptFold:
                 out.append(transcript_items.TranscriptItem(kind, body=body))
             return out
         if etype in journal_types.SESSION_START_EVENTS:
-            out = self.settle_open_calls("the run ended")
+            out = self.settle_open_calls("the execution ended")
             if etype == "session.start":
                 task = str(event.get("user_task", ""))
                 if task:
@@ -349,7 +349,7 @@ class TranscriptFold:
 
     def _stop(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:
         """Return the calls and the speech still open at `session.stop`, then the end line."""
-        out = self.settle_open_calls("the run ended")
+        out = self.settle_open_calls("the execution ended")
         out.extend(self._flush_message())
         counts = self._receipt_detail()
         reason = str(event.get("reason", ""))
@@ -482,7 +482,7 @@ def fold_transcript(
         for item in fold.feed(event):
             _land(out, item)
     if worker_dead:
-        for item in fold.settle_open_calls("the run died"):
+        for item in fold.settle_open_calls("the execution died"):
             _land(out, item)
     return out
 

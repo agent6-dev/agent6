@@ -75,7 +75,9 @@ def describe(
     noun = "task" if len(tasks) == 1 else "tasks"
     lines = [f"Parallel request: {total} {children} for {len(tasks)} {noun}"]
     if (max(counts) if new_work else total) > limit:
-        lines.append(f"Each run executes at most {limit} children at once. The rest wait in order.")
+        lines.append(
+            f"Each session executes at most {limit} children at once. The rest wait in order."
+        )
     for index, (task, count) in enumerate(zip(tasks, counts, strict=True), 1):
         attempts = "attempt" if count == 1 else "attempts"
         lines.append(f"{index}. {count} {attempts} ({task.spec or 'default'}): {task.task}")

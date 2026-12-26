@@ -1038,8 +1038,8 @@ def test_a_dead_workers_open_call_reads_dead_not_running(tmp_path: pathlib.Path)
     (headline, item) = model.conversation_payload(d)["items"]
     assert headline["kind"] == "task"
     flat = "".join(t for line in item["lines"] for t, _s in line)
-    assert "no result (the run died)" in flat and "running" not in flat
-    assert "no result (the run died)" in model.restate_payload(d)["text"]
+    assert "no result (the execution died)" in flat and "running" not in flat
+    assert "no result (the execution died)" in model.restate_payload(d)["text"]
 
 
 def test_the_hub_row_and_the_cli_json_row_are_one_shape(

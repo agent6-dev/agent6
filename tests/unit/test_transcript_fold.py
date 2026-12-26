@@ -1277,8 +1277,8 @@ def test_a_dead_workers_open_call_settles_for_a_reader_that_knows() -> None:
     assert item.ok is None
     (headline, item) = transcript.fold_transcript(events, worker_dead=True)
     assert headline.kind == "task"
-    assert item.ok is False and item.detail == "no result (the run died)"
-    assert "[FAILED] run_command sleep 60: no result (the run died)" in transcript.restate(
+    assert item.ok is False and item.detail == "no result (the execution died)"
+    assert "[FAILED] run_command sleep 60: no result (the execution died)" in transcript.restate(
         events, worker_dead=True
     )
 

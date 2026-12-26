@@ -205,7 +205,7 @@ def test_composer_labels_name_the_fork(continue_as: str) -> None:
 def test_fork_of_a_finished_run_hands_the_composer_to_the_unstarted_fork(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """Run > Fork creates the fork unstarted; on a finished run the composer routes to it.
+    """Session > Fork creates the fork unstarted; on a finished run the composer routes to it.
 
     A fork continued at once with no direction re-read a done conversation and ended silently.
     """
@@ -291,7 +291,7 @@ def test_fork_of_a_live_run_leaves_the_composer_steering_this_run(
 def test_resume_of_a_finished_run_refuses_here_and_points_at_the_composer(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """Run > Resume on a run the agent ended lands the refusal here; the composer gives new work.
+    """Session > Resume on a run the agent ended lands a refusal here; the composer gives new work.
 
     The detached child refused on a stderr nobody read while the toast said "resuming…"; a
     stopped or crashed run still resumes.
@@ -365,7 +365,7 @@ def test_resume_of_a_finished_run_refuses_here_and_points_at_the_composer(
 def test_run_this_plan_opens_the_composer_with_the_plan_chosen(
     tmp_path: pathlib.Path, monkeypatch: Any
 ) -> None:
-    """Run > Run this plan… opens the new-session composer seeded with the plan.
+    """Session > Run this plan… opens the new-session composer seeded with the plan.
 
     Enter on the empty composer spawns `agent6 run --from <id>` detached. From the hub the
     view ends with the new run; standalone it names the run to attach to.

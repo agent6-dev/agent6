@@ -321,7 +321,7 @@ def _choices(event: dict[str, object]) -> tuple[keymap.Answer, ...]:
     return keymap.offered(prompt.answers, host=ipc_approvals.is_host_scope(prompt.scope))
 
 
-_RUN_ENDED = "the run ended before this prompt was answered"
+_RUN_ENDED = "the execution ended before this prompt was answered"
 
 
 @dataclasses.dataclass(slots=True)
@@ -567,7 +567,7 @@ def _render_over_session(target: pathlib.Path, events_path: pathlib.Path, *, fin
             view.feed(event)
         if not finished:
             # No session.stop settled the call the worker died on.
-            view.settle_dead("the run died")
+            view.settle_dead("the execution died")
     finally:
         view.close()
     if not finished:
@@ -674,7 +674,7 @@ def _watch_transcript(target: pathlib.Path) -> int:
         process.unregister_frontend(target, os.getpid())
     if not interrupted and not session_log.scan_session_log(events_path).finished:
         # No session.stop settled the call the worker died on.
-        view.settle_dead("the run died")
+        view.settle_dead("the execution died")
         _print_crashed_line(target)
         return 1
     return 0

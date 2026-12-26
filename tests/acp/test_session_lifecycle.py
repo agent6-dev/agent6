@@ -935,7 +935,7 @@ def test_loaded_executions_keep_distinct_tools_and_resume_the_same_run(
         (f"{d.name}:2:1", "in_progress"),
         (f"{d.name}:2:1", "failed"),
     ]
-    assert "no result (the run died)" in tools[-1]["content"][0]["content"]["text"]
+    assert "no result (the execution died)" in tools[-1]["content"][0]["content"]["text"]
     (reply,) = _drive(
         _msg(2, "session/prompt", sessionId=d.name, prompt=[{"type": "text", "text": "more"}])
         + b"\n",

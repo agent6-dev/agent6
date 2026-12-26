@@ -454,7 +454,7 @@ def test_a_dead_runs_approval_is_shown_but_notanswerable(tmp_path: pathlib.Path)
             item = app._conv.query_one("#conv-approval", widgets.Static)
             assert item.display
             text = str(item.render())
-            assert "approval pending when the run ended" in text and "rm -rf build" in text
+            assert "approval pending when the execution ended" in text and "rm -rf build" in text
             assert not app._conv.query(composer.ApprovalRow)
 
     asyncio.run(scenario())
@@ -471,7 +471,7 @@ def test_escape_with_a_menu_open_closes_the_menu_not_the_view(tmp_path: pathlib.
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             bar = app._conv.query_one(menubar.MenuBar)
-            bar.open("r")
+            bar.open("s")
             await pilot.pause()
             assert bar.opened
             await pilot.press("escape")
