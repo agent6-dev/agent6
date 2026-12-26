@@ -247,6 +247,9 @@ The next jailed run there can execute files left by the last one; the operator's
 Outside writable paths, the operator's `.bashrc` and cron files have the same protection as other files.
 Under `partial` a command can still pass work to a host daemon ([threat model](#threat-model)).
 
+A folder below your home that `sandbox.extra_read_paths` or `sandbox.extra_write_paths` grants is linked at the same place in this HOME: `$HOME/.rustup` leads to `/home/you/.rustup`.
+In a persistent HOME, an empty folder there is replaced; anything else stays, and the start warns.
+
 - A linked worktree takes the repository identity from the recorded git directory, not the checkout's writable pointer.
 - Child and machine clones share that home by the owner's repository id, the first directory below the workspace base.
 - Each run rejects a symlink, non-directory, another user's directory or a path inside an agent6 private directory.
@@ -565,7 +568,7 @@ The agent works within the environment it is given:
 - Under `partial` or `full` `sandbox.isolation`, `sudo` cannot escalate, even passwordless: `NO_NEW_PRIVS` voids setuid, so jailed `sudo` fails under any `NOPASSWD` rule.
 - Under `partial` or `full` `sandbox.isolation`, package installs fail: `apt` / `dnf` / `apk` need root (blocked), a route to a mirror (the default `network` has none off the box under `full` `sandbox.isolation`), and `/usr` or `/var` writes (denied).
 - Host-installed toolchains compile and run; a networked build step needs `network` loosened under `full` `sandbox.isolation`.
-    - a toolchain that keeps its state under your home needs that directory granted and named, because the jail's `HOME` is its own; see [Rust toolchains](#rust-toolchains) for rustup's `cargo`
+    - a toolchain that keeps its state under your home needs that directory granted; see [Rust toolchains](#rust-toolchains) for rustup's `cargo`
 - Toolchains, venvs, and deps are installed outside agent6.
   Access widens through config (`extra_read_paths`, `network`), all visible in `config show`.
 - The setup command of a worktree (`[git.worktree].setup_command`, or an AGENTS.md `## Setup command` block) is a jailed command like any other
@@ -610,10 +613,8 @@ Add the settings once per installation or environment.
 `sandbox.extra_read_paths` also lets the file tools read the folder.
 
 - **nvm:** `agent6 config add sandbox.extra_read_paths "${NVM_BIN%/bin}"`
-- **pyenv:** The shims run `pyenv`, which needs `PYENV_ROOT` because the jail has its own `HOME`.
-    - In the shell that starts agent6: `export PYENV_ROOT="$(pyenv root)"`
-    - `agent6 config add sandbox.extra_read_paths "$PYENV_ROOT"`
-    - `agent6 config add sandbox.pass_env PYENV_ROOT`
+- **pyenv:** `agent6 config add sandbox.extra_read_paths "$(pyenv root)"`
+    - Only where that folder is not `~/.pyenv`: `export PYENV_ROOT="$(pyenv root)"` in the shell that starts agent6, and `agent6 config add sandbox.pass_env PYENV_ROOT`
 - **conda:** `agent6 config add sandbox.extra_read_paths "$CONDA_PREFIX"`
     - For tools that read `CONDA_PREFIX`: `agent6 config add sandbox.pass_env CONDA_PREFIX`
 - **A virtualenv outside the checkout:** From the checkout, add the settings for this repository.
@@ -626,16 +627,15 @@ For Python, test the interpreter with `agent6 exec --new -- python --version`.
 #### Rust toolchains
 
 Finding `cargo` on the jail's PATH does not mean rustup can find its toolchain.
-The jail exposes `~/.cargo/bin` read-only, but its own `HOME` has neither your rustup settings nor the toolchains under `~/.rustup`.
+The jail exposes `~/.cargo/bin` read-only, but its own `HOME` has neither your rustup settings nor the toolchains under `~/.rustup` until you grant them.
 The proxy can fail with `rustup could not choose a version of cargo to run` even when `agent6 check verify` finds it.
 That check only infers a command or checks its first executable; it does not execute the gate.
 
-For an installed rustup toolchain, grant `sandbox.extra_read_paths = ["/home/you/.rustup"]` and name that directory in the gate: `env RUSTUP_HOME=/home/you/.rustup cargo test`.
-Use your actual absolute path in both places.
-Test the command with `agent6 exec --new -- env RUSTUP_HOME=/home/you/.rustup cargo test` before a run.
+For an installed rustup toolchain, grant it, and the registry when the crate has dependencies: `sandbox.extra_read_paths = ["/home/you/.rustup", "/home/you/.cargo/registry"]`.
+Test the command with `agent6 exec --new -- cargo test --offline` before a run.
 A system-installed Rust toolchain does not need this rustup grant.
 
-Cargo dependencies are separate from the toolchain: an offline build also needs vendored dependencies or a populated Cargo cache in the jail's HOME.
+Cargo dependencies are separate from the toolchain: an offline build also needs that registry, vendored dependencies or a populated Cargo cache in the jail's HOME.
 Use `sandbox.home = "cache"` to retain that private cache across runs, and populate it with an operator command whose network policy permits the fetch.
 Do not grant all of your host `~/.cargo` just for its cache: it can contain registry credentials and configuration that jailed commands would then read.
 
@@ -1054,7 +1054,7 @@ Agent6 does not screen its argv.
 - `git.control = "agent6"` is enforced where `.git` is read-only to jailed commands; under `sandbox.isolation = "none"` the run warns that `git commit` run by the model commits directly to the checkout's branch.
 - Where a jailed command can write `.git` (`partial` `sandbox.isolation`, `sandbox.protect_git = "off"`, `git.control = "model"`), agent6's own git at or under that checkout runs in the checkout's jail (`tools/git_jail.py`).
   agent6 lists the repository's content drivers and then runs its git command: a driver written into `.git/config` between the two steps is not blanked, and runs in that jail.
-    - the jail is the one a command in the checkout gets, with `.git` writable, no network, and a temp folder and a config folder of its own under agent6's state
+    - the jail is the one a command in the checkout gets, with `.git` writable, no network, no [link made in `HOME`](#command-home), and a temp folder and a config folder of its own under agent6's state
     - a linked worktree added from that checkout (`git.worktree.kind = "linked"`) is made by one `git worktree add` in that jail.
       For that call, the jail grants one more folder read-write: the new worktree's, which agent6 makes empty first.
       The agent6-gitoxide helper would add the worktree on the host, so under `git.backend = "gitoxide"` agent6 refuses that add and names `git.backend`
