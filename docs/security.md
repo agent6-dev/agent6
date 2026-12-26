@@ -1131,7 +1131,7 @@ Any other clone copies the object files where a jailed command or a container's 
   A copy keeps the container's commands away from them.
 - Each start that lets a jailed command or a container's command write a checkout's `.git` copies every object file of that checkout that has another hard link, before the commands start.
   The copy covers every such file, whatever made the link: a clone made under `none`, a clone made by hand, a link made after an earlier start.
-    - a fixed `/bin/sh` script, run in the checkout's git jail or else on the host, copies each such file to a temporary name in its folder and renames the copy over it
+    - a fixed `/bin/sh` script, run in the checkout's git jail or else on the host, copies each such file into a new folder in the objects folder and renames the copy over it
     - when it copies a file, the start prints one line: `[agent6] /work/repo: copied 7 object files that had another hard link (1,894 bytes); the model's commands can now write this checkout's .git`
     - a copy that fails, or runs past 120 s, fails the start with its reason; the `.git` access record stays, and the next start copies the files still shared
 - Measured on a 144 MB `.git`: a clone takes 0.42 to 0.48 s with hard links and 0.67 to 0.79 s copied, and a copied clone holds 134 MB more.

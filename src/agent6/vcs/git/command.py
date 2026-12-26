@@ -317,17 +317,18 @@ class CopiedObjects:
     size: int
 
 
-# Runs the script `$2` over each regular file under `$1` that has another hard link.
-_FIND_SHARED = 'exec find "$1" -type f -links +1 -exec /bin/sh -c "$2" sh {} +'
-# Copies each file to a temporary name in its folder, first removing whatever is there, and
-# renames the copy over it; then prints how many files and bytes it copied. A failed step
-# removes the copy and ends the script. A `mktemp` and a `wc` per file made it 3.2 times slower.
+# Runs the script `$2` with `$1`, then each regular file under `$1` that has another hard link.
+_FIND_SHARED = 'exec find "$1" -type f -links +1 -exec /bin/sh -c "$2" sh "$1" {} +'
+# Copies each file into a folder `mktemp` makes in `$1`, so it removes no file it did not make,
+# renames the copy over the file, and prints how many files and bytes it copied. A failed step
+# removes the copy and the folder and ends the script. `git prune` removes a stale `tmp_*`
+# folder there. A `mktemp` and a `wc` per file made it 3.2 times slower.
 _COPY_OVER = (
-    'for file do copy="${file%/*}/tmp_agent6_${file##*/}";'
-    ' if [ -e "$copy" ] || [ -L "$copy" ]; then rm -f -- "$copy" || exit; fi;'
-    ' if ! { cp -p -- "$file" "$copy" && mv -f -- "$copy" "$file"; };'
-    ' then rm -f -- "$copy"; exit 1; fi;'
-    ' done; echo "$# $(cat -- "$@" | wc -c)"'
+    'tmp=$(mktemp -d -- "$1/tmp_agent6_XXXXXX") || exit; shift;'
+    " for file do"
+    ' if ! { cp -p -- "$file" "$tmp/copy" && mv -f -- "$tmp/copy" "$file"; };'
+    ' then rm -f -- "$tmp/copy"; rmdir -- "$tmp"; exit 1; fi;'
+    ' done; rmdir -- "$tmp" && echo "$# $(cat -- "$@" | wc -c)"'
 )
 
 

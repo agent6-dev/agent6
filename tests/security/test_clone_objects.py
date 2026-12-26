@@ -409,6 +409,24 @@ def test_a_start_copies_a_link_made_after_an_earlier_start(
 
 
 @pytest.mark.parametrize("isolation", jail_cases.CONFINED)
+def test_a_start_copy_keeps_a_file_at_its_temporary_name(
+    tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
+) -> None:
+    """A start's copy deleted the file at `tmp_agent6_<name>` beside a shared object file."""
+    _other, checkout = _shared_clone(tmp_path)
+    shared = _hard_links(checkout)
+    beside = shared[0].with_name(f"tmp_agent6_{shared[0].name}")
+    beside.write_bytes(b"not the copy's")
+
+    assert _start(checkout, isolation, "off") == [_copied(checkout, shared)]
+
+    assert not _hard_links(checkout)
+    assert beside.read_bytes() == b"not the copy's"
+    objects = checkout / ".git" / "objects"
+    assert [p.name for p in objects.rglob("tmp_agent6_*")] == [beside.name]
+
+
+@pytest.mark.parametrize("isolation", jail_cases.CONFINED)
 def test_a_failed_copy_fails_the_start_and_keeps_the_record(
     tmp_path: pathlib.Path, isolation: kinds.IsolationLevel
 ) -> None:
