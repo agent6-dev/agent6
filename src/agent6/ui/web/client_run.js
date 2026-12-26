@@ -424,7 +424,8 @@ function paintPrompts(cards, s) {
   for (const ap of (s.approvals || [])) {
     if (ap.answered || ap.id !== s.open_approval) continue;
     policy = ap.policy_line || '';
-    build[pfx + 'ap:' + ap.id] = () => {
+    // A resume restarts approval ids too, so the key names the execution.
+    build[pfx + 'ap:' + (s.execution_id || '') + ':' + ap.id] = () => {
       // A group named by its question and the command under judgment, so each answer reads within them.
       const box = el('div', 'prompt-box');
       box.setAttribute('role', 'group');

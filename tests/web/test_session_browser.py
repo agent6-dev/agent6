@@ -308,6 +308,30 @@ def test_a_prompt_lands_after_the_conversation_and_moves_neither_bar(
     assert not errors
 
 
+def test_a_resumed_runs_approval_rebuilds_the_box_its_id_repeats(
+    open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
+) -> None:
+    """A resume restarts approval ids, and its approval-1 kept the last execution's box.
+
+    The page matched the box by approval id alone, so its buttons answered the new execution's
+    command under the previous execution's command.
+    """
+    from playwright.sync_api import expect
+
+    old = {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: rm old"}
+    session = session_logs.write_run(tmp_path, "again-AAA111", [old], live=True)
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/again-AAA111")
+    command = page.locator(".prompts .prompt-box .cmd")
+    expect(command).to_have_text("rm old")
+    resume = {"type": "session.resume", "session_id": "again-AAA111", "user_task": "t"}
+    resume |= {"steer": "", "mode": "run", "turn": 1, "messages": 2, "execution_id": "x2"}
+    new = {"type": "approval.prompt", "id": "approval-1", "prompt": "Allow run_command: ls new"}
+    _append(session, [resume, new])
+    expect(command).to_have_text("ls new")
+    assert not errors
+
+
 def test_a_conversation_at_its_tail_keeps_its_prompt_in_view_as_the_drawer_opens(
     open_page: Callable[[int], tuple[Page, list[str]]], port: int, tmp_path: pathlib.Path
 ) -> None:
