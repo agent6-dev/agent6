@@ -141,8 +141,8 @@ def auto_merge_eligible(result: loop_snapshot.SessionResult) -> bool:
     )
 
 
-def _sandbox_unreachable_tools(layout: sessions_layout.SessionLayout) -> list[str]:
-    """List the binaries the run flagged as present on the host but unreachable in the jail.
+def _unreachable_tools(layout: sessions_layout.SessionLayout) -> list[str]:
+    """List the host's executables that `run_command` failed to start twice in a row.
 
     Args:
         layout: The session's layout.
@@ -396,22 +396,17 @@ def print_session_end(
         _print_outcome(result, summary, scan=scan, console_stream=console_stream, reporter=reporter)
     if result.child_verification:
         reporter.out(f"  final tree {result.child_verification.label}")
-    if unreachable := _sandbox_unreachable_tools(layout):
-        # One remedy for the set, not one per binary.
+    if unreachable := _unreachable_tools(layout):
         names = ", ".join(f"`{b}`" for b in unreachable)
-        verb = "is" if len(unreachable) == 1 else "are"
-        reporter.out(
-            f"\nWARNING: {names} {verb} installed on this machine but did not work"
-            " inside agent6's sandbox."
+        what, which = (
+            ("is an executable file", "it")
+            if len(unreachable) == 1
+            else ("are executable files", "each of them")
         )
         reporter.out(
-            "  Likely a per-user or version-manager install (rustup, pyenv, nvm)"
-            " whose toolchain the sandbox does not expose. Fix options:"
+            f"\nWARNING: {names} {what} on this machine."
+            f" `run_command` failed to start {which} twice in a row."
         )
-        reporter.out("    - run them from a clean shell (a system-wide install)")
-        reporter.out("    - install them into a standard bin dir (~/.local/bin, /usr/local/bin)")
-        reporter.out("    - grant their real directories via [sandbox].extra_read_paths")
-        reporter.out("    - run with --disable-sandbox")
     _print_next_session(layout, completed=result.completed, reporter=reporter)
     limit = scan.verify_timeout_s
     gate = session_status.gate_word(result.verification, timed_out=limit > 0)

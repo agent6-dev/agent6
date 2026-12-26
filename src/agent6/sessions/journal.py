@@ -94,10 +94,10 @@ class JailDegraded(Event):
 
 
 class JailToolUnreachable(Event):
-    """A tool found on the host could not run inside the sandbox."""
+    """An executable found on the host failed to start twice in a row through `run_command`."""
 
     TYPE: ClassVar[str] = "jail.tool_unreachable"
-    binary: str = pydantic.Field(description="The unreachable executable's name.")
+    binary: str = pydantic.Field(description="The executable, as the commands named it.")
 
 
 class LoopNote(Event):

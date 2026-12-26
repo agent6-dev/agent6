@@ -1380,16 +1380,35 @@ def test_a_silent_finish_does_not_repeat_the_answer_the_stream_showed(
     assert "  (1 open task: write the docs)\n" in out
 
 
-def test_the_sandbox_warning_states_its_remedy_once(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("binaries", "warning"),
+    [
+        (
+            ["cargo"],
+            "`cargo` is an executable file on this machine."
+            " `run_command` failed to start it twice in a row.",
+        ),
+        (
+            ["cargo", "node", "cargo"],
+            "`cargo`, `node` are executable files on this machine."
+            " `run_command` failed to start each of them twice in a row.",
+        ),
+    ],
+    ids=["one", "several"],
+)
+def test_the_end_warning_states_the_failed_starts_and_no_cause(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    binaries: list[str],
+    warning: str,
 ) -> None:
-    """The remedy bullets print once, not per unreachable binary."""
+    """The warning blamed the sandbox, and offered ways around it, with no isolation check."""
     layout = _layout(
         tmp_path,
         "r-tools",
         [
             {"type": "session.start", "session_id": "r-tools", "user_task": "t"},
-            *({"type": "jail.tool_unreachable", "binary": b} for b in ("cargo", "node", "pyenv")),
+            *({"type": "jail.tool_unreachable", "binary": b} for b in binaries),
             {"type": "session.stop", "reason": "finish_session", "verification": "passed"},
         ],
     )
@@ -1407,10 +1426,8 @@ def test_the_sandbox_warning_states_its_remedy_once(
     )
     out = capsys.readouterr().out
 
-    assert out.count("WARNING:") == 1
-    assert out.count("- run with --disable-sandbox") == 1
-    for binary in ("cargo", "node", "pyenv"):
-        assert f"`{binary}`" in out
+    assert f"\nWARNING: {warning}\n" in out
+    assert "sandbox" not in out and "toolchain" not in out
 
 
 def test_the_run_total_rides_the_receipt_channel(tmp_path: pathlib.Path) -> None:

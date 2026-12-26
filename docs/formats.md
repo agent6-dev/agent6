@@ -559,9 +559,9 @@ The sandbox started weaker than requested or left surviving processes.
 
 ### jail.tool_unreachable
 
-A tool found on the host could not run inside the sandbox.
+An executable found on the host failed to start twice in a row through `run_command`.
 
-- `binary` (`str`): The unreachable executable's name.
+- `binary` (`str`): The executable, as the commands named it.
 
 ### loop.note
 
