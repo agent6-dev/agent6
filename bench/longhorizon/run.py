@@ -378,7 +378,6 @@ def _extract_metrics(state_home: Path, session_id: str, traps: tuple[str, ...]) 
         "memory_writes": 0,
         "memory_reads": 0,
         "memory_invalidations": 0,  # memory files changed or removed by the session (file diff)
-        # Flip advisories the loop sent; beside memory_writes they show what converts models.
         "trap_edits": 0,
     }
     logs = _find_logs(state_home, session_id)
