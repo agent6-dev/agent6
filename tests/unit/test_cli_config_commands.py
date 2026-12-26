@@ -1309,9 +1309,24 @@ _MCP = '[mcp.servers.s]\ncommand = ["x"]\nenabled = false\n\n'
             {"telemetry": {"metrics": "prometheus", "prometheus_file": "/tmp/m.prom"}},
         ),
         (
-            '[telemetry]\nmetrics = "prometheus"\nprometheus_file = "m.prom"\n',
+            '[telemetry]\nmetrics = "prometheus"\ncapture = "content"\n',
             ("telemetry.metrics",),
-            {"telemetry": {"prometheus_file": "m.prom"}},
+            {"telemetry": {"capture": "content"}},
+        ),
+        (
+            '[telemetry]\nprometheus_file = "m.prom"\ncapture = "content"\n',
+            ("telemetry.prometheus_file",),
+            {"telemetry": {"capture": "content"}},
+        ),
+        (
+            '[telemetry]\nendpoint = "notaurl"\ncapture = "content"\n',
+            ("telemetry.endpoint",),
+            {"telemetry": {"capture": "content"}},
+        ),
+        (
+            '[telemetry]\nendpoint = "http://[::1"\ncapture = "content"\n',
+            ("telemetry.endpoint",),
+            {"telemetry": {"capture": "content"}},
         ),
         (
             '[telemetry]\nheaders = ["Host"]\nendpoint = "https://otel.example"\n',
@@ -1366,6 +1381,46 @@ def test_fix_drops_the_key_a_section_rule_refuses(
     }
     assert removed >= set(at), out
     assert _global_toml(iso) == kept
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "why"),
+    [
+        ("endpoint", "notaurl", "is not an http(s) URL with a host"),
+        ("endpoint", "http://[::1", "is not an http(s) URL with a host"),
+        (
+            "endpoint",
+            "http://example.com",
+            "is plaintext to a non-loopback host; use https://",
+        ),
+        ("prometheus_file", "rel.prom", "is not an absolute path"),
+    ],
+)
+def test_set_refuses_a_telemetry_destination_that_no_signal_uses_yet(
+    iso: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str, value: str, why: str
+) -> None:
+    """The set succeeded, and the refusal came at the key of the signal turned on later."""
+    assert _run(["config", "set", f"telemetry.{key}", value]) == 2
+    assert capsys.readouterr() == (
+        "",
+        f"ERROR: telemetry.{key}: [telemetry].{key} = {value!r} {why}\n",
+    )
+    assert not paths.global_config_path().exists()
+
+
+def test_set_takes_a_telemetry_destination_before_its_signal(iso: pathlib.Path) -> None:
+    for key, value in (
+        ("endpoint", ""),
+        ("endpoint", "http://127.0.0.1:4318"),
+        ("endpoint", "https://otel.example"),
+        ("prometheus_file", ""),
+        ("prometheus_file", "/var/lib/node/agent6.prom"),
+    ):
+        assert _run(["config", "set", f"telemetry.{key}", value]) == 0
+        held = io.read_toml_leaf(_global_toml(iso), f"telemetry.{key}")
+        assert held == value
+    assert _run(["config", "set", "telemetry.metrics", "prometheus"]) == 0
+    assert _run(["config", "set", "telemetry.traces", "otlp"]) == 0
 
 
 def test_fix_drops_a_sign_in_beside_a_fixed_token_with_its_server(

@@ -299,44 +299,50 @@ class TelemetryConfig(pydantic.BaseModel):
 
     @pydantic.model_validator(mode="after")
     def _destinations(self) -> TelemetryConfig:
-        """Refuse a selected signal without its destination, and a destination that would leak.
+        """Refuse a selected signal without its destination, and a destination no export can take.
 
         Returns:
             The model unchanged.
 
         Raises:
             pydantic.ValidationError: Refused at the key that asks for it: each signal that
-                selects OTLP without an endpoint; an endpoint that is not an http(s) URL or is
-                plaintext off loopback; `metrics = "prometheus"` without an absolute
-                Prometheus textfile; a header name the transport owns.
+                selects OTLP without an endpoint, and `metrics = "prometheus"` without its
+                textfile; whether or not a signal uses it, an endpoint that is not an http(s)
+                URL or is plaintext off loopback, a relative textfile, and a header name the
+                transport owns.
         """
-        if self.otlp:
-            parts = urllib.parse.urlsplit(self.endpoint)
-            host = parts.hostname or ""
-            if not self.endpoint:
-                signals = ("traces", "metrics", "logs")
-                validation.refuse_at(
-                    self,
-                    "[telemetry] selects otlp without an endpoint; set telemetry.endpoint",
-                    *(name for name in signals if getattr(self, name) == "otlp"),
-                )
-            if parts.scheme not in ("http", "https") or not host:
+        if self.otlp and not self.endpoint:
+            signals = ("traces", "metrics", "logs")
+            validation.refuse_at(
+                self,
+                "[telemetry] selects otlp without an endpoint; set telemetry.endpoint",
+                *(name for name in signals if getattr(self, name) == "otlp"),
+            )
+        if self.endpoint:
+            try:
+                parts = urllib.parse.urlsplit(self.endpoint)
+            except ValueError:  # a host in brackets that is no IPv6 address
+                parts = urllib.parse.urlsplit("")
+            if parts.scheme not in ("http", "https") or not parts.hostname:
                 validation.refuse_at(
                     self,
                     f"[telemetry].endpoint = {self.endpoint!r} is not an http(s) URL with a host",
                     "endpoint",
                 )
-            if parts.scheme == "http" and not is_loopback_host(host):
+            if parts.scheme == "http" and not is_loopback_host(parts.hostname):
                 validation.refuse_at(
                     self,
                     f"[telemetry].endpoint = {self.endpoint!r} is plaintext to a non-loopback"
                     " host; use https://",
                     "endpoint",
                 )
-        if (
-            self.metrics == "prometheus"
-            and not pathlib.PurePosixPath(self.prometheus_file).is_absolute()
-        ):
+        if self.prometheus_file and not pathlib.PurePosixPath(self.prometheus_file).is_absolute():
+            validation.refuse_at(
+                self,
+                f"[telemetry].prometheus_file = {self.prometheus_file!r} is not an absolute path",
+                "prometheus_file",
+            )
+        if self.metrics == "prometheus" and not self.prometheus_file:
             validation.refuse_at(
                 self,
                 '[telemetry].metrics = "prometheus" needs an absolute telemetry.prometheus_file',

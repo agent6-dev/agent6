@@ -130,9 +130,7 @@ def test_telemetry_is_off_by_default_and_a_selected_signal_needs_its_destination
             {"telemetry": {"metrics": "otlp", "endpoint": "collector:4318"}}
         )
     with pytest.raises(pydantic.ValidationError, match=r"absolute telemetry\.prometheus_file"):
-        config_model.Config.model_validate(
-            {"telemetry": {"metrics": "prometheus", "prometheus_file": "x.prom"}}
-        )
+        config_model.Config.model_validate({"telemetry": {"metrics": "prometheus"}})
     with pytest.raises(pydantic.ValidationError, match="not a header the export may set"):
         config_model.Config.model_validate(
             {"telemetry": {"traces": "otlp", "endpoint": "https://c", "headers": ["Host"]}}
