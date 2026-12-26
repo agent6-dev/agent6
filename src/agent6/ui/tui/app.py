@@ -17,7 +17,7 @@ import os
 import pathlib
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import ClassVar, override
 
 from agent6.config import layer_presets
@@ -108,6 +108,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         exit_on_end: bool = False,
         from_hub: bool = False,
         config_paths: tuple[pathlib.Path, ...] = (),
+        budget_flags: Sequence[str] = (),
     ) -> None:
         super().__init__()
         self._session_dir = session_dir
@@ -119,6 +120,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._stop_notices: list[notifications.Notification] = []  # of a stop still to come
         # The invocation's `--config` files; a detach-resume it spawns re-applies them.
         self.config_paths = config_paths
+        # The budget flags of the command that opened the view: they hold until it exits.
+        self.budget_flags = budget_flags
         # From the hub loop, Esc returns to it and q quits it; standalone, both close the view.
         self.from_hub = from_hub
         self.state: state_types.SessionState = state.initial_state()
@@ -727,6 +730,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             preset=self.resume_preset,
             model=self.resume_model,
             config_paths=self.config_paths,
+            flags=self.budget_flags,
         )
         if err:
             self.call_from_thread(_restore_refused, bar, steer)
@@ -1198,6 +1202,7 @@ def run_tui(
     exit_on_end: bool = False,
     from_hub: bool = False,
     config_paths: tuple[pathlib.Path, ...] = (),
+    budget_flags: Sequence[str] = (),
 ) -> TuiExit:
     """Run the views over a session and print the reattach hint after a detach.
 
@@ -1206,17 +1211,24 @@ def run_tui(
         exit_on_end: Hold on the payoff once the run ends, then exit with it.
         from_hub: The hub loop opened the view.
         config_paths: The invocation's `--config`.
+        budget_flags: The invocation's budget flags.
 
     Returns:
         How the view ended.
     """
     app = Agent6TUI(
-        session_dir, exit_on_end=exit_on_end, from_hub=from_hub, config_paths=config_paths
+        session_dir,
+        exit_on_end=exit_on_end,
+        from_hub=from_hub,
+        config_paths=config_paths,
+        budget_flags=budget_flags,
     )
     result = run_view(app) or TuiExit()
     while result.open_next is not None and not from_hub:
         session_dir = result.open_next
-        app = Agent6TUI(session_dir, from_hub=from_hub, config_paths=config_paths)
+        app = Agent6TUI(
+            session_dir, from_hub=from_hub, config_paths=config_paths, budget_flags=budget_flags
+        )
         result = run_view(app) or TuiExit()
     app.print_detach_hint()
     return result

@@ -16,7 +16,8 @@ To connect a provider and start your first run, see [Usage](usage.md).
 - `--auto-approve`: approve every sandboxed command and MCP tool call for the session; `sandbox.run_commands = "deny"` still refuses commands.
 - `--no-commands`: set `sandbox.run_commands` to `deny`, with no `run_command`, verify gate or background commands.
 - `--preset <name>`: a [strategy preset](config.md#presets) (`no_review`, `review`, `deep_review`, or your own; `none` selects no preset), fixed for the execution.
-  Resumes keep the last `--preset` from `run` or `resume`; without one they reread the preset from config.
+  Flags, including budget caps, last one command, but even a parked session keeps the work you give it.
+  A session keeps its model, and the preset a flag gave it; without a flag, each start reads the preset from the config.
 - `--model provider/model`: the model for the mode's role, over every config layer; a resume keeps the recorded route unless it sets its own
   The web and TUI resume composers default to that route and offer the config's routes as choices.
   A resume that changes the route prints both the chosen and recorded routes.

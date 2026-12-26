@@ -12,6 +12,7 @@ import json
 import pathlib
 import shutil
 import subprocess
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -490,55 +491,59 @@ def _resumed_config(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> Any:
     return seen[0]
 
 
-def test_a_bare_resume_replays_the_caps_the_run_was_started_with(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("flag", "key", "first", "again"),
+    [
+        ("--max-usd", "max_usd", 1.5, 5.0),
+        ("--max-plan-points", "max_plan_points", 2.0, 5.0),
+        ("--max-tokens-fallback", "max_tokens_fallback", 1000, 5000),
+    ],
+)
+def test_a_cap_flag_lasts_one_command(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flag: str,
+    key: str,
+    first: float,
+    again: float,
 ) -> None:
-    """A resume with no budget flag runs under the `--max-*` values the run started with.
-
-    The flags lived only in the first invocation's memory, so a bare resume fell back to the
-    config caps: `--max-plan-points 2` resumed unbounded.
-    """
-    from agent6.sessions import manifest as sessions_manifest
-
+    """Each resume and each fork put the cap of an earlier command back, over the config."""
     repo = _setup(tmp_path, monkeypatch)
+    config = tmp_path / "cfg" / "agent6" / "config.toml"
     monkeypatch.setattr(role_providers, "build_role_provider", _use(_Scripted([_finish()])))
-    argv = ["run", "--session-id", "cap-KEEP01", "--max-plan-points", "2", "--max-usd", "1.5", "t"]
-    assert cli_entry.cli_main(argv) == 0
-    sd = paths.state_dir(repo) / "sessions" / "runs" / "cap-KEEP01"
-    recorded = sessions_manifest.read_manifest(sd).budget
-    assert (recorded.max_plan_points, recorded.max_usd, recorded.max_tokens_fallback) == (
-        2.0,
-        1.5,
-        None,
-    )
+    run = ["run", "--session-id", "cap-ONCE01", flag, str(first), "t"]
+    assert cli_entry.cli_main(run) == 0
+    # The config of the moment decides, one written since the run included.
+    config.write_text(config.read_text() + f"\n[budget]\n{key} = 7\n", encoding="utf-8")
     capsys.readouterr()
 
-    cfg = _resumed_config(monkeypatch, ["resume", "cap-KEEP01", "--steer", "more"])
+    def cap(*argv: str) -> float:
+        return getattr(_resumed_config(monkeypatch, [*argv, "--steer", "more"]).budget, key)
 
-    assert (cfg.budget.max_plan_points, cfg.budget.max_usd) == (2.0, 1.5)
-    assert "--max-usd 1.5 --max-plan-points 2.0" in capsys.readouterr().err
+    assert cap("resume", "cap-ONCE01") == 7
+    assert cap("resume", "cap-ONCE01", flag, str(again)) == again
+    assert cap("resume", "cap-ONCE01") == 7
+    assert cap("fork", "cap-ONCE01", "--session-id", "cap-FORK01") == 7
+    assert cap("fork", "cap-ONCE01", "--session-id", "cap-FORK02", flag, str(again)) == again
+    assert cap("resume", "cap-FORK02") == 7
+    assert "budget caps in force" not in capsys.readouterr().err
+    for path in (paths.state_dir(repo) / "sessions" / "runs").glob("cap-*/manifest.json"):
+        assert "budget" not in json.loads(path.read_text(encoding="utf-8")), path
 
 
-def test_resume_applies_the_manifest_plan_points_cap(
+def test_a_plan_points_cap_of_a_resume_stops_its_calls(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A manifest's max_plan_points survives resume and stops calls at the cap."""
+    """The meter of a resume runs under the resume's own `--max-plan-points`."""
     from agent6.app.session import setup as session_setup
 
-    repo = _setup(tmp_path, monkeypatch)
+    _setup(tmp_path, monkeypatch)
     monkeypatch.setattr(role_providers, "build_role_provider", _use(_Scripted([_finish()])))
-    argv = ["run", "--session-id", "cap-POINTS01", "--max-plan-points", "2", "t"]
-    assert cli_entry.cli_main(argv) == 0
-    sd = paths.state_dir(repo) / "sessions" / "runs" / "cap-POINTS01"
-    recorded = json.loads((sd / "manifest.json").read_text(encoding="utf-8"))
-    assert recorded["budget"] == {
-        "max_usd": None,
-        "max_tokens_fallback": None,
-        "max_plan_points": 2.0,
-    }
+    assert cli_entry.cli_main(["run", "--session-id", "cap-POINTS01", "t"]) == 0
 
-    cfg = _resumed_config(monkeypatch, ["resume", "cap-POINTS01", "--steer", "more"])
-    tracker = session_setup.budget_tracker(cfg)
+    resume = ["resume", "cap-POINTS01", "--steer", "more", "--max-plan-points", "2"]
+    tracker = session_setup.budget_tracker(_resumed_config(monkeypatch, resume))
     tracker.record_plan_preflight("m", budget_usage.PlanUsage.single(40, 300, 0))
     tracker.check()
     tracker.record(
@@ -553,36 +558,32 @@ def test_resume_applies_the_manifest_plan_points_cap(
         tracker.check()
 
 
-def test_a_resume_budget_flag_outranks_the_recorded_cap_and_is_recorded(
+def test_a_session_sent_to_the_background_keeps_the_caps_of_its_own_command(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A `--max-*` on a resume replaces that one recorded cap, for this and later resumes."""
+    """A resume handed on the caps of the run as well, though its own flags did not name them."""
+    from agent6.app import execution
+    from agent6.sessions import journal
+    from agent6.ui import spawn
+
     _setup(tmp_path, monkeypatch)
     monkeypatch.setattr(role_providers, "build_role_provider", _use(_Scripted([_finish()])))
-    argv = ["run", "--session-id", "cap-OVER01", "--max-plan-points", "2", "--max-usd", "1.5", "t"]
-    assert cli_entry.cli_main(argv) == 0
+    run = ["run", "--session-id", "cap-BACK01", "--max-usd", "1.5", "t"]
+    assert cli_entry.cli_main(run) == 0
+    left_out = journal.SessionStop(execution_id="e", reason="detached", turns=1)
+    handed: list[list[str]] = []
 
-    flagged = ["resume", "cap-OVER01", "--steer", "more", "--max-plan-points", "5"]
-    cfg = _resumed_config(monkeypatch, flagged)
-    assert (cfg.budget.max_plan_points, cfg.budget.max_usd) == (5.0, 1.5)
-    cfg = _resumed_config(monkeypatch, ["resume", "cap-OVER01", "--steer", "more"])
-    assert (cfg.budget.max_plan_points, cfg.budget.max_usd) == (5.0, 1.5)
+    def detached(*_a: object, **_k: object) -> execution.ExecutionEnd:
+        return execution.ExecutionEnd(0, detached=left_out)
 
+    def hand_over(_cwd: object, _sid: str, *, flags: Sequence[str], **_k: object) -> str:
+        handed.append(list(flags))
+        return ""
 
-def test_a_cap_set_in_config_is_read_from_config_on_resume(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A run started with no budget flag records none, so its resume follows the config."""
-    from agent6.sessions import manifest as sessions_manifest
-
-    repo = _setup(tmp_path, monkeypatch)
-    monkeypatch.setattr(role_providers, "build_role_provider", _use(_Scripted([_finish()])))
-    assert cli_entry.cli_main(["run", "--session-id", "cap-CONF01", "t"]) == 0
-    sd = paths.state_dir(repo) / "sessions" / "runs" / "cap-CONF01"
-    assert sessions_manifest.read_manifest(sd).budget == sessions_manifest.BudgetStamp()
-    config = tmp_path / "cfg" / "agent6" / "config.toml"
-    config.write_text(config.read_text() + "\n[budget]\nmax_plan_points = 7\n", encoding="utf-8")
-
-    cfg = _resumed_config(monkeypatch, ["resume", "cap-CONF01", "--steer", "more"])
-
-    assert cfg.budget.max_plan_points == 7.0
+    monkeypatch.setattr(execution, "run_execution", detached)
+    monkeypatch.setattr(spawn, "spawn_detached_resume", hand_over)
+    assert cli_entry.cli_main(["run", "--max-usd", "2.5", "t"]) == 0
+    resume = ["resume", "cap-BACK01", "--steer", "more", "--max-plan-points", "3"]
+    assert cli_entry.cli_main(resume) == 0
+    assert handed[0] == ["--max-usd", "2.5"]
+    assert handed[1][:2] == ["--max-plan-points", "3.0"] and "--max-usd" not in handed[1]

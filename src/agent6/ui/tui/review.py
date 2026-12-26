@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import pathlib
 import uuid
+from collections.abc import Sequence
 from typing import ClassVar, Literal, override
 
 import pydantic
@@ -157,11 +158,13 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         session_dir: pathlib.Path,
         cwd: pathlib.Path,
         config_paths: tuple[pathlib.Path, ...] = (),
+        budget_flags: Sequence[str] = (),
     ) -> None:
         super().__init__()
         self._session_dir = session_dir
         self._cwd = cwd
         self._config_paths = config_paths
+        self._budget_flags = budget_flags
         self._view = review.ReviewView()
         self._busy = False
 
@@ -400,6 +403,7 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                     self._session_dir.name,
                     steer=steer,
                     config_paths=self._config_paths,
+                    flags=self._budget_flags,
                 ),
             )
             message = "\n".join(

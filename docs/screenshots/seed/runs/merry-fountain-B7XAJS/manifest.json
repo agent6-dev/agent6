@@ -45,11 +45,6 @@
     "network": "session",
     "commit_per_turn": true
   },
-  "budget": {
-    "max_usd": null,
-    "max_tokens_fallback": null,
-    "max_plan_points": null
-  },
   "source_session_id": null,
   "parent_session_id": null,
   "forked_from_turn": null,

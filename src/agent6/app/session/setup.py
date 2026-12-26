@@ -37,7 +37,7 @@ from agent6.harness import run_chain
 from agent6.models import cache, pricing
 from agent6.providers import claude_code, oauth, oauth_mcp, provider_types
 from agent6.sandbox import detect, jail_network
-from agent6.sessions import event_log, journal_tools, manifest
+from agent6.sessions import event_log, journal_tools
 from agent6.tools import (
     git_jail,
     host_gate,
@@ -84,28 +84,6 @@ class BudgetOverrides:
             max_usd=getattr(args, "max_usd", None),
             max_tokens_fallback=getattr(args, "max_tokens_fallback", None),
             max_plan_points=getattr(args, "max_plan_points", None),
-        )
-
-    def over(self, recorded: manifest.BudgetStamp) -> BudgetOverrides:
-        """Return these flags over the caps the run recorded: a flag wins its own field."""
-        return BudgetOverrides(
-            max_usd=recorded.max_usd if self.max_usd is None else self.max_usd,
-            max_tokens_fallback=(
-                recorded.max_tokens_fallback
-                if self.max_tokens_fallback is None
-                else self.max_tokens_fallback
-            ),
-            max_plan_points=recorded.max_plan_points
-            if self.max_plan_points is None
-            else self.max_plan_points,
-        )
-
-    def stamp(self) -> manifest.BudgetStamp:
-        """Return these caps as the manifest records them."""
-        return manifest.BudgetStamp(
-            max_usd=self.max_usd,
-            max_tokens_fallback=self.max_tokens_fallback,
-            max_plan_points=self.max_plan_points,
         )
 
     def apply(self, cfg: config_model.Config) -> config_model.Config:

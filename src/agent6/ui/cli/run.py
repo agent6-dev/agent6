@@ -79,7 +79,10 @@ def _remember_steer(
     return state
 
 
-def session_frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> frontend.SessionFrontend:
+def session_frontend(
+    config_paths: tuple[pathlib.Path, ...] = (),
+    budget_overrides: session_setup.BudgetOverrides | None = None,
+) -> frontend.SessionFrontend:
     """Return the presentation seam the run and resume lifecycles drive.
 
     The console view is created lazily on `attach_console_view`, and the builders that need
@@ -88,6 +91,7 @@ def session_frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> frontend.Se
 
     Args:
         config_paths: The `--config` files in command-line order, if any.
+        budget_overrides: The budget flags, which hold for the dashboard's follow-ups too.
 
     Returns:
         A new seam for one invocation.
@@ -145,7 +149,10 @@ def session_frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> frontend.Se
         close_console_view=close_console_view,
         loop_logger=lambda mode: live.loop_logger(mode, console_cell[0]),
         tui_session=lambda session_dir, enabled: live.tui_session(
-            session_dir, enabled=enabled, config_paths=config_paths
+            session_dir,
+            enabled=enabled,
+            config_paths=config_paths,
+            budget_flags=budget_overrides.argv() if budget_overrides is not None else (),
         ),
         build_approver=build_approver,
         build_questioner=lambda session_dir: interact.build_questioner(session_dir, console_cell),
@@ -455,7 +462,7 @@ def _cmd_run(
             cfg,
             task,
             frontend=dataclasses.replace(
-                session_frontend(config_paths), budget_settled=budget_settled
+                session_frontend(config_paths, budget_overrides), budget_settled=budget_settled
             ),
             started_at=time.time(),
             execution_id=uuid.uuid4().hex,

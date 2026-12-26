@@ -212,7 +212,6 @@ class _ForkPlan:
         cfg: The child's config.
         gate: The source's pinned verify command and its origin, inherited since an
             inferred or adopted gate has no config to derive from.
-        budget: The caps the source's `--max-*` flags set, inherited as a resume replays them.
         worktree_git_dir: The source's recorded git grant for a fork that keeps its checkout.
         review: What the source review compares, None for any other source.
     """
@@ -235,7 +234,6 @@ class _ForkPlan:
     cfg: config_model.Config
     config_sources: dict[str, str]
     gate: sessions_manifest.GateStamp
-    budget: sessions_manifest.BudgetStamp
     worktree_git_dir: pathlib.Path | None
     review: sessions_manifest.ReviewStamp | None
 
@@ -367,7 +365,6 @@ def _plan_fork(
         cfg=cfg,
         config_sources=effective.sources,
         gate=sm.harness.gate,
-        budget=sm.budget,
         worktree_git_dir=sm.worktree_git_dir,
         review=sm.review,
     )
@@ -621,7 +618,6 @@ def _materialize_fork(
         forked_from_turn=plan.forked_from_turn,
         forked_from_sha=plan.forked_from_sha,
         gate=plan.gate,
-        budget=plan.budget,
         isolation=detect.resolve_isolation(plan.cfg.sandbox.isolation, detect.probed_environment()),
         worktree=checkout.worktree if checkout is not None else None,
         worktree_git_dir=checkout.git_dir if checkout is not None else plan.worktree_git_dir,

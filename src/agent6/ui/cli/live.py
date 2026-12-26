@@ -11,7 +11,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 
 from agent6 import host_path
 from agent6.sessions import process
@@ -163,7 +163,11 @@ def _take_down(proc: subprocess.Popen[bytes]) -> None:
 
 @contextlib.contextmanager
 def tui_session(
-    session_dir: pathlib.Path, *, enabled: bool, config_paths: tuple[pathlib.Path, ...]
+    session_dir: pathlib.Path,
+    *,
+    enabled: bool,
+    config_paths: tuple[pathlib.Path, ...],
+    budget_flags: Sequence[str] = (),
 ) -> Generator[None]:
     """Run the dashboard TUI as a co-process that owns the terminal for the block.
 
@@ -177,6 +181,7 @@ def tui_session(
         session_dir: The run's dir.
         enabled: Whether to spawn at all.
         config_paths: The run's `--config` files, which the dashboard loads too.
+        budget_flags: The run's budget flags, which each follow-up of the dashboard gets too.
 
     Yields:
         Nothing; the run proceeds inside the block.
@@ -206,6 +211,7 @@ def tui_session(
                 str(session_dir),
                 "--exit-on-end",
                 *(arg for path in config_paths for arg in ("--config", str(path))),
+                *budget_flags,
             ],
             env=host_path.agent6_env(),
         )

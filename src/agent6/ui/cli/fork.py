@@ -86,7 +86,7 @@ def _cmd_fork(
                 " or fork an earlier turn with --at-turn N."
             )
             return 2
-    frontend = run.session_frontend(config_paths)
+    frontend = run.session_frontend(config_paths, budget_overrides)
 
     def refuse_continuation(cfg: config_model.Config, mode: str) -> str | None:
         # The resume below would refuse the same way, after the fork existed.

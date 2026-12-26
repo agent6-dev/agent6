@@ -20,7 +20,6 @@ from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
 from agent6.app.parallel import resume as child_resume
 from agent6.app.session import prepare as session_prepare
-from agent6.app.session import setup as session_setup
 from agent6.harness import loop_snapshot
 from agent6.sessions import child_dispatch, id, ipc, ipc_questions, ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
@@ -142,7 +141,6 @@ class ResumeTarget:
         mode: The session mode.
         route: The route this execution drives with: `--model`, else the recorded one.
         cwd: The checkout: the session's worktree, else the repository.
-        budget: The budget flags over the caps the run recorded.
     """
 
     repo: pathlib.Path
@@ -152,7 +150,6 @@ class ResumeTarget:
     mode: kinds.ResumableMode
     route: str | kinds.ModelRoute | None
     cwd: pathlib.Path
-    budget: session_setup.BudgetOverrides
 
     @property
     def role(self) -> kinds.BuiltinRole:
@@ -172,7 +169,6 @@ def find_resume(
     allow_task: bool = False,
     steer: str,
     model: str,
-    budget_overrides: session_setup.BudgetOverrides | None,
     reporter: app_reporter.Reporter,
 ) -> ResumeTarget:
     """Find the session and refuse one this resume cannot continue, before any lock.
@@ -183,7 +179,6 @@ def find_resume(
         allow_task: Whether this surface accepts `/task` on resume.
         steer: The `--steer` text.
         model: The `--model` value.
-        budget_overrides: The budget flags.
         reporter: Receives the refusal.
 
     Returns:
@@ -216,8 +211,6 @@ def find_resume(
             kinds.ModelRoute(recorded.provider, recorded.model) if recorded is not None else None
         )
         mode = manifest.session_mode()
-        # A `--max-*` set on the run replays the same way, field by field.
-        caps = (budget_overrides or session_setup.BudgetOverrides()).over(manifest.budget)
     except sessions_manifest.ManifestError as exc:
         reporter.error(f"cannot resume {layout.session_id}: {exc}")
         raise preflight.SessionRefusedError(2) from exc
@@ -252,7 +245,6 @@ def find_resume(
         mode=mode,
         route=route,
         cwd=cwd,
-        budget=caps,
     )
 
 

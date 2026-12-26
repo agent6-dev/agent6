@@ -86,7 +86,7 @@ def _cmd_resume(
         config_paths,
         session_id,
         frontend=dataclasses.replace(
-            run.session_frontend(config_paths), budget_settled=budget_settled
+            run.session_frontend(config_paths, budget_overrides), budget_settled=budget_settled
         ),
         force=force,
         from_next_prompt=from_next_prompt,

@@ -149,7 +149,6 @@ def write_session_manifest(
     worktree_git_dir: pathlib.Path | None = None,
     review: manifest.ReviewStamp | None = None,
     worktree_set_up: bool = False,
-    budget: manifest.BudgetStamp | None = None,
 ) -> None:
     """Write the manifest.json a new run or fork starts with.
 
@@ -178,7 +177,6 @@ def write_session_manifest(
         worktree_git_dir: The repository git dir the worktree points into.
         worktree_set_up: Whether the checkout already ran its setup command (an `/undo`
             fork in its source's worktree).
-        budget: The caps the run's `--max-*` flags set, so a resume replays them.
     """
     lineage = parallel_lineage()
     if gate is None:
@@ -208,7 +206,6 @@ def write_session_manifest(
             gate=gate,
         ),
         policy=_policy_stamp(cfg, isolation),
-        budget=budget or manifest.BudgetStamp(),
         source_session_id=source_session_id,
         parent_session_id=parent_session_id,
         forked_from_turn=forked_from_turn,

@@ -22,6 +22,7 @@ import pytest
 from agent6 import directive, paths
 from agent6.app import execution, role_providers, run, stamps
 from agent6.config import layer
+from agent6.config import model as config_model
 from agent6.graph import storage
 from agent6.sessions import child_dispatch, journal, layout, lock, manifest
 from agent6.ui import spawn
@@ -359,16 +360,31 @@ def test_a_parked_start_names_a_model_flag_only_where_one_was_given(
     assert f"model:      p/{model}{mark}" in capsys.readouterr().out.splitlines()
 
 
+@pytest.mark.usefixtures("calls")
+def test_a_parked_start_runs_under_the_caps_of_the_command_that_starts_it(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A park keeps the work: the cap of the parked command came back over the config's."""
+    ran: list[float] = []
+
+    def execute(cfg: config_model.Config, *_a: object, **_k: object) -> execution.ExecutionEnd:
+        ran.append(cfg.budget.max_usd)
+        return execution.ExecutionEnd(0)
+
+    monkeypatch.setattr(execution, "run_execution", execute)
+    park(repo, "--max-usd", "1.5", "Inspect it")
+    assert entry.main(["resume", "parked-AAAAAA"]) == 0
+    assert entry.main(["resume", "parked-AAAAAA", "--max-usd", "5"]) == 0
+    assert ran == [config_model.Config().budget.max_usd, 5.0]
+
+
 @pytest.fixture
 def dashboards(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """Give the test a terminal without a screen; return whether each start opened its view."""
     opened: list[bool] = []
 
     @contextlib.contextmanager
-    def dashboard(
-        _session_dir: pathlib.Path, *, enabled: bool, config_paths: tuple[pathlib.Path, ...]
-    ) -> Generator[None]:
-        del config_paths
+    def dashboard(_session_dir: pathlib.Path, *, enabled: bool, **_k: object) -> Generator[None]:
         opened.append(enabled)
         yield
 

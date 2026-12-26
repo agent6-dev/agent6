@@ -2682,7 +2682,6 @@ Source: `sessions.manifest.SessionManifest`.
 - `harness` (`HarnessStamp`): The strategy the run started with.
 - `policy` (`PolicyStamp`): The policy the run launched under.
 - `execution_targets` (`dict[str, ExecutionTargetStamp]`): Recorded target facts by reference, empty in historical manifests.
-- `budget` (`BudgetStamp`): The caps the run's or a resume's budget flags set (`--max-usd` and its siblings).
 - `parked` (`ParkedStamp | None`): What a run that was submitted but never started was given, None for any other session; `agent6 resume` starts it fresh and its manifest rewrite clears this.
 - `source_session_id` (`str | None`): The `run --from` source, which contributes context but not this session's mode, checkout or history.
 - `parent_session_id` (`str | None`): The fork parent, or None.
@@ -3331,16 +3330,6 @@ Source: `kinds.ExecutionTargetStamp`.
 - `protocol_version` (`int | None`): Observed supervisor protocol version, or None without a handshake.
 - `launcher_digest` (`str | None`): The launcher binary's `sha256:<hex>` where it was transferred, or None when unobserved.
 - `lifecycle_ref` (`str | None`): Recorded lifecycle ownership reference, or None when unknown.
-
-### BudgetStamp
-
-**Support: durable but private.** The caps the budget flags set; a resume without a flag runs under the recorded caps.
-
-Source: `sessions.manifest.BudgetStamp`.
-
-- `max_usd` (`float | None`): `--max-usd`, None when no flag set it.
-- `max_tokens_fallback` (`int | None`): `--max-tokens-fallback`, None when no flag set it.
-- `max_plan_points` (`float | None`): `--max-plan-points`, None when no flag set it.
 
 ### ParkedStamp
 

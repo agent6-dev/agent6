@@ -40,6 +40,14 @@ def main(argv: list[str] | None = None) -> int:
         help="A config file layered as `agent6 --config FILE` layers it. Repeatable; later"
         " files win. Default: the global and per-repo config files.",
     )
+    for flag, kind in (
+        ("--max-usd", float),
+        ("--max-tokens-fallback", int),
+        ("--max-plan-points", float),
+    ):
+        parser.add_argument(
+            flag, type=kind, help="Run each follow-up under this cap of the command that opened it."
+        )
     args = parser.parse_args(argv)
 
     try:
@@ -61,7 +69,12 @@ def main(argv: list[str] | None = None) -> int:
     layers = tuple(args.config)
     session_setup.defer_git_ops_policy(pathlib.Path.cwd(), layers)
     try:
-        app.run_tui(session_dir, exit_on_end=args.exit_on_end, config_paths=layers)
+        app.run_tui(
+            session_dir,
+            exit_on_end=args.exit_on_end,
+            config_paths=layers,
+            budget_flags=session_setup.BudgetOverrides.from_args(args).argv(),
+        )
     except validation.ConfigError as exc:
         print(f"agent6 tui: {exc}", file=sys.stderr)
         return 2

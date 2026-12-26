@@ -40,11 +40,6 @@
     "commit_per_turn": true
   },
   "execution_targets": {},
-  "budget": {
-    "max_usd": null,
-    "max_tokens_fallback": null,
-    "max_plan_points": null
-  },
   "parked": {
     "task": "Apply the skill below.\n\nchild",
     "operator_task": "child",

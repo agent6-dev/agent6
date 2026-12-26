@@ -104,6 +104,7 @@ def resume_inputs(
     config_paths: tuple[pathlib.Path, ...],
     steer: str,
     interactive: bool,
+    budget_overrides: session_setup.BudgetOverrides | None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     reporter: app_reporter.Reporter,
 ) -> execution.ExecutionInputs:
@@ -120,6 +121,7 @@ def resume_inputs(
         config_paths: The `--config` files an `/undo` fork is stamped under.
         steer: The `--steer` text.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
+        budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
         reporter: Receives the gate's and the fork's notes, and why a review's rules are missing.
 
@@ -167,7 +169,7 @@ def resume_inputs(
         resume_steer=steer,
         operator_edits=kept,
         merged_in=chain.merged_in,
-        budget_overrides=target.budget,
+        budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
         resuming=True,
         worktree_git_dir=manifest.worktree_git_dir,
@@ -246,7 +248,6 @@ def resume_task(
             allow_task=allow_task,
             steer=steer,
             model=model,
-            budget_overrides=budget_overrides,
             reporter=reporter,
         )
         layout = target.layout
@@ -268,6 +269,7 @@ def resume_task(
                     started_at=started_at,
                     tui=tui,
                     interactive=interactive,
+                    budget_overrides=budget_overrides,
                     sandbox_overrides=sandbox_overrides,
                     preset=preset,
                     model=model,
@@ -290,6 +292,7 @@ def resume_task(
                 from_next_prompt=from_next_prompt,
                 tui=tui,
                 interactive=interactive,
+                budget_overrides=budget_overrides,
                 sandbox_overrides=sandbox_overrides,
                 preset=preset,
                 steer=steer,
@@ -353,6 +356,7 @@ def resume_task(
                     config_paths=config_paths,
                     steer=steer,
                     interactive=interactive,
+                    budget_overrides=budget_overrides,
                     sandbox_overrides=sandbox_overrides,
                     reporter=reporter,
                 ),
@@ -377,7 +381,7 @@ def resume_task(
         layout=layout,
         cwd=repo,
         flags=session_setup.override_flags(
-            target.budget,
+            budget_overrides,
             sandbox_overrides,
             session_setup.flag_route(start.cfg, target.mode, target.route),
         ),

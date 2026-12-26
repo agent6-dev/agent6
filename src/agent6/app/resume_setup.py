@@ -61,6 +61,7 @@ def load_config(
     config_paths: tuple[pathlib.Path, ...],
     *,
     _child_config: layer_data.EffectiveConfig | None = None,
+    budget_overrides: session_setup.BudgetOverrides | None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
     effort: kinds.EffortSetting | None,
@@ -72,6 +73,7 @@ def load_config(
         target: The session.
         config_paths: The `--config` files.
         _child_config: The snapshot the continuing child's Git preflight used.
+        budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
         effort: The reasoning effort of this execution's role.
@@ -91,7 +93,7 @@ def load_config(
             mode=target.mode,
             preset=preset or target.manifest.harness.replay_preset,
             _child_config=_child_config,
-            budget_overrides=target.budget,
+            budget_overrides=budget_overrides,
             sandbox_overrides=sandbox_overrides,
             model=target.route,
             effort=effort,
@@ -128,6 +130,7 @@ def start_parked(
     started_at: float,
     tui: bool,
     interactive: bool,
+    budget_overrides: session_setup.BudgetOverrides | None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
     model: str,
@@ -146,6 +149,7 @@ def start_parked(
         started_at: The instant this execution began.
         tui: Whether `--tui` was asked for.
         interactive: Whether `-i` was given.
+        budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
         model: The `--model` value.
@@ -163,6 +167,7 @@ def start_parked(
     effective = load_config(
         target,
         config_paths,
+        budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
         preset=preset,
         effort=effort,
@@ -191,7 +196,7 @@ def start_parked(
         tui=tui,
         config_paths=config_paths,
         mode=target.mode,
-        budget_overrides=target.budget,
+        budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
         preset=preset,
         model=target.route,
@@ -253,6 +258,7 @@ def resume_start(
     frontend: app_frontend.SessionFrontend,
     tui: bool,
     interactive: bool,
+    budget_overrides: session_setup.BudgetOverrides | None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
     preset: str,
     steer: str,
@@ -271,6 +277,7 @@ def resume_start(
         frontend: The surface's seam.
         tui: Whether `--tui` was asked for.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
+        budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
         preset: The `--preset` flag's value.
         steer: The `--steer` text.
@@ -289,6 +296,7 @@ def resume_start(
         target,
         config_paths,
         _child_config=_child_config,
+        budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,
         preset=preset,
         effort=effort,
@@ -495,14 +503,6 @@ def stamp_resume(
         stamps.stamp_preset(layout.session_dir, preset)
     if (flagged := session_setup.flag_route(cfg, mode, model)) is not None:
         stamps.stamp_model(layout.session_dir, flagged)
-    if target.budget.stamp() != manifest.budget:
-        # Re-read: the stamps above rewrote the file. A later resume replays these caps.
-        current = sessions_manifest.read_manifest(layout.session_dir)
-        stamps.write_manifest(
-            layout.manifest_path, current.model_copy(update={"budget": target.budget.stamp()})
-        )
-    if caps := target.budget.argv():
-        reporter.note(f"budget caps in force from this session's flags: {' '.join(caps)}")
     if steer.strip() and manifest.parent_session_id:
         stamps.stamp_fork_task(
             layout.session_dir,

@@ -457,7 +457,12 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
     def action_view_findings(self) -> None:
         """Open the run's stored review findings."""
         self.app.push_screen(
-            review.FindingsScreen(self._tui.session_dir, pathlib.Path.cwd(), self._tui.config_paths)
+            review.FindingsScreen(
+                self._tui.session_dir,
+                pathlib.Path.cwd(),
+                self._tui.config_paths,
+                self._tui.budget_flags,
+            )
         )
 
     def action_stop_child(self) -> None:

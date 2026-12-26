@@ -29,7 +29,7 @@ function newWorkDock(presets, presetDefault, sessions) {
     o.value = r.session_id; seed.appendChild(o);
   }
   const cap = el('input', 'field'); cap.style.width = 'auto'; // Leave room for the cap's source.
-  cap.title = 'the metered spend ceiling in USD for this session (--max-usd); -1 is unlimited';
+  cap.title = 'the metered spend ceiling in USD for this execution (--max-usd); -1 is unlimited';
   // Chromium can read 5,50 in a number input as 550.
   const capOk = () => /^(-?(\d+\.?\d*|\.\d+))?$/.test(cap.value.trim());
   const more = pickerRow([['from plan', seed], ['max USD', cap]]);

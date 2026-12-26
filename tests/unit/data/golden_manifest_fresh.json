@@ -45,11 +45,6 @@
     "commit_per_turn": true
   },
   "execution_targets": {},
-  "budget": {
-    "max_usd": null,
-    "max_tokens_fallback": null,
-    "max_plan_points": null
-  },
   "parked": null,
   "source_session_id": null,
   "parent_session_id": null,

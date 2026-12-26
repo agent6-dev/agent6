@@ -21,7 +21,6 @@ from agent6.app import (
 )
 from agent6.app import reporter as app_reporter
 from agent6.app.session import prepare as session_prepare
-from agent6.app.session import setup as session_setup
 from agent6.config import layer_data
 from agent6.sessions import ipc_approvals, ipc_steer, journal_gates, lock
 from agent6.sessions import layout as sessions_layout
@@ -151,7 +150,6 @@ def open_run(
     started_at: float,
     source_session_id: str | None,
     metric: directive.MetricSpec | None,
-    budget_overrides: session_setup.BudgetOverrides | None,
     preset: str,
     initial_steer: str,
     preset_stamp: tuple[str, bool] | None,
@@ -169,7 +167,6 @@ def open_run(
             markers written since.
         source_session_id: The plan session a `run --from` came from.
         metric: The operator's metric for this run, or None.
-        budget_overrides: The budget flags.
         preset: The `--preset` flag's value.
         initial_steer: An operator follow-up queued for the loop's first boundary.
         preset_stamp: `(name, from_flag)` to stamp in place of deriving from `agent6.preset`.
@@ -238,7 +235,6 @@ def open_run(
             if review_world is not None
             else None
         ),
-        budget=budget_overrides.stamp() if budget_overrides is not None else None,
     )
     if metric is not None and mode == "run":
         previous = session_log.read_metric(layout.logs_path) if parked else None

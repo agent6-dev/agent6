@@ -197,7 +197,7 @@ def _answering_frontend(
     replies = itertools.chain(answers, itertools.repeat(answers[-1]))
     real = run.session_frontend
 
-    def _frontend(config_paths: tuple[pathlib.Path, ...] = ()) -> object:
+    def _frontend(config_paths: tuple[pathlib.Path, ...] = (), _caps: object = None) -> object:
         fe = real(config_paths)
 
         def _questioner(_sd: pathlib.Path) -> operator_prompts.Questioner:

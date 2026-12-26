@@ -141,24 +141,6 @@ class HarnessStamp(pydantic.BaseModel):
         return self.preset if self.preset_from_flag else ""
 
 
-class BudgetStamp(pydantic.BaseModel):
-    """The caps the budget flags set; a resume without a flag runs under the recorded caps.
-
-    A cap set in config is not recorded: a resume reads it from config.
-
-    Attributes:
-        max_usd: `--max-usd`, None when no flag set it.
-        max_tokens_fallback: `--max-tokens-fallback`, None when no flag set it.
-        max_plan_points: `--max-plan-points`, None when no flag set it.
-    """
-
-    model_config = _MODEL_CONFIG
-
-    max_usd: float | None = None
-    max_tokens_fallback: int | None = None
-    max_plan_points: float | None = None
-
-
 class ReviewStamp(pydantic.BaseModel):
     """What a `/review` session compares, kept for its resume and its fork.
 
@@ -368,7 +350,6 @@ class SessionManifest(pydantic.BaseModel):
         harness: The strategy the run started with.
         policy: The policy the run launched under.
         execution_targets: Recorded target facts by reference, empty in historical manifests.
-        budget: The caps the run's or a resume's budget flags set (`--max-usd` and its siblings).
         parked: What a run that was submitted but never started was given, None for any other
             session; `agent6 resume` starts it fresh and its manifest rewrite clears this.
         source_session_id: The `run --from` source, which contributes context but not this
@@ -411,7 +392,6 @@ class SessionManifest(pydantic.BaseModel):
     harness: HarnessStamp = HarnessStamp()
     policy: PolicyStamp = PolicyStamp()
     execution_targets: dict[str, kinds.ExecutionTargetStamp] = pydantic.Field(default_factory=dict)
-    budget: BudgetStamp = BudgetStamp()
     parked: ParkedStamp | None = None
     source_session_id: str | None = None
     parent_session_id: str | None = None

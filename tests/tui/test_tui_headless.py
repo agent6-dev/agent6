@@ -1237,6 +1237,7 @@ def test_finished_run_bar_resumes_with_the_instruction(
         preset: str = "",
         model: str = "",
         config_paths: object = (),
+        flags: object = (),
     ) -> str:
         spawned.append((rid, steer))
         return ""
@@ -1293,6 +1294,7 @@ def test_end_hold_follows_the_resumed_execution(tmp_path: pathlib.Path, monkeypa
         preset: str = "",
         model: str = "",
         config_paths: object = (),
+        flags: object = (),
     ) -> str:
         spawned.append((rid, steer))
         (tmp_path / "worker.pid").write_text(f"{os.getpid()}\nturn", encoding="utf-8")
@@ -2025,6 +2027,7 @@ def test_dashboard_detects_a_dead_worker_and_tells_the_truth(
         preset: str = "",
         model: str = "",
         config_paths: object = (),
+        flags: object = (),
     ) -> str:
         spawned.append((rid, steer))
         return ""

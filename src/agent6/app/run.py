@@ -296,7 +296,6 @@ def run_task(
                 started_at=started_at,
                 source_session_id=source_session_id,
                 metric=metric,
-                budget_overrides=budget_overrides,
                 preset=preset,
                 initial_steer=initial_steer,
                 preset_stamp=preset_stamp,

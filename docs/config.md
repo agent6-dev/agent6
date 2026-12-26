@@ -15,7 +15,7 @@ The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
   Child config snapshots keep quoted keys such as `"x.y"` and empty objects (`{}`).
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
 - **Limits**: use `-1` for no limit only where the setting accepts it.
-- **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run; a provider's `extra_body` still replaces a role setting a flag sets, such as `--effort`.
+- **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run.
 
 ## Where config lives
 

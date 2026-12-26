@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import pathlib
 import subprocess
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
+from textual import app as textual_app
 from textual import pilot as textual_pilot
 from textual import widgets
 
@@ -17,6 +20,9 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log, ipc_requests, journal_gates, lock, process
 from agent6.ui import spawn
+from agent6.ui.cli import live
+from agent6.ui.cli import run as cli_run
+from agent6.ui.tui import __main__ as tui_entry
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import dashboard, home, modals, review
 from tests import review_helpers
@@ -524,6 +530,77 @@ def test_offline_fix_requires_confirmation_and_reports_resume_failure(
             )
 
     asyncio.run(scenario())
+
+
+class _Closed:
+    """A dashboard process that has ended."""
+
+    returncode = 0
+
+    def poll(self) -> int:
+        return 0
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
+
+
+@pytest.mark.parametrize("capped", [True, False])
+def test_each_follow_up_from_a_commands_view_runs_under_the_commands_caps(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capped: bool
+) -> None:
+    """`run --tui --max-usd 1.5` capped the run, and no follow-up that its view started.
+
+    The view of a command takes its caps from its command line and opens another session first.
+    """
+    saved = review_helpers.reviewed_session(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    caps = session_setup.BudgetOverrides(max_usd=1.5, max_tokens_fallback=1000, max_plan_points=2.0)
+    launched: list[list[str]] = []
+
+    def launch(argv: list[str], **_k: object) -> _Closed:
+        launched.append(argv)
+        return _Closed()
+
+    with monkeypatch.context() as patched:
+        patched.setattr(live.subprocess, "Popen", launch)
+        with cli_run.session_frontend((), caps if capped else None).tui_session(
+            saved.session_dir, True
+        ):
+            pass
+    (argv,) = launched
+    handed: list[list[str]] = []
+    views: list[object] = []
+
+    def resume(_cwd: pathlib.Path, _sid: str, *, flags: Sequence[str], **_k: object) -> str:
+        handed.append(list(flags))
+        return "resume snapshot is unavailable"
+
+    async def act(pilot: Any) -> None:
+        await pilot.pause()
+        views.append(pilot.app)
+        if len(views) == 1:
+            pilot.app.exit(tui_app.TuiExit(open_next=saved.session_dir))
+            return
+        pilot.app.submit_instruction("carry on")
+        await pilot.app.workers.wait_for_complete()
+        pilot.app._dash.action_view_findings()
+        await waits.mounted(pilot, review.FindingsScreen)
+        await waits.wait_for(
+            pilot, lambda: pilot.app.screen._selected() is not None, "the findings to load"
+        )
+        await pilot.press("f")
+        await waits.mounted(pilot, modals.ConfirmModal)
+        await pilot.press("left", "enter")
+        await waits.wait_for(pilot, lambda: len(handed) == 2, "the fix to resume the session")
+        await pilot.app.workers.wait_for_complete()
+        pilot.app.exit()
+
+    monkeypatch.setattr(spawn, "spawn_detached_resume", resume)
+    headless = functools.partialmethod(textual_app.App.run, headless=True, auto_pilot=act)
+    monkeypatch.setattr(textual_app.App, "run", headless)
+    assert tui_entry.main(argv[argv.index("agent6.ui.tui") + 1 :]) == 0
+    flags = ["--max-usd", "1.5", "--max-tokens-fallback", "1000", "--max-plan-points", "2.0"]
+    assert handed == [flags if capped else []] * 2
 
 
 @pytest.mark.parametrize("acknowledge_before_return", [False, True])

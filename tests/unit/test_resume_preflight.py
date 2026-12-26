@@ -1042,7 +1042,7 @@ def test_plan_resume_builds_the_planner_provider(
 
     real_frontend = run.session_frontend
 
-    def _frontend(_cp: object = None) -> object:
+    def _frontend(*_a: object) -> object:
         return dataclasses.replace(real_frontend(), confirm_unconfined_autorun=_yes)
 
     def _none(*_a: object, **_k: object) -> None:
