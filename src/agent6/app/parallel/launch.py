@@ -94,7 +94,8 @@ class CloneReceipt(pydantic.BaseModel, frozen=True, extra="forbid"):
 class ChildLaunch(pydantic.BaseModel, frozen=True, extra="forbid"):
     """What a child needs to start, and what it knows about itself that no config layer holds.
 
-    **Support: internal.** Written by the parent for one spawn, read by that child.
+    **Support: durable but private.** Written by the parent for one spawn; the child reads it,
+    and the parent reads it again to import or continue that child.
 
     Attributes:
         worktree: The child's clone, the run's cwd.

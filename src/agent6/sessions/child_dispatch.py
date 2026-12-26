@@ -213,7 +213,7 @@ class ChildRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
 class DispatchRecord(pydantic.BaseModel, frozen=True, extra="forbid"):
     """The record of one dispatch: one task's children, or one panel's reviewers.
 
-    **Support: internal.** Written by the dispatching execution, read by a resume.
+    **Support: durable but private.** Written by the dispatching execution, read by a resume.
 
     Attributes:
         version: The record's shape; a newer one refuses the read.
