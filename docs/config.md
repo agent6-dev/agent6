@@ -298,9 +298,6 @@ The `AGENT6_*` variables it adds: [Notify hook environment](formats.md#notify-ho
 | `<name>.service_tier` | per endpoint | Processing tier for Chat Completions and Responses; unset: `default` for direct calls to `api.openai.com`, no tier sent elsewhere<ul><li><code>default</code>: Use standard processing</li><li><code>priority</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the OpenAI project&#x27;s setting decide</li></ul> |
 | `<name>.binary` | `"claude"` | executable for `backend = "claude_code"` only; a name on PATH or an absolute path |
 
-`responses` and `chatgpt` use `stream_block_idle_timeout_s` while reasoning or receiving tool arguments.
-Chat Completions (`openai`) has no block markers: the first reasoning or tool-call delta starts the block, and visible text or the end of the choice closes it.
-
 ### Provider templates
 
 `agent6 connect <name>` copies the template's settings into `[providers.<name>]`.

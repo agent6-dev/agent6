@@ -108,6 +108,9 @@ The Responses API on an endpoint the operator names: `/responses` is appended to
 `agent6 connect openai` writes this backend with `base_url = "https://api.openai.com/v1"`.
 A key (`agent6 connect <name>`), a `token_command` or a configured [`oauth`](config.md#configured-oauth) issuer authenticates it.
 
+`responses` and `chatgpt` use `stream_block_idle_timeout_s` while reasoning or receiving tool arguments.
+Chat Completions (`openai`) has no block markers: the first reasoning or tool-call delta starts the block, and visible text or the end of the choice closes it.
+
 ## ChatGPT subscription
 
 Uses a ChatGPT plan (Plus/Pro/Business) instead of an API key, over the Codex Responses backend.
