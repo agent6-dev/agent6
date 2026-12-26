@@ -244,7 +244,9 @@ class ToolDispatcher:
         self._findings = findings
         # Background commands live under the session dir so they die with the run.
         self._shells = (
-            background.BackgroundShells(session_dir / shells.SHELLS_DIR, self._emit)
+            background.BackgroundShells(
+                session_dir / shells.SHELLS_DIR, self._emit, execution=self.execution_id
+            )
             if session_dir is not None
             else None
         )

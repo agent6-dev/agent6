@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+from collections.abc import Callable
 from unittest import mock
 
 import pytest
@@ -222,6 +223,45 @@ def test_background_requests_belong_to_one_execution(tmp_path: pathlib.Path) -> 
     assert not ipc.read_background_stops(run)
     (run / process.WORKER_PID_FILE).unlink()
     assert not ipc.request_background_stop(run, "bg2")
+
+
+def test_a_dead_executions_commands_are_off_offer_before_the_next_builds_its_tools(
+    tmp_path: pathlib.Path,
+) -> None:
+    """/stop offered a command a dead execution left, until the next one closed its record."""
+    run = stop_env.family(tmp_path)
+    for name, started_by in (("bg11", '"execution": "exec-0", '), ("bg12", "")):
+        record = run / shells.SHELLS_DIR / name
+        record.mkdir()
+        (record / shells.META_NAME).write_text(f'{{{started_by}"command": "sleep 60"}}')
+    # The next execution's tools close every one of them, whichever execution started it.
+    assert shells.unfinished_ids(run / shells.SHELLS_DIR) == ("bg2", "bg10", "bg11", "bg12")
+    assert directive_completion.stoppable_ids(run) == stop_env.IDS
+
+    process.write_worker_pid(run, os.getpid(), "exec-2", shared=True)
+    assert directive_completion.stoppable_ids(run) == stop_env.IDS[:3]
+    for typed in ("bg2", "bg11", "bg12"):
+        assert directive_actions.submit_composer_line(run, f"/stop {typed}") == (
+            False,
+            stop_env.refusal(typed),
+        )
+    assert not ipc.read_background_stops(run)
+
+
+def test_a_background_command_records_the_execution_that_started_it(
+    tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
+) -> None:
+    """A start record did not say which execution started its command."""
+    run = tmp_path / "run"
+    run.mkdir()
+    tools = build_dispatcher(root=tmp_path, config=child_env.config(), session_dir=run)
+    started = tools.dispatch(
+        "run_command", {"argv": ["sleep", "60"], "background": True}
+    ).to_wire()["background_id"]
+    meta = json.loads((run / shells.SHELLS_DIR / started / shells.META_NAME).read_text())
+    assert meta["execution"] == tools.execution_id
+    assert shells.unfinished_ids(run / shells.SHELLS_DIR, tools.execution_id) == (started,)
+    assert shells.unfinished_ids(run / shells.SHELLS_DIR, "another") == ()
 
 
 def test_a_new_execution_takes_an_earlier_executions_commands_off_offer(

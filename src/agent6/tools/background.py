@@ -132,13 +132,19 @@ class BackgroundShells:
     Args:
         root: The shells dir under the session dir.
         emit: The run's event sink, for the hand-back and the end of each command.
+        execution: The id of the execution that starts the commands, kept in each start record.
     """
 
     def __init__(
-        self, root: pathlib.Path, emit: Callable[[journal.Event], None] = lambda _event: None
+        self,
+        root: pathlib.Path,
+        emit: Callable[[journal.Event], None] = lambda _event: None,
+        *,
+        execution: str = "",
     ) -> None:
         self._root = root
         self._emit = emit
+        self._execution = execution
         self._shells: dict[str, _Shell] = {}
         # A resumed run reuses the session dir, and two commands never share a log.
         self._seq = _highest_shell_seq(root)
@@ -284,6 +290,7 @@ class BackgroundShells:
                     {
                         "id": shell.id,
                         "command": shell.command,
+                        "execution": self._execution,
                     }
                 ),
                 encoding="utf-8",

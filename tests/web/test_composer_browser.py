@@ -562,7 +562,9 @@ def test_stop_offers_a_command_started_after_the_entry_first_asked(
     expect(popup).to_have_count(0)
     record = run / shells.SHELLS_DIR / "bg3"
     record.mkdir()
-    (record / shells.META_NAME).write_text('{"command":"sleep 60"}')
+    (record / shells.META_NAME).write_text(
+        json.dumps({"command": "sleep 60", "execution": stop_env.EXECUTION})
+    )
     entry.click()
     expect(popup.get_by_role("option")).to_have_text(["bg3"])
     entry.press("Tab")

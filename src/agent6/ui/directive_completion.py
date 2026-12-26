@@ -13,17 +13,31 @@ from agent6.sessions import lineage, manifest, process, shells
 
 
 def stoppable_ids(session_dir: pathlib.Path) -> tuple[str, ...]:
-    """Return the ids of this session's live children, queued children and unfinished commands."""
+    """Return the ids of the session's live and queued children and its live execution's commands.
+
+    Args:
+        session_dir: The session.
+
+    Returns:
+        The live children, the queued children, then the commands the live worker's execution
+        started that have no recorded end.
+    """
     live = tuple(
         child.name
         for child in lineage.children_of(session_dir)
         if process.read_live_worker_identity(child) is not None
     )
     # A dead parent starts none of the children its records still hold as queued.
-    parent_live = process.read_live_worker_identity(session_dir) is not None
-    waiting = lineage.queued_children_of(session_dir) if parent_live else ()
+    worker = process.read_live_worker_identity(session_dir)
+    waiting = lineage.queued_children_of(session_dir) if worker is not None else ()
     queued = tuple(child.name for child in waiting)
-    return live + queued + shells.unfinished_ids(session_dir / shells.SHELLS_DIR)
+    # A start record that an earlier execution left has no end until the next one builds its tools.
+    commands = (
+        shells.unfinished_ids(session_dir / shells.SHELLS_DIR, worker.execution)
+        if worker is not None and worker.execution
+        else ()
+    )
+    return live + queued + commands
 
 
 def complete_arguments(

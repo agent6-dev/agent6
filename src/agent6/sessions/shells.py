@@ -116,12 +116,23 @@ def _commands(root: pathlib.Path) -> Iterator[tuple[str, dict[str, object]]]:
         yield d.name, meta
 
 
-def unfinished_ids(root: pathlib.Path) -> tuple[str, ...]:
-    """Return command ids with a start record and no recorded end."""
+def unfinished_ids(root: pathlib.Path, execution: str | None = None) -> tuple[str, ...]:
+    """Return command ids with a start record and no recorded end.
+
+    Args:
+        root: The run's shells dir.
+        execution: The execution whose commands to keep; None keeps every execution's. A start
+            record that names no execution is kept only then.
+
+    Returns:
+        The ids, in `bg<N>` order.
+    """
     return tuple(
         name
-        for name, _ in _commands(root)
-        if re.fullmatch(r"bg[0-9]+", name) and result_record(root, name) is None
+        for name, meta in _commands(root)
+        if re.fullmatch(r"bg[0-9]+", name)
+        and (execution is None or meta.get("execution") == execution)
+        and result_record(root, name) is None
     )
 
 

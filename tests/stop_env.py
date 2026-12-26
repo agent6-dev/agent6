@@ -12,6 +12,8 @@ from agent6.sessions import child_dispatch, layout, process, shells
 QUEUED = "root-p3-l1"
 IDS = ("root-p1-l1", "root-p2-l1", QUEUED, "bg2", "bg10")
 GRANDCHILD = "root-p1-l2-p1-l1"
+# The execution of every live worker here, which started the commands on record.
+EXECUTION = "exec-1"
 
 
 def refusal(typed: str) -> str:
@@ -61,7 +63,7 @@ def family(repo: pathlib.Path) -> pathlib.Path:
             '{"type":"session.start","mode":"run","user_task":"audit"}\n'
         )
         if name != "root-p1-l2":
-            process.write_worker_pid(run.session_dir, os.getpid(), shared=True)
+            process.write_worker_pid(run.session_dir, os.getpid(), EXECUTION, shared=True)
     directory = layout.SessionLayout(state, "root").session_dir
     for owner, command in (
         (directory, "bg10"),
@@ -71,7 +73,9 @@ def family(repo: pathlib.Path) -> pathlib.Path:
     ):
         record = owner / shells.SHELLS_DIR / command
         record.mkdir(parents=True)
-        (record / shells.META_NAME).write_text('{"command":"sleep 60"}')
+        (record / shells.META_NAME).write_text(
+            json.dumps({"command": "sleep 60", "execution": EXECUTION})
+        )
         if command == "bg1":
             (record / shells.RESULT_NAME).write_text('{"returncode":0}')
     queue(directory, QUEUED)

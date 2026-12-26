@@ -4044,7 +4044,10 @@ def test_directive_completions(
     root = session_logs.write_run(tmp_path, "sample", [], live=True)
     command = root / shells.SHELLS_DIR / "bg1"
     command.mkdir(parents=True)
-    (command / shells.META_NAME).write_text("{}")
+    worker = process.read_live_worker_identity(root)
+    assert worker is not None
+    # /stop offers a command only to the execution that started it.
+    (command / shells.META_NAME).write_text(json.dumps({"execution": worker.execution}))
     home = paths.global_config_dir()
     home.mkdir(exist_ok=True, parents=True)
     (home / "config.toml").write_text(
