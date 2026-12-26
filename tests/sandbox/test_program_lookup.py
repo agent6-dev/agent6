@@ -224,6 +224,38 @@ def test_a_link_to_a_snap_program_has_the_reason_in_place_of_a_key(
     )
 
 
+@pytest.mark.parametrize("index", [0, 1])
+def test_a_link_to_the_link_of_a_snap_program_does_not_pass(
+    level: kinds.IsolationLevel,
+    bins: pathlib.Path,
+    disk: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    index: int,
+) -> None:
+    """`partial` passed it for its last file: each snap program is a link to `/usr/bin/snap`.
+
+    No jail runs here: the stand-in's program is no snap, and would start.
+    """
+    folders = [disk / "snap" / "bin", disk / "snapd" / "snap" / "bin"]
+    monkeypatch.setattr(tool_paths, "SNAP_BINS", tuple(folders))
+    snap = folders[index]
+    snap.mkdir(parents=True)
+    (snap / "gate-tool").symlink_to("/usr/bin/true")
+    link = bins / "gate-tool"
+    link.symlink_to(snap / "gate-tool")
+    (row,) = check_cmds._doctor_check_verify(_config(level))
+    assert (row.status, row.detail) == (
+        "FAIL",
+        f"{link} leads to {snap / 'gate-tool'}, which commands cannot see;"
+        " snap programs do not start in a jail",
+    )
+    lookup = sandbox_paths.program_lookup(_config(level), pathlib.Path.cwd(), selected=level)
+    assert lookup.find(str(snap / "gate-tool")) is None
+    # Where commands see the folder, the last file decides, as for any other link.
+    (row,) = check_cmds._doctor_check_verify(_config(level, reads=[snap]))
+    assert (row.status, row.detail) == ("PASS", f"resolves to {link}")
+
+
 @pytest.mark.parametrize("where", ["home", "xdg/config/agent6", "xdg/state/agent6/repo"])
 def test_a_link_into_home_or_a_private_folder_says_to_move_the_target(
     level: kinds.IsolationLevel, bins: pathlib.Path, disk: pathlib.Path, where: str

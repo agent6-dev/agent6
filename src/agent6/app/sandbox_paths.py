@@ -737,7 +737,12 @@ def program_lookup(
         made = _with_parents(r.path for r in rules if r.mode not in ("", "--"))
 
     def hidden(path: pathlib.Path) -> pathlib.Path | None:
-        return next((step for step in _steps(path, level, made) if access(step) == "--"), None)
+        steps = [*_steps(path, level, made)]
+        if level == "partial":
+            # A command follows a link it cannot read, but no snap program starts in a jail.
+            links = (step for step in _steps(path, "full", ()) if step.is_symlink())
+            steps = [*(link for link in links if link.parent in tool_paths.SNAP_BINS), *steps]
+        return next((step for step in steps if access(step) == "--"), None)
 
     start = host_path.operator_path()
     count = len(start.split(os.pathsep)) if start else 0
