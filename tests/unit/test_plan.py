@@ -209,6 +209,11 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
     assert "__DAG_RULES_BLOCK__" not in run_off and "__DAG_RULES_BLOCK__" not in run_on
     assert "<dag-rules>" in run_off and "<decompose-first>" not in run_off
     assert "<decompose-first>" in run_on and "<dag-rules>" not in run_on
+    # The count is the driving role's own.
+    models = {"default": {"decompose": "on"}, "worker": {"task_finish_retries": 1}}
+    once = config_model.Config.model_validate({"models": models})
+    text = prompt_blocks.build_system_prompt(config=once, repo=repo, mode="run", skills=None)
+    assert "subtask is open, once, then stands." in text
     # decompose is a run-mode worker feature: other modes never carry either block
     # or a leaked sentinel.
     for mode in ("plan", "ask", "read_only"):

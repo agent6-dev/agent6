@@ -241,15 +241,45 @@ A task is not ready until its dependencies are settled (passed, skipped
 or obsolete). The harness marks the focus task in_progress.
 passed records completion.
 </dag-rules>"""
-    assert loop.dag_rules_block(decompose=False) == expected
+    assert loop.dag_rules_block(decompose=False, task_finish_retries=3) == expected
 
 
-def test_decompose_prompt_teaches_depends_on_not_a_tool() -> None:
+@pytest.mark.parametrize(
+    ("retries", "returns"),
+    [
+        (0, ""),
+        (1, " `finish_session` returns while a\n  subtask is open, once, then stands."),
+        (3, " `finish_session` returns while a\n  subtask is open, 3 times, then stands."),
+    ],
+)
+def test_the_decompose_prompt_counts_what_the_role_sets(retries: int, returns: str) -> None:
+    """The block said `three times` whatever the role's `task_finish_retries` was."""
     from agent6.prompts import loop
 
-    block = loop.dag_rules_block(decompose=True)
-    assert "depends_on" in block
-    assert "add_dependency" not in block
+    expected = f"""<decompose-first>
+This run plans in the task DAG before the first edit, then works it one
+task at a time.
+
+- The plan: 2-5 top-level phases (`add_task(title, acceptance=...)`, e.g.
+  "investigate", "implement X", "wire up Y", "verify"), each multi-step
+  phase holding its steps as children (`add_task(title, parent_id=<phase
+  id>, acceptance=...)`; `add_task` returns the id). `title` is a short
+  imperative, `acceptance` the verifiable condition the task is done;
+  what must be understood before coding is an investigate phase, ordered
+  first. `depends_on` declares a task that cannot start before another
+  lands; the harness surfaces a task only once its dependencies are settled
+  (passed, skipped or obsolete).
+- The work: the harness surfaces the current task each turn as a
+  `<harness topic="focus">` banner. An investigate task ends with its finding
+  carried forward; a coding task with the edit and `run_verify_command`.
+  `update_task(id, status="passed")` when its acceptance holds moves the
+  focus to the next task; a phase with children is done when they are.
+- A task that turns out larger than its line gets child subtasks
+  (`parent_id=<its id>`) at the point of most context, then those run.
+- New work found along the way is an `add_task`; a subtask no longer
+  needed is `obsolete` or `skipped`.{returns}
+</decompose-first>"""
+    assert loop.dag_rules_block(decompose=True, task_finish_retries=retries) == expected
 
 
 def test_update_task_refuses_a_note_without_a_status(

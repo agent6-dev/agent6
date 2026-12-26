@@ -69,6 +69,7 @@ _PROMPT_CONSTANTS = (
     prompts.PARTIAL_FS_RULE,
     prompts.DAG_RULES_OPTIONAL,
     prompts.DAG_RULES_DECOMPOSE,
+    prompts.DECOMPOSE_RETURNS,
     prompts.PLAN_VERIFY_RULE,
     prompts.READONLY_COMMAND_RULE,
     prompts.AUTO_COMMIT_RULE,

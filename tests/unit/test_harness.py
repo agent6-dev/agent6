@@ -4252,16 +4252,6 @@ def test_graph_update_snapshot_payload_is_wire_stable(tmp_path: pathlib.Path) ->
     assert isinstance(fields["nodes"][root.id]["children"], list)
 
 
-def test_decompose_prompt_describes_nested_phases() -> None:
-    from agent6.prompts import loop as prompts_loop
-
-    assert prompts_loop.dag_rules_block(True) == prompts_loop.DAG_RULES_DECOMPOSE
-    # Phases with child subtasks (parent_id), and the re-plan-when-large rule.
-    assert "phases" in prompts_loop.DAG_RULES_DECOMPOSE.lower()
-    assert "parent_id" in prompts_loop.DAG_RULES_DECOMPOSE
-    assert "large" in prompts_loop.DAG_RULES_DECOMPOSE.lower()
-
-
 class _FakeCurator:
     """In-memory GraphCurator stand-in: nodes / cursor / set_cursor / update_status."""
 

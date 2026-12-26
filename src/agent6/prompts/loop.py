@@ -133,14 +133,29 @@ task at a time.
 - A task that turns out larger than its line gets child subtasks
   (`parent_id=<its id>`) at the point of most context, then those run.
 - New work found along the way is an `add_task`; a subtask no longer
-  needed is `obsolete` or `skipped`. `finish_session` returns while a
-  subtask is open, three times, then stands.
+  needed is `obsolete` or `skipped`.{returns}
 </decompose-first>"""
 
+# Fills {returns} unless the role's `task_finish_retries` is 0.
+DECOMPOSE_RETURNS = """ `finish_session` returns while a
+  subtask is open, {times}, then stands."""
 
-def dag_rules_block(decompose: bool) -> str:
-    """Return the run-mode DAG rules: decompose-first when on, else the optional-DAG block."""
-    return DAG_RULES_DECOMPOSE if decompose else DAG_RULES_OPTIONAL
+
+def dag_rules_block(decompose: bool, task_finish_retries: int) -> str:
+    """Return the run-mode DAG rules: decompose-first when on, else the optional-DAG block.
+
+    Args:
+        decompose: The role's `decompose` is `on`.
+        task_finish_retries: The role's own, which caps the returns of a finish over open tasks.
+
+    Returns:
+        The block.
+    """
+    if not decompose:
+        return DAG_RULES_OPTIONAL
+    times = "once" if task_finish_retries == 1 else f"{task_finish_retries} times"
+    returns = DECOMPOSE_RETURNS.format(times=times) if task_finish_retries else ""
+    return DAG_RULES_DECOMPOSE.format(returns=returns)
 
 
 # Plan mode's base; the verify block is appended, the metric block is not (no `run_metric_command`).

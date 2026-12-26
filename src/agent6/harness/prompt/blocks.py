@@ -288,7 +288,11 @@ def build_system_prompt(
     role = config.models.effective(kinds.session_kind(mode).role)
     # The DAG-rules sentinel exists only in the run-mode default base; an override file has none.
     # A run with no curator (a machine agent state) has no DAG tools to teach.
-    dag_block = loop.dag_rules_block(role.decompose == "on") if dag_available else ""
+    dag_block = (
+        loop.dag_rules_block(role.decompose == "on", role.task_finish_retries)
+        if dag_available
+        else ""
+    )
     base = base.replace("__DAG_RULES_BLOCK__", dag_block)
     # PARTIAL_FS_RULE holds only under `partial` with extra protect paths.
     carved = isolation == "partial" and protected_paths
