@@ -165,7 +165,7 @@ when = [
 ]
 ```
 
-<figcaption markdown>Two states of [`code-fixer.asm.toml`](state-machines.md#a-first-workflow): a command, then a branch on its result.</figcaption>
+<figcaption markdown>Two states of [`code-fixer.asm.toml`](state-machines.md#a-first-machine): a command, then a branch on its result.</figcaption>
 </figure>
 </div>
 

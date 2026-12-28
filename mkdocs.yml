@@ -143,6 +143,6 @@ nav:
   - Providers: providers.md
   - MCP: mcp.md
   - Security: security.md
-  - Workflows: state-machines.md
+  - State machines: state-machines.md
   - Formats: formats.md
   - Architecture: architecture.md

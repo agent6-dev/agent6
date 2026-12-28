@@ -102,7 +102,7 @@ Select a file on the Machines page and confirm a start:
 Steer a running agent state or confirm a [stop at the next transition](cli.md#machine-commands).
 Open questions with **Machine > Answer a question…**.
 
-In the [`code-fixer` workflow](state-machines.md#a-first-workflow), watch the agent edit the repository and the tool check each attempt:
+In the [`code-fixer` machine](state-machines.md#a-first-machine), watch the agent edit the repository and the tool check each attempt:
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox">
   <source src="/screenshots/out/machine-demo.webm" type="video/webm">

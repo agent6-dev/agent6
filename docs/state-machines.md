@@ -1,9 +1,9 @@
-# Workflows
+# State machines
 
-A workflow is a TOML state machine that combines agent runs, sandboxed commands, timed waits, and branches.
-Use [`agent6 machine`](cli.md#machine-commands) to check, run and monitor a workflow under your [sandbox and budget limits](#machine-config-overlay-config).
+A state machine combines agent runs, sandboxed commands, timed waits, and branches in a TOML file.
+Use [`agent6 machine`](cli.md#machine-commands) to check, run and monitor a machine under your [sandbox and budget limits](#machine-config-overlay-config).
 
-## A first workflow
+## A first machine
 
 In `code-fixer.asm.toml`, the worker edits the repository and a tool checks the committed fix with Python's standard library.
 You can [watch the loop in the terminal](terminal.md#watching-a-state-machine).
@@ -133,7 +133,7 @@ Run independent machines for concurrent work or [schedule starts](cli.md#a-machi
 
 ## Bundle validation
 
-[`machine check` and `machine test`](cli.md#machine-commands) validate the bundle without running the workflow or contacting a provider:
+[`machine check` and `machine test`](cli.md#machine-commands) validate the bundle without running the machine or contacting a provider:
 
 - Config schema, sandbox restrictions and [overlays](#machine-config-overlay-config)
 - Edge targets, reachable states and complete branches
