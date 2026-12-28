@@ -62,6 +62,7 @@ The effective [isolation level](config.md#sandbox) applies to `run_command`, `ru
 | Processes | the run's own | yours: below Landlock ABI 6 (Linux 6.12) a command can signal any of them, and from ABI 6 its jail's supervisors and the run's other commands | yours: a command can signal any of them | the container's |
 | Network | the run's own ([Network](#network)) | this machine's | this machine's | the container's |
 
+The default, `auto`, takes the strongest of `full`, `partial` and `none` this host supports, and warns below `full`.
 `agent6 check sandbox` prints the `sandbox.isolation` this host resolves to and the reason when it is not `full`.
 `run_command` argv is not screened.
 seccomp is required; kernels that block it from unprivileged callers make the jail fail closed.
@@ -125,7 +126,7 @@ theorem only_the_workspace_is_a_writable_tree (policy : Policy) (stage root : st
     std.path.PathBuf.Insts.CoreOpsDerefDerefPath.deref policy.cwd = ok mount.source
 ```
 
-[`Order.lean`](sandbox/Launcher/Order.lean) assumes the same, and that the two floors differ: a test of the crate covers it, Lean does not.
+[`Order.lean`](sandbox/Launcher/Order.lean) has the same assumptions and limits, and assumes that the two floors differ: a test of the crate covers it, Lean does not.
 Write grants and the jail's own `tmpfs` mounts are writable too, and are not trees here.
 
 **A write under a read-only system bind fails the launch.**
@@ -241,11 +242,11 @@ A setuid bit created this way remains on the host inode, owned by the operator.
 
 The theorems hold under the conditions and assumptions listed here, and only for these functions.
 They do not show that the sandbox as a whole is secure.
-They rest on Charon, on Aeneas and its models of library functions, on the Lean kernel, and on the axioms in [`Axioms.lean`](sandbox/Launcher/Axioms.lean).
+They rest on Charon, Aeneas and its models of library functions, the Lean kernel, and the axioms in [`Axioms.lean`](sandbox/Launcher/Axioms.lean).
 A theorem says nothing when the Rust panics or does not end.
 
 The proofs assume twelve facts about Rust's standard library, the axioms of [`StdFacts.lean`](sandbox/Launcher/StdFacts.lean): `any_unfold`, `array_into_iter`, `chain_yields`, `from_iter_components`, `path_buf_as_ref`, `path_buf_eq_components`, `path_into_iter`, `ref_as_ref`, `split_first_parts`, `strip_prefix_components`, `vec_extend_vec` and `vec_into_iter`.
-[`facts.rs`](sandbox/facts.rs) tests all twelve, on some types and paths only.
+[`facts.rs`](sandbox/facts.rs) tests all twelve on some types and paths only.
 
 No proof covers:
 
@@ -256,7 +257,7 @@ No proof covers:
 - The startup check that refuses extra read or write paths inside `hide_paths`.
 - The launcher on macOS.
 
-The [proofs workflow](https://github.com/agent6-dev/agent6/actions/workflows/proofs.yml) runs these commands on GitHub:
+At a release or by hand, the [proofs workflow](https://github.com/agent6-dev/agent6/actions/workflows/proofs.yml) runs these commands on GitHub:
 
 ```bash
 # On Linux x86_64 with glibc 2.34 or later, rustup, curl, git, a C compiler, about 14 GB of disk
@@ -275,7 +276,7 @@ docs/sandbox/facts.sh DIR
 |---|---|
 | read | the workspace, `sandbox.extra_read_paths`, `sandbox.extra_write_paths`, repo memory ([`harness.memory`](config.md#harness)) and this session's saved outputs |
 | write | the workspace, `sandbox.extra_write_paths` and repo memory |
-| never read or write | `sandbox.hide_paths`, agent6's own config dir and state base |
+| never read or write | `sandbox.hide_paths`, agent6's own config dir and the rest of its state base |
 | never write | the project's own `.git` (unless `sandbox.protect_git = "off"` or `git.control = "model"`), virtualenvs, `site-packages`, a running machine's `.asm.toml` and `scripts/` |
 
 - The boundary comes from config values: a degradation of `auto` never widens it.
@@ -492,7 +493,7 @@ A fixed set of modules also shells out directly, each with fixed argv; `tests/se
 | `app/notify_hook.py` | your `[notify].on_event` command |
 | `providers/claude_code.py`, `providers/claude_code_session.py` | the Claude Code binary you connected; `claude --model` takes the model id the run's model writes in a `parallel` spec, which starts with a letter, holds only letters, digits, `.`, `-` and `_`, and is at most 42 characters long |
 | `providers/token_command.py` | the `[providers.*].token_command` that mints a provider bearer |
-| `sandbox/container.py` | `ps` and `inspect` of the container runtime, and the fixed installation bootstrap |
+| `sandbox/container.py` | `ps` and `inspect` of the container runtime, the fixed installation bootstrap, and your [`container.start` and `container.stop`](config.md#container) commands |
 | `sandbox/detect.py` | probes of the host's sandboxing capabilities |
 | `sandbox/jail.py` | the jail launcher, and the plain spawn under `sandbox.isolation = "none"` |
 | `sandbox/jail_network.py` | the [session network holder](architecture.md#session-network-holder) |
@@ -504,12 +505,12 @@ A fixed set of modules also shells out directly, each with fixed argv; `tests/se
 | `ui/cli/completions_cmd.py` | nothing: its one `subprocess.run` is text inside the xonsh completer script it emits |
 | `ui/cli/connect_oauth.py` | the platform's URL opener (`xdg-open`, `open`) for a sign-in URL |
 | `ui/cli/history_cmds.py` | `rg` for history search |
-| `ui/cli/live.py` | `python -m agent6.ui.tui` behind `run --tui` |
+| `ui/cli/live.py` | `python -m agent6.ui.tui` behind the `--tui` of `run`, `plan`, `resume` and `fork` |
 | `ui/cli/plan_watch.py` | `$EDITOR` for plan editing |
-| `ui/cli/sessions_cmds.py` | `git diff` for `sessions diff` |
+| `ui/cli/sessions_cmds.py` | `git diff` for `sessions diff`, and your pager for its output |
 | `ui/cli/system_cmds.py` | `cp`, `rm` and `apparmor_parser` via sudo for `agent6 system apparmor` |
 | `ui/notify.py` | `notify-send`, which has no stdin mode: a machine `notify` message is one data argument after `--` |
-| `ui/spawn.py` | agent6 itself, for the front-ends |
+| `ui/spawn.py` | agent6 itself, for the front-ends and a run's children |
 | `ui/tui/clipboard.py` | `tmux load-buffer -w -` with fixed argv and the copied transcript text on stdin |
 | `ui/tui/conversation.py` | your `$PAGER`, with transcript text on stdin |
 | `vcs/git/policy.py` | agent6's own [git](#git) and its fixed `/bin/sh` scripts on a repository's own files; a commit message holds model text and reaches `git commit-tree` on stdin, never in argv |
