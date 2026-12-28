@@ -44,6 +44,9 @@ def execute(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
 
     The model writes a summary when asked for one, and ends the execution at once otherwise. With
     `types` it reads README.md first, while the operator types that line into the session.
+    A start with `/review` dispatches a reviewer, which is another session with its own execution
+    and system prompt. Its model answers at a second endpoint, so the runner returns the requests
+    of the one execution alone.
     """
     child_env.init_repo(tmp_path / "repo")
     monkeypatch.chdir(tmp_path / "repo")
@@ -62,7 +65,10 @@ def execute(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
             return ("finish_planning", {"summary": "Planned.", "plan_markdown": "1. Do it."})
         return launch_env.FINISH if "finish_session" in tools else "Done."
 
-    with launch_env.scripted_provider(reply_for=reply) as (url, sent):
+    with (
+        launch_env.scripted_provider(reply_for=reply) as (url, sent),
+        launch_env.scripted_provider(("Done.",)) as (reviewer_url, _reviewed),
+    ):
 
         def run(
             argv: Sequence[str],
@@ -76,7 +82,10 @@ def execute(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(
                 f'[providers.p]\nbackend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
-                '[models.default]\nmodel = "p/m"\n[review]\nwhen = "never"\n'
+                f'[providers.r]\nbackend = "openai"\nbase_url = "{reviewer_url}"\n'
+                'auth_style = "none"\n'
+                '[models.default]\nmodel = "p/m"\n[models.reviewer]\nmodel = "r/m"\n'
+                '[review]\nwhen = "never"\n'
                 f"[harness.verify]\ncommand = {gate}\n"
                 f'[sandbox]\nisolation = "{level}"\n{config}'
             )
