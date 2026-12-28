@@ -90,29 +90,31 @@ _KEPT: list[tuple[kinds.PresetSource, list[str], tuple[str, int, int]]] = [
 
 
 @pytest.mark.parametrize(("source", "argv", "kept"), _KEPT, ids=[row[0] for row in _KEPT])
-@pytest.mark.parametrize("later", ["global", "repo", "default"])
-@pytest.mark.usefixtures("calls")
 def test_a_session_keeps_its_preset_and_its_rank(
+    calls: list[dict[str, Any]],
     configure: Callable[..., None],
     next_config: Callable[..., config_model.Config],
     repo: pathlib.Path,
     source: kinds.PresetSource,
     argv: list[str],
     kept: tuple[str, int, int],
-    later: str,
 ) -> None:
     """A preset that the config named was read again at each start, `none` included."""
     named(source, "careful", configure, repo)
     assert sessions.start(*argv) == 0
     harness = sessions.record().harness
     assert (harness.preset, harness.preset_source) == (kept[0], source)
-    named(later, "quick", configure, repo)
-    assert facts(next_config(*resumed())) == kept
-    assert sessions.record().harness.ranked_preset == kinds.RankedPreset(kept[0], source)
+    calls.clear()
+    for later, fork in (("global", "f-AAAAAA"), ("repo", "f-BBBBBB"), ("default", "f-CCCCCC")):
+        named(later, "quick", configure, repo)
+        assert facts(next_config(*resumed())) == kept, later
+        assert sessions.record().harness.ranked_preset == kinds.RankedPreset(kept[0], source), later
 
-    assert sessions.fork("--no-run") == 0
-    assert sessions.record("f-AAAAAA").harness.ranked_preset == harness.ranked_preset
-    assert facts(next_config(*resumed("f-AAAAAA"))) == kept
+        assert sessions.fork("--no-run", session_id=fork) == 0, later
+        assert sessions.record(fork).harness.ranked_preset == harness.ranked_preset, later
+        assert facts(next_config(*resumed(fork))) == kept, later
+        assert sessions.record().harness.ranked_preset == harness.ranked_preset, later
+        assert not calls, later
 
 
 @pytest.mark.usefixtures("calls")
