@@ -105,7 +105,7 @@ def server(tmp_path: pathlib.Path) -> Iterator[tuple[web_server.WebServer, int]]
     """A WebServer bound to an ephemeral loopback port, serving from tmp_path."""
     srv = web_server.WebServer(("127.0.0.1", 0), tmp_path, "", secret=signin.SECRET)
     port = srv.server_address[1]
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     t.start()
     try:
         yield srv, port
@@ -374,7 +374,7 @@ def test_server_metadata_resolves_the_target_kind(tmp_path: pathlib.Path) -> Non
     (runs / "logs.jsonl").write_text('{"type": "session.start"}\n', encoding="utf-8")
     srv = web_server.WebServer(("127.0.0.1", 0), tmp_path, "run-t", secret=signin.SECRET)
     port = srv.server_address[1]
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     t.start()
     try:
         status, body, _ = _get(port, "/api/server_metadata")
