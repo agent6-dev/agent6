@@ -20,7 +20,7 @@ from agent6.config import model as config_model
 from agent6.harness import agents_md, loop, loop_snapshot
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_types
-from agent6.sessions import manifest
+from agent6.sessions import ipc, manifest
 from agent6.ui import directive_actions
 from agent6.ui.acp import prompt, runner, server
 from agent6.ui.acp import session as acp_session
@@ -152,9 +152,11 @@ class ReviewerProvider:
 
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.on_call: Callable[[], None] = lambda: None
 
     def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
         self.calls.append(json.dumps(kwargs["messages"]))
+        self.on_call()
         reply = {
             "verdict": "block",
             "summary": "one defect",
@@ -388,6 +390,50 @@ def test_live_review_prepares_its_own_tree_or_refuses_with_a_fresh_ask_command(
             assert "No new findings." in supplied
         assert list(manifest.read_manifest(directory).models.reviewers) == ["reviewer 1 (security)"]
     assert manifest.read_manifest(directory).worktree is None
+
+
+@pytest.mark.parametrize("stop", ["limit", "now"])
+def test_live_review_survives_a_stop_before_the_next_worker_call(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, panel_children: ReviewerProvider, stop: str
+) -> None:
+    """A review survives the wait for the panel and its findings reach the resumed worker."""
+    task = "/review main...HEAD"
+    if stop == "limit":
+        config = repo.parent / "config" / "agent6" / "config.toml"
+        config.write_text(config.read_text() + "\n[harness]\nmax_turns = 1\n")
+
+    def steer() -> None:
+        assert entry.cli_main(["steer", session(repo, "ask").name, task]) == 0
+
+    during: dict[str, Any] = {}
+
+    def reviewing() -> None:
+        directory = session(repo, "ask")
+        during.update(json.loads((directory / "loop_state.json").read_text()))
+        if stop == "now":
+            assert ipc.request_live_stop(directory, now=True)
+
+    panel_children.on_call = reviewing
+    worker = ScriptedReview(steer)
+    install(monkeypatch, worker)
+    assert cli("ask", "inspect a.py") == (1 if stop == "limit" else 130)
+    directory = session(repo, "ask")
+    (end,) = [e for e in events(directory) if e["type"] == "session.stop"]
+    assert end["reason"] == ("max_turns" if stop == "limit" else "steer_abort")
+    assert len(worker.calls) == 1
+    (panel,) = panels(directory)
+    assert panel["injected_finding_ids"]
+    saved = json.loads((directory / "loop_state.json").read_text())
+    assert entry.cli_main(["resume", directory.name]) == 0
+    assert len(panel_children.calls) == 1
+    for snapshot in (during, saved):
+        assert snapshot["last_steer"] == [1, task]
+        assert snapshot["next_turn"] == 2
+    assert f"Review: {task}" in json.dumps(during["messages"])
+    for messages in (saved["messages"], worker.calls[1]["messages"]):
+        text = json.dumps(messages)
+        assert text.count(f"Review: {task}") == 1
+        assert text.count("x = 2 breaks the invariant") == 1
 
 
 def test_live_review_resolves_the_configured_roster_and_reuses_its_result(

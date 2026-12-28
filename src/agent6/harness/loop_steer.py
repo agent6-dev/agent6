@@ -65,7 +65,7 @@ def opening_steers(
     )
     # A resume also polls an in-memory bridge. New arrivals wait for the next boundary.
     for _ in range(max(waiting, int(resuming))):
-        verb = harness.steering.handle(conversation, turn, state, heading=heading)
+        verb = harness.steering.handle(conversation, turn, state, heading=heading, next_turn=turn)
         if (end := steer_outcome(harness, verb, turn, state)) is not None:
             return end
     return None
@@ -421,7 +421,7 @@ def ranked_opening(
         # A steer sent while the children ran is the run's next work, from what merged.
         size = len(conversation)
         asked = steer_outcome(
-            harness, harness.steering.handle(conversation, turn, state), turn, state
+            harness, harness.steering.handle(conversation, turn, state, next_turn=turn), turn, state
         )
         if asked is not None or len(conversation) > size:
             return asked

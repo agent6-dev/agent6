@@ -282,6 +282,7 @@ class Steering:
         state: loop_state.LoopState,
         *,
         heading: str = "OPERATOR STEERING (a mid-run instruction from the operator):",
+        next_turn: int | None = None,
     ) -> str | None:
         """Take the operator's steer between turns.
 
@@ -290,9 +291,10 @@ class Steering:
 
         Args:
             conversation: The run's conversation.
-            turn: The turn just completed.
+            turn: The opening turn or the turn just completed.
             state: The loop state.
             heading: The notice introducing the operator's instruction.
+            next_turn: The turn a review resumes at. None takes the turn after `turn`.
 
         Returns:
             The verb's name ("exit", "undo", "detach") when the steer was one; None
@@ -326,9 +328,22 @@ class Steering:
             self.emit(journal_operator.SteerFromParent(chars=len(said), text=said))
             conversation.notice(steer_text, origin="parent")
             return None
-        return self.operator_steer(
+        action = self.operator_steer(
             conversation, turn, state, text, heading=heading, images=images, message_id=message_id
         )
+        if action is None or isinstance(action, str):
+            return action
+        # A stop or the turn limit can leave the worker without another pre-call snapshot.
+        save_snapshot = self.parallel().save_snapshot
+        if next_turn is None:
+            next_turn = turn + 1
+        save_snapshot(state, conversation.to_wire(snapshot=True), next_turn=next_turn)
+        if self.review is not None and (
+            notice := self.review.target_notice(state, action, turn=turn)
+        ):
+            conversation.notice(notice)
+            save_snapshot(state, conversation.to_wire(snapshot=True), next_turn=next_turn)
+        return None
 
     def tell_operator(self, line: str) -> None:
         """Say a line to the operator: in the run's log and as feedback on the journal."""
@@ -345,7 +360,7 @@ class Steering:
         heading: str,
         images: tuple[operator_input.ImageRef, ...] = (),
         message_id: str = "",
-    ) -> str | None:
+    ) -> str | review_gate.PreparedReview | None:
         """Take the operator's own words: a verb, a review, a directive, or an instruction.
 
         Args:
@@ -358,13 +373,12 @@ class Steering:
             message_id: The id its front-end gave the steer, journaled with an instruction.
 
         Returns:
-            The verb's name when the steer was one; None otherwise.
+            A verb's name, the review for the panel, or None for a handled steer.
         """
         before = len(conversation)
-        verb = self._route_steer(
+        action = self._route_steer(
             conversation, turn, state, text, heading=heading, images=images, message_id=message_id
         )
-        # The panel's notice follows the operator's instruction.
         if any(
             isinstance(item, loop_conversation.Notice) and item.origin == "operator"
             for message in conversation.messages[before:]
@@ -372,7 +386,7 @@ class Steering:
             for item in message.items
         ):
             state.last_steer = (state.last_steer[0] + 1, text)
-        return verb
+        return action
 
     def _route_steer(
         self,
@@ -384,7 +398,7 @@ class Steering:
         heading: str,
         images: tuple[operator_input.ImageRef, ...] = (),
         message_id: str = "",
-    ) -> str | None:
+    ) -> str | review_gate.PreparedReview | None:
         """Route an operator verb, directive or message.
 
         Args:
@@ -397,7 +411,7 @@ class Steering:
             message_id: The id its front-end gave the steer.
 
         Returns:
-            The verb ending the turn, or None to continue.
+            A verb's name, the review for the panel, or None for a handled steer.
         """
         steer_text = text.strip()
         if not self._takes_images(steer_text) and images:
@@ -423,11 +437,7 @@ class Steering:
             conversation.notice(
                 f"{heading}\n{prepared.message}", origin="operator", operator_words=(text,)
             )
-            if self.review is not None and (
-                notice := self.review.target_notice(state, prepared, turn=turn)
-            ):
-                conversation.notice(notice)
-            return None
+            return prepared
         # The steer is new work: the idle turns before it say nothing about the turns after.
         state.settled.restart()
         if (
