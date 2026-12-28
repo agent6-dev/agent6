@@ -3,7 +3,7 @@
 """Run the operator's `[notify].on_event` hook on the host, once per notification.
 
 The argv is operator-controlled and never carries model output, so it runs outside the
-jail; `hook_env` gives it the curated base environment plus the `AGENT6_*` facts.
+jail with the curated base environment, the operator's `pass_env` and the `AGENT6_*` facts.
 """
 
 from __future__ import annotations
@@ -18,18 +18,6 @@ from agent6.app.parallel import launch as child_launch
 from agent6.config import surface_config
 from agent6.sessions import process
 from agent6.viewmodel import format
-
-
-def hook_env(**agent6_vars: str) -> dict[str, str]:
-    """Build the environment for an operator notify hook.
-
-    Args:
-        **agent6_vars: The `AGENT6_*` facts to add.
-
-    Returns:
-        The curated base environment plus those facts.
-    """
-    return child_env.curated_env(extra=agent6_vars)
 
 
 def run_notify_hook(
@@ -97,7 +85,14 @@ def fire(
     """
     if not notify.on_event:
         return
-    env = hook_env(
+    # Absent facts must stay absent even when the operator names one in pass_env.
+    names = tuple(
+        name
+        for name in notify.pass_env
+        if not name.startswith(("AGENT6_MACHINE_", "AGENT6_NOTIFY_", "AGENT6_SESSION_"))
+    )
+    env = child_env.without_provider_keys(child_env.curated_env(passthrough=names))
+    env.update(
         AGENT6_NOTIFY_EVENT=event,
         AGENT6_NOTIFY_MESSAGE=message,
         AGENT6_NOTIFY_LEVEL=level,

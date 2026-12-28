@@ -451,6 +451,7 @@ class Config(pydantic.BaseModel):
             for name, srv in self.mcp.servers.items()
         ]
         lists.append((("machine", "allowed_env"), self.machine.allowed_env, "a machine's tool"))
+        lists.append((("notify", "pass_env"), self.notify.pass_env, "the notify hook"))
         lists.append((("sandbox", "pass_env"), self.sandbox.pass_env, "a sandboxed command"))
         refusals: list[validation.Refusal] = []
         for path, names, who in lists:

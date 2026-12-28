@@ -218,6 +218,7 @@ def test_reject_machine_protected_covers_every_spec_forbidden_key(tmp_path: path
         """'presets' . review.sandbox.run_commands""",
         "mcp.servers",
         "notify.on_event",
+        "notify.pass_env",
         "git.run_repo_hooks",
     ):
         assert cc._reject_machine_protected(key, m) is not None, key
@@ -225,6 +226,7 @@ def test_reject_machine_protected_covers_every_spec_forbidden_key(tmp_path: path
     # the operator's config when the machine is checked or run, not refused at the write.
     assert cc._reject_machine_protected("sandbox.run_commands", m) is None
     assert cc._reject_machine_protected("git.commit.name", m) is None
+    assert cc._reject_machine_protected("notify.timeout_s", m) is None
     assert cc._reject_machine_protected("review.panel_size", m) is None
 
 

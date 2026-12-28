@@ -410,6 +410,7 @@ PROTECTED_OVERLAY_TABLES: tuple[str, ...] = (
 )
 PROTECTED_OVERLAY_LEAVES: dict[str, str] = {
     "notify.on_event": "the notify hook runs an operator argv on the host outside the jail",
+    "notify.pass_env": "it decides which host variables reach the notify hook",
     "git.run_repo_hooks": (
         "honoring the repo's .git/hooks runs repo-controlled code on the host outside the jail"
     ),

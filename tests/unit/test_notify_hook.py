@@ -11,12 +11,12 @@ import pathlib
 
 import pytest
 
-from agent6 import kinds
+from agent6 import child_env, kinds, paths
 from agent6.app import notify_hook, reporter
 from agent6.app.machine import host_preflight
 from agent6.app.parallel import launch as child_launch
+from agent6.config import layer, surface_config, validation
 from agent6.config import model as config_model
-from agent6.config import surface_config
 from agent6.sessions import process
 
 
@@ -170,6 +170,69 @@ def test_notify_in_config_loads(tmp_path: pathlib.Path) -> None:
     cfg = _config(tmp_path, "pass", tmp_path / "unused")
     assert cfg.notify.on_event == ("python3", "-c", "pass", str(tmp_path / "unused"))
     assert cfg.notify.timeout_s == 10.0
+    assert cfg.notify.pass_env == ()
+
+
+@pytest.mark.parametrize("preset", [False, True])
+@pytest.mark.parametrize(
+    "name,reason",
+    [("MY_KEY", "provider API key env var MY_KEY"), ("AGENT6_WEB_SECRET", "web sign-in secret")],
+)
+def test_notify_pass_env_refuses_secrets_at_load(
+    tmp_path: pathlib.Path, preset: bool, name: str, reason: str
+) -> None:
+    """A preset cannot pass a provider key from the base config to a hook either."""
+    path = paths.repo_config_path(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table = "presets.alert.notify" if preset else "notify"
+    path.write_text(
+        ('[agent6]\npreset = "alert"\n' if preset else "")
+        + '[providers.p]\nbackend = "anthropic"\napi_key_env = "MY_KEY"\n'
+        + f'[{table}]\npass_env = ["{name}"]\n'
+    )
+    with pytest.raises(validation.ConfigError, match=reason):
+        layer.load_effective(tmp_path)
+
+
+def test_notify_pass_env_keeps_event_facts_and_prior_keys_private(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even a requested name cannot forge facts or pass a key from a prior config."""
+    config_model.Config.model_validate(
+        {"providers": {"p": {"backend": "anthropic", "api_key_env": "EARLIER_KEY"}}}
+    )
+    names = [
+        "PANE",
+        "EARLIER_KEY",
+        "AGENT6_NOTIFY_EVENT",
+        "AGENT6_NOTIFY_OTHER",
+        "AGENT6_SESSION_ID",
+        "AGENT6_MACHINE_ID",
+    ]
+    for name in (*names, *child_env.DESKTOP, "UNLISTED"):
+        monkeypatch.setenv(name, "inherited")
+    monkeypatch.delenv("ABSENT", raising=False)
+    out = tmp_path / "env.json"
+    script = "import os,json,sys; json.dump(dict(os.environ),open(sys.argv[1],'w'))"
+    argv = ["python3", "-c", script, str(out)]
+    cfg = config_model.Config.model_validate(
+        {"notify": {"on_event": argv, "pass_env": [*names, "ABSENT"]}}
+    )
+    _end(surface_config.NotifyConfig(on_event=tuple(argv)), tmp_path)
+    assert not set(names[:2]).intersection(json.loads(out.read_text()))
+    _end(cfg.notify, tmp_path)
+    session = json.loads(out.read_text())
+    hook = host_preflight.build_machine_notify_hook(cfg, "machine", tmp_path)
+    assert hook is not None
+    hook("notify", "poll", "msg", "info")
+    machine = json.loads(out.read_text())
+    for env in (machine, session):
+        assert all(env[k] == "inherited" for k in (*child_env.DESKTOP, "PANE"))
+        assert not {"UNLISTED", "ABSENT", "EARLIER_KEY", "AGENT6_NOTIFY_OTHER"}.intersection(env)
+    assert session["AGENT6_NOTIFY_EVENT"] == "session.stop"
+    assert session["AGENT6_SESSION_ID"] == "run-xyz" and "AGENT6_MACHINE_ID" not in session
+    assert machine["AGENT6_NOTIFY_EVENT"] == "machine.notify"
+    assert machine["AGENT6_MACHINE_ID"] == "machine" and "AGENT6_SESSION_ID" not in machine
 
 
 @pytest.mark.parametrize(
@@ -298,7 +361,7 @@ def test_notify_hook_env_carries_no_secrets(
 ) -> None:
     """The notify hook's environment carries no secrets.
 
-    The env is the minimal hook_env base and the AGENT6_* set docs/formats.md lists; the operator's
+    The default env is the curated base and the AGENT6_* set docs/formats.md lists; the operator's
     whole environment carries the provider bearer tokens `[providers.*].api_key_env` names, and a
     hook that logs or forwards its environment would carry a key with it.
     """
@@ -325,7 +388,7 @@ def test_notify_hook_env_carries_no_secrets(
 def test_machine_notify_hook_env_carries_no_secrets(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The machine hook goes through the same hook_env owner.
+    # The machine hook goes through the same environment builder.
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-super-secret")
     out = tmp_path / "env2.json"
     script = (

@@ -899,11 +899,15 @@ def test_machine_overlay_cannot_enable_mcp(tmp_path: pathlib.Path) -> None:
     assert any("mcp" in p for p in problems)
 
 
-def test_machine_overlay_cannot_set_the_notify_hook(tmp_path: pathlib.Path) -> None:
-    # [notify].on_event runs outside the jail; the benign timeout_s knob stays allowed.
-    body = VALID_MACHINE + '\n[config.notify]\non_event = ["curl", "evil"]\n'
+@pytest.mark.parametrize("table", ["config", "states.classify.config"])
+@pytest.mark.parametrize("key", ["on_event", "pass_env"])
+def test_machine_overlay_cannot_set_the_notify_hook(
+    tmp_path: pathlib.Path, table: str, key: str
+) -> None:
+    """Neither overlay controls the host hook's argv or environment."""
+    body = VALID_MACHINE + f'\n[{table}.notify]\n{key} = ["evil"]\n'
     problems = _problems(tmp_path, body)
-    assert any("notify.on_event" in p for p in problems)
+    assert any(f"notify.{key}" in p for p in problems)
 
 
 def test_machine_overlay_cannot_name_a_system_prompt_file(tmp_path: pathlib.Path) -> None:

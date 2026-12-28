@@ -9,6 +9,7 @@ A renamed or removed config key stops the config from loading with a message tha
 
 ### Added
 
+- `notify.pass_env` passes named environment variables to the operator's notification hook.
 - agent6 reads context windows from vLLM and llama.cpp model lists.
 - The `ollama` provider reads loaded models' context windows from `/api/ps`.
 - Above 10 offered MCP tools, `mcp_tool_search` loads up to five definitions at a time.

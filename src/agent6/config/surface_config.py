@@ -373,8 +373,8 @@ class NotifyConfig(pydantic.BaseModel):
     """The `[notify]` table: one hook run on the host for every notification.
 
     The argv is operator-controlled, never carries LLM output, and runs outside the jail
-    under `child_env.curated_env` (never a provider key); a failed hook is logged and leaves
-    the exit code. Its environment carries:
+    with a curated environment plus `pass_env` (never a provider key); a failed hook is logged
+    and leaves the exit code unchanged. Its environment carries:
 
     - `AGENT6_NOTIFY_EVENT`: `session.waiting`, `session.stop`, `machine.notify` or
       `machine.end`
@@ -402,6 +402,13 @@ class NotifyConfig(pydantic.BaseModel):
             "environment includes `PATH`, `HOME`, the locale, the desktop session variables and "
             "the notification's `AGENT6_*` variables, never the operator's whole environment; "
             "empty: no hook"
+        ),
+    )
+    pass_env: validation.PassEnv = pydantic.Field(
+        default=(),
+        description=(
+            "Environment variables the notify hook receives by name; provider API keys and "
+            "AGENT6_WEB_SECRET are refused."
         ),
     )
     timeout_s: float = pydantic.Field(

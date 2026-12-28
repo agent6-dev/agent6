@@ -442,7 +442,7 @@ when = "verify_fail"
 
 | Refused at load | Keys |
 |---|---|
-| Both overlays (operator only) | `agent6.preset`, `budget.allow_plan_overage`, `container.*`, `git.backend`, `git.run_repo_drivers`, `git.run_repo_hooks`, `git.worktree.base_dir`, `harness.prompt.system_prompt_file`, `machine.allowed_env`, `mcp.*`, `notify.on_event`, `presets.*`, `providers.*`, `skills.extra_dirs`, `telemetry.*` |
+| Both overlays (operator only) | `agent6.preset`, `budget.allow_plan_overage`, `container.*`, `git.backend`, `git.run_repo_drivers`, `git.run_repo_hooks`, `git.worktree.base_dir`, `harness.prompt.system_prompt_file`, `machine.allowed_env`, `mcp.*`, `notify.on_event`, `notify.pass_env`, `presets.*`, `providers.*`, `skills.extra_dirs`, `telemetry.*` |
 | State only (set once in `[config]`, except operator-only keys) | `git.commit.*`, `git.worktree.*`, `harness.parallel.*`, `machine.*` |
 
 **Limits.** Both overlays can narrow `sandbox` and lower `budget.max_usd`, `budget.max_tokens_fallback` and `budget.max_plan_points`.

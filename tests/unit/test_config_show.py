@@ -55,16 +55,17 @@ def test_mcp_search_threshold_is_an_unsigned_integer(value: object) -> None:
     assert exc.value.errors()[0]["type"] in {"greater_than_equal", "int_type"}
 
 
-def test_sandbox_pass_env_shows_names_and_origin_but_not_values(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("table", ["notify", "sandbox"])
+def test_pass_env_shows_names_and_origin_but_not_values(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, table: str
 ) -> None:
     """Config inspection exposes names, never the credentials behind them."""
     monkeypatch.setenv("A6_PROBE", "private-value")
-    key = "sandbox.pass_env"
+    key = f"{table}.pass_env"
     default = json.loads(config_view.render_show(layer.load_effective(tmp_path), as_json=True))
     assert (default[key]["value"], default[key]["source"]) == ([], "default")
     path = tmp_path / "env.toml"
-    path.write_text('[sandbox]\npass_env = ["A6_PROBE"]\n')
+    path.write_text(f'[{table}]\npass_env = ["A6_PROBE"]\n')
     output = config_view.render_show(layer.load_effective(tmp_path, (path,)), as_json=True)
     row = json.loads(output)[key]
     assert (row["value"], row["source"]) == (["A6_PROBE"], f"flag ({path})")

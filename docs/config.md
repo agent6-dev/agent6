@@ -255,6 +255,7 @@ The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#not
 | Field | Default | Meaning |
 |---|---|---|
 | `on_event` | `[]` | Command (argv, no shell) run on the host on every notification: a session waiting for the operator's answer or ending, a machine's notify or end; its limited environment includes `PATH`, `HOME`, the locale, the desktop session variables and the notification's `AGENT6_*` variables, never the operator's whole environment; empty: no hook |
+| `pass_env` | `[]` | Environment variables the notify hook receives by name; provider API keys and AGENT6_WEB_SECRET are refused. |
 | `timeout_s` | `30.0` | Seconds the hook may run before it is killed. |
 
 ## `[providers.<name>]`
