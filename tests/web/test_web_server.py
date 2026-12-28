@@ -209,18 +209,20 @@ def test_run_snapshot_matches_watch_json(
     assert from_web["session_id"] == "willing-glen-001"
 
 
+@pytest.mark.parametrize("provider", list(window_env.WINDOWS))
 def test_context_use_is_read_under_the_servers_config_files(
     server: tuple[web_server.WebServer, int],
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    provider: str,
 ) -> None:
     """A run's and a machine state's context use, for a provider only the `--config` file holds."""
     srv, port = server
     monkeypatch.chdir(tmp_path)
-    srv.config_paths = (window_env.write(tmp_path),)
-    _make_run(tmp_path, "windowed-run", window_env.EVENTS)
+    events = window_env.events(provider)
+    _make_run(tmp_path, "windowed-run", events)
     _inst, state = _make_machine_with_state(tmp_path, "windowed", "0001-work")
-    rows = "".join(json.dumps(event) + "\n" for event in window_env.EVENTS)
+    rows = "".join(json.dumps(event) + "\n" for event in events)
     (state / "logs.jsonl").write_text(rows, encoding="utf-8")
 
     def streamed(path: str) -> dict[str, Any]:
@@ -231,12 +233,14 @@ def test_context_use_is_read_under_the_servers_config_files(
         finally:
             conn.close()
 
-    shown = [
-        json.loads(_get(port, "/api/session/windowed-run")[1]),
-        json.loads(_get(port, "/api/machine/windowed/session")[1]),
-        streamed("/api/session/windowed-run/events"),
-        streamed("/api/machine/windowed/events")["session"],
-    ]
+    with window_env.listed(tmp_path, provider) as config:
+        srv.config_paths = (config,)
+        shown = [
+            json.loads(_get(port, "/api/session/windowed-run")[1]),
+            json.loads(_get(port, "/api/machine/windowed/session")[1]),
+            streamed("/api/session/windowed-run/events"),
+            streamed("/api/machine/windowed/events")["session"],
+        ]
     assert [snap["context_used_percent"] for snap in shown] == [window_env.PERCENT] * 4
 
 

@@ -10,6 +10,7 @@ A renamed or removed config key stops the config from loading with a message tha
 ### Added
 
 - agent6 reads context windows from vLLM and llama.cpp model lists.
+- The `ollama` provider reads loaded models' context windows from `/api/ps`.
 - Compaction events report the source of their thresholds in `sizing.limits_source`.
 - `agent6 config set --secret mcp.servers.NAME.headers.HEADER VALUE` sets a private HTTP header for a `url` MCP server.
 - `/background`, `Ctrl+B` in the terminal UI and **Background command** on the web move the running command to the background at once.

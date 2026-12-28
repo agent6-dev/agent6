@@ -12,6 +12,7 @@ import io
 import json
 import pathlib
 import time
+from collections.abc import Iterator
 
 import pytest
 
@@ -31,16 +32,18 @@ from agent6.viewmodel.session import view as state_view
 from tests import price_env, window_env
 
 
-@pytest.fixture
-def recorded(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """Enter a scratch workspace holding `gateway.toml`; return its recorded run's directory."""
+@pytest.fixture(params=list(window_env.WINDOWS))
+def recorded(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Iterator[pathlib.Path]:
+    """Enter a scratch workspace holding `gateway.toml` and yield its recorded run's directory."""
     monkeypatch.chdir(tmp_path)
-    window_env.write(tmp_path)
     session = paths.state_dir(tmp_path) / "sessions" / "runs" / "windowed"
     session.mkdir(parents=True)
-    rows = "".join(json.dumps(event) + "\n" for event in window_env.EVENTS)
+    rows = "".join(json.dumps(event) + "\n" for event in window_env.events(request.param))
     (session / "logs.jsonl").write_text(rows, encoding="utf-8")
-    return session
+    with window_env.listed(tmp_path, request.param):
+        yield session
 
 
 def _editor(
@@ -68,7 +71,7 @@ def test_context_use_needs_the_config_that_holds_the_provider(recorded: pathlib.
     state = session_state.fold_session(tail.tail_events(recorded / "logs.jsonl", follow=False))
     config = pathlib.Path.cwd() / "gateway.toml"
     moved, broken = config.with_name("moved.toml"), config.with_name("broken.toml")
-    moved.write_text(config.read_text().replace("gateway.example", "moved.example"))
+    moved.write_text(config.read_text().replace("127.0.0.1", "localhost"))
     broken.write_text("[providers", encoding="utf-8")
     assert state_view.context_fill(state, (config,)) == window_env.PERCENT
     for config_paths in ((), (moved,), (broken,), (config.with_name("missing.toml"),)):
@@ -93,7 +96,7 @@ def test_context_use_counts_against_the_window_of_the_price_list(
     )
     call = {"type": "model.call", "actor": "worker", "provider": "o", "model": "gpt-x"}
     done = {"type": "model.result", "actor": "worker", "ok": True, "input_tokens": 420_000}
-    state = session_state.fold_session([window_env.EVENTS[0], call, done])
+    state = session_state.fold_session([window_env.START, call, done])
     assert state_view.context_fill(state, (config,)) == 40
 
 

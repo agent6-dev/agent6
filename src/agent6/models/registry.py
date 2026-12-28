@@ -18,7 +18,7 @@ from agent6 import kinds
 from agent6.config import harness_config, io, provider_config
 from agent6.config import model as config_model
 from agent6.models import cache, pricing
-from agent6.providers import openai, wire
+from agent6.providers import ollama, openai, wire
 
 __all__ = [
     "BUNDLED_CONTEXT_WINDOWS",
@@ -102,7 +102,11 @@ def _live_window(
     provider_name: str, entry: provider_config.ProviderEntry | None, model_id: str
 ) -> int | None:
     """Return the window the provider's cached listing gives the model, or None."""
-    keys = (model_id, normalize_model_id(model_id))
+    keys = (
+        ollama.model_keys(model_id)
+        if ollama.is_direct(provider_name, entry)
+        else (model_id, normalize_model_id(model_id))
+    )
     return cache.cached_context_window(provider_name, entry, keys)
 
 

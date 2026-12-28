@@ -6,6 +6,7 @@ Run `agent6 connect NAME` with a [template](config.md#provider-templates) such a
 See [request headers](config.md#request-headers) for extra fields.
 
 The model list can report the context window as `context_length`, `meta.n_ctx` or `max_model_len`.
+`agent6 connect ollama` sets up the provider whose model-list refresh also asks `/api/ps` for loaded models' context windows.
 
 | Credential | What to do |
 |---|---|

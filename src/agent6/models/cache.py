@@ -26,7 +26,7 @@ from agent6 import json_input, kinds, media
 from agent6.config import provider_config
 from agent6.models import listing_store
 from agent6.models import pricing as models_pricing
-from agent6.providers import oauth, provider_types, request_headers, transport, wire
+from agent6.providers import oauth, ollama, provider_types, request_headers, transport, wire
 
 __all__ = ["cached_context_window", "cached_output_limit", "list_models"]
 
@@ -397,7 +397,7 @@ def _fetch(
         entry: The provider entry.
         api_key: The key, or None for a keyless attempt.
         timeout_s: The request timeout.
-        refresh: False reads a configured issuer's bound bearer without renewing it.
+        refresh: False skips bearer renewal and the request for loaded models.
 
     Returns:
         The model ids and their listing facts.
@@ -420,7 +420,12 @@ def _fetch(
     url, headers = _models_endpoint(entry, api_key)
     resp = transport.http_request("GET", url, headers=headers, timeout=timeout_s)
     resp.raise_for_status()
-    return _parse_listing(_response_fields(resp), models_api=entry.backend == "anthropic")
+    listing = _parse_listing(_response_fields(resp), models_api=entry.backend == "anthropic")
+    if refresh and listing.models and ollama.is_direct(provider_name, entry):
+        listing.context.update(
+            ollama.loaded_windows(entry.base_url, headers, timeout_s, listing.models)
+        )
+    return listing
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

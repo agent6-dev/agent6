@@ -14,13 +14,14 @@ import pytest
 
 from agent6 import kinds
 from agent6.app import role_providers
-from agent6.config import harness_config, provider_config
+from agent6.config import harness_config, layer, provider_config
 from agent6.config import model as config_model
 from agent6.models import cache as models_cache
 from agent6.models import listing_store, pricing
 from agent6.models import registry as models_registry
 from agent6.providers import transport
-from tests import price_env
+from tests import price_env, window_env
+from tests.unit import test_measured_limits as measured
 
 _GATEWAY = provider_config.OpenAIProviderEntry(
     backend="openai", base_url="https://gateway.example/v1"
@@ -103,6 +104,31 @@ def test_the_window_anthropic_lists_wins_over_the_bundled_one(
     # Listed without a window, and not listed: the table's.
     assert window("claude-sonnet-4-5") == window("claude-haiku-4-5") == 200_000
     assert window("claude-unknown") is None
+
+
+@pytest.mark.parametrize("provider", list(window_env.WINDOWS))
+@pytest.mark.parametrize("configured", [False, True])
+def test_a_local_window_reaches_the_driver_helper_and_compaction_record(
+    cache_home: pathlib.Path, tmp_path: pathlib.Path, provider: str, configured: bool
+) -> None:
+    """The driver and the summary decision must use the window shown for the same route."""
+    with window_env.listed(tmp_path, provider) as path:
+        if configured:
+            with path.open("a", encoding="utf-8") as config:
+                config.write("[compaction]\ndrop_at_chars = 120000\nsummarize_at_chars = 240000\n")
+        cfg = layer.load_effective(tmp_path, (path,)).config
+        known = models_registry.known_window(provider, cfg.providers[provider], "vendor/m")
+        assert known == models_registry.ContextWindow(100_000, "listing")
+        conv = measured._talk(400_000)
+        wf = measured._harness(tmp_path, cfg, measured._Worker(conv, None))
+        assert wf.parts.context_window == wf.parts.compaction.helper_context_tokens == 100_000
+        _, rows = measured._drive(wf, conv)
+        assert rows[0]["type"] == "compact.summarize.call"
+        sizing = rows[0]["sizing"]
+        assert (sizing["window_tokens"], sizing["window_source"]) == (100_000, "listing")
+        assert (sizing["limits_source"], sizing["drop_at_chars"], sizing["summarize_at_chars"]) == (
+            ("configured", 120_000, 240_000) if configured else ("window", 180_000, 334_464)
+        )
 
 
 @pytest.mark.parametrize(
