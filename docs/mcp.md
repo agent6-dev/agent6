@@ -2,47 +2,51 @@
 
 ## Add a server
 
-MCP servers, spawned (`command`) or connected (`url`); tools appear as `mcp__<name>__<tool>` in run mode only (plan, ask, machine and reviewer sessions never offer them: agent6 cannot classify an external tool as read-only).
-A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
-The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
-[`mcp.enabled`](config.md#mcp-and-mcpserversname-optional) turns MCP on; that table lists every server setting.
-
-```
-agent6 mcp add files -- npx -y @modelcontextprotocol/server-filesystem .
-agent6 mcp add browser --url http://127.0.0.1:8931/mcp --token-env PW_TOKEN
+```sh
+agent6 config set mcp.enabled true      # turns MCP on
+agent6 mcp add files -- npx -y @modelcontextprotocol/server-filesystem .        # spawned (command)
+agent6 mcp add browser --url http://127.0.0.1:8931/mcp --token-env PW_TOKEN    # connected (url)
 agent6 mcp list
-agent6 mcp remove files
+agent6 mcp remove files                 # --repo for the per-repo entry
 ```
 
-`agent6 mcp remove <name>` deletes the server's stored environment or signs out, then drops the global config entry (`--repo` for the per-repo one): `config unset` cannot, and dropping its `command`/`url` is refused.
+- Tools appear as `mcp__<name>__<tool>` in run mode only: plan, ask, machine and reviewer sessions never offer them, because agent6 cannot classify an external tool as read-only.
+- A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
+- The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
+- `agent6 mcp remove <name>` deletes the server's stored environment or signs out, then drops the config entry: `config unset` cannot, and dropping its `command`/`url` is refused.
 
 ## Sign in to a server
 
-For a configured stdio server, `agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE` sets one [private environment variable](security.md#mcp); `agent6 config unset --secret mcp.servers.NAME.env.VARIABLE` removes it.
-`agent6 mcp list` and a successful `agent6 check mcp` show the variable names only.
-
-A `url` MCP server that answers `401` takes a sign-in in place of `token_env`:
-
 ```sh
+# A stdio server: one private environment variable.
+agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE
+agent6 config unset --secret mcp.servers.NAME.env.VARIABLE
+
+# A url server that answers 401: a sign-in in place of token_env.
 agent6 connect mcp.tracker              # sign in
 agent6 connect mcp.tracker --status     # the stored sign-in; never refreshes
 agent6 connect mcp.tracker --logout     # revoke at the sign-in service, then delete
 ```
 
-- `--flow browser` opens the browser and takes the redirect on `127.0.0.1:10106`.
-  `--flow paste` prints the address to open on any machine; paste the address the browser lands on, a page that does not load.
-  The default, `auto`, uses the browser when one is available.
-- A client registered by hand at the sign-in service goes in `mcp.servers.<name>.oauth_client_id`; agent6 asks for its secret when the service requires one.
-- `agent6 mcp add NAME --url URL` signs in the same way when the server answers `401`, lists the tools, and only then writes the entry and the sign-in; `--oauth-client-id ID` sets `oauth_client_id`.
+| `--flow` | Sign-in |
+|---|---|
+| `auto` (default) | uses the browser when one is available |
+| `browser` | opens the browser and takes the redirect on `127.0.0.1:10106` |
+| `paste` | prints the address to open on any machine; paste the address the browser lands on, a page that does not load |
+
+- `agent6 mcp add NAME --url URL` signs in the same way when the server answers `401`, lists the tools, and only then writes the entry and the sign-in.
+- A client registered by hand at the sign-in service goes in `mcp.servers.<name>.oauth_client_id` (`--oauth-client-id ID` on `mcp add`); agent6 asks for its secret when the service requires one.
 - A run never signs in: without a usable sign-in, a server is skipped at start, or its call fails, with `needs a sign-in: run agent6 connect mcp.<name>`.
-- `agent6 mcp list` shows the stored sign-in without dialling: `signed in (expires in 42min, refreshes)`, or `sign-in expired` when it holds no refresh token.
+- `agent6 mcp list` shows the stored sign-in without dialling.
   `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
+- Both show the names of a stdio server's [private variables](security.md#mcp) only, `check mcp` when it passes.
 - What a sign-in dials, and where the tokens live: [MCP](security.md#mcp).
 
 ## Confine a spawned server
 
-A spawned server runs as a jailed child by default (its own `[mcp.servers.<name>.sandbox]` policy; `unconfined = true` opts out) with a curated env (never your provider keys; `pass_env` adds named vars); a `url` server is a process you run and confine yourself.
-A spawned server's `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets.
+A spawned server runs as a jailed child by default, with a curated environment: never your provider keys, and `pass_env` adds named variables.
+Its `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets, and `unconfined = true` there opts out.
+A `url` server is a process you run and confine yourself.
 
 ```toml
 [mcp.servers.notes]
@@ -56,30 +60,43 @@ What a spawned server can reach: [Sandbox](security.md#sandbox) and [Network](se
 
 ## Servers from the editor
 
-Set both `enabled = true` and `acp_stdio_servers = true` under `[mcp]` only if you trust the [editor's programs](acp.md#mcp-servers-from-the-editor).
-Each ACP execution starts them before any tool call asks for approval.
-They run under the [run's isolation](security.md#sandbox), unconfined at `none` and skipped at `container`.
-With `enabled = true`, `acp_http_servers = true` separately trusts the editor to choose HTTP or HTTPS endpoints and headers.
-Discovery sends requests from the host outside the jail before tool approval.
-Plain HTTP exposes headers and tool traffic on the network path.
-Editor endpoints get neither your sign-in nor `token_env`.
+Turn these on only if you trust the editor's programs and endpoints: each ACP execution starts or contacts them before any tool call asks for approval.
+
+| Editor server | Under `[mcp]` | Effect |
+|---|---|---|
+| stdio program | `enabled = true` and `acp_stdio_servers = true` | It runs under the [run's isolation](security.md#sandbox), unconfined at `none` and skipped at `container`. |
+| HTTP or HTTPS endpoint | `enabled = true` and `acp_http_servers = true` | The editor chooses the endpoint and its headers. Discovery sends requests from the host outside the jail. Plain HTTP exposes headers and tool traffic on the network path. |
+
+- Editor endpoints get neither your sign-in nor `token_env`.
+- `initialize` advertises only transports enabled in the launch directory, including the `--config` layers.
+  The session directory's config must also permit each transport at setup and execution.
+- agent6 never offers the SSE transport.
 
 ## When a server fails
 
-For each rejected editor entry or failed server start, agent6 records `mcp.server_unavailable` and shows the reason in the conversation.
-The run continues even if no server starts.
-A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
-A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
-`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way.
+- For each rejected editor entry or failed server start, agent6 records `mcp.server_unavailable` and shows the reason in the conversation.
+  The run continues even if no server starts.
+- A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
+- A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
+- `agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way.
 
 ## Serve agent6 over MCP
 
 `agent6 mcp serve` speaks MCP over stdio, so another agent (an editor's own, or a second agent6 with `[mcp.servers]`) can use agent6's jail and run state.
-The cwd's config decides everything: the sandbox the commands run in, and which tools exist at all.
-At start it refuses a config `agent6 exec` refuses, `sandbox.isolation = "container"` included, and prints a run's sandbox warnings, all on stderr; stdout carries only JSON-RPC.
-Under `container`, serve from [agent6 inside the container](cli.md#agent6-inside-the-container).
 
-By default, the server publishes `get_task_graph` and `list_sessions`, and `run_in_sandbox` only where `run_commands` resolves to `"allow"`.
+```jsonc
+// Zed: settings.json -- agent6's jail as another agent's tool surface
+{
+  "context_servers": {
+    "agent6": { "command": "agent6", "args": ["mcp", "serve"] }
+  }
+}
+```
+
+- The cwd's config decides the sandbox the commands run in and which tools exist at all.
+- The tools reach the repository the server was started in; `list_sessions` and `get_task_graph` read its state dir.
+- At start it refuses a config `agent6 exec` refuses, `sandbox.isolation = "container"` included, and prints a run's sandbox warnings, all on stderr; stdout carries only JSON-RPC.
+  Under `container`, serve from [agent6 inside the container](cli.md#agent6-inside-the-container).
 
 | Tool | Withheld when |
 | --- | --- |
@@ -91,13 +108,16 @@ By default, the server publishes `get_task_graph` and `list_sessions`, and `run_
 
 `run_commands = "ask"` withholds the command tools, and so does `"auto"` where it asks: the MCP boundary has no operator to prompt.
 
-```jsonc
-// Zed: settings.json -- agent6's jail as another agent's tool surface
-{
-  "context_servers": {
-    "agent6": { "command": "agent6", "args": ["mcp", "serve"] }
-  }
-}
-```
+## Keys
 
-The tools reach the repository the server was started in, under that repository's sandbox policy; `list_sessions` and `get_task_graph` read its state dir and nothing else.
+[Configuration](config.md#mcp-and-mcpserversname-optional) lists every MCP setting with its default.
+
+| Key | Use |
+|---|---|
+| `mcp.enabled` | turns MCP on |
+| `mcp.acp_stdio_servers`, `mcp.acp_http_servers` | [servers from the editor](#servers-from-the-editor) |
+| `mcp.servers.<name>.approve` | whether a call asks first |
+| `mcp.servers.<name>.oauth_client_id` | a client registered by hand at the [sign-in service](#sign-in-to-a-server) |
+| `mcp.servers.<name>.pass_env` | variables added to a [spawned server's](#confine-a-spawned-server) environment |
+| `mcp.servers.<name>.sandbox` | what a spawned server needs beyond a command's sandbox |
+| `mcp.servers.<name>.token_env` | a `url` server's token, in place of a sign-in |
