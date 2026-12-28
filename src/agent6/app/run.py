@@ -136,6 +136,7 @@ def run_inputs(
         effective=effective,
         isolation=selection.isolation,
         resolved_skills=selection.resolved_skills,
+        announced_plans=selection.announced_plans,
         tui_enabled=start.tui_enabled,
         interactive=interactive,
         task=start.task,

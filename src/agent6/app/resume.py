@@ -154,6 +154,7 @@ def resume_inputs(
         effective=start.effective,
         isolation=start.selection.isolation,
         resolved_skills=start.selection.resolved_skills,
+        announced_plans=start.selection.announced_plans,
         tui_enabled=start.tui_enabled,
         interactive=interactive,
         task=task,

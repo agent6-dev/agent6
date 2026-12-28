@@ -219,10 +219,11 @@ def record_dirs(
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class WorkspaceSelection:
-    """The isolation and skills selected under the checkout's hidden paths."""
+    """The checkout's isolation and skills under its hidden paths, and announced plan routes."""
 
     isolation: kinds.IsolationLevel
     resolved_skills: skills.ResolvedSkills
+    announced_plans: frozenset[kinds.ModelRoute]
 
 
 def hold_workspace_and_select_isolation(
@@ -245,7 +246,7 @@ def hold_workspace_and_select_isolation(
         worktree_git_dir: The repository git dir of a linked worktree, or None.
 
     Returns:
-        The isolation level and the skills its warnings checked.
+        The isolation level, the skills its warnings checked and the plan routes announced.
 
     Raises:
         preflight.SessionRefusedError: The workspace is being packed, or the level was refused.
@@ -254,6 +255,7 @@ def hold_workspace_and_select_isolation(
         reporter.refuse(lock.WORKSPACE_PACKING.format(root=cwd))
         raise preflight.SessionRefusedError(2)
     resolved = skill_tools.configured_skills(cfg)
+    announced_plans: set[kinds.ModelRoute] = set()
     isolation = session_runtime.select_isolation(
         cfg,
         cwd=cwd,
@@ -261,8 +263,9 @@ def hold_workspace_and_select_isolation(
         reporter=reporter,
         worktree_git_dir=worktree_git_dir,
         resolved_skills=resolved,
+        announced_plans=announced_plans,
     )
-    return WorkspaceSelection(isolation, resolved)
+    return WorkspaceSelection(isolation, resolved, frozenset(announced_plans))
 
 
 def take_single_writer(

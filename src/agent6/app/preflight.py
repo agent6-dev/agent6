@@ -68,6 +68,7 @@ def budget_preflight(
     routes: Iterable[tuple[str, str]] | None = None,
     *,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
+    announced_plans: set[kinds.ModelRoute] | None = None,
 ) -> str | None:
     """Judge the budget config against every statically reachable model, before any spend.
 
@@ -81,14 +82,19 @@ def budget_preflight(
         routes: The exact `(provider, model)` routes to judge; None uses the config's
             roles and reviewers.
         reporter: Receives the notices.
+        announced_plans: The plan routes already announced in this execution, updated after
+            each note. None checks and announces independently.
 
     Returns:
         The refusal, or None when the budget admits every route.
     """
     if routes is None:
-        own = {role: (rm.provider, rm.model) for role, rm in cfg.models.configured().items()}
+        own = {
+            role: kinds.ModelRoute(rm.provider, rm.model)
+            for role, rm in cfg.models.configured().items()
+        }
         reachable = {
-            (role, *route)
+            (role, route)
             for role, route in own.items()
             # `default` stands for a role on its route: a resume sets the recorded route on a role.
             if role == "default" or route != own.get("default")
@@ -96,23 +102,19 @@ def budget_preflight(
         for entry in cfg.review.reviewers:
             # One without a model brings no route beside the reviewer role's.
             if entry.model and (rm := cfg.models.resolve_reviewer(entry)) is not None:
-                reachable.add((f"reviewer {entry.focus}", rm.provider, rm.model))
+                reachable.add((f"reviewer {entry.focus}", kinds.ModelRoute(rm.provider, rm.model)))
     else:
         # A machine's states carry routes with no role of the run's config.
-        reachable = {("", prov, m) for prov, m in routes if m}
+        reachable = {("", kinds.ModelRoute(prov, m)) for prov, m in routes if m}
 
     # Plan-metered routes live in the percent ledger, never in the fallback spend.
-    plan_models = _by_model(
-        (role, m)
-        for role, prov, m in reachable
-        if provider_config.plan_metered(cfg.providers.get(prov))
-    )
-    metered = {
-        (role, prov, m)
-        for role, prov, m in reachable
-        if not provider_config.plan_metered(cfg.providers.get(prov))
+    plans = {
+        (role, route)
+        for role, route in reachable
+        if provider_config.plan_metered(cfg.providers.get(route.provider))
     }
-    if cfg.budget.max_plan_points == 0.0 and plan_models:
+    if cfg.budget.max_plan_points == 0.0 and plans:
+        plan_models = _by_model((role, route.model) for role, route in plans)
         return (
             "the plan cap is 0 (plan-metered calls refused), but "
             f"{', '.join(plan_models)} route"
@@ -122,18 +124,18 @@ def budget_preflight(
     priced_roles: list[tuple[str, str]] = []
     unpriced_roles: list[tuple[str, str]] = []
     sources: set[str] = set()
-    for role, prov, model in metered:
-        route = kinds.ModelRoute(prov, model)
+    for role, route in reachable - plans:
         if pricing.lookup_price(route, cfg.providers) is not None:
             priced_roles.append((role, route.spec))
             continue
         unpriced_roles.append((role, route.spec))
-        entry = cfg.providers.get(prov)
+        entry = cfg.providers.get(route.provider)
         if isinstance(entry, provider_config.PricedProviderEntry) and entry.price_list_fallback:
             read = pricing.price_list_read(entry.price_list_fallback)
             reason = "no matching price" if read else "the list could not be read"
             sources.add(
-                f"providers.{prov}.price_list_fallback = {entry.price_list_fallback!r} ({reason})"
+                f"providers.{route.provider}.price_list_fallback ="
+                f" {entry.price_list_fallback!r} ({reason})"
             )
     priced = _by_model(priced_roles)
     unpriced = _by_model(unpriced_roles)
@@ -158,7 +160,10 @@ def budget_preflight(
             f"{'s' if len(unpriced) == 1 else 've'} no price data.{detail}"
             f" Reported costs count toward max_usd. Without a reported cost: {bound}."
         )
-    if plan_models:
+    announced = set() if announced_plans is None else announced_plans
+    fresh = {(role, route) for role, route in plans if route not in announced}
+    if fresh:
+        plan_models = _by_model((role, route.model) for role, route in fresh)
         pct = cfg.budget.max_plan_points
         point = "point" if pct == 1 else "points"
         bound = "the plan itself" if pct == -1 else f"max_plan_points {pct:g} {point} per run"
@@ -173,6 +178,7 @@ def budget_preflight(
             f"{'s' if len(plan_models) == 1 else ''} on a subscription plan"
             f" (bounded by {bound}).{tick} Observed credit declines count toward max_usd."
         )
+        announced.update(route for _, route in fresh)
     return None
 
 

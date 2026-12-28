@@ -198,6 +198,7 @@ class DriverChange:
         spawner: The execution's child spawner, or None.
         log: The loop's logger.
         reporter: Receives the notes and warnings of the checks.
+        announced_plans: The plan routes announced since this execution started.
     """
 
     session_dir: pathlib.Path
@@ -211,6 +212,7 @@ class DriverChange:
     spawner: app_children.GroupSpawner | None
     log: Callable[[str], None]
     reporter: app_reporter.Reporter
+    announced_plans: set[kinds.ModelRoute]
 
     def __call__(
         self, wf: loop.Harness, pick: ipc_requests.DriverPick
@@ -360,7 +362,10 @@ class DriverChange:
             )
         ):
             raise driver_parts.PickRefusedError(refusal)
-        if (unpaid := preflight.budget_preflight(cfg, reporter=self.reporter)) is not None:
+        unpaid = preflight.budget_preflight(
+            cfg, reporter=self.reporter, announced_plans=self.announced_plans
+        )
+        if unpaid is not None:
             raise driver_parts.PickRefusedError(unpaid)
         preflight.note_unpriced_search(cfg, self.mode, reporter=self.reporter)
 
@@ -472,6 +477,7 @@ def build_harness(
         spawner=spawner,
         log=loop_log,
         reporter=reporter,
+        announced_plans=set(inputs.announced_plans),
     )
     if not inputs.tui_enabled and not from_next_prompt:
         events.subscribe(

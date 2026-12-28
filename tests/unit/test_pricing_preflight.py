@@ -9,6 +9,7 @@ import pathlib
 import pydantic
 import pytest
 
+from agent6 import kinds
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import provider_config, secret_store
@@ -262,20 +263,16 @@ def test_plan_metered_routes_skip_the_fallback_note(
     from agent6.app import preflight
 
     cfg = _cfg("gpt-5.6-sol", {"chatgpt": {"backend": "chatgpt"}})
-    assert preflight.budget_preflight(cfg) is None
+    announced: set[kinds.ModelRoute] = set()
+    assert preflight.budget_preflight(cfg, announced_plans=announced) is None
     out = capsys.readouterr().err
     assert "fallback tokens" not in out
     assert "draws on a subscription plan" in out
     assert "Observed credit declines count toward max_usd" in out
 
-    refused = config_model.Config.model_validate(
-        {
-            "providers": {"chatgpt": {"backend": "chatgpt"}},
-            "models": {"worker": {"model": "chatgpt/gpt-5.6-sol"}},
-            "budget": {"max_plan_points": 0},
-        }
-    )
-    err = preflight.budget_preflight(refused)
+    # The cap still applies to a route whose note the operator has seen.
+    refused = cfg.with_budget_overrides(max_plan_points=0)
+    err = preflight.budget_preflight(refused, announced_plans=announced)
     assert err is not None and "the plan cap is 0" in err
     # The flag or the key may have set it: the remedy names both.
     assert "Raise --max-plan-points or [budget].max_plan_points" in err

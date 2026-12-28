@@ -73,6 +73,7 @@ class ExecutionInputs:
         explicit_leaves: The dotted leaves the run's config layers set, inherited by children.
         isolation: The resolved isolation level.
         resolved_skills: The checkout's discovery, or None to discover at command preparation.
+        announced_plans: The plan routes the startup budget check announced.
         tui_enabled: Whether the TUI owns the terminal.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
         task: The task a fresh execution runs, or a resumed one whose steer replaced an undone
@@ -131,6 +132,7 @@ class ExecutionInputs:
     prompts: operator_prompts.OperatorPrompts
     ask_transcript_task: str
     resolved_skills: skills.ResolvedSkills | None = None
+    announced_plans: frozenset[kinds.ModelRoute] = frozenset()
     operator_task: str | None = None
     effective: layer_data.EffectiveConfig | None = None
     budget_overrides: session_setup.BudgetOverrides | None = None

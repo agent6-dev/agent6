@@ -116,6 +116,7 @@ def select_isolation(
     reporter: app_reporter.Reporter,
     worktree_git_dir: pathlib.Path | None = None,
     resolved_skills: skills.ResolvedSkills | None = None,
+    announced_plans: set[kinds.ModelRoute] | None = None,
 ) -> kinds.IsolationLevel:
     """Pick the sandbox isolation and refuse what it cannot honor.
 
@@ -129,6 +130,7 @@ def select_isolation(
         reporter: Where the refusals go.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
         resolved_skills: Skills discovered for this execution, if any.
+        announced_plans: Collects the plan routes the budget check announces, if supplied.
 
     Returns:
         The isolation level.
@@ -177,7 +179,7 @@ def select_isolation(
     if cfg.sandbox.isolation != "container" and not confirm_unconfined(selected, cfg):
         reporter.note("aborted.")
         raise preflight.SessionRefusedError(2)
-    budget_err = preflight.budget_preflight(cfg, reporter=reporter)
+    budget_err = preflight.budget_preflight(cfg, reporter=reporter, announced_plans=announced_plans)
     if budget_err is not None:
         reporter.refuse(budget_err)
         raise preflight.SessionRefusedError(2)

@@ -21,9 +21,10 @@ from unittest import mock
 
 import pytest
 
-from agent6 import paths
-from agent6.app import execution_harness
+from agent6 import kinds, paths
+from agent6.app import execution_harness, role_providers
 from agent6.app.machine import agent as machine_agent
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness import (
     driver_parts,
@@ -34,9 +35,11 @@ from agent6.harness import (
     operator_bridge,
     run_chain,
 )
+from agent6.providers import claude_code, provider_calls
 from agent6.sessions import event_log, ipc_requests, process
-from tests import launch_env
+from tests import launch_env, price_env
 from tests.unit import test_children_cli as children_cli
+from tests.unit import test_pricing_preflight
 from tests.unit import test_session_role as roles
 from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
@@ -65,7 +68,7 @@ def endpoint(repo: pathlib.Path) -> Iterator[Endpoint]:  # noqa: F811
 
     with launch_env.scripted_provider(reply_for=reply) as (url, calls):
 
-        def write(extra: str = "") -> None:
+        def write(extra: str = "", *, max_turns: int = 4) -> None:
             config = paths.global_config_path()
             config.parent.mkdir(parents=True, exist_ok=True)
             provider = f'backend = "openai"\nbase_url = "{url}"\nauth_style = "none"\n'
@@ -76,7 +79,7 @@ def endpoint(repo: pathlib.Path) -> Iterator[Endpoint]:  # noqa: F811
                 + roles._DEEP
                 + '[sandbox]\nisolation = "none"\nrun_commands = "deny"\n'
                 f'[git.worktree]\nbase_dir = "{repo.parent / "clones"}"\n'
-                "[harness]\nmax_turns = 4\n[harness.parallel]\njudges = []\n"
+                f"[harness]\nmax_turns = {max_turns}\n[harness.parallel]\njudges = []\n"
                 '[harness.verify]\ncommand = []\n[review]\nwhen = "never"\n' + extra
             )
 
@@ -263,6 +266,102 @@ def test_the_execution_goes_on_across_a_change(
     assert wf.budget is not None and wf.budget.snapshot().input_total == 2
     starts = [row for row in journal() if row["type"] in ("session.start", "session.resume")]
     assert len(starts) == 1
+
+
+_PLANS = '[providers.plan]\nbackend = "claude_code"\n[providers.work]\nbackend = "claude_code"\n'
+
+
+@pytest.fixture
+def plans(endpoint: Endpoint, monkeypatch: pytest.MonkeyPatch) -> Endpoint:
+    """Use plan providers for the checks but send their requests to the scripted endpoint."""
+    monkeypatch.setattr(claude_code, "login_status", test_pricing_preflight._signed_in)
+    build = role_providers.build_role_provider
+
+    def local(
+        cfg: config_model.Config, role: kinds.BuiltinRole, **kwargs: Any
+    ) -> provider_calls.Provider:
+        providers = dict(cfg.providers)
+        providers["plan"] = providers["work"] = providers["anthropic"]
+        return build(cfg.model_copy(update={"providers": providers}), role, **kwargs)
+
+    monkeypatch.setattr(role_providers, "build_role_provider", local)
+    return endpoint
+
+
+def test_a_pick_announces_only_new_plan_routes_in_this_execution(
+    plans: Endpoint, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An effort or role pick repeated the startup note, even on a return to the same route."""
+    plans.write(_PLANS + '[models.twin]\nmodel = "plan/claude-one"\neffort = "low"\n', max_turns=7)
+    plans.script.extend(
+        [
+            picking("s-AAAAAA", {"effort": "high"}),
+            picking("s-AAAAAA", {"model": "twin"}),
+            picking("s-AAAAAA", {"model": "plan/claude-two"}),
+            picking("s-AAAAAA", {"model": "work/claude-two"}),
+            picking("s-AAAAAA", {"model": "plan/claude-two"}),
+            picking("s-AAAAAA", {"model": "plan/claude-one"}),
+        ]
+    )
+    assert run("s-AAAAAA", "--model", "plan/claude-one", "--max-plan-points", "1") == 0
+    assert [
+        (row["role"], row["provider"], row["model"], row["effort"])
+        for row in journal()
+        if row["type"] == "driver.set"
+    ] == [
+        ("worker", "plan", "claude-one", "high"),
+        ("twin", "plan", "claude-one", "low"),
+        ("worker", "plan", "claude-two", None),
+        ("worker", "work", "claude-two", None),
+        ("worker", "plan", "claude-two", None),
+        ("worker", "plan", "claude-one", None),
+    ]
+    notes = [line for line in said(capsys).splitlines() if "on a subscription plan" in line]
+    assert [line.partition(" draw")[0] for line in notes] == [
+        "[agent6] 'claude-one' (twin, worker)",
+        "[agent6] 'claude-two' (worker)",
+        "[agent6] 'claude-two' (worker)",
+    ]
+    assert "max_plan_points 1 point per run" in notes[0] and "whole percents" in notes[0]
+    plans.script.append(picking("s-AAAAAA", {"effort": "high"}))
+    assert roles.resume() == 0
+    assert roles.ran(plans.calls)[-2:] == [("claude-one", None), ("claude-one", "high")]
+    assert said(capsys).count("'claude-one' (twin, worker) draws on a subscription plan") == 1
+
+
+def test_a_priced_pick_does_not_repeat_another_roles_plan_note(
+    plans: Endpoint, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The unchanged planner drew a second note when the priced driver changed."""
+    plans.write(_PLANS + '[models.planner]\nmodel = "plan/claude-one"\n')
+    cfg = session_setup.load_session_config(pathlib.Path.cwd(), (), mode="run").config
+    price_env.write(
+        {"claude-base": [1, 2], "claude-opus-5-6": [2, 3]},
+        name="anthropic",
+        entry=cfg.providers["anthropic"],
+    )
+    price_env.write({"gpt-6.1-terra": [1, 2]}, name="chatgpt", entry=cfg.providers["chatgpt"])
+    plans.script.append(picking("s-AAAAAA", {"model": "deep"}))
+    assert run("s-AAAAAA", "--max-tokens-fallback", "0") == 0
+    assert roles.ran(plans.calls) == [("claude-base", None), ("claude-opus-5-6", "high")]
+    output = said(capsys)
+    assert "'claude-one' (planner) draws on a subscription plan" in output
+    assert output.count("on a subscription plan") == 1
+
+
+def test_a_zero_plan_cap_refuses_a_live_pick(
+    plans: Endpoint, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plan route first reached by a pick still needs a plan budget."""
+    monkeypatch.setenv("AGENT6_DEBUG", "1")
+    plans.write(_PLANS)
+    plans.script.append(picking("s-AAAAAA", {"model": "plan/claude-one"}))
+    assert run("s-AAAAAA", "--max-plan-points", "0") == 0
+    output = said(capsys)
+    assert "LOOP: refused model: the plan cap is 0" in output
+    assert "'claude-one' (worker) routes through a subscription plan" in output
+    assert "draws on a subscription plan" not in output
+    assert roles.ran(plans.calls) == [("claude-base", None), ("claude-base", None)]
 
 
 def test_two_picks_before_one_call_are_one_change(
