@@ -14,8 +14,6 @@ from agent6.tools import mcp_catalog, mcp_client, results, schema, tool_errors
 if TYPE_CHECKING:
     from agent6.tools import dispatch
 
-NOT_OFFERED = "MCP tool not offered in this request"
-
 
 class Identity(pydantic.BaseModel):
     """The spelling the server listed, before dots became underscores."""
@@ -95,7 +93,8 @@ def mcp_tool_search(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.M
     """
     offer = ctx.mcp.offer
     if not offer.searchable:
-        raise tool_errors.ToolError(NOT_OFFERED)
+        name = schema.MCPSearchInput.TOOL_NAME
+        raise tool_errors.ToolError(f"not available ({name} was not offered in this request)")
     query = schema.MCPSearchInput.model_validate(raw).query.strip()
     words = query.casefold().split()
     live = ctx.mcp_descriptors()

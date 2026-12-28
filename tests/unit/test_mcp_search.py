@@ -182,7 +182,7 @@ def test_search_follows_the_current_driver(tmp_path: pathlib.Path) -> None:
             all_tools = loop_drive.turn_rules(wf, state, "system")
             assert sum(t.name.startswith("mcp__") for t in all_tools) == 40
             assert not any(t.name == _SEARCH for t in all_tools)
-            with pytest.raises(tool_errors.ToolError, match="MCP tool not offered"):
+            with pytest.raises(tool_errors.ToolError, match=f"{_SEARCH} was not offered"):
                 d.dispatch(_SEARCH, {"query": "sum"}, mcp=state.mcp)
             loop_steer.take_pick(wf, state, history)
             assert loop_drive.turn_rules(wf, state, "system") == first
@@ -321,6 +321,6 @@ def test_no_search_in_a_bounded_conversation(
             state = loop_state.LoopState(original_task="sum", tool_calls=0)
             tools = loop_drive.turn_rules(wf, state, "system")
             assert not any(t.name.startswith("mcp_") for t in tools)
-            refusal = "MCP tool not offered" if mode == "run" else f"not available in {mode} mode"
+            refusal = f"{_SEARCH} was not offered" if mode == "run" else f"not available in {mode}"
             with pytest.raises(tool_errors.ToolError, match=refusal):
                 d.dispatch(_SEARCH, {"query": _NAME}, mcp=state.mcp)

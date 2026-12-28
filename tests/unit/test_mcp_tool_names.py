@@ -97,12 +97,14 @@ def test_a_call_without_an_offer_is_refused_before_approval(tmp_path: pathlib.Pa
         narrow = mcp_search.State()
         tools = toolset.tool_definitions(d, mode="machine", mcp=narrow)
         assert not any(t.name.startswith("mcp_") for t in tools)
-        guesses = {"mcp__s__item": dict[str, str](), "mcp_tool_search": {"query": "item"}}
-        for state, name in itertools.product((narrow, None), guesses):
-            with pytest.raises(
-                tool_errors.ToolError, match=r"^MCP tool not offered in this request$"
-            ):
-                d.dispatch(name, guesses[name], mcp=state)
+        refusals = {
+            "mcp__s__item": "MCP tool not offered in this request",
+            "mcp_tool_search": "not available (mcp_tool_search was not offered in this request)",
+        }
+        for state, (name, refusal) in itertools.product((narrow, None), refusals.items()):
+            with pytest.raises(tool_errors.ToolError) as caught:
+                d.dispatch(name, {"query": "item"}, mcp=state)
+            assert str(caught.value) == refusal
         assert not asked
         d.dispatch("mcp__s__item", {}, mcp=harness_env.mcp_offer(d))
         assert len(asked) == 1
@@ -156,7 +158,7 @@ def test_search_counts_admitted_tools_across_servers(
             assert [
                 t.name for t in toolset.tool_definitions(d, mcp=state) if t.name.startswith("mcp_")
             ] == names
-            with pytest.raises(tool_errors.ToolError, match="MCP tool not offered in this request"):
+            with pytest.raises(tool_errors.ToolError, match="mcp_tool_search was not offered"):
                 d.dispatch("mcp_tool_search", {"query": "extra"}, mcp=state)
 
 
