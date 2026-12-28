@@ -203,7 +203,9 @@ def _take_results(
         conversation: The conversation ending in the turn's reply.
     """
     if (cut := provider_types.cut_by(turn.resp.stop_reason)) is not None:
-        turn.tool_results.append(loop_conversation.Notice(nudges.reply_cut_nudge(cut)))
+        # The complete calls ran, so no text waits for the next reply.
+        notice = nudges.reply_cut_nudge(cut, text_kept=False, cut_call=turn.resp.cut_call)
+        turn.tool_results.append(loop_conversation.Notice(notice))
     conversation.results(turn.tool_results)
     # Snapshot, then clear the marker: a stale marker is cleared, never missed.
     loop_resume.save_resume_snapshot(

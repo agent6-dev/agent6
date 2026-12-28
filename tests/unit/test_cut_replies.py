@@ -35,14 +35,17 @@ from tests.unit import test_reviewer_session as reviewer_env
 from tests.unit import test_went_quiet_nudge as quiet_env
 from tests.unit.turn_context import turn_context
 
-_OUTPUT = '<harness topic="turn">Your previous reply reached the output limit.</harness>'
-_WINDOW = '<harness topic="turn">Your previous reply reached the context window limit.</harness>'
-_NOTICES = {
-    "length": _OUTPUT,
-    "max_tokens": _OUTPUT,
-    "model_context_window_exceeded": _WINDOW,
+_LIMITS = {
+    "length": "output limit",
+    "max_tokens": "output limit",
+    "model_context_window_exceeded": "context window limit",
 }
-_STOPS = pytest.mark.parametrize("stop", _NOTICES)
+_STOPS = pytest.mark.parametrize("stop", _LIMITS)
+_KEPT = (
+    " Its text is kept. If your next reply in this execution has text and no tool call and is not"
+    " cut off, agent6 joins the two texts into one message, the kept text first."
+)
+_NOT_RUN = " The tool call that the limit cut off did not run."
 _THINKING = {"type": "thinking", "thinking": "x" * 40}
 _DONE = quiet_env._resp_text("done")
 
@@ -57,6 +60,12 @@ def _cut(text: str = "", stop: str = "length", **fields: Any) -> provider_types.
 def _call(name: str, stop: str = "tool_use", **arguments: Any) -> provider_types.ProviderResponse:
     """Return a reply that holds one complete tool call."""
     return dataclasses.replace(quiet_env._resp_with_tool(name, arguments), stop_reason=stop)
+
+
+def _notice(stop: str = "length", said: str = "") -> str:
+    """Return the notice after a reply that the stop reason's limit cut off."""
+    words = f"Your previous reply reached the {_LIMITS[stop]}.{said}"
+    return f'<harness topic="turn">{words}</harness>'
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -131,8 +140,8 @@ def test_a_cut_reply_with_text_is_no_finish(tmp_path: pathlib.Path, stop: str) -
     assert (ran.result.completed, ran.result.reason) == (True, "silent_finish")
     reply, after = _after_reply(ran.requests[-1])
     assert reply["content"] == [{"type": "text", "text": "I will now  \nedit"}]
-    assert _texts(after) == [_NOTICES[stop]]
-    assert _notices(ran.requests[-1]) == [_NOTICES[stop]]
+    assert _texts(after) == [_notice(stop, _KEPT)]
+    assert _notices(ran.requests[-1]) == [_notice(stop, _KEPT)]
 
 
 @_STOPS
@@ -140,7 +149,7 @@ def test_an_ask_is_not_answered_by_a_cut_reply(tmp_path: pathlib.Path, stop: str
     ran = _run(tmp_path, _cut("Part one", stop), _DONE, mode="ask")
     assert (ran.result.completed, ran.result.reason) == (True, "answered")
     assert len(ran.requests) == 2
-    assert _notices(ran.requests[-1]) == [_NOTICES[stop]]
+    assert _notices(ran.requests[-1]) == [_notice(stop, _KEPT)]
 
 
 @_STOPS
@@ -150,7 +159,7 @@ def test_a_complete_call_of_a_cut_reply_runs_once(tmp_path: pathlib.Path, stop: 
     _reply, after = _after_reply(ran.requests[1])
     assert [block["type"] for block in after["content"]] == ["tool_result", "text"]
     assert after["content"][0]["tool_use_id"] == "tu1"
-    assert _texts(after) == _notices(ran.requests[1]) == [_NOTICES[stop]]
+    assert _texts(after) == _notices(ran.requests[1]) == [_notice(stop)]
 
 
 @_STOPS
@@ -175,9 +184,37 @@ def test_a_cut_call_after_thinking_alone_is_a_cut_reply(tmp_path: pathlib.Path, 
     cut = _cut("", stop, cut_call=True)
     cut = dataclasses.replace(cut, raw={"content": [_THINKING]})
     ran = _run(tmp_path, cut, _DONE, mode="ask")
-    assert _notices(ran.requests[-1]) == [_NOTICES[stop]]
+    assert _notices(ran.requests[-1]) == [_notice(stop, _NOT_RUN)]
     assert [message["role"] for message in ran.requests[-1]] == ["user"] * len(ran.requests[-1])
     assert not [row for row in ran.rows if row["type"] == "model.reasoning_starvation"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "said"),
+    [
+        (_cut("Half"), _KEPT),
+        (_cut("Half", cut_call=True), _KEPT + _NOT_RUN),
+        (_cut(cut_call=True), _NOT_RUN),
+        (_cut(), ""),
+        (_call("read_file", "length", path="x.txt"), ""),
+        (dataclasses.replace(_call("read_file", "length", path="x.txt"), cut_call=True), _NOT_RUN),
+    ],
+    ids=[
+        "text alone",
+        "text with a cut call",
+        "a cut call without text",
+        "neither text nor a call",
+        "a complete call alone",
+        "a complete call with a cut call",
+    ],
+)
+def test_the_notice_says_what_agent6_kept_and_what_did_not_run(
+    tmp_path: pathlib.Path, reply: provider_types.ProviderResponse, said: str
+) -> None:
+    """It named the limit alone: the model could not know of the join or of the call not run."""
+    ran = _run(tmp_path, reply, _DONE, mode="ask")
+    assert _notices(ran.requests[-1]) == [_notice("length", said)]
+    assert len(ran.calls) == len(reply.tool_uses)
 
 
 def test_thinking_alone_on_the_output_cap_is_still_starved(tmp_path: pathlib.Path) -> None:
@@ -395,7 +432,7 @@ def test_a_bounded_session_goes_on_after_a_complete_call_of_a_cut_reply(
     assert (result.reason, record.text) == ("answered", "done")
     _reply, after = _after_reply(provider.call.call_args.kwargs["messages"])
     assert [block["type"] for block in after["content"]] == ["tool_result", "text"]
-    assert _texts(after) == [_OUTPUT]
+    assert _texts(after) == [_notice()]
 
 
 # --- a side call -------------------------------------------------------------------------------
@@ -451,7 +488,7 @@ def test_the_worker_continues_after_a_cut_messages_call(
     assert "apply_edit" in {tool["name"] for tool in first["tools"]}
     reply, after = _after_reply(second["messages"])
     assert _texts(reply) == ["I'll write the file in\")."]
-    assert _texts(after) == [_OUTPUT]
+    assert _texts(after) == [_notice("max_tokens", _KEPT + _NOT_RUN)]
     assert not (work / "numbers.txt").exists()
 
 
@@ -496,7 +533,7 @@ def test_a_cut_edit_written_into_the_text_changes_no_file(
     assert "apply_edit" in {tool["function"]["name"] for tool in first["tools"]}
     reply, after = _after_reply(second["messages"])
     assert reply["content"] == text
-    assert after["content"] == _OUTPUT
+    assert after["content"] == _notice("length", _KEPT + _NOT_RUN)
     (session,) = (paths.state_dir(work) / "sessions" / "runs").iterdir()
     rows = [json.loads(line) for line in (session / "logs.jsonl").read_text().splitlines()]
     assert not [row for row in rows if row["type"] == "tool.call"]

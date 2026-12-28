@@ -114,11 +114,28 @@ _LIMIT_REACHED: dict[kinds.ReplyCut, str] = {
 }
 
 
-def reply_cut_nudge(cut: kinds.ReplyCut) -> str:
-    """Return the notice after a reply that was cut off, with or without complete tool calls."""
-    return notices.render(
-        notices.Topic.TURN, f"Your previous reply reached the {_LIMIT_REACHED[cut]}."
-    )
+def reply_cut_nudge(cut: kinds.ReplyCut, *, text_kept: bool, cut_call: bool) -> str:
+    """Return the notice after a reply that was cut off, with or without complete tool calls.
+
+    Args:
+        cut: The limit the reply reached.
+        text_kept: Whether the reply had text and no complete tool call.
+        cut_call: Whether the limit cut a tool call off.
+
+    Returns:
+        The limit, then what becomes of the kept text, then that the cut call did not run.
+    """
+    words = f"Your previous reply reached the {_LIMIT_REACHED[cut]}."
+    if text_kept:
+        # A resumed execution starts with no kept text.
+        words += (
+            " Its text is kept. If your next reply in this execution has text and no tool call"
+            " and is not cut off, agent6 joins the two texts into one message, the kept text"
+            " first."
+        )
+    if cut_call:
+        words += " The tool call that the limit cut off did not run."
+    return notices.render(notices.Topic.TURN, words)
 
 
 # A failing test can print the same text as a runner that failed to start.

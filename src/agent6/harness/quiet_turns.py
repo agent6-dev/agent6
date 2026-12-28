@@ -150,7 +150,9 @@ def went_quiet(
     starved = cut is None and provider_call.reasoning_starvation(resp) is not None
     if cut is not None:
         quiet.cut_nudges_used += 1
-        text = nudges.reply_cut_nudge(cut)
+        text = nudges.reply_cut_nudge(
+            cut, text_kept=bool((resp.text or "").strip()), cut_call=resp.cut_call
+        )
     else:
         quiet.went_quiet_nudges_used += 1
         text = (
