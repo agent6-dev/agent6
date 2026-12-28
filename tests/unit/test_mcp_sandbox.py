@@ -460,6 +460,7 @@ def test_the_server_start_protects_the_workspace_independently_of_commands(
     sets_up: bool,
 ) -> None:
     """Even a writable command workspace gets a read-only bind for ask and plan at full."""
+    monkeypatch.setattr(tools_policy, "HOST_TMP", tmp_path / "host-tmp")
     data = tmp_path / "data"
     data.mkdir()
     workspace = tmp_path / "workspace"
