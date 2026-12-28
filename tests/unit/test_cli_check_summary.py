@@ -273,7 +273,7 @@ def test_check_verify_and_the_run_header_say_why_a_manifest_was_passed_over(
     assert cli_entry.main(["check", "verify"]) == 0
     out = capsys.readouterr().out
     assert "infers" not in out and "nothing here to infer from" not in out
-    assert "unset; nothing here a run can use (a run asks the reviewer model" in out
+    assert "unset; nothing here a run can use (a run asks the helper model" in out
     assert f"else goes gateless); {why}\n" in out
 
     (tmp_path / "Makefile").write_text("test:\n\t./run\n", encoding="utf-8")

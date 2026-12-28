@@ -261,7 +261,7 @@ def _doctor_check_verify(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         detail = (
             f"unset; a run here infers {shlex.join(inferred.argv)} from {inferred.source}"
             if inferred.argv
-            else f"unset; {nothing} (a run asks the reviewer model over the"
+            else f"unset; {nothing} (a run asks the helper model over the"
             " manifests, else goes gateless)"
         )
         if passed:
