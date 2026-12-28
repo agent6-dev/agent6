@@ -609,7 +609,7 @@ class CompactionConfig(pydantic.BaseModel):
         description=(
             "Output token cap for either summary writer and for gists; a model's per-call "
             "minimum for reasoning tokens overrides a lower cap; agent6 omits this cap on "
-            "`chatgpt` and `responses`"
+            "`chatgpt`, `claude_code` and `responses`"
         ),
     )
     # One batched helper-model call per drop event.
