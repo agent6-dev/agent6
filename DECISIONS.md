@@ -9,7 +9,7 @@ Terse Architecture Decision Record (TADR): living document with all standing dec
 - Version 0: anything may change, with no migrations or shims; a saved format that no longer fits is a parse error, which shows why it failed
 - Protecting users: agent6 does not do too much to protect a user from themselves; safety that makes real work hard just gets disabled
 - Setup command: setup runs in the same sandbox under the same rules; machine create and its script checks are normal work too
-- The verify command runs in the jail like any other command; agent6 only runs it when harness.verify.when says and records the result it returned
+- The verify command runs in the jail like any other command; the harness runs it when models.<role>.verify says and records the result it returned
 - Sandbox: agent6 jails each command with its own bundled launcher, as other tools lack Landlock or need privileges; the agent and its keys stay outside
 - Containers: the [container] table describes the container and sandbox.isolation = container uses it, so settings resolve easily
 - Containers: the user installs Docker or Podman; agent6 adds no dependency for containers
@@ -28,7 +28,7 @@ Terse Architecture Decision Record (TADR): living document with all standing dec
 - A parent marks its child's task passed or failed from what agent6 records of the child's end; with no parent model, agent6 marks it
 - Children spend against one budget at the root, no per-child shares, since children may come and go during the life of the parent
 - A parent continues any unmerged child with a steer rather than starting a fresh one; a failed session resumes without losing the work
-- The model fans work out through one parallel tool, one task per call, returning at once; review panels and consults share that shape
+- The model fans work out through one parallel tool, one task per call, returning at once; a review panel waits for its reviewers
 - agent6 inside agent6: agent6 has to be able to run agent6 via CLI, TUI, or web to test itself and fix what it finds
 - Hand edits: a user should never need to hand edit their config or secrets file, but agent6 has to assume they might still want to
 - Directories: agent6 follows the XDG Base Directory Specification and the Filesystem Hierarchy Standard (FHS)
@@ -61,7 +61,7 @@ Terse Architecture Decision Record (TADR): living document with all standing dec
 - Machines: each run state works in its own worktree
 - Machines: generic machines import to a folder beside the skills folder and are stored like skills, under the skill name rule
 - Providers: agent6 does not special-case providers; generic OAuth sign-in, request headers and Responses support let a user configure any provider
-- Provider specifics stay in the provider's module; agent6 states which settings a provider does not honor, with no warning or refusal
+- Provider specifics stay in the provider's module; agent6 states the settings a provider does not honor and refuses temperatures its kind never takes
 - A static list eventually becomes dated and wrong, and wrong is worse than none
 - Provider feedback: agent6 ignores the provider's feedback feature and never sends a rating, since feedback lets the provider use it for training
 - Model-facing text: agent6 never sends anything false, always the truth or nothing; for prompts, less is always a win
