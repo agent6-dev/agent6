@@ -25,7 +25,7 @@
 .git-commit textarea { flex: 1 1 20em; min-width: 0; }
 .git-commit button { flex: none; margin-left: auto; }
 /* Each verb keeps its own width even where absent, so the buttons line up down the list. */
-.gf:has(> .gf-acts) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 0.25rem; }
+.gfiles:has(.gf-acts) .gf { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 0.25rem; }
 .gf-acts {
   display: grid; gap: 0.25rem;
   grid-template-columns: minmax(max-content, 3.5em) minmax(max-content, 4.5em) minmax(max-content, 5em);
@@ -218,6 +218,6 @@
   .gcmp-pick .gpick:last-child { grid-column: 1 / -1; }
 }
 @container git-side (width < 28.5rem) {
-  .gf:has(> .gf-acts) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .gfiles:has(.gf-acts) .gf { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .gf-acts { grid-column: 1 / -1; justify-self: end; }
 }
