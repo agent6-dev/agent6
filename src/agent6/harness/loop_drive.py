@@ -239,15 +239,15 @@ def turn_rules(
     Returns:
         The tools offered this turn.
     """
-    policy = harness.dispatcher.command_policy()
+    state.command_policy = harness.dispatcher.command_policy()
     state.system = (
         system
         if isinstance(system, str)
         else loop_opening.render_prompt(
-            harness, system, policy=policy, metric_denied=state.metric.denied
+            harness, system, policy=state.command_policy, metric_denied=state.metric.denied
         )
     )
-    return loop_prepare.turn_tools(harness, state, policy)
+    return loop_prepare.turn_tools(harness, state)
 
 
 def start_fresh(

@@ -95,14 +95,13 @@ def _put_launch_notices(
 
 
 def turn_tools(
-    harness: loop.Harness, state: loop_state.LoopState, policy: str | None = None
+    harness: loop.Harness, state: loop_state.LoopState
 ) -> list[provider_types.ToolDefinition]:
-    """Bind the worker's tool list to the current driver and the conversation's loads.
+    """Build the worker's tools from the current driver, the conversation's loads and the policy.
 
     Args:
         harness: The execution's harness.
-        state: The conversation state.
-        policy: The command policy, or None to read it again after a clear.
+        state: The conversation state, whose policy the turn's system prompt states too.
 
     Returns:
         The tools offered to the worker.
@@ -110,7 +109,7 @@ def turn_tools(
     return toolset.tool_definitions(
         harness.dispatcher,
         mode=harness.mode,
-        policy=policy,
+        policy=state.command_policy,
         driver_config=harness.parts.config,
         mcp=state.mcp,
         fixed_tools=provider_calls.fixed_tools(harness.parts.provider),
@@ -134,7 +133,7 @@ def turn_pre_call(
         conversation: The conversation to prepare.
         state: The execution's state.
         ctx: This turn's context.
-        tools: The tools the worker receives this turn.
+        tools: The tools the worker receives this turn, replaced in place after a clear.
 
     Returns:
         The wire the model call sends, or the parked end when plan.md cannot be read.

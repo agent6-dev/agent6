@@ -20,7 +20,7 @@ from agent6.config import model as config_model
 from agent6.graph import curator, models
 from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
 from agent6.harness.compaction import window
-from agent6.prompts import compaction
+from agent6.prompts import compaction, loop
 from agent6.providers import anthropic, provider_types, transport
 from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, journal_context, layout
 from agent6.tools import dispatch, mcp_client, operator_prompts, results, schema
@@ -610,6 +610,48 @@ def test_clear_keeps_loads_and_rebuilds_the_next_offer(
             resumed.resume(steer="Resume")
             assert calls[-1]["tools"] == after["tools"]
             assert search not in str(calls[-1]["messages"])
+
+
+def test_a_denial_during_a_clear_reaches_the_prompt_and_the_tools_together(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The rebuilt tools dropped `run_command` under a prompt that says to commit with it."""
+    (tmp_path / "manifest.json").write_text("{}")
+    path = tmp_path / "loop_state.json"
+    path.write_text(test_harness._resume_snapshot(next_turn=1).model_dump_json())
+    cfg = config_model.Config.model_validate(
+        {"git": {"control": "model"}, "sandbox": {"run_commands": "ask"}}
+    )
+    calls: list[dict[str, Any]] = []
+
+    def worker(**kwargs: Any) -> provider_types.ProviderResponse:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            assert ipc.request_clear(tmp_path)
+        return test_harness._tool_resp("read_file", {"path": "manifest.json"})
+
+    def take_clear() -> bool:
+        if not ipc.take_clear_request(tmp_path):
+            return False
+        ipc_approvals.set_session_deny(tmp_path, ipc_approvals.COMMAND_SCOPE)
+        return True
+
+    test_harness._wf(
+        config=cfg,
+        dispatcher=dispatch.ToolDispatcher(root=tmp_path, config=cfg, session_dir=tmp_path),
+        provider=mock.Mock(call=worker),
+        max_turns=3,
+        resume_state_path=path,
+        events=event_log.EventSink(tmp_path / "logs.jsonl"),
+        bridge=operator_bridge.OperatorBridge(
+            clear_requested=lambda: ipc.clear_requested(tmp_path), take_clear=take_clear
+        ),
+    ).resume(steer="Continue")
+    assert _NOTICE in str(calls[1]["messages"])
+    assert [
+        (loop.MODEL_GIT_RULE in call["system"], "run_command" in {t.name for t in call["tools"]})
+        for call in calls
+    ] == [(True, True), (True, True), (False, False)]
 
 
 def test_clear_with_nothing_to_drop_is_refused(tmp_path: pathlib.Path) -> None:
