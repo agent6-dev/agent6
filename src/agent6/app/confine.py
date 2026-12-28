@@ -735,12 +735,15 @@ def _git_writes(
         cfg: The resolved config.
         root: The workspace.
         worktree_git_dir: The linked worktree's git dir, when the session recorded one.
-        cloned: The commands work in clones of it, as a machine's states can.
+        cloned: The commands work in clones of it, as a machine's states can. A machine starts
+            no MCP server, so no server's own grant counts.
 
     Returns:
         The grant, the path, and whether the grant covers the path rather than lies at or in it.
     """
     grants = tools_policy.write_grants(cfg, root, tools_policy.resolve_grants(cfg, root))
+    if cloned:
+        grants = tuple(grant for grant in grants if not grant.key.startswith("mcp."))
     out: list[tuple[tools_policy.WriteGrant, _GitPlace, bool]] = []
     for place in _git_places(root, worktree_git_dir, cloned=cloned) if grants else ():
         for grant in grants:

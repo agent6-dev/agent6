@@ -453,11 +453,17 @@ def _commit(machine: pathlib.Path, mode: str) -> None:
     child_env.git(machine.parent, "commit", "-q", "-m", f"machine {mode}")
 
 
-def _granting(level: str, protect: str, grant: pathlib.Path) -> None:
+def _granting(level: str, protect: str, grant: pathlib.Path, *, served: bool = False) -> None:
+    """Write a config whose one write grant is the commands', or an MCP server's own."""
+    table = ""
+    if served:
+        table = '[mcp]\nenabled = true\n[mcp.servers.notes]\ncommand = ["notes"]\n'
+        table += "[mcp.servers.notes.sandbox]\n"
     _operator(
         '[providers.stub]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n'
         'auth_style = "none"\n[models.default]\nmodel = "stub/m"\n[sandbox]\n'
-        f'isolation = "{level}"\nprotect_git = "{protect}"\nextra_write_paths = ["{grant}"]\n'
+        f'isolation = "{level}"\nprotect_git = "{protect}"\n'
+        f'{table}extra_write_paths = ["{grant}"]\n'
     )
 
 
@@ -505,6 +511,24 @@ def test_a_grant_that_covers_the_repository_a_machine_clones_refuses_at_full(
         ],
     )
     assert full == []
+
+
+@pytest.mark.usefixtures("home_outside_tmp")
+@pytest.mark.parametrize(
+    ("level", "protect"), [("full", "auto"), ("full", "on"), ("partial", "auto")]
+)
+def test_a_servers_own_grant_does_not_count_for_the_repository_a_machine_clones(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], level: str, protect: str
+) -> None:
+    """The start refused, or warned, for a folder that no state writes: no state gets a server."""
+    grant = cloning.parent.parent
+    _granting(level, protect, grant, served=True)
+    code, said = _exit(cloning, "")
+    assert _cloned(said) == []
+    # At `partial` the clone of a state ends the run: this process has no jail for agent6's git.
+    assert code == (0 if level == "full" else 1), said
+    assert bool(full) is (level == "full")
+    assert not [policy for policy in full if grant in policy.extra_rw_paths]
 
 
 @pytest.mark.parametrize("protect", ["on", "auto"])
