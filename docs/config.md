@@ -1,11 +1,11 @@
 <!-- Generated from docs/config_template.md by docs/gen_config.py; edit those, then regenerate. -->
 # Configuration
 
-Set only the values you want to change.
 The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
 
 ## Rules
 
+- **Defaults**: set only the values you want to change.
 - **`"auto"`**: a key whose right value depends on what a run meets (the model, the machine, the repository) defaults to `"auto"`, and each run works the value out.
   Any layer can write `"auto"`, so a higher layer can return a key to it.
 - **The value a run uses**: `config show`, the TUI and the web print the written value, then the value a run uses when the two differ: `"auto"  (full)`.
@@ -231,10 +231,6 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 ## `[models.<role>]`
 
-Every model call requires a `models.default.model` route.
-`agent6 model <name> PROVIDER/MODEL` adds a role for a session, a reviewer, a child or a judge: the name starts with an ASCII letter, holds only ASCII letters, digits, `-` and `_`, and is not `all`.
-It holds no slash, so a role never reads as a `provider/model`.
-
 | Field | Default | Meaning |
 |---|---|---|
 | `default` | none | required route for every model call; set with `agent6 model default PROVIDER/MODEL`; the only fallback for each role's unset fields |
@@ -242,7 +238,7 @@ It holds no slash, so a role never reads as a `provider/model`.
 | `worker` | none | model for `agent6 run`, `agent6 ask`, their resumes, machine agent states and the model-written squash message; unset fields take `models.default` |
 | `reviewer` | none | model for in-loop reviewers without a route, the `sessions compare` and `--parallel` judge, and `sessions review`; unset fields take `models.default` |
 | `planner` | none | model for `agent6 plan` and plan resumes; unset fields take `models.default` |
-| `<name>` | none | model for a session, reviewer, child or judge that names this role (`--model`, `review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`); unset fields take `models.default` |
+| `<name>` | none | model for a session, reviewer, child or judge that names this role (`--model`, `review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`); `agent6 model <name> PROVIDER/MODEL` adds one; the name starts with an ASCII letter, then holds only ASCII letters, digits, `-` and `_`, and is not `all`; unset fields take `models.default` |
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -259,12 +255,11 @@ It holds no slash, so a role never reads as a `provider/model`.
 
 ## `[notify]` (optional)
 
-`on_event` is one operator argv on the host for every notification, with a minimal env (PATH/HOME/locale/desktop-bus), never your full environment.
-The `AGENT6_*` variables it adds: [Notify hook environment](formats.md#notify-hook-environment).
+The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#notify-hook-environment).
 
 | Field | Default | Meaning |
 |---|---|---|
-| `on_event` | `[]` | Command (argv, no shell) run on every notification: a session waiting for the operator's answer or ending, a machine's notify or end; empty: no hook |
+| `on_event` | `[]` | Command (argv, no shell) run on the host on every notification: a session waiting for the operator's answer or ending, a machine's notify or end; its limited environment includes `PATH`, `HOME`, the locale, the desktop session variables and the notification's `AGENT6_*` variables, never the operator's whole environment; empty: no hook |
 | `timeout_s` | `30.0` | Seconds the hook may run before it is killed. |
 
 ## `[providers.<name>]`
@@ -278,7 +273,7 @@ The `AGENT6_*` variables it adds: [Notify hook environment](formats.md#notify-ho
 | `<name>.idle_compact_s` | per backend | Seconds after a worker request starts before agent6 compacts during the wait, or treats a resume as cold; `-1`: no limit; default `240` on `anthropic` and `responses`, `-1` on `openai` and `chatgpt` |
 | `<name>.idle_compact_min_chars` | `240000` | Character floor for compaction during a wait, including system and tools; does not apply on resume |
 | `<name>.deployment` | `"direct"` | Provider URL shape and placement of model name and API version; Azure supports only the OpenAI format<ul><li><code>direct</code>: Connect directly to provider</li><li><code>vertex</code>: Route through Google Vertex AI</li><li><code>azure</code>: Route through Microsoft Azure</li></ul> |
-| `<name>.base_url` | by backend and deployment | The endpoint's address and path prefix, such as `https://api.anthropic.com/v1`; required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"` |
+| `<name>.base_url` | by backend and deployment | The endpoint's address and path prefix, such as `https://api.anthropic.com/v1`; required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"`; for a new entry, `agent6 connect` asks for it if the template's URL contains a placeholder |
 | `<name>.auth_style` | by backend and deployment | Authentication header style; resolved per format and deployment when omitted; Anthropic uses x-api-key, compatible APIs use bearer, and Azure uses api-key<ul><li><code>x_api_key</code>: Send x-api-key authentication header</li><li><code>bearer</code>: Send Authorization Bearer header</li><li><code>api_key_header</code>: Send api-key authentication header</li><li><code>none</code>: Send no authentication header</li></ul> |
 | `<name>.api_key_env` | none | The environment variable holding the API key, read before `secrets.toml`; unset: the key `agent6 connect` stored, or none for a local endpoint |
 | `<name>.token_command` | `[]` | argv command printing a short-lived bearer token to stdout; re-run after `token_command_ttl_s` and once after a `401` or `403`; precedence over `api_key_env` |
@@ -301,7 +296,6 @@ The `AGENT6_*` variables it adds: [Notify hook environment](formats.md#notify-ho
 ### Provider templates
 
 `agent6 connect <name>` copies the template's settings into `[providers.<name>]`.
-For a new entry, `connect` asks for the base URL if the template's URL contains a placeholder.
 
 | Name | Settings |
 |---|---|
@@ -364,11 +358,9 @@ A reviewer blocks when it reports a new grounded `block` finding.
 | `min_blocking_models` | `2` | distinct provider/model routes required to block with `review.block_on = "model_quorum"`; two reviewers on one route counted once, even with different focus or effort |
 | `max_rejections` | `4` | How many times a blocking panel may reject the run's end (`finish_session`, a silent finish or a plateau stop), counted across resumes; past that, every end stands |
 | `min_remaining_budget_fraction` | `0.25` | remaining-budget fraction below which the panel is skipped and the finish accepted; `review.min_remaining_budget_fraction = 0.25`: no panel in the last quarter |
-| `reviewers` | `[]` | The panel roster, in order: tables with `focus` and optional `model` and `effort`; empty: one `security` reviewer |
+| `reviewers` | `[]` | The panel roster, in order: each entry is a table with `focus` and optional `model` and `effort`; empty: one `security` reviewer |
 | `concurrency` | `1` | simultaneous reviewers, at most `harness.parallel.concurrency`; a longer roster starts in roster order; `review.concurrency = 1`: one after another |
 | `max_turns` | `20` | Turns a reviewer may take, tool calls included; a tool call in the last turn is not run, and no verdict by then counts as an abstention |
-
-Each `reviewers` entry has these fields:
 
 | Field | Default | Meaning |
 |---|---|---|

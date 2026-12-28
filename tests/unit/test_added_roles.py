@@ -374,8 +374,10 @@ def test_every_added_role_has_the_one_description() -> None:
     assert role is not None and (role.py_type, role.default) == ("table", None)
     assert role.description == (
         "model for a session, reviewer, child or judge that names this role (`--model`,"
-        " `review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`); unset"
-        " fields take `models.default`"
+        " `review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`);"
+        " `agent6 model <name> PROVIDER/MODEL` adds one; the name starts with an ASCII letter,"
+        " then holds only ASCII letters, digits, `-` and `_`, and is not `all`; unset fields take"
+        " `models.default`"
     )
     assert schema_of(model.Config, ["models", "small", "effort"]) == schema_of(
         model.Config, ["models", "worker", "effort"]

@@ -744,8 +744,8 @@ class ReviewConfig(pydantic.BaseModel):
         strict=False,
         json_schema_extra={"display_safe": True},
         description=(
-            "The panel roster, in order: tables with `focus` and optional `model` and `effort`; "
-            "empty: one `security` reviewer"
+            "The panel roster, in order: each entry is a table with `focus` and optional `model` "
+            "and `effort`; empty: one `security` reviewer"
         ),
     )
     concurrency: int = pydantic.Field(

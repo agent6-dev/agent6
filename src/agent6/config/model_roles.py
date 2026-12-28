@@ -16,8 +16,10 @@ ADDED_ROLE = pydantic.fields.FieldInfo(
     default=None,
     description=(
         "model for a session, reviewer, child or judge that names this role (`--model`, "
-        "`review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`); unset fields "
-        "take `models.default`"
+        "`review.reviewers[].model`, the `parallel` tool, `harness.parallel.judges`); "
+        "`agent6 model <name> PROVIDER/MODEL` adds one; the name starts with an ASCII letter, "
+        "then holds only ASCII letters, digits, `-` and `_`, and is not `all`; unset fields take "
+        "`models.default`"
     ),
 )
 

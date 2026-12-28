@@ -56,6 +56,107 @@ def test_config_template_lists_tables_by_name() -> None:
     assert tables == sorted(model.Config.model_fields)
 
 
+def _sections(page: str) -> dict[str, str]:
+    """Return the rendered page's sections by heading, each up to the next heading of any level."""
+    parts = re.split(r"(?m)^(?=#+ )", page)
+    return {part.splitlines()[0]: part for part in parts if part.startswith("#")}
+
+
+def _summary_lines(section: str) -> list[str]:
+    """Return a section's prose lines: no heading, table row, list item or fenced example.
+
+    A line that ends in a colon directly above a fenced example belongs to the example.
+    """
+    lines: list[str] = []
+    fenced = False
+    above_is_prose = False
+    for line in section.splitlines()[1:]:
+        if line.startswith("```"):
+            fenced = not fenced
+            if fenced and above_is_prose and lines[-1].endswith(":"):
+                lines.pop()
+            above_is_prose = False
+        elif not fenced and line.strip():
+            above_is_prose = not line.startswith(("|", "- ", "  "))
+            if above_is_prose:
+                lines.append(line)
+    return lines
+
+
+def _row(section: str, key: str) -> str:
+    (row,) = [line for line in section.splitlines() if line.startswith(f"| `{key}` |")]
+    return row
+
+
+def test_each_section_has_at_most_one_summary_line() -> None:
+    """The introduction and each table section carry one line of prose at most.
+
+    `[models.<role>]` had three, and `[review]` one on each side of its first table.
+    """
+    sections = _sections((_ROOT / "docs" / "config.md").read_text(encoding="utf-8"))
+    reference = {"## Rules", "## Where config lives"}
+    extra = {
+        heading: lines
+        for heading, section in sections.items()
+        if heading not in reference and len(lines := _summary_lines(section)) > 1
+    }
+    assert not extra
+
+
+def test_a_summary_line_counts_no_table_row_list_item_or_example() -> None:
+    section = (
+        "## `[x]`\n\nOne line.\n\n| Field | Default | Meaning |\n|---|---|---|\n"
+        "| `a` | `1` | A. |\n\n- an item\n  and its second line\n\n"
+        "An example:\n\n```toml\na = 2\n```\n\nA second line.\n"
+    )
+    assert _summary_lines(section) == ["One line.", "A second line."]
+
+
+def test_the_facts_of_the_cut_summary_lines_are_in_their_rows() -> None:
+    """Each key's row holds what its section's extra summary lines said about it."""
+    sections = _sections((_ROOT / "docs" / "config.md").read_text(encoding="utf-8"))
+    assert _summary_lines(sections["# Configuration"]) == [
+        "The [security model](security.md) covers what `[sandbox]` and `[git]` enforce."
+    ]
+    roles = sections["## `[models.<role>]`"]
+    assert _summary_lines(roles) == []
+    assert "required route for every model call" in _row(roles, "default")
+    added = _row(roles, "<name>")
+    for fact in (
+        "`--model`",
+        "`agent6 model <name> PROVIDER/MODEL` adds one",
+        "starts with an ASCII letter, then holds only ASCII letters, digits, `-` and `_`",
+        "is not `all`",
+        "unset fields take `models.default`",
+    ):
+        assert fact in added
+    assert "ASCII" not in _row(roles, "model")
+    notify = sections["## `[notify]` (optional)"]
+    assert _summary_lines(notify) == [
+        "The `AGENT6_*` variables the hook gets:"
+        " [Notify hook environment](formats.md#notify-hook-environment)."
+    ]
+    hook = _row(notify, "on_event")
+    for fact in ("run on the host", "the notification's `AGENT6_*` variables", "whole environment"):
+        assert fact in hook
+    templates = sections["### Provider templates"]
+    assert _summary_lines(templates) == [
+        "`agent6 connect <name>` copies the template's settings into `[providers.<name>]`."
+    ]
+    url = _row(sections["## `[providers.<name>]`"], "<name>.base_url")
+    assert "`agent6 connect` asks for it if the template's URL contains a placeholder" in url
+    review = sections["## `[review]`"]
+    assert _summary_lines(review) == [
+        "A reviewer blocks when it reports a new grounded `block` finding."
+    ]
+    roster = _row(review, "reviewers")
+    for fact in ("in order", "`focus`", "optional `model` and `effort`", "one `security` reviewer"):
+        assert fact in roster
+    assert "open blocks prevent a merge unless this is `none`" in _row(review, "block_on")
+    for key in ("focus", "model", "effort"):
+        assert _row(review, key)
+
+
 @pytest.mark.parametrize("key", ["sandbox.isolation", "git.control", "review.block_on"])
 def test_choices_render_as_a_list_below_the_description(key: str) -> None:
     """The generated page keeps each short meaning in its own list item."""

@@ -286,7 +286,9 @@ class _ProviderBase(pydantic.BaseModel):
         default="",
         description=(
             "The endpoint's address and path prefix, such as `https://api.anthropic.com/v1`; "
-            'required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"`'
+            'required for `deployment = "vertex"` or `"azure"` and for `backend = "responses"`; '
+            "for a new entry, `agent6 connect` asks for it if the template's URL contains a "
+            "placeholder"
         ),
     )
     auth_style: AuthStyle = pydantic.Field(

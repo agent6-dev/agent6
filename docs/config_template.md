@@ -1,10 +1,10 @@
 # Configuration
 
-Set only the values you want to change.
 The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
 
 ## Rules
 
+- **Defaults**: set only the values you want to change.
 - **`"auto"`**: a key whose right value depends on what a run meets (the model, the machine, the repository) defaults to `"auto"`, and each run works the value out.
   Any layer can write `"auto"`, so a higher layer can return a key to it.
 - **The value a run uses**: `config show`, the TUI and the web print the written value, then the value a run uses when the two differ: `"auto"  (full)`.
@@ -132,18 +132,13 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 ## `[models.<role>]`
 
-Every model call requires a `models.default.model` route.
-`agent6 model <name> PROVIDER/MODEL` adds a role for a session, a reviewer, a child or a judge: the name starts with an ASCII letter, holds only ASCII letters, digits, `-` and `_`, and is not `all`.
-It holds no slash, so a role never reads as a `provider/model`.
-
 <!-- config-table: models -->
 
 <!-- config-table: models.default -->
 
 ## `[notify]` (optional)
 
-`on_event` is one operator argv on the host for every notification, with a minimal env (PATH/HOME/locale/desktop-bus), never your full environment.
-The `AGENT6_*` variables it adds: [Notify hook environment](formats.md#notify-hook-environment).
+The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#notify-hook-environment).
 
 <!-- config-table: notify -->
 
@@ -156,7 +151,6 @@ The `AGENT6_*` variables it adds: [Notify hook environment](formats.md#notify-ho
 ### Provider templates
 
 `agent6 connect <name>` copies the template's settings into `[providers.<name>]`.
-For a new entry, `connect` asks for the base URL if the template's URL contains a placeholder.
 
 <!-- provider-templates-table -->
 
@@ -177,8 +171,6 @@ For a custom `anthropic`, `openai` or `responses` endpoint without a sign-in or 
 A reviewer blocks when it reports a new grounded `block` finding.
 
 <!-- config-table: review -->
-
-Each `reviewers` entry has these fields:
 
 <!-- config-table: review.reviewers.<entry> -->
 
