@@ -68,7 +68,6 @@ path = "hatch_build.py"
 # Rust crate sources ride the sdist so the jail can build from it; the binary
 # and build dirs stay out.
 include = [
-    "/AGENTS.md",
     "/LICENSE",
     "/README.md",
     "/docs/acp.md",

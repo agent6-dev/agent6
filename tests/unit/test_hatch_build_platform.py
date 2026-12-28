@@ -34,7 +34,7 @@ _PREBUILT = pytest.mark.parametrize(
 
 
 def test_sdist_includes_name_files_at_the_project_root() -> None:
-    """A nested README or AGENTS file is not a source distribution input."""
+    """A nested README file is not a source distribution input."""
     config = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     includes = config["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
     assert all(pattern.startswith("/") for pattern in includes)
