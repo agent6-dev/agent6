@@ -5,46 +5,47 @@ Pinned by tests/unit/test_formats_doc.py. -->
 
 # Formats
 
-`JSON` means a dictionary builder has no narrower declared field type.
-Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
-Durations ending in `_s` use seconds and `window_minutes` counts minutes.
-Plan movement is in percentage points, not a percentage of the remaining allowance.
-Nested dictionary keys use dots and array items use `[]`.
-`<key>` stands for each key of a dictionary keyed by identifier.
+| Notation | Meaning |
+|---|---|
+| `JSON` | No narrower declared field type |
+| Tuple, `None`, path | Array, `null`, string |
+| `_s`, `window_minutes` | Seconds, minutes |
+| Plan movement | Percentage points, not percent of remaining allowance |
+| `.`, `[]`, `<key>` | Nested key, array item, identifier key |
 
 ## Support levels
 
-These levels describe serialized formats, not Python imports.
+For serialized formats, not Python imports:
 
 - **Public:** CLI `--json` rows, the `logs.jsonl` event envelope, [Config TOML](config.md) and [`.asm.toml` machine files](state-machines.md).
-- **Durable but private:** state agent6 retains for resume, replay and diagnostics, not an integration API.
-- **Disposable:** caches, live coordination files, and telemetry export cursors have no format-compatibility or migration guarantee.
+- **Durable but private:** [saved state](architecture.md#session-state-on-disk) for resume, replay and diagnostics, not an integration API.
+- **Disposable:** caches, live coordination files and telemetry export cursors, without compatibility or migration guarantees.
 
+From 1.0, public formats stay backwards compatible.
+Deprecations then carry a warning before removal.
 The web API serves agent6's own pages and can change in any release.
 
-Formats are not stable until 1.0.
-From 1.0, changes will be backwards compatible, and deprecations will carry a warning for a period before removal.
+### `pack.json`
 
-[Session state on disk](architecture.md#session-state-on-disk) lists the files each session keeps.
+[Workspace packs](usage.md#carry-your-state-with-the-workspace) record:
+
+- `version` (1) and `packed_at` (UTC)
+- `origin`: `host`, `home`, `repo_id` and `workspace`
+- `files.<key>`: `sha256`, `mtime` (UTC) and `base` (last shared hash or `null`)
 
 ## CLI JSON
 
 **Support: public.**
 
-`sessions list --json` emits row objects with group fields.
-`sessions show --json` emits one object.
-`ps --json` emits an array of [rows](#agent6-ps-json-row), including nested children.
+- `sessions list --json`: listing rows with group fields.
+  Listing fields take precedence for children with listing rows.
+- `sessions show --json`: one object.
+- `ps --json`: array of [rows](#agent6-ps-json-row) with nested children.
 
-**Child dispatch rows:** `sessions list --json`, `sessions show --json`, `attach --json` and `sessions receipt --json` include [ChildView](#childview) rows.
-In `sessions list --json`, listing fields take precedence where a child also has a listing row.
-In these rows `children[].status` is the child's own state.
-Read `children[].end` for how the child ended and `children[].merge` for what its parent did with its work; each is null until the parent records it.
-A child that a dead parent never started has the `end` that the parent's next resume will record.
-Child rows in `ps --json` and `/api/hub` have no `end` or `merge` field.
+See [ChildView](#childview) for `children[].status`, `end` and `merge` in `sessions list`, `sessions show`, `attach` and `sessions receipt` JSON.
+Child rows in `ps --json` and `/api/hub` omit `end` and `merge`.
 
 ### `sessions list --json` row
-
-Return one listing row as JSON, the shape `sessions list --json` and `/api/hub` share.
 
 - `session_id` (`str`): The session identifier.
 - `mode` (`str`): The session mode.
@@ -80,14 +81,10 @@ Return one listing row as JSON, the shape `sessions list --json` and `/api/hub` 
 
 ### `sessions list --json` group fields
 
-Return a listing row and its nested children as JSON.
-
 - `when` (`str`): The rendered group activity time.
 - `group_last_activity` (`float`): The group's latest activity time in epoch seconds.
 
 ### `sessions show --json`
-
-Print a one-shot liveness and progress summary for a run.
 
 - `session_id` (`str`): The session identifier.
 - `mode` (`str | None`): The session mode.
@@ -137,10 +134,9 @@ Print a one-shot liveness and progress summary for a run.
 
 ### `sessions findings --json` review fields
 
-Return JSON-ready evidence, including nested boundary models and merge facts.
-
-The other fields are those of [ReviewView](#reviewview), without `panels`.
-`findings` leaves out a finding that the panel which last observed it folded into another one, and without `--all` each finding that is not open.
+[ReviewView](#reviewview) without `panels`, plus the fields below.
+`findings` omits a finding if the last panel to observe it folded it into another.
+Without `--all`, only open findings remain.
 
 - `summary` (`JSON`): The shared review label, distinguishing absent panels from unreadable evidence.
 - `merge_guard` (`JSON`): The open-block and unreadable-evidence merge facts.
@@ -149,14 +145,14 @@ The other fields are those of [ReviewView](#reviewview), without `panels`.
 
 ### `sessions findings --json` finding fields
 
-The other fields are those of [FindingView](#findingview), without `repeat_label`.
-An observation has a `repeat_label` where its panel labelled the finding.
+[FindingView](#findingview) without `repeat_label`.
+Only observations whose panel labelled the finding carry `repeat_label`.
 
 - `line_origin` (`JSON`): The latest observation's attribution evidence, added to each finding.
 
 ### `sessions receipt --json`
 
-The other fields are those of [ReceiptView](#receiptview).
+[ReceiptView](#receiptview) plus:
 
 - `revert_request` (`JSON`): A proposed task for preparing a reversal, not a command to execute.
 - `revert_commands` (`JSON`): The `git revert` lines of `text`, in order.
@@ -164,7 +160,7 @@ The other fields are those of [ReceiptView](#receiptview).
 
 ### `config show --json` setting
 
-Return one leaf's JSON view, shared by the full dump and the single-key path.
+Same fields for one key or the full dump.
 
 - `value` (`JSON`): The value the layers hold, masked when secret.
 - `effective` (`JSON`): The value a run uses, masked when secret.
@@ -187,7 +183,7 @@ Return one leaf's JSON view, shared by the full dump and the single-key path.
 
 ### `memory list --json` and `memory show --json` fact
 
-`memory list --json` prints an array of facts, `memory show --json` one fact.
+`list` prints an array of facts, `show` one fact.
 
 - `name` (`JSON`): The fact's name.
 - `first_line` (`JSON`): The fact's first line that is not blank, without its heading marks; `(empty)` without one.
@@ -200,7 +196,7 @@ Return one leaf's JSON view, shared by the full dump and the single-key path.
 
 ### `prompt show --json`
 
-The command prints one object: the first model call of a start here, without a task.
+One object: the first model call here without a task.
 
 - `mode` (`JSON`): The mode, as `--mode` names it.
 - `system` (`JSON`): The system prompt.
@@ -215,7 +211,7 @@ The command prints one object: the first model call of a start here, without a t
 
 **Support: durable but private.**
 
-The command prints an array with one record per model attempt.
+One array entry per model attempt (see [actors](usage.md#model-call-actors)).
 
 - `ts` (`JSON`): The UTC start timestamp in `YYYYMMDDTHHMMSSffffffZ` form.
 - `seq` (`JSON`): The run-global sequence, starting at 1 and continuing across resumes.
@@ -245,9 +241,8 @@ The command prints an array with one record per model attempt.
 
 ### Token + cost summary
 
-The end-of-run summary groups usage by provider/model route.
-The journal's `budget.update` event carries the cumulative totals.
-The run-end block also prints session-wide worker cache use from `CacheUsage`, shared with the receipt; see [Session receipts](usage.md#review-and-findings).
+The run ends with usage by route and the [receipt's](usage.md#review-and-findings) session-wide [worker cache use](#cacheusage).
+See [`budget.update`](#budgetupdate) for cumulative totals.
 
 - `route` (`text`): Each usage line starts with the provider/model route, such as `chatgpt/gpt-6-astra`.
 - `in` (`text`): Fresh input tokens. The total includes the parent and its settled children, which print apart as `Parent` and `Children` when a child ran.
@@ -266,9 +261,12 @@ The run-end block also prints session-wide worker cache use from `CacheUsage`, s
 
 **Support: public.**
 
-`attach --json`, `/api/session/<id>` and `/api/draft/<name>` read `SessionState` with the serializer's replacements and header fields below.
-The serializer removes `task_label` and renders `log_tail` as strings.
-Each approval has `head` and `payload` fields and each commit has a `label`.
+`attach --json`, `/api/session/<id>` and `/api/draft/<name>` serialize `SessionState` without `task_label`, with header fields and the replacements below.
+
+**[Unattended chains](cli.md#unattended-chains).** Watch for child exit and poll `agent6 attach ID --json`.
+If `live == true` and a [question](#questionprompt) in `questions` has `answered == false` and `blocking == true`, stop scheduling.
+Report the session ID and question `id`.
+Leave the session for `agent6 answer ID --question QID TEXT` or `agent6 stop ID`.
 
 - `session_id` (`JSON`): The journaled session identifier with the directory name as fallback.
 - `mode` (`JSON`): The session mode with the manifest as fallback.
@@ -347,8 +345,6 @@ Each approval has `head` and `payload` fields and each commit has a `label`.
 
 ### `attach --json` approval and commit fields
 
-Return the wire form of a `SessionState`, what `attach --json` and the web serialize.
-
 - `head` (`JSON`): The question part added to each pending approval.
 - `payload` (`JSON`): The command part added to each pending approval.
 - `label` (`JSON`): The picker label added to each commit.
@@ -356,7 +352,7 @@ Return the wire form of a `SessionState`, what `attach --json` and the web seria
 
 ### `budget` rendered fields
 
-Return the wire form of a `BudgetView`, the one `attach --json` and `sessions show` share.
+`attach --json` and `sessions show --json` add these to [BudgetView](#budgetview).
 
 - `usd_text` (`JSON`): The rendered session spend, then this execution's against its cap.
 - `plan_text` (`JSON`): The account's reading: the binding window's percent, its reset and when it was read; "" without a reading.
@@ -396,19 +392,17 @@ A machine's `attach --json` and `/api/machine/<name>` read `MachineState` with t
 
 **Support: public.**
 
-`logs.jsonl` contains one JSON object per line.
-A torn last line is dropped the next time the journal opens for appending.
-The journal records describe current writers; historical reads tolerate unknown events.
-Optional event fields may be absent or null.
-Integer values also satisfy a record's `float` field, but booleans do not.
+- `logs.jsonl` holds one JSON object per line.
+- The next append drops a torn last line.
+- These records describe current writers.
+  Historical reads tolerate unknown events.
+- Optional event fields may be absent or null.
+- `float` accepts integers but not booleans.
 
-In a [review target](#reviewtarget), `snapshot_ref` defaults to `""` on historical records.
-Without the ref, the compared trees may be unavailable.
-See [review retention](architecture.md#a-review) for the ref's lifetime.
+Older [review targets](#reviewtarget) default to `snapshot_ref = ""`.
+Without the [ref](architecture.md#a-review), the compared trees may be unavailable.
 
 ### `logs.jsonl` event envelope
-
-Append one record under its envelope (`ENVELOPE_KEYS`), then notify the listeners.
 
 - `ts` (`JSON`): The write time in UTC ISO 8601 with microseconds.
 - `type` (`JSON`): The record's `TYPE`.
@@ -416,8 +410,8 @@ Append one record under its envelope (`ENVELOPE_KEYS`), then notify the listener
 
 ### Shared fields
 
-Two or more events describe each field below the same way.
-An event lists the ones it carries on its `Shared fields:` line, where `(optional)` marks a field that may be absent or null.
+Each event names its shared fields and marks optional ones.
+See [Model call actors](usage.md#model-call-actors) for `actor` values.
 
 - `actor` (`str`): The calling role, optionally followed by a colon and detail.
 - `ancestors` (`list`): The executions above this one, the top one first and the one that launched it last; absent when the operator started or resumed it.
@@ -853,7 +847,7 @@ Shared fields: `execution_id` (optional).
 - `reason` (`str`): The observation's reason, not stop authority.
 
 ### execution.jobs
-The command owner observed job settlement or could not confirm it.
+A prepared supervisor must confirm cleanup before agent6 records `settled`.
 
 Shared fields: `execution_id` (optional).
 

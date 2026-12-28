@@ -62,7 +62,7 @@ class ExecutionEnvironment(Event):
 
 
 class ExecutionJobs(Event):
-    """The command owner observed job settlement or could not confirm it."""
+    """A prepared supervisor must confirm cleanup before agent6 records `settled`."""
 
     TYPE: ClassVar[str] = "execution.jobs"
     execution_id: str | None = pydantic.Field(default=None, description="Execution identifier.")

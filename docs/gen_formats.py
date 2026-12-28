@@ -301,16 +301,12 @@ def _list(fields: Iterable[Field]) -> str:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Producer:
-    """Identify an output builder, not a duplicate field schema.
-
-    `caption` prints the builder's summary line, and `note` follows it before the list.
-    """
+    """Identify an output builder and its optional note before the field list."""
 
     module: str
     symbol: str
     surface: str
     variable: str = ""
-    caption: bool = True
     note: str = ""
 
     @property
@@ -319,14 +315,10 @@ class Producer:
         return module_path(self.module)
 
     def render(self) -> str:
-        """Return the surface's entry: its caption, its note and the keys this builder writes."""
-        caption = ""
-        if self.caption:
-            doc = ast.get_docstring(_node(self.path, self.symbol)) or ""
-            caption = doc.split("\n\n")[0].replace("\n", " ") + "\n\n"
+        """Return the surface's entry and the keys this builder writes."""
         note = f"{self.note}\n\n" if self.note else ""
         fields = dictionary_fields(self.path, self.symbol, self.variable)
-        return f"### {self.surface}\n\n{caption}{note}{_list(fields)}"
+        return f"### {self.surface}\n\n{note}{_list(fields)}"
 
 
 # These entries select producers; field names, types and meanings come from their code.
@@ -339,41 +331,42 @@ CLI = (
         "as_dict",
         "`sessions findings --json` review fields",
         "result",
-        note="The other fields are those of [ReviewView](#reviewview), without `panels`.\n"
-        "`findings` leaves out a finding that the panel which last observed it folded into another "
-        "one, and without `--all` each finding that is not open.",
+        note="[ReviewView](#reviewview) without `panels`, plus the fields below.\n"
+        "`findings` omits a finding if the last panel to observe it folded it into another.\n"
+        "Without `--all`, only open findings remain.",
     ),
     Producer(
         "viewmodel.review",
         "as_dict",
         "`sessions findings --json` finding fields",
         "row",
-        caption=False,
-        note="The other fields are those of [FindingView](#findingview), without `repeat_label`.\n"
-        "An observation has a `repeat_label` where its panel labelled the finding.",
+        note="[FindingView](#findingview) without `repeat_label`.\n"
+        "Only observations whose panel labelled the finding carry `repeat_label`.",
     ),
     Producer(
         "viewmodel.receipt",
         "as_dict",
         "`sessions receipt --json`",
         "payload",
-        caption=False,
-        note="The other fields are those of [ReceiptView](#receiptview).",
+        note="[ReceiptView](#receiptview) plus:",
     ),
-    Producer("viewmodel.config_view", "_leaf_json", "`config show --json` setting"),
+    Producer(
+        "viewmodel.config_view",
+        "_leaf_json",
+        "`config show --json` setting",
+        note="Same fields for one key or the full dump.",
+    ),
     Producer(
         "ui.cli.memory_cmds",
         "_json_record",
         "`memory list --json` and `memory show --json` fact",
-        caption=False,
-        note="`memory list --json` prints an array of facts, `memory show --json` one fact.",
+        note="`list` prints an array of facts, `show` one fact.",
     ),
     Producer(
         "ui.cli.prompt_cmds",
         "_as_json",
         "`prompt show --json`",
-        caption=False,
-        note="The command prints one object: the first model call of a start here, without a task.",
+        note="One object: the first model call here without a task.",
     ),
 )
 TRANSCRIPT = Producer(
@@ -395,7 +388,13 @@ SESSION = (
     Producer("viewmodel.wire", "manifest_header", "`attach --json` header fields", "header"),
     Producer("viewmodel.wire", "session_snapshot", "`/api/session/<id>` snapshot", "snap"),
 )
-BUDGET = Producer("viewmodel.session.view", "budget_dict", "`budget` rendered fields", "d")
+BUDGET = Producer(
+    "viewmodel.session.view",
+    "budget_dict",
+    "`budget` rendered fields",
+    "d",
+    note="`attach --json` and `sessions show --json` add these to [BudgetView](#budgetview).",
+)
 MACHINE = (
     Producer(
         "viewmodel.machine.state", "machine_state_as_dict", "`attach --json` machine snapshot", "d"
@@ -507,9 +506,9 @@ def _journal() -> str:
     parts = [_JOURNAL, ENVELOPE.render()]
     if shared:
         parts.append(
-            "### Shared fields\n\nTwo or more events describe each field below the same way.\n"
-            "An event lists the ones it carries on its `Shared fields:` line, where `(optional)` "
-            "marks a field that may be absent or null.\n\n" + _list(shared.values())
+            "### Shared fields\n\nEach event names its shared fields and marks optional ones.\n"
+            "See [Model call actors](usage.md#model-call-actors) for `actor` values.\n\n"
+            + _list(shared.values())
         )
     lines: list[str] = []
     entries: list[str] = []
@@ -613,45 +612,50 @@ Pinned by tests/unit/test_formats_doc.py. -->
 
 # Formats
 
-`JSON` means a dictionary builder has no narrower declared field type.
-Python tuples serialize as JSON arrays, `None` as `null`, and paths as strings.
-Durations ending in `_s` use seconds and `window_minutes` counts minutes.
-Plan movement is in percentage points, not a percentage of the remaining allowance.
-Nested dictionary keys use dots and array items use `[]`.
-`<key>` stands for each key of a dictionary keyed by identifier.
+| Notation | Meaning |
+|---|---|
+| `JSON` | No narrower declared field type |
+| Tuple, `None`, path | Array, `null`, string |
+| `_s`, `window_minutes` | Seconds, minutes |
+| Plan movement | Percentage points, not percent of remaining allowance |
+| `.`, `[]`, `<key>` | Nested key, array item, identifier key |
 
 ## Support levels
 
-These levels describe serialized formats, not Python imports.
+For serialized formats, not Python imports:
 
 - **Public:** CLI `--json` rows, the `logs.jsonl` event envelope, [Config TOML](config.md) and \
 [`.asm.toml` machine files](state-machines.md).
-- **Durable but private:** state agent6 retains for resume, replay and diagnostics, not an \
-integration API.
-- **Disposable:** caches, live coordination files, and telemetry export cursors have no \
-format-compatibility or migration guarantee.
+- **Durable but private:** [saved state](architecture.md#session-state-on-disk) for resume, \
+replay and diagnostics, not an integration API.
+- **Disposable:** caches, live coordination files and telemetry export cursors, without \
+compatibility or migration guarantees.
 
+From 1.0, public formats stay backwards compatible.
+Deprecations then carry a warning before removal.
 The web API serves agent6's own pages and can change in any release.
 
-Formats are not stable until 1.0.
-From 1.0, changes will be backwards compatible, and deprecations will carry a warning for a \
-period before removal.
+### `pack.json`
 
-[Session state on disk](architecture.md#session-state-on-disk) lists the files each session keeps.\
+[Workspace packs](usage.md#carry-your-state-with-the-workspace) record:
+
+- `version` (1) and `packed_at` (UTC)
+- `origin`: `host`, `home`, `repo_id` and `workspace`
+- `files.<key>`: `sha256`, `mtime` (UTC) and `base` (last shared hash or `null`)\
 """
 _JOURNAL = """## Journal
 
 **Support: public.**
 
-`logs.jsonl` contains one JSON object per line.
-A torn last line is dropped the next time the journal opens for appending.
-The journal records describe current writers; historical reads tolerate unknown events.
-Optional event fields may be absent or null.
-Integer values also satisfy a record's `float` field, but booleans do not.
+- `logs.jsonl` holds one JSON object per line.
+- The next append drops a torn last line.
+- These records describe current writers.
+  Historical reads tolerate unknown events.
+- Optional event fields may be absent or null.
+- `float` accepts integers but not booleans.
 
-In a [review target](#reviewtarget), `snapshot_ref` defaults to `""` on historical records.
-Without the ref, the compared trees may be unavailable.
-See [review retention](architecture.md#a-review) for the ref's lifetime.\
+Older [review targets](#reviewtarget) default to `snapshot_ref = ""`.
+Without the [ref](architecture.md#a-review), the compared trees may be unavailable.\
 """
 
 
@@ -668,34 +672,31 @@ def build_markdown() -> str:
     sections = [
         _HEADER,
         "## CLI JSON\n\n**Support: public.**\n\n"
-        "`sessions list --json` emits row objects with group fields.\n"
-        "`sessions show --json` emits one object.\n"
-        "`ps --json` emits an array of [rows](#agent6-ps-json-row), including nested children.\n\n"
-        "**Child dispatch rows:** `sessions list --json`, `sessions show --json`, `attach --json` "
-        "and `sessions receipt --json` include [ChildView](#childview) rows.\n"
-        "In `sessions list --json`, listing fields take precedence where a child also has a "
-        "listing row.\n"
-        "In these rows `children[].status` is the child's own state.\n"
-        "Read `children[].end` for how the child ended and `children[].merge` for what its "
-        "parent did with its work; each is null until the parent records it.\n"
-        "A child that a dead parent never started has the `end` that the parent's next resume "
-        "will record.\n"
-        "Child rows in `ps --json` and `/api/hub` have no `end` or `merge` field.",
+        "- `sessions list --json`: listing rows with group fields.\n"
+        "  Listing fields take precedence for children with listing rows.\n"
+        "- `sessions show --json`: one object.\n"
+        "- `ps --json`: array of [rows](#agent6-ps-json-row) with nested children.\n\n"
+        "See [ChildView](#childview) for `children[].status`, `end` and `merge` in "
+        "`sessions list`, `sessions show`, `attach` and `sessions receipt` JSON.\n"
+        "Child rows in `ps --json` and `/api/hub` omit `end` and `merge`.",
         *(p.render() for p in CLI),
         f"### {TRANSCRIPT.surface}\n\n**Support: durable but private.**\n\n"
-        "The command prints an array with one record per model attempt.\n\n"
+        "One array entry per model attempt (see [actors](usage.md#model-call-actors)).\n\n"
         + _list((*transcript, *usage)),
         f"## CLI text\n\n### {SUMMARY.surface}\n\n"
-        "The end-of-run summary groups usage by provider/model route.\n"
-        "The journal's `budget.update` event carries the cumulative totals.\n"
-        "The run-end block also prints session-wide worker cache use from `CacheUsage`, "
-        "shared with the receipt; see [Session receipts](usage.md#review-and-findings).\n\n"
+        "The run ends with usage by route and the [receipt's](usage.md#review-and-findings) "
+        "session-wide [worker cache use](#cacheusage).\n"
+        "See [`budget.update`](#budgetupdate) for cumulative totals.\n\n"
         + _list(Field(name, "text", meaning) for name, meaning in summary.items()),
         "## Session snapshots\n\n**Support: public.**\n\n"
-        "`attach --json`, `/api/session/<id>` and `/api/draft/<name>` read `SessionState` "
-        "with the serializer's replacements and header fields below.\n"
-        "The serializer removes `task_label` and renders `log_tail` as strings.\n"
-        "Each approval has `head` and `payload` fields and each commit has a `label`.",
+        "`attach --json`, `/api/session/<id>` and `/api/draft/<name>` serialize `SessionState` "
+        "without `task_label`, with header fields and the replacements below.\n\n"
+        "**[Unattended chains](cli.md#unattended-chains).** Watch for child exit and poll "
+        "`agent6 attach ID --json`.\n"
+        "If `live == true` and a [question](#questionprompt) in `questions` has "
+        "`answered == false` and `blocking == true`, stop scheduling.\n"
+        "Report the session ID and question `id`.\n"
+        "Leave the session for `agent6 answer ID --question QID TEXT` or `agent6 stop ID`.",
         _list(composed_fields(session_cls, SESSION[:1] + SESSION[2:])),
         SESSION[1].render(),
         BUDGET.render(),
