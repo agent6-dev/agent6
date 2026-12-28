@@ -286,17 +286,16 @@ def _fit(text: str, room: int) -> str:
 
 
 def _draws_alone(text: str, at: int) -> bool:
-    """Return whether the character at an index is drawn apart from the one before it.
-
-    A character with no cells of its own (an accent, a variation selector, a skin tone) and a
-    character after a joiner are drawn with the one before them. Where such a character
-    starts a text, `cell_len` does not give the cells that a terminal draws.
-    """
+    """Return whether the character at an index is drawn apart from the one before it."""
+    # A character with no cells of its own (an accent, a skin tone) or after a joiner is not.
     return at in (0, len(text)) or (cells.cell_len(text[at]) > 0 and text[at - 1] != "\u200d")
 
 
 def _window_start(text: str, cur: int, room: int) -> int:
     """Return the index where the drawn window of the text starts.
+
+    A window starts at a character that `_draws_alone`. Where any other character starts a
+    text, `cell_len` does not give the cells that a terminal draws.
 
     Args:
         text: The line, with its marks.
