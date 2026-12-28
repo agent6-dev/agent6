@@ -410,7 +410,9 @@ def merge_titles(
         if isinstance(prepared, MergeOutcome):
             return prepared
         merge_of = run_branch if method == "merge" else ""
-        messages = merge_commits.Messages(cwd, cfg, manifest, merge_of=merge_of)
+        messages = merge_commits.Messages(
+            cwd, cfg, manifest, layout.transcripts_dir, merge_of=merge_of
+        )
         return tuple(messages.title(commit) for commit in prepared.commits)
 
 
@@ -497,9 +499,9 @@ def execute_merge(
                 cwd,
                 cfg,
                 manifest,
+                layout.transcripts_dir,
                 merge_of=run_branch if method == "merge" else "",
                 finish_summaries=merge_message.finish_summaries(layout),
-                transcript_dir=layout.session_dir / "transcripts",
                 budget=budget,
                 events=events,
                 warn=warn,

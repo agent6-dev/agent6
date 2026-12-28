@@ -56,7 +56,7 @@ def condense_commit_message(
     *,
     subject: str,
     summary: str = "",
-    continued: str = "",
+    continued: tuple[str, ...] = (),
     fit: bool = True,
 ) -> str:
     """Fold per-turn commits into one message that reads as a single authored commit.
@@ -65,11 +65,11 @@ def condense_commit_message(
         rows: The commits, oldest first.
         subject: The run's task, headlined to its first clause.
         summary: The worker's last closing statement, "" when it made none.
-        continued: The latest resume steer, "" when the run was never steered.
+        continued: The follow-up instructions in order.
         fit: Cut the headline to the subject limit; False leaves the cut to the caller.
 
     Returns:
-        The headline, a `continued: <steer>` paragraph when there is one, then the summary
+        The headline, a `continued: <steer>` paragraph per follow-up, then the summary
         whole, else the distinct commit subjects as bullets with the `agent6 turn N:`
         prefix and checkpoint noise stripped.
     """
@@ -84,8 +84,9 @@ def condense_commit_message(
     clause = _first_clause(subject)
     headline = (_fit(clause) if fit else clause) or (bullets[0] if bullets else "agent6 run")
     parts = [headline]
-    if continued.strip():
-        parts += ["", f"continued: {continued.strip()}"]
+    for steer in continued:
+        if steer.strip():
+            parts += ["", f"continued: {steer.strip()}"]
     if summary.strip():
         parts += ["", summary.strip()]
     elif bullets:

@@ -199,6 +199,59 @@ def test_a_resume_after_a_squash_merge_continues_from_head(
     assert (subject, body) == ("Add y.txt", "done")
 
 
+def test_first_steer_since_the_merge_titles_the_squash(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last of several follow-ups must not displace the first from the squash title."""
+    repo = _setup(tmp_path, monkeypatch)
+    run = ["run", "--session-id", "merge-STEERS", "Fix the parser"]
+    resume = ["resume", "merge-STEERS", "--steer"]
+    merge = ["sessions", "merge", "merge-STEERS"]
+    assert _play(monkeypatch, run, [_edit("parser.py", "pass\n"), _finish()]) == 0
+    test = [*resume, "Test the parser"]
+    assert _play(monkeypatch, test, [_edit("test_parser.py", "pass\n"), _finish()]) == 0
+    assert entry.cli_main(merge) == 0
+    first = _git(repo, "rev-parse", "HEAD")
+
+    export = [*resume, "Add CSV export. Use headers."]
+    assert _play(monkeypatch, export, [_edit("csv_export.py", "pass\n"), _finish()]) == 0
+    guide = [*resume, "Document the export"]
+    assert _play(monkeypatch, guide, [_edit("guide.md", "CSV\n"), _finish()]) == 0
+    help_text = [*resume, "Fix the typo in the help"]
+    assert _play(monkeypatch, help_text, [_edit("help.md", "Help\n"), ("Typo fixed.", ())]) == 0
+    session = paths.state_dir(repo) / "sessions" / "runs" / "merge-STEERS"
+    preview = merge_plan.merge_preview(repo, session, config_paths=())
+    assert entry.cli_main(merge) == 0
+    assert _changed(repo, first, "HEAD") == ["csv_export.py", "guide.md", "help.md"]
+    assert _git(repo, "log", "-1", "--format=%B") == (
+        "Add CSV export\n\ncontinued: Document the export\n\ncontinued: Fix the typo in the help"
+        "\n\nTypo fixed."
+    )
+    assert preview.titles == ("Add CSV export",)
+
+
+@pytest.mark.parametrize("finish", [False, True])
+def test_follow_up_uses_only_a_summary_since_the_merge(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, finish: bool
+) -> None:
+    """A turn-limited edit can get a summary on resume, never from the merged task."""
+    repo = _setup(tmp_path, monkeypatch)
+    run = ["run", "--session-id", "merge-LIMIT1", "Fix the parser"]
+    merge = ["sessions", "merge", "merge-LIMIT1", "--method", "squash"]
+    assert _play(monkeypatch, run, [_edit("parser.py", "pass\n"), ("Fixed the parser.", ())]) == 0
+    assert entry.cli_main(merge) == 0
+    assert _git(repo, "log", "-1", "--format=%b") == "Fixed the parser."
+
+    paths.repo_config_path(repo).write_text("[harness]\nmax_turns = 1\n", encoding="utf-8")
+    resume = ["resume", "merge-LIMIT1", "--steer", "Fix the typo in the help"]
+    assert _play(monkeypatch, resume, [_edit("help.md", "Help\n")]) == 1
+    if finish:
+        assert _play(monkeypatch, ["resume", "merge-LIMIT1"], [_finish()]) == 0
+    assert entry.cli_main(merge) == 0
+    body = "done" if finish else "- update help.md"
+    assert _git(repo, "log", "-1", "--format=%B") == f"Fix the typo in the help\n\n{body}"
+
+
 def test_resume_reports_a_clean_merge_without_requesting_a_check(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

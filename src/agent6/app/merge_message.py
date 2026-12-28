@@ -8,7 +8,7 @@ import pathlib
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6 import errors
+from agent6 import errors, task_text
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
@@ -34,7 +34,7 @@ def squash_message(
     base_sha: str,
     run_branch: str,
     finish_summaries: tuple[str, ...],
-    transcript_dir: pathlib.Path | None,
+    transcript_dir: pathlib.Path,
     budget: agent6_budget.BudgetTracker | None,
     events: event_log.EventSink | None,
     warn: Callable[[str], None],
@@ -56,7 +56,7 @@ def squash_message(
     if style == "conventional":
         # The prefix goes on the uncut clause, so the subject is cut once.
         whole = commit_message.condense_commit_message(
-            rows, subject=task, summary=summary, continued=continued, fit=False
+            rows, subject=task, summary=summary, continued=(continued,), fit=False
         ).splitlines()
         subject = commit_message.conventional_commit_subject(
             tree_read.range_name_status(cwd, base_sha, run_branch), summary=whole[0]
@@ -80,15 +80,16 @@ def squash_message(
         if msg:
             return msg
     stamp = manifest.merged
-    if (
-        continued.strip()
-        and stamp is not None
-        and stamp.tip
-        and ref_read.is_ancestor(cwd, stamp.tip, base_sha)
-    ):
-        task, continued = continued, ""
+    steers = (continued,)
+    if stamp is not None and stamp.tip and ref_read.is_ancestor(cwd, stamp.tip, base_sha):
+        summaries, steers = _closing_statements(
+            transcript_dir.parent, {manifest.session_id}, {row.sha for row in rows}
+        )
+        summary = summaries[-1] if summaries else ""
+        task = steers[0] if steers else continued.strip() or task
+        steers = steers[1:]
     return commit_message.condense_commit_message(
-        rows, subject=task, summary=summary, continued=continued
+        rows, subject=task, summary=summary, continued=steers
     )
 
 
@@ -239,23 +240,42 @@ def finish_summaries(layout: sessions_layout.SessionLayout) -> tuple[str, ...]:
     Returns:
         The statements, the latest last.
     """
-    return _closing_statements(layout.session_dir, {layout.session_id})
+    summaries, _ = _closing_statements(layout.session_dir, {layout.session_id})
+    return summaries
 
 
-def _closing_statements(session_dir: pathlib.Path, taken: set[str]) -> tuple[str, ...]:
-    """Return one session directory's closing statements, its merged children's included."""
+def _closing_statements(
+    session_dir: pathlib.Path, taken: set[str], commits: set[str] | None = None
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return closing statements and, for a range, resume steers from its first execution on."""
     state = session_state.initial_state()
     summaries: list[str] = []
+    steers: list[str] = []
+    steer = ""
+    started = commits is None
     for event in tail.tail_events(session_dir / sessions_layout.LOGS_NAME, follow=False):
         state = session_state.apply_event(state, event)
-        for sid in viewmodel_events.merged_children(event):
+        kind: object = event.get("type")
+        children = viewmodel_events.merged_children(event)
+        if commits is not None and kind == "session.resume":
+            steer = task_text.operator_task_text(str(event.get("steer") or ""))[:4000]
+        # The merge stamp has only whole seconds. Locate the first new work by commit.
+        if commits is not None and not started:
+            checkpoint = kind == "checkpoint.committed" and str(event.get("sha")) in commits
+            if not checkpoint and commits.isdisjoint(children.values()):
+                continue
+            started = True
+        if steer:
+            steers.append(steer)
+            steer = ""
+        for sid in children:
             if sid not in taken and sessions_layout.is_safe_session_id(sid):
                 taken.add(sid)
-                summaries.extend(_closing_statements(session_dir.with_name(sid), taken))
-        kind: object = event.get("type")
+                child, _ = _closing_statements(session_dir.with_name(sid), taken)
+                summaries.extend(child)
         if kind == "session.stop" and state.stop_reason == "finish_session":
             summaries.append(state.finish_summary)
         elif kind == "session.stop" and state.stop_reason == "silent_finish":
             answer = str(event.get("summary") or "")
             summaries.append(answer.removesuffix(advice.open_tasks_note(answer)).strip())
-    return tuple(text for text in summaries if text)
+    return tuple(text for text in summaries if text), tuple(steers)

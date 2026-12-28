@@ -229,11 +229,11 @@ class Messages:
         cwd: The repository.
         cfg: The resolved config; `git.commit.squash_message` is the style.
         manifest: The run's manifest.
+        transcript_dir: Where a model-written message's call is transcribed, beside the journal.
         merge_of: The run's branch or chain ref, which names the commit of the method
             `merge`; "" for every other method.
-        finish_summaries: The worker's closing statements; the last supplies the body of
-            an `agent6` or `conventional` message, the tuple supplies model context.
-        transcript_dir: Where a model-written message's call is transcribed.
+        finish_summaries: The worker's closing statements for the whole run. An `agent6`
+            squash after a merge reads the new work's statements from the journal.
         budget: The run's tracker, when the merge runs inside one.
         events: The run's event sink, when the merge runs inside one.
         warn: Where a degraded message is reported.
@@ -242,9 +242,9 @@ class Messages:
     cwd: pathlib.Path
     cfg: config_model.Config
     manifest: sessions_manifest.SessionManifest
+    transcript_dir: pathlib.Path
     merge_of: str = ""
     finish_summaries: tuple[str, ...] = ()
-    transcript_dir: pathlib.Path | None = None
     budget: agent6_budget.BudgetTracker | None = None
     events: event_log.EventSink | None = None
     warn: Callable[[str], None] = lambda _m: None
