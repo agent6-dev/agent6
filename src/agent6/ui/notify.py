@@ -150,6 +150,15 @@ def idle(session_dir: pathlib.Path | None = None) -> None:
 
 
 @contextlib.contextmanager
+def pause(session_dir: pathlib.Path) -> Generator[None]:
+    """Report an in-run prompt as idle until the run continues."""
+    idle(session_dir)
+    yield
+    if terminal := _foreground.get().terminal:
+        terminal.report("terminal.working", session_dir)
+
+
+@contextlib.contextmanager
 def preflight(logs_path: pathlib.Path) -> Generator[None]:
     """Yield to a tree question before the console subscriber and `session.start`."""
     terminal = _foreground.get().terminal

@@ -14,15 +14,16 @@ from collections.abc import Callable
 
 import pytest
 
+from agent6 import paths
 from agent6.app import notify_hook
 from agent6.app.session import prepare
 from agent6.config import layer
 from agent6.sessions import event_log, journal, journal_model, journal_operator, layout
 from agent6.tools import schema
 from agent6.ui import notify
-from agent6.ui.cli import entry, interact, plan_watch, run, session_prompt
+from agent6.ui.cli import entry, interact, menu_input, plan_watch, run, session_prompt, steer_tty
 from tests import launch_env
-from tests.unit import test_ask_followup, test_watch_frontend
+from tests.unit import test_ask_followup, test_interactive_repl, test_watch_frontend
 
 
 def hook(tmp_path: pathlib.Path, *, enabled: bool = True, hold: bool = False) -> pathlib.Path:
@@ -172,6 +173,49 @@ def test_console_reports_only_changes_and_releases_after_the_last_instruction(
 
     assert command(monkeypatch, hook(tmp_path), drive) == 0
     assert calls(tmp_path) == [*expected, row("exit", directory)]
+
+
+@pytest.mark.parametrize("prompt", ["commit", "pause"])
+def test_in_run_prompts_report_idle_until_the_run_continues(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prompt: str
+) -> None:
+    """Neither the commit prompt nor the pause menu waits for a new turn to report work."""
+    record = layout.SessionLayout(paths.state_dir(tmp_path), "work")
+    record.session_dir.mkdir(parents=True)
+    expected = [row(event, record.session_dir) for event in ("working", "idle", "working", "exit")]
+
+    def answer(*_args: object, **_kwargs: object) -> str:
+        assert calls(tmp_path, 2) == expected[:2]
+        return ""
+
+    def drive(args: argparse.Namespace) -> int:
+        front = run.session_frontend(args.config)
+        sink = event_log.EventSink(record.logs_path)
+        front.attach_console_view(sink, "run")
+        try:
+            sink.emit(_start())
+            assert calls(tmp_path, 1) == expected[:1]
+            if prompt == "commit":
+                monkeypatch.setattr("builtins.input", answer)
+                commit = front.build_repl_hook(
+                    tmp_path, test_interactive_repl._budget(), "work", None
+                )
+                assert commit(1, "abc") == "continue"
+            else:
+                monkeypatch.setattr(menu_input, "menu_capable", lambda: True)
+                monkeypatch.setattr(menu_input, "read_line", answer)
+                state = steer_tty.install_steer_sigint(sink, record.session_dir)
+                try:
+                    assert state.prompt() == ""
+                finally:
+                    state.restore()
+            assert calls(tmp_path, 3) == expected[:3]
+        finally:
+            front.close_console_view()
+        return 0
+
+    assert command(monkeypatch, hook(tmp_path), drive, "-i") == 0
+    assert calls(tmp_path) == expected
 
 
 def test_a_preflight_question_before_the_console_view_can_block(

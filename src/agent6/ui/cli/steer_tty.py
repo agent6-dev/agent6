@@ -19,7 +19,7 @@ from typing import Any, TypedDict
 from agent6 import portable, terminal
 from agent6.app import frontend
 from agent6.sessions import event_log, ipc, ipc_steer, journal_operator, process
-from agent6.ui import keymap, steer
+from agent6.ui import keymap, notify, steer
 from agent6.ui.cli import common, console_render, menu_input, steer_menu
 from agent6.viewmodel import policy
 
@@ -326,7 +326,7 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         pause = console_view.pause if console_view is not None else contextlib.nullcontext
         state["prompting"] = True
         try:
-            with pause():
+            with pause(), notify.pause(session_dir):
                 if menu_input.menu_capable():
                     return steer_menu.pause_menu(
                         session_dir,
