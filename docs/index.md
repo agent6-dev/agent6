@@ -1,6 +1,7 @@
 ---
 title: agent6
 hide:
+  - footer
   - navigation
   - toc
 ---
