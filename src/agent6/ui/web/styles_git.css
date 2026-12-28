@@ -24,11 +24,13 @@
 .git-commit { gap: 0.5rem; align-items: flex-end; flex-wrap: wrap; margin: 0.5rem 0; }
 .git-commit textarea { flex: 1 1 20em; min-width: 0; }
 .git-commit button { flex: none; margin-left: auto; }
-/* A working-tree row is a grid: each verb has its own slot, so the counts and the buttons line up
-   down the list. A narrow side panel moves the buttons to a line under the path. A slot's
-   minimum holds the widest verb, Discard… (5.7em). */
-.gf:has(> .gf-acts) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; row-gap: 0.25rem; }
-.gf-acts { display: grid; grid-template-columns: repeat(3, minmax(6em, max-content)); gap: 0.25rem; }
+/* Each verb keeps its own width even where absent, so the buttons line up down the list. */
+.gf:has(> .gf-acts) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 0.25rem; }
+.gf-acts {
+  display: grid; gap: 0.25rem;
+  grid-template-columns: minmax(max-content, 3.5em) minmax(max-content, 4.5em) minmax(max-content, 5em);
+}
+.gf-acts > button { padding-inline: 0.125rem; }
 .gf-acts > [data-act=stage] { grid-column: 1; }
 .gf-acts > [data-act=unstage] { grid-column: 2; }
 .gf-acts > [data-act=discard] { grid-column: 3; }
@@ -199,7 +201,7 @@
 /* The graph and the side panel lay out by their own width, whatever the screen's. A narrow
    graph drops the author column and keeps a row's ref badge to 40% of the subject column; a
    narrow side panel puts the compare's head picker under the base and the swap button, and a
-   working-tree row's buttons under its path, spread across the row where even that is tight. */
+   working-tree row's buttons under its path. */
 .git-graph { container: git-graph / inline-size; }
 .git-side { container: git-side / inline-size; }
 @container git-graph (width <= 34.9375rem) {
@@ -214,9 +216,8 @@
 @container git-side (width <= 32.4375rem) {
   .gcmp-pick { display: grid; grid-template-columns: 1fr auto; }
   .gcmp-pick .gpick:last-child { grid-column: 1 / -1; }
-  .gf:has(> .gf-acts) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-  .gf-acts { grid-column: 2 / -1; justify-self: end; }
 }
-@container git-side (width <= 19.9375rem) {
-  .gf-acts { grid-column: 1 / -1; justify-self: stretch; grid-template-columns: repeat(3, minmax(min-content, 1fr)); }
+@container git-side (width < 28.5rem) {
+  .gf:has(> .gf-acts) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .gf-acts { grid-column: 1 / -1; justify-self: end; }
 }

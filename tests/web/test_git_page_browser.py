@@ -1915,26 +1915,66 @@ def test_the_working_tree_rows_say_untracked_and_staged(
     assert errors == [], errors
 
 
+@pytest.mark.parametrize(
+    ("width", "resize"), [(1280, False), (1280, True), (820, False), (390, False)]
+)
 def test_the_working_tree_rows_keep_one_slot_per_verb(
-    open_page: OpenPage, dirty_git_port: int
+    open_page: OpenPage, dirty_git_port: int, tmp_path: pathlib.Path, width: int, resize: bool
 ) -> None:
-    """Each verb's button sits at one x down the list, and a narrow panel never squeezes a path."""
+    """The buttons fell below the file at 1280px and lost their columns in the narrowest panel."""
+    from playwright.sync_api import expect
+
+    _git(tmp_path, "add", "b.txt")
+    (tmp_path / "b.txt").write_text("one\ntwo\nthree\nfour\nfive\n", encoding="utf-8")
+    long_path = "dir/notes-for-the-next-release-of-the-desktop-application.txt"
+    (tmp_path / long_path).write_text("notes\n", encoding="utf-8")
     page, errors = open_page(dirty_git_port)
-    for width in (1280, 820):
-        page.set_viewport_size({"width": width, "height": 900})
-        page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/worktree")
-        page.wait_for_selector(".git-side .gf .gf-acts")
-        lefts = page.locator(".git-side .gf-acts button").evaluate_all(
-            "bs => bs.map(b => [b.textContent, Math.round(b.getBoundingClientRect().left)])"
-        )
-        slots: dict[str, set[int]] = {}
-        for verb, left in lefts:
-            slots.setdefault(verb, set()).add(left)
-        assert len(slots) == 3 and all(len(x) == 1 for x in slots.values()), (width, slots)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"http://127.0.0.1:{dirty_git_port}/#/git/worktree")
+    row = page.locator(".git-side .gf[data-path='b.txt']")
+    expect(row.locator(".gf-acts button")).to_have_text(["Stage", "Unstage", "Discard…"])
+    if resize:
+        page.get_by_role("separator", name="Graph width").focus()
+        for _ in range(12):  # widen the graph to its limit
+            page.keyboard.press("ArrowRight")
+
+    buttons = page.locator(".git-side .gf-acts button")
+    positions = buttons.evaluate_all(
+        """bs => bs.map(b => {
+          const r = b.getBoundingClientRect(), y = r.top + r.height / 2;
+          const badge = b.closest('.gf').querySelector('.gf-st').getBoundingClientRect();
+          return [b.textContent, Math.round(r.left), badge.top <= y && y <= badge.bottom];
+        })"""
+    )
+    slots: dict[str, set[int]] = {}
+    for verb, left, beside in positions:
+        assert beside == (width == 1280 and not resize), (width, verb, positions)
+        slots.setdefault(verb, set()).add(left)
+    assert len(slots) == 3 and all(len(x) == 1 for x in slots.values()), (width, slots)
+    if not resize:
         paths = page.locator(".git-side .gf-path").evaluate_all(
             "ps => ps.map(p => Math.round(p.getBoundingClientRect().width))"
         )
         assert min(paths) > 100, (width, paths)
+    assert page.locator(f".gf[data-path='{long_path}']").evaluate(
+        """row => {
+          const path = row.querySelector('.gf-path'), text = path.getBoundingClientRect();
+          const button = row.querySelector('.gf-acts button').getBoundingClientRect();
+          return text.height > parseFloat(getComputedStyle(path).lineHeight) &&
+            (text.right <= button.left || text.bottom <= button.top);
+        }"""
+    )
+    assert page.locator("html, .git-side, .gf, .gf-open, .gf-acts, .gf-acts button").evaluate_all(
+        "es => es.every(e => e.scrollWidth <= e.clientWidth)"
+    )
+    for button in buttons.all():
+        button.click(trial=True)
+    row.get_by_role("button", name="Stage", exact=True).click()
+    expect(row.locator(".gf-index")).to_have_text("staged")
+    row.get_by_role("button", name="Unstage", exact=True).click()
+    expect(row.locator(".gf-index")).to_have_count(0)
+    row.locator(".gf-open").click()
+    expect(page.locator(".git-diff .diff")).to_be_visible()
     assert errors == [], errors
 
 
