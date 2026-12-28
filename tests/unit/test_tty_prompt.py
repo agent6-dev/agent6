@@ -11,6 +11,7 @@ always returned empty answers, even in a foreground interactive run.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -1438,6 +1439,32 @@ def test_now_typed_at_the_pause_of_a_command_moves_the_command(
 
 
 @pytest.mark.needs_pty
+def test_now_at_a_command_pause_keeps_its_confirmation_out_of_redirected_stdout(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The plain prompt read `/now` on the terminal but sent the confirmation to the file."""
+    output = tmp_path / "answer"
+
+    def child() -> int:
+        sys.stdin = open(0)  # noqa: SIM115
+        state = steer_tty.install_steer_sigint(
+            event_log.EventSink(tmp_path / "logs.jsonl"), tmp_path
+        )
+        try:
+            with output.open("w", encoding="utf-8") as out, contextlib.redirect_stdout(out):
+                signal.raise_signal(signal.SIGINT)
+                state.command_pause()
+        finally:
+            state.restore()
+        return 0
+
+    code, shown = _type_at_prompts(child, (b"[agent6] paused: ", b"/now focus on the parser\r"))
+    assert code == 0, shown
+    assert output.read_text(encoding="utf-8") == "", shown
+    assert shown.count(f"{_STEER_MOVES}\r\n".encode()) == 1, shown
+
+
+@pytest.mark.needs_pty
 @pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
 @pytest.mark.parametrize("second", ["background", "enter", "text", "stop"])
 def test_the_pause_menu_of_a_command_stays_open_over_a_filed_action(
@@ -1579,7 +1606,7 @@ def test_an_action_filed_during_a_command_says_that_it_waits(
     ("typed", "during_command", "said", "urgent"),
     [
         # The menu files an urgent steer itself, with the line of its move.
-        ("/now focus on the parser", True, [], True),
+        ("/now focus on the parser", True, [f"{_STEER_MOVES}\n"], True),
         # A verb is no instruction, with or without the word.
         ("/now detach", True, ["[agent6] /detach waits for the running command\n"], False),
         ("/undo", True, ["[agent6] /undo waits for the running command\n"], False),
@@ -1600,7 +1627,7 @@ def test_only_an_action_that_waits_for_a_command_gets_the_line(
     said: list[str],
     urgent: bool,
 ) -> None:
-    """The line names a wait: none follows Enter, `/stop`, `/background` or `/now TEXT`."""
+    """Only an action that waits gets the waiting line. An urgent steer gets its own line."""
     lines: list[str] = []
 
     def answer(_text: str, **_kw: object) -> str:

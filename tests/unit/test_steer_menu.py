@@ -1045,7 +1045,11 @@ def test_the_pause_of_a_command_files_now_with_its_urgency(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`/now TEXT` typed while a command ran reached the steer slot without its urgency."""
+    from agent6.ui.cli import steer_tty
+
     _skill_env(tmp_path, monkeypatch)
+    tty = tmp_path / "tty"
+    monkeypatch.setattr(steer_tty, "TTY_PATH", str(tty))
     moves = "[agent6] your steer moves the running command to the background\n"
     assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/now go"]), during_command=True) == ""
     assert capsys.readouterr().out == moves
@@ -1053,7 +1057,8 @@ def test_the_pause_of_a_command_files_now_with_its_urgency(
     assert ipc_steer.steer_interrupt_pending(tmp_path)
     # A second one takes the slot, as an urgent steer from any surface does.
     assert steer_menu.pause_line("/now stop there", tmp_path, during_command=True) == ""
-    assert capsys.readouterr().out == moves
+    assert capsys.readouterr().out == ""
+    assert tty.read_text(encoding="utf-8") == moves
     assert ipc_steer.slot_instruction(tmp_path) == "stop there"
     assert [(steer.text, steer.now) for steer in ipc_steer.queued_steers(tmp_path)] == [
         ("go", True)
@@ -1065,7 +1070,8 @@ def test_the_pause_of_a_command_files_now_with_its_urgency(
     # A steer that cannot be written is said to be lost.
     monkeypatch.setattr(ipc_steer, "submit_steer", unwritable)
     assert steer_menu.pause_line("/now go", tmp_path, during_command=True) == ""
-    assert capsys.readouterr().out == "[agent6] could not write the steer request\n"
+    assert capsys.readouterr().out == ""
+    assert tty.read_text(encoding="utf-8") == "[agent6] could not write the steer request\n"
     # A skill of that name keeps its word, as at the menu after a turn.
     _skill_env(tmp_path, monkeypatch, "now")
     assert steer_menu.pause_line("/now go", tmp_path, during_command=True) == "/now go"

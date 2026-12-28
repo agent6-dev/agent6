@@ -407,7 +407,9 @@ def pause_menu(
                 return None
             print("[agent6] a steer arrived from a front-end; taking it")
             return ipc_steer.take_steer_answer(session_dir) or ""
-        answer = _answer_line(line, session_dir, btw_runner, skills, config_paths, during_command)
+        answer = _answer_line(
+            line, session_dir, btw_runner, skills, config_paths, print if during_command else None
+        )
         if not isinstance(answer, _Again):
             return answer
 
@@ -428,9 +430,9 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     btw_runner: BtwRunner | None,
     skills: dict[str, tuple[str, str]],
     config_paths: tuple[pathlib.Path, ...],
-    during_command: bool,
+    tty_message: Callable[[str], None] | None,
 ) -> str | _Again:
-    """Return one typed line's answer, the same at both prompts; `pause_menu` has the contract."""
+    """Return one typed line's answer. Only a command pause supplies the writer for `/now`."""
     stripped = line.strip()
     if not stripped:
         return ""
@@ -474,10 +476,12 @@ def _answer_line(  # noqa: PLR0911, PLR0912
         if word in _LOOP_DIRECTIVES:
             return f"{word} {args}"
         if word == "/now":
-            if during_command and args.lower() not in ipc_steer.STEER_VERBS | {"abort"}:
+            if tty_message is not None and args.lower() not in ipc_steer.STEER_VERBS | {"abort"}:
                 # Only the steer slot's marker carries the urgency, so the menu files the steer.
                 sent = ipc_steer.submit_steer(session_dir, args, now=True)
-                print(STEER_MOVES_COMMAND if sent else "[agent6] could not write the steer request")
+                tty_message(
+                    STEER_MOVES_COMMAND if sent else "[agent6] could not write the steer request"
+                )
                 return ""
             # No call is in flight at a boundary, so the steer lands at once without the word.
             return args
@@ -520,6 +524,15 @@ def pause_line(
     """
     if line is None:
         return None
+    from agent6.ui.cli import steer_tty  # noqa: PLC0415  # `steer_tty` imports this module
+
     skills, _models = menu_choices(config_paths)
-    answer = _answer_line(line, session_dir, btw_runner, skills, config_paths, during_command)
+    answer = _answer_line(
+        line,
+        session_dir,
+        btw_runner,
+        skills,
+        config_paths,
+        (lambda text: steer_tty.tty_message(f"{text}\n")) if during_command else None,
+    )
     return "" if isinstance(answer, _Again) else answer
