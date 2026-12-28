@@ -71,7 +71,7 @@ Outside a container, commands search the `PATH` agent6 started with.
 They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`, then the wheel's `rg` folder.
 Under `partial` and `full`, commands see a folder only if a grant or a `sandbox.tool_paths` folder covers it.
 Snap programs do not start in a jail.
-A hand-made link in one of that list's folders, `/usr/local/bin` to `/snap/bin`, needs its target's folder in `sandbox.tool_paths`.
+For a link to a tool, add the target folder to `sandbox.tool_paths` when `agent6 check sandbox` recommends it.
 
 Start agent6 from a shell where the tool is active.
 Add the settings once per installation or environment.
@@ -87,7 +87,7 @@ Add the settings once per installation or environment.
 | rustup | the [Rust toolchain setup](security.md#commands-and-environment) |
 
 ```sh
-agent6 check sandbox                        # the search order, and such links
+agent6 check sandbox                        # search order and links in the tool folders
 agent6 exec --new -- python --version       # tests the interpreter
 agent6 exec --new -- cargo test --offline   # tests cargo before a run
 ```
@@ -110,7 +110,18 @@ Set `AGENT6_RIPGREP_FETCH=1` when building to download the pinned `rg`; without 
 `AGENT6_JAIL_BIN` overrides the launcher path.
 To build a local supervisor separately on the Mac, run `cargo build --release --locked --manifest-path src/agent6/jail/Cargo.toml` and set `AGENT6_JAIL_BIN` to the absolute path of `src/agent6/jail/target/release/agent6-jail`.
 
-For [container commands](cli.md#static-launcher), the Linux PyPI wheel supplies a static `agent6-jail` for its architecture.
-On macOS, only the PyPI wheel bundles both static Linux launchers, `agent6-jail-x86_64` and `agent6-jail-aarch64`.
-Unset `AGENT6_JAIL_BIN` to use the bundled launcher for the container's architecture.
+### Static launcher
+
+For [container commands](cli.md#commands-inside-a-dev-container), match the static Linux launcher to the container's architecture (`x86_64` or `aarch64`).
+The Linux PyPI wheel bundles a static musl `agent6-jail` for its architecture.
+The macOS PyPI wheel bundles both `agent6-jail-x86_64` and `agent6-jail-aarch64`.
+Unset `AGENT6_JAIL_BIN` to use the bundled launcher.
 With a macOS source install, set it to a matching static Linux build instead of the local supervisor.
+
+To build the static launcher on Linux for the same architecture:
+
+```sh
+target="$(uname -m)-unknown-linux-musl"
+rustup target add "$target"
+AGENT6_JAIL_TARGET="$target" uv sync --reinstall-package agent6
+```
