@@ -735,9 +735,12 @@ def test_a_typed_role_of_the_modes_own_keeps_each_keys_layer(
     assert "(worker)" not in capsys.readouterr().out
 
 
-def fork(*argv: str) -> int:
-    """Fork `s-AAAAAA` as `f-AAAAAA`."""
-    return cli("fork", "s-AAAAAA", "--session-id", "f-AAAAAA", *argv)
+def fork(*argv: str, session_id: str = "f-AAAAAA") -> int:
+    """Fork `s-AAAAAA` under the given id."""
+    return cli("fork", "s-AAAAAA", "--session-id", session_id, *argv)
+
+
+_FORKS = (("f-AAAAAA", ("--steer", "Go on")), ("f-BBBBBB", ("--no-run",)))
 
 
 @pytest.mark.parametrize(
@@ -748,7 +751,6 @@ def fork(*argv: str) -> int:
     ],
     ids=["no-flag", "role"],
 )
-@pytest.mark.parametrize("continues", [["--steer", "Go on"], ["--no-run"]], ids=["runs", "no-run"])
 def test_a_fork_runs_what_its_source_ran(
     configure: Callable[..., None],
     calls: list[dict[str, Any]],
@@ -756,46 +758,52 @@ def test_a_fork_runs_what_its_source_ran(
     argv: list[str],
     ran_as: tuple[str, str | None],
     role: str,
-    continues: list[str],
 ) -> None:
     """A fork kept its source's model only where a flag had set it."""
     assert start(*argv) == 0
+    source = record()
     config = paths.global_config_path()
     changed = config.read_text().replace("claude-base", "claude-new")
     config.write_text(changed.replace("gpt-6.1-terra", "gpt-6.3-astra"))
-    calls.clear()
-    capsys.readouterr()
-    assert fork(*continues) == 0
-    assert "resuming with" not in capsys.readouterr().err
-    if "--no-run" in continues:
-        assert resume(session_id="f-AAAAAA") == 0
-    assert ran(calls) == [ran_as]
-    assert (record("f-AAAAAA").driver_role, record("f-AAAAAA").models.driver) == (
-        role,
-        record().models.driver,
-    )
+    for session_id, continues in _FORKS:
+        calls.clear()
+        capsys.readouterr()
+        assert fork(*continues, session_id=session_id) == 0, continues
+        assert "resuming with" not in capsys.readouterr().err, continues
+        if "--no-run" in continues:
+            assert not calls
+            assert resume(session_id=session_id) == 0
+        assert ran(calls) == [ran_as], continues
+        saved = record(session_id)
+        assert (saved.driver_role, saved.models.driver) == (role, source.models.driver), continues
+        assert record().recorded_driver == source.recorded_driver, continues
 
 
-@pytest.mark.parametrize("continues", [["--steer", "Go on"], ["--no-run"]], ids=["runs", "no-run"])
 def test_a_forks_own_selector_is_recorded_in_the_fork_alone(
-    calls: list[dict[str, Any]], capsys: pytest.CaptureFixture[str], continues: list[str]
+    calls: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`fork` took no `--model`: another one needed `--no-run` and a resume."""
     assert start("--model", "small") == 0
-    calls.clear()
-    capsys.readouterr()
-    assert fork("--model", "deep", *continues) == 0
-    said = capsys.readouterr().err.splitlines()
-    assert [line for line in said if "resuming with" in line] == [
-        "[agent6] resuming with anthropic/claude-opus-5-6 (deep);"
-        " recorded: chatgpt/gpt-6.1-terra (small)"
-    ]
-    assert (record("f-AAAAAA").driver_role, record().driver_role) == ("deep", "small")
-    if "--no-run" in continues:
-        assert resume(session_id="f-AAAAAA") == 0
-        assert "resuming with" not in capsys.readouterr().err
-    assert ran(calls) == [("claude-opus-5-6", "high")]
-    assert record().recorded_driver.route == kinds.ModelRoute("chatgpt", "gpt-6.1-terra")
+    source = record().recorded_driver
+    assert source.route == kinds.ModelRoute("chatgpt", "gpt-6.1-terra")
+    for session_id, continues in _FORKS:
+        calls.clear()
+        capsys.readouterr()
+        assert fork("--model", "deep", *continues, session_id=session_id) == 0, continues
+        said = capsys.readouterr().err.splitlines()
+        assert [line for line in said if "resuming with" in line] == [
+            "[agent6] resuming with anthropic/claude-opus-5-6 (deep);"
+            " recorded: chatgpt/gpt-6.1-terra (small)"
+        ], continues
+        assert (record(session_id).driver_role, record().driver_role) == ("deep", "small"), (
+            continues
+        )
+        if "--no-run" in continues:
+            assert not calls
+            assert resume(session_id=session_id) == 0
+            assert "resuming with" not in capsys.readouterr().err
+        assert ran(calls) == [("claude-opus-5-6", "high")], continues
+        assert record().recorded_driver == source, continues
 
 
 @pytest.mark.parametrize(
