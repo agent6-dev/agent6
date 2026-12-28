@@ -6,8 +6,6 @@ Use [`agent6 machine`](cli.md#machine-commands) to check, run and monitor a work
 ## A first workflow
 
 In `code-fixer.asm.toml`, the worker edits the repository and a tool checks the committed fix with Python's standard library.
-The `route` state stops on success or when the retry counter reaches `max_attempts`.
-Otherwise, `bump` increments the counter before the next attempt.
 You can [watch the loop in the terminal](terminal.md#watching-a-state-machine).
 
 ```toml
@@ -39,7 +37,7 @@ rationale = { type = "str", optional = true }
 
 [states.attempt]
 kind = "agent"
-mode = "run"                    # edit + verify + commit tools (not the default read-only)
+mode = "run"                    # edit, verify and commit
 prompt = """
 A test in this repository is failing. Run the check to see the failure:
     python3 scripts/verify.py
@@ -58,8 +56,7 @@ max_tokens_fallback = 200000
 
 [states.verify]
 kind = "tool"
-# Runs in the machine's own tree (a fresh clone at the chain tip), so it sees
-# the run state's committed fix; the operator's checkout is never touched.
+# A fresh clone at the chain tip sees the run state's committed fix.
 command = ["python3", "scripts/verify.py"]
 output = "check"
 timeout_s = 120
@@ -113,9 +110,8 @@ stateDiagram-v2
     giveup --> [*]
 ```
 
-The complete bundle, the definition with the two scripts it calls (`scripts/verify.py`, `scripts/bump.py`), is under [docs/screenshots/seed/machine-repo](https://github.com/agent6-dev/agent6/tree/master/docs/screenshots/seed/machine-repo).
-Copy it into a repository, review it and commit it: `machine run` reads a definition inside a repository, and the scripts it names, from the committed tree.
-Or [install it](#installed-machines) once and run it by name in any repository.
+Copy [the bundle](https://github.com/agent6-dev/agent6/tree/master/docs/screenshots/seed/machine-repo) into a repository or [install it](#installed-machines).
+Review and commit the definition and `scripts/` first: `machine run` refuses uncommitted changes it finds in either inside the repository.
 
 ```sh
 agent6 machine check code-fixer.asm.toml    # the format, the names and the schemas
@@ -123,50 +119,43 @@ agent6 machine graph code-fixer.asm.toml    # the states and transitions as a di
 agent6 machine run code-fixer.asm.toml      # start an instance; status, poke and stop follow it
 ```
 
-One supervisor runs one state at a time, each `agent` state in a child process.
-Run independent machines for concurrent work, or [schedule starts with systemd or cron](cli.md#a-machine-on-a-timer).
+A machine runs one state at a time.
+Run independent machines for concurrent work or [schedule starts](cli.md#a-machine-on-a-timer).
 
 ## `machine create`
 
-Describe a loop in plain language.
-`agent6 machine create` keeps the worker's `effort` setting, including when unset.
-It gives the worker the machine grammar and uses `apply_edit` to draft the `.asm.toml` file and its scripts.
+`agent6 machine create TASK` drafts the `.asm.toml` file and scripts in a separate workspace.
 
-- every draft is gated: `machine check`, ruff (the destination's ruff config), pyrefly (`strict`), the `machine test` dry-run, and mock tests in a no-network jail
-- `create` writes into its own workspace, publishes one validated bundle into the working tree, and never auto-runs
-- the threat model assumes the file is operator-written and reviewed like code; an LLM may propose (`machine create` drafts), running in a repository requires operator review + commit
-- the drafting run asks as your [`sandbox.run_commands` and `sandbox.hosts`](config.md#sandbox) say
+- The worker gets the machine grammar, keeps its `effort` and drafts with `apply_edit` under your [sandbox settings](config.md#sandbox).
+- The draft must pass `machine check`, the `machine test` dry run and any [script checks and mock tests](#bundle-validation) that run.
+- `create` writes one validated bundle into your working tree without starting the machine.
+- Review the draft as code before you run it.
 
 ## Bundle validation
 
-[Check or test a bundle](cli.md#machine-commands) before you run it.
-Both validate the following without running the workflow or contacting a provider:
+[`machine check` and `machine test`](cli.md#machine-commands) validate the bundle without running the workflow or contacting a provider:
 
-- The machine and state configurations satisfy the schema, sandbox restrictions and [overlay rules](#machine-config-overlay-config).
-- Each edge has a target, every state is reachable and each `branch` covers all cases.
-- [Variables and references](#names-references-and-namespaces) have a declared owner and type.
-  Every path to a read supplies a value through a default or an earlier write.
-- Outputs obey write permissions, and each agent output is a record.
-- `len()` arguments and wait timings have the required types.
-- Script paths stay in the bundle.
+- Config schema, sandbox restrictions and [overlays](#machine-config-overlay-config)
+- Edge targets, reachable states and complete branches
+- [Variables](#variables-and-write-permissions), [references](#names-references-and-namespaces), output types and write permissions
+- `len()` arguments, wait timings and script paths within the bundle
 
-Under `full` isolation, ruff and pyrefly check the scripts in a jail without network access.
-Findings are warnings: they change neither the exit code nor the verdict of `check` or `test`.
-`machine test` also runs offline mock tests under `full` isolation.
-At other isolation levels, both commands report skipped lint and type checks, and the `test` verdict counts mock tests as not run.
-`machine test` runs each `scripts/**/*_test.py` as `python3 <file>`, not through test discovery; a nonzero exit fails the script.
-Plain assertions can run at top level; a file using `unittest.TestCase` must call `unittest.main()` after all test definitions, usually under `if __name__ == "__main__":`.
+| Script check | Under `full`, without network access | Other isolation levels |
+|---|---|---|
+| Python scripts (`check` and `test`) | ruff and pyrefly (`strict`) when installed, lint only on `*_test.py` | report skipped checks |
+| Mock tests (`test`) | `python3 <file>` for each `scripts/**/*_test.py`, nonzero exit fails | count as not run |
+
+- Lint and type findings only warn in `check` and `test`, but fail a draft in `create` (destination's ruff config).
+- Use top-level assertions or call `unittest.main()` after all test definitions, usually under `if __name__ == "__main__":`.
 
 ## Installed machines
 
-An installed machine is a bundle in `$XDG_DATA_HOME/agent6/machines/<name>/`, by default `~/.local/share/agent6/machines/`: `machine.asm.toml` and the `scripts/` beside it.
-Any repository runs it by name: `agent6 machine run <name>`.
+`agent6 machine run <name>` runs `$XDG_DATA_HOME/agent6/machines/<name>/machine.asm.toml` with its sibling `scripts/` in any repository.
 
-- `agent6 machine install <source> [--force]` takes a `.asm.toml` with the `scripts/` beside it, a folder, or a git repository URL
-    - a folder or a clone is read as a repository: the `.asm.toml` files in it and in its `machines/`
-- `agent6 machine update [name]` installs again from the recorded origin
-    - a copy edited since install is skipped; `install --force` replaces it
-- `agent6 machine remove <name>` deletes the folder and its install record
+- [`machine install`](cli.md#machine-commands) takes `.asm.toml` files from a folder or clone and its `machines/` directory.
+- The default directory is `~/.local/share/agent6/machines/`.
+- `update` skips copies edited since install.
+  Use `install --force` to replace a stopped copy.
 
 ## The format
 
@@ -201,42 +190,34 @@ verdict = { type = "classification" }  # a [schemas.*] record type; no value unt
 ...
 ```
 
-`max_usd` (optional) caps cumulative metered spend; an unpriced model is bounded per state by the agent6 config's `[budget].max_tokens_fallback` (`0` refuses unmetered models outright).
-The caps bind one instance: a `--restart` run counts from zero.
+Caps apply per instance and reset on [restart](architecture.md#machines).
+[`budget.max_tokens_fallback`](config.md#budget) limits unpriced calls per agent state.
 
 ### Variables and write permissions
 
-The key/value store is split into three subtables, named by who may write each variable.
+| Blackboard | Who writes | Initial value |
+|---|---|---|
+| `[vars.operator]` | Author only | `value` |
+| `[vars.code]` | `tool` [output](#outputs) | Optional `default` |
+| `[vars.agent]` | `agent` [output](#outputs) | Optional `default` |
 
-| subtable          | written by                                        | mutability        | declared with | example |
-|-------------------|---------------------------------------------------|-------------------|---------------|---------|
-| `[vars.operator]` | the human, at author time                         | immutable at runtime | `value`    | `inbox_dir`, `poll_secs`, thresholds, an API base |
-| `[vars.code]`     | a `tool` state's [`output`](#outputs)               | mutable (deterministic) | `default` (optional) | `scan` (a `[schemas.*]` record) |
-| `[vars.agent]`    | an `agent` state's [`output`](#outputs), its validated `finish_session` result | mutable (LLM)     | `default` (optional) | `verdict` (a `[schemas.*]` record) |
+Without a `default`, every path from `initial` to an unguarded read must write the variable first.
+`machine check` refuses the read and names a path that lacks a write.
 
-A `[vars.code]` or `[vars.agent]` variable without a `default` has no value until a state writes it.
-`machine check` refuses a state that reads it when some path from `initial` reaches that state without a write, and names that path.
-
-Allowed types (all three subtables): `str`, `int`, `float` (finite: `nan` and `inf` refuse), `bool`, `list[<scalar>]`, `json`, and any **named record type** declared in `[schemas.*]` (see [Record schemas](#record-schemas-schemas)).
-
-- Use `json` to pass a whole value (`{{ x | json }}`) or store a whole output.
-  `x.key` on `json` is a load error.
-- Use a record such as `classification` to read individual fields.
+- Types: `str`, `int`, finite `float`, `bool`, `list[<scalar>]`, `json` or a [record](#record-schemas-schemas).
+- Use `json` for whole values (`{{ x | json }}`), a record for field access (`x.key`).
 
 ### State kinds
 
-Every state has a `kind`.
-
 | kind       | what it does                                              | outcome labels (edges)               |
 |------------|-----------------------------------------------------------|--------------------------------------|
-| `agent`    | runs one agent6 loop (a `Harness`) on a prompt           | `ok` · `failed` · `budget_exhausted` · `timeout` |
-| `tool`     | one sandboxed command via `run_in_jail`                   | `ok` · `nonzero` · `timeout`         |
-| `wait`     | sleeps until a wall-clock tick or an external signal      | `tick` · `signal`                    |
+| `agent`    | runs one agent6 loop on a prompt                          | `ok` · `failed` · `budget_exhausted` · `timeout` |
+| `tool`     | runs one sandboxed command                                | `ok` · `nonzero` · `timeout`         |
+| `wait`     | sleeps until the timer expires or a signal arrives        | `signal` and, with a timer, `tick` |
 | `branch`   | pure predicate over the blackboard → next state           | (chooses a `goto` directly)          |
 | `terminal` | ends the machine                                          | (none; absorbing)                    |
 
-- outcome labels are a fixed enum per kind, produced deterministically by the state executor
-- a non-terminal, non-branch state declares `on = { ... }` mapping *every* label its kind can emit to a target; an omitted label is a load error
+Map every outcome label to a state in `on` or the machine fails to load.
 
 #### `agent`
 
@@ -251,50 +232,33 @@ output = "verdict"                  # a [vars.agent] record; its schema is the f
 timeout_s = 600
 on = { ok = "route", failed = "poll", timeout = "poll", budget_exhausted = "halt" }
 
-# mode = "read_only"                   # "read_only" (default, read-only) | "run"
-# config.budget.max_usd = 1.5      # this state's metered-spend cap
-
-# [states.classify.config.models.default]  # this state's baseline for all roles
+# [states.classify.config.models.default]  # baseline for all roles in this state
 # model = "anthropic/claude-haiku-5-5"
-# effort = "high"                  # off | low | medium | high | xhigh | max
-
+# effort = "high"
 # [states.classify.config.budget]
-# max_tokens_fallback = 100000     # this slice's unmetered-token cap (-1/0/>0)
-
-# [states.classify.config.harness] # any other config key, for this state only
+# max_usd = 1.5
+# max_tokens_fallback = 100000
+# [states.classify.config.harness]
 # max_turns = 20
 ```
 
-An `agent` state spins up a normal agent6 run: its own transcript, budget slice, jail.
+Each agent uses the [`worker` role](config.md#modelsrole) with its own transcript, budget and jail.
 
-- its only control-flow signal is the outcome label
-- its structured product is the `finish_session` result, which fills its [`output`](#outputs) variable
+| `mode` | Tools |
+|---|---|
+| `"read_only"` (default) | `read_file` and `finish_session` |
+| `"run"` | Edit and verify tools, automatic commits as in `agent6 run` |
 
-`mode` chooses the tool surface.
+With any `run` state, each `agent` or `tool` state gets a fresh clone outside your checkout.
+Without one, tools run in your checkout.
 
-- `"read_only"` (default): a read-only, structured-output loop: `read_file` and `finish_session`
-- `"run"`: coding work (edit + verify tools and the auto-commit), as `agent6 run` has
+| In a clone | `agent` | `tool` |
+|---|---|---|
+| Changes | Commits on `agent6/machine-<id>` (the run prints the merge command) | Lost with the clone |
+| [Setup command](usage.md#worktrees-and-parallel-attempts) fails before the state runs | `failed` (`setup_command_failed`) | `nonzero` or `timeout` (clone or jail host failures abort the machine) |
 
-Where a run state's commits go:
-
-- a machine with a `mode = "run"` state uses a fresh clone outside your checkout whenever it runs an `agent` or `tool` state: commits go to `agent6/machine-<id>` and tool states lose their tree changes with the clone
-- merge the branch when you want the work (the run's ending names it and the `git merge` line)
-- a machine with no run states runs its tool states in your checkout
-- each clone runs the [setup command](usage.md#worktrees-and-parallel-attempts) before the state executes
-    - a failed setup command takes the tool state's `nonzero` edge (`timeout` for a timed-out setup); clone or jail host failures abort the machine instead
-    - an agent state's failed setup command takes its `failed` edge (reason `setup_command_failed`)
-
-`run_command` in a `mode = "run"` state is gated by `sandbox.run_commands`:
-
-- where commands are asked for, a session approval covers later agent states in the same machine until it stops or ends, including across `--exit-on-wait`
-- without a standing answer, a front-end or `wait`, the machine auto-denies the call (`machine run` warns up front)
-- grant per invocation with `--auto-approve` or `AGENT6_AUTO_APPROVE=1` (ask upgrades to allow; a configured `deny` stays deny), or set `sandbox.run_commands = "allow"` in the repo config
-
-The state's `config` table tunes how that loop runs.
-
-- `[states.<name>.config.models.default]` supplies the required baseline (`model = "provider/model"`, `effort`, `temperature`).
-- `[states.<name>.config.models.<role>]` overrides any of `worker`, `planner`, `reviewer` or `helper`, field by field.
-  Agent states use the worker role, including its `temperature`.
+**[Command approval](security.md#approvals).** When `sandbox.run_commands` asks, `machine run` warns at startup.
+Without a standing answer or a front-end, agent6 denies `run_command` unless [away mode](config.md#environment-variables) waits or approves.
 
 #### `tool`
 
@@ -307,33 +271,27 @@ timeout_s = 60
 on = { ok = "have_items", nonzero = "poll", timeout = "poll" }
 ```
 
-A single command, argv-style (never a shell string), through the existing `run_in_jail`.
+- `command` takes argv, never a shell string.
+- Any nonzero exit gives `nonzero`.
+- Without an [output](#outputs), agent6 journals stdout without parsing it.
+- Pass [secrets](#secrets) through `pass_env`.
+- Make external effects [safe to repeat after a crash](architecture.md#machines).
 
-- `nonzero` is any non-zero exit
-- with an [`output`](#outputs), stdout is one JSON value that fills that variable; without one, stdout is journaled but not read
+**Network.** Both `tool` and `agent` states take [`sandbox.network`](security.md#network) from their [effective config](#machine-config-overlay-config).
+A `tool` has no proxy under `listed` and shares no private network with another state.
+Its processes end with the state under `full`.
 
-**Network.**
+**Paths.** A bundle holds the `.asm.toml` and an optional sibling `scripts/`.
 
-- a state's network is `sandbox.network` in its own `config` table ([Machine config overlay](#machine-config-overlay-config)), for a `tool` and an `agent` state alike
-    - `host`: the host network, refused unless your own `sandbox.network` resolves to it
-    - `session`: a network of its own, refused below `full` `sandbox.isolation`
-    - `listed`: as `session`, plus https to `sandbox.hosts` and the hosts the state's operator allows, through agent6's proxy for an `agent` state's commands; a `tool` state's network has no proxy
-    - `auto` (default): its own where the host can give one, the host's with a warning where it cannot
-- a `tool` state's network is never shared with another state: its processes die with the state
+| Command path | Resolves against |
+|---|---|
+| `scripts/fetch.sh` in `["bash", "scripts/fetch.sh"]` | The bundle for any `scripts/` path |
+| Other relative paths | The launch directory or its clone |
+| Bare binary in `command[0]` | The `PATH` that `machine check` probes and `run_command` uses |
 
-**Secrets.** A `tool` state receives a secret through `pass_env`: [Secrets](#secrets).
-
-**Script bundles.** A machine is a bundle: the `.asm.toml` plus an optional sibling `scripts/` of operator-reviewed helpers (the kind `machine create` may draft).
-
-- a `tool` references one by a relative path starting `scripts/` (`command = ["bash", "scripts/fetch.sh"]`), which names the bundle's own `scripts/`; every other relative path resolves against the jail's cwd, the directory you run `agent6` from
-- a bare binary in `command[0]` resolves against the commands' `PATH`, the one `machine check` probes and `run_command` uses
-- the bundle is read-only in every jail, so a tool or agent cannot rewrite its own machine logic mid-run
-    - under `full` `sandbox.isolation`, a machine in a subfolder makes that first-level folder read-only for its states
-    - under `partial` `sandbox.isolation`, a jailed command also cannot create a new top-level entry in a workspace that holds the bundle, so a tool writes its output to `$AGENT6_MACHINE_DATA_DIR`
-
-Cross-iteration persistence: `$AGENT6_MACHINE_DATA_DIR`.
-
-- a per-machine writable dir under the per-repo state dir (`<state-dir>/machines/<id>/data/`, out of the workspace), RW in every tool jail
+- Under `full`, the bundle stays read-only, including its first-level folder for a machine in a subfolder.
+- Under [`partial`](security.md#sandbox), commands cannot write bundle files or create top-level entries in a workspace that holds the bundle.
+- All `tool` states can write to `$AGENT6_MACHINE_DATA_DIR` [across iterations](architecture.md#machines).
 
 #### `wait`
 
@@ -344,27 +302,15 @@ delay_s = "{{ poll_secs }}"   # at most one of: delay_s | until
 on = { tick = "scan", signal = "scan" }
 ```
 
-A `wait` keeps a machine running for a long time without spending CPU or tokens.
+| Timer (at most one) | Required `on` labels |
+|---|---|
+| `delay_s`: positive whole seconds from entry (integer, string or template) | `tick`, `signal` |
+| `until`: absolute ISO-8601 instant | `tick`, `signal` |
+| Neither: wait for a poke | `signal` only |
 
-- at most one of `delay_s` or `until` (an absolute ISO-8601 instant); both is a load error
-- `delay_s` is a one-shot delay from state entry, in positive integer seconds (a bare integer, a string, or a template)
-- resume reuses the persisted deadline instead of restarting the delay
-
-**Wait-forever (no timer).** Declare *zero* timers to park indefinitely until an operator `signal` poke:
-
-```toml
-[states.park]
-kind = "wait"
-on = { signal = "handle" }        # no timer: a forever wait declares `signal`
-```
-
-- a no-timer wait can never `tick`: it declares only `signal` (a `tick` edge is a load error, unreachable)
-
-**Poke payloads.** [`agent6 machine poke`](cli.md#machine-commands) carries an optional payload to the waking `wait`.
-
-- one signal pending at a time: a second poke replaces the first, payload included
-- the payload is journaled on the `signal` `WaitFact` (replay-safe) and materialized to `$AGENT6_MACHINE_DATA_DIR/poke.json` for the next `tool`
-- a `wait` has no `output`: a `tool` reads `poke.json` and prints what a later `branch` needs as its own output
+Resume keeps the recorded deadline.
+[`machine poke`](cli.md#machine-commands) replaces any pending signal and payload.
+The next `tool` can read the payload in `$AGENT6_MACHINE_DATA_DIR/poke.json` and print what a `branch` needs.
 
 #### `branch`
 
@@ -377,12 +323,11 @@ when = [
 ]
 ```
 
-- `when` is ordered; the first matching `if` wins; a final `else = true` is required (total function, no stuck state)
-- Predicates accept comparisons, `and`/`or`/`not`, membership, `len()`, `has()`, literals and blackboard references.
-  To loop, route back to a state instead of writing a loop in a predicate.
-- comparisons between two known scalar types require the same type; `int` versus `str`, `bool` or `float` fails at load
-  JSON and unknown operand types keep their runtime checks.
-- `has()` tests presence: the guard an `optional` record field needs before a read (`has(out.score) and out.score > 0` is safe; `and` short-circuits)
+- The first matching `if` wins, with a required final `else = true`.
+- Predicates take comparisons, `and`, `or`, `not`, membership, `len()`, `has()`, literals and blackboard references.
+- Comparing different known scalar types fails at load, even `int` against `float`.
+  JSON and unknown types get runtime checks.
+- Guard an optional field with `has(out.score) and out.score > 0`: `and` stops at the first false condition.
 
 #### `terminal`
 
@@ -393,12 +338,10 @@ status = "failed"        # "ok" | "failed"
 reason = "machine budget exhausted"
 ```
 
-- a machine may have many terminal states (success and failure variants)
-- `reason` is a blackboard template, as `notify` is: `reason = "stopped after {{ count }} items"` is rendered when the machine ends, and `machine check` validates its references
+- A machine may have several terminal states.
+- `reason` is a template, rendered when the machine ends: `reason = "stopped after {{ count }} items"`.
 
 #### `notify` (any state)
-
-Any state may carry an optional `notify`, a templated message emitted on entry:
 
 ```toml
 [states.escalate]
@@ -413,83 +356,58 @@ status = "ok"
 reason = "done"
 ```
 
-- entering the state journals a `machine.notify` event (message + level) and fires the [operator notify hook](config.md#notify-optional)
-- `machine.end` is also a notify trigger, so a terminal need not set `notify` to be surfaced
+- On entry, agent6 records the message and level in `machine.notify` and runs the [notify hook](config.md#notify-optional).
+- At machine end, agent6 runs the hook even without `notify`.
 
 ### Outputs
 
-A `tool` or `agent` state names the one variable its output fills: `output = "<variable>"`.
+| | `tool` | `agent` |
+|---|---|---|
+| `output = "<variable>"` | Optional | Required |
+| Value | One JSON value on stdout of the variable's type | `finish_session` result matching the variable's record schema |
+| Invalid JSON or wrong type | Machine halts | Loop refuses `finish_session` for the model to retry |
 
-```toml
-[vars.code]
-check = { type = "verify_result", default = { passed = false, summary = "" } }
-
-[states.verify]
-kind    = "tool"
-command = ["python3", "scripts/verify.py"]
-output  = "check"
-timeout_s = 120
-on = { ok = "route", nonzero = "route", timeout = "giveup" }
-```
-
-- `output` is optional on a `tool` state and required on an `agent` state; `wait`, `branch` and `terminal` states take none
-- the variable's declared type is the output's type
-    - a `tool` prints one JSON value of that type on stdout: an object for a record, `3` for an `int`, `"text"` for a `str`, `["a", "b"]` for a `list[str]`, any value for `json`
-    - an `agent` state's variable is a record, and its schema is the `finish_session` contract
-- a record output, from a tool's stdout or an agent's `finish_session` result alike, carries every required field and no field its schema does not declare, with enums and nested records checked the same way
-- the output is written on `ok` only: every other label leaves the blackboard as it was
-- an output that is not JSON or does not fit its type halts the machine at a `tool` state; an `agent` state's loop refuses that `finish_session` in-run, so the model retries
+- Only `ok` writes the variable.
+- `wait`, `branch` and `terminal` take no `output`.
+- A tool prints an object for a record, `3` for `int`, `"text"` for `str`, `["a", "b"]` for `list[str]` or any JSON value for `json`.
 
 ### Secrets
 
-Never print a secret or return it as an output.
+**Never print a secret or return it as output.**
+The journal and snapshots store outputs in plain text and `machine status` prints the blackboard.
 
-- every output is written as plain text to the instance's `journal.jsonl` and `snapshots/`, and `agent6 machine status` prints the blackboard
-- a `tool` state gets a secret through `pass_env`, or fetches it inside the one script that uses it
-    - `pass_env = ["X_TOKEN"]` names the environment variables its jailed command receives from the operator's environment
-    - a `tool` state can request only names the operator lists in `[machine].allowed_env` (global/repo config or `--config FILE`, never the machine overlay)
+`pass_env = ["X_TOKEN"]` gives a tool command the variable from your environment.
+List each name in [`machine.allowed_env`](config.md#machine) in global or repo config or `--config FILE`.
 
 ### Templating and list-splicing
 
-Strings may contain `{{ ... }}` interpolations.
-The templated fields are an agent's `prompt`, each element of a tool's `command`, a wait's `delay_s` and `until`, any state's `notify` message, and a terminal's `reason`; every other string is literal.
-
-- an interpolation is one reference plus at most one filter, nothing more
-
-There are two filters, both zero-argument:
+Only `prompt`, `command` elements, `delay_s`, `until`, `notify` messages and `reason` expand `{{ ... }}`.
+Use one reference and at most one filter without arguments:
 
 | filter | applies to | result |
 |--------|------------|--------|
 | `len`  | `str`, `list`, or a `json`/record container | the integer length |
 | `json` | any value | compact JSON, object keys sorted (deterministic) |
 
-- a bare `{{ x }}` is legal only for a scalar (`str`/`int`/`float`/`bool`); a bare `list`/`json`/record reference is a load error (apply `json`, or splice a list in argv)
-
-**List-splicing (argv only).**
-
-- a `command` element that is exactly `"{{ listvar }}"` (lone list reference, no filter, no surrounding text) expands to one argv element per item
-- an empty list contributes no argument, so the command runs one element shorter: guard it with a `branch` on `len(x)` where that changes the command's meaning
-- each element stays a distinct argument, never shell-re-parsed
+- A bare `{{ x }}` requires a scalar (`str`, `int`, `float`, `bool`) except for list splicing.
+  For lists, `json` or records, use `{{ x | json }}`.
+- A `command` element that is exactly `"{{ listvar }}"` expands to one argument per item, and no shell re-parses it.
+- An empty list adds no argument: guard it with a `branch` on `len(x)` where that changes the command's meaning.
 
 ### Names, references, and namespaces
 
-`agent6 machine check` and `machine run` reject invalid names and references at load time.
+`machine check` and `machine run` refuse an invalid name or reference at load.
 
-**Identifier grammar.** A *variable name* and a *state name* each match `^[a-z][a-z0-9_]*$` (ASCII snake_case).
-
-Declare each variable in exactly one [owner subtable](#variables-and-write-permissions), never directly under `[vars]`.
-The names `vars`, `operator`, `code` and `agent` are reserved.
-In templates and predicates, use the bare name `positions`, never `vars.code.positions` or `code.positions`.
-
-- a `.key` is legal only into a record type ([Record schemas](#record-schemas-schemas)); each segment checks against the schema at load (a misspelled field is a load error)
-- state names are a separate namespace from variables: referenced only by `initial`, `goto`, and `on`, never in predicates or templates (a state and a variable may share a name)
+- A variable name and a state name each match `^[a-z][a-z0-9_]*$`.
+- Declare each variable in exactly one [owner subtable](#variables-and-write-permissions), never directly under `[vars]`.
+  The names `vars`, `operator`, `code` and `agent` are reserved.
+- Templates and predicates use the bare name: `positions`, never `vars.code.positions` or `code.positions`.
+- `.key` reads a field of a [record](#record-schemas-schemas) only, and each segment is checked against the schema at load.
+- State names are a separate namespace: only `initial`, `goto` and `on` name a state, so a state and a variable may share a name.
 
 ### Record schemas (`[schemas.*]`)
 
-A **record type** is a named, field-typed structure declared once under `[schemas.<name>]`.
-
-- used as a variable's `type`: its fields are navigable, and a state's [output](#outputs) into it is validated at the trust boundary
-- each entry is `field = "<type>"` or `field = { type = "<type>", ... }`:
+Use the name in `[schemas.<name>]` as a variable's `type`:
 
 ```toml
 [schemas.classification]
@@ -498,19 +416,18 @@ confidence = "float"
 note       = { type = "str", optional = true }
 ```
 
-| Rule | Behavior |
+| Field | Rule |
 |---|---|
-| **Field types** | `str`, `int`, `float`, `bool`, `list[<scalar>]`, another **schema name** (recursive; cycles are a load error), or `json` (opaque escape hatch; itself not dottable, [The blackboard](#variables-and-write-permissions)) |
-| **Required by default** | a field is required unless `optional = true` ([what an output carries](#outputs)). An absent optional field is absent, not null: reading it unguarded is a runtime halt, `has()` is its predicate guard, and `machine test` exercises absence (dry-run synthesizes required fields only) |
-| **`enum`** | string fields only; constrains a `str` to a fixed literal list, checked when an output is written |
-| **Variable values** | a variable's `value` or `default` sets every required field, because a read sees it until a state writes the variable: a missing field is a load error. A code or agent variable may leave out `default` instead ([Variables](#variables-and-write-permissions)) |
+| Type | Any [variable type](#variables-and-write-permissions), including another record (cycles fail at load) |
+| Required by default | Outputs and any `value` or `default` must supply all required fields and no undeclared fields, including in nested records |
+| `optional = true` | Missing means absent, not null: an unguarded read halts the machine (see [`has()`](#branch)) |
+| `enum` | Only `str`, one of the listed values |
+
+`machine test` supplies only required fields in a dry run.
 
 ### Machine config overlay (`[config]`)
 
-A machine file may carry a top-level `[config]` table, and each `agent` or `tool` state a `config` table of its own: agent6 config fragments layered on the effective config.
-
-- the stack: defaults < global < repo < `--config FILE` < the machine's `[config]` < the state's `config`
-- most knobs `agent6 config show` lists are valid inside either; the refusals are below
+Precedence, lowest first: [operator layers](config.md#where-config-lives), machine `[config]`, `agent` or `tool` state's `config`.
 
 ```toml
 [config.harness.verify]
@@ -523,22 +440,19 @@ max_usd = 5.0
 when = "verify_fail"
 ```
 
-**Operator-only keys.** Refused in both tables, each a load-time error:
-
-- `providers.*`, `presets.*`, `mcp.*`, `telemetry.*`, `container.*`, `agent6.preset`, `budget.allow_plan_overage`, `git.run_repo_hooks`, `git.run_repo_drivers`, `git.backend`, `machine.allowed_env`, `notify.on_event`, `git.worktree.base_dir`, `harness.prompt.system_prompt_file`, `skills.extra_dirs`
-- a state's table also refuses `machine.*`, `harness.parallel.*`, `git.worktree.*` and `git.commit.*`, which are read once for the whole machine: set them in `[config]`
-
-**Budget caps.** A machine or state may lower `budget.max_usd`, `budget.max_tokens_fallback` and `budget.max_plan_points`.
-A state may raise its cap back to the operator's limit.
-
-**Sandbox keys: never wider than your own config.** An overlay may set any `sandbox` key, bounded by your own layers alone (defaults, global, repo, preset, `--config FILE`).
-
-- the machine's `[config.sandbox]` narrows for every state; a state's `config.sandbox` sets its own value, bounded by your config and not by the machine's, so it can widen back up to yours
-- `machine check` and `machine run` refuse every wider value before anything runs, one line per table and key, naming the state, the key, its value, yours and the command that grants it
-
-| key | an overlay may set |
+| Refused at load | Keys |
 |---|---|
-| `extra_read_paths`, `extra_write_paths` | paths at or below one of yours, compared by real path (a symlink that leaves your tree is refused); a read entry may sit under your write list |
+| Both overlays (operator only) | `agent6.preset`, `budget.allow_plan_overage`, `container.*`, `git.backend`, `git.run_repo_drivers`, `git.run_repo_hooks`, `git.worktree.base_dir`, `harness.prompt.system_prompt_file`, `machine.allowed_env`, `mcp.*`, `notify.on_event`, `presets.*`, `providers.*`, `skills.extra_dirs`, `telemetry.*` |
+| State only (set once in `[config]`, except operator-only keys) | `git.commit.*`, `git.worktree.*`, `harness.parallel.*`, `machine.*` |
+
+**Limits.** Both overlays can narrow `sandbox` and lower `budget.max_usd`, `budget.max_tokens_fallback` and `budget.max_plan_points`.
+A state can widen the machine's settings back to your limits.
+`machine check` and `machine run` refuse wider settings before execution and name the offending overlay, key, values and remedy.
+Use `agent6 --config ops.toml machine run <file>` for grants you want to keep out of ordinary runs.
+
+| Sandbox key | Allowed in an overlay |
+|---|---|
+| `extra_read_paths`, `extra_write_paths` | at or below your grants by real path (no symlinks out), writes only under write grants |
 | `tool_paths` | folders at or below one of your `tool_paths`, `extra_read_paths` or `extra_write_paths`, compared by real path |
 | `extra_device_paths` | a subset of your list, entry for entry |
 | `hosts` | each host or domain must be covered by your list: `.example.org` covers `.docs.example.org`, but `example.org` does not cover `.example.org` |
@@ -549,31 +463,3 @@ A state may raise its cap back to the operator's limit.
 | `pass_env` | your exact list, in the same order |
 | `protect_git`, `protect_workspace`, `home` | yours, or a tighter value (`on` over `auto` over `off`; `tmp` over `auto` over `cache` over `host`); `protect_git` is compared by what it resolves to, so `git.control = "model"` under your `auto` is wider |
 | `memory_limit_mib` | a cap no larger than yours; any value when you set none |
-
-- the ceiling is your regular config, so a grant a state needs is a grant a plain run under that config gets too; `agent6 --config ops.toml machine run <file>` keeps it to the machine
-
-## Execution semantics
-
-A workflow routes on its recorded step outcome.
-For child tasks within a run, see [child dispatch](usage.md#worktrees-and-parallel-attempts) and [stopping a parent](usage.md#follow-and-steer-a-run).
-For a machine, use [`machine stop`](cli.md#machine-commands) to park it.
-[Command results and cleanup](formats.md#executionjobs) are separate from a workflow's terminal status.
-
-### Persistence layout
-
-An instance mirrors the per-run layout under the per-repo state dir, out of the workspace: `<state-dir>/machines/<machine-id>/`.
-Its `data/` is writable scratch (`$AGENT6_MACHINE_DATA_DIR`).
-How many snapshots and state logs stay: [`[machine]`](config.md#machine).
-
-`machine run` records the bundle under the instance dir at first run and refuses a continuation whose bundle drifted from the recorded bytes.
-A live instance runs the logic it recorded; an edit takes effect on a new instance.
-
-`agent6 machine run <file> --restart` archives a stopped instance and starts a fresh run:
-
-- the instance directory moves whole to `<state-dir>/<machine-id>.archived-<UTC time>`, beside `machines/`
-- a machine restarts once HEAD holds its chain: until then the fresh-instance refusal names the merge and the discard, and the instance stays in place
-
-### Idempotency and crash recovery
-
-- the crash window is side-effect-done to StepEvent-on-disk: a kill there loses the fact and the step re-runs on resume
-- the posture is at-least-once: a `tool` with an external side effect must be idempotent (the examples move a file or write `$AGENT6_MACHINE_DATA_DIR`, so a re-run is a no-op)
