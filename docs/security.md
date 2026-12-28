@@ -260,8 +260,9 @@ No proof covers:
 At a release or by hand, the [proofs workflow](https://github.com/agent6-dev/agent6/actions/workflows/proofs.yml) runs these commands on GitHub:
 
 ```bash
-# On Linux x86_64 with glibc 2.34 or later, rustup, curl, git, a C compiler, about 14 GB of disk
-# and 6 GB of memory; from the checkout, with a folder of your choice for DIR.
+# On Linux x86_64 with glibc 2.34 or later, rustup, curl, git, a C compiler,
+# about 14 GB of disk and 6 GB of memory; from the checkout, with a folder of
+# your choice for DIR.
 docs/sandbox/install.sh DIR
 docs/sandbox/extract.sh DIR
 docs/sandbox/check-proofs.sh DIR
@@ -286,7 +287,7 @@ docs/sandbox/facts.sh DIR
 - A write grant that holds one of agent6's private directories below its first level warns: a command can rename the folder above it, and a later run then shows the directory or loads another config.
   A link in the workspace on the way to one of these directories warns too.
 - Every directory under the state base is created `0700`.
-- The agent process itself reads `AGENTS.md` and the manifests the verify inference uses, and their text reaches the provider.
+- The agent process itself reads `AGENTS.md` and the manifests it infers the verify command from, and their text reaches the provider.
 - **Repo memory** is a prompt-injection persistence channel: the rendered index joins the system prompt of later runs on the same repo.
   Files are freely editable, so a hostile write can erase earlier memories.
 
@@ -301,20 +302,23 @@ docs/sandbox/facts.sh DIR
   A setuid bit planted through `openat2` is local root for whoever runs it outside the jail.
 - A run does not start from an agent6 installed inside its workspace: a jailed command can rewrite that install.
   A `PYTHONPATH` entry inside the workspace is not checked.
-- An AGENTS.md `## Setup command` block is repository content, so a repository can state the command.
+- A repository can state a worktree's setup command, as `## Setup command` in its AGENTS.md.
 - Do not grant all of your host `~/.cargo` for its cache: it can contain registry credentials.
 
 ```bash
-# Rust: grant the rustup toolchain, and the registry when the crate has dependencies.
+# Rust: grant the rustup toolchain, and the registry when the crate has
+# dependencies.
 agent6 config add sandbox.extra_read_paths /home/you/.rustup
 agent6 config add sandbox.extra_read_paths /home/you/.cargo/registry
 
-# A worktree's setup command has no route out on the default network, so it has to work offline.
-# For uv, share one HOME and its tool cache in this repository, and fill it once over the network:
-# net.toml sets home = "cache" and network = "host" under [sandbox].
+# A worktree's setup command has no route out on the default network, so it has
+# to work offline. For uv, share one HOME and its tool cache in this repository,
+# and fill it once over the network: net.toml sets home = "cache" and
+# network = "host" under [sandbox].
 agent6 config set --repo sandbox.home cache
 agent6 --config net.toml exec --new -- uv sync --reinstall --link-mode=copy
-agent6 config set --repo git.worktree.setup_command '["uv", "sync", "--offline", "--link-mode=copy"]'
+agent6 config set --repo git.worktree.setup_command \
+  '["uv", "sync", "--offline", "--link-mode=copy"]'
 ```
 
 ## Network
@@ -382,7 +386,7 @@ The Git page's **Fetch** connects wherever the remote's URL points with the oper
 | under `none` | on the host |
 | only through a write grant, or never | on the host |
 
-Under `none` nothing confines an import's sending side.
+A child's or machine's clone sends its commits from its own jail; under `none` nothing confines that git.
 
 - In a linked worktree, commands get the repository git directory read-only, regardless of `protect_git`.
   `agent6 run`, `plan`, `ask` and `resume` refuse a write grant at or inside it; `exec --new`, `mcp serve` and `machine run` do not.
@@ -399,7 +403,7 @@ Under `none` nothing confines an import's sending side.
 - Secrets are absent from transcripts, redacted in `config show`, and masked from the jail under `full`.
 - Child processes inherit no provider keys.
   With no jail, other credentials in the environment reach the command, including when `auto` resolves to `none`.
-- A sign-in's grant is sent only while its binding matches the entry's transport and issuer settings.
+- agent6 sends a provider sign-in's token only while that entry's transport and issuer settings are unchanged.
 - A value passed to `config set --secret` can remain in shell history and the process list.
 - Keep credentials out of arguments, summaries, answers and session speech.
   Other sessions in the project can read them.
@@ -440,7 +444,7 @@ There is no TLS: anyone on the network path can read the secret and token.
 | Live preview key (random, 256-bit) | Read scoped files and submit a form proposal where allowed, never save a file or grant access |
 
 - Local processes and commands sharing the host network can reach the listener.
-- Anyone who can read the printed secret, the variable or the flag can sign in.
+- Anyone who can read the printed secret, `AGENT6_WEB_SECRET` or `--secret` can sign in.
   There is no rate limit or lockout against guessing.
 - DNS rebinding remains a network-layer risk: a rebound page without a token can reach public routes and try secrets at sign-in.
 - **Run scripts…** in a preview requires confirmation for each open page.
@@ -450,21 +454,21 @@ There is no TLS: anyone on the network path can read the secret and token.
 
 ## Parallel children
 
-- Every work child is an ordinary run on its own clone, its own jail per `sandbox.isolation`, its own `run_commands` policy.
+- Every work child is an ordinary run on its own clone, with its own jail.
 - The parent can select a different configured provider.
   `sandbox.network` does not restrict the task or code the child sends to that provider.
 
 ## State machines
 
-- A granted state can copy what it reads to the blackboard, the data dir, the jail's `HOME` or a commit, where a later state reads it.
-- Inside any machine's bounds its commands run with no approval, and under `none` nothing holds.
+- A state with a grant can copy what it reads to the blackboard, the data dir, the jail's `HOME` or a commit, where later states read it.
+- A machine's `tool` states run with no approval, and under `none` with no bounds.
 
 ## Containers
 
 - Commands can reach writable host mounts, runtime sockets and credentials exposed by the container or its environment.
 - One session's commands reach the worktrees of the others.
-- Installation trusts the selected binary and target utilities.
-- Discovery's host runtime CLI has the operator's authority, including daemon socket access.
+- Installing the launcher trusts the selected binary and the container's utilities.
+- The [`container.runtime`](config.md#container) CLI runs on the host with your authority, including daemon socket access.
 
 ## Skills
 
@@ -526,12 +530,12 @@ A fixed set of modules also shells out directly, each with fixed argv; `tests/se
 - Source highlighting loads grammars only from the language pack's default cache and never reads a `language-pack.toml` in the checkout, so a checkout cannot name a native library for the web UI's process to load (GHSA-2r66-mx56-cpj6).
 - `agent6 exec` writes the terminal unscrubbed, so `agent6 exec cat FILE` prints whatever control sequences a model-written file holds.
 - A mask hides a path, not content already in git: `git show HEAD:<file>` and child or machine clones have tracked bytes.
-- A driver written into `.git/config` between agent6's listing and its git command runs where that git runs, and in a reviewed submodule that can be the host.
+- A driver written into `.git/config` between agent6's listing of drivers and its git command runs where that git runs, and in a reviewed submodule that can be the host.
 - Under `backend = "claude_code"` the model runs inside the operator's installed Claude Code binary, unjailed, as the operator, with every built-in tool off.
   Claude Code applies managed settings.
   It adds the account email to the first user message of every conversation and has no switch for it.
   agent6 scrubs the email only from returned text, never from tool inputs.
-- In a devcontainer the XDG state base is lost on rebuild.
+- In a devcontainer the state base is lost on rebuild.
 - In a Docker or Podman container with default flags, `full` `sandbox.isolation` is unavailable (measured 2026-12-25 with Docker 29.1.3 and Podman 5.7.0).
 
 These `--security-opt` flags allow `full`:
@@ -543,4 +547,4 @@ These `--security-opt` flags allow `full`:
 | rootless Podman | `'unmask=/proc/*'` |
 | Docker or rootful Podman on Ubuntu | also `agent6 system apparmor install` on the host, or `kernel.apparmor_restrict_unprivileged_userns` at 0 |
 
-Each flag turns off a protection of the container itself for every process in it.
+Each flag turns off a protection of the container for every process in it.
