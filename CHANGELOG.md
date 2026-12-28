@@ -213,6 +213,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - The CLI, TUI and web approval prompts label standing answers "for this session".
 - MCP tools send the model static images within `read_file`'s limits and report each image they leave out.
 - `agent6 connect mcp.NAME` uses `mcp.servers.NAME.startup_timeout_s` (10 seconds by default) per request and exits 1 on an HTTP error.
+- `agent6 connect --status [NAME]` exits 2, not 0, when it cannot read the config or `secrets.toml` or when provider NAME is not configured; a failed live check still exits 0.
 - On Anthropic, `providers.<name>.extra_body.max_tokens` overrides each worker turn's base cap: the listed output limit or 32,000 tokens without one (65,536 on metric runs until two empty-turn nudges per streak).
 - On `responses`, agent6 no longer sends an output cap, even for `compaction.summary_max_tokens`.
   `providers.<name>.extra_body.max_output_tokens` caps every call.
@@ -230,6 +231,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - **Breaking:** agent6 keeps no file of your answers and no longer reads or sends `decisions.md` in the state folder.
   Put rules that should apply to later sessions in `AGENTS.md`.
   `agent6 memory decisions` and the journal events `decision.recorded`, `decision.unrecorded` and `nudge.memory_flip` are gone.
+- **Breaking:** `agent6 unpack` refuses a 0.0.47 pack that lists `repo/decisions.md`, and `agent6 pack` refuses that pack or a `pack-base.json` in the state folder that lists it: remove the entry, and the file from the pack.
 - **Breaking:** delete `harness.memory_advisory` from the config.
   A passing verify no longer prompts the model to save a memory.
 - **Breaking:** `agent6 run --decompose` is gone.
@@ -348,8 +350,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - `agent6 pack` and `agent6 unpack` warn in a project inside another git checkout.
   `unpack` warns before it asks.
 - A start checks the linked worktree's own `.agent6/` and refuses commands if it cannot inspect `.agent6/`.
-- Under `full`, `sandbox.protect_git = "on"` refuses a write grant from another checkout over the repository or into its git directory.
-  `"auto"` warns with `git.control = "agent6"`.
+- Under `full`, `sandbox.protect_git = "on"`, or `"auto"` with `git.control = "agent6"`, refuses a write grant from another checkout over the repository or into its git directory.
 - Where jailed commands can write `.git`, a start copies shared git object files and refuses symbolic links in the object store.
 - When agent6 has recorded that commands could write a repository's `.git`, local clones and fetches use the source's git jail where it applies.
   `git.backend = "gitoxide"` refuses a clone, fetch or linked worktree that needs that jail.
