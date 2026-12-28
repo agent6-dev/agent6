@@ -46,9 +46,9 @@ Ask for a test at 32°F, read the session review and fork the run.</figcaption>
 
 ## Set what it can touch
 
-You set the file access, and agent6 runs the model's commands in a Linux sandbox that applies it.
-Under `full` isolation, the sandbox also applies the network access you set and hides agent6's secrets file.
-By default, commands run without asking under `full` isolation, unless they share the host's network, and ask for approval everywhere else.
+You set the files and the network that the model's commands can reach, and agent6 runs them in a Linux sandbox that applies both and hides agent6's secrets file.
+By default, commands in that sandbox run without asking.
+On a host that cannot provide it, agent6 warns and asks before each command.
 [Security model](security.md)
 
 </div>
@@ -56,15 +56,18 @@ By default, commands run without asking under `full` isolation, unless they shar
 
 ```text
 $ agent6 check sandbox
+  commands:  auto-approved (sandbox.run_commands = auto)
+  network:   session (sandbox.network = auto): the run's own network, no route off this machine
   jailed commands (run_command, the verify gate, the metric command):
-    --           /  (denied except the paths below)
+    --           /  (empty except /proc, /dev and the paths below)
     rw           …/acme-temps  (workspace)
     rw           …/build-cache  (sandbox.extra_write_paths)
+    --           …/config/agent6  (hidden)
     ro           …/datasets  (sandbox.extra_read_paths)
     ro  system   /usr
 ```
 
-<figcaption markdown>`agent6 check sandbox` on a host that resolves to `partial` isolation, trimmed: the workspace, one folder granted for writing and one for reading.</figcaption>
+<figcaption markdown>`agent6 check sandbox`, trimmed: the approval and the network of commands, then the workspace, one folder granted for writing, agent6's hidden config folder and one folder granted for reading.</figcaption>
 </figure>
 </div>
 
