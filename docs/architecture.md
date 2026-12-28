@@ -1,12 +1,9 @@
 <!-- Generated from docs/architecture_template.md by docs/gen_diagrams.py; edit that, then regenerate. -->
 # Architecture
 
-What an operator sees is in [Usage](usage.md), every setting in [Configuration](config.md), the threat model in [Security](security.md), and the saved formats in [Formats](formats.md).
-
 ## Layering
 
-The layers are `ui -> app -> harness -> tools -> sandbox`.
-A layer imports only the layers below it.
+Each layer imports only from lower layers and shared packages.
 
 ```mermaid
 graph TD
@@ -21,12 +18,9 @@ graph TD
     n_tools --> n_sandbox
 ```
 
-- An edge means "imports from".
-- A dashed edge would mark an import that climbs the stack.
-- `harness` is the loop plus every primitive it calls in a turn.
-- `app` composes executions into lifecycles.
-- Any layer may also import the shared packages and modules: `budget`, `budget_children`, `budget_summary`, `budget_usage`, `child_env`, `child_records`, `config`, `context`, `credit_usage`, `directive`, `errors`, `evidence`, `grammar`, `graph`, `host_path`, `installs`, `journal_tail`, `json_input`, `json_shape`, `kinds`, `llm_json`, `machine`, `mcp`, `media`, `models`, `name_rule`, `net_safety`, `operator_input`, `pack`, `pack_manifest`, `path_safety`, `paths`, `portable`, `prompts`, `providers`, `review_records`, `sessions`, `task_text`, `terminal`, `token_usage`, `unicode_text`, `vcs`, `viewmodel`, `words`.
-- [tach](https://docs.gauge.sh/) records every edge in [tach.toml](https://github.com/agent6-dev/agent6/blob/master/tach.toml).
+- Dashed edges mark upward imports.
+- Shared packages and modules: `budget`, `budget_children`, `budget_summary`, `budget_usage`, `child_env`, `child_records`, `config`, `context`, `credit_usage`, `directive`, `errors`, `evidence`, `grammar`, `graph`, `host_path`, `installs`, `journal_tail`, `json_input`, `json_shape`, `kinds`, `llm_json`, `machine`, `mcp`, `media`, `models`, `name_rule`, `net_safety`, `operator_input`, `pack`, `pack_manifest`, `path_safety`, `paths`, `portable`, `prompts`, `providers`, `review_records`, `sessions`, `task_text`, `terminal`, `token_usage`, `unicode_text`, `vcs`, `viewmodel`, `words`.
+- [tach](https://docs.gauge.sh/) tracks the edges in [tach.toml](https://github.com/agent6-dev/agent6/blob/master/tach.toml).
 
 ## Packages
 
@@ -105,10 +99,11 @@ graph TD
 
 ## The run lifecycle
 
-- `run_task` in `app/run.py` composes a run's stages, and `resume_task` in `app/resume.py` a resume's.
-- The steps both take before the execution body live in `app/session/prepare.py`, with `hold`, the one teardown both end in.
-- The body both share is `run_execution` in `app/execution.py`.
-- `end_auto_stash` is last because `hold` runs it on every exit path.
+| Stage | Owner |
+|---|---|
+| Start or resume | `app/run.py:run_task` or `app/resume.py:resume_task` |
+| Shared preparation and teardown | `app/session/prepare.py` (`hold` ends with `end_auto_stash` on every exit) |
+| Execution | `app/execution.py:run_execution` |
 
 ```mermaid
 graph TD
@@ -151,21 +146,13 @@ graph TD
 
 ## A run
 
-- A run is one conversation: a system prompt that states the rules in force, one model driving tool calls, a harness around it.
-- The harness dispatches the tools, snapshots the state and meters the budget.
-- Multi-step work is the next tool call in the same conversation: no planner-to-worker handoff, no separate reviewer by default.
-- `harness/loop.py` starts or resumes the session and owns its cached services.
-- `harness/loop_opening.py` builds the opening conversation and seeds the task graph.
-- `harness/loop_drive.py` drives the turns, calls the model and checks for operator requests between turns.
-- `harness/loop_prepare.py` adds notices, handles compaction and checkpoints the conversation before the call.
-- `harness/loop_tools.py` dispatches tool calls and runs the verify, commit, metric and review steps.
-- The advisors (`guards`, `metric_rules`, `quiet_turns`) and the finish gates (`finish_gates`) run in a declared order.
-- `harness/loop_advice.py` builds the turn context and applies the advisors' answers and gate refusals.
-- A run ends through `finish_session` in run mode and `finish_planning` in plan mode.
-- Ask mode has neither and ends on its final prose.
-- `harness/loop_finish.py` checks stops, hands over queued work and records how the run ended.
+One model drives tool calls in one conversation under the system prompt.
+The harness (`harness/loop.py` and `loop_*.py`) dispatches calls, saves snapshots and meters usage.
 
-After a finish passes the gates, `loop_finish.handover` applies pending operator requests before checking for queued work:
+- Multi-step work stays in that conversation without a planner handoff or, by default, a separate reviewer.
+- Advisors (`guards`, `metric_rules`, `quiet_turns`) and finish gates (`finish_gates`) run in declared order.
+- Run mode finishes with `finish_session`, plan with `finish_planning` and ask with final prose.
+- After the gates pass, `loop_finish.handover` applies operator requests before checking for queued work.
 
 ```mermaid
 flowchart TD
@@ -187,97 +174,112 @@ flowchart TD
 
 ## Snapshots
 
-- `loop_state.json` is rewritten before each model call and again after the turn's tool results land (`loop_resume.save_resume_snapshot`).
-- Only the pre-call write also writes `checkpoints/<NNNN>.json`, so `fork --at-turn N` has one meaning.
-- `agent6 resume` rehydrates from `loop_state.json`, and `agent6 fork --at-turn N` materializes the matching checkpoint.
-- A resume after a stop or a crash during dispatch runs none of that turn's calls again.
-  The model gets the results that returned, and one line for each other call saying it was interrupted.
+`loop_resume.save_resume_snapshot` writes `loop_state.json` before the worker call and after tool results.
+Only the pre-call write creates the numbered checkpoint.
+
+| [Action](usage.md#resume-and-fork) | Source |
+|---|---|
+| Resume | Latest snapshot and returned results from any interrupted dispatch, marking other calls interrupted without repeating them |
+| `fork --at-turn N` (`app/fork.py`) | Checkpoint N in a new session, leaving the source intact (run forks take only committed bytes) |
+| `/undo` | Fork in the same checkout |
 
 ## Verification
 
-- `harness/verify/gate.py` schedules automatic verification according to `models.worker.verify`.
-- The harness's run goes through the same dispatcher path as the model's `run_verify_command`, approvals included.
-- In a plain run, after a green verify or an editing step, `models.worker.settled_notice_after_turns` (off by default) idle turns draw one nudge saying `finish_session` ends the run; progress or a command restarts the count.
-- `evidence.VerificationEvidence` records each attempt with its command, scope, before and after trees and outcome.
-- A pass covers the final tree only when both observations and the end tree match.
-- [Verification](usage.md#verification) and [`[harness.verify]`](config.md#harnessverify) state what each setting does.
+- `harness/verify/gate.py` schedules [automatic verification](usage.md#verification) under `models.worker.verify` through the same dispatcher and approvals as `run_verify_command`.
+- `evidence.VerificationEvidence` records each attempt's command, scope, trees and outcome.
+- A pass covers the final tree only if it matches both the before and after trees.
 
 ## Commits and the working tree
 
-- Per-turn commits go through `vcs/git/merge_ops.py`, outside the worker's jail, onto the run's detached chain `refs/agent6/<id>/head` (`harness/run_chain.py`, `harness/run_checkpoint.py`).
-- Git runs from the agent's own process, so the read-only bind of `.git` stops the worker without stopping the harness's commits.
-- Where the worker's commands can write `.git`, agent6's git runs in that checkout's own jail.
-- Each commit is staged through a temp index, so the operator's HEAD never moves during a run.
-- A turn the gate judged green commits as verified, and every other editing turn commits as a checkpoint.
-- Files untracked at start are the operator's: the run records them in `untracked-at-start` and never commits them.
-- Uncommitted changes to tracked files follow `[git].dirty_tree` at a run's start and on a resume (`app/resume_tree.py`).
-- `app/resume_chain.py` decides where a resumed run's chain continues from after a merge.
-- [Git](security.md#git), [`[git]`](config.md#git) and [Resume and fork](usage.md#resume-and-fork) state the rules.
+Under [agent6 control](config.md#git), `harness/run_chain.py` and `run_checkpoint.py` commit through `vcs/git/merge_ops.py` on `refs/agent6/<id>/head`.
+[agent6's git](security.md#git) uses a temporary index and leaves HEAD in place.
+
+- Editing turns commit as verified on a passing gate, otherwise as checkpoints.
+- The run excludes [initially untracked files](#session-state-on-disk) from commits.
+- `git.dirty_tree` governs tracked edits on start and resume (`app/resume_tree.py`).
+- `app/resume_chain.py` picks the continuation point after a merge.
 
 ## The curator and its locks
 
-- An in-process `GraphCurator` (`graph/curator.py`) owns the task graph: `graph.jsonl`, `graph/**/*.md` and `cursor.json`.
-- The agent constructs one curator per run.
-- The worker, the planner and the operator's steering all mutate through it.
-- Every mutation validates against a pydantic schema before it applies.
-- Two live curators would cache the graph independently and lose the first writer's parent-child links.
-- `run`, `resume` and `fork` take a single-writer flock on `<session-dir>/worker.lock`, and a second process refuses.
-- A crashed writer releases on death, so a resume after a crash never blocks.
-- A per-mutation flock on the session dir guards a concurrent `fork`'s read of the graph.
-- One live run-mode worker per checkout is the level above: a flock on `<state-dir>/locks/<checkout-id>.lock` (`sessions/lock.py`).
-- A second `agent6 run` parks: the manifest keeps its task, pins, standing goal and parallel tasks (`parked`), and `agent6 resume ID` starts it once the checkout is free.
-- Plan and ask expose no edit tools and spawn freely.
-- A run's children work in isolated clones.
+One in-process `GraphCurator` (`graph/curator.py`) per run validates each worker, planner or operator change against a pydantic schema.
+Two writers with separate caches could lose parent-child links.
 
-The graph is a side store: it never picks the next tool.
+| Flock | Guards |
+|---|---|
+| `<session-dir>/worker.lock` | One writer per session, released on process death (`run`, `resume` and `fork` refuse a second writer) |
+| Session directory, per mutation | A concurrent fork's read of the graph |
+| `<state-dir>/locks/<checkout-id>.lock` (`sessions/lock.py`) | One run-mode writer per checkout (plan and ask have no edit tools) |
 
-- `add_task` and `update_task` write it, with cycle-checked `depends_on` edges, and `list_tasks` reads it back.
-- A run starts with the opening job, the root task, `in_progress`.
-- `/task`, `/standing` and `run --standing` add children that depend on the root.
+A second run on the checkout parks with its task, pins, standing goal and parallel tasks in the manifest until [resume](usage.md#resume-and-fork).
+
+- `add_task` and `update_task` check `depends_on` edges for cycles.
+- `list_tasks` reads the graph, which never picks a tool.
+- The root starts `in_progress` and `/task`, `/standing` and `run --standing` add children that depend on it.
 
 ## Compaction
 
-- The driving route reports what its endpoint does with history (`provider_types.EndpointCompaction`).
-- `harness.compaction.driver.default_strategy` picks `driver.Endpoint` or `driver.Tiered` once per execution.
-- Both strategies use the same size, manual and idle triggers.
-- Both strategies handle `/clear` locally before the next worker call, ahead of cold-start and summary checks.
-- `Tiered` replaces eligible tool results with placeholders and restarts from a summary when the conversation outgrows the [compaction limits](config.md#compaction).
-- `Endpoint` leaves earlier messages intact and asks the endpoint to clear results or write the summary.
-- After a [length refusal](usage.md#compaction), `harness/loop_drive.py` retries the worker request at most once per turn, only if a local restart shortens the conversation.
-- The task graph survives a restart: the current task re-surfaces.
-- `/pin <text>` survives every restart word for word, under a 4000-character total cap.
-- [Compaction](usage.md#compaction), [Anthropic Messages](providers.md#anthropic-messages) and [`[compaction]`](config.md#compaction) state the behaviour.
+`harness.compaction.driver.default_strategy` selects once per execution from the route's `EndpointCompaction`.
+
+| Strategy | Above [`drop_at_chars`](config.md#compaction) | Summary |
+|---|---|---|
+| Local (`Tiered`) | Replace eligible results with placeholders | Restart from a local summary |
+| [Signed](providers.md#anthropic-messages) (`Endpoint`) | Ask the endpoint to clear the oldest eligible results, leaving local messages intact | Ask the endpoint for a summary block |
+
+Clearing more results costs a cache miss from the first newly cleared result onward.
+On resume without signed compaction, the summary becomes a text notice.
+
+| Trigger for either strategy | Rule |
+|---|---|
+| [Manual summary](usage.md#compaction) | At least four messages |
+| Size | At least four messages and context including the prefix above `summarize_at_chars` |
+| Size or [idle](config.md#providersname) after a restart | Context must also reach 1.25 times the post-restart size |
+| Worker request too long | `harness/loop_drive.py` retries at most once per turn, only if a local restart shortens the conversation |
+| `/clear` | Local before the next worker call, ahead of cold-start and summary checks |
+
+The task graph and pins survive a restart, with the current task back in view and pins verbatim (4,000 characters total).
+
+**Anthropic Messages.** HTTP 401, 402, 403 and 429 prevent [fallback to the helper](providers.md#anthropic-messages).
+So do fatal provider errors other than media input errors.
+
+| Output | Token cap unless `extra_body.max_tokens` overrides it |
+|---|---|
+| Worker | Listed model limit or 32,000 if unlisted |
+| Opus 5.6 summary | Raise `summary_max_tokens` to at least 16,000 (64,000 at `xhigh` or `max`) or the thinking reserve plus 8,192 if larger |
+
+- On a signed prefix mismatch with enabled or adaptive thinking, agent6 retries with `prefix_mismatch_behavior = "drop_block"`, even under local compaction.
+  The retry setting lasts for that model and conversation through this execution.
+- An explicit `extra_body.thinking.block_binding.prefix_mismatch_behavior` stands.
+- `/clear` drops thinking signed for discarded history and logs a warning.
+  With `prefix_mismatch_behavior = "error"`, signed thinking in the unread tool turn prevents the clear.
 
 ## Memory and skills
 
-- Repo memory is one fact per markdown file under `<state-dir>/memory/`, with an index rendered from each file's first non-empty line (`context/memory.py`).
-- The worker writes through the ordinary edit tools under a narrow grant, in-process only.
-- The jail never mounts the store.
-- Run mode writes, and plan and ask read.
-- `<state-dir>/memory-use.json` records each fact's writes and reads, and `agent6 memory list` prints it.
-- When skills are on, `context/skills.py` discovers them once at execution start.
-- The prompt of every execution of a run includes the text of `always` skills and an index of other enabled skills.
-- `tools/skill_folders.py` prepares read-only skill grants when the jail starts.
+- `context/memory.py` indexes `<state-dir>/memory/` by each fact's first nonempty line, one Markdown file per fact.
+- The [file tools](security.md#file-access) read memory in run, plan and ask and write in run only, without a jail mount.
+- `<state-dir>/memory-use.json` tracks reads and writes for `agent6 memory list`.
+- When enabled, `context/skills.py` discovers skills at execution start and `tools/skill_folders.py` prepares read-only grants at jail startup.
 
 ## Tool dispatch
 
-- Every tool call passes the same gates: audit events wrap it, the mode backstop refuses an out-of-surface name, MCP calls take an approval, and the handler table routes the rest by name.
-- `tools/schema.py` is the fixed tool surface, and `harness/toolset.py` picks the subset each mode exposes.
-- `tools/dispatch.py` owns routing, approvals, verification evidence and the jail session lifecycle.
-- `app/session/mcp_roster.py` selects the MCP servers for one execution.
-  The roster keeps a rejected editor entry's position, transport and reason without its launch data.
-  The dispatcher reads each running server's approval policy from the spec `MCPManager` started it with.
-- `tools/mcp_client.py` owns the state of each MCP connection and the process for each stdio server.
-  `tools/mcp_wire.py` exchanges messages over stdio or HTTP using that state.
-  Both transports use `mcp/redaction.py` to remove each server's private inputs from [MCP replies](security.md#mcp).
-  `tools/mcp_handshake.py` negotiates the revision and keeps the request deadline across retries.
-  `tools/mcp_calls.py` lists tools and shares one call deadline across continuations and roster refreshes.
-- Each built-in routes to its family function with a frozen `ToolContext` and the raw arguments.
-- Commands and verification share the [execution target](#execution-targets).
-  File tools resolve paths on the host through the workspace boundary.
-- Under `partial` and `none`, commands share a private `TMPDIR` named `agent6-<session>-*` in the system temp dir (`command_temp` in `tools/policy.py`).
-- Under `full` the jail's own tmpfs `/tmp` is the run's.
-- Command streams lose terminal escape sequences before their size caps (`terminal.py`).
+`harness/toolset.py` selects each mode's tools from `tools/schema.py`.
+`tools/dispatch.py` audits calls, enforces the mode, checks approvals and owns verification evidence and the jail session.
+
+| Call | Path |
+|---|---|
+| Built-in | Family function with a frozen `ToolContext` and raw arguments |
+| File | Host path resolution within the [file boundary](security.md#file-access) |
+| Command or verification | Same [execution target](#execution-targets), terminal escapes stripped before output caps (`terminal.py`) |
+| MCP | Approval policy of the running server, from its start spec |
+
+Under `partial` and `none`, a run's commands share a `TMPDIR` named `agent6-<session prefix>-*` (`tools/policy.py:command_temp`).
+
+| [MCP](mcp.md) owner | Responsibility |
+|---|---|
+| `app/session/mcp_roster.py` | Per-execution server selection, rejected editor entries by position, transport and reason without launch data |
+| `tools/mcp_client.py` | Connection state and stdio processes |
+| `tools/mcp_wire.py`, `mcp/redaction.py` | Stdio and HTTP messages, private inputs removed from [replies](security.md#mcp) |
+| `tools/mcp_handshake.py` | Revision negotiation, one deadline across retries |
+| `tools/mcp_calls.py` | Tool listing, one call deadline across continuations and roster refreshes |
 
 ```mermaid
 graph TD
@@ -296,82 +298,83 @@ Built-in tools: `agent6_docs`, `read_file`, `apply_edit`, `apply_patch`, `run_ve
 
 ## Execution targets
 
-- `prepare_local_execution` in `app/session/runtime.py` resolves the local policy and opens its command session before gate inference or any workspace command.
-- Setup, baseline verification, model commands and later verification use that one session.
-- `tools/policy.py` owns permission and grant assembly, and `tools/target_policy.py` resolves local controls, networking and HOME.
-- `sandbox.isolation = "container"` runs commands in a dev container: `sandbox/container.py` discovers it (`discover`) and installs the launcher through its exec prefix (`prepare`).
-- The run whose own start made the container appear owns it, and every other run is a borrower.
-- [Sandbox](security.md#sandbox) and [Containers](security.md#containers) state what each target enforces.
+- `app/session/runtime.py:prepare_local_execution` opens one local session before gate inference or workspace commands.
+  Setup, baseline verification, model commands and later verification share it.
+- `tools/policy.py` assembles permissions and grants.
+- `tools/target_policy.py` resolves local controls, network and HOME.
+- For [containers](security.md#containers), `sandbox/container.py` discovers the target and installs the launcher through its exec prefix.
+  Only the run whose start created the container owns it.
 
 ## Jail supervisor protocol
 
-- `sandbox/jail_session.py` owns one serving launcher per run, over local and container process transports.
-  Local macOS sessions use the [native supervisor](installation.md#platforms) through the same `spawn_launcher` and `JailSession.connect` handshake as local Linux sessions.
-  Preparation failure stops execution with the launcher's error; no other runner takes over.
-- `jail/src/main.rs` reads the policy and dispatches commands.
-- `jail/src/linux/` prepares the Linux session.
-- `jail/src/session.rs` owns its newline-delimited JSON protocol on stdin and stdout.
-  One nonblocking reader owns stdin even during a foreground command; only the serve loop writes responses to stdout.
-- After setup the launcher sends `{"ready":true,"protocol":5,"instance":"<32 hex digits>","spawn":false}`.
-- Python refuses malformed readiness or another protocol version before it sends a command.
-- Each `run`, `background`, `status`, `read`, `stop`, `probe` or `mapping` request carries a positive, increasing `id`.
-- Its one response carries the same `id` and the readiness `instance`.
-- Only one request is active at a time.
-- `{"kind":"cancel","id":N}` has no response of its own and applies only to the active request with that id.
-- EOF stops the foreground command without waiting for its deadline or handing it back, then ends the session and its background jobs.
-  Malformed input also stops the active job before shutdown (see [job ownership](#jail-job-ownership)).
-- `sandbox/jail_protocol.py` frames requests and responses and drains launcher stderr independently, keeping its last 64 KiB so diagnostics cannot block a response.
-- Foreground and background commands get `/dev/null` on stdin and separate stdout and stderr pipes.
-  They inherit neither protocol streams nor private job channels.
+`sandbox/jail_session.py` uses one serving launcher per run over a local or container transport.
+Local Linux and [macOS](installation.md#platforms) share the `spawn_launcher` and `JailSession.connect` handshake.
+Preparation failure stops execution with the launcher's error.
 
-On Linux a spawn starts one command on the caller's own descriptors.
+| Component | Responsibility |
+|---|---|
+| `jail/src/main.rs`, `jail/src/linux/` | Policy and dispatch, Linux session setup |
+| `jail/src/session.rs` | Newline-delimited JSON, one nonblocking stdin reader even during foreground commands, only the serve loop writes stdout |
+| `sandbox/jail_protocol.py` | Frame requests and responses, drain stderr independently and retain the last 64 KiB |
+| Foreground and background commands | `/dev/null` on stdin, separate stdout and stderr pipes, no protocol streams or private job channels |
 
-- On the call's channel, `t` sends the command SIGTERM, and `c` or the channel's end kills it.
-- The command's worker answers with one end frame: `returncode`, `signal`, `timed_out` and `survivors`, or `error` and `survivors`.
-- `sandbox/jail_spawn.py` is the client: a `Spawner` takes calls from many threads and returns an object shaped like `subprocess.Popen` for each.
+| Frame | Rule |
+|---|---|
+| Ready | Protocol version and random `instance` after setup (Python refuses malformed readiness or version mismatch) |
+| Request | One active at a time with a positive, increasing `id`: `run`, `background`, `status`, `read`, `stop`, and on Linux `probe` or `mapping` |
+| Response | One per request, same `id` and readiness `instance` |
+| `{"kind":"cancel","id":N}` | Only the active request with that id, no separate response |
+| EOF | Stop the foreground command without waiting for its deadline or handing it back, then end the session and its jobs |
+| Malformed input | Stop the active job before shutdown |
+
+On Linux, `sandbox/jail_spawn.py:Spawner` takes calls from multiple threads, each with the caller's descriptors and a `subprocess.Popen`-like result.
+
+- On the private channel, `t` sends SIGTERM and `c` or channel closure kills the command.
+- The worker sends one end frame: `returncode`, `signal`, `timed_out` and `survivors`, or `error` and `survivors`.
 
 ### Session network holder
 
-- `SessionNetwork.open` in `sandbox/jail_network.py` starts `agent6-jail --hold-netns`, which makes a user and a network namespace, brings the loopback up, prints `ready` and waits for its stdin to close.
-- `SessionNetwork.open(door=policy)` asks for port 3128 (`proxy.LISTEN_PORT`), receives the socket close-on-exec, and refuses the start unless it is a TCP socket listening on `127.0.0.1:3128`.
-  The listed-hosts proxy (`sandbox/proxy.py`) then serves it on a thread of the agent process, outside the network, until `SessionNetwork.close`.
+`sandbox/jail_network.py:SessionNetwork.open` starts `agent6-jail --hold-netns`.
+The holder creates user and network namespaces, brings up loopback, prints `ready` and waits for stdin to close.
+
+- With `door=policy`, `open` requires a close-on-exec TCP listener on `127.0.0.1:3128` (`proxy.LISTEN_PORT`).
+- The [listed-hosts proxy](security.md#network) (`sandbox/proxy.py`) serves it from an agent thread outside the namespace until `SessionNetwork.close`.
 
 ### Jail job ownership
 
-- `jail/src/session.rs` builds handles from a random instance nonce and the request id.
-- `status`, `read` and `stop` accept no command pid.
-- `jail/src/jobs.rs` starts a worker per job and records status and errors from its private channel.
-- On Linux each worker opens its own list of children as a subreaper before applying filesystem restrictions.
-- A Linux spawn (`jail/src/jobs/spawn.rs`) gets a private subreaper too, which kills what the command left before it writes the end frame.
-- The macOS owner (`jail/src/macos/`) starts a private session and puts the command in its own process group.
-  The worker signals the group before reaping its leader but cannot stop a descendant that left the group.
-- An exit code received in a status or stop response stays authoritative after a cleanup failure or transport loss.
-- No completion response means an unknown outcome, even if the transport exits successfully.
-- [Sandbox](security.md#sandbox) states what cleanup cannot guarantee.
+`jail/src/session.rs` builds handles from the instance nonce and request id.
+`status`, `read` and `stop` take no command pid.
+
+| Owner | Action |
+|---|---|
+| `jail/src/jobs.rs` | Start a worker per job, record status and errors from its private channel |
+| Linux worker | Open its list of children as a subreaper before filesystem restrictions |
+| Linux spawn (`jail/src/jobs/spawn.rs`) | Use a private subreaper to kill remaining processes before the end frame |
+| macOS worker (`jail/src/macos/`) | Start a private session and signal the command's process group before reaping its leader |
+
+- A status or stop exit code stands after [cleanup failure](security.md#sandbox) or transport loss.
+- Without a completion response the outcome stays unknown even if the transport exits successfully.
 
 ## A review
 
-- `harness/review` runs the in-loop panel.
-- `/review [TARGET]` is an ordinary session whose first message is the review instruction: `directive.parse_review` parses it, and `app/review/directive.py` builds the comparison and the message.
-- `agent6 sessions review ID` reviews a finished session's record in one provider call (`app/review/recap.py`), and writes nothing to the repo or the memory.
-- A panel's reviewers are children, dispatched through `harness/parallel/panel.py`.
-- Panel preparation retains the [review target](formats.md#reviewtarget) under `refs/agent6/<session>/review/<base-tree>-<head-tree>`.
-  The ref keeps both trees until the session is removed, even after chain pruning.
-- Retention never moves the operator's index, HEAD, visible branches or run chain.
-- `app.merge.execute_merge` enforces the merge guard for the CLI, the web, the TUI and auto-merge: an open grounded block refuses the merge unless `review.block_on = "none"`.
-- [Review and findings](usage.md#review-and-findings) and [`[review]`](config.md#review) state the behaviour.
+| [Review](usage.md#review-and-findings) | Implementation |
+|---|---|
+| `/review` | Ordinary session with a review instruction from `directive.parse_review` and `app/review/directive.py` |
+| `sessions review` | One provider call in `app/review/recap.py`, no repo or memory writes |
+| Panel | Reviewer children through `harness/parallel/panel.py` |
+| Merge guard | `app.merge.execute_merge` checks `review.block_on` for CLI, web, TUI and auto-merge |
+
+Panel preparation keeps both [target trees](formats.md#reviewtarget) under `refs/agent6/<session>/review/<base-tree>-<head-tree>` until session removal, even after chain pruning.
+Retention leaves the index, HEAD, visible branches and run chain untouched.
 
 ## Parallel runs
 
-Each child runs in its own clone.
+Each [parallel child](usage.md#worktrees-and-parallel-attempts) runs in its own clone.
 
 - The parent supplies the config snapshot, task, pins and remaining budget.
   A reviewer also gets a turn cap and deadline.
 - The child forwards approval requests, waiting questions and usage to the parent.
 - The root handles operator answers, accounts for the whole run and writes to the original repository's branches and memory.
-
-Work starts through `run --parallel`, a composer's `/parallel` slash command, a live `/parallel` steer or the model's `parallel` tool.
-
 - `sessions/child_dispatch.py` writes the dispatch record to `<session-dir>/dispatch/<group>.json` before any child launches.
 - `harness/parallel/recovery.py` settles the dispatches an earlier execution left behind, before a resumed one's first provider call.
 - A dispatch reserves ids, not budget: each child starts under what the parent has left (`BudgetTracker.available`), and its settlement charges its final usage once (`budget_children.settle_child`).
@@ -380,18 +383,18 @@ Work starts through `run --parallel`, a composer's `/parallel` slash command, a 
 - A stopped child never merges by itself.
 - A [child's end](formats.md#childend) records how the child stopped, independently of [what the parent did with its work](formats.md#childmerge).
 - The parent's model marks the task from the report with `update_task`; with no parent model, agent6 marks it from the ranking, the merge and the verify result.
-- Under agent6-owned git, only the sole child or the first-ranked attempt is eligible for an automatic merge into the parent chain.
 - Under `git.control = "model"` every child keeps its ref.
 - A refused import leaves the clone in place.
-- [Worktrees and parallel attempts](usage.md#worktrees-and-parallel-attempts), [Parallel children](security.md#parallel-children) and [`[harness.parallel]`](config.md#harnessparallel) state the behaviour.
+- See [Parallel children](security.md#parallel-children) and [`[harness.parallel]`](config.md#harnessparallel).
 
 ## Session state on disk
 
-- Per-repo state lives outside the workspace at `$XDG_STATE_HOME/agent6/<repo-id>/`, written `<state-dir>` on this page.
-- A session directory is `<state-dir>/sessions/<bucket>/<session-id>/`.
-- The bucket is named for the mode (`kinds.SessionKind.bucket`): `runs/`, `plans/`, `asks/`, `machines/` for `machine create` authoring, and `reviewers/`.
-- Ids are one namespace across every bucket, since every surface addresses a session by bare id.
-- [Carry your state with the workspace](usage.md#carry-your-state-with-the-workspace) covers the temporary `.agent6/` layout.
+`<state-dir>` is `$XDG_STATE_HOME/agent6/<repo-id>/`, outside the workspace.
+Sessions live in `<state-dir>/sessions/<bucket>/<session-id>/`.
+
+- `kinds.SessionKind.bucket` selects `runs/`, `plans/`, `asks/`, `machines/` (authoring) or `reviewers/`.
+- Bare session ids share one namespace across buckets.
+- [Usage](usage.md#carry-your-state-with-the-workspace) covers the temporary `.agent6/` layout.
 
 | File | Holds |
 |---|---|
@@ -410,7 +413,8 @@ Work starts through `run --parallel`, a composer's `/parallel` slash command, a 
 | `outputs/<sha256>.txt` | [saved outputs](security.md#media) named by the SHA-256 of their UTF-8 bytes |
 | `pruned.json` | explicit artifact pruning time, file counts and last transcript sequence |
 | `worker.pid` | the worker process and its execution id, if recorded |
-| `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` also a parent's `answer_child` and the operator's unsent `<id>.draft` ([drafts](usage.md#answer-questions-and-approvals)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
+| `approvals/` | `<id>.answer` for file replies and standing markers by scope (a child's in its run's directory) |
+| `questions/` | `<id>.answer` for file replies including `answer_child`, unsent `<id>.draft` ([drafts](usage.md#answer-questions-and-approvals)) |
 | `frontends/` | one file per front-end registered to answer this run, named for its pid |
 | `review-actions/` | one request and one reply file per finding action (Fix, Resolve, Reopen) a surface put to the run |
 | `queue/` | the operator's queued tasks, standing goal and retirements (`/task`, `/standing`, `/retire`) and a pick of the model or the effort, read at the turn boundary |
@@ -421,33 +425,35 @@ Work starts through `run --parallel`, a composer's `/parallel` slash command, a 
 | `steers/` | the instructions queued behind the steer in flight, one file each in the order sent, which the worker moves into the slot oldest first |
 | `untracked-at-start` | the files the run treats as the operator's (repo-root-relative, NUL-separated): those untracked when it started, plus those that appeared between executions and it cannot show it wrote |
 
-A fork clones a source run's state as of a checkpoint into a new session dir with a new id (`app/fork.py`).
-
-- The source run and the operator's checkout are never mutated, except by `/undo`.
-- A fork is a commit plus the conversation up to that turn: no checkpoint holds uncommitted bytes.
-- [Formats](formats.md) covers the [support levels](formats.md#support-levels) of every saved format.
+[Formats](formats.md#support-levels) gives each record's support level.
 
 ## Machines
 
-- `agent6 machine` runs a journaled reducer ([machine/engine.py](https://github.com/agent6-dev/agent6/blob/master/src/agent6/machine/engine.py)): each impure step's result is validated and appended before the new blackboard replaces the old.
-- A restart after a crash replays the journal and continues from the last completed step.
-- `machine replay` reproduces the same path offline.
-- `machine/journal.py` owns one instance directory, `<state-dir>/machines/<id>/`: the source the run started from, `journal.jsonl`, the snapshots and the single-writer lock.
-- That directory is not the `sessions/machines/` bucket, where `machine create` authoring sessions live.
-- `app/machine/check.py` owns the bundle, config and jail-PATH checks that `machine check`, `test` and the create gate share.
-- [Workflows](state-machines.md) has the spec and the state kinds.
+`app/machine/check.py` checks the [bundle](state-machines.md#bundle-validation), config and command `PATH` for `machine check`, `test` and `create`.
+`machine/journal.py` keeps the recorded bundle, `journal.jsonl`, [snapshots and logs](config.md#machine), single-writer lock and `data/` (`$AGENT6_MACHINE_DATA_DIR`) under `<state-dir>/machines/<id>/`.
+
+| Operation | Rule |
+|---|---|
+| Step | `machine/engine.py` validates and journals the result before replacing the blackboard and routes on the recorded outcome |
+| Continuation | `machine run` refuses to continue if the definition or scripts differ from the recorded bytes |
+| Crash recovery | Resume replays the journal through the last completed step |
+| `machine replay` | Follow the recorded path offline, including the poke payload on the wait's `signal` fact (`WaitFact.payload`) |
+| `machine run --restart` | Move the entire stopped instance to `<state-dir>/<id>.archived-<UTC time>` and start fresh |
+
+- **External effects can repeat.** A crash after an effect but before its step reaches disk makes resume run the step again.
+- If HEAD lacks work on the machine's chain or branch, `--restart` refuses, leaves the instance in place and names the merge and discard commands.
+- [Command results and cleanup](formats.md#executionjobs) are separate from workflow terminal status.
 
 ## Events
 
-- Four front-ends share one headless core: the CLI, the Textual TUI, the browser UI (`agent6 web`) and the ACP agent an editor drives.
-- All four fold the same `logs.jsonl` through `viewmodel` and render their own way.
-- The read side's wire form is what `agent6 attach --json` and the web endpoints emit.
-- `sessions/ipc.py` handles answer files, stop, clear and compact requests.
-- One gate (`tools/operator_prompts.py`, held by the dispatcher) mints the prompt ids and journals every prompt and answer pair, whichever front-end answers.
-- The journal is durable: an append failure on anything but the streaming deltas stops the run (`EventWriteError`), and in-process listeners see an event only after its write landed.
-- Journal append order, not timestamps, orders events.
-- [Formats](formats.md#journal) owns the journal envelope, event names and payload fields.
-- [Exit codes and end reasons](cli.md#exit-codes-and-end-reasons) lists every end, and [Session receipts](usage.md#review-and-findings) the receipt.
+- The CLI, TUI, web and ACP share the `viewmodel` fold of `logs.jsonl` in append order, not timestamp order.
+- `agent6 attach --json` and web endpoints emit the read model's wire form.
+- `sessions/ipc.py` handles file replies, stop, clear and compact requests.
+- `tools/operator_prompts.py` assigns prompt ids and journals prompts and answers across front-ends.
+- In-process listeners see events only after the write.
+  Append failures except for streaming deltas stop the run (`EventWriteError`).
+
+See [Formats](formats.md#journal), [exit codes and end reasons](cli.md#exit-codes-and-end-reasons) and [receipts](usage.md#review-and-findings).
 
 ## Sign-in
 
@@ -462,13 +468,11 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 
 ## Bench and development switches
 
-- `AGENT6_DEBUG=1`: re-raises an unexpected error with its traceback instead of writing a crash-report file, and adds the loop's log to a run's output, on a terminal and in a file.
-
-agent6 also sets markers for its own children:
-
-- `AGENT6_CHILD=1`: a child of a session (a child, a machine state, a `/btw` question), which cannot dispatch work ([Parallel runs](#parallel-runs)).
-- `AGENT6_STREAM_TO_LOG=1`: a detached spawn or child emits its stream deltas as events with no console echo.
-- `AGENT6_LAUNCH=<path>`: the child's launch file (`app/parallel/launch.py`), which the bootstrap refuses when it is missing, malformed, foreign-owned or exposed.
-- `AGENT6_OPERATOR_PATH=<entries>`: agent6 passes its unfiltered start PATH to the agent6 processes it starts.
-  Each child reads and removes the variable at startup for command lookup only (`host_path.py`).
-- `AGENT6_SKIPPED_PATH=<entries>`: the PATH entries agent6 dropped from its own PATH (`host_path.py`), which a run's start names.
+| Variable | Set by | Effect |
+|---|---|---|
+| `AGENT6_DEBUG=1` | you | re-raises an unexpected error with its traceback instead of writing a crash-report file, and adds the loop's log to a run's output, on a terminal and in a file |
+| `AGENT6_CHILD=1` | agent6 | marks a child of a session (a child, a machine state, a `/btw` question), which cannot dispatch work ([Parallel runs](#parallel-runs)) |
+| `AGENT6_STREAM_TO_LOG=1` | agent6 | a detached spawn or child emits its stream deltas as events with no console echo |
+| `AGENT6_LAUNCH=<path>` | agent6 | the child's launch file (`app/parallel/launch.py`), which the bootstrap refuses when it is missing, malformed, foreign-owned or exposed |
+| `AGENT6_OPERATOR_PATH=<entries>` | agent6 | agent6's unfiltered start PATH, which each agent6 process it starts reads and removes at startup for command lookup only (`host_path.py`) |
+| `AGENT6_SKIPPED_PATH=<entries>` | agent6 | the PATH entries agent6 dropped from its own PATH (`host_path.py`), which a run's start names |
