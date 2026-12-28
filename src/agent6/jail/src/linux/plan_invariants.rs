@@ -29,9 +29,8 @@ const PAIRS: [(Option<RawFd>, Option<RawFd>); 4] = [
     (Some(7), Some(5)),
 ];
 
-/// docs/security.md, Network: "It still gets its own mount, PID, IPC, and UTS namespaces".
-/// Owned-process cleanup: "`partial` requests abstract Unix sockets and signals together."
-/// "`full` requests abstract Unix sockets alone on the host network and no scopes on other networks."
+/// A command gets its own mount, PID, IPC and UTS namespaces, also where it joins a network.
+/// `partial` scopes abstract Unix sockets and signals, `full` abstract sockets on the host network.
 #[test]
 fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
     let user = CloneFlags::CLONE_NEWUSER;
@@ -105,7 +104,7 @@ fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
     }
 }
 
-/// docs/security.md, Effective controls, Modes: "No confinement: no namespaces, Landlock or seccomp."
+/// Only `none` runs without namespaces, Landlock and seccomp.
 #[test]
 fn only_literal_none_opts_out_and_unknown_networks_never_run() {
     let default = parsed(json!({}));
@@ -141,8 +140,7 @@ fn only_literal_none_opts_out_and_unknown_networks_never_run() {
     }
 }
 
-/// docs/security.md, Network: "Its members reach each other and nothing off the box."
-/// Devices and processes: "the private mount namespace".
+/// A fresh network has a loopback and nothing else, and no mount of the jail reaches the host.
 #[test]
 fn only_fresh_networks_raise_loopback_and_every_mount_tree_is_private() {
     let code = adapter_code(include_str!("namespaces.rs"));
@@ -158,7 +156,7 @@ fn only_fresh_networks_raise_loopback_and_every_mount_tree_is_private() {
     ));
 }
 
-/// docs/security.md, Effective controls: "under `partial` Landlock is the only filesystem boundary."
+/// Under `partial`, Landlock is the only filesystem boundary.
 #[test]
 fn partial_rejects_not_enforced_but_accepts_partial_enforcement() {
     let session = adapter_code(include_str!("mod.rs"));
@@ -171,7 +169,7 @@ fn partial_rejects_not_enforced_but_accepts_partial_enforcement() {
     ));
 }
 
-/// docs/security.md, Effective controls, Modes: "one uid, the operator's own".
+/// The user namespace holds one uid, the operator's own.
 #[test]
 fn each_id_maps_to_itself_in_one_entry_even_for_root() {
     let cases = [
@@ -188,7 +186,7 @@ fn each_id_maps_to_itself_in_one_entry_even_for_root() {
     }
 }
 
-/// docs/security.md, Network: "a joiner enters that user namespace too."
+/// A command that joins the run's network enters the user namespace that owns it.
 #[test]
 fn only_the_holder_and_fresh_user_namespaces_write_id_maps() {
     let code = adapter_code(include_str!("namespaces.rs"));
@@ -212,7 +210,7 @@ fn only_the_holder_and_fresh_user_namespaces_write_id_maps() {
     }
 }
 
-/// docs/security.md, Devices and processes, Seccomp: "The filter returns `EPERM` for 37 syscalls".
+/// docs/security.md, The launcher's rules, Syscalls refused: "37 calls".
 #[test]
 fn the_unconditional_denials_include_pidfd_getfd_but_not_pidfd_open() {
     let mut expected = [
@@ -272,8 +270,8 @@ fn the_unconditional_denials_include_pidfd_getfd_but_not_pidfd_open() {
     );
 }
 
-/// docs/security.md, Devices and processes, Seccomp: "`openat2` puts the mode behind a pointer
-/// the filter cannot inspect."
+/// docs/security.md, The launcher's rules: "`openat2` puts the mode behind a pointer the filter
+/// cannot inspect."
 #[test]
 fn only_scalar_mode_arguments_are_checked_at_their_linux_positions() {
     let mut expected = [
@@ -306,8 +304,8 @@ fn only_scalar_mode_arguments_are_checked_at_their_linux_positions() {
     );
 }
 
-/// docs/security.md, Secrets and `connect`: "The jail sets `HOME`, `PATH`, `PYTHONDONTWRITEBYTECODE`,
-/// `UV_NO_SYNC` and any configured git identity."
+/// The launcher passes the policy's variables on, and sets `HOME` and `PATH` where they are
+/// missing.
 #[test]
 fn child_environment_preserves_every_pair_and_defaults_only_missing_keys() {
     use std::ffi::OsStr;
@@ -376,7 +374,7 @@ fn check_adapter(source: &str, guards: &[&str]) {
 mod floors {
     use super::*;
 
-    /// docs/security.md, Devices and processes, Mount flags: "ordinary binds and their submounts".
+    /// docs/security.md, The launcher's rules, Mount flags: "`nosuid` and `nodev`".
     #[test]
     fn each_floor_is_set_whole_and_only_read_only_is_ever_cleared() {
         let attributes = [
@@ -405,8 +403,8 @@ mod floors {
         }
     }
 
-    /// docs/security.md, Devices and processes, Mount flags: "`nosuid` and `nodev` to the private root".
-    /// "Private devpts uses `nosuid` and `noexec`; `/proc` also has `noexec`."
+    /// docs/security.md, The launcher's rules: "System paths and operator tools are read-only."
+    /// Private devpts is `nosuid` and `noexec`, and `/proc` has `noexec` too.
     #[test]
     fn only_the_workspace_tree_is_writable() {
         let policy = &parsed(json!({"tool_paths": ["/tmp/bin", "/opt/tool"]})).policy;
@@ -468,8 +466,7 @@ mod floors {
         );
     }
 
-    /// docs/security.md, Devices and processes, Mount flags: "including grants
-    /// reopened through a mask".
+    /// A grant reopened through a mask gets its flags as any bind does.
     #[test]
     fn aliases_do_not_take_each_others_floor() {
         let root = Path::new("/stage/root");
@@ -501,8 +498,8 @@ mod floors {
         }
     }
 
-    /// docs/security.md, Devices and processes, Mount flags: "clones the source of each
-    /// bind with its nested mounts, sets the flags on the whole clone, then attaches it".
+    /// The launcher clones the source of a bind with its nested mounts, sets the flags on the whole
+    /// clone, then attaches it.
     #[test]
     fn the_flags_go_onto_the_whole_clone_before_it_is_attached() {
         let mounts = adapter_code(include_str!("filesystem/mounts.rs"));
@@ -546,8 +543,8 @@ mod floors {
         );
     }
 
-    /// docs/security.md, Grants and precedence: "A link at a mount point or on the way to it
-    /// leaves out a read grant or a tool folder, and fails the launch for every other mount."
+    /// A link at a mount point or on the way to it leaves out a read grant or a tool folder, and
+    /// fails the launch for every other mount.
     #[test]
     fn only_the_stage_the_root_and_the_old_root_are_reached_by_name() {
         let root = adapter_code(include_str!("filesystem.rs"));
@@ -622,9 +619,9 @@ mod devices {
     ];
     const SINKS: [&str; 3] = ["/dev/null", "/dev/zero", "/dev/full"];
 
-    /// docs/security.md, Devices and processes: "Both levels grant reads of `/dev/null`,
-    /// `/dev/zero`, `/dev/urandom`, `/dev/random` and `/dev/full`".
-    /// Mount flags: "Bound device nodes, including explicit grants, keep their source flags".
+    /// docs/security.md, The launcher's rules, Devices: "`/dev/null`, `/dev/zero`, `/dev/full`,
+    /// `/dev/random`, `/dev/urandom` and `sandbox.extra_device_paths`". A node keeps its source
+    /// flags.
     #[test]
     fn only_explicit_nodes_need_validation_before_the_plain_bind() {
         use RootStep::*;
@@ -652,8 +649,8 @@ mod devices {
         }
     }
 
-    /// docs/security.md, Devices and processes: "Landlock allows writes to `null`, `zero` and `full`".
-    /// "`partial` grants no `/proc`, `/dev/shm` or `/dev/pts` by default."
+    /// docs/security.md, The launcher's rules, Devices, `partial`: "no `/dev/shm` or `/dev/pts`".
+    /// Both levels write `/dev/null`, `/dev/zero` and `/dev/full`.
     #[test]
     fn only_the_private_root_grants_the_device_tree_shm_pts_and_proc() {
         use FsRule::*;
@@ -699,7 +696,7 @@ mod devices {
         }
     }
 
-    /// docs/security.md, Devices and processes: "Each must be a character or block device".
+    /// A configured device must be a character or block device.
     #[test]
     fn a_configured_node_is_bound_from_the_handle_the_open_checked() {
         check_adapter(
@@ -715,8 +712,8 @@ mod devices {
         );
     }
 
-    /// docs/security.md, Devices and processes: "private `/dev/shm` and private devpts at `/dev/pts`"
-    /// and "a fresh private `/proc` or leaves it empty on failure, never substituting the host's."
+    /// docs/security.md, The launcher's rules: "private `/dev/shm` and devpts", and a `/proc` that
+    /// is "private, or empty when its mount fails".
     #[test]
     fn private_filesystems_use_new_instances_and_proc_precedes_detach() {
         use AfterPivot::*;
@@ -789,8 +786,7 @@ mod grants {
     use super::*;
     use paths::GrantPass::{Inside, Outside, ThroughMasks};
 
-    /// docs/security.md, Grants and precedence: "In each group read grants precede write grants."
-    /// "Protected workspace paths" become "read-only after all grants."
+    /// docs/security.md, The launcher's rules: "read grants precede write grants".
     #[test]
     fn names_choose_the_pass_and_the_first_source_supplies_each_bind() {
         use RootStep::*;
@@ -848,8 +844,8 @@ mod grants {
         );
     }
 
-    /// docs/security.md, Grants and precedence: "skips absent grant sources and redundant reads under system binds."
-    /// "A write under a read-only system bind fails the launch".
+    /// docs/security.md, The launcher's rules: "A write under a read-only system bind fails the
+    /// launch." An absent grant source is skipped, and so is a read under a system bind.
     #[test]
     fn system_coverage_checks_components_after_source_existence() {
         for dir in [
@@ -892,9 +888,8 @@ mod grants {
         }
     }
 
-    /// docs/security.md, Grants and precedence: "both fail by name" and "A link at a mount point
-    /// or on the way to it leaves out a read grant or a tool folder, and fails the launch for
-    /// every other mount."
+    /// A grant of `/` or `/dev` fails by name. A link at a mount point or on the way to it leaves
+    /// out a read grant or a tool folder, and fails the launch for every other mount.
     #[test]
     fn root_and_dev_are_refused_by_name_and_no_bind_goes_through_a_link() {
         use paths::Found;
@@ -946,7 +941,7 @@ mod grants {
         }
     }
 
-    /// docs/security.md, Grants and precedence: "Protected workspace paths" become "read-only after all grants."
+    /// A protected path whose real path lies outside the workspace is never bound.
     #[test]
     fn protection_binds_only_resolved_workspace_entries() {
         use paths::Protection::*;
@@ -981,7 +976,7 @@ mod grants {
         }
     }
 
-    /// docs/security.md, Grants and precedence: "A tool directory the launcher cannot mount can be absent."
+    /// A tool folder that the launcher cannot mount is absent, and the launch goes on.
     #[test]
     fn a_tool_folder_that_fails_at_any_step_is_never_attached() {
         let policy = &parsed(json!({"tool_paths": ["/opt/a", "/opt/b"]})).policy;
@@ -1012,8 +1007,8 @@ mod grants {
 mod masks {
     use super::*;
 
-    /// docs/security.md, Masks and refusals: "It masks a hidden path in every mount that shows it,
-    /// whatever name the mount has."
+    /// docs/security.md, The launcher's rules: "`full` masks a hidden path in every mount that
+    /// shows it, whatever name the mount has."
     #[test]
     fn a_hidden_path_is_masked_by_its_real_path_in_every_bind_that_is_attached() {
         let bind = |source: &str, name: &str| paths::Shown {
@@ -1090,7 +1085,7 @@ mod masks {
         );
     }
 
-    /// docs/security.md, Masks and refusals: "A hidden file or directory looks empty; writes fail".
+    /// A hidden file or folder looks empty, and writes there fail.
     #[test]
     fn mask_kinds_are_late_and_only_file_masks_share_an_unlinked_inode() {
         use paths::Found;
@@ -1169,8 +1164,7 @@ mod masks {
         }
     }
 
-    /// docs/security.md, Masks and refusals: "the launcher rebinds grants through a covering mask."
-    /// Mount flags: "including grants reopened through a mask".
+    /// A grant inside a hidden path is bound again through the mask, with the flags of any bind.
     #[test]
     fn only_present_strict_descendants_reopen_before_non_recursive_sealing() {
         use paths::GrantPass::ThroughMasks;
@@ -1236,8 +1230,7 @@ mod rights {
     use super::*;
     use AccessFs::*;
 
-    /// docs/security.md, Devices and processes: "Landlock grants `MakeChar` and `MakeBlock` nowhere".
-    /// Inside the jail: "A write grant includes both."
+    /// No rule grants `MakeChar` or `MakeBlock`, and a write grant includes reads and execution.
     #[test]
     fn both_levels_handle_every_v3_right_and_withhold_both_device_rights() {
         let sets = landlock_sets();
@@ -1276,9 +1269,8 @@ mod rights {
         }
     }
 
-    /// docs/security.md, Inside the jail: "Workspace, private `/tmp` and `/dev/shm`".
-    /// Grants and precedence: "`partial` puts the Landlock rule on the resolved path, `full` binds it at the configured name",
-    /// where the rule on the source covers the bind.
+    /// Commands write the workspace, `/tmp`, the write grants and, under `full`, `/dev/shm` and
+    /// `/dev/pts`. The rule on the source of a grant covers its bind.
     #[test]
     fn only_defaults_and_policy_writes_get_more_than_read_and_execute() {
         let sets = landlock_sets();
@@ -1345,8 +1337,8 @@ mod rights {
         }
     }
 
-    /// docs/security.md, Masks and refusals: "directory listings across the private root".
-    /// Devices and processes: "Landlock grants read without execution."
+    /// docs/security.md, Sandbox: "the private root, whose directories a command can list". `/proc`
+    /// gives reads without execution.
     #[test]
     fn only_root_listing_requires_an_open_and_proc_never_gets_execute() {
         use FsRule::*;
@@ -1411,7 +1403,8 @@ mod rights {
 mod carving {
     use super::*;
 
-    /// docs/security.md, Grants and precedence: "grants writes to unprotected children, not their shared parent".
+    /// docs/security.md, The launcher's rules: "`partial` grants writes to unprotected children,
+    /// not their shared parent."
     #[test]
     fn even_one_nested_protection_replaces_the_recursive_workspace_write() {
         use FsRule::*;
@@ -1442,8 +1435,8 @@ mod carving {
         }
     }
 
-    /// docs/security.md, Grants and precedence: "grants writes to unprotected children"
-    /// and "can prevent creating or removing siblings, even at the workspace root."
+    /// The walk grants writes to unprotected children, which can prevent creating or removing their
+    /// siblings, even at the workspace root.
     #[test]
     fn the_walk_descends_through_ancestors_and_opens_no_link() {
         use Carve::*;
@@ -1487,8 +1480,8 @@ mod carving {
         );
     }
 
-    /// docs/security.md, Grants and precedence: "skips write grants that would cover a protected path."
-    /// Inside the jail: "Workspace, host `/tmp` and persistent `HOME`".
+    /// docs/security.md, The launcher's rules: "`partial` skips write grants that would cover a
+    /// protected path." The host's `/tmp` is one of them.
     #[test]
     fn host_writes_check_canonical_ancestors_including_tmp() {
         let sets = landlock_sets();
@@ -1559,8 +1552,8 @@ mod carving {
     }
 }
 
-/// docs/security.md, Grants and precedence: "At both levels the policy builder and launcher
-/// refuse `/` as workspace or write grant."
+/// docs/security.md, The launcher's rules: "At both levels the launcher refuses `/` as workspace or
+/// write grant."
 #[test]
 fn a_resolved_root_workspace_stops_confined_setup_before_any_grant_lookup() {
     for level in ["full", "partial", "none"] {
@@ -1601,8 +1594,8 @@ fn a_resolved_root_workspace_stops_confined_setup_before_any_grant_lookup() {
     );
 }
 
-/// docs/security.md, Grants and precedence: "refuse `/` as workspace or write grant."
-/// Inside the jail: "`none` adds no command boundary".
+/// docs/security.md, The launcher's rules: "At both levels the launcher refuses `/` as workspace or
+/// write grant." `none` refuses nothing.
 #[test]
 fn only_a_root_write_source_refuses_the_named_grant() {
     for level in ["full", "partial", "none"] {

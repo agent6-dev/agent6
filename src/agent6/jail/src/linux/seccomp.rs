@@ -241,8 +241,7 @@ mod tests {
         .unwrap()
     }
 
-    /// docs/security.md, Devices and processes, Seccomp: "Other calls pass the filter
-    /// except for three argument checks that also return `EPERM`".
+    /// A denied call answers `EPERM`, and a call that no rule names reaches the kernel.
     #[test]
     fn a_denied_call_answers_eperm_and_other_calls_reach_the_kernel() {
         let answers = under_filter(|| {
@@ -266,8 +265,7 @@ mod tests {
         assert_eq!(answers, MOUNTS_AND_NAMESPACES.map(|nr| (nr, libc::EPERM)));
     }
 
-    /// docs/security.md, Devices and processes, Seccomp: "A command cannot make a user
-    /// namespace".
+    /// docs/security.md, The launcher's rules, Syscalls refused: "new user namespaces".
     #[test]
     fn a_new_user_namespace_is_refused_and_every_other_clone_reaches_the_kernel() {
         let answers = under_filter(|| {
@@ -279,8 +277,7 @@ mod tests {
         assert_eq!(answers, [libc::EPERM, libc::EINVAL, libc::ENOSYS]);
     }
 
-    /// docs/security.md, Devices and processes, Seccomp: "On `x86_64` a call under its x32
-    /// number returns `EPERM`."
+    /// On `x86_64` a call under its x32 number answers `EPERM`.
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn a_call_under_its_x32_number_answers_eperm() {
@@ -299,9 +296,8 @@ mod tests {
         assert_eq!(ended, (7, Some(0)));
     }
 
-    /// docs/security.md, Devices and processes, Seccomp: "Modes with `S_ISUID` or `S_ISGID`
-    /// fail", "Ordinary chmod passes.", "`open` or `openat` with `O_CREAT` or `O_TMPFILE`" and
-    /// "`mknod` and `mknodat` cannot create character or block devices."
+    /// docs/security.md, The launcher's rules, Syscalls refused: "new device nodes, `S_ISUID` and
+    /// `S_ISGID` modes". Ordinary chmod passes, and an open counts only where it makes a file.
     #[test]
     fn the_filter_denies_setid_modes_creating_opens_and_device_nodes_and_nothing_else() {
         // Every 16-bit mode for each call, under each open flag set for open and openat:
