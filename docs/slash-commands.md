@@ -47,7 +47,7 @@ For `/<skill>`, use an enabled skill's name.
 | <code>/mcp</code> | list the MCP servers and tools in this run | run -i | - |
 | <code>/metric [off &#124; SPEC]</code> | show, set, or turn off the run metric | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
 | <code>/model [SELECTOR]</code> | show or set the session's model: a role or provider/model | acp, acp start, ask -i, next, pause, plan/ask, resume, run -i, script, start, steer | - |
-| <code>/now &lt;text&gt;</code> | interrupt the model call, or move the running command to the background | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
+| <code>/now &lt;text&gt;</code> | interrupt the model call or, if harness.command_checkin_s &gt; 0, background run_command | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
 | <code>/parallel [SPEC --] TASK</code> | dispatch children: /parallel [SPEC --] TASK (SPEC: count or comma-separated [EFFORT:]role or [EFFORT:]provider/model; repeat to queue more) | acp, acp start, next, pause, resume, run -i, script, start, steer | - |
 | <code>/pin &lt;text&gt;</code> | pin an instruction that survives compaction: /pin &lt;text&gt; | acp, ask -i, next, pause, resume, script, steer | acp start, plan/ask, start |
 | <code>/preset [NAME]</code> | show or set the preset of the next start | ask -i, next, plan/ask, resume, start | acp, acp start, pause, run -i, script, steer |

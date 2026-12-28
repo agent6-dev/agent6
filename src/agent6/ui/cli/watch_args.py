@@ -179,10 +179,9 @@ def _add_steer_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "--now",
         action="store_true",
         help=(
-            "Interrupt the in-flight model call, or move the running command to the"
-            " background, to take the steer immediately"
-            " (the default waits for the next turn boundary; an approval or"
-            " question wait cannot be interrupted either way)."
+            next(c.help for c in directive.COMMANDS if c.name == "/now").capitalize()
+            + " (the default waits for the next turn boundary; both wait for approvals"
+            " and questions)."
         ),
     )
 

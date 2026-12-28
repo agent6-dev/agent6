@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent6 import paths
+from agent6 import directive, paths
 from tests.unit import test_git_history
 from tests.web import session_logs, signin, test_files_preview_browser, test_web_browser
 
@@ -723,6 +723,8 @@ def test_the_keyboard_list_spells_each_key_one_way_as_keycaps(
     assert ["Ctrl", "Enter"] in rows and ["Ctrl", "R"] in rows and ["Enter", "Space"] in rows
     labels = table.locator("td.key").all_text_contents()
     assert labels and not [label for label in labels if re.search(r"\w-\w", label)]
+    now = table.locator("tr").filter(has_text="Ctrl+Enter")
+    assert next(c.help for c in directive.COMMANDS if c.name == "/now") in now.inner_text()
     assert not errors
 
 

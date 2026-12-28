@@ -21,10 +21,7 @@ def test_the_served_page_offers_the_registered_commands_for_each_composer() -> N
         mode: [
             [
                 c.name,
-                "interrupt the model call, or move the running command to the background:"
-                " Ctrl+Enter with plain text"
-                if c.name == "/now"
-                else c.help,
+                f"{c.help}: Ctrl+Enter with plain text" if c.name == "/now" else c.help,
                 c.completes,
             ]
             for c in directive.commands_for(mode)

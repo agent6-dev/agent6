@@ -20,7 +20,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - Compaction events report the source of their thresholds in `sizing.limits_source`.
 - `agent6 config set --secret mcp.servers.NAME.headers.HEADER VALUE` sets a private HTTP header for a `url` MCP server.
 - `/background`, `Ctrl+B` in the terminal UI and **Background command** on the web move the running command to the background at once.
-  `/now TEXT` during a command moves it the same way, and the model reads TEXT in its next call.
+  `/now TEXT`: interrupt the model call or, if `harness.command_checkin_s > 0`, background `run_command`.
 - `mcp.servers.<name>.tools` selects the tools to offer from that server, by default all its usable tools.
 - `/clear` drops earlier turns and summaries before a live run's next model call.
   It keeps the task, opening images, files and memory.

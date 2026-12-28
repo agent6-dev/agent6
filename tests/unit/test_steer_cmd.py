@@ -57,9 +57,13 @@ def test_steer_queues_for_a_live_run(
 
     assert entry.main(["steer", "tiny-run", "wrap up", "--now"]) == 0
     out = capsys.readouterr().out
-    assert "interrupting the model call or moving the running command to the background" in out
+    effect = "interrupt the model call or, if harness.command_checkin_s > 0, background run_command"
+    assert effect in out
     assert ipc_steer.steer_interrupt_pending(d)
     assert ipc_steer.take_steer_answer(d) == "wrap up"
+    with pytest.raises(SystemExit, match="0"):
+        entry.main(["steer", "--help"])
+    assert effect in " ".join(capsys.readouterr().out.lower().split())
 
 
 def test_steer_reports_a_failed_marker_write(

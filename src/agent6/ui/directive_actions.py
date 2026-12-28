@@ -486,8 +486,10 @@ def submit_composer_line(
         said = f"{session_dir.name} stop requested"
     elif now and not asked:
         said = (
-            "steering now, interrupting the model call or moving the running command to the"
-            " background" + ("; the steer that waited follows it" if ahead else "")
+            "urgent steer queued: it can "
+            + next(c.help for c in agent6_directive.COMMANDS if c.name == "/now")
+            + " (approvals, verify and metric commands still hold the turn)"
+            + ("; the steer that waited follows it" if ahead else "")
         )
     else:
         behind = ["a waiting question"] if asked else []

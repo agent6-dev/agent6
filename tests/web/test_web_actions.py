@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 import agent6
-from agent6 import paths
+from agent6 import directive, paths
 from agent6.app import merge, merge_plan
 from agent6.machine import installed
 from agent6.sessions import ipc, ipc_approvals, ipc_questions, ipc_steer, layout, process
@@ -1015,9 +1015,8 @@ def test_a_now_steer_writes_the_urgent_marker(
     (d / "logs.jsonl").write_text('{"type": "session.start", "mode": "run"}\n', encoding="utf-8")
     process.write_worker_pid(d, os.getpid())
     ok, msg = actions.steer(tmp_path, "live-one-AAAAAA", "/now stop and report")
-    assert ok and msg == (
-        "steering now, interrupting the model call or moving the running command to the background"
-    )
+    assert ok and msg.startswith("urgent steer queued:")
+    assert next(c.help for c in directive.COMMANDS if c.name == "/now") in msg
     assert (d / ipc_steer.STEER_REQUEST_FILE).read_text(encoding="utf-8") == "now"
     assert (d / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "stop and report"
     ok, msg = actions.steer(tmp_path, "live-one-AAAAAA", "/now")

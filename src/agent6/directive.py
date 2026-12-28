@@ -778,7 +778,7 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         "/now <text>",
-        "interrupt the model call, or move the running command to the background",
+        "interrupt the model call or, if harness.command_checkin_s > 0, background run_command",
         "controls the run",
         _LIVE,
         "agent6.ui.directive_actions.submit_composer_line",

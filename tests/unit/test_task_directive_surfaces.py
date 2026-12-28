@@ -186,10 +186,7 @@ def test_now_acts_the_same_wherever_it_is_typed(
 
         did, said = directive_actions.submit_composer_line(d, text, now=flag)
 
-        assert did and said == (
-            "steering now, interrupting the model call or moving the running command to the"
-            " background"
-        )
+        assert did and next(c.help for c in directive.COMMANDS if c.name == "/now") in said
         assert ipc_steer.steer_interrupt_pending(d)
         assert ipc_steer.take_steer_answer(d) == "wrap up"
 

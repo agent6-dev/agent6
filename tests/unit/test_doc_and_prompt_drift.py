@@ -294,6 +294,9 @@ def test_slash_command_page_matches_the_registry() -> None:
     )
     for page in ("usage.md", "cli.md", "acp.md"):
         assert "(slash-commands.md)" in (docs / page).read_text(encoding="utf-8")
+    now = next(c.help for c in directive.COMMANDS if c.name == "/now")
+    assert "--now: " + now in (docs / "cli.md").read_text()
+    assert "/now TEXT: " + now in (REPO / "CHANGELOG.md").read_text().replace("`", "")
 
 
 def test_slash_command_page_explains_every_place_its_columns_name() -> None:

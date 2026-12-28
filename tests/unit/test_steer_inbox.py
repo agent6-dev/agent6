@@ -213,6 +213,8 @@ def test_the_composer_names_the_question_a_steer_waits_behind(
         (START, CALL, RESULT, UNCALLED, _row("tool.call", name="read_file")),
         (START, UNCALLED, _row("model.call", actor="worker")),
         (START, CALL, _row("approval.prompt", id="approval-1", prompt="Allow it?")),
+        (START, _row("tool.call", name="run_verify_command")),
+        (START, _row("tool.call", name="run_metric_command")),
         (),
     ],
     ids=[
@@ -223,6 +225,8 @@ def test_the_composer_names_the_question_a_steer_waits_behind(
         "childs",
         "childs-in-a-first-turn",
         "approval",
+        "verify",
+        "metric",
         "no-journal",
     ],
 )
@@ -238,7 +242,8 @@ def test_the_composer_names_no_question_a_steer_does_not_wait_behind(
         "steer queued behind 1 other; not yet delivered",
     ]
     assert directive_actions.submit_composer_line(tmp_path, "/now c")[1] == (
-        "steering now, interrupting the model call or moving the running command to the background;"
+        "urgent steer queued: it can interrupt the model call or, if harness.command_checkin_s > 0,"
+        " background run_command (approvals, verify and metric commands still hold the turn);"
         " the steer that waited follows it"
     )
 
