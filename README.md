@@ -37,7 +37,7 @@ agent6 model default        # choose the default model if you skipped the prompt
 - **Review:** a panel of models reads the diff, and you set whether a blocking finding stops the merge
 - **Metric:** a run can track a number from your own command, such as benchmark runtime
 - **Resume and verify:** sessions resume or fork from an earlier turn, and a result your verify command did not cover is marked unverified
-- **Workflows as state machines:** steps in [TOML][state-machines] that you write, or that agent6 drafts for you to review
+- **State machines:** workflow steps in [TOML][state-machines] that you write, or that agent6 drafts for you to review
 - **Models:** hosted, local or a subscription, chosen per role
 - **Project rules:** it follows `AGENTS.md` and [SKILL.md packs][skills]; [MCP servers][mcp] stay off until you turn them on
 - **Privacy:** no telemetry unless you [export it][telemetry], and no automatic updates
