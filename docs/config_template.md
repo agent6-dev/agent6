@@ -131,12 +131,12 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 ## `[notify]` (optional)
 
-The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#notify-hook-environment).
+The hook runs on the host with the notification's `AGENT6_*` variables, not your whole environment: [Notify hook environment](formats.md#notify-hook-environment).
 
 <!-- config-table: notify -->
 
-**herdr:** `notify.terminal_events = true` lets this hook report the foreground session and reopen it with `agent6 tui ID`.
-Save the script as an executable outside the workspace and set `on_event` to its absolute path.
+- **herdr:** `notify.terminal_events = true` lets this hook report the foreground session and reopen it with `agent6 tui ID`.
+  Save the script as an executable outside the workspace and set `on_event` to its absolute path.
 
 ```toml
 [notify]
@@ -166,7 +166,7 @@ esac
 "$HERDR_BIN_PATH" pane "$@" || :
 ```
 
-herdr 0.9.2 or later restores the session; add any required `--config FILE` before `tui` in the restore command.
+- herdr 0.9.2 or later restores the session; add any required `--config FILE` before `tui` in the restore command.
 
 ## `[providers.<name>]`
 

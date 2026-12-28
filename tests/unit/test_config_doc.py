@@ -133,11 +133,12 @@ def test_the_facts_of_the_cut_summary_lines_are_in_their_rows() -> None:
     assert "ASCII" not in _row(roles, "model")
     notify = sections["## `[notify]` (optional)"]
     assert _summary_lines(notify) == [
-        "The `AGENT6_*` variables the hook gets:"
+        "The hook runs on the host with the notification's `AGENT6_*` variables,"
+        " not your whole environment:"
         " [Notify hook environment](formats.md#notify-hook-environment)."
     ]
     hook = _row(notify, "on_event")
-    for fact in ("run on the host", "the notification's `AGENT6_*` variables", "whole environment"):
+    for fact in ("argv, no shell", "every notification", "empty: no hook"):
         assert fact in hook
     templates = sections["### Provider templates"]
     assert _summary_lines(templates) == [
