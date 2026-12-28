@@ -250,12 +250,6 @@ figure.a6-sample .a6-chapters {
   margin-top: 0;
 }
 
-/* A recording of the phone layout keeps a phone's width. */
-figure.a6-phone {
-  width: min(100%, 16rem);
-  margin-inline: auto;
-}
-
 /* Zensical replaces the drawer label with a button when scripts run. */
 .md-header__button:is([for="__drawer"], [data-md-component="drawer"]) {
   white-space: nowrap;

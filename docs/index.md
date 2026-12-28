@@ -31,12 +31,13 @@ uv tool install agent6
 
 <figure class="a6-sample">
 <video controls muted playsinline preload="metadata" class="no-lightbox"
-       poster="screenshots/out/web-workflow.png">
-  <source src="screenshots/out/web-workflow.webm" type="video/webm">
-  <track kind="chapters" srclang="en" src="screenshots/out/web-workflow.vtt">
-  <a href="screenshots/out/web-workflow.webm">Watch the workflow demo</a>.
+       poster="screenshots/out/web-task.png">
+  <source src="screenshots/out/web-task.webm" type="video/webm">
+  <track kind="chapters" srclang="en" src="screenshots/out/web-task.vtt">
+  <a href="screenshots/out/web-task.webm">Watch the temperature fix</a>.
 </video>
-<figcaption>Follow three attempts at one task: steer one, stop another, read a review, and merge the result.</figcaption>
+<figcaption>Watch agent6 fix the conversion from 212°F to 100°C.
+Ask for a test at 32°F, read the session review and fork the run.</figcaption>
 </figure>
 
 <div class="a6-feature" markdown>
@@ -179,11 +180,13 @@ when = [
 - **Telemetry and updates:** no telemetry unless you [configure an export](cli.md#telemetry-export), and no automatic updates.
 
 </div>
-<figure class="a6-sample a6-phone">
-<video controls muted playsinline preload="metadata" class="no-lightbox">
-  <source src="screenshots/out/web-phone.webm" type="video/webm">
-  <a href="screenshots/out/web-phone.webm">Watch the phone tour</a>.
+<figure class="a6-sample">
+<video controls muted playsinline preload="metadata" class="no-lightbox"
+       poster="screenshots/out/web-workflow.png">
+  <source src="screenshots/out/web-workflow.webm" type="video/webm">
+  <track kind="chapters" srclang="en" src="screenshots/out/web-workflow.vtt">
+  <a href="screenshots/out/web-workflow.webm">Watch the three attempts</a>.
 </video>
-<figcaption>On a phone: open a run, edit a file and commit it, and read a review's findings.</figcaption>
+<figcaption>Follow three attempts at one task: steer one, stop another, read a review, and merge the result.</figcaption>
 </figure>
 </div>
