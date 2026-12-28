@@ -6,8 +6,8 @@
 Each registered contract gets a card: its module, kind, invariant, writers,
 readers and pins. The invariant comes from the module and class docstrings, the
 kind from the AST, the readers from an import scan and the guards from a test
-scan; only the module, writers and pins are declared, in `CONTRACTS`. A card
-that reads badly has a bad docstring. Two outputs: `docs/data-contracts.md`,
+scan. `CONTRACTS` selects the modules, shapes, writers and pins.
+Two outputs: `docs/data-contracts.md`,
 pinned by tests/unit/test_data_contracts_doc.py, and an HTML artifact with the
 tach.toml module graph under the gitignored docs/screenshots/out/. Regenerate
 with `uv run python docs/gen_contracts.py`.
@@ -43,9 +43,6 @@ def _module_href(dotted: str) -> str:
     return f"{_BLOB}/src/{dotted.replace('.', '/')}.py"
 
 
-# A bigger primary shape gets only the source link.
-
-
 @dataclasses.dataclass(frozen=True)
 class Contract:
     """One registered data contract: the declared inputs a scan cannot derive.
@@ -53,10 +50,11 @@ class Contract:
     Attributes:
         title: The card's name.
         module: The home module, dotted.
-        primary: The classes or aliases whose docstrings drive the invariant.
+        primary: The classes, builders or aliases on the card.
         writers: The src-relative modules that construct it.
         pins: The repo-relative test files and golden fixtures that guard it.
         formats_anchor: The Formats anchor that lists its serialized fields.
+        details: On a linked card, the shapes whose summaries Formats does not cover.
     """
 
     title: str
@@ -65,6 +63,7 @@ class Contract:
     writers: tuple[str, ...]
     pins: tuple[str, ...]
     formats_anchor: str = ""
+    details: tuple[str, ...] = ()
 
 
 CONTRACTS: tuple[Contract, ...] = (
@@ -75,6 +74,7 @@ CONTRACTS: tuple[Contract, ...] = (
         writers=("ui/cli/sessions_list.py", "ui/web/model.py"),
         pins=("tests/unit/test_cli_sessions_list.py",),
         formats_anchor="cli-json",
+        details=("summary_row", "row_json"),
     ),
     Contract(
         title="CLI session status",
@@ -123,6 +123,7 @@ CONTRACTS: tuple[Contract, ...] = (
             "FindingResolution",
             "FindingAction",
         ),
+        details=("ReviewerReply", "FindingAction"),
         writers=(
             "app/review/actions.py",
             "harness/review/panel.py",
@@ -513,7 +514,7 @@ class Card:
         kind: The shape's one-line description.
         invariant: The module docstring's first paragraph.
         shapes: Each documented primary: its name, first sentence and own fields.
-        members: The union members or result subclasses, when the primary is a family.
+        members: Linked shapes, union members or result subclasses.
         writers: The src-relative modules that construct it.
         readers: The src-relative modules that import it.
         pins: Each pin's basename and repo-relative path.
@@ -539,13 +540,22 @@ def _derive(contract: Contract) -> Card:
     facts = _module_facts(contract.module)
     importers = _importers(contract.module, _SRC_IMPORTS)
     readers = tuple(r for r in importers if r not in contract.writers)
-    shapes = tuple(
-        Shape(name, _first_sentence(facts.class_docs.get(name)), facts.class_fields.get(name, ()))
-        for name in contract.primary
-        if facts.class_docs.get(name)
-    )
     primary = contract.primary[0]
     members = facts.unions.get(primary, ()) or facts.subclasses.get(primary, ())
+    described = contract.primary
+    if contract.formats_anchor:
+        described = contract.details
+        members = tuple(n for n in contract.primary if n in facts.class_docs and n not in described)
+    elif members:
+        described = ()
+    shapes = tuple(
+        Shape(name, _first_sentence(facts.class_docs.get(name)), facts.class_fields.get(name, ()))
+        for name in described
+        if facts.class_docs.get(name)
+    )
+    # A single table under its class name needs no second introduction.
+    if len(shapes) == 1 and shapes[0].fields and shapes[0].name == contract.title:
+        shapes = (dataclasses.replace(shapes[0], sentence=""),)
     return Card(
         title=contract.title,
         module=contract.module,
@@ -576,12 +586,11 @@ def _group(paths: tuple[str, ...]) -> str:
 
 
 def _guard_line_md(card: Card) -> str:
-    links = ", ".join(f"[{name}]({_BLOB}/{rel})" for name, rel in card.pins)
-    return links
+    return ", ".join(f"[{name}]({_BLOB}/{rel})" for name, rel in card.pins)
 
 
 def _guard_line_text(card: Card) -> str:
-    return f"{', '.join(name for name, _ in card.pins)} ({card.guard_count} test files exercise it)"
+    return f"{', '.join(name for name, _ in card.pins)} ({card.guard_count} test files)"
 
 
 # --- markdown output ---------------------------------------------------------
@@ -598,8 +607,8 @@ tests/unit/test_data_contracts_doc.py fails if this file drifts. -->
 
 [Formats](formats.md#support-levels) defines the levels.
 
-- **Public:** [CLI listing rows](#cli-listing-rows), [CLI session status](#cli-session-status), [Live process rows](#live-process-rows), [Review read model](#review-read-model), [Review records](#review-records), [Event union](#event-union), [MachineSpec](#machinespec), and [Run/machine wire snapshot](#runmachine-wire-snapshot).
-- **Durable but private:** [Conversation](#conversation), [StopRequest](#stoprequest) (`stop.request`), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), the [ToolResult family](#toolresult-family) stored in conversations, [JournalEvent](#journalevent) in the machine's `journal.jsonl`, and [TaskNode](#tasknode) and the task graph.
+- **Public:** [CLI listing rows](#cli-listing-rows), [CLI session status](#cli-session-status), [Live process rows](#live-process-rows), [Review read model](#review-read-model), [Review records](#review-records), [Event union](#event-union), [MachineSpec](#machinespec) and [Run/machine wire snapshot](#runmachine-wire-snapshot).
+- **Durable but private:** [Conversation](#conversation) and its [ToolResult family](#toolresult-family), [StopRequest](#stoprequest) (`stop.request`), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), [JournalEvent](#journalevent) (machine `journal.jsonl`), [TaskNode](#tasknode) and the task graph.
 - **Disposable:** none.
 
 Internal: [Web payloads](#web-payloads).
@@ -636,7 +645,8 @@ def _md_card(card: Card) -> str:
         card.invariant,
     ]
     for shape in card.shapes:
-        lines += ["", f"**`{shape.name}`:** {shape.sentence}"]
+        if shape.sentence:
+            lines += ["", f"**`{shape.name}`:** {shape.sentence}"]
         if not card.formats_anchor:
             lines += _md_fields(shape.fields)
     if card.formats_anchor:
@@ -645,9 +655,9 @@ def _md_card(card: Card) -> str:
         lines += ["", "Members: " + ", ".join(f"`{m}`" for m in card.members)]
     lines += [
         "",
-        f"- **Written by:** {_group(card.writers)}",
+        f"- **Writers:** {_group(card.writers)}",
         f"- **Other importers:** {_group(card.readers)}",
-        f"- **Guarded by:** {_guard_line_md(card)}",
+        f"- **Guards:** {_guard_line_md(card)}",
     ]
     return "\n".join(lines)
 
@@ -851,11 +861,15 @@ def _html_fields(fields: tuple[tuple[str, str, str], ...]) -> str:
 
 def _html_card(card: Card) -> str:
     """Return one card as HTML."""
-    shapes = "".join(
-        f'<div class="cshape"><b>{html.escape(shape.name)}</b> &mdash; {_inline(shape.sentence)}'
-        f"</div>{_html_fields(()) if card.formats_anchor else _html_fields(shape.fields)}"
-        for shape in card.shapes
-    )
+    shapes = ""
+    for shape in card.shapes:
+        if shape.sentence:
+            shapes += (
+                f'<div class="cshape"><b>{html.escape(shape.name)}:</b> '
+                f"{_inline(shape.sentence)}</div>"
+            )
+        if not card.formats_anchor:
+            shapes += _html_fields(shape.fields)
     members = (
         '<div class="cshape">members: '
         + ", ".join(f"<code>{html.escape(m)}</code>" for m in card.members)
@@ -867,7 +881,9 @@ def _html_card(card: Card) -> str:
         '<div class="card">'
         f'<div class="cname">{html.escape(card.title)}</div>'
         f'<div class="chome"><a href="{html.escape(_module_href(card.module))}">'
-        f"{html.escape(card.module)}</a> &middot; {html.escape(card.kind)}</div>"
+        f"{html.escape(card.module)}</a>"
+        + (f" &middot; {html.escape(card.kind)}" if card.kind else "")
+        + "</div>"
         f'<div class="cinv">{_inline(card.invariant)}</div>'
         f"{shapes}{members}"
         + (
@@ -877,9 +893,9 @@ def _html_card(card: Card) -> str:
             else ""
         )
         + "<dl>"
-        f"<dt>written by</dt><dd>{_inline(_group(card.writers))}</dd>"
-        f"<dt>read by</dt><dd>{_inline(_group(card.readers))}</dd>"
-        f"<dt>guarded by</dt><dd>{_inline(_guard_line_text(card))}</dd>"
+        f"<dt>writers</dt><dd>{_inline(_group(card.writers))}</dd>"
+        f"<dt>other importers</dt><dd>{_inline(_group(card.readers))}</dd>"
+        f"<dt>guards</dt><dd>{_inline(_guard_line_text(card))}</dd>"
         "</dl></div>"
     )
 
@@ -901,9 +917,7 @@ def build_html() -> str:
         '<span><span class="k hi"></span>hover a node to isolate</span></span></header>'
         f'<div class="wrap">{graph}</div>'
         "<h2>Data contracts</h2>"
-        '<p class="note">Every card below is generated from the module and class '
-        "docstrings, the AST, and an import scan &mdash; a card that reads badly means a "
-        "docstring worth fixing.</p>"
+        '<p class="note">Sources: docstrings, the AST and an import scan.</p>'
         f'<div class="cards">{cards}</div>'
         f"<script>{_HTML_SCRIPT}</script></body></html>"
     )

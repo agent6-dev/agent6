@@ -9,8 +9,8 @@ tests/unit/test_data_contracts_doc.py fails if this file drifts. -->
 
 [Formats](formats.md#support-levels) defines the levels.
 
-- **Public:** [CLI listing rows](#cli-listing-rows), [CLI session status](#cli-session-status), [Live process rows](#live-process-rows), [Review read model](#review-read-model), [Review records](#review-records), [Event union](#event-union), [MachineSpec](#machinespec), and [Run/machine wire snapshot](#runmachine-wire-snapshot).
-- **Durable but private:** [Conversation](#conversation), [StopRequest](#stoprequest) (`stop.request`), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), the [ToolResult family](#toolresult-family) stored in conversations, [JournalEvent](#journalevent) in the machine's `journal.jsonl`, and [TaskNode](#tasknode) and the task graph.
+- **Public:** [CLI listing rows](#cli-listing-rows), [CLI session status](#cli-session-status), [Live process rows](#live-process-rows), [Review read model](#review-read-model), [Review records](#review-records), [Event union](#event-union), [MachineSpec](#machinespec) and [Run/machine wire snapshot](#runmachine-wire-snapshot).
+- **Durable but private:** [Conversation](#conversation) and its [ToolResult family](#toolresult-family), [StopRequest](#stoprequest) (`stop.request`), [SessionManifest](#sessionmanifest) (`manifest.json`), [SessionSnapshot](#sessionsnapshot) (`loop_state.json` and checkpoints), [JournalEvent](#journalevent) (machine `journal.jsonl`), [TaskNode](#tasknode) and the task graph.
 - **Disposable:** none.
 
 Internal: [Web payloads](#web-payloads).
@@ -27,9 +27,9 @@ Scan session dirs into the listing rows every front-end's hub shows.
 
 Serialized fields: [Formats](formats.md#cli-json).
 
-- **Written by:** ui/cli/sessions_list, ui/web/model
+- **Writers:** ui/cli/sessions_list, ui/web/model
 - **Other importers:** pack, app/{btw, compare, finalize, fork, fork_worktrees, merge_plan, preflight, resume_record, run_preflight, stop, undo}, app/parallel/{child_results, wait}, app/review/recap, ui/{mcp_server, spawn}, ui/acp/{history, session}, ui/cli/{answer_cmd, ask, common, completers, entry_work, fork, history_cmds, net_cmds, plan_watch, ps_cmd, run, session_prompt, sessions_children, sessions_cmds, sessions_compare, sessions_show, steer_cmd, stop_cmd}, ui/telemetry/export, ui/tui/{app, home, new_work, questions}, ui/web/{actions, files_preview, git_model, review_routes, sse}, viewmodel/{children, questions, wire}, viewmodel/session/view
-- **Guarded by:** [test_cli_sessions_list.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_cli_sessions_list.py)
+- **Guards:** [test_cli_sessions_list.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_cli_sessions_list.py)
 
 ## CLI session status
 
@@ -37,13 +37,13 @@ Serialized fields: [Formats](formats.md#cli-json).
 
 `agent6 sessions show`: one-shot liveness and progress of a session from its dir.
 
-**`_cmd_status`:** Print a one-shot liveness and progress summary for a run.
-
 Serialized fields: [Formats](formats.md#cli-json).
 
-- **Written by:** ui/cli/sessions_show
+Members: `_cmd_status`
+
+- **Writers:** ui/cli/sessions_show
 - **Other importers:** ui/cli/entry_sessions
-- **Guarded by:** [test_sessions_show_group.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_show_group.py)
+- **Guards:** [test_sessions_show_group.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_show_group.py)
 
 ## Live process rows
 
@@ -51,13 +51,13 @@ Serialized fields: [Formats](formats.md#cli-json).
 
 `agent6 ps`: live agent6 sessions across every repository on this machine.
 
-**`_Row`:** One live session or machine instance.
-
 Serialized fields: [Formats](formats.md#agent6-ps-json-row).
 
-- **Written by:** ui/cli/ps_cmd
+Members: `_Row`
+
+- **Writers:** ui/cli/ps_cmd
 - **Other importers:** ui/cli/entry
-- **Guarded by:** [test_ps.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_ps.py)
+- **Guards:** [test_ps.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_ps.py)
 
 ## Web payloads
 
@@ -71,9 +71,9 @@ Build the web UI's JSON payloads.
 
 **`config_payload`:** Return the effective config per leaf, keyed by dotted key.
 
-- **Written by:** ui/web/server_get
+- **Writers:** ui/web/server_get
 - **Other importers:** ui/cli/web_cmds, ui/web/{actions, server_post, sse}
-- **Guarded by:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py)
+- **Guards:** [test_web_server.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_web_server.py)
 
 ## Review read model
 
@@ -81,17 +81,13 @@ Build the web UI's JSON payloads.
 
 Fold review evidence and operator history for every session reader.
 
-**`FindingView`:** Keep a finding's observations and operator history independently of panel verdicts.
-
-**`ReviewView`:** Fold durable review evidence in journal append order.
-
-**`MergeReviewGuard`:** Report open grounded blocks and unreadable evidence without enforcing a merge.
-
 Serialized fields: [Formats](formats.md#reviewview).
 
-- **Written by:** viewmodel/session/{log, state}
+Members: `FindingView`, `ReviewView`, `MergeReviewGuard`
+
+- **Writers:** viewmodel/session/{log, state}
 - **Other importers:** app/merge, app/review/actions, ui/acp/review, ui/cli/{sessions_findings, sessions_show}, ui/tui/review, ui/web/review_routes, viewmodel/{listing, log_line, receipt, telemetry, transcript, transcript_text}, viewmodel/session/{records, view}
-- **Guarded by:** [test_viewmodel_review.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_viewmodel_review.py)
+- **Guards:** [test_viewmodel_review.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_viewmodel_review.py)
 
 ## Review records
 
@@ -99,31 +95,17 @@ Serialized fields: [Formats](formats.md#reviewview).
 
 Define immutable review evidence and validate review boundary payloads.
 
-**`ReviewTarget`:** Identify the immutable trees and path coverage of a review.
-
-**`ReviewLocation`:** Name a repository-relative path on one side, with an optional inclusive line range.
-
-**`Finding`:** Hold one review finding at a structured location.
-
 **`ReviewerReply`:** Validate the summary and findings returned by a reviewer.
-
-**`ReviewVerdict`:** Hold one reviewer's findings or the reason it abstained.
-
-**`LineOrigin`:** Record byte-level evidence without dating a defect or changing its severity.
-
-**`FindingObservation`:** Associate a finding with its panel and the reviewers that reported it.
-
-**`ReviewPanel`:** Validate a completed panel's durable evidence, including its worker feedback.
-
-**`FindingResolution`:** Record the operator's conclusion without inferring verification success.
 
 **`FindingAction`:** Validate an operator request against a known review-state version.
 
 Serialized fields: [Formats](formats.md#typed-records).
 
-- **Written by:** app/review/actions, harness/review/{gate, history, panel, verdict}, ui/cli/sessions_findings, ui/web/review_routes, vcs/review
+Members: `ReviewTarget`, `ReviewLocation`, `Finding`, `ReviewVerdict`, `LineOrigin`, `FindingObservation`, `ReviewPanel`, `FindingResolution`
+
+- **Writers:** app/review/actions, harness/review/{gate, history, panel, verdict}, ui/cli/sessions_findings, ui/web/review_routes, vcs/review
 - **Other importers:** kinds, app/execution, app/review/directive, harness/{loop, loop_state, run_chain}, harness/prompt/repo_context, harness/review/repeats, sessions/{completion, journal_gates}, ui/acp/review, ui/tui/{diff_pane, review}, vcs/review_rule_reader, vcs/gitoxide/review, viewmodel/review
-- **Guarded by:** [test_review_action_execution.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_action_execution.py), [test_review_actions.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_actions.py), [test_review_loop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_loop.py), [test_review_panel.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_panel.py), [test_review_records.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_records.py), [test_reviewer.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_reviewer.py), [test_findings.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_findings.py)
+- **Guards:** [test_review_action_execution.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_action_execution.py), [test_review_actions.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_actions.py), [test_review_loop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_loop.py), [test_review_panel.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_panel.py), [test_review_records.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_review_records.py), [test_reviewer.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_reviewer.py), [test_findings.py](https://github.com/agent6-dev/agent6/blob/master/tests/web/test_findings.py)
 
 ## Conversation
 
@@ -133,17 +115,15 @@ The loop-owned conversation: typed messages over the provider wire.
 
 **`Conversation`:** The history as frozen messages plus the rolling cache-mark pair.
 
-- **Written by:** harness/{loop, loop_drive, loop_opening, loop_snapshot}
+- **Writers:** harness/{loop, loop_drive, loop_opening, loop_snapshot}
 - **Other importers:** app/fork, harness/{agents_md, loop_advice, loop_finish, loop_prepare, loop_resume, loop_state, loop_steer, loop_tools, operator_bridge, provider_call, quiet_turns, result_fit, tool_effects}, harness/compaction/{calls, driver, retention, rules, strategy, window, writers}, harness/parallel/{dispatch, merge_request, questions, recovery}, harness/tasks/standing, harness/verify/gate
-- **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
+- **Guards:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
 
 ## SessionManifest
 
 [`agent6.sessions.manifest`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/manifest.py) (Pydantic model)
 
 The manifest.json shape and its one reader; `app.stamps` is the writer.
-
-**`SessionManifest`:** The typed manifest.json a session starts with and later stamps.
 
 | Field | Type | Default |
 | --- | --- | --- |
@@ -179,17 +159,15 @@ The manifest.json shape and its one reader; `app.stamps` is the writer.
 | `placement` | `PlacementStamp \| None` | `None` |
 | `comparison` | `ComparisonStamp \| None` | `None` |
 
-- **Written by:** app/stamps
+- **Writers:** app/stamps
 - **Other importers:** pack, app/{compare, execution, execution_finish, execution_harness, finalize, fork, fork_worktrees, merge, merge_commits, merge_message, merge_plan, preflight, resume, resume_chain, resume_record, resume_setup, resume_tree, run_open, run_preflight, undo, worktree_setup, worktrees}, app/parallel/{child_results, child_runtime, children, launch, results, resume, trees, wait}, app/review/actions, app/session/prepare, harness/parallel/repo, models/choices, sessions/{ipc, layout, lineage}, tools/sessions, ui/{directive_actions, directive_completion, mcp_server, parallel_preview, path_completion, spawn, typed_picks}, ui/acp/{history, prompt}, ui/cli/{ask, common, entry_work, net_cmds, sessions_children, sessions_cmds, sessions_compare, sessions_prune, sessions_show, steer_menu, stop_cmd}, ui/tui/{app, dashboard_children, dashboard_header, diff_pane, home}, ui/web/{actions, model}, viewmodel/{children, comparison, fork_history, format, listing, merges, policy, questions, receipt, wire}, viewmodel/session/{patches, status, view}
-- **Guarded by:** [test_sessions_manifest.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_manifest.py)
+- **Guards:** [test_sessions_manifest.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_sessions_manifest.py)
 
 ## StopRequest
 
 [`agent6.sessions.ipc`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/sessions/ipc.py) (Pydantic model)
 
 The file bridge between the harness process and a front-end.
-
-**`StopRequest`:** Carry one stop across the worker boundary.
 
 | Field | Type | Default |
 | --- | --- | --- |
@@ -198,9 +176,9 @@ The file bridge between the harness process and a front-end.
 | `by` | `child_records.StoppedBy` | `''` |
 | `live_children` | `tuple[str, ...] \| None` | `None` |
 
-- **Written by:** sessions/ipc
+- **Writers:** sessions/ipc
 - **Other importers:** app/{execution_finish, execution_harness, resume_record, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, operator_bridge}, harness/parallel/admission, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{command_tools, dispatch, operator_prompts, results}, ui/directive_actions, ui/cli/{answer_cmd, child_agent, entry, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, prompts}, ui/web/{actions, page}, viewmodel/wire, viewmodel/session/status
-- **Guarded by:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py)
+- **Guards:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py)
 
 ## SessionSnapshot
 
@@ -262,9 +240,9 @@ Hold a session's end and the snapshot a resume re-enters.
 | `recent_log` | `str` | required |
 | `memory_index` | `str \| None` | required |
 
-- **Written by:** harness/loop_resume, harness/prompt/repo_context
+- **Writers:** harness/loop_resume, harness/prompt/repo_context
 - **Other importers:** app/{execution, execution_finish, finalize, fork, resume, resume_record, resume_setup, resume_tree, undo}, app/parallel/resume, harness/{advice, finish_gates, guards, loop, loop_advice, loop_drive, loop_finish, loop_opening, loop_prepare, loop_state, loop_steer, loop_tools, metric_rules, quiet_turns, tool_effects}, harness/prompt/blocks
-- **Guarded by:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
+- **Guards:** [golden_loop_wire.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_loop_wire.json)
 
 ## ToolResult family
 
@@ -272,13 +250,11 @@ Hold a session's end and the snapshot a resume re-enters.
 
 Typed tool-handler results.
 
-**`ToolResult`:** One tool handler's typed result.
-
 Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaResult`, `ListingResult`, `EditResult`, `PatchResult`, `PreviewResult`, `FetchResult`, `ExecResult`, `MetricResult`, `FinishSessionResult`, `FinishPlanningResult`, `AnswersResult`, `AddTaskResult`, `UpdateTaskResult`, `ListTasksResult`, `SkillResult`, `RawResult`, `StartedResult`, `SteeredResult`, `ChildAnswerResult`, `BackgroundRosterResult`, `BackgroundReadResult`, `SessionsResult`, `SessionEntriesResult`, `FindingsResult`
 
-- **Written by:** tools/{child_tools, command_tools, control_tools, dag_tools, dispatch, edit_diag, fetch, fs_tools, sessions, skill_tools, text_pages}
+- **Writers:** tools/{child_tools, command_tools, control_tools, dag_tools, dispatch, edit_diag, fetch, fs_tools, sessions, skill_tools, text_pages}
 - **Other importers:** app/review/actions, harness/{agents_md, guards, loop_tools, memory_touch, metric_sampler, result_fit, tool_effects}, harness/parallel/work, harness/verify/gate, tools/result_format
-- **Guarded by:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py)
+- **Guards:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py)
 
 ## Event union
 
@@ -288,17 +264,15 @@ Read logs.jsonl rows into the journal's records, with the coercions old session 
 
 Serialized fields: [Formats](formats.md#journal).
 
-- **Written by:** viewmodel/events
+- **Writers:** viewmodel/events
 - **Other importers:** app/merge_message, app/parallel/child_results, app/review/recap, harness/parallel/recovery, ui/directive_actions, ui/acp/{child_stream, updates}, ui/cli/{ask, console_render, plan_watch, repl}, ui/tui/{dashboard, machines}, viewmodel/{listing, log_line, review, telemetry, transcript, transcript_items, transcript_text}, viewmodel/session/{core, log, patches, state}
-- **Guarded by:** [golden_session_logs.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_logs.jsonl)
+- **Guards:** [golden_session_logs.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_logs.jsonl)
 
 ## MachineSpec
 
 [`agent6.machine.schema`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/machine/schema.py) (Pydantic model)
 
 The parse boundary of a `.asm.toml` machine file.
-
-**`MachineSpec`:** A parsed `.asm.toml` machine.
 
 | Field | Type | Default |
 | --- | --- | --- |
@@ -311,9 +285,9 @@ The parse boundary of a `.asm.toml` machine file.
 | `states` | `dict[str, StateSpec]` | required |
 | `config` | `dict[str, Any]` | `factory` |
 
-- **Written by:** machine/semantics
+- **Writers:** machine/semantics
 - **Other importers:** pack, app/machine/{bundle, check, create, draft, host_preflight, listing, run, state_configs}, machine/{contracts, definite_writes, dryrun, engine, execution, graph, journal}, ui/cli/{completers, config_cmds, machine_check, machine_cmds, machine_install, watch}, ui/tui/machines, ui/web/{actions, server_get, sse}, viewmodel/machine/state
-- **Guarded by:** [test_machine_model.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_machine_model.py)
+- **Guards:** [test_machine_model.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_machine_model.py)
 
 ## JournalEvent
 
@@ -323,17 +297,15 @@ The append-only journal, the snapshots and the single-writer lock of one machine
 
 Members: `MachineBegin`, `StepEvent`, `MachineNotify`, `MachineEnd`, `AttemptSpend`
 
-- **Written by:** machine/{engine, journal}
+- **Writers:** machine/{engine, journal}
 - **Other importers:** app/machine/{agent, crash_spend, run}, machine/{contracts, dryrun, execution, live_world}, ui/cli/{machine_cmds, watch}, ui/tui/machines, ui/web/{actions, sse}, viewmodel/wire, viewmodel/machine/{logs, state}
-- **Guarded by:** [golden_journal.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_journal.jsonl)
+- **Guards:** [golden_journal.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_journal.jsonl)
 
 ## TaskNode
 
 [`agent6.graph.models`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/graph/models.py) (Pydantic model)
 
 The task-graph nodes and the intents that mutate them.
-
-**`TaskNode`:** A persisted task-graph node.
 
 | Field | Type | Default |
 | --- | --- | --- |
@@ -357,9 +329,9 @@ The task-graph nodes and the intents that mutate them.
 | `queued` | `tuple[str, ...]` | `()` |
 | `awaiting_mark` | `bool` | `False` |
 
-- **Written by:** graph/{curator, storage}
+- **Writers:** graph/{curator, storage}
 - **Other importers:** app/merge_commits, graph/{order, replay}, harness/{advice, finish_gates, guards, loop_finish, loop_opening, loop_prepare}, harness/compaction/driver, harness/parallel/{merge, tasks}, harness/tasks/{focus, operator_tasks}, sessions/journal_operator, tools/{dag_tools, schema}, viewmodel/session/state
-- **Guarded by:** [test_graph_storage.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_graph_storage.py)
+- **Guards:** [test_graph_storage.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_graph_storage.py)
 
 ## Run/machine wire snapshot
 
@@ -367,10 +339,10 @@ The task-graph nodes and the intents that mutate them.
 
 Render session status, context usage, and the wire snapshot.
 
-**`session_state_as_dict`:** Return the wire form of a `SessionState`, what `attach --json` and the web serialize.
-
 Serialized fields: [Formats](formats.md#session-snapshots).
 
-- **Written by:** viewmodel/machine/state, viewmodel/session/view
+Members: `session_state_as_dict`
+
+- **Writers:** viewmodel/machine/state, viewmodel/session/view
 - **Other importers:** ui/acp/{runner, updates}, ui/cli/{sessions_show, steer_menu}, ui/tui/app, ui/web/{model, sse}, viewmodel/{questions, wire}
-- **Guarded by:** [golden_session_state.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_state.json), [test_viewmodel_state.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_viewmodel_state.py)
+- **Guards:** [golden_session_state.json](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_state.json), [test_viewmodel_state.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_viewmodel_state.py)
