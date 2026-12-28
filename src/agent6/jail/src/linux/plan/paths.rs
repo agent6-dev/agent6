@@ -354,7 +354,12 @@ impl GrantPass {
 
 // A function of its own for the proof in docs/sandbox/Launcher/Grant.lean.
 fn under_system_bind(name: &Path) -> bool {
-    system_binds().iter().any(|dir| name.starts_with(dir))
+    for dir in system_binds() {
+        if name.starts_with(dir) {
+            return true;
+        }
+    }
+    false
 }
 
 impl fmt::Display for Grant<'_> {

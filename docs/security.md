@@ -77,13 +77,14 @@ On macOS, a process that leaves the command's process group survives the group k
 
 ## The launcher's rules
 
-We prove eight theorems in Lean about how the launcher plans the jail.
+We prove nine theorems in Lean about how the launcher plans the jail.
 [Charon](https://github.com/AeneasVerif/charon) and [Aeneas](https://github.com/AeneasVerif/aeneas) translate the planning functions in `src/agent6/jail/src/linux/plan.rs` and `plan/paths.rs` from Rust to Lean, and [Lean](https://lean-lang.org) checks each proof against that translation.
 
 | Name in a statement | Means |
 |---|---|
 | `ok x` | the function returned `x` |
 | `Early step` | `step` is no grant, protection, mask, link or pivot, and a tree is read-only |
+| `HasSystemPrefix path` | `path.starts_with(dir)` returns `true` for some `dir` in `system_binds()` |
 | `BufComponents path l` | `path` has the components `l` |
 | `SourceIsNot root policy grant` | the source of the write grant `grant` is not `root`, by `==` |
 | `Protected protect_set prot` | `prot` is a protected path: `protect_set.iter()` gives it |
@@ -132,13 +133,19 @@ Write grants and the jail's own `tmpfs` mounts are writable too, and are not tre
 **A write under a read-only system bind fails the launch.**
 
 ```lean
+theorem under_system_bind_iff (path : std.path.Path) (b : Bool)
+    (h : under_system_bind path = ok b) :
+    b = true ↔ HasSystemPrefix path
+```
+
+```lean
 theorem write_under_system_bind_fails {E : Type}
     (existsInst : core.ops.function.FnMut E std.path.Path Bool) (pass : GrantPass)
     (policy : Policy) (masks : Slice std.path.PathBuf) (exist exist1 : E) (path : std.path.Path)
     (answer : Option (core.result.Result Grant String))
     (h : GrantPass.grant existsInst pass policy masks exist path GrantAccess.Write =
       ok (answer, exist1))
-    (hpass : pass ≠ GrantPass.ThroughMasks) (hunder : under_system_bind path = ok true) :
+    (hpass : pass ≠ GrantPass.ThroughMasks) (hprefix : HasSystemPrefix path) :
     (∃ message, answer = some (core.result.Result.Err message)) ∨
     (answer = none ∧
       (GrantPass.includes pass policy masks path = ok false ∨
@@ -155,15 +162,15 @@ theorem write_under_system_bind_fails_in_a_pass {E : Type}
       ok (outside, out1))
     (hi : GrantPass.grant existsInst GrantPass.Inside policy masks ins path GrantAccess.Write =
       ok (inside, ins1))
-    (hunder : under_system_bind path = ok true)
+    (hprefix : HasSystemPrefix path)
     (hexists : ∀ source, grant_source policy path = ok source → ∀ state answer,
       existsInst.call_mut state source = ok answer → answer.1 = true) :
     (∃ message, outside = some (core.result.Result.Err message)) ∨
     (∃ message, inside = some (core.result.Result.Err message))
 ```
 
-[`Grant.lean`](sandbox/Launcher/Grant.lean) assumes no fact about the standard library.
-It does not cover how `under_system_bind` answers, whether the launcher checks every grant and stops on the error, `..` or links in a name, or a write grant with another name whose source is a system folder.
+[`Grant.lean`](sandbox/Launcher/Grant.lean) assumes `array_into_iter`.
+It does not cover what `starts_with` means, whether the launcher checks every grant and stops on the error, `..` or links in a name, or a write grant with another name whose source is a system folder.
 
 **`full` masks a hidden path in every mount that shows it, whatever name the mount has.**
 

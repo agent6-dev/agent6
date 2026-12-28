@@ -90,16 +90,35 @@ info: 'jail.prepared_plan_never_grants_root' depends on axioms: [F64,
 #print axioms jail.prepared_plan_never_grants_root
 
 /--
+info: 'jail.under_system_bind_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound,
+ jail.std_facts.array_into_iter,
+ std.path.Path,
+ Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter,
+ Shared0T.Insts.CoreConvertAsRef.as_ref,
+ Str.Insts.CoreConvertAsRefPath.as_ref,
+ core.array.iter.IntoIter,
+ std.path.Path.starts_with,
+ core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.next]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms jail.under_system_bind_iff
+
+/--
 info: 'jail.write_under_system_bind_fails' depends on axioms: [propext,
  Classical.choice,
  Quot.sound,
  alloc.fmt.format,
  core.hint.must_use,
+ jail.std_facts.array_into_iter,
  std.path.Display,
  std.path.Path,
  std.path.PathBuf,
+ Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter,
  Shared0T.Insts.CoreConvertAsRef.as_ref,
  Str.Insts.CoreConvertAsRefPath.as_ref,
+ core.array.iter.IntoIter,
  std.path.Path.display,
  std.path.Path.starts_with,
  std.path.Display.Insts.CoreFmtDisplay.fmt,
@@ -107,6 +126,7 @@ info: 'jail.write_under_system_bind_fails' depends on axioms: [propext,
  std.path.PathBuf.Insts.CoreCmpPartialEqPath.eq,
  std.path.PathBuf.Insts.CoreConvertAsRefPath.as_ref,
  std.path.PathBuf.Insts.CoreOpsDerefDerefPath.deref,
+ core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.next,
  core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.any,
  core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position]
 -/
@@ -119,11 +139,14 @@ info: 'jail.write_under_system_bind_fails_in_a_pass' depends on axioms: [propext
  Quot.sound,
  alloc.fmt.format,
  core.hint.must_use,
+ jail.std_facts.array_into_iter,
  std.path.Display,
  std.path.Path,
  std.path.PathBuf,
+ Array.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter,
  Shared0T.Insts.CoreConvertAsRef.as_ref,
  Str.Insts.CoreConvertAsRefPath.as_ref,
+ core.array.iter.IntoIter,
  std.path.Path.display,
  std.path.Path.starts_with,
  std.path.Display.Insts.CoreFmtDisplay.fmt,
@@ -131,6 +154,7 @@ info: 'jail.write_under_system_bind_fails_in_a_pass' depends on axioms: [propext
  std.path.PathBuf.Insts.CoreCmpPartialEqPath.eq,
  std.path.PathBuf.Insts.CoreConvertAsRefPath.as_ref,
  std.path.PathBuf.Insts.CoreOpsDerefDerefPath.deref,
+ core.array.iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.next,
  core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.any,
  core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.position]
 -/
