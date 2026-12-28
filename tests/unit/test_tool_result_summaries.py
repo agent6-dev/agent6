@@ -322,6 +322,7 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
         results_mod.SkillResult(skill="deploy", file="SKILL.md", content="12345"),
         "skill deploy/SKILL.md (5 chars)",
     ),
+    ("mcp_tool_search", results_mod.MCPSearchResult(("mcp__docs__lookup",), more=False), "ok"),
     # MCP passthrough: DELIBERATE change from the base-tree sniffer, which would
     # have guessed "0 matches" from this payload's keys; the opaque server dict
     # now summarizes as the generic "ok" (reshape report, security-adjacent §).
