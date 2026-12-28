@@ -494,7 +494,9 @@ def test_home_page_holds_no_walkthrough() -> None:
     """A rewrite gave the home page the steps that Installation and Usage own."""
     home = (REPO / "docs/index.md").read_text(encoding="utf-8")
     fence = r"^[ \t]*(```|~~~)[^\n]*\n(.*?)^[ \t]*\1[ \t]*$"
-    blocks = [body.splitlines() for _mark, body in re.findall(fence, home, re.M | re.S)]
+    # A sample is a trimmed artifact in its own figure; every other block is one command line.
+    outside = re.sub(r'<figure class="a6-sample".*?</figure>', "", home, flags=re.S)
+    blocks = [body.splitlines() for _mark, body in re.findall(fence, outside, re.M | re.S)]
     assert [lines for lines in blocks if len(lines) != 1] == []
     prose = re.sub(fence, "", home, flags=re.M | re.S)
     headings = re.findall(r"^#{1,6}[ \t]+([^\n]+)$", prose, re.M)

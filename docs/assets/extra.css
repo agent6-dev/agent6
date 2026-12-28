@@ -113,7 +113,7 @@ body:has(.a6-links) {
     }
   }
   .md-content__inner h2 {
-    margin: 4.4rem 0 0.6em;
+    margin: 0 0 0.6em;
     border-top: 0;
     padding-top: 0;
     font-size: 1.9em;
@@ -204,6 +204,45 @@ body:has(.a6-links) {
     transition: none;
     &:is(:hover, .focus-visible) {
       color: var(--md-accent-fg-color);
+    }
+  }
+}
+
+/* A feature: its text, and beside it from 76.25em a sample of real output. */
+.a6-feature {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.2rem 2.4rem;
+  max-width: 720px;
+  margin-top: 4.4rem;
+  @media (width >= 76.25em) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    align-items: start;
+    max-width: none;
+  }
+  > div > :last-child {
+    margin-bottom: 0;
+  }
+}
+figure.a6-sample {
+  width: auto;
+  max-width: none;
+  margin: 0;
+  text-align: start;
+  :is(.highlight, pre) {
+    margin: 0;
+  }
+  .md-code__nav {
+    display: none;
+  }
+  figcaption {
+    max-width: none;
+    margin: 0.5rem 0 0;
+    color: var(--md-default-fg-color--light);
+    font-size: 0.7rem;
+    font-style: normal;
+    > p {
+      margin: 0;
     }
   }
 }

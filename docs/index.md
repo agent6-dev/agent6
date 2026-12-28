@@ -38,12 +38,35 @@ uv tool install agent6
 
 One run starts three children in the browser: steer one, stop one, switch sessions, read a review, merge.
 
+<div class="a6-feature" markdown>
+<div markdown>
+
 ## Set what it can touch
 
 You set the file access, and agent6 runs the model's commands in a Linux sandbox that applies it.
 Under `full` isolation, the sandbox also applies the network access you set and hides agent6's secrets file.
 By default, commands run without asking under `full` isolation, unless they share the host's network, and ask for approval everywhere else.
 [Security model](security.md)
+
+</div>
+<figure class="a6-sample" markdown>
+
+```text
+$ agent6 check sandbox
+  jailed commands (run_command, the verify gate, the metric command):
+    --           /  (denied except the paths below)
+    rw           …/acme-temps  (workspace)
+    rw           …/build-cache  (sandbox.extra_write_paths)
+    ro           …/datasets  (sandbox.extra_read_paths)
+    ro  system   /usr
+```
+
+<figcaption markdown>`agent6 check sandbox` on a host that resolves to `partial` isolation, trimmed: the workspace, one folder granted for writing and one for reading.</figcaption>
+</figure>
+</div>
+
+<div class="a6-feature" markdown>
+<div markdown>
 
 ## Leave it running
 
@@ -57,6 +80,29 @@ You cap what a run can use: budgets limit spending, tokens for unpriced calls an
 You resume a session after a crash or an interruption: agent6 saves a snapshot before each model call, and `agent6 resume` continues from the last one.
 [Resume a session](usage.md#resume-and-fork)
 
+</div>
+<figure class="a6-sample" markdown>
+
+```text
+$ agent6 run "Find and fix the failing test in tests/test_temps.py"
+  → apply_edit  temps.py
+    └ replace applied
+      - return f - 32 * 5 / 9
+      + return (f - 32) * 5 / 9
+  ● stopped · budget exhausted  USD budget exhausted: ~$0.03 >= $0.02 (…
+resume with:  agent6 resume sandy-comet-BB7HSH
+$ agent6 resume sandy-comet-BB7HSH --max-usd 0.50
+  verify: ✓ pass · 0.1s
+  ● passed  Fixed operator-precedence bug in f_to_c: changed `f - 32 *…
+```
+
+<figcaption markdown>A run stopped by its `budget.max_usd` cap, then resumed under a higher one (trimmed).</figcaption>
+</figure>
+</div>
+
+<div class="a6-feature" markdown>
+<div markdown>
+
 ## Come back to it
 
 You find the whole session on record: agent6 saves the conversation, the tool activity and Git checkpoints.
@@ -69,11 +115,55 @@ You get a review when reviews are on (`review.when`, off by default): a review p
 You try another direction from an earlier turn: `agent6 fork` copies the session at a saved turn and leaves the source unchanged.
 [Fork a session](usage.md#resume-and-fork)
 
+</div>
+<figure class="a6-sample" markdown>
+
+```text
+$ agent6 fork rapid-hill-AW359B --at-turn 2 --no-run
+[agent6] forked rapid-hill-AW359B@turn 2 -> vibrant-mesa-B4R9N8 …
+[agent6] fork created (not started): vibrant-mesa-B4R9N8
+  resume it with: agent6 resume vibrant-mesa-B4R9N8
+```
+
+<figcaption markdown>`agent6 fork` copies a session at its second turn (trimmed).</figcaption>
+</figure>
+</div>
+
+<div class="a6-feature" markdown>
+<div markdown>
+
 ## Workflows
 
 You define a long-running job as a workflow: a TOML state machine you can edit, which combines agent runs, sandboxed commands, timed waits and branches.
 A workflow comes with offline tests, crash recovery and replay from recorded results.
 [Workflows](state-machines.md)
+
+</div>
+<figure class="a6-sample" markdown>
+
+```toml
+[states.verify]
+kind = "tool"
+command = ["python3", "scripts/verify.py"]
+output = "check"
+timeout_s = 120
+on = { ok = "route", nonzero = "route", timeout = "giveup" }
+
+[states.route]
+kind = "branch"
+when = [
+  { if = "check.passed",             goto = "success" },
+  { if = "attempts >= max_attempts", goto = "giveup"  },
+  { else = true,                     goto = "bump"    },
+]
+```
+
+<figcaption markdown>Two states of [`code-fixer.asm.toml`](state-machines.md#a-first-workflow): a command, then a branch on its result.</figcaption>
+</figure>
+</div>
+
+<div class="a6-feature" markdown>
+<div markdown>
 
 ## More
 
@@ -86,3 +176,6 @@ A workflow comes with offline tests, crash recovery and replay from recorded res
 - **Instructions, skills and MCP:** agent6 supports repository [`AGENTS.md`](usage.md#agentsmd) instructions, [SKILL.md packs](config.md#skills), [MCP servers](mcp.md), and background commands for development servers and watchers.
   A [pinned instruction](slash-commands.md) survives compaction, and [repository memory](config.md#harness) carries facts across runs.
 - **Telemetry and updates:** no telemetry unless you [configure an export](cli.md#telemetry-export), and no automatic updates.
+
+</div>
+</div>
