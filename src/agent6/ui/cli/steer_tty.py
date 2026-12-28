@@ -361,8 +361,9 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
 
         Args:
             during_command: Whether a command wait opens the menu. The answer that the steer
-                slot holds then stays there, the menu stays open over it, and a line says
-                that the action filed waits for the running command.
+                slot holds then stays there and the menu stays open over it. `/exit` then
+                also requests the stop that ends the command. A line says of any other
+                action filed that it waits for the running command.
         """
         action = _menu(ipc_steer.peek_steer_answer(session_dir) if during_command else None)
         state["stage"] = 0
