@@ -37,6 +37,10 @@ _NOT_OURS = {
     "--no-session-persistence",
     "--setting-sources",
     "--strict-mcp-config",
+    # herdr's, which the example hook on the configuration page passes.
+    "--agent",
+    "--agent-session-id",
+    "--source",
     # The jail launcher's own argv, which the architecture page describes.
     "--listen",
     "--spawn-fd",
