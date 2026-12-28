@@ -18,7 +18,7 @@ graph TD
     n_tools --> n_sandbox
 ```
 
-- Dashed edges mark upward imports.
+- A dashed edge would mark an upward import.
 - Shared packages and modules: `budget`, `budget_children`, `budget_summary`, `budget_usage`, `child_env`, `child_records`, `config`, `context`, `credit_usage`, `directive`, `errors`, `evidence`, `grammar`, `graph`, `host_path`, `installs`, `journal_tail`, `json_input`, `json_shape`, `kinds`, `llm_json`, `machine`, `mcp`, `media`, `models`, `name_rule`, `net_safety`, `operator_input`, `pack`, `pack_manifest`, `path_safety`, `paths`, `portable`, `prompts`, `providers`, `review_records`, `sessions`, `task_text`, `terminal`, `token_usage`, `unicode_text`, `vcs`, `viewmodel`, `words`.
 - [tach](https://docs.gauge.sh/) tracks the edges in [tach.toml](https://github.com/agent6-dev/agent6/blob/master/tach.toml).
 
@@ -102,7 +102,7 @@ graph TD
 | Stage | Owner |
 |---|---|
 | Start or resume | `app/run.py:run_task` or `app/resume.py:resume_task` |
-| Shared preparation and teardown | `app/session/prepare.py` (`hold` ends with `end_auto_stash` on every exit) |
+| Shared preparation and teardown | `app/session/prepare.py` (`hold` ends an opened session and its stash, then releases both locks and drops an unrecorded worktree) |
 | Execution | `app/execution.py:run_execution` |
 
 ```mermaid
@@ -218,7 +218,7 @@ A second run on the checkout parks with its task, pins, standing goal and parall
 
 ## Compaction
 
-`harness.compaction.driver.default_strategy` selects once per execution from the route's `EndpointCompaction`.
+`harness.compaction.driver.default_strategy` selects from the route's `EndpointCompaction` at the start of an execution and at each live model or effort change.
 
 | Strategy | Above [`drop_at_chars`](config.md#compaction) | Summary |
 |---|---|---|
@@ -226,13 +226,13 @@ A second run on the checkout parks with its task, pins, standing goal and parall
 | [Signed](providers.md#anthropic-messages) (`Endpoint`) | Ask the endpoint to clear the oldest eligible results, leaving local messages intact | Ask the endpoint for a summary block |
 
 Clearing more results costs a cache miss from the first newly cleared result onward.
-On resume without signed compaction, the summary becomes a text notice.
+After a resume or live model change to a route without signed compaction, a signed summary becomes a text notice.
 
 | Trigger for either strategy | Rule |
 |---|---|
 | [Manual summary](usage.md#compaction) | At least four messages |
 | Size | At least four messages and context including the prefix above `summarize_at_chars` |
-| Size or [idle](config.md#providersname) after a restart | Context must also reach 1.25 times the post-restart size |
+| Size or [idle](config.md#providersname) after a restart | Context must also reach 1.25 times the post-restart size (a live model or effort change clears that size) |
 | Worker request too long | `harness/loop_drive.py` retries at most once per turn, only if a local restart shortens the conversation |
 | `/clear` | Local before the next worker call, ahead of cold-start and summary checks |
 
@@ -244,7 +244,7 @@ So do fatal provider errors other than media input errors.
 | Output | Token cap unless `extra_body.max_tokens` overrides it |
 |---|---|
 | Worker | Model limit if listed, else 32,000 (65,536 on metric runs until two empty-turn nudges per streak), or the thinking reserve plus 8,192 if larger |
-| Opus 5.6 summary | Raise `summary_max_tokens` to at least 16,000 (64,000 at `xhigh` or `max`) or the thinking reserve plus 8,192 if larger |
+| Opus 5.6 signed summary | Raise `summary_max_tokens` to at least 16,000 (64,000 at `xhigh` or `max`) or the thinking reserve plus 8,192 if larger |
 
 - On a signed prefix mismatch with enabled or adaptive thinking, agent6 retries with `prefix_mismatch_behavior = "drop_block"`, even under local compaction.
   The retry setting lasts for that model and conversation through this execution.
