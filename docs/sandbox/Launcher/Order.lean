@@ -8,7 +8,8 @@ workspace, the grants inside it, protection, masks, the grants inside a mask, an
 namespace jail
 open _root_.jail.std_facts _root_.jail.system.plan
 
-/-- A step before the grants: no grant, protection, mask, link or pivot, and a tree is read-only. -/
+/-- A step before the grants: no grant, protection, mask, home link or pivot, and a tree is
+read-only. -/
 def Early : RootStep → Prop
   | .Tree _ floor _ => RO_FLOOR = ok floor
   | .Grants _ | .Protect _ _ | .Mask _ _ | .SealMasks | .HomeLinks _ | .Pivot _ => False

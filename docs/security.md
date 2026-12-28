@@ -83,7 +83,7 @@ We prove nine theorems in Lean about how the launcher plans the jail.
 | Name in a statement | Means |
 |---|---|
 | `ok x` | the function returned `x` |
-| `Early step` | `step` is no grant, protection, mask, link or pivot, and a tree is read-only |
+| `Early step` | `step` is no grant, protection, mask, home link or pivot, and a tree is read-only |
 | `HasSystemPrefix path` | `path.starts_with(dir)` returns `true` for some `dir` in `system_binds()` |
 | `BufComponents path l` | `path` has the components `l` |
 | `SourceIsNot root policy grant` | the source of the write grant `grant` is not `root`, by `==` |
