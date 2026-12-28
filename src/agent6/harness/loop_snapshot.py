@@ -21,6 +21,7 @@ from agent6 import errors, json_shape, kinds, media, portable
 from agent6.harness import loop_conversation
 from agent6.sessions import journal, objects
 from agent6.sessions import outputs as session_outputs
+from agent6.tools import mcp_search
 
 # Every way a session can end; `SessionResult` says what each means.
 SessionEndReason = Literal[
@@ -238,6 +239,7 @@ class SessionSnapshot(pydantic.BaseModel):
         verify_scoped: Whether the full gate overran its timeout; a fact about the suite, so it
             carries unconditionally.
         ok_tool_calls: The executed dispatches, for the standing spin guard.
+        mcp_loaded_tools: Server tool identities in first-load order, including before a clear.
         standing_tools_mark: The dispatch count at the last standing re-entry, -1 before any.
         standing_fruitless: The fruitless standing re-entries in a row.
         parallel_groups_dispatched: The /parallel groups dispatched, run-lifetime because child
@@ -291,6 +293,7 @@ class SessionSnapshot(pydantic.BaseModel):
     verify_scoped: bool = False
     verify_withheld: bool = False
     ok_tool_calls: int = 0
+    mcp_loaded_tools: tuple[mcp_search.Identity, ...] = ()
     standing_tools_mark: int = -1
     standing_fruitless: int = 0
     parallel_groups_dispatched: int = 0
@@ -398,6 +401,7 @@ class InFlightResult(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
 
     content: str
+    mcp_loaded_tools: tuple[mcp_search.Identity, ...] = ()
     unshown_answer: str | None = None
     outputs: tuple[session_outputs.OutputRef, ...] = ()
 
@@ -510,22 +514,26 @@ def fold_interrupted_turn(
     calls = conversation.assistant(flight.assistant).tool_uses
     if not calls:
         raise ValueError("the in-flight turn holds no tool call")
-    items: list[loop_conversation.ToolResultItem | loop_conversation.Notice] = [
-        loop_conversation.ToolResultItem(
-            tool_use_id=call.id,
-            content=result.content,
-            for_call=call,
-            unshown_answer=result.unshown_answer,
-            outputs=result.outputs,
+    items: list[loop_conversation.ToolResultItem | loop_conversation.Notice] = []
+    loaded = dict.fromkeys(snapshot.mcp_loaded_tools)
+    for call, result in zip(calls, flight.results, strict=False):
+        items.append(
+            loop_conversation.ToolResultItem(
+                tool_use_id=call.id,
+                content=result.content,
+                for_call=call,
+                unshown_answer=result.unshown_answer,
+                outputs=result.outputs,
+            )
         )
-        for call, result in zip(calls, flight.results, strict=False)
-    ]
+        loaded.update(dict.fromkeys(result.mcp_loaded_tools))
     interrupted = complete_interrupted_turn(conversation, calls, items)
     folded = snapshot.model_copy(
         update={
             "messages": conversation.to_wire(snapshot=True),
             "next_turn": flight.turn + 1,
             "tool_calls": snapshot.tool_calls + len(flight.results),
+            "mcp_loaded_tools": tuple(loaded),
         }
     )
     return folded, interrupted

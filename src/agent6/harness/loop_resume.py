@@ -104,6 +104,7 @@ def seed_carryover(
     """
     if resume_from is not None:
         loop_state.restore_completion_state(state, resume_from)
+        state.mcp.loaded.update(dict.fromkeys(resume_from.mcp_loaded_tools))
         if harness.events is not None and harness.parts.media_input.route.provider:
             idle = harness.parts.compaction.idle
             state.cold_start = cold_start.detect(
@@ -298,6 +299,7 @@ def save_resume_snapshot(
         observed=state.observed,
         messages=messages,
         tool_calls=state.tool_calls,
+        mcp_loaded_tools=tuple(state.mcp.loaded),
         next_turn=next_turn,
         root_task_id=state.root_task_id,
         original_task=state.original_task,
@@ -363,9 +365,12 @@ def mark_turn(harness: loop.Harness, turn: loop_state.TurnState) -> None:
             assistant=turn.assistant.raw_content,
             results=tuple(
                 loop_snapshot.InFlightResult(
-                    content=item.content, unshown_answer=item.unshown_answer, outputs=item.outputs
+                    content=item.content,
+                    unshown_answer=item.unshown_answer,
+                    outputs=item.outputs,
+                    mcp_loaded_tools=turn.mcp_loads.get(index, ()),
                 )
-                for item in turn.tool_results
+                for index, item in enumerate(turn.tool_results)
                 if isinstance(item, loop_conversation.ToolResultItem)
             ),
         ),

@@ -16,7 +16,7 @@ import pytest
 
 from agent6 import media
 from agent6.config import model as config_model
-from agent6.harness import loop_conversation, loop_tools, provider_call
+from agent6.harness import loop_conversation, loop_tools, provider_call, toolset
 from agent6.providers import claude_code_wire, provider_types
 from agent6.sessions import event_log
 from agent6.tools import dispatch, mcp_client, mcp_rpc, tool_errors
@@ -59,6 +59,8 @@ def peer_dispatch(
 def _turn(
     dispatcher: dispatch.ToolDispatcher, conv: loop_conversation.Conversation, *names: str
 ) -> None:
+    state = test_harness._state()
+    toolset.tool_definitions(dispatcher, mcp=state.mcp)
     uses = conv.assistant(
         [
             {
@@ -73,7 +75,7 @@ def _turn(
     turn = test_harness._turn(assistant=uses)
     loop_tools.turn_dispatch_tools(
         test_harness._wf(dispatcher=dispatcher),
-        test_harness._state(),
+        state,
         turn,
         turn_context.turn_context(),
     )

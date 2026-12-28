@@ -66,7 +66,7 @@ from agent6.sessions import (
     journal_model,
     process,
 )
-from agent6.tools import background, command_tools, mcp_catalog, operator_prompts
+from agent6.tools import background, command_tools, mcp_search, operator_prompts
 from agent6.tools import dispatch as tools_dispatch
 from agent6.tools import policy as tools_policy
 from agent6.tools import results as tools_results
@@ -125,14 +125,16 @@ class _StubDispatcher:
         search = tool_paths.jail_search_path()
         return "/" in executable or shutil.which(executable, path=search) is not None
 
-    def available_tool_names(self, policy: str | None = None) -> tuple[str, ...]:
+    def available_tool_names(
+        self, policy: str | None = None, *, mcp: mcp_search.Offer | None = None
+    ) -> tuple[str, ...]:
         return ()
 
-    def mcp_descriptors(
-        self, mode: kinds.SessionMode | None = None
-    ) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
+    mcp = mcp_search.State()
+
+    def mcp_descriptors(self, mode: kinds.SessionMode | None = None) -> mcp_search.Catalog:
         """No MCP servers, so nothing to add to the per-turn tool list."""
-        return ()
+        return {}
 
     def metric_configured(self) -> bool:
         return True

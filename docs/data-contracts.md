@@ -214,6 +214,7 @@ Hold a session's end and the snapshot a resume re-enters.
 | `verify_scoped` | `bool` | `False` |
 | `verify_withheld` | `bool` | `False` |
 | `ok_tool_calls` | `int` | `0` |
+| `mcp_loaded_tools` | `tuple[mcp_search.Identity, ...]` | `()` |
 | `standing_tools_mark` | `int` | `-1` |
 | `standing_fruitless` | `int` | `0` |
 | `parallel_groups_dispatched` | `int` | `0` |
@@ -246,14 +247,14 @@ Hold a session's end and the snapshot a resume re-enters.
 
 ## ToolResult family
 
-[`agent6.tools.results`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/tools/results.py) (abstract base with 27 frozen result types)
+[`agent6.tools.results`](https://github.com/agent6-dev/agent6/blob/master/src/agent6/tools/results.py) (abstract base with 28 frozen result types)
 
 Typed tool-handler results.
 
-Members: `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaResult`, `ListingResult`, `EditResult`, `PatchResult`, `PreviewResult`, `FetchResult`, `ExecResult`, `MetricResult`, `FinishSessionResult`, `FinishPlanningResult`, `AnswersResult`, `AddTaskResult`, `UpdateTaskResult`, `ListTasksResult`, `SkillResult`, `RawResult`, `StartedResult`, `SteeredResult`, `ChildAnswerResult`, `BackgroundRosterResult`, `BackgroundReadResult`, `SessionsResult`, `SessionEntriesResult`, `FindingsResult`
+Members: `MCPSearchResult`, `DocsIndexResult`, `DocsContentResult`, `ReadFileResult`, `ReadMediaResult`, `ListingResult`, `EditResult`, `PatchResult`, `PreviewResult`, `FetchResult`, `ExecResult`, `MetricResult`, `FinishSessionResult`, `FinishPlanningResult`, `AnswersResult`, `AddTaskResult`, `UpdateTaskResult`, `ListTasksResult`, `SkillResult`, `RawResult`, `StartedResult`, `SteeredResult`, `ChildAnswerResult`, `BackgroundRosterResult`, `BackgroundReadResult`, `SessionsResult`, `SessionEntriesResult`, `FindingsResult`
 
 - **Writers:** tools/{child_tools, command_tools, control_tools, dag_tools, dispatch, edit_diag, fetch, fs_tools, sessions, skill_tools, text_pages}
-- **Other importers:** app/review/actions, harness/{agents_md, guards, loop_tools, memory_touch, metric_sampler, result_fit, tool_effects}, harness/parallel/work, harness/verify/gate, tools/result_format
+- **Other importers:** app/review/actions, harness/{agents_md, guards, loop_tools, memory_touch, metric_sampler, result_fit, tool_effects}, harness/parallel/work, harness/verify/gate, tools/{mcp_search, result_format}
 - **Guards:** [test_tool_result_wire.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_wire.py), [test_tool_result_summaries.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_tool_result_summaries.py)
 
 ## Event union

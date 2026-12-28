@@ -21,6 +21,7 @@ from agent6.harness import (
     loop_state,
     loop_steer,
     nudges,
+    toolset,
 )
 from agent6.harness.compaction import calls as compaction_calls
 from agent6.harness.compaction import strategy
@@ -29,7 +30,7 @@ from agent6.harness.tasks import focus as dag_focus
 from agent6.prompts import compaction as compaction_prompts
 from agent6.prompts import notices
 from agent6.prompts import review as review_prompts
-from agent6.providers import provider_types
+from agent6.providers import provider_calls, provider_types
 from agent6.sessions import budget_events, journal_context, journal_operator, journal_tools
 from agent6.tools import schema
 
@@ -77,17 +78,43 @@ def clear_context(
 
 
 def _put_launch_notices(
-    harness: loop.Harness, conversation: loop_conversation.Conversation
+    harness: loop.Harness, conversation: loop_conversation.Conversation, ctx: advice.TurnContext
 ) -> None:
     """Put a child's launch notices: its siblings, then the commit its parent holds.
 
     Args:
         harness: The execution's harness.
         conversation: The conversation the notices enter.
+        ctx: This turn's context.
     """
+    if ctx.turn != ctx.execution_start:
+        return
     for launched in (harness.sibling_notice, harness.saved_notice):
         if launched:
             conversation.notice(launched)
+
+
+def turn_tools(
+    harness: loop.Harness, state: loop_state.LoopState, policy: str | None = None
+) -> list[provider_types.ToolDefinition]:
+    """Bind the worker's tool list to the current driver and the conversation's loads.
+
+    Args:
+        harness: The execution's harness.
+        state: The conversation state.
+        policy: The command policy, or None to read it again after a clear.
+
+    Returns:
+        The tools offered to the worker.
+    """
+    return toolset.tool_definitions(
+        harness.dispatcher,
+        mode=harness.mode,
+        policy=policy,
+        driver_config=harness.parts.config,
+        mcp=state.mcp,
+        fixed_tools=provider_calls.fixed_tools(harness.parts.provider),
+    )
 
 
 def turn_pre_call(
@@ -147,6 +174,9 @@ def turn_pre_call(
         restarted = harness.parts.compactor.compact(context)
     # A request can arrive while a summary writer is running.
     cleared = cleared or (context.clear_requested() and clear_context(harness, state, context))
+    if cleared:
+        tools[:] = turn_tools(harness, state)
+        context = compaction_context(harness, conversation, state, tools)
     restarted = restarted or cleared
     if restarted and harness.contract is None:
         maybe_surface_current_task(harness, conversation, state, replay=True, cleared=cleared)
@@ -162,8 +192,7 @@ def turn_pre_call(
         loop_resume.report_cold_start(
             harness, state, action, before - compaction_window.context_chars(conversation)
         )
-    if ctx.turn == ctx.execution_start:
-        _put_launch_notices(harness, conversation)
+    _put_launch_notices(harness, conversation, ctx)
     meter = compaction_window.context_meter(
         conversation,
         window=harness.parts.context_window,

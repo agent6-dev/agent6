@@ -11,6 +11,9 @@ A renamed or removed config key stops the config from loading with a message tha
 
 - agent6 reads context windows from vLLM and llama.cpp model lists.
 - The `ollama` provider reads loaded models' context windows from `/api/ps`.
+- Above 10 offered MCP tools, `mcp_tool_search` loads up to five definitions at a time.
+  Set `mcp.tool_search_threshold = 0` to turn it off.
+  Claude Code keeps the full list.
 - Compaction events report the source of their thresholds in `sizing.limits_source`.
 - `agent6 config set --secret mcp.servers.NAME.headers.HEADER VALUE` sets a private HTTP header for a `url` MCP server.
 - `/background`, `Ctrl+B` in the terminal UI and **Background command** on the web move the running command to the background at once.

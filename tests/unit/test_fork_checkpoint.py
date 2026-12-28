@@ -1023,6 +1023,30 @@ def test_latest_fork_does_not_run_ahead_of_loop_state(
     )
 
 
+def test_fork_before_a_search_cannot_see_the_later_load(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fork inherits the order at the chosen checkpoint, not later MCP loads."""
+    repo = tmp_path / "repo"
+    head = _git_repo(repo)
+    monkeypatch.chdir(repo)
+    state = paths.state_dir(repo)
+    src = _seed_source_run(state, "docs-AAAA11", head_sha=head, turns=(1, 2))
+    for turn in (1, 2):
+        cp = src.checkpoint_path(turn)
+        data = json.loads(cp.read_text())
+        data["mcp_loaded_tools"] = [
+            {"origin": "config", "server_name": "docs", "tool_name": f"read.{i}"}
+            for i in range(turn)
+        ]
+        cp.write_text(json.dumps(data))
+        loop_snapshot.write_checkpoint(cp, loop_snapshot.load_session_snapshot(cp))
+    assert fork._cmd_fork((), "docs", at_turn=1, new_session_id="kid-CCCC33", no_run=True) == 0
+    dst = sessions_layout.SessionLayout(state_dir=state, session_id="kid-CCCC33")
+    loaded = loop_snapshot.load_session_snapshot(dst.checkpoint_path(0)).mcp_loaded_tools
+    assert [key.tool_name for key in loaded] == ["read.0"]
+
+
 @pytest.mark.parametrize("referenced", [False, True])
 def test_fork_at_turn_selects_that_checkpoint(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, referenced: bool

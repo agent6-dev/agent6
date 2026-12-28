@@ -89,6 +89,15 @@
     }
   },
   {
+    "name": "mcp_tool_search",
+    "required": [
+      "query"
+    ],
+    "properties": {
+      "query": "string"
+    }
+  },
+  {
     "name": "merge_child",
     "required": [
       "id"

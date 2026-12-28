@@ -38,7 +38,7 @@ from agent6.harness import (
 )
 from agent6.harness.compaction import window as compaction_window
 from agent6.providers import provider_types
-from agent6.tools import background, mcp_catalog, results
+from agent6.tools import background, mcp_search, results
 from tests import harness_env
 from tests.unit import turn_context
 
@@ -87,14 +87,16 @@ class _StubDispatcher:
     verify_withheld = False
     output_copier: None = None  # a stub runs no command, so it copies none
 
-    def available_tool_names(self, policy: str | None = None) -> tuple[str, ...]:
+    def available_tool_names(
+        self, policy: str | None = None, *, mcp: mcp_search.Offer | None = None
+    ) -> tuple[str, ...]:
         return ()
 
-    def mcp_descriptors(
-        self, mode: kinds.SessionMode | None = None
-    ) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
+    mcp = mcp_search.State()
+
+    def mcp_descriptors(self, mode: kinds.SessionMode | None = None) -> mcp_search.Catalog:
         """No MCP servers, so nothing to add to the per-turn tool list."""
-        return ()
+        return {}
 
     def metric_configured(self) -> bool:
         return True

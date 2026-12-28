@@ -22,6 +22,39 @@ from agent6.ui.web import model
 from agent6.viewmodel import config_view
 
 
+@pytest.mark.parametrize("value", [None, 4, 0])
+def test_mcp_search_threshold(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    value: int | None,
+) -> None:
+    """Inspection shows the threshold without starting the configured server."""
+    monkeypatch.chdir(tmp_path)
+    key = "mcp.tool_search_threshold"
+    path = paths.global_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    setting = "" if value is None else f"tool_search_threshold = {value}\n"
+    path.write_text(f'[mcp]\nenabled = true\n{setting}[mcp.servers.s]\ncommand = ["absent"]\n')
+    expected, source = (10, "default") if value is None else (value, "global")
+    assert cli_entry.main(["config", "show", "--json"]) == 0
+    row = json.loads(capsys.readouterr().out)[key]
+    assert (row["value"], row["default"], row["source"]) == (expected, 10, source)
+    assert cli_entry.main(["config", "get", key]) == 0
+    assert capsys.readouterr().out == f"{key} = {expected}  [{source}]\n"
+    assert cli_entry.main(["config", "show"]) == 0
+    line = next(line for line in capsys.readouterr().out.splitlines() if key in line)
+    assert line.split() == [key, str(expected), source]
+
+
+@pytest.mark.parametrize("value", [-1, True, 1.5, "3"])
+def test_mcp_search_threshold_is_an_unsigned_integer(value: object) -> None:
+    """A typo cannot silently switch off search."""
+    with pytest.raises(pydantic.ValidationError) as exc:
+        config_model.Config.model_validate({"mcp": {"tool_search_threshold": value}})
+    assert exc.value.errors()[0]["type"] in {"greater_than_equal", "int_type"}
+
+
 def test_sandbox_pass_env_shows_names_and_origin_but_not_values(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

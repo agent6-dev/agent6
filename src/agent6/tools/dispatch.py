@@ -50,6 +50,7 @@ from agent6.tools import (
     mcp_catalog,
     mcp_client,
     mcp_rpc,
+    mcp_search,
     operator_prompts,
     output_copies,
     result_format,
@@ -125,6 +126,8 @@ class ToolContext:
     policy_refusal: Callable[[str], str | None]
     jail_access: Callable[[str], command_tools.JailAccess]
     run_verify: Callable[[], results.ExecResult]
+    mcp: mcp_search.State
+    mcp_descriptors: Callable[[], mcp_search.Catalog]
 
 
 _HANDLERS: dict[str, Callable[[ToolContext, dict[str, Any]], results.ToolResult]] = {
@@ -136,6 +139,7 @@ _HANDLERS: dict[str, Callable[[ToolContext, dict[str, Any]], results.ToolResult]
     schema.RunCommandInput.TOOL_NAME: command_tools.run_command,
     schema.ReadSessionInput.TOOL_NAME: sessions.read_session,
     schema.FetchInput.TOOL_NAME: fetch.fetch,
+    schema.MCPSearchInput.TOOL_NAME: mcp_search.mcp_tool_search,
     schema.ReadBackgroundInput.TOOL_NAME: command_tools.read_background,
     schema.StopBackgroundInput.TOOL_NAME: command_tools.stop_background,
     schema.RunMetricInput.TOOL_NAME: command_tools.run_metric_command,
@@ -239,6 +243,7 @@ class ToolDispatcher:
         self.dag_available = curator is not None
         self._run_root_node_id = run_root_node_id
         self._mcp_manager = mcp_manager
+        self.mcp = mcp_search.State()
         self._state_dir = state_dir
         self._findings = findings
         # Background commands live under the session dir so they die with the run.
@@ -433,11 +438,14 @@ class ToolDispatcher:
             return why
         return None
 
-    def available_tool_names(self, policy: str | None = None) -> tuple[str, ...]:
+    def available_tool_names(
+        self, policy: str | None = None, *, mcp: mcp_search.Offer | None = None
+    ) -> tuple[str, ...]:
         """Return the base tools on offer right now, MCP tools included, sorted.
 
         Args:
             policy: The command policy to judge by; None reads the live one.
+            mcp: The pending offer, or None to inspect the bare dispatcher's tools.
 
         Returns:
             The tools' names.
@@ -450,7 +458,13 @@ class ToolDispatcher:
         # A gateless run hides run_verify_command rather than offer a tool that would error.
         if not self._config.harness.verify.argv:
             names = [n for n in names if n != schema.RunVerifyInput.TOOL_NAME]
-        names.extend(d.qualified_name for d in self.mcp_descriptors())
+        if mcp is None:
+            mcp = mcp_search.State(loaded=self.mcp.loaded).prepare(
+                self.mcp_descriptors(), self.config.mcp.tool_search_threshold
+            )
+        if mcp.searchable:
+            names.append(schema.MCPSearchInput.TOOL_NAME)
+        names.extend(mcp.definitions)
         return tuple(sorted(names))
 
     def mcp_denied(self, server: str) -> bool:
@@ -473,23 +487,23 @@ class ToolDispatcher:
             and ipc_approvals.standing_answer(self._session_dir, spec.scope) == "session-deny"
         )
 
-    def mcp_descriptors(
-        self, mode: kinds.SessionMode | None = None
-    ) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
+    def mcp_descriptors(self, mode: kinds.SessionMode | None = None) -> mcp_search.Catalog:
         """Return the session's MCP tools, narrowed by the requested mode and any denials."""
         manager = self._mcp_manager
         if manager is None or self.allowed_tools is not None:
-            return ()
+            return {}
         access = kinds.session_kind(self._mode).mcp, kinds.session_kind(mode or self._mode).mcp
         if "off" in access:
-            return ()
-        return tuple(
-            d
+            return {}
+        return {
+            mcp_search.Identity(
+                origin=spec.origin, server_name=d.server_name, tool_name=d.tool_name
+            ): d
             for d in manager.descriptors()
             if (spec := manager.server_spec(d.server_name)) is not None
             and (spec.origin == "config" or access == ("all", "all"))
             and not self.mcp_denied(d.server_name)
-        )
+        }
 
     def dispatch(
         self,
@@ -498,6 +512,7 @@ class ToolDispatcher:
         *,
         origin: kinds.ToolCallOrigin | None = None,
         media_budget: media.AttachmentBudget | None = None,
+        mcp: mcp_search.State | None = None,
     ) -> results.ToolResult:
         """Execute one tool call, journaling a `tool.call` and `tool.result` pair around it.
 
@@ -510,6 +525,7 @@ class ToolDispatcher:
             origin: The model call and tool-use block the call answers; None for a call the
                 harness makes itself.
             media_budget: The turn allowance shared by MCP tools and file reads.
+            mcp: The conversation's offer, or None for the bare dispatcher's.
 
         Returns:
             The typed result; the caller serializes it at the wire boundary.
@@ -535,7 +551,7 @@ class ToolDispatcher:
         self._gating.call_id = cid
         self._gating.origin = origin
         try:
-            result = self._dispatch_inner(name, raw_input, media_budget)
+            result = self._dispatch_inner(name, raw_input, media_budget, mcp or self.mcp)
         except tool_errors.ToolError as exc:
             if isinstance(exc, tool_errors.ApprovalStoppedError):
                 identity["stopped_by_operator"] = True
@@ -567,13 +583,16 @@ class ToolDispatcher:
                 **result_format.tool_result_fields(name, result, objects_dir),
             )
         )
+        if mcp is None:
+            self.mcp.record(name, result)
         return result
 
     def _dispatch_inner(
         self,
         name: str,
         raw_input: dict[str, Any],
-        media_budget: media.AttachmentBudget | None = None,
+        media_budget: media.AttachmentBudget | None,
+        state: mcp_search.State,
     ) -> results.ToolResult:
         """Resolve and execute a tool; `dispatch` owns the events around it.
 
@@ -581,6 +600,7 @@ class ToolDispatcher:
             name: The tool's name; an `mcp__` name routes to its MCP server.
             raw_input: The model's arguments.
             media_budget: The turn allowance for MCP images.
+            state: The conversation's MCP tools.
 
         Returns:
             The handler's result.
@@ -589,14 +609,16 @@ class ToolDispatcher:
             ToolError: The tool is unknown, withheld, outside the mode's surface, or failed.
         """
         mcp = name.startswith(mcp_catalog.MCP_TOOL_PREFIX)
-        if self.allowed_tools is not None and (mcp or name not in self.allowed_tools):
+        if self.allowed_tools is not None and (
+            mcp or name == schema.MCPSearchInput.TOOL_NAME or name not in self.allowed_tools
+        ):
             raise tool_errors.ToolError("not available in this conversation contract")
         if mcp:
             if kinds.session_kind(self._mode).mcp == "off":
                 raise tool_errors.ToolError(f"not available in {self._mode} mode")
             if self._mcp_manager is None:
                 raise tool_errors.ToolError("MCP is not configured")
-            self._approve_mcp_call(name, raw_input)
+            self._approve_mcp_call(name, raw_input, state)
             try:
                 images = mcp_rpc.Images(name, media_budget or media.AttachmentBudget())
                 payload = self._mcp_manager.call(name, raw_input, images=images)
@@ -612,10 +634,13 @@ class ToolDispatcher:
         if name not in schema.mode_tools(self._mode).permitted:
             # The backstop: a hallucinated name must not mutate the repo from a read-only mode.
             raise tool_errors.ToolError(f"not available in {self._mode} mode")
-        return self._run_handler(name, raw_input)
+        return self._run_handler(name, raw_input, state)
 
-    def tool_context(self) -> ToolContext:
+    def tool_context(self, mcp: mcp_search.State | None = None) -> ToolContext:
         """Bind a tool call to the current run state.
+
+        Args:
+            mcp: The conversation's offer, or None for the bare dispatcher's.
 
         Returns:
             The handler's context. Skill lookups stay lazy.
@@ -649,15 +674,20 @@ class ToolDispatcher:
             policy_refusal=self._policy_refusal,
             jail_access=self._jail_access,
             run_verify=self.run_verify,
+            mcp=mcp or self.mcp,
+            mcp_descriptors=self.mcp_descriptors,
         )
 
-    def _run_handler(self, name: str, raw_input: dict[str, Any]) -> results.ToolResult:
+    def _run_handler(
+        self, name: str, raw_input: dict[str, Any], state: mcp_search.State
+    ) -> results.ToolResult:
         """Execute the handler, retrying once with stringified JSON arguments coerced.
 
         Args:
             name: The built-in tool's name, a key of `_HANDLERS`.
             raw_input: The model's arguments, or `{"_raw_arguments": text}` when the provider
                 could not parse them as a JSON object.
+            state: The conversation's MCP tools.
 
         Returns:
             The handler's result.
@@ -685,7 +715,7 @@ class ToolDispatcher:
                 " single valid JSON object of arguments."
             )
         handler = _HANDLERS[name]
-        ctx = self.tool_context()
+        ctx = self.tool_context(state)
         try:
             return handler(ctx, raw_input)
         except pydantic.ValidationError as exc:
@@ -822,7 +852,31 @@ class ToolDispatcher:
         """Drop the verify command: the gate proved unrunnable, so the run is gateless again."""
         self._config = self._config.with_verify_command(())
 
-    def _approve_mcp_call(self, name: str, raw_input: dict[str, Any]) -> None:
+    def _check_mcp_offer(self, server: str, name: str, state: mcp_search.State) -> None:
+        """Match the server's current tool to the identity the model saw.
+
+        Args:
+            server: The server named by the call.
+            name: The qualified name the model called.
+            state: The conversation's MCP tools.
+
+        Raises:
+            ToolError: The server was denied, the name disappeared or the offer does not match.
+        """
+        if self.mcp_denied(server):
+            raise tool_errors.ToolError(f"not available ({server!r} was denied for this session)")
+        live = self.mcp_descriptors()
+        if not any(d.qualified_name == name for d in live.values()):
+            raise tool_errors.ToolError(f"server {server!r} did not advertise {name!r}")
+        # Only a bare dispatcher takes calls before the first request.
+        if state is self.mcp and state.offer is None:
+            state.prepare(live, self.config.mcp.tool_search_threshold)
+        if state.offer is None or state.offer.definitions.get(name) not in live:
+            raise tool_errors.ToolError(mcp_search.NOT_OFFERED)
+
+    def _approve_mcp_call(
+        self, name: str, raw_input: dict[str, Any], state: mcp_search.State
+    ) -> None:
         """Gate one MCP tool call on its server's `approve`.
 
         A server's tools are asked about like a command, on their own scope: "allow all" for one
@@ -833,6 +887,7 @@ class ToolDispatcher:
         Args:
             name: The `mcp__<server>__<tool>` name the model called.
             raw_input: The model's arguments.
+            state: The conversation's MCP tools.
 
         Raises:
             ToolError: The server did not start (the scope becomes a filename, and the LLM
@@ -848,10 +903,7 @@ class ToolDispatcher:
         guarded = kinds.session_kind(self._mode).mcp == "guarded"
         if guarded and spec.origin == "editor":
             raise tool_errors.ToolError(f"not available in {self._mode} mode")
-        if self.mcp_denied(server):
-            raise tool_errors.ToolError(f"not available ({server!r} was denied for this session)")
-        if not any(d.qualified_name == name for d in self.mcp_descriptors()):
-            raise tool_errors.ToolError(f"server {server!r} did not advertise {name!r}")
+        self._check_mcp_offer(server, name, state)
         if spec.approve == "allow":
             return
         args = json.dumps(raw_input, ensure_ascii=False, sort_keys=True)
@@ -871,6 +923,7 @@ class ToolDispatcher:
         )
         if answer.approved:
             self._check_approval_stop(name)
+            self._check_mcp_offer(server, name, state)
             return
         if answer.stopped:
             raise tool_errors.ApprovalStoppedError(name)

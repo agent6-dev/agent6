@@ -37,7 +37,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, ClassVar
 
 from agent6 import budget as agent6_budget
 from agent6 import budget_usage, json_input, json_shape, kinds, portable
@@ -208,6 +208,7 @@ class ClaudeCodeProvider:
         container: Whether the run's commands run in a container; the prompt then says so.
     """
 
+    fixed_tools: ClassVar[bool] = True
     model: str
     binary: str = "claude"
     stream_limits: kinds.StreamLimits = dataclasses.field(default_factory=kinds.StreamLimits)

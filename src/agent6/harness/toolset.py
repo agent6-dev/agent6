@@ -12,7 +12,7 @@ from agent6.config import harness_config
 from agent6.config import model as config_model
 from agent6.providers import provider_types
 from agent6.tools import dispatch as tools_dispatch
-from agent6.tools import fs_tools, output_copies, text_pages
+from agent6.tools import fs_tools, mcp_search, output_copies, text_pages
 from agent6.tools import schema as tools_schema
 
 # The tools that start and steer children, offered together.
@@ -31,6 +31,8 @@ def tool_definitions(
     mode: kinds.SessionMode = "run",
     policy: str | None = None,
     driver_config: config_model.Config | None = None,
+    mcp: mcp_search.State | None = None,
+    fixed_tools: bool = False,
 ) -> list[provider_types.ToolDefinition]:
     """Build the tool list the loop exposes in a mode.
 
@@ -40,13 +42,21 @@ def tool_definitions(
         policy: The command policy to judge by; None reads the live one.
         driver_config: The config with the driver in force, whose roles `parallel` describes; None
             takes the dispatcher's, which keeps the driver of the start.
+        mcp: The conversation's MCP state, or None for the bare dispatcher's.
+        fixed_tools: The driver needs the full list to keep its worker.
 
     Returns:
         The tool definitions, with the mode's MCP tools appended.
     """
-    available = set(dispatcher.available_tool_names(policy))
+    catalog = dispatcher.mcp_descriptors(mode)
+    mcp = mcp or dispatcher.mcp
+    config = driver_config or dispatcher.config
+    threshold = config.mcp.tool_search_threshold if len(catalog) and not fixed_tools else 0
+    offer = mcp.prepare(catalog, threshold)
+    available = set(dispatcher.available_tool_names(policy, mcp=offer))
     surface = tools_schema.mode_tools(mode)
     descriptions = {
+        tools_schema.MCPSearchInput.TOOL_NAME: offer.description(),
         tools_schema.ReadFileInput.TOOL_NAME: tools_schema.ReadFileInput.TOOL_DESCRIPTION.format(
             file_chars=fs_tools.MAX_READ_CHARS,
             folder=output_copies.DIR_NAME,
@@ -91,9 +101,11 @@ def tool_definitions(
         )
         if cls is tools_schema.ListFindingsInput and dispatcher.session_id:
             description = description.replace("steer ID", f"steer {dispatcher.session_id}")
+        if cls is tools_schema.MCPSearchInput and not offer.searchable:
+            continue
         if cls is tools_schema.ParallelInput:
             description = parallel_description(
-                driver_config or dispatcher.config,
+                config,
                 answer_child=dispatcher.answer_child_available(),
             )
         if (
@@ -114,7 +126,8 @@ def tool_definitions(
                 input_schema=tools_schema.wire_schema(cls),
             )
         )
-    for desc in dispatcher.mcp_descriptors(mode):
+    for key in offer.definitions.values():
+        desc = catalog[key]
         schema = dict(desc.input_schema)
         schema.setdefault("type", "object")
         out.append(

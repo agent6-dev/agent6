@@ -24,7 +24,7 @@ from agent6 import directive, kinds
 from agent6.config import model as config_model
 from agent6.graph import order
 from agent6.harness import toolset
-from agent6.tools import dispatch, fs_tools, text_pages
+from agent6.tools import dispatch, fs_tools, mcp_search, text_pages
 from agent6.tools import schema as tools_schema
 
 _GOLDEN = pathlib.Path(__file__).parent / "data" / "golden_tool_schemas.json"
@@ -96,6 +96,18 @@ def test_tool_schemas_structure_matches_golden() -> None:
         'golden: python -c "import json,tests.unit.test_tool_schema_wire as t; '
         "open(t._GOLDEN,'w').write(json.dumps(t._digest(),indent=2)+chr(10))\""
     )
+
+
+@pytest.mark.parametrize("mode", ["run", "ask", "plan"])
+def test_search_accepts_one_required_string(mode: str) -> None:
+    """The search tool takes a query, not a server name or call arguments."""
+    classes = {cls.TOOL_NAME: cls for cls in tools_schema.mode_tools(mode).extras}
+    assert tools_schema.wire_schema(classes["mcp_tool_search"]) == {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+        "additionalProperties": False,
+    }
 
 
 def test_extra_tool_schemas_structure_matches_golden() -> None:
@@ -278,7 +290,9 @@ def test_wire_schema_strips_schema_titles_but_keeps_a_field_named_title() -> Non
         dag_available = True
         session_id = ""
 
-        def available_tool_names(self, _policy: str | None = None) -> tuple[str, ...]:
+        def available_tool_names(
+            self, _policy: str | None = None, *, mcp: mcp_search.Offer | None = None
+        ) -> tuple[str, ...]:
             return ("read_file",)
 
         def metric_configured(self) -> bool:
@@ -302,8 +316,10 @@ def test_wire_schema_strips_schema_titles_but_keeps_a_field_named_title() -> Non
         def answer_child_available(self) -> bool:
             return False
 
-        def mcp_descriptors(self, mode: kinds.SessionMode | None = None) -> tuple[object, ...]:
-            return ()
+        mcp = mcp_search.State()
+
+        def mcp_descriptors(self, mode: kinds.SessionMode | None = None) -> mcp_search.Catalog:
+            return {}
 
     definitions = toolset.tool_definitions(_Dispatcher(), mode="run")  # pyrefly: ignore[bad-argument-type]
     by_name = {d.name: d for d in definitions}

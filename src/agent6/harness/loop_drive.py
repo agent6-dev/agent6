@@ -24,7 +24,6 @@ from agent6.harness import (
     nudges,
     provider_call,
     quiet_turns,
-    toolset,
 )
 from agent6.harness.compaction import strategy
 from agent6.harness.compaction import window as compaction_window
@@ -248,12 +247,7 @@ def turn_rules(
             harness, system, policy=policy, metric_denied=state.metric.denied
         )
     )
-    return toolset.tool_definitions(
-        harness.dispatcher,
-        mode=harness.mode,
-        policy=policy,
-        driver_config=harness.parts.config,
-    )
+    return loop_prepare.turn_tools(harness, state, policy)
 
 
 def start_fresh(

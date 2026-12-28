@@ -43,6 +43,18 @@ class ToolResult(abc.ABC):
         return "ok"
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class MCPSearchResult(ToolResult):
+    """The names loaded for the next request and whether unloaded matches remain."""
+
+    loaded: tuple[str, ...]
+    more: bool
+
+    @override
+    def to_wire(self) -> dict[str, Any]:
+        return {"loaded": list(self.loaded), "more": self.more}
+
+
 # The most UTF-8 a call's recorded diff holds: both sides of all its files together.
 DIFF_BUDGET_BYTES = 64 * 1024
 

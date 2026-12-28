@@ -94,6 +94,11 @@ def call_for_text(provider: Provider, *, system: str, user: str, max_tokens: int
     return (resp.text or "").strip() or None
 
 
+def fixed_tools(provider: Provider) -> bool:
+    """Return whether the worker needs the same tool list to continue."""
+    return getattr(provider, "fixed_tools", False) is True
+
+
 def max_output_tokens(provider: Provider) -> provider_types.MaxOutputTokens | None:
     """Return the most output tokens a provider's model takes, or None when it says none."""
     limit = getattr(provider, "max_output_tokens", None)

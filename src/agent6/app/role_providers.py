@@ -558,6 +558,11 @@ class InstrumentedProvider:
     )
 
     @property
+    def fixed_tools(self) -> bool:
+        """Whether a change of tools would restart the worker."""
+        return provider_calls.fixed_tools(self.inner)
+
+    @property
     def max_output_tokens(self) -> provider_types.MaxOutputTokens | None:
         """The inner provider's maximum, None when it says none."""
         return provider_calls.max_output_tokens(self.inner)

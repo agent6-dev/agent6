@@ -30,7 +30,7 @@ from agent6.harness.compaction import cold_start as compaction_cold_start
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.verify import verdict as verify_verdict
 from agent6.providers import provider_types
-from agent6.tools import waits
+from agent6.tools import mcp_search, waits
 
 
 @dataclasses.dataclass(slots=True)
@@ -46,6 +46,7 @@ class LoopState:
         last_steer: The number and words of the most recent operator steer delivered.
         operator_task: The operator's words as given; "" in a state built without them.
         tool_calls: Dispatches so far.
+        mcp: The conversation's loads and this request's MCP offer.
         ok_tool_calls: Dispatches that executed without a ToolError; the standing
             goal's spin guard counts only these as work since the last re-entry.
         verify: The verify verdict every "is the run green" consumer reads.
@@ -81,6 +82,7 @@ class LoopState:
 
     original_task: str
     tool_calls: int
+    mcp: mcp_search.State = dataclasses.field(default_factory=mcp_search.State)
     ok_tool_calls: int = 0
     verify: verify_verdict.VerifyVerdict = dataclasses.field(
         default_factory=verify_verdict.VerifyVerdict
@@ -202,6 +204,7 @@ class TurnState:
         waited_on_background: A read this turn selected a command still running, or the turn
             started parallel children.
         dag_mutated: A DAG tool ran this turn.
+        mcp_loads: The identities loaded by each completed result, by position in `tool_results`.
         metric_sampled: The worker ran the metric itself this turn.
         metric_feedback: The metric notice for the model, if any.
         metric_plateau_finish: The plateau finish text, if the metric guard ended
@@ -222,6 +225,7 @@ class TurnState:
     tool_results: list[loop_conversation.ToolResultItem | loop_conversation.Notice] = (
         dataclasses.field(default_factory=list)
     )
+    mcp_loads: dict[int, tuple[mcp_search.Identity, ...]] = dataclasses.field(default_factory=dict)
     verify_just_passed: bool = False
     verify_just_failed: bool = False
     edit_since_verify_pass: bool = False

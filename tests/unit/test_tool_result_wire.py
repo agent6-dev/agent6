@@ -82,6 +82,13 @@ def _dumps(result: object) -> str:
     return json.dumps(_wire(result), ensure_ascii=False)
 
 
+def test_mcp_tool_search_returns_names_without_definitions() -> None:
+    """A result says whether matches remain, never sending a schema twice."""
+    result = results.MCPSearchResult(("mcp__docs__lookup",), more=False)
+    assert _dumps(result) == '{"loaded": ["mcp__docs__lookup"], "more": false}'
+    assert _dumps(results.MCPSearchResult((), more=False)) == '{"loaded": [], "more": false}'
+
+
 @pytest.mark.parametrize("running", [False, True])
 def test_background_roster_keeps_one_line_per_job(running: bool) -> None:
     result = results.BackgroundRosterResult(shells=("[bg1] running: sleep 60",), running=running)

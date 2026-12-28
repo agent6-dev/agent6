@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import json
@@ -21,11 +22,12 @@ from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
 from agent6.harness.compaction import window
 from agent6.prompts import compaction
 from agent6.providers import anthropic, provider_types, transport
-from agent6.sessions import event_log, ipc, ipc_questions, journal_context, layout
-from agent6.tools import operator_prompts, results, schema
+from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, journal_context, layout
+from agent6.tools import dispatch, mcp_client, operator_prompts, results, schema
 from agent6.ui import directive_actions
 from agent6.ui.cli import fork
 from agent6.viewmodel import events, log_line, transcript, wire
+from tests import mcp_peer
 from tests.unit import test_claude_code_provider as claude
 from tests.unit import test_context_compaction as drops
 from tests.unit import test_fork_checkpoint as checkpoints
@@ -529,6 +531,85 @@ def test_clear_restates_focus_and_queue(
         if not changed:
             assert "operator-queued tasks=1" in text
     assert len(graph.nodes()) == 3
+
+
+@pytest.mark.parametrize("during_summary", [False, True])
+def test_clear_keeps_loads_and_rebuilds_the_next_offer(
+    tmp_path: pathlib.Path, during_summary: bool
+) -> None:
+    """The first request after clear sees both a surviving load and a new denial."""
+    (tmp_path / "manifest.json").write_text("{}")
+    path = tmp_path / "loop_state.json"
+    path.write_text(test_harness._resume_snapshot(next_turn=1).model_dump_json())
+    cfg = config_model.Config.model_validate({"mcp": {"tool_search_threshold": 1}})
+    calls: list[dict[str, Any]] = []
+    name = "mcp__s__read_file"
+    search = "mcp_tool_search"
+
+    def worker(**kwargs: Any) -> provider_types.ProviderResponse:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return test_harness._tool_resp(search, {"query": name}, tool_id="find")
+        if len(calls) == 2:
+            if during_summary:
+                assert ipc.request_compact(tmp_path, focus="files")
+            else:
+                assert ipc.request_clear(tmp_path)
+            return test_harness._tool_resp("read_file", {"path": "manifest.json"}, tool_id="read")
+        if during_summary and len(calls) == 3:
+            assert ipc.request_clear(tmp_path)
+            return test_harness._resp("Too late")
+        return test_harness._resp("Done")
+
+    def take_clear() -> bool:
+        if not ipc.take_clear_request(tmp_path):
+            return False
+        ipc_approvals.set_session_deny(tmp_path, "mcp.old")
+        return True
+
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        tools = [{"name": "read.file"}, {"name": "extra"}]
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": tools}})
+        old = dataclasses.replace(peer.spec, name="old")
+        with contextlib.closing(mcp_client.MCPManager.start([old, peer.spec])) as manager:
+            d = dispatch.ToolDispatcher(
+                root=tmp_path, config=cfg, mcp_manager=manager, session_dir=tmp_path
+            )
+            wf = test_harness._wf(
+                config=cfg,
+                dispatcher=d,
+                provider=mock.Mock(call=worker),
+                max_turns=3,
+                resume_state_path=path,
+                events=event_log.EventSink(tmp_path / "logs.jsonl"),
+                compaction=window.CompactionSettings(keep_recent_turns=0),
+                bridge=operator_bridge.OperatorBridge(
+                    compact_requested=lambda: ipc.read_compact_request(tmp_path),
+                    compact_clear=lambda: ipc.clear_compact_request(tmp_path),
+                    clear_requested=lambda: ipc.clear_requested(tmp_path),
+                    take_clear=take_clear,
+                ),
+            )
+            wf.resume(steer="Continue")
+            assert len(calls) == (4 if during_summary else 3)
+            assert "mcp__old__" in calls[1]["tools"][-2].description
+            after = calls[-1]
+            assert _NOTICE in str(after["messages"]) and search not in str(after["messages"])
+            assert [t.name for t in after["tools"][-2:]] == [search, name]
+            assert "mcp__old__" not in after["tools"][-2].description
+            checkpoint = loop_snapshot.load_session_snapshot(tmp_path / "checkpoints/0003.json")
+            assert search not in str(checkpoint.messages)
+            assert [key.tool_name for key in checkpoint.mcp_loaded_tools] == ["read.file"]
+            resumed = test_harness._wf(
+                config=cfg,
+                dispatcher=d,
+                provider=mock.Mock(call=worker),
+                max_turns=1,
+                resume_state_path=path,
+            )
+            resumed.resume(steer="Resume")
+            assert calls[-1]["tools"] == after["tools"]
+            assert search not in str(calls[-1]["messages"])
 
 
 def test_clear_with_nothing_to_drop_is_refused(tmp_path: pathlib.Path) -> None:

@@ -723,6 +723,19 @@ class AskUserInput(_ToolInput):
         return data
 
 
+class MCPSearchInput(_ToolInput):
+    """The `mcp_tool_search` tool's arguments."""
+
+    TOOL_NAME: ClassVar[str] = "mcp_tool_search"
+    TOOL_DESCRIPTION: ClassVar[str] = (
+        "Load up to five MCP tool definitions for the next request. "
+        "An exact tool name comes first. Query words match names and descriptions "
+        "in any order, ignoring case. Tools by server:"
+    )
+
+    query: str
+
+
 ApplyEditInput.model_rebuild()
 
 ALL_TOOLS: tuple[type[_ToolInput], ...] = (
@@ -754,6 +767,7 @@ LOOP_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (
     DagListTasksInput,
     # Hidden by the dispatcher when no skill is installed or [skills].enabled is off.
     UseSkillInput,
+    MCPSearchInput,
 )
 
 # Plan mode: `finish_planning` in place of `finish_session`, and no metric tool.
@@ -762,10 +776,11 @@ PLAN_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (
     DagUpdateTaskInput,
     DagListTasksInput,
     FinishPlanningInput,
+    MCPSearchInput,
 )
 
 # Ask mode: no control tools (the answer is the final message), plus agent6's own docs.
-ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (Agent6DocsInput,)
+ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (Agent6DocsInput, MCPSearchInput)
 
 # A machine `agent` state: file reads plus `finish_session`, whose `result` carries the output.
 MACHINE_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (FinishSessionInput,)

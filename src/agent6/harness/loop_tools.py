@@ -69,6 +69,46 @@ def _note_call(state: loop_state.LoopState, call: loop_conversation.ToolUse) -> 
     state.spiral.note_call(sig, polling=call.name == schema.ReadBackgroundInput.TOOL_NAME)
 
 
+def _dispatch(
+    harness: loop.Harness,
+    state: loop_state.LoopState,
+    turn: loop_state.TurnState,
+    call: loop_conversation.ToolUse,
+    media_budget: media.AttachmentBudget,
+) -> results.ToolResult:
+    """Dispatch a call against the offer that produced it.
+
+    Args:
+        harness: The execution's harness.
+        state: The conversation state.
+        turn: This turn's state.
+        call: The tool call.
+        media_budget: The turn's remaining attachment allowance.
+
+    Returns:
+        The dispatched result.
+    """
+    origin = (
+        kinds.ToolCallOrigin(state.call_context, call.id, turn.number)
+        if state.call_context is not None
+        else None
+    )
+    if (
+        call.name.startswith(mcp_catalog.MCP_TOOL_PREFIX)
+        or call.name == schema.MCPSearchInput.TOOL_NAME
+    ):
+        return harness.dispatcher.dispatch(
+            call.name, call.input, origin=origin, mcp=state.mcp, media_budget=media_budget
+        )
+    started, asked_before = time.monotonic(), harness.dispatcher.operator_wait_s
+    result = harness.dispatcher.dispatch(call.name, call.input, origin=origin)
+    if call.name == schema.ReadBackgroundInput.TOOL_NAME:
+        # A child's prompt answered during the wait is in the operator's figure already.
+        asked_s = harness.dispatcher.operator_wait_s - asked_before
+        state.stagnation.background_wait_s += time.monotonic() - started - asked_s
+    return result
+
+
 def turn_dispatch_tools(
     harness: loop.Harness,
     state: loop_state.LoopState,
@@ -123,25 +163,7 @@ def turn_dispatch_tools(
             if harness.bridge.stop_now():
                 raise tool_errors.DispatchStoppedError
             _note_call(state, tu)
-            started, asked_before = time.monotonic(), harness.dispatcher.operator_wait_s
-            result = harness.dispatcher.dispatch(
-                name,
-                tool_input,
-                **(
-                    {"media_budget": media_budget}
-                    if name.startswith(mcp_catalog.MCP_TOOL_PREFIX)
-                    else {}
-                ),
-                origin=(
-                    kinds.ToolCallOrigin(state.call_context, tu.id, turn.number)
-                    if state.call_context is not None
-                    else None
-                ),
-            )
-            if name == schema.ReadBackgroundInput.TOOL_NAME:
-                # A child's prompt answered during the wait is in the operator's figure already.
-                asked_s = harness.dispatcher.operator_wait_s - asked_before
-                state.stagnation.background_wait_s += time.monotonic() - started - asked_s
+            result = _dispatch(harness, state, turn, tu, media_budget)
             if isinstance(result, results.ReadMediaResult) and (
                 reason := media_budget.refusal(result.media)
             ):
@@ -181,23 +203,24 @@ def turn_dispatch_tools(
         except tool_errors.OperatorCommandUnexecutableError as exc:
             return loop_finish.unexecutable_abort(harness, exc, turn=turn.number, state=state)
         # The AGENTS.md files this call's touch gives ride after its bounded answer.
-        turn.tool_results.append(
-            agents_md.give(
-                harness,
-                state,
-                turn,
-                tool_effects.bounded_result(
-                    tu,
-                    content,
-                    served,
-                    attachments,
-                    result,
-                    harness.parts.compaction.tool_result_cap,
-                    harness.output_store,
-                ),
+        item = agents_md.give(
+            harness,
+            state,
+            turn,
+            tool_effects.bounded_result(
+                tu,
+                content,
+                served,
+                attachments,
                 result,
-            )
+                harness.parts.compaction.tool_result_cap,
+                harness.output_store,
+            ),
+            result,
         )
+        if result is not None and (loaded := state.mcp.record(item.for_call.name, result)):
+            turn.mcp_loads[len(turn.tool_results)] = loaded
+        turn.tool_results.append(item)
         loop_resume.mark_turn(harness, turn)
     # The gate run the harness adds to the turn, after the model's calls.
     try:

@@ -905,6 +905,14 @@ class MCPConfig(pydantic.BaseModel):
             "anyone on the network path can read plain HTTP requests"
         ),
     )
+    tool_search_threshold: int = pydantic.Field(
+        default=10,
+        ge=0,
+        description=(
+            "Above this many offered MCP tools across all servers, load definitions on search. "
+            "0 turns search off. Claude Code always gets the full list."
+        ),
+    )
     servers: dict[str, MCPServerEntry] = pydantic.Field(
         default_factory=dict,
         description=(
