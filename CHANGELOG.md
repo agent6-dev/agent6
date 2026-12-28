@@ -155,6 +155,7 @@ A renamed or removed config key stops the config from loading with a message tha
   Under `[providers.<name>]`, `stream_first_token_timeout_s` defaults to 120 seconds, `stream_idle_timeout_s` to 45 and `stream_block_idle_timeout_s` to 300 inside thinking or tool calls.
 - **Breaking:** `agent6 sessions list --json` and `agent6 sessions show ID --json` replace `model_from_flag` with `role`.
   `sessions show` also replaces `parent_session_id` with `forked_from_session_id`.
+- **Breaking:** in `agent6 sessions receipt ID --json`, `cache_usage` replaces `thinking_blocks_dropped` with `thinking_blocks_dropped_peak` and `tool_results_cleared` with `tool_results_cleared_peak`.
 - **Breaking:** when a session's worker dies, `agent6 sessions list --json`, `agent6 sessions show ID --json` and `agent6 attach ID --json` report `dead` instead of `stale` in `status`.
 - **Breaking:** the web API is no longer a public format and can change in any release.
   This release changes routes and fields.
@@ -221,7 +222,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - For models with adaptive thinking, `claude_code` asks Claude Code for `--thinking-display summarized`.
 - Outside bounded reviews and judge calls, the model gets the local date, turn number and elapsed minutes each turn, even without a cap.
   agent6 adds context use when known.
-- The context meter and automatic compaction use the window from the provider's model list, with `providers.<name>.price_list_fallback` as a source for unknown windows.
+- The context meter and automatic compaction use the window from the provider's model list; for unknown windows the meter, but not automatic compaction, also uses `providers.<name>.price_list_fallback`.
 - `harness.went_quiet_max_nudges` also limits retries when replies end at the output or context limit without a complete tool call.
   When retries run out, the run can end with `reply_cut`.
   A complete call before the cut still runs.
