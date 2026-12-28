@@ -196,6 +196,7 @@ def _doctor_check_mcp(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
             # The jail's HOME cannot be made.
             print(f"[FAIL] mcp: {exc}")
             return [*out, kinds.DoctorCheck(name="mcp", status="FAIL", detail=str(exc))]
+        confine.warn_cleartext_credential_endpoints(cfg)
         manager = mcp_client.MCPManager.start(specs, session_net=session_net)
         stack.callback(manager.close)
         out.extend(_mcp_rows(cfg, manager, sorted(probed)))

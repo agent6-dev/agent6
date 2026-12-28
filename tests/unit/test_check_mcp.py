@@ -11,6 +11,7 @@ import pathlib
 
 import pytest
 
+from agent6 import paths
 from agent6.config import model as config_model
 from agent6.sandbox import detect, jail_launcher, jail_network
 from agent6.tools import mcp_catalog, mcp_client
@@ -152,6 +153,41 @@ def test_mcp_check_starts_no_server_under_a_write_grant_reaching_a_linked_git_di
     assert [(check.name, check.status, check.detail) for check in checks] == [
         ("mcp", "FAIL", f"a run would refuse: {said}")
     ]
+
+
+class _StartedError(Exception):
+    """A stand-in for `MCPManager.start` was called; the message is what stderr held."""
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_mcp_check_warns_of_a_cleartext_header_before_it_starts_the_server(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], scheme: str
+) -> None:
+    """The check sent a private header over plain http without the warning a run's start gives."""
+
+    def _start(*_args: object, **_kwargs: object) -> object:
+        raise _StartedError(capsys.readouterr().err)
+
+    monkeypatch.setattr(detect, "probed_environment", object)
+    monkeypatch.setattr(detect, "resolve_isolation", linked_worktree_env.full)
+    monkeypatch.setattr(mcp_client.MCPManager, "start", staticmethod(_start))
+    secrets = paths.secrets_path()
+    secrets.parent.mkdir(parents=True, exist_ok=True)
+    secrets.write_text('[mcp.servers.s.headers]\nX-Key = "private-key"\n', encoding="utf-8")
+    secrets.chmod(0o600)
+    cfg = config_model.Config.model_validate(
+        {"mcp": {"enabled": True, "servers": {"s": {"url": f"{scheme}://corp.example/mcp"}}}}
+    )
+
+    with pytest.raises(_StartedError) as started:
+        check_cmds._doctor_check_mcp(cfg)
+
+    warning = (
+        "[agent6] WARNING: [mcp.servers.s] http://corp.example/mcp sends its credential over"
+        " plaintext http to a non-loopback host: anyone on the network path can read it."
+        " Use https where you can.\n"
+    )
+    assert str(started.value) == (warning if scheme == "http" else "")
 
 
 def test_mcp_check_reports_a_session_network_refusal(
