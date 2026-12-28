@@ -687,6 +687,10 @@ class ToolDispatcher:
         """Return the number of running background commands in this execution."""
         return self._shells.running() if self._shells is not None else 0
 
+    def take_command_ends(self) -> tuple[journal_tools.CommandEnded, ...]:
+        """Return the ends to report at this model call."""
+        return self._shells.take_ends() if self._shells is not None else ()
+
     def stop_requested_commands(self) -> tuple[background.ShellView, ...]:
         """Apply operator stops of commands on the loop thread; a child's stays for its parent.
 

@@ -260,13 +260,27 @@ def show_run_state(
         ctx: This turn's context.
         meter: The worker's context reading, when available.
     """
+    stopped: set[str] = set()
     for command in harness.dispatcher.stop_requested_commands():
         if command.state == "stop failed":
             detail = terminal.line_preview(command.detail)
             message = f"Stop failed for background command {command.id}: {detail}"
             harness.steering.tell_operator(message)
         else:
+            stopped.add(command.id)
             message = f"The operator stopped background command {command.id}."
+        conversation.notice(notices.render(notices.Topic.TOOL, message))
+    # The queue's count can itself observe an end.
+    commands = (
+        harness.dispatcher.running_commands()
+        if harness.mode == "run" and harness.contract is None
+        else 0
+    )
+    for end in harness.dispatcher.take_command_ends():
+        if end.background_id in stopped:
+            continue
+        outcome = end.state if end.state != "exited" else f"exited with code {end.exit_code}"
+        message = f"Background command {end.background_id} {outcome}."
         conversation.notice(notices.render(notices.Topic.TOOL, message))
     if harness.contract is not None:
         conversation.notice(
@@ -291,7 +305,6 @@ def show_run_state(
     if harness.mode == "run":
         running = harness.children.running() if harness.children is not None else 0
         waiting = harness.children.queued() if harness.children is not None else 0
-        commands = harness.dispatcher.running_commands()
         nodes = harness.curator.nodes().values() if harness.curator is not None else ()
         awaiting = sum(node.awaiting_mark for node in nodes)
         queued = sum(

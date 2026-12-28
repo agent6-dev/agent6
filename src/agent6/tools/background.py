@@ -104,6 +104,7 @@ class _Shell:
     output_error: str = ""
     # Whether the journal is owed this command's end: from its hand-back until that is written.
     end_unwritten: bool = False
+    moved_by_operator: bool = False
 
 
 def _highest_shell_seq(root: pathlib.Path) -> int:
@@ -146,6 +147,7 @@ class BackgroundShells:
         self._emit = emit
         self._execution = execution
         self._shells: dict[str, _Shell] = {}
+        self._ends: list[journal_tools.CommandEnded] = []
         # A resumed run reuses the session dir, and two commands never share a log.
         self._seq = _highest_shell_seq(root)
         # The ids an earlier execution issued: its end stopped every one of them.
@@ -255,7 +257,9 @@ class BackgroundShells:
         shell = _Shell(shell_id, command, shell_dir, job, log_fd, started)
         return self._register(shell)
 
-    def hand_back(self, shell_id: str, handoff: kinds.BackgroundHandoff) -> None:
+    def hand_back(
+        self, shell_id: str, handoff: kinds.BackgroundHandoff, *, requested: bool
+    ) -> None:
         """Journal an adopted command as the background job it continues as.
 
         A command the operator's stop ends at the hand-back never is one, so no row ends it.
@@ -263,13 +267,22 @@ class BackgroundShells:
         Args:
             shell_id: The command's id.
             handoff: The launcher's record of the command.
+            requested: Whether the operator asked to move this command.
         """
         self._emit(
             journal_tools.CommandBackgrounded(
                 background_id=shell_id, handle=handoff.handle, elapsed_s=handoff.duration_s
             )
         )
-        self._get(shell_id).end_unwritten = True
+        shell = self._get(shell_id)
+        shell.end_unwritten = True
+        shell.moved_by_operator = requested
+
+    def take_ends(self) -> tuple[journal_tools.CommandEnded, ...]:
+        """Return the unreported ends of commands the operator moved, without probing again."""
+        ends = tuple(self._ends)
+        self._ends.clear()
+        return ends
 
     def _register(self, shell: _Shell) -> ShellView:
         """Record and expose the shell, or stop it when the record cannot be written.
@@ -577,16 +590,17 @@ class BackgroundShells:
                 shell.final_duration_s = time.monotonic() - shell.started if watched else None
             duration_s = shell.final_duration_s
         if running is False and shell.end_unwritten:
-            self._emit(
-                journal_tools.CommandEnded(
-                    background_id=shell.id,
-                    state=end,
-                    exit_code=status.returncode,
-                    duration_s=duration_s,
-                    detail=detail,
-                )
+            event = journal_tools.CommandEnded(
+                background_id=shell.id,
+                state=end,
+                exit_code=status.returncode,
+                duration_s=duration_s,
+                detail=detail,
             )
+            self._emit(event)
             shell.end_unwritten = False
+            if shell.moved_by_operator:
+                self._ends.append(event)
         return ShellView(
             shell.id, shell.command, state, status.returncode, detail, duration_s, running
         )

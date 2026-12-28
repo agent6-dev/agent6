@@ -26,6 +26,8 @@ from agent6 import budget as agent6_budget
 from agent6 import budget_summary, budget_usage, child_records, directive, token_usage
 from agent6.app.parallel import child_results
 from agent6.app.parallel import children as app_children
+from agent6.app.session import runtime as session_runtime
+from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.graph import curator as graph_curator
 from agent6.graph import models
@@ -219,9 +221,15 @@ def _harness(
     recoverer: Any = None,
     curator: graph_curator.GraphCurator | None = None,
     judges: Sequence[str] = (),
+    commands: bool = False,
 ) -> loop.Harness:
     session_dir.mkdir(exist_ok=True)
     cfg = _config(judges)
+    if commands:
+        cfg = cfg.model_copy(
+            update={"sandbox": cfg.sandbox.model_copy(update={"run_commands": "allow"})}
+        )
+        session_setup.apply_git_ops_policy(cfg)
     events = event_log.EventSink(session_dir / "logs.jsonl")
     return loop.Harness(
         build_parts=functools.partial(
@@ -240,6 +248,9 @@ def _harness(
             session_dir=session_dir,
             events=events,
             curator=curator,
+            command_access=session_runtime.prepare_local_execution(cfg, repo, "none")
+            if commands
+            else None,
         ),
         logger=lambda _m: None,
         events=events,
@@ -2269,3 +2280,92 @@ def test_worker_stops_commands_before_the_next_request(tmp_path: pathlib.Path) -
             )
     finally:
         wf.dispatcher.close()
+
+
+@pytest.mark.parametrize(
+    ("outcome", "notice"),
+    [
+        ("exit", "Background command bg1 exited with code 2."),
+        ("signal", "Background command bg1 exited with code 143."),
+        ("no code", "Background command bg1 died."),
+        ("unknown", ""),
+        ("stop", "Background command bg1 stopped."),
+        ("operator", "The operator stopped background command bg1."),
+        ("detached", ""),
+    ],
+)
+def test_the_model_hears_the_observed_background_end_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, outcome: str, notice: str
+) -> None:
+    """Only the command the operator moved gets an end notice alongside the next turn's count."""
+    import os
+
+    from agent6.sandbox import jail_session
+    from agent6.sessions import process
+    from agent6.ui import directive_actions
+
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    directory = tmp_path / "run"
+    end = "kill -TERM $$" if outcome == "signal" else "exit 2"
+    script = f"while [ ! -f release ]; do sleep 0.02; done; echo finished; {end}"
+
+    def move() -> None:
+        assert directive_actions.submit_composer_line(directory, "/background")[0]
+
+    def finish() -> None:
+        if outcome in ("no code", "unknown"):
+            real_status = jail_session.JailSession.status_background
+
+            def status(
+                session: jail_session.JailSession, handle: str
+            ) -> jail_session.BackgroundStatus:
+                answer = real_status(session, handle)
+                if answer.running:
+                    return answer
+                return jail_session.BackgroundStatus(
+                    False, None, "lost" if outcome == "unknown" else ""
+                )
+
+            monkeypatch.setattr(jail_session.JailSession, "status_background", status)
+        if outcome == "operator":
+            assert directive_actions.submit_composer_line(directory, "/stop bg1")[0]
+        elif outcome != "stop":
+            (repo / "release").touch()
+
+    action = ("read_background", {"id": "bg1", "wait_s": 5})
+    if outcome == "stop":
+        action = ("stop_background", {"id": "bg1"})
+    elif outcome == "operator":
+        action = READ
+    provider = _Script(
+        (
+            None,
+            _calls(
+                (
+                    "run_command",
+                    {"argv": ["/bin/sh", "-c", script], "background": outcome == "detached"},
+                )
+            ),
+        ),
+        (finish, _calls(action)),
+        (None, _calls(READ)),
+        (None, _calls(READ)),
+    )
+    wf = _harness(repo, directory, provider, _Children(repo, "run"), max_turns=4, commands=True)
+    process.write_worker_pid(directory, os.getpid(), wf.execution_id)
+    wf.dispatcher.command_pause = move
+    try:
+        wf.run("start")
+        assert len(_events(directory, "command.ended")) == int(outcome != "unknown")
+    finally:
+        wf.dispatcher.close()
+    assert len(provider.seen) == 4
+    assert "running background commands=1;" in provider.seen[1]
+    assert "Background command bg1" not in provider.seen[1]
+    for request in provider.seen[2:]:
+        assert "running background commands=0;" in request
+        assert request.count("Background command bg1") == int(notice.startswith("Background"))
+        if notice:
+            line = f'<harness topic="tool">{notice}</harness>'
+            assert request.count(json.dumps(line)[1:-1]) == 1

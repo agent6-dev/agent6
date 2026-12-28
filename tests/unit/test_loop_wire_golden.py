@@ -111,6 +111,9 @@ class _StubDispatcher:
     def running_commands(self) -> int:
         return 0
 
+    def take_command_ends(self) -> tuple[()]:
+        return ()
+
     def stop_requested_commands(self) -> tuple[background.ShellView, ...]:
         return ()
 

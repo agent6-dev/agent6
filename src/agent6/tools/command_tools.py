@@ -216,7 +216,7 @@ def run_model_command(
     except jail_launcher.JailUnavailableError as exc:
         raise tool_errors.ToolError(access.unavailable(exc)) from exc
     finally:
-        command.withdraw(directory)
+        requested = command.withdraw(directory)
     if isinstance(outcome, kinds.CommandResult):
         return result_format.exec_result(outcome)
     view = shells.adopt(outcome, session=access.session)
@@ -226,7 +226,7 @@ def run_model_command(
         if view.detail:
             raise tool_errors.ToolError(f"operator's stop could not end the command: {view.detail}")
     else:
-        shells.hand_back(view.id, outcome)
+        shells.hand_back(view.id, outcome, requested=requested)
     return results.ExecResult(
         returncode=view.returncode if stopped_by_operator else None,
         stdout_truncated=result_format.capture_truncated(outcome.stdout, outcome.stderr),

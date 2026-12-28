@@ -435,11 +435,14 @@ class ForegroundCommand(pydantic.BaseModel, frozen=True, extra="forbid"):
         record = _foreground(directory)
         return record is not None and record.requested and record.target == self.target
 
-    def withdraw(self, directory: pathlib.Path) -> None:
+    def withdraw(self, directory: pathlib.Path) -> bool:
         """Remove this wait and any request racing its answer.
 
         Args:
             directory: The session directory.
+
+        Returns:
+            Whether the operator requested this hand-back before the wait closed.
 
         Raises:
             StopError: The worker could not lock the record.
@@ -451,6 +454,8 @@ class ForegroundCommand(pydantic.BaseModel, frozen=True, extra="forbid"):
             record = _foreground(directory)
             if record is not None and record.target == self.target:
                 path.unlink(missing_ok=True)
+                return record.requested
+            return False
 
 
 def _foreground(directory: pathlib.Path) -> ForegroundCommand | None:
