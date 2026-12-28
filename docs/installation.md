@@ -69,7 +69,7 @@ agent6 completions bash --print    # print the script, for eval or a dotfiles re
 
 Outside a container, commands search the `PATH` agent6 started with.
 They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`, then the wheel's `rg` folder.
-Under `partial` and `full`, commands see a folder only if a grant or a `sandbox.tool_paths` folder covers it.
+Under `partial` and `full`, commands see a folder outside `/usr`, `/bin`, `/sbin`, `/lib` and `/lib64` only if a grant or a `sandbox.tool_paths` folder covers it.
 Snap programs do not start in a jail.
 For a link to a tool, add the target folder to `sandbox.tool_paths` when `agent6 check sandbox` recommends it.
 
