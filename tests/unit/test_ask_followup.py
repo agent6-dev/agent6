@@ -30,7 +30,10 @@ pytestmark = [
     ),
 ]
 
-_PROMPT = b"ask> "
+# Wait for a new read, not a redraw of the prompt we just answered.
+_EDITOR = b"\x1b[?2004h\r\x1b[J"
+_PROMPT = _EDITOR + b"ask> "
+_NEXT = _EDITOR + b"next (/exit to finish): "
 
 
 class _Terminal:
@@ -155,7 +158,7 @@ def test_tab_previews_only_this_prompts_commands(
         terminal = (
             _Terminal("ask", "-i", "Read the notes") if ask else _Terminal("run", "Read the notes")
         )
-        terminal.answer("\t\x15/exit", _PROMPT if ask else b"next (/exit to finish): ")
+        terminal.answer("\t\x15/exit", _PROMPT if ask else _NEXT)
         assert terminal.close() == 0, terminal.text()
 
     assert len(calls) == 1
@@ -163,6 +166,27 @@ def test_tab_previews_only_this_prompts_commands(
     assert ("\n  /cost " if ask else "\n  /parallel ") in shown
     assert ("\n  /parallel " if ask else "\n  /cost ") not in shown
     assert "\n  /shells " not in shown
+
+
+@pytest.mark.parametrize("ask", [True, False], ids=["ask", "next"])
+def test_a_paste_reaches_the_provider_as_one_message(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ask: bool
+) -> None:
+    """Each line of a paste started an execution of its own."""
+    with launch_env.scripted_provider(["One." if ask else launch_env.FINISH] * 4) as (url, calls):
+        _prepare(tmp_path, monkeypatch, url)
+        _commit_the_notes(tmp_path / "work")
+        terminal = _Terminal("ask", "-i") if ask else _Terminal("run", "Read the notes")
+        prompt = _PROMPT if ask else _NEXT
+        terminal.answer("\x1b[200~   one\r\n  two\nthree   \x1b[201~", prompt)
+        terminal.answer("/exit", prompt)
+        spent = len(calls)
+        assert terminal.close() == 0, terminal.text()
+
+    assert spent == len(calls) == (1 if ask else 2)
+    sent = json.dumps(calls[-1]["messages"])
+    assert r"one\n  two\nthree" in sent and "   one" not in sent and "three   " not in sent
+    assert "one↵  two↵three" in terminal.text()
 
 
 def test_a_follow_up_sends_the_first_questions_turns_as_messages(
@@ -261,14 +285,14 @@ def test_next_returns_after_follow_ups_that_fail(
         gate = '[harness.verify]\ncommand = ["test", "-f", "notes.txt"]\n'
         config.write_text(policy + gate, encoding="utf-8")
         terminal = _Terminal("run", "--session-id", session, "--max-usd", "0.05", "Read the notes")
-        start, following = b"Continue? [y/N]: ", b"next (/exit to finish): "
+        start = b"Continue? [y/N]: "
         terminal.answer("y", start)  # commands run with no sandbox
-        terminal.answer("never starts", following)
+        terminal.answer("never starts", _NEXT)
         terminal.answer("\x03", start)  # Ctrl-C
         for line in ("lose the provider", "spend it all", "break the gate", "stop here"):
-            terminal.answer(line, following)
+            terminal.answer(line, _NEXT)
             terminal.answer("y", start)
-        terminal.answer("/exit", following)
+        terminal.answer("/exit", _NEXT)
         code = terminal.close()
 
     rows = _rows(runs / session)
@@ -348,14 +372,13 @@ def test_next_asks_again_after_a_declined_undo(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An `/undo` with nothing to take back resumed the run and called the model."""
-    following = b"next (/exit to finish): "
     with launch_env.scripted_provider([launch_env.FINISH] * 3) as (url, calls):
         runs = _prepare(tmp_path, monkeypatch, url).parent / "runs"
         _commit_the_notes(tmp_path / "work")
         terminal = _Terminal("run", "--session-id", "root", "Read the notes")
-        terminal.answer("/undo", following)
+        terminal.answer("/undo", _NEXT)
         spent = len(calls)
-        terminal.answer("/exit", following)
+        terminal.answer("/exit", _NEXT)
         assert terminal.close() == 0, terminal.text()
 
     shown = terminal.text()

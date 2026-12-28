@@ -14,8 +14,11 @@ cursor-up arithmetic.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import os
 import select
+import signal
 import sys
 from collections.abc import Callable
 
@@ -40,6 +43,7 @@ _CSI_FINAL = {
     b"F": "end",
 }
 _TILDE_SEQ = {b"1~": "home", b"7~": "home", b"4~": "end", b"8~": "end", b"3~": "delete"}
+_PASTE_END = b"\x1b[201~"
 _CTRL = {
     b"\r": "enter",
     b"\n": "enter",
@@ -99,26 +103,56 @@ def read_line_until(fd: int, until: Callable[[], bool] | None) -> str | None:
         select.select([fd], (), (), 0.2 if until is not None else None)
 
 
-def _read_key_until(fd: int, until: Callable[[], bool]) -> str:
-    """Return the next key, polling `until` every 0.2 s while nothing is typed.
+def _read_byte(fd: int, until: Callable[[], bool] | None) -> bytes:
+    """Return one byte, polling `until` even while waiting for the rest of a paste.
 
     Args:
-        fd: The terminal, in cbreak mode.
+        fd: The terminal, with raw input.
         until: Holds once another route answered the line.
 
     Returns:
-        The key, as `_read_key` names it.
+        The byte, empty at EOF.
 
     Raises:
         LineSuperseded: `until` held first.
     """
-    while not select.select([fd], [], [], 0.2)[0]:
+    while until is not None and not select.select([fd], [], [], 0.2)[0]:
         if until():
             raise LineSuperseded
-    return _read_key(fd)
+    return os.read(fd, 1)
 
 
-def _read_escape(fd: int) -> str:
+def message_text(text: str) -> str:
+    """Return a paste or recorded message with line breaks but no other terminal controls."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+    # Drop Escape itself, not the text following it as a terminal sequence.
+    return terminal.scrub_terminal_controls(text.replace("\x1b", ""))
+
+
+def _read_paste(fd: int, until: Callable[[], bool] | None) -> str:
+    """Return the paste as one insert, leaving the next key in the descriptor.
+
+    Args:
+        fd: The terminal after the opening bracket.
+        until: Holds once another route answered the line.
+
+    Returns:
+        The pasted text.
+
+    Raises:
+        EOFError: The terminal closed before the ending bracket.
+    """
+    data = bytearray()
+    while not data.endswith(_PASTE_END):
+        byte = _read_byte(fd, until)
+        if not byte:
+            raise EOFError
+        data += byte
+    del data[-len(_PASTE_END) :]
+    return message_text(data.decode("utf-8", errors="replace"))
+
+
+def _read_escape(fd: int, until: Callable[[], bool] | None) -> str:
     """Return the rest of an ESC-initiated key: a name, "esc" for a bare Escape, "" if ignored."""
     # Distinguish a bare Esc from an escape sequence by a short poll.
     ready = select.select([fd], [], [], 0.03)[0]
@@ -137,21 +171,26 @@ def _read_escape(fd: int) -> str:
         seq += ch
         if 0x40 <= ch[0] <= 0x7E:  # a CSI final byte
             break
+    if lead == b"[" and seq == b"200~":
+        return "char:" + _read_paste(fd, until)
     if seq[-1:] == b"~":
         return _TILDE_SEQ.get(seq, "")
     return _CSI_FINAL.get(seq[-1:], "")
 
 
-def _read_key(fd: int) -> str:
-    """Return one logical key: a name from the tables, `char:<c>` for text, "" if ignored."""
-    data = os.read(fd, 1)
+def _read_key(fd: int, until: Callable[[], bool] | None = None) -> str:
+    """Return a key name, `char:<text>` for a character or paste, or "" if ignored."""
+    data = _read_byte(fd, until)
     if not data:
         return "eof"
     if data in _CTRL:
         return _CTRL[data]
+    if data == b"\x1a":  # Ctrl-Z still reaches the run's status handler outside a paste.
+        signal.raise_signal(signal.SIGTSTP)
+        return ""
     b = data[0]
     if b == 0x1B:
-        return _read_escape(fd)
+        return _read_escape(fd, until)
     if b < 0x20:
         return ""
     if b >= 0xC0:  # a UTF-8 lead byte
@@ -214,7 +253,7 @@ class _Reader:
         prompt = (_SEARCH_PROMPT if self.searching else self.prompt)[: width - 1]
         avail = max(0, width - 1 - len(prompt))
         start = 0 if self.cur < avail else self.cur - avail + 1
-        visible = self.line[start : start + avail]
+        visible = self.line[start : start + avail].replace("\n", "↵")
         out = ["\r\x1b[J", prompt, visible]
         rows, highlight = self._rows()
         # A row's text is data, scrubbed here: this writer bypasses the stream's scrubber.
@@ -247,7 +286,7 @@ class _Reader:
         if self.searching:
             if not self.hits:
                 return [("", "(no match)")], -1
-            rows: list[tuple[str, str]] = [(hit, "") for hit in self.hits]
+            rows: list[tuple[str, str]] = [(hit.replace("\n", "↵"), "") for hit in self.hits]
             if self.more:
                 rows.append(("", f"… {self.more} more (type to narrow)"))
             return rows, self.sel
@@ -257,10 +296,6 @@ class _Reader:
                 return [(v, "") for v in self.menu[start : start + _SEARCH_ROWS]], self.sel - start
             return [(cmd, self.commands[cmd]) for cmd in self.menu], self.sel
         return [], -1
-
-    def close_rows(self, write: Callable[[str], None]) -> None:
-        """Leave the accepted or abandoned line in scrollback with the menu erased."""
-        write(f"\r\x1b[J{self.prompt}{self.line}\r\n")
 
     def open_menu(self, write: Callable[[str], None]) -> None:
         """Complete the command word or the argument under the caret."""
@@ -428,11 +463,8 @@ class _Reader:
             if self.menu is not None or self.line:
                 write("\a")
                 return False
-            self.close_rows(write)
             raise EOFError
         if key == "enter":
-            self.menu = None
-            self.close_rows(write)
             if self.line.strip() and (not self.history or self.history[-1] != self.line):
                 self.history.append(self.line)
             return True
@@ -482,40 +514,18 @@ def read_line(
         arguments: The values for a registered completion kind.
         history: The recallable lines; an accepted non-empty line is appended, deduped
             against the last entry.
-        read_key: Reads one key; the real terminal, put in cbreak mode, when None.
+        read_key: Reads one key; raw input from the terminal when None.
         write: The terminal writer; stdout when None.
         until: Polled while nothing is typed.
 
     Returns:
-        The line without its newline.
+        The message with pasted line breaks, without the submitting newline.
 
     Raises:
-        EOFError: Ctrl-D on an empty line.
-        KeyboardInterrupt: Ctrl-C, by SIGINT in cbreak mode or the byte where signals are off.
+        EOFError: Ctrl-D on an empty line or EOF during a paste.
+        KeyboardInterrupt: Ctrl-C.
         LineSuperseded: `until` held while nothing was typed.
     """
-
-    def restore() -> None:
-        """Return None: nothing to put back until cbreak mode is set."""
-        return None
-
-    if read_key is None:
-        assert termios is not None and tty is not None, "menu_input needs a Unix terminal"
-        tio, drain = termios, termios.TCSADRAIN
-        fd = sys.stdin.fileno()
-        old_attrs = tio.tcgetattr(fd)
-        tty.setcbreak(fd, drain)
-
-        def restore() -> None:
-            """Put the terminal's attributes back."""
-            tio.tcsetattr(fd, drain, old_attrs)
-
-        def terminal_key() -> str:
-            """Return one key from the terminal."""
-            return _read_key(fd) if until is None else _read_key_until(fd, until)
-
-        read_key = terminal_key
-
     if write is None:
 
         def _stdout_write(text: str) -> None:
@@ -528,15 +538,22 @@ def read_line(
 
     r = _Reader(prompt, commands, history)
     r.arguments = arguments
-    try:
-        r.render(write)
+    with contextlib.ExitStack() as restore:
+        if read_key is None:
+            assert termios is not None and tty is not None, "menu_input needs a Unix terminal"
+            fd = sys.stdin.fileno()
+            old = termios.tcgetattr(fd)
+            mode = old.copy()
+            # Receive CR and signal keys literally, but keep normal output for Ctrl-Z status.
+            tty.cfmakeraw(mode)
+            mode[1] = old[1]
+            restore.callback(termios.tcsetattr, fd, termios.TCSADRAIN, old)
+            termios.tcsetattr(fd, termios.TCSADRAIN, mode)
+            read_key = functools.partial(_read_key, fd, until)
+        # Leave the last window in scrollback and erase the preview below it.
+        restore.callback(write, "\r\n\x1b[J\x1b[?2004l")
+        write("\x1b[?2004h")
         while True:
+            r.render(write)
             if r.handle_key(read_key(), write):
                 return r.line
-            r.render(write)
-    except (KeyboardInterrupt, LineSuperseded):
-        # Erase the menu rows once, so they do not linger under whatever prints next.
-        write("\r\n\x1b[J")
-        raise
-    finally:
-        restore()

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""The fish-style pause-menu line reader.
+"""The fish-style CLI message reader.
 
 Tab previews and cycles commands, typing steers, history recalls; input()'s EOF/interrupt contract
 holds.
@@ -34,6 +34,63 @@ def _run(keys: list[str], history: list[str] | None = None) -> tuple[str, str]:
         write=out.append,
     )
     return line, "".join(out)
+
+
+def _typed(data: bytes, history: list[str]) -> tuple[str, str]:
+    """Feed terminal bytes through the key decoder and return the line and display."""
+    out: list[str] = []
+    r, w = os.pipe()
+    try:
+        os.write(w, data)
+        line = menu_input.read_line(
+            "P> ", {}, history, read_key=lambda: menu_input._read_key(r), write=out.append
+        )
+        return line, "".join(out)
+    finally:
+        os.close(r)
+        os.close(w)
+
+
+@pytest.mark.parametrize("breaks", [(b"\n", b"\n"), (b"\r\n", b"\r")])
+def test_only_enter_after_the_paste_submits(breaks: tuple[bytes, bytes]) -> None:
+    """Three pasted lines started three executions instead of one."""
+    first, second = breaks
+    history: list[str] = []
+    line, shown = _typed(b"\x1b[200~one" + first + b"two" + second + b"three\x1b[201~!\r", history)
+    assert line == "one\ntwo\nthree!"
+    assert history == [line]
+    assert "P> one↵two↵three!" in shown
+    assert shown.count("\n") == 1
+    recalled, shown = _run(["up", "enter"], history)
+    assert recalled == line and "P> one↵two↵three!" in shown
+
+
+def test_a_paste_is_one_insert_at_the_cursor_not_editing_keys() -> None:
+    """A pasted Tab opened the menu and pasted controls could edit or end the line."""
+    data = b"ac\x1b[D\x1b[200~\xc3\xa9\t\n\x00\x15\x7f\x03\x04\xc2\x9bb\x1b[201~!\r"
+    line, shown = _typed(data, [])
+    assert line == "aé \nb!c"
+    assert "P> aé ↵bc" in shown and "P> aéc" not in shown
+
+
+def test_long_paste_and_recall_stay_in_the_cursor_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closing the editor reprinted the full line, wrapping past its last row."""
+    monkeypatch.setattr(menu_input, "_width", lambda: 14)
+    history: list[str] = []
+    line, shown = _typed(b"\x1b[200~abcdefghijklm\nend\x1b[201~\r", history)
+    recalled, again = _run(["up", "home", "enter"], history)
+    assert line == recalled == "abcdefghijklm\nend"
+    assert "P> ijklm↵end" in shown and "P> ijklm↵end" in again
+    assert "P> abcdefghij" in again
+    for output in (shown, again):
+        assert output.count("\n") == 1 and "abcdefghijk" not in output
+
+
+def test_history_search_shows_each_message_on_one_row() -> None:
+    """A break in a search result moved the cursor past the rows the editor counts."""
+    line, shown = _run(["history-search", "enter", "enter"], ["first\nsecond"])
+    assert line == "first\nsecond"
+    assert "  first↵second" in shown and "first\nsecond" not in shown
 
 
 def test_typed_line_returns_verbatim_and_lands_in_history() -> None:

@@ -18,6 +18,8 @@ The pause menu and an editor's prompt refuse such a lone word, unless it names a
   The first question there is **plan/ask**, and also takes `/cost`, `/effort`, `/exit`, `/model`, `/preset`, `/quit` and `/reset`.
 - **next**: the end-of-session prompt, which refuses a lone slash word except `/effort`, `/exit`, `/model`, `/preset` and `/undo`.
 
+At `next`, `ask>` and the pause menu, Enter sends a bracketed paste as one message, including the line breaks shown as `↵`.
+
 See [parallel task syntax and examples](usage.md#worktrees-and-parallel-attempts).
 The editor offers `/parallel` only in a top-level run.
 The web composer withholds `/undo` when `git.control = "model"`.

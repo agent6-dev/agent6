@@ -186,6 +186,7 @@ A renamed or removed config key stops the config from loading with a message tha
   A change to the gate, metric or command permissions reaches the next request.
 - A stop interrupts a model call even when output goes to a file.
 - A message you send during a question waits behind it instead of answering it.
+- At `next`, `ask>` and the pause menu, a bracketed paste no longer sends each line separately.
 - After `/undo` of the opening message, the model gets your replacement as its task without the text you took back.
 - `update_task` can no longer mark the root task complete before the run finishes.
 - A child uses its parent's preset and git identity, and its approval shows the isolation and network the command gets.

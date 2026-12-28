@@ -737,6 +737,41 @@ def test_a_pipe_does_not_load_readline() -> None:
 
 
 @pytest.mark.needs_pty
+@pytest.mark.parametrize(
+    ("reply", "want"),
+    [
+        (b"\x1b[200~  one\r\ntwo\rthree  \x1b[201~\r", "one\ntwo\nthree"),
+        (b"\x1b[200~a\x03b\x04c\x1a\x1b[201~\r", "abc"),
+        (b"\x03", "interrupted"),
+        (b"\x04", None),
+    ],
+    ids=["paste", "controls", "interrupt", "eof"],
+)
+def test_pause_brackets_paste_only_while_reading(
+    tmp_path: pathlib.Path, reply: bytes, want: str | None
+) -> None:
+    """The terminal translated CR and sent signals before the editor could read the paste."""
+
+    def child() -> int:
+        sys.stdin, sys.stdout, sys.stderr = open(0), open(1, "w"), open(2, "w")  # noqa: SIM115
+        cooked = termios.tcgetattr(0)
+        state = steer_tty.install_steer_sigint(
+            event_log.EventSink(tmp_path / "logs.jsonl"), tmp_path
+        )
+        try:
+            answer = state.prompt()
+        except KeyboardInterrupt:
+            answer = "interrupted"
+        print("answer:", repr(answer))
+        return 0 if termios.tcgetattr(0) == cooked else 1
+
+    code, shown = _type_at_prompts(child, (b"[agent6] paused: ", reply))
+    assert code == 0, shown
+    assert shown.count(b"\x1b[?2004h") == shown.count(b"\x1b[?2004l") == 1, shown
+    assert b"\x1b[?2004lanswer: " + repr(want).encode() in shown
+
+
+@pytest.mark.needs_pty
 @pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
 @pytest.mark.parametrize("damaged", ["now", "", "{}"], ids=["word", "empty", "object"])
 def test_a_damaged_stop_request_ends_the_pause_prompt_with_its_own_error(

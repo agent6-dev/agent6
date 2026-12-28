@@ -94,7 +94,7 @@ class _Recall:
         recorded = transcript.operator_inputs(
             tail.tail_events(session_dir / layout.LOGS_NAME, follow=False)
         )
-        self.lines[:] = [" ".join(text.split()) for text in recorded]
+        self.lines[:] = [menu_input.message_text(text) for text in recorded]
 
 
 _RECALL = _Recall()

@@ -598,7 +598,7 @@ def test_pause_menu_seeds_recall_from_the_journal(
 
     monkeypatch.setattr(menu_input, "read_line", fake_menu_input)
     assert steer_menu.pause_menu(tmp_path) == "go"
-    assert seen[0] == ["polish the TUI", "focus on tests"]
+    assert seen[0] == ["polish the\nTUI", "focus on tests"]
     # A later pause of the same session must not reseed away in-process lines.
     assert steer_menu.pause_menu(tmp_path) == "go"
     assert seen[1][-1] == "/status"
