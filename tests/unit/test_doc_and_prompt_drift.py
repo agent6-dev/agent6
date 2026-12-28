@@ -107,7 +107,7 @@ def test_security_docs_scope_escalation_and_install_claims_to_confined_levels() 
     """The command docs do not promise NO_NEW_PRIVS or blocked system writes under none."""
     doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
     bullets = [line for line in doc.splitlines() if line.startswith("- ")]
-    for claim in ("`sudo` cannot escalate", "package installs fail"):
+    for claim in ("`sudo` cannot escalate", "`apt`, `dnf` and `apk` installs fail"):
         (line,) = [line for line in bullets if claim in line.lower()]
         assert line.startswith("- Under `partial` or `full` `sandbox.isolation`, ")
 

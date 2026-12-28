@@ -289,7 +289,7 @@ docs/sandbox/facts.sh DIR
 
 - The boundary comes from config values: a degradation of `auto` never widens it.
 - agent6 follows a link in a granted path only where root owns the link and its folder and you cannot write that folder.
-  Any other link refuses the start.
+  Any other link refuses the start, except that a default `sandbox.tool_paths` entry is left out with a warning.
 - An explicit grant covering your home exposes other tools' credentials (`~/.ssh`, `~/.aws`, other agents' logins) to commands and file tools unless hidden.
 - A write grant that holds one of agent6's private directories below its first level warns: a command can rename the folder above it, and a later run then shows the directory or loads another config.
   A link in the workspace on the way to one of these directories warns too.
@@ -303,7 +303,7 @@ docs/sandbox/facts.sh DIR
 - The verify gate runs in the run's own jail, so it trusts what the run's commands left in `HOME` and `/tmp`.
 - agent6 looks for the programs it starts by name on its own PATH without the entries inside a run's workspace.
   **Not covered:** a PATH entry in another place a jailed command can write, the workspace under a second name, and the operator's own shell.
-- Under `partial` or `full` `sandbox.isolation`, `sudo` cannot escalate and package installs fail.
+- Under `partial` or `full` `sandbox.isolation`, `sudo` cannot escalate and `apt`, `dnf` and `apk` installs fail.
 - Running agent6 as root needs `--allow-root` and weakens the boundary: agent6 never drops privileges, even under `sudo`.
   Jailed children run as real root, even under `full`, and under `partial` they read root-only files such as `/etc/shadow`.
   A setuid bit planted through `openat2` is local root for whoever runs it outside the jail.
