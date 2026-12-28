@@ -8,6 +8,7 @@ It wrote the loop's own log, and not one word of the model.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import pathlib
@@ -190,23 +191,43 @@ def _conversation(shown: str) -> list[str]:
     return lines[start : end + 2]
 
 
+type Recording = Callable[[str], dict[str, str]]
+
+
+@pytest.fixture(scope="module")
+def recording(tmp_path_factory: pytest.TempPathFactory) -> Recording:
+    """Keep only the streams, not the provider or the session, for the terminal comparison."""
+
+    @functools.cache
+    def record(command: str) -> dict[str, str]:
+        with (
+            pytest.MonkeyPatch.context() as patch,
+            _served(tmp_path_factory.mktemp("file"), patch, _REPLIES[command]) as calls,
+        ):
+            written = _to_files(command, _TASK)
+        assert [call.get("stream") for call in calls] == [True] * len(_REPLIES[command])
+        return written
+
+    return record
+
+
 @pytest.mark.parametrize("command", list(_REPLIES))
 def test_a_session_in_a_file_streams_and_shows_its_reasoning(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str
+    recording: Recording, command: str
 ) -> None:
     """It asked for whole replies, and their reasoning reached no journal row and no view."""
-    with _served(tmp_path, monkeypatch, _REPLIES[command]) as calls:
-        written = _to_files(command, _TASK)
-    assert [call.get("stream") for call in calls] == [True] * len(_REPLIES[command])
+    written = recording(command)
     view = written[_VIEW_STREAM[command]]
     lines = view.splitlines()
     for turn in (_READING, _ANSWERING):
         assert turn in view
         assert [line for line in turn.splitlines() if line.strip() and lines.count(line) != 1] == []
     for text in written.values():
-        assert "\x1b" not in text and "\r" not in text
+        assert "\x1b" not in text and "\r" not in text and "LOOP:" not in text
+    other = written["stderr" if command != "ask" else "stdout"]
+    assert _CALL not in other
     if command == "ask":
-        assert written["stdout"] == f"{_ANSWER}\n"
+        assert other == f"{_ANSWER}\n"
 
 
 def test_a_helpers_summary_in_such_a_session_asks_for_a_whole_reply(
@@ -228,24 +249,16 @@ def test_a_helpers_summary_in_such_a_session_asks_for_a_whole_reply(
 @pytest.mark.needs_pty
 @pytest.mark.parametrize("command", list(_REPLIES))
 def test_a_file_gets_the_conversation_a_terminal_shows(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str, recording: Recording
 ) -> None:
     """The same session reads the same on a terminal and in a file, plain in the file."""
+    conversation = _conversation(recording(command)[_VIEW_STREAM[command]])
     with _served(tmp_path, monkeypatch, _REPLIES[command]):
         shown = _on_a_terminal(command)
-        written = _to_files(command, _TASK)
-    view = written[_VIEW_STREAM[command]]
-    conversation = _conversation(view)
     assert conversation == _conversation(shown)
     assert conversation[0] == f"● {_TASK}" and _CALL in conversation
     assert "  The note says alpha." in conversation and "  It has one line." in conversation
     assert "  · I think A." in conversation and "    Then B." in conversation
-    for text in written.values():
-        assert "\x1b" not in text and "\r" not in text and "LOOP:" not in text
-    other = written["stderr" if command != "ask" else "stdout"]
-    assert _CALL not in other
-    if command == "ask":
-        assert other == f"{_ANSWER}\n"
 
 
 @pytest.mark.parametrize("command", list(_REPLIES))
