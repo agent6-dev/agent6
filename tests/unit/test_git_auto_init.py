@@ -429,6 +429,30 @@ def test_a_first_commit_that_git_cannot_make_is_reported_with_the_way_on(
     assert not (paths.state_dir(folder.root) / "sessions" / "runs").exists()
 
 
+def test_a_first_commit_that_git_made_before_it_failed_is_not_reported_as_missing(
+    folder: Folder, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A `.gitmodules` value that git refuses once the commit is made: the start said no commit."""
+    nested = folder.root / "x"
+    nested.mkdir()
+    (nested / "sub.txt").write_text("sub\n", encoding="utf-8")
+    _git(nested, "init", "-q")
+    _git(nested, "add", "-A")
+    _git(nested, "commit", "-qm", "sub")
+    modules = '[submodule "x"]\n\tpath = x\n\turl = ./x\n\tupdate = !true\n'
+    (folder.root / ".gitmodules").write_text(modules, encoding="utf-8")
+
+    assert folder.start("run", "--git-init", TASK) == 0
+
+    said = capfd.readouterr().err
+    warned = f"[agent6] WARNING: git made the first commit in {folder.root} and then reported: git"
+    assert warned in said and "fatal: invalid value for 'submodule.x.update'" in said
+    assert "but not its first commit" not in said
+    assert CREATED.format(folder.root, "4 files") in said
+    assert _git(folder.root, "log", "--format=%s").splitlines() == ["initial commit"]
+    assert _git(folder.root, "show", f"agent6/{folder.run_id()}:made.py") == "made = 1"
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes a directory whatever its mode")
 def test_a_folder_git_cannot_write_gets_no_repository(
     folder: Folder, capfd: pytest.CaptureFixture[str]

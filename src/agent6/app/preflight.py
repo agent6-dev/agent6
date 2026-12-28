@@ -611,6 +611,7 @@ def create_git_repo(
         raise SessionRefusedError(2) from exc
     # A checkout from here: outside one, the wall's `drop_workspace` dropped no PATH entry.
     host_path.drop_workspace(cwd)
+    files = 0
     try:
         git_read.add_to_index(cwd, "-A")
         files = len(git_read.tracked_files(cwd))
@@ -624,12 +625,15 @@ def create_git_repo(
                 identity = git_read.CommitIdentity(name="agent6", email="agent6@localhost")
             index_ops.commit_index(cwd, FIRST_COMMIT_SUBJECT, identity=identity)
     except errors.GitError as exc:
-        reporter.error(
-            f"created a git repository in {cwd}, but not its first commit: {exc}\n"
-            "  Fix: commit there yourself"
-            f' (`git add -A && git commit -m "{FIRST_COMMIT_SUBJECT}"`), then start again.'
-        )
-        raise SessionRefusedError(2) from exc
+        # git can exit with an error once the commit is made: a `.gitmodules` value it refuses.
+        if not ref_read.object_exists(cwd, "HEAD"):
+            reporter.error(
+                f"created a git repository in {cwd}, but not its first commit: {exc}\n"
+                "  Fix: commit there yourself"
+                f' (`git add -A && git commit -m "{FIRST_COMMIT_SUBJECT}"`), then start again.'
+            )
+            raise SessionRefusedError(2) from exc
+        reporter.warn(f"git made the first commit in {cwd} and then reported: {exc}")
     made = (
         f": the first commit holds {grammar.plural(files, 'file')}"
         if files
