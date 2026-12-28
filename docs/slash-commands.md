@@ -2,28 +2,29 @@
 
 # Slash commands
 
-Prompts under **Accepted** run the command.
-Prompts under **Refused** reject it without sending it to the model.
-A task or steer prompt in neither column treats the command as text, like any unknown slash word.
-The pause menu and an editor's prompt refuse such a lone word, unless it names an enabled skill.
+**Accepted** prompts run the command.
+**Refused** prompts reject it without sending it to the model.
+Unlisted task and steer prompts treat it as text, like an unknown slash word.
+The pause menu and editor reject an unknown lone slash word unless it names an enabled skill.
 
-- **start**: the first task of a run.
-- **plan/ask**: the first task of a plan or ask.
-- **pause**: the CLI pause menu.
-- **steer** and **resume**: the TUI and web composers for a live or ended run.
+- **start**: first run task.
+- **plan/ask**: first plan task or question.
+- **steer**, **resume**: TUI and web composers for live and ended runs.
 - **script**: `agent6 steer`.
-- **acp start** and **acp**: the editor's first prompt and its later prompts.
-- **run -i**: the commit prompt, which takes only commands.
-- **ask -i**: a follow-up at the `ask>` prompt.
-  The first question there is **plan/ask**, and also takes `/cost`, `/effort`, `/exit`, `/model`, `/preset`, `/quit` and `/reset`.
-- **next**: the end-of-session prompt, which refuses a lone slash word except `/effort`, `/exit`, `/model`, `/preset` and `/undo`.
+- **acp start**, **acp**: first and later editor prompts.
+- **pause**: CLI pause menu.
+- **run -i**: commit prompt, commands only.
+- **ask -i**: `ask>` follow-ups.
+  The first question takes **plan/ask** commands plus `/cost`, `/exit`, `/quit` and `/reset`.
+- **next**: end-of-session prompt, accepting only `/effort`, `/exit`, `/model`, `/preset` and `/undo` as lone slash words.
 
-At `next`, `ask>` and the pause menu, Enter sends a bracketed paste as one message, including the line breaks shown as `↵`.
+For the first task, TUI and web composers take `/effort`, `/model` and `/preset`.
+Pass [flags](cli.md#run-options) instead in a command-line task.
+At `next`, `ask>` and the pause menu, Enter sends a bracketed paste as one message with line breaks (`↵`).
 
-See [parallel task syntax and examples](usage.md#worktrees-and-parallel-attempts).
-The editor offers `/parallel` only in a top-level run.
-The web composer withholds `/undo` when `git.control = "model"`.
-Use the name of an enabled skill in place of `/<skill>`.
+The editor offers [`/parallel`](cli.md#parallel-spec) only in a top-level run.
+The web composer hides `/undo` with `git.control = "model"`.
+For `/<skill>`, use an enabled skill's name.
 
 | Usage | Help | Accepted | Refused |
 | --- | --- | --- | --- |
