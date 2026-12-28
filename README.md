@@ -15,6 +15,22 @@ A coding agent with sandboxed commands, resumable sessions, and editable workflo
   </tr>
 </table>
 
+## [Installation][installation]
+
+Sandboxing supports **Linux on x86_64 and aarch64**; macOS runs without it, and Windows users should use WSL.
+
+Install from [PyPI](https://pypi.org/project/agent6) with [uv](https://docs.astral.sh/uv/getting-started/installation/) or [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then connect a provider and select a model:
+
+```sh
+uv tool install agent6      # or pipx install agent6
+agent6 connect              # configure a provider
+agent6 model default        # choose the default model if you skipped the prompt
+```
+
+`agent6 completions` installs tab completion for your shell.
+
+## Features
+
 - **Sandbox:** commands run in a [sandbox](#security), and you set file and network access
 - **Web UI for desktop or mobile:** start and steer runs, read diffs, edit files, commit, and fetch pull requests
 - **Parallel runs:** a run can start children in clones and keep working
@@ -28,28 +44,11 @@ A coding agent with sandboxed commands, resumable sessions, and editable workflo
 
 Also available as a [streaming CLI][cli-demo] and through [ACP editor integration][acp].
 
-## [Installation][installation]
-
-Sandboxing supports **Linux on x86_64 and aarch64**; macOS runs without it, and Windows users should use WSL.
-
-Install from [PyPI](https://pypi.org/project/agent6) with [uv](https://docs.astral.sh/uv/getting-started/installation/) or [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then connect a provider and select a model:
-
-```sh
-uv tool install agent6      # or pipx install agent6
-agent6 connect              # configure a provider
-agent6 model default        # choose the required default model
-```
-
-Use Anthropic or any OpenAI-compatible endpoint, including OpenAI, OpenRouter, Ollama, vLLM, llama.cpp, and LM Studio.
-A provider entry can also use the Responses API (`providers.<name>.backend = "responses"`) or sign in at a [configured OAuth issuer][oauth].
-For subscriptions, replace `agent6 connect` with `agent6 connect chatgpt` or `agent6 connect claude`; the latter uses your installed, signed-in Claude Code binary.
-`agent6 completions` installs tab completion for your shell.
-
 ## [Usage][usage]
 
-A run edits your current checkout.
-Checkpoint commits go on a separate `agent6/<id>` branch; checkpointing leaves your current branch's history and index in place.
-For a separate checkout, use `agent6 run --worktree "your task"`, which starts from committed HEAD without copying uncommitted changes or untracked dependencies.
+- **Checkout:** `agent6 run` edits your current checkout.
+- **Commits:** agent6 records edits on `agent6/<id>` without moving your branch or changing your index.
+- **Separate checkout:** `agent6 run --worktree "your task"` starts from committed HEAD without copying uncommitted changes or untracked dependencies.
 
 ```sh
 cd your-repo
@@ -76,16 +75,18 @@ Other commands:
 | `agent6 ask "question"` | ask about the repository |
 | `agent6 attach <id>` | follow a live session |
 | `agent6 steer <id> "instruction"` | direct the next steps |
-| `agent6 sessions findings <id>` | list a session's review findings |
-| `agent6 sessions receipt <id>` | print the recorded tests, execution environments, review outcome, the children it dispatched and how to revert |
 | `agent6 stop <id> --after-turn` | stop after the current turn |
 | `agent6 resume <id>` | continue an interrupted run |
 | `agent6 fork <id> --at-turn 7` | fork a coding run from an earlier turn into a separate worktree |
-| `agent6 telemetry export` | export session journals as OpenTelemetry signals or a Prometheus textfile |
-| `agent6 pack` | copy your config, secrets, sessions and memory into the workspace before a sync |
-| `agent6 unpack` | list what the pack would install into the new home, ask, then move it in |
 
 To give a finished run more work, use `agent6 resume <id> --steer "next task"`.
+
+## Providers
+
+- **API:** Use `agent6 connect` for Anthropic or any OpenAI-compatible endpoint, including OpenAI, OpenRouter, Ollama, vLLM, llama.cpp, and LM Studio.
+- **Other options:** Use the Responses API (`providers.<name>.backend = "responses"`) or sign in at a [configured OAuth issuer][oauth].
+- **ChatGPT:** `agent6 connect chatgpt` uses your subscription.
+- **Claude:** `agent6 connect claude` uses your installed, signed-in Claude Code binary.
 
 ## [Configuration][configuration]
 
@@ -116,7 +117,6 @@ The repository stays at its real path, and the jail sees your system toolchains 
 
 Commands run without asking where the sandbox gives them a private filesystem and network (`full`), and ask elsewhere (`sandbox.run_commands = "auto"`).
 agent6's own git never pushes, rewrites history or runs `reset --hard`, and no config key turns that on.
-MCP is off by default, and locally spawned servers use the command sandbox unless explicitly configured otherwise.
 `agent6 check sandbox` shows the effective file and command boundaries, network and approval settings, and live probe results.
 
 ### Running agent6 itself in Docker or Podman
@@ -130,7 +130,7 @@ On Ubuntu, `full` under Docker also needs the host to allow the jail launcher to
 [cli-demo]: https://agent6.dev/screenshots/out/hero-cli.gif "A run fixes a failing test and reads its score, the count of passing tests"
 [configuration]: https://agent6.dev/config/
 [installation]: https://agent6.dev/installation/
-[mcp]: https://agent6.dev/config/#mcp-and-mcpserversname-optional
+[mcp]: https://agent6.dev/mcp/
 [oauth]: https://agent6.dev/config/#configured-oauth
 [security]: https://agent6.dev/security/
 [skills]: https://agent6.dev/config/#skills
