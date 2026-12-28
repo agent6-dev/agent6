@@ -318,8 +318,9 @@ docs/sandbox/facts.sh DIR
 agent6 config add sandbox.extra_read_paths /home/you/.rustup
 agent6 config add sandbox.extra_read_paths /home/you/.cargo/registry
 
-# A worktree's setup command has no route out on the default network, so it has
-# to work offline. For uv, share one HOME and its tool cache in this repository,
+# Under full isolation on the default network, a worktree's setup command has no
+# route out: it has to work offline.
+# For uv, share one HOME and its tool cache in this repository,
 # and fill it once over the network: net.toml sets home = "cache" and
 # network = "host" under [sandbox].
 agent6 config set --repo sandbox.home cache
@@ -396,7 +397,7 @@ The Git page's **Fetch** connects wherever the remote's URL points with the oper
 
 A child's or machine's clone sends its commits from its own jail; under `none` nothing confines that git.
 
-- In a linked worktree, agent6 refuses a `sandbox.extra_write_paths` entry at or inside the repository git directory, regardless of `sandbox.protect_git`.
+- In a linked worktree, agent6 refuses a `sandbox.extra_write_paths` entry at or inside the repository git directory, regardless of `sandbox.protect_git`, unless it drops the entry with a warning because commands already write a folder around it (below `full`, the host's `/tmp` is one).
   A session's local jail grants the recorded git directory read-only.
 - Where a command can write `.git`, it can change what you see.
   The jail limits which files git can read, but does not verify the history or content git shows you.
@@ -433,7 +434,7 @@ A child's or machine's clone sends its commits from its own jail; under `none` n
 | [from the editor](mcp.md#servers-from-the-editor) | a program in the run's jail, or an endpoint agent6 calls from the host | starts before tool approval, and discovery can reach any host agent6 can reach |
 | Sign-in service of a `url` | dialled after you answer `y` to `Continue? [y/N]`: its metadata, registration and token endpoints | https at public addresses; this machine too, over plain http, when `url` is on it |
 
-- In `ask` and `plan`, a saved `approve = "allow"` counts as `"ask"` even when commands can run without asking.
+- In `ask` and `plan`, a saved `approve = "allow"` counts as `"ask"` even when commands can run without asking, unless you pass `--auto-approve`.
 - An MCP call can change things outside the workspace. Without a terminal, an unanswered approval waits for `agent6 attach` unless an away setting answers it.
 - A sign-in's token lives in `secrets.toml` and goes to the configured `url` only.
 - A `url` server's private headers live in `secrets.toml` and go only to the configured `url`, never to its sign-in service or an editor's server.
