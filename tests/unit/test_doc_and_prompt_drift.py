@@ -286,6 +286,14 @@ def test_the_commands_the_model_reads_spell_an_id_as_the_cli_does() -> None:
     assert not [command for command in commands if "<" in command]
 
 
+def test_verify_resolution_change_names_the_old_event_and_field() -> None:
+    """A configured verify command skips the resolution event at startup."""
+    changes = (REPO / "CHANGELOG.md").read_text().splitlines()
+    line = next(line for line in changes if "`verify.resolved`" in line)
+    assert "without a configured verify command" in line
+    assert "`verify.inferred`" in line and "`turn` replaces `adopted_at`" in line
+
+
 def test_slash_command_page_matches_the_registry() -> None:
     docs = REPO / "docs"
     generate = runpy.run_path(str(docs / "gen_slash_commands.py"))["build_markdown"]
