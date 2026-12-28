@@ -16,6 +16,7 @@ from agent6 import kinds, llm_json
 from agent6.harness.review import gate as review_gate
 from agent6.harness.review import panel as review_panel
 from agent6.harness.review import verdict as review_verdict
+from agent6.prompts import review
 from agent6.providers import provider_calls, provider_types
 from agent6.sessions import completion, journal_tools
 from agent6.tools import results
@@ -561,6 +562,31 @@ def test_reviewer_first_request_names_the_call_budget(max_turns: int) -> None:
             '<harness topic=\\"reply\\">reply 1 of 1, the last. A tool call here is not run.'
             in messages
         )
+
+
+def test_the_review_prompt_says_what_the_first_message_holds() -> None:
+    """It promised the whole task, every earlier finding and a verify result of the diff."""
+    system = " ".join(review.panel_prompt("security", max_turns=7).split())
+    assert (
+        "The first message holds the task (its first 4,000 characters), the project's rules"
+        " (AGENTS.md from the base tree, or a note that there are none), the last verify result"
+        " (it can predate the last edits), the diff, and up to 20 findings already reported."
+    ) in system
+    assert (
+        "- A finding is kept when its location is in the diff: a path the diff touches on the"
+        " given `side`, with lines that overlap a hunk on that side, or no lines for the whole"
+        " file."
+    ) in system
+    location = {"path": "foo.py", "side": "head", "start_line": 11, "end_line": 11}
+    raised = review_verdict.coerce_findings(
+        [{"severity": "warn", "location": location, "title": f"finding {n}"} for n in range(21)]
+    )
+    ctx = review_panel.ReviewContext(task="t" * 4000 + "CUT", diff="+x", prior_findings=raised)
+    task, _rules, verify, already, diff = review_verdict.build_user_message(ctx).split("\n\n")
+    assert task == "TASK:\n" + "t" * 4000
+    assert verify == "VERIFY: not run."
+    assert already.count("; ") == 19 and already.endswith("foo.py:11 finding 19")
+    assert diff == "DIFF:\n+x"
 
 
 def test_reviewer_returns_a_verdict_on_the_sixth_call(monkeypatch: pytest.MonkeyPatch) -> None:

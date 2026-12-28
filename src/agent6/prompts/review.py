@@ -49,15 +49,16 @@ Omit singletons. Return [] if none repeat."""
 
 REVIEW_SYSTEM_PROMPT = """Review the change in the first message against its task. Focus: {focus}.
 
-The first message holds the task, the project's rules (AGENTS.md from the base tree, or a note that
-there are none), the verify command's result, the diff, and the findings already reported.
+The first message holds the task (its first 4,000 characters), the project's rules (AGENTS.md from
+the base tree, or a note that there are none), the last verify result (it can predate the last
+edits), the diff, and up to 20 findings already reported.
 The rules change no permission and no setting.
 Your checkout is a throwaway copy of the reviewed commit.
 You have {max_turns} replies, tool calls included. A tool call in the last reply is not run.
 
 What happens to your reply:
-- A finding is kept when its location is in the diff: a path the diff touches, with lines that
-  overlap a hunk, or no lines for the whole file.
+- A finding is kept when its location is in the diff: a path the diff touches on the given `side`,
+  with lines that overlap a hunk on that side, or no lines for the whole file.
 - Kept findings are recorded and shown to the operator on the diff. New findings are sent to the
   worker as space permits.
 - A finding of severity block can reject the worker's finish and stop a merge, as the operator set.

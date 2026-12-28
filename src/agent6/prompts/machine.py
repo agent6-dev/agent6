@@ -125,10 +125,11 @@ grammar. Terminal states end the machine.
     ]
 
   Predicate allow-list: comparisons (== != < <= > >=), `and`/`or`/`not`,
-  `in`, `len(x)`, `has(x)` (optional-field presence), record navigation
-  `x.field`, and literals. NO arithmetic, no calls beyond those two, no
-  method calls or comprehensions: compute in the state that writes the
-  var, then branch on the stored value.
+  `in`, `len(x)`, `has(x)` (whether a variable has a value or an optional
+  field is present), record navigation `x.field`, and literals. NO
+  arithmetic, no calls beyond those two, no method calls or
+  comprehensions: compute in the state that writes the var, then branch
+  on the stored value.
 
 ### wait: pause until an instant or a poke
     [states.poll]
@@ -206,7 +207,8 @@ data. So:
     wider than the operator's own config, or `agent6 machine run` refuses and
     names the key. A tool that touches the network sets `network = "host"` in
     its table; `network = "session"` in `[config.sandbox]` keeps every other
-    state offline.
+    state offline under `full` isolation; under any other isolation,
+    `agent6 machine run` refuses to start.
   - Persist outputs/state to `$AGENT6_MACHINE_DATA_DIR`. Under `partial`, a
     tool jail cannot create new top-level entries in a workspace that holds
     the bundle. The bundle itself is read-only in every tool jail.
@@ -252,7 +254,7 @@ labels, and your wiring decides whether one bad tick kills the machine:
     printing fabricated JSON, so a bad tick is a visible `nonzero`, not silent
     garbage stored in the blackboard.
 
-## Worked example: watch a live price feed, record a threshold crossing
+## Worked example: watch a live price feed, record each price at or above a threshold
 
 A complete, valid, PRODUCTION machine: `fetch_price` makes a real HTTP call
 (hence `network = "host"` in its sandbox table) with a token from the environment

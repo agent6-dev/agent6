@@ -7,6 +7,7 @@ import re
 
 import pytest
 
+from agent6.app import confine
 from agent6.app.machine import host_preflight
 from agent6.config import layer, surface_config, validation
 from agent6.config import model as config_model
@@ -45,6 +46,27 @@ def test_authoring_guide_examples_read_and_type_only_what_the_guide_declares() -
     for type_ in re.findall(r'^ {4}[a-z0-9_]+ = \{ type = "([^"]+)"', guide, re.MULTILINE):
         builtin = type_ in machine_schema.BUILTIN_TYPE_NAMES or type_.startswith("list[")
         assert builtin or type_ in schemas, (type_, sorted(schemas))
+
+
+def test_authoring_guide_says_what_has_the_session_network_and_the_example_do() -> None:
+    """It gave `has(x)` one of its two uses, `session` no isolation and the example one record."""
+    guide = " ".join(authoring.MACHINE_AUTHOR_GUIDE.split())
+    assert "`has(x)` (whether a variable has a value or an optional field is present)," in guide
+    board = {"out": {"summary": "s"}}
+    for source, holds in (("has(out)", True), ("has(unset)", False), ("has(out.score)", False)):
+        assert predicate.evaluate(predicate.parse_predicate(source), board) is holds
+    assert (
+        '`network = "session"` in `[config.sandbox]` keeps every other state offline under `full`'
+        " isolation; under any other isolation, `agent6 machine run` refuses to start."
+    ) in guide
+    session = config_model.Config.model_validate({"sandbox": {"network": "session"}})
+    assert confine.check_network_support(session, "full") is None
+    for level in ("partial", "none"):
+        assert confine.check_network_support(session, level) is not None
+    assert (
+        "\n## Worked example: watch a live price feed, record each price at or above a threshold\n"
+    ) in authoring.MACHINE_AUTHOR_GUIDE
+    assert '{ if = "quote.price >= threshold", goto = "record_buy" }' in guide
 
 
 def test_pass_env_text_names_explicit_config_layers(tmp_path: pathlib.Path) -> None:

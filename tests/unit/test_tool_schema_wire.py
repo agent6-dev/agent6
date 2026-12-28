@@ -167,7 +167,8 @@ def test_read_file_says_that_it_lists_a_folder() -> None:
     description = tools_schema.ReadFileInput.TOOL_DESCRIPTION
     assert description.startswith(
         "Read UTF-8 text, a static PNG/JPEG/GIF/WebP image or a PDF attachment, or list a folder's"
-        " entries, one level deep. Use a repo-relative path"
+        " entries, one level deep. Use a workspace-relative path or an absolute path inside the"
+        " workspace or a granted directory. For text,"
     )
     assert (
         "`truncated: true` marks a longer file or folder. For a folder, `start_line` and `limit`"

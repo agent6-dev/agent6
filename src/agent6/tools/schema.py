@@ -49,7 +49,8 @@ class ReadFileInput(_ToolInput):
     TOOL_DESCRIPTION: ClassVar[str] = (
         "Read UTF-8 text, a static PNG/JPEG/GIF/WebP image"  # noqa: S608  # prose, not a query
         " or a PDF attachment, or list a folder's entries, one level deep."
-        " Use a repo-relative path or an absolute path inside the workspace or a granted directory."
+        " Use a workspace-relative path or an absolute path inside the workspace or a granted"
+        " directory."
         " For text, `start_line` is 1-based and `limit` caps the number of lines returned."
         " For workspace and granted text files, `read_file` selects lines from the first"
         " {file_chars:,} characters. `truncated: true` marks a longer file or folder."
