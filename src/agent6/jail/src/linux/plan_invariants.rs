@@ -29,7 +29,8 @@ const PAIRS: [(Option<RawFd>, Option<RawFd>); 4] = [
     (Some(7), Some(5)),
 ];
 
-/// A command gets its own mount, PID, IPC and UTS namespaces, also where it joins a network.
+/// Under `full`, a command gets its own mount, PID, IPC and UTS namespaces, also where it joins a
+/// network.
 /// `partial` scopes abstract Unix sockets and signals, `full` abstract sockets on the host network.
 #[test]
 fn namespace_joins_and_filter_scopes_by_level_network_and_descriptors() {
