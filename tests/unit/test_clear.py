@@ -18,12 +18,12 @@ from agent6 import budget, directive, kinds, paths
 from agent6.app import execution_harness, role_providers
 from agent6.config import model as config_model
 from agent6.graph import curator, models
-from agent6.harness import loop_conversation, loop_snapshot, operator_bridge
+from agent6.harness import loop_conversation, loop_snapshot, nudges, operator_bridge
 from agent6.harness.compaction import window
 from agent6.prompts import compaction, loop
 from agent6.providers import anthropic, provider_types, transport
 from agent6.sessions import event_log, ipc, ipc_approvals, ipc_questions, journal_context, layout
-from agent6.tools import dispatch, mcp_client, operator_prompts, results, schema
+from agent6.tools import dispatch, mcp_client, mcp_search, operator_prompts, results, schema
 from agent6.ui import directive_actions
 from agent6.ui.cli import fork
 from agent6.viewmodel import events, log_line, transcript, wire
@@ -535,7 +535,7 @@ def test_clear_restates_focus_and_queue(
 
 @pytest.mark.parametrize("during_summary", [False, True])
 def test_clear_keeps_loads_and_rebuilds_the_next_offer(
-    tmp_path: pathlib.Path, during_summary: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, during_summary: bool
 ) -> None:
     """The first request after clear sees both a surviving load and a new denial."""
     (tmp_path / "manifest.json").write_text("{}")
@@ -543,8 +543,16 @@ def test_clear_keeps_loads_and_rebuilds_the_next_offer(
     path.write_text(test_harness._resume_snapshot(next_turn=1).model_dump_json())
     cfg = config_model.Config.model_validate({"mcp": {"tool_search_threshold": 1}})
     calls: list[dict[str, Any]] = []
+    counted: list[int] = []
+    meter = window.context_meter
     name = "mcp__s__read_file"
     search = "mcp_tool_search"
+
+    def count(*args: Any, prefix_chars: int, **kwargs: Any) -> nudges.ContextMeter | None:
+        counted.append(prefix_chars)
+        return meter(*args, prefix_chars=prefix_chars, **kwargs)
+
+    monkeypatch.setattr(window, "context_meter", count)
 
     def worker(**kwargs: Any) -> provider_types.ProviderResponse:
         calls.append(kwargs)
@@ -597,6 +605,10 @@ def test_clear_keeps_loads_and_rebuilds_the_next_offer(
             assert _NOTICE in str(after["messages"]) and search not in str(after["messages"])
             assert [t.name for t in after["tools"][-2:]] == [search, name]
             assert "mcp__old__" not in after["tools"][-2].description
+            assert counted == [
+                window.request_prefix_chars(sent["system"], sent["tools"])
+                for sent in (*calls[:2], after)
+            ]
             checkpoint = loop_snapshot.load_session_snapshot(tmp_path / "checkpoints/0003.json")
             assert search not in str(checkpoint.messages)
             assert [key.tool_name for key in checkpoint.mcp_loaded_tools] == ["read.file"]
@@ -655,9 +667,11 @@ def test_a_denial_during_a_clear_reaches_the_prompt_and_the_tools_together(
 
 
 def test_clear_with_nothing_to_drop_is_refused(tmp_path: pathlib.Path) -> None:
+    """A refused clear keeps the MCP loads too, even while their server is away."""
     (tmp_path / "manifest.json").write_text("{}")
     snap = tmp_path / "loop_state.json"
-    snap.write_text(test_harness._resume_snapshot().model_dump_json())
+    load = mcp_search.Identity(origin="config", server_name="s", tool_name="read.file")
+    snap.write_text(test_harness._resume_snapshot(mcp_loaded_tools=(load,)).model_dump_json())
     worker = mock.Mock()
     worker.call.return_value = test_harness._resp()
     wf = test_harness._wf(
@@ -674,6 +688,7 @@ def test_clear_with_nothing_to_drop_is_refused(tmp_path: pathlib.Path) -> None:
     assert any(
         row["type"] == "compact.refused" and "/clear" in row["reason"] for row in _events(tmp_path)
     )
+    assert loop_snapshot.load_session_snapshot(snap).mcp_loaded_tools == (load,)
 
 
 @pytest.mark.parametrize("summary", ["", "Summary that arrived too late"])
