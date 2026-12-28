@@ -90,19 +90,20 @@ You resume a session after a crash or an interruption: agent6 saves a snapshot b
 <figure class="a6-sample" markdown>
 
 ```text
-$ agent6 run "Find and fix the failing test in tests/test_temps.py"
+$ agent6 run "round the results. ask if unsure, i'll answer when i'm back"
+[agent6] question-1 queued: 'Round the results' — how should I round? I plan to round each…
   → apply_edit  temps.py
-    └ replace applied
-      - return f - 32 * 5 / 9
-      + return (f - 32) * 5 / 9
-  ● stopped · budget exhausted  USD budget exhausted: ~$0.03 >= $0.02 (…
-resume with:  agent6 resume sandy-comet-BB7HSH
-$ agent6 resume sandy-comet-BB7HSH --max-usd 0.50
-  verify: ✓ pass · 0.1s
-  ● passed  Fixed operator-precedence bug in f_to_c: changed `f - 32 *…
+    └ 3 edits: replace, replace, replace
+  verify: ✓ pass · 0.4s
+  ● passed  Rounded all three conversion results to 2 decimal places in temps.py. Also fixed…
+$ agent6 answer safe-valley-BW382Q --question question-1 "Round to whole numbers and fix the bug"
+answered safe-valley-BW382Q question-1; saved: `agent6 resume safe-valley-BW382Q` delivers it
+$ agent6 resume safe-valley-BW382Q
+  ── question-1 answered: Round to whole numbers and fix the bug ──
+  ● passed  Per your answer: rounding changed to whole numbers (round() with no ndigits) in…
 ```
 
-<figcaption markdown>A run stopped by its `budget.max_usd` cap, then resumed under a higher one (trimmed).</figcaption>
+<figcaption markdown>A run queues a question and finishes on its own choice; the answer reaches it on resume (trimmed).</figcaption>
 </figure>
 </div>
 
