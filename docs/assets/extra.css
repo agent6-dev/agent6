@@ -31,7 +31,7 @@
   --md-code-hl-variable-color: var(--md-code-fg-color);
   --md-code-hl-special-color: light-dark(#b8291b, #e06c75);
 
-  --md-footer-bg-color: var(--a6-surface);
+  --md-footer-bg-color: var(--md-default-bg-color);
   --md-footer-bg-color--dark: var(--a6-surface);
   --md-footer-fg-color: var(--md-default-fg-color);
   --md-footer-fg-color--light: var(--md-default-fg-color--light);
@@ -195,19 +195,30 @@
   font-size: inherit;
 }
 
+/* The theme prints the links to the previous and next page in its footer: these margins repeat the grid that places the article. */
+.md-main:has(+ .md-footer > .md-footer__inner) .md-content__inner {
+  margin-bottom: 1.1em;
+}
 .md-footer__inner {
+  --a6-grid-edge: max(0px, (100% - 61rem) / 2);
   max-width: 720px;
-  gap: 16px;
-  padding-block: 1.2rem 0.6rem;
+  margin: 0 calc(var(--a6-grid-edge) + 0.8rem) 1.2rem;
+  padding: 0;
+  overflow: visible;
+  @media (width >= 76.25em) {
+    margin-inline-start: calc(var(--a6-grid-edge) + 12.1rem + 1.2rem);
+  }
+  .md-main:has(.md-sidebar--secondary:not([hidden])) + .md-footer > & {
+    @media (width >= 60em) {
+      margin-inline-end: calc(var(--a6-grid-edge) + 12.1rem + 0.8rem);
+    }
+    @media (width >= 76.25em) {
+      margin-inline-end: calc(var(--a6-grid-edge) + 12.1rem + 1.2rem);
+    }
+  }
 }
 .md-footer__link {
-  flex: 1;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  padding: 13px 18px;
-  border: 1px solid var(--a6-border);
-  border-radius: 10px;
+  margin-block: 0;
 }
 .md-footer__link:is(:hover, :focus-visible) {
   color: var(--md-accent-fg-color);
@@ -218,35 +229,58 @@
   outline: 2px solid var(--md-accent-fg-color);
   outline-offset: 2px;
 }
-.md-footer__button,
-.md-footer__title {
-  margin: 0;
-  padding: 0;
-}
-.md-footer__title {
-  max-width: none;
-  white-space: normal;
-  font-size: 16px;
-  font-weight: 700;
-}
-.md-footer__direction {
-  display: block;
-  color: var(--md-footer-fg-color--light);
-  opacity: 1;
-  font-family: var(--md-code-font), monospace;
-  font-size: 12px;
-  font-weight: 400;
-}
-@media (width <= 768px) {
+@media (width > 768px) {
   .md-footer__inner {
-    flex-direction: column;
-    padding-inline: 0.8rem;
+    gap: 16px;
   }
   .md-footer__link {
-    width: 100%;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 18px;
+    border: 1px solid var(--a6-border);
+    border-radius: 10px;
+  }
+  .md-footer__button,
+  .md-footer__title {
+    margin: 0;
+    padding: 0;
+  }
+  .md-footer__title {
+    max-width: none;
+    white-space: normal;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .md-footer__direction {
+    display: block;
+    color: var(--md-footer-fg-color--light);
+    opacity: 1;
+    font-family: var(--md-code-font), monospace;
+    font-size: 12px;
+    font-weight: 400;
+  }
+}
+@media (width <= 768px) {
+  /* The arrow alone keeps the theme's 2.4rem of width to tap. */
+  .md-footer__link--prev {
+    min-width: 2.4rem;
   }
   .md-footer__link--prev .md-footer__title {
-    display: block;
+    display: none;
+  }
+  /* Each arrow meets an edge of the text, and a title too long for the row is cut short. */
+  .md-footer__link--prev .md-footer__button {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+  }
+  .md-footer__link--next .md-footer__button {
+    margin-inline-end: 0;
+    padding-inline-end: 0;
+  }
+  .md-footer__title {
+    max-width: none;
+    min-width: 0;
   }
 }
 
