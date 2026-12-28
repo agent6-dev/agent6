@@ -1472,6 +1472,8 @@ mod carving {
             &[
                 "match Dir::openat(folder, \".\", flags, Mode::empty()) {",
                 "let Ok(handle) = open_nofollow(folder, name) else { continue; };",
+                "let found = match fstat(&handle) { Ok(found) => found, Err(e) => {",
+                "io::Error::from(e) ); continue; } }; let is_dir = || is_folder(&found);",
                 "match plan::carve(&path, protect_set, is_dir) {",
                 "Carve::Descend => { \
              ruleset = grant_rw_carved(ruleset, &handle, &path, protect_set, access_all)?;",
