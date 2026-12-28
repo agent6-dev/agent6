@@ -1482,3 +1482,82 @@ def test_a_steer_that_takes_the_slot_ends_the_menu_open_over_a_filed_action(
     assert slot.read_text(encoding="utf-8") == "check the lexer"
     assert ipc_steer.steer_interrupt_pending(session)
     assert [steer.text for steer in ipc_steer.queued_steers(session)] == ["focus on the parser"]
+
+
+_STEER_WAITS = (
+    "[agent6] your steer waits for the running command;"
+    " Ctrl-C, then /background or /stop, acts sooner"
+)
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
+@pytest.mark.parametrize(
+    ("typed", "line", "filed"),
+    [
+        ("focus on the parser", _STEER_WAITS, "focus on the parser"),
+        ("/detach", "[agent6] /detach waits for the running command", "detach"),
+    ],
+    ids=["text", "detach"],
+)
+def test_an_action_filed_during_a_command_says_that_it_waits(
+    tmp_path: pathlib.Path, menu: bool, typed: str, line: str, filed: str
+) -> None:
+    """An action typed at the pause of a command waited in silence, up to the check-in."""
+    session = tmp_path / "session"
+    code, shown, ended = _pause_a_command(
+        tmp_path,
+        menu,
+        _UNTIL_RELEASED,
+        (b"[agent6] paused: ", f"{typed}\r".encode()),
+        # The command ends only after the line shows, so the line shows while it runs.
+        (f"{line}\r\n".encode(), (tmp_path / "repo" / "release").touch),
+    )
+    assert code == 0, shown
+    assert ended["result"]["returncode"] == 0
+    assert (session / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8") == filed
+    assert shown.count(b"waits for the running command") == 1
+
+
+@pytest.mark.parametrize(
+    ("typed", "during_command", "said"),
+    [
+        ("/now focus on the parser", True, [f"{_STEER_WAITS}\n"]),
+        ("/undo", True, ["[agent6] /undo waits for the running command\n"]),
+        ("", True, []),
+        ("/stop", True, []),
+        ("/background", True, []),
+        # The menu after an approval's answer files its action without a line.
+        ("focus on the parser", False, []),
+        ("/detach", False, []),
+    ],
+)
+def test_only_an_action_that_waits_for_a_command_gets_the_line(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    typed: str,
+    during_command: bool,
+    said: list[str],
+) -> None:
+    """The line names a wait: no action waits after Enter, `/stop` or `/background`."""
+    lines: list[str] = []
+
+    def answer(_text: str, **_kw: object) -> str:
+        return typed
+
+    monkeypatch.setattr(steer_tty, "tty_message", lines.append)
+    monkeypatch.setattr(steer_tty, "tty_prompt", answer)
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: False)
+    state = steer_tty.install_steer_sigint(event_log.EventSink(tmp_path / "logs.jsonl"), tmp_path)
+    try:
+        ctrl_c = signal.getsignal(signal.SIGINT)
+        assert callable(ctrl_c)
+        ctrl_c(signal.SIGINT, None)
+        lines.clear()  # the handler's own line
+        if during_command:
+            state.command_pause()
+        else:
+            state.prompt_now()
+    finally:
+        state.restore()
+    assert lines == said

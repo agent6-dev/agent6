@@ -361,7 +361,8 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
 
         Args:
             during_command: Whether a command wait opens the menu. The answer that the steer
-                slot holds then stays there, and the menu stays open over it.
+                slot holds then stays there, the menu stays open over it, and a line says
+                that the action filed waits for the running command.
         """
         action = _menu(ipc_steer.peek_steer_answer(session_dir) if during_command else None)
         state["stage"] = 0
@@ -379,6 +380,15 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
             filed = False
         if not filed:
             tty_message("[agent6] could not write the steer request\n")
+        elif during_command:
+            verb = action.strip().lower()
+            # A verb ends the execution, which stops every command: no key makes it act sooner.
+            tty_message(
+                f"[agent6] /{verb.removeprefix('/')} waits for the running command\n"
+                if verb in ipc_steer.STEER_VERBS
+                else "[agent6] your steer waits for the running command;"
+                " Ctrl-C, then /background or /stop, acts sooner\n"
+            )
 
     def restore() -> None:
         """Put the previous SIGINT, SIGTERM and SIGTSTP handlers back."""
