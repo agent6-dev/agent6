@@ -120,7 +120,9 @@ def test_live_fix_crosses_the_real_execution_steer_boundary(
     ]
     scan = session_log.scan_session_log(pathlib.Path(delivered[0]) / "logs.jsonl")
     assert scan.finished and scan.stop_reason == "finish_session"
-    assert scan.review == view and len(view.panels) == 1
+    assert scan.review.comparison is None
+    assert scan.review_for_end_tree == view and len(view.panels) == 1
+    assert view.freshness == "stale"
     before = (pathlib.Path(delivered[0]) / "logs.jsonl").read_bytes()
     assert (
         review_actions.act(pathlib.Path(delivered[0]), "f2", request, source="cli", resume=resume)
