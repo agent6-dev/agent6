@@ -14,6 +14,7 @@ import pytest
 from agent6 import kinds, paths
 from agent6.app import role_providers
 from agent6.app.review import actions as review_actions
+from agent6.app.review import directive as review_directive
 from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.harness import agents_md, loop, loop_snapshot
@@ -21,7 +22,7 @@ from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_types
 from agent6.sessions import manifest
 from agent6.ui import directive_actions
-from agent6.ui.acp import runner, server
+from agent6.ui.acp import prompt, runner, server
 from agent6.ui.acp import session as acp_session
 from agent6.ui.cli import entry, session_prompt
 from agent6.viewmodel import transcript
@@ -139,8 +140,11 @@ def assert_review_recorded_in_journal(repo: pathlib.Path, directory: pathlib.Pat
 
 
 def panels(directory: pathlib.Path) -> list[dict[str, Any]]:
-    events = [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
-    return [e for e in events if e["type"] == "review.panel"]
+    return [e for e in events(directory) if e["type"] == "review.panel"]
+
+
+def events(directory: pathlib.Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
 
 
 class ReviewerProvider:
@@ -332,14 +336,18 @@ def test_clean_bare_review_does_nothing_but_answer(
     assert world_tests.git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 
+@pytest.mark.parametrize("when", ["never", "finish"])
 @pytest.mark.parametrize("target", ["feature-x", "main...HEAD", ""])
 def test_live_review_prepares_its_own_tree_or_refuses_with_a_fresh_ask_command(
     repo: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    panel_children: ReviewerProvider,
+    when: str,
     target: str,
 ) -> None:
     """Composer steers are resolved by the running session, never passed through as raw text."""
+    schedule(repo, when)
     if target == "feature-x":
         world_tests.git(repo, "switch", "-q", "main")
     elif not target:
@@ -353,27 +361,83 @@ def test_live_review_prepares_its_own_tree_or_refuses_with_a_fresh_ask_command(
     provider = ScriptedReview(steer)
     install(monkeypatch, provider)
     assert cli("ask", "inspect a.py") == 0
-    supplied = json.dumps(provider.calls[-1]["messages"])
+    supplied = json.dumps(provider.calls[1]["messages"])
     shown = "".join(capsys.readouterr())
+    directory = session(repo, "ask")
     if target == "feature-x":
         assert "agent6 ask '/review feature-x'" in shown
         assert "different tree" in shown
         assert "/review feature-x" not in supplied
-        log = session(repo, "ask") / "logs.jsonl"
-        items = transcript.fold_transcript(
-            [json.loads(line) for line in log.read_text().splitlines()]
-        )
+        assert not panels(directory) and not panel_children.calls
+        items = transcript.fold_transcript(events(directory))
         assert any("agent6 ask '/review feature-x'" in item.body for item in items)
     else:
         assert f"Review: {text}" in supplied
         assert "DIFF STAT:" in supplied
-    assert manifest.read_manifest(session(repo, "ask")).worktree is None
+        (panel,) = panels(directory)
+        assert panel["turn"] == 1 and panel["trigger"] == "review_target"
+        assert len(panel_children.calls) == 1
+        if target:
+            assert panel["target"]["base_tree"] == world_tests.git(repo, "rev-parse", "main^{tree}")
+            assert panel["target"]["head_tree"] == world_tests.git(repo, "rev-parse", "HEAD^{tree}")
+            assert "x = 2 breaks the invariant" in supplied
+        else:
+            assert "+live evidence" in panel_children.calls[0]
+            assert not panel["findings"]
+            assert "No new findings." in supplied
+        assert list(manifest.read_manifest(directory).models.reviewers) == ["reviewer 1 (security)"]
+    assert manifest.read_manifest(directory).worktree is None
 
 
+def test_live_review_resolves_the_configured_roster_and_reuses_its_result(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, panel_children: ReviewerProvider
+) -> None:
+    """A steer uses the configured reviewers and repeat merger, once for unchanged trees."""
+    config = repo.parent / "config" / "agent6" / "config.toml"
+    config.write_text(
+        config.read_text().replace(
+            "[review]",
+            "[review]\nmerge_repeats = true\n"
+            'reviewers = [{focus = "correctness"}, {focus = "tests"}]',
+        )
+    )
+
+    class Merger(ReviewerProvider):
+        @override
+        def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
+            return dataclasses.replace(super().call(**kwargs), text="[]")
+
+    merger = Merger()
+    task = "/review main...HEAD"
+
+    def steer() -> None:
+        assert not merger.calls
+        assert entry.cli_main(["steer", session(repo, "ask").name, task]) == 0
+
+    worker = ScriptedReview(steer)
+
+    def factory(*_args: Any, **kwargs: Any) -> Merger | ScriptedReview:
+        return merger if kwargs["actor"] == "reviewer:repeats" else worker
+
+    monkeypatch.setattr(role_providers, "build_role_provider", factory)
+    assert cli("ask", "inspect a.py") == 0
+    directory = session(repo, "ask")
+    (panel,) = panels(directory)
+    assert [r["focus"] for r in panel["roster"]] == ["correctness", "tests"]
+    assert panel["repeat_merge"]["groups"][0]["reviewer_count"] == 2
+    assert entry.cli_main(["resume", directory.name, "--steer", task]) == 0
+    (reuse,) = [e for e in events(directory) if e["type"] == "review.reused"]
+    assert reuse["reused_panel_id"] == panel["panel_id"]
+    assert len(panel_children.calls) == 2 and len(merger.calls) == 1
+    assert "Review panel reused" in json.dumps(worker.calls[-1]["messages"])
+
+
+@pytest.mark.parametrize("when", ["never", "verify_fail"])
 def test_ask_repl_followup_uses_live_review_preparation(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, panel_children: ReviewerProvider, when: str
 ) -> None:
     """A typed follow-up's `/review` is prepared by the session it resumes, never sent as text."""
+    schedule(repo, when)
     answers = iter(["/review main...HEAD", "/quit"])
     monkeypatch.setattr(session_prompt, "prompting_is_possible", lambda: True)
 
@@ -386,10 +450,79 @@ def test_ask_repl_followup_uses_live_review_preparation(
     assert entry.cli_main(["ask", "-i", "inspect a.py"]) == 0
     assert "Review: /review main...HEAD" in json.dumps(provider.calls[-1]["messages"])
     assert "DIFF STAT:" in json.dumps(provider.calls[-1]["messages"])
+    assert "x = 2 breaks the invariant" in json.dumps(provider.calls[-1]["messages"])
+    (panel,) = panels(session(repo, "ask"))
+    assert panel["turn"] > 0 and len(panel_children.calls) == 1
+    assert panel["target"]["base_tree"] == world_tests.git(repo, "rev-parse", "main^{tree}")
+    assert panel["target"]["head_tree"] == world_tests.git(repo, "rev-parse", "HEAD^{tree}")
+
+
+@pytest.mark.parametrize("verb", ["resume", "fork"])
+def test_a_new_review_steer_uses_its_whole_comparison_once(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, panel_children: ReviewerProvider, verb: str
+) -> None:
+    """The worker's bounded patch cannot replace the full diff or the range with the run chain."""
+    install(monkeypatch, ScriptedReview())
+    assert cli("run", "inspect a.py") == 0
+    provider = ScriptedReview()
+    install(monkeypatch, provider)
+    monkeypatch.setattr(review_directive, "PATCH_MAX_BYTES", 8)
+    flags = ["--session-id", "continued"] if verb == "fork" else []
+    task = "/review HEAD^..HEAD"
+    assert entry.cli_main([verb, "review-session", *flags, "--steer", task]) == 0
+    directory = session(repo, "run", "continued" if flags else "review-session")
+    (panel,) = panels(directory)
+    assert panel["turn"] > 0 and panel["block_on"] == "none"
+    assert panel["target"]["base_tree"] == world_tests.git(repo, "rev-parse", "main^{tree}")
+    assert panel["target"]["head_tree"] == world_tests.git(repo, "rev-parse", "HEAD^{tree}")
+    (request,) = panel_children.calls
+    assert "+x = 2" in request
+    worker = json.dumps(provider.calls[0]["messages"])
+    assert "Patch cut at 8 bytes" in worker and "x = 2 breaks the invariant" in worker
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_acp_steer_reviews_the_range_and_keeps_the_prompt(
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    panel_children: ReviewerProvider,
+    live: bool,
+) -> None:
+    """An editor prompt during work or on resume reaches the panel at the steer boundary."""
+    bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), io.BytesIO()))
+    current = acp_session.Session(acp_id="review-session", cwd=repo)
+    task = "/review main...HEAD"
+
+    def steer() -> None:
+        if live:
+            turn = prompt.Turn(finish=lambda _end: None, message_id="editor-review")
+            prompt.steer(current, paths.state_dir(repo), task, turn=turn)
+
+    provider = ScriptedReview(steer)
+    install(monkeypatch, provider)
+    assert bridge.run(current, "inspect a.py") == "end_turn"
+    if not live:
+        bridge.check(current, task)
+        assert bridge.run(current, task) == "end_turn"
+    directory = session(repo, "run")
+    (panel,) = panels(directory)
+    log = events(directory)
+    (injected,) = [e for e in log if e["type"] == "steer.injected"]
+    assert injected["text"] == task
+    assert json.loads((directory / "loop_state.json").read_text())["last_steer"] == [1, task]
+    if live:
+        assert injected["message_id"] == "editor-review"
+    (requested,) = [e for e in log if e["type"] == "steer.requested"]
+    assert panel["turn"] == requested["turn"] > 0
+    assert len(panel_children.calls) == 1
+    assert "x = 2 breaks the invariant" in json.dumps(provider.calls[-1]["messages"])
 
 
 def test_a_follow_up_review_an_ask_cannot_serve_starts_no_execution(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    panel_children: ReviewerProvider,
 ) -> None:
     """`ask>` said how to start it, then resumed the session, which spent a model call.
 
@@ -426,6 +559,7 @@ def test_a_follow_up_review_an_ask_cannot_serve_starts_no_execution(
     assert entry.cli_main(["resume", saved.name, "--steer", "/review feature-x"]) == 2
     assert elsewhere in capsys.readouterr().err.splitlines()
     assert len(provider.calls) == before
+    assert not panel_children.calls and not panels(saved)
 
 
 def test_bad_ref_refuses_before_a_session_starts(
@@ -621,7 +755,7 @@ def test_a_session_that_is_no_review_records_no_comparison(
 
 
 def test_a_resumed_review_takes_the_rules_of_its_base_tree(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, panel_children: ReviewerProvider
 ) -> None:
     """A resume that lost the review's base tree would take the reviewed checkout's rules."""
     for branch, rule in (("main", "Base rule.\n"), ("feature-x", "Head rule.\n")):
@@ -643,6 +777,8 @@ def test_a_resumed_review_takes_the_rules_of_its_base_tree(
     assert entry.cli_main(["resume", "review-session", "--steer", "check"]) == 0
     (rules,) = bound
     assert rules is not None and "Base rule." in rules and "Head rule." not in rules
+    assert len(panel_children.calls) == 1
+    assert len(panels(session(repo, "run"))) == 1
 
 
 def test_resuming_a_fork_of_a_review_keeps_the_base_rules(

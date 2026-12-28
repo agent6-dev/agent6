@@ -261,6 +261,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - A child uses its parent's preset and git identity, and its approval shows the isolation and network the command gets.
 - `agent6 sessions compare` waits for every judge it started and marks the spend as partial if one fails.
 - A review panel reports `inconclusive` when a reviewer cannot start.
+- `/review` records the panel's findings as a first message or a steer, even with `review.when = "never"`.
 - `agent6 sessions diff`, `sessions compare`, `sessions merge` and `run --from` work with sessions that started before the repository's first commit.
 - If `agent6 run --worktree` cannot copy commits back, agent6 reports the failure, skips `git.auto_merge` and keeps the commits for resume.
 - `agent6 sessions list` still lists sessions if git cannot run in the jail and says why it omitted the unmerged marks.

@@ -149,9 +149,12 @@ def test_live_range_accepts_the_sessions_uncommitted_copy_of_its_head(repo: path
     """Run chains keep HEAD fixed while the checkout holds the chain tip's files."""
     git(repo, "switch", "-q", "main")
     (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
-    inject, message = review_directive.live("main..feature-x", root=repo)
-    assert inject
-    assert "Review: /review main..feature-x" in message
+    prepared = review_directive.live("main..feature-x", root=repo)
+    assert not isinstance(prepared, str)
+    assert "Review: /review main..feature-x" in prepared.message
+    target, diff = prepared.comparison
+    assert target.head_tree == git(repo, "rev-parse", "feature-x^{tree}")
+    assert "+x = 2" in diff
 
 
 def test_single_root_commit_uses_the_empty_tree(repo: pathlib.Path) -> None:

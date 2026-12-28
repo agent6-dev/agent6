@@ -88,6 +88,7 @@ class ReviewSettings:
         when: When the panel sits: after a verify failure, at a finish, or periodically.
         interval_turns: The turns between periodic panels.
         reviewers: The resolved reviewers.
+        on_request: Resolves an unscheduled panel at its first explicit request.
         block_on: `none` advises; `any`, `all` and `model_quorum` can reject an end.
         min_blocking_models: The distinct blocking routes a `model_quorum` rejection needs.
         max_rejections: The ends the gate may reject in the run; from then on the panel
@@ -107,6 +108,7 @@ class ReviewSettings:
     concurrency: int = 1
     max_turns: int = 20
     repeat_provider: provider_calls.Provider | None = None
+    on_request: Callable[[], ReviewSettings] | None = None
 
 
 def run_panel(
@@ -295,6 +297,19 @@ def take_notice(turn: loop_state.TurnState) -> str | None:
     """Return the turn's findings as its review notice, once; None when it has none."""
     text, turn.review_text = turn.review_text, None
     return review_panel.review_notice(text) if text else None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class PreparedReview:
+    """Keep the worker's bounded message with the comparison the panel reviews.
+
+    Attributes:
+        message: The instruction with the bounded patch.
+        comparison: The captured trees and their whole diff.
+    """
+
+    message: str
+    comparison: tuple[review_records.ReviewTarget, str]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -570,49 +585,63 @@ class ReviewGate:
         )
 
     def review_target(
-        self, state: loop_state.LoopState, target: review_records.ReviewTarget, diff: str
+        self,
+        state: loop_state.LoopState,
+        target: review_records.ReviewTarget,
+        diff: str,
+        *,
+        turn: int = 0,
     ) -> CritiqueResult | None:
-        """Sit the panel over a `/review` session's target once, as the session starts.
+        """Sit the panel over the comparison captured for an explicit `/review`.
 
         The findings land in the journal like an in-loop panel's, so the Findings card,
-        Resolve and Fix read them; the worker's first message carries them too.
+        Resolve and Fix read them; the worker's next message carries them too.
 
         Args:
             state: The execution's state.
             target: The reviewed comparison.
             diff: Its whole diff.
+            turn: The steer's turn, or zero for an opening review.
 
         Returns:
             The critique, never blocking; None when the panel was skipped.
         """
         panel_id = uuid.uuid4().hex
         identity: dict[str, Any] = dict(
-            panel_id=panel_id, execution_id=state.execution_id, turn=0, trigger="review_target"
+            panel_id=panel_id, execution_id=state.execution_id, turn=turn, trigger="review_target"
         )
         if not diff.strip():
             self.emit(journal_gates.ReviewSkipped(**identity, reason="no_diff"))
             return None
         return self._sit(
-            state, identity, target, diff, block_on="none", turn=0, trigger="review_target"
+            state, identity, target, diff, block_on="none", turn=turn, trigger="review_target"
         )
 
     def target_notice(
         self,
         state: loop_state.LoopState,
         target: tuple[review_records.ReviewTarget, str] | None,
+        *,
+        turn: int = 0,
     ) -> str | None:
-        """Sit the panel on a `/review` session's range before the worker reads it.
+        """Sit the panel on a `/review` comparison before the worker reads it.
 
         Args:
             state: The execution's state.
-            target: The reviewed comparison and its diff; None outside a review session.
+            target: The reviewed comparison and its diff; None without a request.
+            turn: The steer's turn, or zero for an opening review.
 
         Returns:
             The review notice of the findings; None when no panel sat.
         """
-        if target is None or not self.available():
+        if target is None:
             return None
-        critique = self.review_target(state, *target)
+        gate = self
+        if self.settings.on_request is not None:
+            gate = dataclasses.replace(self, settings=self.settings.on_request())
+        if not gate.available():
+            return None
+        critique = gate.review_target(state, *target, turn=turn)
         return None if critique is None else review_panel.review_notice(critique.text)
 
     def _sit(

@@ -33,6 +33,7 @@ from agent6.sessions import (
 if TYPE_CHECKING:
     from agent6.harness import driver_parts, loop, loop_state
     from agent6.harness.parallel import dispatch as parallel_dispatch
+    from agent6.harness.review import gate as review_gate
     from agent6.tools import dispatch
 
 # `/pin` instructions are re-injected after every tier-2 restart, so their total is capped.
@@ -146,7 +147,7 @@ class OperatorBridge:
         undo_forker: `/undo`: commits the tree onto the session's ref, forks the session before
             its last operator message and restores that tree; returns the new session id and
             the undone text, or the reason it refused. Injected: harness never imports app.
-        review_preparer: Builds a review message for this checkout, or returns operator feedback.
+        review_preparer: Captures a comparison for this checkout, or returns operator feedback.
             Injected by app, which owns range resolution and checkout selection.
         child_authority: Work and harness-panel permissions, resolved from trusted launch data.
         child_spawner: The shared executor for work and harness-panel batches; None refuses
@@ -190,14 +191,14 @@ class OperatorBridge:
     child_recoverer: child_records.ChildRecoverer | None = None
     child_continue_error: Callable[[str, child_dispatch.ChildRecord], str] = lambda _g, _c: ""
     rank_recorder: child_records.RankRecorder | None = None
-    review_preparer: Callable[[str], tuple[bool, str]] | None = None
+    review_preparer: Callable[[str], review_gate.PreparedReview | str] | None = None
 
     def stop_now(self) -> bool:
         """Return whether the operator asked to interrupt work in flight."""
         return bool((request := self.stop()) and request.now)
 
 
-def review_message(bridge: OperatorBridge, text: str) -> tuple[bool, str] | None:
+def review_message(bridge: OperatorBridge, text: str) -> review_gate.PreparedReview | str | None:
     """Prepare a review steer or ask follow-up, or return None for an ordinary message.
 
     Args:
@@ -205,16 +206,16 @@ def review_message(bridge: OperatorBridge, text: str) -> tuple[bool, str] | None
         text: The message as typed.
 
     Returns:
-        Whether to inject the prepared message, and its text or the operator feedback.
+        The prepared review or the operator feedback, None for an ordinary instruction.
     """
     try:
         target = agent6_directive.parse_review(text)
     except agent6_directive.DirectiveError as exc:
-        return False, str(exc)
+        return str(exc)
     if target is None:
         return None
     if bridge.review_preparer is None:
-        return False, "/review is unavailable in this session; start one with agent6 ask"
+        return "/review is unavailable in this session; start one with agent6 ask"
     return bridge.review_preparer(target)
 
 
@@ -261,7 +262,8 @@ class Steering:
         log: The run's text logger.
         emit: The run's event sink.
         session_dir: The session directory, which holds the images sent with a steer.
-        mode: The session mode: a plan and an ask start no children.
+        mode: The session mode: a plan and an ask cannot dispatch work.
+        review: The harness's gate for explicit review requests.
     """
 
     bridge: OperatorBridge
@@ -271,6 +273,7 @@ class Steering:
     emit: Callable[..., None]
     session_dir: pathlib.Path | None = None
     mode: str = "run"
+    review: review_gate.ReviewGate | None = None
 
     def handle(
         self,
@@ -361,13 +364,14 @@ class Steering:
         verb = self._route_steer(
             conversation, turn, state, text, heading=heading, images=images, message_id=message_id
         )
-        if len(conversation) > before:
-            last = conversation.messages[-1]
-            if isinstance(last, loop_conversation.UserMessage) and any(
-                isinstance(item, loop_conversation.Notice) and item.origin == "operator"
-                for item in last.items
-            ):
-                state.last_steer = (state.last_steer[0] + 1, text)
+        # The panel's notice follows the operator's instruction.
+        if any(
+            isinstance(item, loop_conversation.Notice) and item.origin == "operator"
+            for message in conversation.messages[before:]
+            if isinstance(message, loop_conversation.UserMessage)
+            for item in message.items
+        ):
+            state.last_steer = (state.last_steer[0] + 1, text)
         return verb
 
     def _route_steer(
@@ -408,18 +412,21 @@ class Steering:
             self.log(f"  {line}")
             return name
         if (prepared := review_message(self.bridge, steer_text)) is not None:
-            inject, message = prepared
-            if inject:
-                state.settled.restart()
-                self.emit(
-                    _named(journal_operator.SteerInjected(chars=len(text), text=text), message_id)
-                )
-                conversation.notice(
-                    f"{heading}\n{message}", origin="operator", operator_words=(text,)
-                )
-            else:
-                self.log(message)
-                self.emit(journal_operator.SteerFeedback(text=message))
+            if isinstance(prepared, str):
+                self.log(prepared)
+                self.emit(journal_operator.SteerFeedback(text=prepared))
+                return None
+            state.settled.restart()
+            self.emit(
+                _named(journal_operator.SteerInjected(chars=len(text), text=text), message_id)
+            )
+            conversation.notice(
+                f"{heading}\n{prepared.message}", origin="operator", operator_words=(text,)
+            )
+            if self.review is not None and (
+                notice := self.review.target_notice(state, prepared.comparison, turn=turn)
+            ):
+                conversation.notice(notice)
             return None
         # The steer is new work: the idle turns before it say nothing about the turns after.
         state.settled.restart()

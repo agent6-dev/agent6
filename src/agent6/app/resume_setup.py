@@ -299,9 +299,9 @@ def resume_start(
     review_target = directive.parse_review(steer) if target.mode == "ask" else None
     if review_target is not None:
         # Refused here, not by a loop that then calls the model. A run can still settle its tree.
-        served, said = review_directive.live(review_target, root=cwd, hide=cfg.sandbox.hide_paths)
-        if not served:
-            reporter.refuse(said)
+        prepared = review_directive.live(review_target, root=cwd, hide=cfg.sandbox.hide_paths)
+        if isinstance(prepared, str):
+            reporter.refuse(prepared)
             raise preflight.SessionRefusedError(2)
     selection = session_prepare.hold_workspace_and_select_isolation(
         cfg, cwd, frontend=frontend, reporter=reporter, worktree_git_dir=manifest.worktree_git_dir

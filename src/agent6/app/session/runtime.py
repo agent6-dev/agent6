@@ -284,8 +284,10 @@ class SessionProviders:
         provider: The driving role's instrumented provider.
         summarizer_provider: The summarizer provider, when one is configured.
         reviewers: The in-loop review panel.
+        repeat_provider: The provider that merges repeats for a panel resolved at startup.
+        repeat_client: Builds the repeat merger for a panel first requested by a steer.
         driver_client: Builds the driving role's provider for another config of the run.
-        changed: The driving role's providers that a change of driver built, oldest first.
+        changed: The providers added during the execution, oldest first.
     """
 
     budget: agent6_budget.BudgetTracker
@@ -294,6 +296,7 @@ class SessionProviders:
     reviewers: list[review_gate.Reviewer]
     driver_client: Callable[[config_model.Config], provider_calls.Provider]
     repeat_provider: provider_calls.Provider | None = None
+    repeat_client: Callable[[], provider_calls.Provider] | None = None
     changed: list[provider_calls.Provider] = dataclasses.field(default_factory=list)
 
     def close(self) -> None:
@@ -390,13 +393,19 @@ def build_session_providers(
     )
     provider = driver_client(cfg)
     preflight.warn_if_prompt_override_incomplete(cfg, reporter=reporter)
-    summarizer_provider = role_providers.side_actor_provider(
+    side_actor = functools.partial(
+        role_providers.side_actor_provider,
         cfg,
-        "helper:summarizer",
         transcript_sink=transcript_sink,
         budget=budget,
         events=events,
         conversations=conversations,
+    )
+    summarizer_provider = side_actor("helper:summarizer")
+    repeat_client = (
+        functools.partial(side_actor, "reviewer:repeats", role="reviewer")
+        if cfg.review.merge_repeats
+        else None
     )
     reviewers = (
         role_providers.resolve_reviewers(cfg)
@@ -409,17 +418,8 @@ def build_session_providers(
         summarizer_provider=summarizer_provider,
         reviewers=reviewers,
         driver_client=driver_client,
-        repeat_provider=role_providers.side_actor_provider(
-            cfg,
-            "reviewer:repeats",
-            role="reviewer",
-            transcript_sink=transcript_sink,
-            budget=budget,
-            events=events,
-            conversations=conversations,
-        )
-        if cfg.review.merge_repeats and reviewers
-        else None,
+        repeat_provider=repeat_client() if repeat_client is not None and reviewers else None,
+        repeat_client=repeat_client,
     )
 
 

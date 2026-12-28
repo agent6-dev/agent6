@@ -288,6 +288,7 @@ class DriverChange:
             self.isolation,
             config_sources=effective.roster_sources if effective is not None else None,
             effort_source=effective.effort_source if effective is not None else "",
+            review_requested=bool(self.session.reviewers),
         )
 
     def _picked(self, cfg: config_model.Config, pick: ipc_requests.DriverPick) -> _Picked:
@@ -463,7 +464,22 @@ def build_harness(
     def refuse_context(reason: str) -> None:
         events.emit(journal_context.CompactRefused(reason=reason))
 
+    @functools.cache
+    def requested_panel() -> review_gate.ReviewSettings:
+        """Return the panel resolved when the worker accepts its first review steer."""
+        session.reviewers.extend(role_providers.resolve_reviewers(cfg))
+        merger = session.repeat_client() if session.repeat_client is not None else None
+        if merger is not None:
+            session.changed.append(merger)
+        change.record(wf)
+        return dataclasses.replace(
+            wf.review, reviewers=tuple(session.reviewers), repeat_provider=merger, on_request=None
+        )
+
     launch = child_launch.read()
+    authority = child_launch.dispatch_authority(
+        cfg, mode=mode, session_id=inputs.session_id, root=cwd
+    )
     settings = execution_settings.observations(cfg, inputs.effective) + mcp_settings
     change = DriverChange(
         session_dir=layout.session_dir,
@@ -541,9 +557,7 @@ def build_harness(
             review_preparer=functools.partial(
                 review_directive.live, root=cwd, hide=cfg.sandbox.hide_paths
             ),
-            child_authority=child_launch.dispatch_authority(
-                cfg, mode=mode, session_id=inputs.session_id, root=cwd
-            ),
+            child_authority=authority,
             child_spawner=spawner,
             child_continue_error=functools.partial(
                 child_resume.continue_error,
@@ -577,8 +591,9 @@ def build_harness(
         review=review_gate.ReviewSettings(
             when=cfg.review.when,
             interval_turns=cfg.review.interval_turns,
-            reviewers=session.reviewers,
-            repeat_provider=session.repeat_provider if cfg.review.merge_repeats else None,
+            reviewers=tuple(session.reviewers),
+            repeat_provider=session.repeat_provider,
+            on_request=requested_panel if authority.panels and not session.reviewers else None,
             block_on=cfg.review.block_on,
             min_blocking_models=cfg.review.min_blocking_models,
             max_rejections=cfg.review.max_rejections,

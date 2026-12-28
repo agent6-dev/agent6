@@ -470,9 +470,11 @@ def test_only_an_operator_child_can_request_a_panel_with_automatic_review_off(
     ).panels
 
 
-@pytest.mark.parametrize("when", ["verify_fail", "never"])
+@pytest.mark.parametrize(
+    ("when", "steer"), [("verify_fail", False), ("never", False), ("never", True)]
+)
 def test_ask_review_uses_real_reviewer_sessions(
-    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str, steer: bool
 ) -> None:
     """An explicit comparison dispatches and records one reviewer even without a schedule."""
     from agent6 import paths
@@ -502,11 +504,14 @@ when = "{when}"
 [harness]
 verify.command = []
 ''')
-        rc = entry.cli_main(["--config", str(config), "ask", "/review"])
-    assert rc == 0
-    (parent,) = (paths.state_dir(repo) / "sessions" / "asks").iterdir()
+        args = ["--config", str(config)]
+        assert entry.cli_main([*args, "ask", "inspect" if steer else "/review"]) == 0
+        (parent,) = (paths.state_dir(repo) / "sessions" / "asks").iterdir()
+        if steer:
+            assert len(calls) == 1
+            assert entry.cli_main([*args, "resume", parent.name, "--steer", "/review"]) == 0
     view = receipt.read_receipt(parent, repo)
     assert len(view.children) == 1 and len(view.review.panels) == 1
     assert view.review.panels[0].completion == "complete"
     assert view.review.panels[0].reviewers[0].session_id == view.children[0].session_id
-    assert len(calls) == 2
+    assert len(calls) == (3 if steer else 2)

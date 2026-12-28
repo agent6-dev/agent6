@@ -479,6 +479,7 @@ class Harness:
         return operator_bridge.Steering(
             bridge=self.bridge,
             parallel=lambda: self.parallel,
+            review=self.review_gate,
             dispatcher=self.dispatcher,
             log=self.log,
             emit=self.emit,

@@ -330,6 +330,7 @@ def stamp_execution(
     config_sources: Mapping[str, str] | None = None,
     effort_source: str = "",
     preset: kinds.RankedPreset | None = None,
+    review_requested: bool = False,
 ) -> None:
     """Re-stamp what an execution owns: the models driving it and the policy it runs under.
 
@@ -344,6 +345,7 @@ def stamp_execution(
         config_sources: The layer that supplied each config leaf.
         effort_source: What set the driver's effort; "" for the key of its role.
         preset: The preset the execution runs under; None keeps the recorded one.
+        review_requested: Whether the execution has resolved a roster for an explicit review.
     """
     m = manifest.read_manifest(session_dir)
     harness = m.harness
@@ -354,7 +356,13 @@ def stamp_execution(
         session_dir / manifest.MANIFEST_NAME,
         m.model_copy(
             update={
-                "models": _models_brief(cfg, mode, config_sources or {}, effort_source),
+                "models": _models_brief(
+                    cfg,
+                    mode,
+                    config_sources or {},
+                    effort_source,
+                    review_requested=review_requested,
+                ),
                 "harness": harness,
                 "policy": _policy_stamp(cfg, isolation),
                 "opening_undone": False,

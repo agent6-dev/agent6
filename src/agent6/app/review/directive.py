@@ -8,6 +8,7 @@ import shlex
 
 from agent6 import errors, review_records
 from agent6.harness.prompt import repo_context
+from agent6.harness.review import gate as review_gate
 from agent6.prompts import review_directive as review_prompt
 from agent6.vcs import review
 from agent6.vcs.git import ref_read, status_read
@@ -155,7 +156,9 @@ def _head_branch(
     return name if ref_read.branch_exists(root, name) else ""
 
 
-def live(target: str, *, root: pathlib.Path, hide: tuple[str, ...] = ()) -> tuple[bool, str]:
+def live(
+    target: str, *, root: pathlib.Path, hide: tuple[str, ...] = ()
+) -> review_gate.PreparedReview | str:
     """Prepare a live review without moving the session to another tree.
 
     Args:
@@ -164,23 +167,23 @@ def live(target: str, *, root: pathlib.Path, hide: tuple[str, ...] = ()) -> tupl
         hide: The session's hidden paths.
 
     Returns:
-        Whether to inject the message, and the message or feedback for the operator.
+        The accepted comparison with the worker's message, or feedback for the operator.
     """
     try:
         world = build(root, target, hide=hide)
+        if world.empty:
+            return world.message
         if world.needs_worktree:
             current = review.comparison(root, base="", head="HEAD", paths=(), hide=hide)
             if (
-                current.target.head_tree == world.target.head_tree
-                and not current.dirty_submodules
-                and not current.untracked_repositories
+                current.target.head_tree != world.target.head_tree
+                or current.dirty_submodules
+                or current.untracked_repositories
             ):
-                return True, world.message
+                command = shlex.join(["agent6", "ask", f"/review {target}"])
+                return f"/review {target} needs a different tree; start a new session: {command}"
     except ReviewDirectiveError as exc:
-        return False, str(exc)
+        return str(exc)
     except errors.GitError as exc:
-        return False, f"/review {target}: could not read the session's tree: {exc.safe_message}"
-    if world.needs_worktree:
-        command = shlex.join(["agent6", "ask", f"/review {target}"])
-        return False, f"/review {target} needs a different tree; start a new session: {command}"
-    return not world.empty, world.message
+        return f"/review {target}: could not read the session's tree: {exc.safe_message}"
+    return review_gate.PreparedReview(world.message, (world.target, world.diff))
