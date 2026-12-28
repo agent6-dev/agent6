@@ -1315,13 +1315,33 @@ def test_ctrl_c_stops_at_a_run_prompt(tmp_path: pathlib.Path, question: bool) ->
     assert code == 0, buf
 
 
-@pytest.mark.needs_pty
-@pytest.mark.parametrize("menu", [True, False])
-def test_background_from_ctrl_c_during_a_command(tmp_path: pathlib.Path, menu: bool) -> None:
-    """The foreground wait must reach the real terminal before the command checks in."""
+# A command that runs until the test touches `release` in its folder.
+_UNTIL_RELEASED = "while [ ! -f release ]; do sleep 0.05; done"
+
+
+def _pause_a_command(
+    tmp_path: pathlib.Path,
+    menu: bool,
+    script: str,
+    *exchange: tuple[bytes, bytes | Callable[[], object]],
+) -> tuple[int | None, bytes, dict[str, Any]]:
+    """Run a command under the real Ctrl-C handler on a pty, press Ctrl-C, then play the exchange.
+
+    Args:
+        tmp_path: Holds the `repo` the command runs in and the `session` that runs it.
+        menu: Whether the pause opens the menu; False opens the plain prompt.
+        script: The shell script of the command.
+        exchange: What `_type_at_prompts` answers from the first pause prompt on.
+
+    Returns:
+        The child's exit code, None once killed at the deadline; what the terminal showed; the
+        command's `result` with what the steer state then says of `requested` and `interrupt`,
+        empty when the command never returned.
+    """
     from tests.sandbox import test_command_checkin
 
     session = tmp_path / "session"
+    record = tmp_path / "ended.json"
 
     def child() -> int:
         sys.stdin, sys.stdout, sys.stderr = open(0), open(1, "w"), open(2, "w")  # noqa: SIM115
@@ -1333,9 +1353,14 @@ def test_background_from_ctrl_c_during_a_command(tmp_path: pathlib.Path, menu: b
         dispatcher.command_pause = state.command_pause
         try:
             print("starting wait", flush=True)
-            result = test_command_checkin._run(dispatcher, "sleep 60")
-            print("handed back:", result.get("background_id"), flush=True)
-            return int(state.requested() or state.interrupt())
+            result = test_command_checkin._run(dispatcher, script)
+            ended = {
+                "result": result,
+                "requested": state.requested(),
+                "interrupt": state.interrupt(),
+            }
+            record.write_text(json.dumps(ended), encoding="utf-8")
+            return 0
         finally:
             state.restore()
             dispatcher.close()
@@ -1346,9 +1371,114 @@ def test_background_from_ctrl_c_during_a_command(tmp_path: pathlib.Path, menu: b
             assert time.monotonic() < deadline
             time.sleep(0.01)
 
-    code, shown = _type_at_prompts(
-        child, (b"starting", started), (b" wait", b"\x03"), (b"[agent6] paused: ", b"/background\r")
+    code, shown = _type_at_prompts(child, (b"starting", started), (b" wait", b"\x03"), *exchange)
+    return code, shown, json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+
+
+def _pause_again(
+    session: pathlib.Path,
+) -> tuple[tuple[bytes, bytes | Callable[[], object]], ...]:
+    """Return the exchange that opens the pause again once the first menu's action is filed.
+
+    The next reply waits past the prompt's 0.2 s poll, as a person at the keyboard does: a
+    prompt that takes the filed action for a new steer has closed by then.
+    """
+
+    def filed() -> None:
+        deadline = time.monotonic() + 5
+        while not ipc_steer.steer_request_pending(session):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+
+    return (
+        (b"", filed),
+        (b"", b"\x03"),
+        (b"pausing the command wait", b""),
+        (b"[agent6] paused: ", lambda: time.sleep(0.6)),
+    )
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False])
+def test_background_from_ctrl_c_during_a_command(tmp_path: pathlib.Path, menu: bool) -> None:
+    """The foreground wait must reach the real terminal before the command checks in."""
+    code, shown, ended = _pause_a_command(
+        tmp_path, menu, "sleep 60", (b"[agent6] paused: ", b"/background\r")
     )
     assert code == 0, shown
     assert b"Background requested for the running command." in shown
-    assert b"handed back: bg1" in shown
+    assert ended["result"]["background_id"] == "bg1"
+    assert not ended["requested"] and not ended["interrupt"]
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
+@pytest.mark.parametrize("second", ["background", "enter", "text", "stop"])
+def test_the_pause_menu_of_a_command_stays_open_over_a_filed_action(
+    tmp_path: pathlib.Path, menu: bool, second: str
+) -> None:
+    """The next Ctrl-C of the same command opened a menu that closed by itself within 0.2 s.
+
+    It took the action the first menu had filed for a steer from a front-end, so neither
+    `/background` nor `/stop` could be typed.
+    """
+    session = tmp_path / "session"
+    typed: dict[str, bytes | Callable[[], object]] = {
+        "background": b"/background\r",
+        "enter": b"\r",
+        "text": b"then the lexer\r",
+        # A stop from another surface ends the menu, and the filed action stays where it is.
+        "stop": lambda: ipc_steer.submit_steer(session, "abort"),
+    }
+    code, shown, ended = _pause_a_command(
+        tmp_path,
+        menu,
+        "sleep 60" if second in ("background", "stop") else _UNTIL_RELEASED,
+        (b"[agent6] paused: ", b"focus on the parser\r"),
+        *_pause_again(session),
+        (b"", typed[second]),
+        (b"", (tmp_path / "repo" / "release").touch),
+    )
+    assert code == 0, shown
+    assert b"a steer arrived from a front-end" not in shown
+    slot = session / ipc_steer.STEER_ANSWER_FILE
+    assert slot.read_text(encoding="utf-8") == "focus on the parser"
+    assert ipc_steer.steer_request_pending(session)
+    # A second action goes behind the first, as a steer sent while one waits does.
+    assert [steer.text for steer in ipc_steer.queued_steers(session)] == (
+        ["then the lexer"] if second == "text" else []
+    )
+    # How the command ended: handed back, stopped by the operator, or run to its end.
+    ends = {
+        "background": ("bg1", None, False),
+        "enter": (None, None, True),
+        "text": (None, None, True),
+        "stop": (None, True, False),
+    }
+    result = ended["result"]
+    how = result.get("background_id"), result.get("stopped_by_operator"), result["returncode"] == 0
+    assert how == ends[second]
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
+def test_a_steer_that_takes_the_slot_ends_the_menu_open_over_a_filed_action(
+    tmp_path: pathlib.Path, menu: bool
+) -> None:
+    """A menu that ignores the slot once an action is filed would hold the run on the keyboard."""
+    session = tmp_path / "session"
+    code, shown, ended = _pause_a_command(
+        tmp_path,
+        menu,
+        _UNTIL_RELEASED,
+        (b"[agent6] paused: ", b"focus on the parser\r"),
+        *_pause_again(session),
+        (b"", lambda: ipc_steer.submit_steer(session, "check the lexer", now=True)),
+        (b"a steer arrived from a front-end; taking it", (tmp_path / "repo" / "release").touch),
+    )
+    assert code == 0, shown
+    assert ended["result"]["returncode"] == 0
+    slot = session / ipc_steer.STEER_ANSWER_FILE
+    assert slot.read_text(encoding="utf-8") == "check the lexer"
+    assert ipc_steer.steer_interrupt_pending(session)
+    assert [steer.text for steer in ipc_steer.queued_steers(session)] == ["focus on the parser"]

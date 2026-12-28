@@ -219,8 +219,6 @@ def take_steer_answer(session_dir: pathlib.Path) -> str | None:
 def steer_answer_written(session_dir: pathlib.Path) -> bool:
     """Return whether a steer answer is on disk; a peek, nothing consumed.
 
-    The pause menu polls it, so a steer from a front-end ends the menu.
-
     Args:
         session_dir: The session directory.
 
@@ -228,6 +226,23 @@ def steer_answer_written(session_dir: pathlib.Path) -> bool:
         True when the answer file exists.
     """
     return (session_dir / STEER_ANSWER_FILE).exists()
+
+
+def peek_steer_answer(session_dir: pathlib.Path) -> str | None:
+    """Read the steer answer on disk and leave it there.
+
+    The pause menu polls it, so a steer from a front-end ends the menu.
+
+    Args:
+        session_dir: The session directory.
+
+    Returns:
+        The answer, or None when the slot holds none.
+    """
+    try:
+        return (session_dir / STEER_ANSWER_FILE).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
 
 
 # A front-end's steer request; decoupled from signals so a watcher process can make one.

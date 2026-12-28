@@ -301,11 +301,25 @@ def _run_info_command(
         print(f"[agent6] {said}")
 
 
+def steer_arrived(session_dir: pathlib.Path, held: str | None) -> bool:
+    """Return whether the steer slot holds an answer other than `held`.
+
+    Args:
+        session_dir: The run's dir.
+        held: The answer the slot held when the prompt opened; None when it held none.
+
+    Returns:
+        True once a steer is written to the slot while the prompt is open.
+    """
+    return ipc_steer.peek_steer_answer(session_dir) not in (None, held)
+
+
 def _line_reader(
     session_dir: pathlib.Path,
     offered: dict[str, str],
     skills: dict[str, tuple[str, str]],
     models: tuple[str, ...],
+    held: str | None,
 ) -> Callable[[str], str]:
     """Return the terminal's line reader: the menu, polling the session's steer file.
 
@@ -314,15 +328,16 @@ def _line_reader(
         offered: The commands and their help.
         skills: The skill commands.
         models: The roles and routes a child's selector can name.
+        held: The answer the steer slot held when the menu opened.
 
     Returns:
-        Reads one line for a prompt; raises `LineSuperseded` once a steer answer is on disk, and
-        `DamagedStopError` once the session's stop record is damaged.
+        Reads one line for a prompt; raises `LineSuperseded` once the slot holds a steer answer
+        other than `held`, and `DamagedStopError` once the session's stop record is damaged.
     """
     stop = ipc.TerminalWaitStop(session_dir)
 
     def arrived() -> bool:
-        return stop() or ipc_steer.steer_answer_written(session_dir)
+        return stop() or steer_arrived(session_dir, held)
 
     def arguments(kind: str) -> tuple[str, ...]:
         if kind in ("models", "selectors"):
@@ -353,6 +368,7 @@ def pause_menu(
     input_fn: Callable[[str], str] | None = None,
     btw_runner: BtwRunner | None = None,
     config_paths: tuple[pathlib.Path, ...] = (),
+    held: str | None = None,
 ) -> str | None:
     """Run the pause menu until a line ends it.
 
@@ -363,6 +379,8 @@ def pause_menu(
         input_fn: Reads one line for a prompt; the terminal's reader when None.
         btw_runner: Starts a btw; None withholds `/btw`.
         config_paths: The invocation's `--config`.
+        held: The answer the steer slot held when the menu opened: it stays there and does
+            not end the menu.
 
     Returns:
         The steer action: "" or None returns to the loop, "exit" stops and leaves,
@@ -372,14 +390,14 @@ def pause_menu(
     # A surface that cannot spawn a sibling session never offers `/btw`.
     offered = _offered(session_dir, btw_runner)
     if input_fn is None:
-        input_fn = _line_reader(session_dir, offered, skills, models)
+        input_fn = _line_reader(session_dir, offered, skills, models, held)
     while True:
         try:
             line = input_fn(PROMPT)
         except EOFError:
             return None
         except menu_input.LineSuperseded:
-            if not ipc_steer.steer_answer_written(session_dir):
+            if not steer_arrived(session_dir, held):
                 return None
             print("[agent6] a steer arrived from a front-end; taking it")
             return ipc_steer.take_steer_answer(session_dir) or ""

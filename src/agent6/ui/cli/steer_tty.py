@@ -311,24 +311,32 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
             return answer
         return _menu()
 
-    def _menu() -> str | None:
-        """Return the terminal's answer: the menu where termios owns the line, else a plain one."""
+    def _menu(held: str | None = None) -> str | None:
+        """Return the terminal's answer: the menu where termios owns the line, else a plain one.
+
+        Args:
+            held: The answer the steer slot held when the prompt opened: it stays there and
+                does not end the prompt.
+
+        Returns:
+            The steer action, as `steer_menu.pause_menu` returns it.
+        """
         pause = console_view.pause if console_view is not None else contextlib.nullcontext
         state["prompting"] = True
         try:
             with pause():
                 if menu_input.menu_capable():
                     return steer_menu.pause_menu(
-                        session_dir, btw_runner=btw_runner, config_paths=config_paths
+                        session_dir, btw_runner=btw_runner, config_paths=config_paths, held=held
                     )
                 stop = ipc.TerminalWaitStop(session_dir)
                 typed = tty_prompt(
                     "[agent6] paused: [enter] continue · type to steer · /stop · /exit · /detach: ",
-                    until=lambda: stop() or ipc_steer.steer_answer_written(session_dir),
+                    until=lambda: stop() or steer_menu.steer_arrived(session_dir, held),
                 )
                 # The prompt's line has ended: a damaged stop record can print below it.
                 stop.check()
-                if typed is None and ipc_steer.steer_answer_written(session_dir):
+                if typed is None and steer_menu.steer_arrived(session_dir, held):
                     tty_message("[agent6] a steer arrived from a front-end; taking it\n")
                     return ipc_steer.take_steer_answer(session_dir)
                 return steer_menu.pause_line(
@@ -344,14 +352,18 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
     def command_pause() -> None:
         """Open the armed pause on the command's polling path, never over a front-end."""
         if armed() and not process.frontend_is_live(session_dir):
-            prompt_now()
+            prompt_now(during_command=True)
 
-    def prompt_now() -> None:
+    def prompt_now(*, during_command: bool = False) -> None:
         """Open the menu at a command wait or after an operator prompt's answer.
 
         The pause ends with the menu. An action is filed as the answer the next boundary consumes.
+
+        Args:
+            during_command: Whether a command wait opens the menu. The answer that the steer
+                slot holds then stays there, and the menu stays open over it.
         """
-        action = _menu()
+        action = _menu(ipc_steer.peek_steer_answer(session_dir) if during_command else None)
         state["stage"] = 0
         if action is None or not action.strip():
             return
