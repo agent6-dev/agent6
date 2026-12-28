@@ -571,7 +571,11 @@ def require_git_repo(
 
 
 def create_git_repo(
-    cwd: pathlib.Path, cfg: config_model.Config, *, reporter: app_reporter.Reporter
+    cwd: pathlib.Path,
+    cfg: config_model.Config,
+    *,
+    checks: Callable[[], None],
+    reporter: app_reporter.Reporter,
 ) -> None:
     """Create the repository `[git].auto_init` asks for, where no `.git` is at or above `cwd`.
 
@@ -587,14 +591,19 @@ def create_git_repo(
     Args:
         cwd: The workspace the front-end's wall passed (`git_repo_refusal`).
         cfg: The start's config, for the `[git.commit]` identity.
+        checks: Runs the start's checks that need no repository, and raises their refusal.
+            Called before `git init`, so a start that one of them refuses leaves `cwd` as
+            it was.
         reporter: Receives the line that says what was created, or git's error.
 
     Raises:
-        SessionRefusedError: git could not create the repository or its first commit.
+        SessionRefusedError: A check refused, or git could not create the repository or its
+            first commit.
     """
     # A repository, or a `.git` git cannot read, as the wall decides; no git starts to tell.
     if (paths.checkout_root(cwd) / ".git").exists():
         return
+    checks()
     try:
         worktree_ops.init_repo(cwd)
     except errors.GitError as exc:

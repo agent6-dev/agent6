@@ -59,23 +59,30 @@ class Folder:
     def __init__(
         self, root: pathlib.Path, config: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Make the directory and its two files, and enter it."""
+        """Make the directory where it is missing, write its two files, and enter it."""
         self.root, self.config = root, config
-        root.mkdir()
+        # The model calls of the last start.
+        self.requests = 0
+        root.mkdir(parents=True, exist_ok=True)
         (root / "notes.txt").write_text("one\n", encoding="utf-8")
         (root / "app.py").write_text("app = 1\n", encoding="utf-8")
         monkeypatch.chdir(root)
 
     def configure(
-        self, url: str, git: Mapping[str, object], *, run_commands: str = "allow"
+        self,
+        url: str,
+        git: Mapping[str, object],
+        *,
+        run_commands: str = "allow",
+        sandbox: Mapping[str, object] | None = None,
     ) -> None:
-        """Write the config: a provider at the URL, the `[git]` keys and the command policy."""
+        """Write the config: a provider at the URL, the `[git]` keys and the `[sandbox]` ones."""
         cfg = config_model.Config.model_validate(
             {
                 "providers": {"p": {"backend": "openai", "base_url": url}},
                 "models": {"default": {"model": "p/m"}},
                 "git": dict(git),
-                "sandbox": {"isolation": "none", "run_commands": run_commands},
+                "sandbox": {"isolation": "none", "run_commands": run_commands, **(sandbox or {})},
                 "harness": {"verify": {"command": []}},
                 "review": {"when": "never"},
             }
@@ -86,12 +93,19 @@ class Folder:
         """Run one command of the CLI under the config."""
         return entry.cli_main(["--config", str(self.config), *argv])
 
-    def start(self, *argv: str, replies: Sequence[launch_env.Reply] = EDITS, **git: object) -> int:
+    def start(
+        self,
+        *argv: str,
+        replies: Sequence[launch_env.Reply] = EDITS,
+        sandbox: Mapping[str, object] | None = None,
+        **git: object,
+    ) -> int:
         """Start one session on the scripted replies, and return its exit code.
 
         Args:
             *argv: The command and its arguments.
             replies: A run's turns; a plan and an ask get their one closing reply.
+            sandbox: The `[sandbox]` keys of the session's config beside its isolation level.
             **git: The `[git]` keys of the session's config.
 
         Returns:
@@ -105,9 +119,11 @@ class Folder:
                 return ("finish_planning", {"summary": "Planned.", "plan_markdown": "1. Do it."})
             return next(steps) if "finish_session" in tools else "The notes say one."
 
-        with launch_env.scripted_provider(reply_for=answer) as (url, _calls):
-            self.configure(url, git)
-            return self.agent6(*argv)
+        with launch_env.scripted_provider(reply_for=answer) as (url, calls):
+            self.configure(url, git, sandbox=sandbox)
+            code = self.agent6(*argv)
+        self.requests = len(calls)
+        return code
 
     def run_id(self) -> str:
         """Return the id of the one run started here."""
@@ -117,6 +133,10 @@ class Folder:
     def names(self) -> list[str]:
         """Return the names in the directory, sorted."""
         return sorted(entry.name for entry in self.root.iterdir())
+
+    def tree(self) -> list[str]:
+        """Return every path below the directory, sorted: a `.git` and its files too."""
+        return sorted(str(path.relative_to(self.root)) for path in self.root.rglob("*"))
 
     def has_commit(self) -> bool:
         """Return whether HEAD names a commit."""
@@ -129,6 +149,28 @@ def folder(host_tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Fold
     """A directory outside every repository, whatever encloses pytest's basetemp."""
     made = Folder(host_tmp_path / "folder", host_tmp_path / "config.toml", monkeypatch)
     assert not git_read.is_git_repo(made.root)
+    return made
+
+
+@pytest.fixture
+def home(host_tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """A home folder as on a machine with no XDG setting: agent6's config and state are in it.
+
+    Its keys are dummies: agent6's `secrets.toml` and an ssh key.
+    """
+    made = host_tmp_path / "above" / "home"
+    config = made / ".config" / "agent6"
+    for key, text in (
+        (config / "secrets.toml", '[providers.p]\napi_key = "dummy"\n'),
+        (made / ".ssh" / "id_dummy", "a dummy key\n"),
+    ):
+        key.parent.mkdir(parents=True)
+        key.write_text(text, encoding="utf-8")
+        key.chmod(0o600)
+    monkeypatch.setenv("HOME", str(made))
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    monkeypatch.delenv("XDG_STATE_HOME")
+    assert paths.private_dirs() == (config, made / ".local" / "state" / "agent6")
     return made
 
 
@@ -273,7 +315,9 @@ def test_a_start_under_a_git_that_git_cannot_read_creates_no_repository(
     # A resumed parked start reaches the creation without the wall.
     said: list[str] = []
     reporter = app_reporter.Reporter(out=said.append, err=said.append)
-    preflight.create_git_repo(inner.root, config_model.Config(), reporter=reporter)
+    preflight.create_git_repo(
+        inner.root, config_model.Config(), checks=lambda: said.append("checked"), reporter=reporter
+    )
     assert (said, inner.names()) == ([], ["app.py", "notes.txt"])
 
 
@@ -358,7 +402,9 @@ def test_the_new_repositorys_path_entries_leave_agent6s_own_path(
     said: list[str] = []
     reporter = app_reporter.Reporter(out=said.append, err=said.append)
 
-    preflight.create_git_repo(folder.root, config_model.Config(), reporter=reporter)
+    preflight.create_git_repo(
+        folder.root, config_model.Config(), checks=lambda: None, reporter=reporter
+    )
 
     assert said == [CREATED.format(folder.root, "2 files").rstrip("\n")]
     assert str(inside) not in os.environ["PATH"].split(os.pathsep)
@@ -418,6 +464,114 @@ def test_a_start_refused_for_a_reason_that_needs_no_repository_creates_none(
     said = capfd.readouterr().err
     assert said.startswith("REFUSING: sandbox.run_commands = 'ask' needs someone to answer")
     assert folder.names() == ["app.py", "notes.txt"]
+
+
+@pytest.mark.parametrize("how", ["flag", "key", "worktree"])
+@pytest.mark.parametrize("place", [".", "..", ".config/agent6"], ids=["home", "above", "config"])
+def test_a_start_at_agent6s_own_folders_is_refused_before_a_repository_is_created(
+    home: pathlib.Path,
+    host_tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    place: str,
+    how: str,
+) -> None:
+    """The first commit held agent6's keys there, and `--worktree` gave its commands a copy."""
+    started = Folder((home / place).resolve(), host_tmp_path / "config.toml", monkeypatch)
+    held = started.tree()
+    assert any(path.endswith("secrets.toml") for path in held)
+    argv = {
+        "flag": ("run", "--git-init", TASK),
+        "key": ("run", TASK),
+        "worktree": ("run", "--git-init", "--worktree", TASK),
+    }[how]
+
+    assert started.start(*argv, auto_init=how == "key") == 2
+
+    said = capfd.readouterr().err
+    assert said.startswith("REFUSING: ") and "private directory" in said
+    assert "created a git repository" not in said
+    # No `.git`, so no commit; and no worktree that holds a copy.
+    assert started.tree() == held
+    assert not paths.worktree_base("auto").exists()
+    assert started.requests == 0
+
+
+@pytest.mark.parametrize(
+    ("argv", "sandbox", "refusal"),
+    [
+        pytest.param(
+            (),
+            {"network": "listed"},
+            "sandbox.network = 'listed' requires sandbox.isolation = 'full'",
+            id="network",
+        ),
+        pytest.param(
+            ("--worktree",),
+            {"network": "listed"},
+            "sandbox.network = 'listed' requires sandbox.isolation = 'full'",
+            id="network-worktree",
+        ),
+        pytest.param(
+            ("--max-tokens-fallback", "0"),
+            {},
+            "[budget].max_tokens_fallback is 0 (unmetered calls refused)",
+            id="budget",
+        ),
+        pytest.param(
+            ("--session-id", "taken"),
+            {},
+            "--session-id 'taken' already names a session under asks/",
+            id="session-id",
+        ),
+    ],
+)
+def test_a_start_refused_after_the_isolation_level_creates_no_repository(
+    folder: Folder,
+    capfd: pytest.CaptureFixture[str],
+    argv: tuple[str, ...],
+    sandbox: dict[str, object],
+    refusal: str,
+) -> None:
+    """Each of these was refused with the repository and its commit already made."""
+    if "--session-id" in argv:
+        # An ask needs no repository, so a folder without one can hold its session.
+        (paths.state_dir(folder.root) / "sessions" / "asks" / argv[1]).mkdir(parents=True)
+
+    assert folder.start("run", "--git-init", *argv, TASK, sandbox=sandbox) == 2
+
+    said = capfd.readouterr().err
+    assert said.startswith(f"REFUSING: {refusal}")
+    assert said.count("REFUSING: ") == 1 and "created a git repository" not in said
+    assert folder.names() == ["app.py", "notes.txt"]
+
+
+def test_the_checks_before_the_repository_write_no_note_twice(
+    folder: Folder, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The budget is judged before `git init` and again with the level: its note is said once."""
+    assert folder.start("run", "--git-init", TASK) == 0
+
+    said = capfd.readouterr().err
+    assert said.count("'p/m' (default) has no price data.") == 1
+    assert said.count("[agent6] WARNING: running UNSANDBOXED") == 1
+
+
+def test_a_plain_folder_still_starts_in_a_worktree_of_its_new_repository(
+    folder: Folder, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The folder is judged before `git init`, and the worktree where it always was."""
+    assert folder.start("run", "--git-init", "--worktree", TASK) == 0
+
+    said = capfd.readouterr().err
+    assert CREATED.format(folder.root, "2 files") in said
+    (worktree,) = paths.worktree_base("auto").glob("*/*")
+    assert f"[agent6] working in the worktree {worktree} (at " in said
+    assert (worktree / "made.py").read_text(encoding="utf-8") == "made = 1\n"
+    # The folder itself gets the repository and keeps its files as they were.
+    assert _git(folder.root, "log", "--format=%s").splitlines() == ["initial commit"]
+    assert folder.names() == [".git", "app.py", "notes.txt"]
+    assert (folder.root / "notes.txt").read_text(encoding="utf-8") == "one\n"
 
 
 def test_an_ask_creates_no_repository(folder: Folder, capfd: pytest.CaptureFixture[str]) -> None:

@@ -22,6 +22,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
 from agent6.app.review import directive as review_directive
 from agent6.app.session import prepare as session_prepare
+from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.harness.parallel import repo as child_repo
@@ -263,6 +264,48 @@ def session_slot(
     raise preflight.SessionRefusedError(2)
 
 
+def judge_directory(
+    cfg: config_model.Config,
+    repo: pathlib.Path,
+    session_id: str,
+    mode: kinds.LoopMode,
+    *,
+    worktree_git_dir: pathlib.Path | None,
+    reporter: app_reporter.Reporter,
+) -> None:
+    """Run the checks of a fresh session that need no repository, in a directory without one.
+
+    `preflight.create_git_repo` calls it before `git init`, with `--worktree` too: the first
+    commit takes every file that git does not ignore, agent6's own keys among them where the
+    directory holds agent6's folders. The start runs each check again later, on the checkout
+    that its commands get.
+
+    Args:
+        cfg: The run's config.
+        repo: The directory the operator started in.
+        session_id: An explicit id; empty allocates one later.
+        mode: The session mode.
+        worktree_git_dir: The git dir that the directory's `.git` access record names, or None.
+        reporter: Receives the refusal.
+
+    Raises:
+        preflight.SessionRefusedError: The host, the config, the directory, the budget or the
+            explicit id refused.
+    """
+    session_runtime.judge_workspace(
+        cfg, cwd=repo, reporter=reporter, worktree_git_dir=worktree_git_dir
+    )
+    # The refusal alone: the selection of the checkout writes the notes.
+    unsaid: list[str] = []
+    quiet = app_reporter.Reporter(out=unsaid.append, err=unsaid.append)
+    if (refusal := preflight.budget_preflight(cfg, reporter=quiet)) is not None:
+        reporter.refuse(refusal)
+        raise preflight.SessionRefusedError(2)
+    if session_id:
+        record, _state = session_prepare.record_dirs(repo, child_launch.read(), reporter=reporter)
+        session_slot(record, session_id, mode, reporter=reporter)
+
+
 def setup_and_gate(
     cfg: config_model.Config,
     repo: pathlib.Path,
@@ -335,7 +378,7 @@ def check_run(
     """Run every check a fresh session passes before anything of the session is created.
 
     Under `[git].auto_init`, a run or a plan in a directory outside every repository gets its
-    repository here, after the checks that come before the isolation level.
+    repository here, after the checks that need none (`judge_directory`).
 
     Args:
         cfg: The run's config, overrides applied.
@@ -425,7 +468,14 @@ def check_run(
         raise preflight.SessionRefusedError(2)
     # Late, so a start the checks above refuse creates nothing; the level below reads the checkout.
     if cfg.git.auto_init and mode in ("run", "plan"):
-        preflight.create_git_repo(repo, cfg, reporter=reporter)
+        preflight.create_git_repo(
+            repo,
+            cfg,
+            checks=lambda: judge_directory(
+                cfg, repo, session_id, mode, worktree_git_dir=worktree_git_dir, reporter=reporter
+            ),
+            reporter=reporter,
+        )
     # Before the git preflight. A worktree run selects in `claim_checkout`, once the worktree
     # its commands run in exists.
     selection = (

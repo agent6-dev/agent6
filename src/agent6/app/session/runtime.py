@@ -108,6 +108,55 @@ def tool_result_cap(
     return result_fit.TOOL_RESULT_CAP
 
 
+def judge_workspace(
+    cfg: config_model.Config,
+    *,
+    cwd: pathlib.Path,
+    reporter: app_reporter.Reporter,
+    worktree_git_dir: pathlib.Path | None = None,
+) -> tuple[detect.Environment, kinds.IsolationLevel]:
+    """Resolve the isolation level of a workspace and refuse what the level cannot honor there.
+
+    These are the refusals of `select_isolation` that come before its warnings. A start that
+    creates its repository also runs them before `git init`, on the directory as it is.
+
+    Args:
+        cfg: The resolved config.
+        cwd: The workspace.
+        reporter: Where the refusals go.
+        worktree_git_dir: The linked worktree's git dir, when the run is in one.
+
+    Returns:
+        The detected host environment and the isolation level.
+
+    Raises:
+        SessionRefusedError: The host, the config or the workspace refused the run.
+    """
+    try:
+        env = detect.probed_environment()
+    except jail_launcher.JailUnavailableError as exc:
+        # The jail binary cannot run, so no jailed command can either.
+        reporter.refuse(str(exc))
+        raise preflight.SessionRefusedError(2) from exc
+    selected = resolve_isolation_or_refuse(cfg, env, reporter=reporter)
+    controls = (
+        target_policy.container_controls(cfg)
+        if cfg.sandbox.isolation == "container"
+        else target_policy.effective_controls(cfg, selected)
+    )
+    cfg_err = (
+        confine.startup_refusal(
+            cfg, selected, cwd, worktree_git_dir=worktree_git_dir, reporter=reporter
+        )
+        or _container_checkout_refusal(cfg, cwd, worktree_git_dir)
+        or git_file_refusal(cwd, controls, paths.linked_worktree_git_dir(cwd))
+    )
+    if cfg_err is not None:
+        reporter.refuse(cfg_err)
+        raise preflight.SessionRefusedError(2)
+    return env, selected
+
+
 def select_isolation(
     cfg: config_model.Config,
     *,
@@ -138,28 +187,9 @@ def select_isolation(
     Raises:
         SessionRefusedError: The host, the config or the operator refused the run.
     """
-    try:
-        env = detect.probed_environment()
-    except jail_launcher.JailUnavailableError as exc:
-        # The jail binary cannot run, so no jailed command can either.
-        reporter.refuse(str(exc))
-        raise preflight.SessionRefusedError(2) from exc
-    selected = resolve_isolation_or_refuse(cfg, env, reporter=reporter)
-    controls = (
-        target_policy.container_controls(cfg)
-        if cfg.sandbox.isolation == "container"
-        else target_policy.effective_controls(cfg, selected)
+    env, selected = judge_workspace(
+        cfg, cwd=cwd, reporter=reporter, worktree_git_dir=worktree_git_dir
     )
-    cfg_err = (
-        confine.startup_refusal(
-            cfg, selected, cwd, worktree_git_dir=worktree_git_dir, reporter=reporter
-        )
-        or _container_checkout_refusal(cfg, cwd, worktree_git_dir)
-        or git_file_refusal(cwd, controls, paths.linked_worktree_git_dir(cwd))
-    )
-    if cfg_err is not None:
-        reporter.refuse(cfg_err)
-        raise preflight.SessionRefusedError(2)
     try:
         confine.warn_sandbox_gaps(
             selected,
