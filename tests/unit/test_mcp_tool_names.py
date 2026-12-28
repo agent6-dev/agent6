@@ -1010,8 +1010,9 @@ def test_a_call_to_an_exited_server_does_not_follow_its_name_to_another_tool(
             with pytest.raises(tool_errors.ToolError) as caught:
                 d.dispatch("mcp__s__a_b", {}, mcp=state)
             assert str(caught.value) == _MOVED
-            with pytest.raises(tool_errors.ToolError, match="not offered"):
+            with pytest.raises(tool_errors.ToolError) as caught:
                 d.dispatch("mcp__s__a_b", {}, mcp=state)
+            assert str(caught.value) == "not available (mcp__s__a_b now refers to a different tool)"
             assert "mcp__s__a_b" not in {t.name for t in toolset.tool_definitions(d, mcp=state)}
         assert len(asked) == 2
     assert starts.read_text() == "2"
