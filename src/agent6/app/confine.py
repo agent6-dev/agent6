@@ -571,6 +571,37 @@ def check_workspace_outside_hidden_paths(
     return None
 
 
+def git_file_names_no_worktree(checkout: pathlib.Path, git_dir: pathlib.Path | None) -> bool:
+    """Return whether a checkout's `.git` is a file that names no linked worktree.
+
+    `session.runtime.git_file_refusal` refuses a sandboxed start there that leaves `.git` writable.
+
+    Args:
+        checkout: The checkout.
+        git_dir: Its repository git dir, as `paths.linked_worktree_git_dir` read it.
+
+    Returns:
+        True for a submodule and for a separate git dir; False for a subfolder of such a checkout.
+    """
+    return git_dir is None and (checkout / ".git").is_file()
+
+
+def _off_step(workspace: pathlib.Path, *, cloned: bool = False) -> str:
+    """Return the second step of a grant refusal, to set `off`, or "" where that is refused too.
+
+    Args:
+        workspace: The workspace.
+        cloned: The commands work in clones of it, each with a `.git` directory.
+
+    Returns:
+        The end of the advice, without its period.
+    """
+    git_dir = paths.linked_worktree_git_dir(workspace)
+    if not cloned and git_file_names_no_worktree(workspace, git_dir):
+        return ""
+    return ", or set sandbox.protect_git = 'off' to let commands write .git"
+
+
 def check_protect_git_support(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
@@ -603,7 +634,7 @@ def check_protect_git_support(
             f"sandbox.protect_git = {cfg.sandbox.protect_git!r} requires a workspace that commands"
             f" cannot move, but {grant.key} entry {grant.path} holds it below a folder that"
             f" commands can rename: {folder}. Grant the folders below {grant.path} that commands"
-            " write, or set sandbox.protect_git = 'off' to let commands write .git."
+            f" write{_off_step(workspace)}."
         )
     if cfg.sandbox.protect_git != "on":
         return None
@@ -765,8 +796,7 @@ def repository_refusal(
         said = f"lets commands write in {place.path}, {place.called}. Remove the entry"
     return (
         f"sandbox.protect_git = {cfg.sandbox.protect_git!r} requires a repository that commands"
-        f" cannot write, but {grant.key} entry {grant.path} {said}, or set sandbox.protect_git ="
-        " 'off' to let commands write .git."
+        f" cannot write, but {grant.key} entry {grant.path} {said}{_off_step(root, cloned=cloned)}."
     )
 
 

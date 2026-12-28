@@ -484,11 +484,16 @@ def test_a_grant_that_covers_the_repository_a_machine_clones_warns_once_at_parti
 
 
 @pytest.mark.parametrize("protect", ["auto", "on"])
+@pytest.mark.parametrize("git_file", [False, True])
 def test_a_grant_that_covers_the_repository_a_machine_clones_refuses_at_full(
-    cloning: pathlib.Path, full: list[kinds.JailPolicy], protect: str
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], protect: str, git_file: bool
 ) -> None:
     """The start ran each state with the repository writable."""
     ws = cloning.parent
+    if git_file:
+        # A state's clone has a `.git` directory all the same, so `off` starts the machine.
+        store = ws.parent.parent / "store"
+        child_env.git(ws, "init", "-q", "--separate-git-dir", str(store))
     _granting("full", protect, ws.parent)
     assert _exit(cloning) == (
         2,

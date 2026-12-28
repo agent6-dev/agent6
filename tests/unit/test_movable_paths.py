@@ -18,9 +18,11 @@ from agent6 import kinds, paths
 from agent6.app import confine
 from agent6.app import reporter as app_reporter
 from agent6.app.parallel import launch as child_launch
+from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy as tools_policy
+from agent6.tools import target_policy
 from agent6.ui.cli import exec_cmds
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import read as git_read
@@ -621,6 +623,7 @@ _COVERED = f"the repository of {_CHECKOUT}"
 # What a command could change with a write on a checkout, and with one in a git dir.
 _ALL_OF_IT = "its files and its .git, which git on this host uses"
 _READ_THERE = "what git on this host reads there"
+_TO_OFF = ", or set sandbox.protect_git = 'off' to let commands write .git"
 
 
 def _covers(warned: list[str]) -> list[str]:
@@ -648,10 +651,11 @@ def _within(key: str, grant: pathlib.Path, path: pathlib.Path, called: str) -> t
     )
 
 
-def _repository_refusal(word: str, reason: str) -> str:
+def _repository_refusal(word: str, reason: str, *, to_off: bool = True) -> str:
+    """Return the refusal, with the step to `off` where a session can start with it."""
     return (
         f"sandbox.protect_git = '{word}' requires a repository that commands cannot write, but"
-        f" {reason}, or set sandbox.protect_git = 'off' to let commands write .git."
+        f" {reason}{_TO_OFF if to_off else ''}."
     )
 
 
@@ -694,12 +698,19 @@ def _granting(key: str, grant: pathlib.Path, **sandbox: Any) -> config_model.Con
 
 
 def _follows_protect_git(
-    key: str, grant: pathlib.Path, root: pathlib.Path, reason: str, warned: str
+    key: str,
+    grant: pathlib.Path,
+    root: pathlib.Path,
+    reason: str,
+    warned: str,
+    *,
+    to_off: bool = True,
 ) -> None:
     """Check what a start in the workspace says of the grant under each `protect_git`."""
     for word in ("auto", "on"):
         cfg = _granting(key, grant, protect_git=word)
-        assert confine.config_refusal(cfg, "full", root) == _repository_refusal(word, reason)
+        refused = _repository_refusal(word, reason, to_off=to_off)
+        assert confine.config_refusal(cfg, "full", root) == refused
     auto = _granting(key, grant)
     assert _covers(_all_warned(auto, root, "full")) == []
     partial = _granting(key, grant, isolation="partial")
@@ -856,7 +867,9 @@ def test_a_clone_marker_alone_leaves_the_clone_its_own_repository(
 
 
 _BARE = "linked worktree of a bare repository"
-_APART = ("absolute git file", "relative git file", "submodule", _BARE, "link")
+# Its `.git` is a file that names no linked worktree.
+_NO_WORKTREE = ("absolute git file", "relative git file", "submodule")
+_APART = (*_NO_WORKTREE, _BARE, "link")
 
 
 def _apart(repo: pathlib.Path, disk: pathlib.Path, kind: str) -> tuple[pathlib.Path, pathlib.Path]:
@@ -884,6 +897,30 @@ def _apart(repo: pathlib.Path, disk: pathlib.Path, kind: str) -> tuple[pathlib.P
 
 
 @pytest.mark.parametrize("kind", _APART)
+@pytest.mark.parametrize("folder", [".", "build"])
+@pytest.mark.parametrize("reach", ["in the git dir", "around it", "moves the workspace"])
+def test_a_refused_grant_advises_off_only_where_a_session_can_start_with_it(
+    disk: pathlib.Path, repository: pathlib.Path, kind: str, folder: str, reach: str
+) -> None:
+    """In a submodule `off` led to a second refusal, whose advice was to set `auto` again."""
+    tree, git_dir = _apart(repository, disk, kind)
+    root = tree / folder
+    root.mkdir(exist_ok=True)
+    controls = target_policy.effective_controls(_cfg(protect_git="off"), "full")
+    linked = paths.linked_worktree_git_dir(root)
+    starts = session_runtime.git_file_refusal(root, controls, linked) is None
+    assert starts is (folder == "build" or kind not in _NO_WORKTREE)
+    grant = {"in the git dir": git_dir, "around it": git_dir.parent}.get(reach, disk)
+    step = f"Grant the folders below {grant} that commands write"
+    if grant == git_dir:
+        step = "Remove the entry"
+    for word in ("auto", "on"):
+        said = confine.config_refusal(_served(grant, protect_git=word), "full", root)
+        assert said is not None and said.endswith(f". {step}{_TO_OFF if starts else ''}."), said
+        assert ("a workspace that commands cannot move" in said) is (grant == disk)
+
+
+@pytest.mark.parametrize("kind", _APART)
 @pytest.mark.parametrize("at", [".", "objects"])
 @pytest.mark.parametrize("folder", [".", "build"])
 @pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
@@ -904,9 +941,9 @@ def test_a_write_grant_in_a_git_dir_elsewhere_follows_protect_git(
             cfg = _granting(key, grant, protect_git=word)
             assert confine.config_refusal(cfg, "full", root) == said
         return
-    _follows_protect_git(
-        key, grant, root, *_within(key, grant, git_dir, f"the git dir of {_COVERED}")
-    )
+    said = _within(key, grant, git_dir, f"the git dir of {_COVERED}")
+    to_off = folder == "build" or kind not in _NO_WORKTREE
+    _follows_protect_git(key, grant, root, *said, to_off=to_off)
 
 
 @pytest.mark.parametrize(
@@ -932,7 +969,9 @@ def test_a_write_grant_that_covers_a_git_dir_elsewhere_follows_protect_git(
             _covering(key, grant, git_dir, called, _READ_THERE)[1],
         ]
         return
-    _follows_protect_git(key, grant, root, *_covering(key, grant, git_dir, called, _READ_THERE))
+    said = _covering(key, grant, git_dir, called, _READ_THERE)
+    to_off = folder == "build" or kind not in _NO_WORKTREE
+    _follows_protect_git(key, grant, root, *said, to_off=to_off)
 
 
 def test_a_write_grant_around_the_git_dir_inside_a_checkout_follows_protect_git(
@@ -1005,9 +1044,8 @@ def test_each_git_backend_finds_the_git_dir_that_a_git_file_names(
     with git_policy.use(git_policy.GitPolicy(backend=backend)):
         assert git_read.separate_git_dir(tree) == git_dir
         said = confine.config_refusal(_granting(_KEY, git_dir, protect_git="on"), "full", tree)
-        assert said == _repository_refusal(
-            "on", _within(_KEY, git_dir, git_dir, f"the git dir of {_COVERED}")[0]
-        )
+        reason = _within(_KEY, git_dir, git_dir, f"the git dir of {_COVERED}")[0]
+        assert said == _repository_refusal("on", reason, to_off=False)
         # A file that names no git dir leaves nothing to judge.
         (tree / ".git").write_text(f"gitdir: {disk / 'nowhere'}\n", encoding="utf-8")
         assert git_read.separate_git_dir(tree) is None
@@ -1024,9 +1062,8 @@ def test_a_config_that_a_command_wrote_does_not_hide_a_git_dir_elsewhere(
     with (git_dir / "config").open("a", encoding="utf-8") as config:
         config.write(line)
     said = confine.config_refusal(_granting(_KEY, git_dir, protect_git="on"), "full", tree)
-    assert said == _repository_refusal(
-        "on", _within(_KEY, git_dir, git_dir, f"the git dir of {_COVERED}")[0]
-    )
+    reason = _within(_KEY, git_dir, git_dir, f"the git dir of {_COVERED}")[0]
+    assert said == _repository_refusal("on", reason, to_off=False)
 
 
 def test_a_grant_in_the_git_dir_behind_a_clone_of_a_linked_worktree_follows_protect_git(
@@ -1107,7 +1144,8 @@ def test_a_grant_covering_an_external_git_dir_is_named_before_one_inside_it(
     cfg = _served(grant, extra_write_paths=[str(git_dir / "objects")], protect_git=word)
     key = "mcp.servers.notes.sandbox.extra_write_paths"
     reason, _ = _covering(key, grant, git_dir, f"the git dir of {_COVERED}", _READ_THERE)
-    assert confine.config_refusal(cfg, "full", tree) == _repository_refusal(word, reason)
+    refused = _repository_refusal(word, reason, to_off=False)
+    assert confine.config_refusal(cfg, "full", tree) == refused
 
 
 @pytest.mark.parametrize("kind", _KINDS)

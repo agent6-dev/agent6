@@ -504,9 +504,9 @@ def git_file_refusal(
         write `.git`, and `sandbox.isolation = "none"`, where git runs in no jail.
     """
     level = {c.leaf: c.effective for c in controls}["sandbox.isolation"]
-    if not evidence.git_writable(controls) or level == "none" or git_dir is not None:
+    if not evidence.git_writable(controls) or level == "none":
         return None
-    if not (checkout / ".git").is_file():
+    if not confine.git_file_names_no_worktree(checkout, git_dir):
         return None
     return (
         f"{checkout / '.git'} is a file that names no linked worktree (a submodule's, or a"
