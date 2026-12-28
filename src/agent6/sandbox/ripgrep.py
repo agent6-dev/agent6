@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Find `rg`: the one a release wheel bundles, else the one on PATH.
-
-`ripgrep_fetch.py` fills the folder before that wheel is built; a source install has none.
-"""
+"""Find `rg` in the package first, then on `PATH`."""
 
 from __future__ import annotations
 

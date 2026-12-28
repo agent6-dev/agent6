@@ -251,7 +251,7 @@ banned-from = [
 "tests/**" = ["ANN", "B017", "D1", "D401", "DOC", "PLC0415", "PLR0915", "PLR2004", "S"]
 
 [tool.pyrefly]
-project-includes = ["bench", "docs/*.py", "docs/screenshots", "hatch_build.py", "ripgrep_fetch.py", "src", "tests"]
+project-includes = ["bench", "docs/*.py", "docs/screenshots", "hatch_build.py", "src", "tests"]
 # Fixture repositories the bench tasks and the screenshots copy, and bench output git ignores: not tooling.
 project-excludes = [
     "bench/*/tasks",

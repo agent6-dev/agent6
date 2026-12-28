@@ -51,7 +51,12 @@ def bundle(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(_ROOT / source, dest)
     shutil.copytree(_ROOT / _CRATE, _CRATE, ignore=shutil.ignore_patterns("target"))
-    for key in ("AGENT6_JAIL_TARGET", "AGENT6_SKIP_JAIL_BUILD", "MACOSX_DEPLOYMENT_TARGET"):
+    for key in (
+        "AGENT6_JAIL_TARGET",
+        "AGENT6_RIPGREP_FETCH",
+        "AGENT6_SKIP_JAIL_BUILD",
+        "MACOSX_DEPLOYMENT_TARGET",
+    ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("PATH", str(tmp_path))
     directory = tmp_path / "src" / _BIN
@@ -85,7 +90,7 @@ printf '%s:%s' "${7:-native}" "${MACOSX_DEPLOYMENT_TARGET:-}" > "$output/release
 
 
 def _write_ripgrep(modes: dict[str, int]) -> None:
-    """Write a folder like the one `ripgrep_fetch.py` leaves for a release build."""
+    """Write a folder like the one the build hook fetches for a release wheel."""
     directory = pathlib.Path("src") / _RIPGREP
     directory.mkdir()
     for name, mode in modes.items():
