@@ -272,26 +272,51 @@ def cmd_mcp_add(
         "oauth_client_id": oauth_client_id,
     }
     fields.update({key: value for key, value in named.items() if value})
-    try:
-        removed = mcp_secrets.delete_headers(name)
-    except (secret_store.SecretsError, OSError) as exc:
-        error = f"could not clear private headers for {name}: {exc}"
-        code = 1
-    else:
-        if removed:
-            print(f"removed mcp.servers.{name}.headers from secrets.toml")
-        error = write.set_config_leaves(
-            pathlib.Path.cwd(), f"mcp.servers.{name}", fields, to_repo=to_repo
-        )
-        code = 2
-    if error is not None:
-        common.error(error)
+    if code := _write_entry(name, fields, to_repo=to_repo):
         return code
     print(f"\n{_written_line(effective, name, to_repo)}")
     if not cfg.mcp.enabled:
         # The master switch is a security default: named, never flipped on the operator's behalf.
         print(f"enable MCP for sessions with:  {_enable_command(to_repo)}")
     return _store_sign_in(name, sign_in)
+
+
+def _write_entry(name: str, fields: dict[str, io.ConfigLeafValue], *, to_repo: bool) -> int:
+    """Write the entry once it validates, the old server's private headers deleted just before.
+
+    Args:
+        name: The server name.
+        fields: The entry's leaves.
+        to_repo: Write to the repo config instead of the global one.
+
+    Returns:
+        0 when written; 1 when the headers could not be deleted; 2 when the config refuses the
+        entry. Neither refusal writes config, and the second keeps the headers.
+    """
+
+    def drop_headers() -> None:
+        try:
+            removed = mcp_secrets.delete_headers(name)
+        except OSError as exc:
+            raise secret_store.SecretsError(str(exc)) from exc
+        if removed:
+            print(f"removed mcp.servers.{name}.headers from secrets.toml")
+
+    try:
+        error = write.set_config_leaves(
+            pathlib.Path.cwd(),
+            f"mcp.servers.{name}",
+            fields,
+            to_repo=to_repo,
+            before_write=drop_headers,
+        )
+    except secret_store.SecretsError as exc:
+        common.error(f"could not clear private headers for {name}: {exc}")
+        return 1
+    if error is not None:
+        common.error(error)
+        return 2
+    return 0
 
 
 def _store_sign_in(name: str, sign_in: mcp_sign_in.SignIn | None) -> int:

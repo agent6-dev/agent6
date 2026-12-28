@@ -442,6 +442,7 @@ def write_validated(
     to_repo: bool = False,
     allow_pack: bool = False,
     explicit_paths: tuple[pathlib.Path, ...] = (),
+    before_write: Callable[[], None] | None = None,
 ) -> str | None:
     """Write an edit's text to a config file when the edit validates; a refusal writes nothing.
 
@@ -460,6 +461,8 @@ def write_validated(
         to_repo: The target is the repo layer, so a command in the error keeps `--repo`.
         allow_pack: Allow config reads while replacing a workspace pack.
         explicit_paths: The `--config FILE` layers the edited files must load under too.
+        before_write: Called once the edit validates, before the file changes; what it raises
+            leaves the file as it was.
 
     Returns:
         The error when the edit would break the config, else None.
@@ -500,6 +503,8 @@ def write_validated(
                 error = str(exc) + whole_table_hint(exc, written, to_repo=to_repo)
                 return for_target(error, to_repo=to_repo)
             files_load = False
+    if before_write is not None:
+        before_write()
     portable.atomic_write(target, text)
     return None
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import pathlib
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 from agent6 import errors as agent6_errors
 from agent6 import json_shape, paths, portable
@@ -242,6 +242,7 @@ def _write_fields(
     to_repo: bool,
     whole: bool,
     explicit_paths: tuple[pathlib.Path, ...] = (),
+    before_write: Callable[[], None] | None = None,
 ) -> str | None:
     """Edit one `[table]` under the config lock and validate each leaf the edit writes.
 
@@ -252,6 +253,7 @@ def _write_fields(
         to_repo: The repo layer instead of the global one.
         whole: Replace the table's block; False upserts each leaf beside its siblings.
         explicit_paths: The `--config FILE` layers the edited files must load under too.
+        before_write: Called once the edit validates, before the file changes.
 
     Returns:
         The error when the edit would leave an invalid config, else None.
@@ -279,6 +281,7 @@ def _write_fields(
             written=written,
             to_repo=to_repo,
             explicit_paths=explicit_paths,
+            before_write=before_write,
         )
 
 
@@ -412,6 +415,7 @@ def set_config_leaves(
     *,
     to_repo: bool = False,
     explicit_paths: tuple[pathlib.Path, ...] = (),
+    before_write: Callable[[], None] | None = None,
 ) -> str | None:
     """Upsert individual `[table]` leaves, preserving sibling keys and comments.
 
@@ -423,6 +427,8 @@ def set_config_leaves(
         fields: The leaves; a None value is omitted.
         to_repo: The repo layer instead of the global one.
         explicit_paths: The `--config FILE` layers the edited files must load under too.
+        before_write: Called once the edit validates, before the file changes; what it raises
+            leaves the file as it was.
 
     Returns:
         The error when the edit would leave an invalid config, else None.
@@ -432,7 +438,13 @@ def set_config_leaves(
         OperatorError: The target cannot be written.
     """
     return _write_fields(
-        repo_root, table, fields, to_repo=to_repo, whole=False, explicit_paths=explicit_paths
+        repo_root,
+        table,
+        fields,
+        to_repo=to_repo,
+        whole=False,
+        explicit_paths=explicit_paths,
+        before_write=before_write,
     )
 
 

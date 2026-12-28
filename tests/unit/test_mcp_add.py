@@ -9,17 +9,21 @@ discovered mid-task, if at all.
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import pathlib
 import sys
 
 import pytest
 
+from agent6 import paths, portable
 from agent6.config import layer, write
 from agent6.sandbox import detect
 from agent6.tools import policy
+from agent6.ui.cli import entry as cli_entry
 from agent6.ui.cli import mcp_add as cli_mcp_add
-from tests import linked_worktree_env
+from tests import linked_worktree_env, mcp_peer
 
 # The interpreter a jailed probe can reach: the run's sandbox grants /usr,
 # not the venv (a server there needs `extra_read_paths`, which is the point).
@@ -270,6 +274,105 @@ def test_an_entry_in_the_other_layer_is_named_not_called_replaced(
     assert layer.load_effective(tmp_path).config.mcp.servers["c"].command == tuple(argv)
 
 
+def _server_with_a_private_header(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, config: str
+) -> tuple[pathlib.Path, pathlib.Path]:
+    """Write the config and a private header of its server `s`; return both files."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path.parent / f"{tmp_path.name}-cfg"))
+    files = paths.global_config_path(), paths.secrets_path()
+    files[0].parent.mkdir(parents=True)
+    files[0].write_text(config, encoding="utf-8")
+    files[1].write_text('[mcp.servers.s.headers]\nX-Key = "private-key"\n', encoding="utf-8")
+    files[1].chmod(0o600)
+    return files
+
+
+@pytest.mark.parametrize(
+    ("server", "refusal"),
+    [
+        (
+            '[mcp.servers.s]\nurl = "https://example.org/mcp"\n',
+            "set exactly one of `command` (spawn) or `url` (connect)",
+        ),
+        (
+            '[mcp]\nservers.s = { url = "https://example.org/mcp" }\n',
+            "mcp.servers.s.enabled lives inside mcp.servers, which is not a plain [table]",
+        ),
+    ],
+    ids=["returned", "raised"],
+)
+def test_an_add_that_validation_refuses_keeps_the_private_headers(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    server: str,
+    refusal: str,
+) -> None:
+    """The add deleted the headers, and then the config refused the new entry."""
+    files = _server_with_a_private_header(
+        tmp_path, monkeypatch, f'[sandbox]\nisolation = "none"\n{server}'
+    )
+    before = [file.read_bytes() for file in files]
+
+    assert cli_entry.cli_main(["mcp", "add", "s", "--", "srv"]) == 2
+
+    assert [file.read_bytes() for file in files] == before
+    out, err = capsys.readouterr()
+    assert refusal in err
+    assert "removed" not in out
+
+
+def test_an_accepted_add_deletes_the_private_headers_before_it_writes_the_config(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A new `url` on disk beside the old server's headers would send them to the new server."""
+    config, secrets = _server_with_a_private_header(
+        tmp_path, monkeypatch, '[mcp.servers.s]\nurl = "https://example.org/mcp"\n'
+    )
+    publish = portable.atomic_write
+    secrets_at_the_write: list[str] = []
+
+    def spy(path: pathlib.Path, data: str | bytes, *, mode: int | None = None) -> None:
+        if path == config:
+            secrets_at_the_write.append(secrets.read_text(encoding="utf-8"))
+        publish(path, data, mode=mode)
+
+    monkeypatch.setattr(portable, "atomic_write", spy)
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        url = peer.spec.http.url
+        assert cli_entry.cli_main(["mcp", "add", "s", "--url", url]) == 0
+
+    assert "removed mcp.servers.s.headers from secrets.toml\n" in capsys.readouterr().out
+    assert layer.load_effective(tmp_path).config.mcp.servers["s"].url == url
+    (held,) = secrets_at_the_write
+    assert "X-Key" not in held
+
+
+def test_an_add_that_cannot_rewrite_the_secrets_file_writes_no_config(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = _server_with_a_private_header(
+        tmp_path, monkeypatch, '[mcp.servers.s]\nurl = "https://example.org/mcp"\n'
+    )
+    before = [file.read_bytes() for file in files]
+
+    def full(_path: pathlib.Path, _data: str | bytes, *, mode: int | None = None) -> None:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(portable, "atomic_write", full)
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        assert cli_entry.cli_main(["mcp", "add", "s", "--url", peer.spec.http.url]) == 1
+
+    out, err = capsys.readouterr()
+    said = "could not clear private headers for s: [Errno 28] No space left on device\n"
+    assert err.endswith(f"ERROR: {said}")
+    assert "removed" not in out
+    assert [file.read_bytes() for file in files] == before
+
+
 def test_a_binary_missing_on_the_host_is_named_without_a_sandbox_hint(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -476,7 +579,6 @@ def test_the_probe_leaves_no_server_running(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """It starts one to ask what it can do, and must not leak it into the operator's session."""
-    import os
     import subprocess
 
     monkeypatch.chdir(tmp_path)
@@ -688,8 +790,6 @@ def test_mcp_add_without_a_transport_refuses_cleanly(
 
     "unexpected TypeError", a crash log, exit 1.
     """
-    from agent6.ui.cli import entry as cli_entry
-
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path.parent / f"{tmp_path.name}-cfg"))
     monkeypatch.delenv("AGENT6_DEBUG", raising=False)
