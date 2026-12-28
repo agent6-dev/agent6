@@ -121,6 +121,15 @@ def test_direct_subprocess_stays_on_the_allowlist() -> None:
     assert not stale, f"allow-list entries with no match left (prune them): {sorted(stale)}"
 
 
+def test_the_security_page_lists_each_allowed_module_once() -> None:
+    """The page's table names each module of `ALLOWED` in one row, and no other module."""
+    page = pathlib.Path(__file__).parents[2] / "docs" / "security.md"
+    section = page.read_text(encoding="utf-8").split("\n## Host-side subprocess allowlist\n")[1]
+    rows = [row for row in section.split("\n## ")[0].splitlines() if row.startswith("| `")]
+    listed = [name for row in rows for name in re.findall(r"`([\w/]+\.py)`", row.split(" | ")[0])]
+    assert sorted(listed) == sorted(ALLOWED)
+
+
 # Every stdlib call that RUNS something. The allow-list above is only as good as
 # this list: a form missing here is a new execution site the suite waves through.
 _EXECUTING_FORMS = (
