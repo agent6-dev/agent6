@@ -264,9 +264,9 @@ See [`budget.update`](#budgetupdate) for cumulative totals.
 `attach --json`, `/api/session/<id>` and `/api/draft/<name>` serialize `SessionState` without `task_label`, with header fields and the replacements below.
 
 **[Unattended chains](cli.md#unattended-chains).** Watch for child exit and poll `agent6 attach ID --json`.
-If `live == true` and a [question](#questionprompt) in `questions` has `answered == false` and `blocking == true`, stop scheduling.
-Report the session ID and question `id`.
-Leave the session for `agent6 answer ID --question QID TEXT` or `agent6 stop ID`.
+If `live == true` and `operator_blocked == true`, stop scheduling.
+Report the session ID with `open_approval`, or the `id` of the [question set](#questionprompt) in `questions` with `answered == false` and `blocking == true`.
+Leave the session for `agent6 answer ID --approval AID OPTION`, `agent6 answer ID --question QID TEXT...` (one answer per question) or `agent6 stop ID`.
 
 - `session_id` (`JSON`): The journaled session identifier with the directory name as fallback.
 - `mode` (`JSON`): The session mode with the manifest as fallback.

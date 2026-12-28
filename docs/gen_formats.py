@@ -693,10 +693,13 @@ def build_markdown() -> str:
         "without `task_label`, with header fields and the replacements below.\n\n"
         "**[Unattended chains](cli.md#unattended-chains).** Watch for child exit and poll "
         "`agent6 attach ID --json`.\n"
-        "If `live == true` and a [question](#questionprompt) in `questions` has "
-        "`answered == false` and `blocking == true`, stop scheduling.\n"
-        "Report the session ID and question `id`.\n"
-        "Leave the session for `agent6 answer ID --question QID TEXT` or `agent6 stop ID`.",
+        "If `live == true` and `operator_blocked == true`, stop scheduling.\n"
+        "Report the session ID with `open_approval`, or the `id` of the "
+        "[question set](#questionprompt) in `questions` with `answered == false` and "
+        "`blocking == true`.\n"
+        "Leave the session for `agent6 answer ID --approval AID OPTION`, "
+        "`agent6 answer ID --question QID TEXT...` (one answer per question) or "
+        "`agent6 stop ID`.",
         _list(composed_fields(session_cls, SESSION[:1] + SESSION[2:])),
         SESSION[1].render(),
         BUDGET.render(),
