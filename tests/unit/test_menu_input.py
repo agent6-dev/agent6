@@ -14,6 +14,7 @@ import re
 import sys
 
 import pytest
+from rich import cells
 
 from agent6.ui.cli import menu_input, steer_menu, terminal_guard
 
@@ -271,6 +272,193 @@ def test_input_row_never_exceeds_the_terminal_width(monkeypatch: pytest.MonkeyPa
         first = "".join(out).split("\r\n")[0]
         printable = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", first).replace("\r", "")
         assert len(printable) <= width - 1, (width, len(printable), printable)
+
+
+def _frame(
+    monkeypatch: pytest.MonkeyPatch,
+    keys: list[str],
+    *,
+    prompt: str = "ask> ",
+    commands: dict[str, str] | None = None,
+    history: list[str] | None = None,
+    width: int = 80,
+) -> tuple[list[str], int]:
+    """Draw the reader once the keys are typed.
+
+    Returns:
+        Each row's text without its escapes, the input row first, and the cursor's column.
+    """
+    monkeypatch.setattr(menu_input, "_width", lambda: width)
+    reader = menu_input._Reader(prompt, commands or {}, history or [])
+    for key in keys:
+        reader.handle_key(key, lambda _text: None)
+    out: list[str] = []
+    reader.render(out.append)
+    frame = "".join(out)
+    up = re.search(r"\x1b\[(\d+)A", frame)
+    column = re.search(r"\r(?:\x1b\[(\d+)C)?\Z", frame)
+    assert column is not None, frame
+    rows = [re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", row).strip("\r") for row in frame.split("\r\n")]
+    # The cursor returns over as many rows as were drawn under the input row.
+    assert (int(up[1]) if up else 0) == len(rows) - 1, frame
+    return rows, int(column[1] or 0)
+
+
+def test_wide_characters_draw_inside_the_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """44 `中` at `ask> ` in 80 columns drew a row of 93 cells with the cursor at column 49."""
+    rows, column = _frame(monkeypatch, _chars("中" * 44))
+    # The cursor has the cell after the text, so 36 of them fit in the 79 cells: 5 + 72 + 1.
+    assert rows == ["ask> " + "中" * 36]
+    assert cells.cell_len(rows[0]) == column == 77
+
+
+@pytest.mark.parametrize("lefts", [0, 1, 3, 4, 5, 20, 40, 45])
+def test_the_cursor_column_counts_the_cells_drawn_before_it(
+    monkeypatch: pytest.MonkeyPatch, lefts: int
+) -> None:
+    """The cursor moved one column for each character before it, also for a wide one."""
+    # 44 wide characters that all differ, and a narrow one that makes the cells before it odd.
+    line = "".join(chr(ord("中") + i) for i in range(44))
+    line = line[:40] + "a" + line[40:]
+    cur = len(line) - lefts
+
+    rows, column = _frame(monkeypatch, [*_chars(line), *["left"] * lefts])
+
+    drawn = rows[0].removeprefix("ask> ")
+    start = line.index(drawn[0])
+    assert drawn == line[start : start + len(drawn)]
+    assert cells.cell_len(rows[0]) <= 79
+    assert column == cells.cell_len("ask> " + line[start:cur])
+    # The character under the cursor is drawn whole.
+    assert start <= cur and (cur == len(line) or cur < start + len(drawn))
+
+
+def test_a_joined_emoji_counts_as_the_cells_it_fills(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A family of three joined emoji fills two cells, and the sum over its characters is six."""
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    assert cells.cell_len(family) == 2
+    rows, column = _frame(monkeypatch, _chars(family * 40))
+    assert rows == ["ask> " + family * 36]
+    assert column == 77
+
+
+@pytest.mark.parametrize(
+    "drawn_as_one",
+    ["\U0001f44b\U0001f3fd", "e\u0301", "\U0001f3f3\ufe0f\u200d\U0001f308"],
+    ids=["skin-tone", "accent", "flag"],
+)
+def test_the_window_starts_at_a_whole_character(
+    monkeypatch: pytest.MonkeyPatch, drawn_as_one: str
+) -> None:
+    """A window that began at a skin tone or an accent drew it without its character.
+
+    `cell_len` gives a skin tone alone no cell, and a terminal draws it on two.
+    """
+    each = cells.cell_len(drawn_as_one)
+    rows, column = _frame(monkeypatch, _chars(drawn_as_one * 100))
+    assert rows == ["ask> " + drawn_as_one * (73 // each)]
+    assert column == 5 + 73 // each * each
+
+
+def test_a_cursor_inside_a_joined_emoji_keeps_the_emoji_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cursor moves by character, into a joined emoji, whose rest drew as another emoji."""
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    on_the_woman = [*_chars(family), "left", "left", "left"]
+    # Two cells follow `ask> `: the family fills both, and the cursor follows the man.
+    rows, column = _frame(monkeypatch, on_the_woman, width=8)
+    assert rows == ["ask> " + family] and column == 7
+    # One cell follows: the family is left out, and the cursor stays in the row.
+    rows, column = _frame(monkeypatch, on_the_woman, width=7)
+    assert rows == ["ask> "] and column == 5
+
+
+def test_a_wide_search_hit_is_cut_at_a_whole_character(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A search hit was cut at 79 characters, which 60 `中` never reach in their 120 cells."""
+    rows, column = _frame(monkeypatch, ["history-search"], history=["中" * 60])
+    # Of the two spaces after a label, one fits beside 38 of them: 2 + 76 + 1 cells.
+    assert rows == ["search: ", "  " + "中" * 38 + " "]
+    assert [cells.cell_len(row) for row in rows] == [8, 79] and column == 8
+
+
+def test_descriptions_start_in_one_column_beside_a_wide_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A label was padded to the longest label's characters, so a wide one pushed its text right."""
+    rows, _column = _frame(monkeypatch, ["tab"], commands={"/中文": "wide", "/ab": "narrow"})
+    assert rows == ["ask> /中文", "  /中文  wide", "  /ab    narrow"]
+    starts = [
+        cells.cell_len(row[: row.index(text)])
+        for row, text in zip(rows[1:], ("wide", "narrow"), strict=True)
+    ]
+    assert starts == [9, 9]
+
+
+def test_a_wide_description_is_cut_at_a_whole_character(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A description was cut at the characters left on its row, which wide ones overfill."""
+    rows, _column = _frame(monkeypatch, ["tab"], commands={"/a": "中" * 60, "/b": "z"})
+    # 73 cells are left after the indent, the label and its two spaces: 36 fit whole.
+    assert rows == ["ask> /a", "  /a  " + "中" * 36, "  /b  z"]
+
+
+def test_a_wide_prompt_is_clamped_at_a_whole_character(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A prompt was clamped to the width in characters, so a wide one wrapped a narrow terminal."""
+    rows, column = _frame(monkeypatch, _chars("ab"), prompt="中文中文> ", width=8)
+    assert rows == ["中文中"] and column == 6
+
+
+def test_marks_are_measured_not_the_line_breaks_they_stand_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line break fills no cell and its mark fills one: the marks go in before the measure."""
+    rows, column = _frame(monkeypatch, ["char:" + "a\n" * 60])
+    assert rows == ["ask> ↵" + "a↵" * 36] and column == 78
+    rows, _column = _frame(monkeypatch, ["history-search"], history=["\n" * 100])
+    assert rows == ["search: ", "  " + "↵" * 77]
+
+
+@pytest.mark.parametrize("width", [1, 2, 3, 4, 5, 9, 40])
+@pytest.mark.parametrize("keys", [[], ["tab"], ["history-search"], ["history-search", "char:q"]])
+def test_no_row_is_wider_than_the_terminal_less_one_cell(
+    monkeypatch: pytest.MonkeyPatch, width: int, keys: list[str]
+) -> None:
+    """Rows under the input kept their two leading spaces in a terminal one or two cells wide."""
+    rows, column = _frame(
+        monkeypatch,
+        ["char:中a文", *keys],
+        prompt="中> ",
+        commands={"/中文": "文" * 9, "/ab": "narrow"},
+        history=["中" * 9, "abc"],
+        width=width,
+    )
+    assert all(cells.cell_len(row) <= width - 1 for row in rows), rows
+    assert column <= width - 1
+
+
+def test_a_line_break_in_a_description_stays_on_its_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A skill's description may hold a line break, which drew its row as two."""
+    rows, _column = _frame(monkeypatch, ["tab"], commands={"/a": "one\ntwo", "/b": "z"})
+    assert rows == ["ask> /a", "  /a  one↵two", "  /b  z"]
+
+
+@pytest.mark.parametrize(("key", "column"), [("left", 77), ("home", 5)])
+def test_a_key_press_in_a_long_line_measures_only_near_its_window(
+    monkeypatch: pytest.MonkeyPatch, key: str, column: int
+) -> None:
+    """A redraw must not measure a pasted line of 100,000 characters once for each of them."""
+    measured = 0
+    cell_len = cells.cell_len
+
+    def counted(text: str) -> int:
+        nonlocal measured
+        measured += len(text)
+        return cell_len(text)
+
+    monkeypatch.setattr(cells, "cell_len", counted)
+    # The window is at the line's end, where the text before it is long, or at its start.
+    assert _frame(monkeypatch, ["char:" + "中" * 100_000, key]) == (["ask> " + "中" * 37], column)
+    assert measured < 10_000
 
 
 def test_a_completed_piped_line_wins_when_the_prompt_is_superseded() -> None:

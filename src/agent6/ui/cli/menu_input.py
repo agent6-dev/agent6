@@ -14,6 +14,7 @@ cursor-up arithmetic.
 
 from __future__ import annotations
 
+import bisect
 import contextlib
 import functools
 import os
@@ -22,6 +23,8 @@ import signal
 import sys
 from collections.abc import Callable
 from typing import Any
+
+from rich import cells
 
 from agent6 import terminal
 from agent6.ui import directive_completion
@@ -251,6 +254,73 @@ def _width() -> int:
     return cols if cols > 0 else 80
 
 
+def _marked(text: str) -> str:
+    """Return the text as one row draws it, a mark in place of each line break."""
+    return text.replace("\n", "↵")
+
+
+def _row_text(data: str) -> str:
+    """Return the data of a row under the input as that row draws it."""
+    # Scrubbed here: the reader's writer bypasses the stream's scrubber.
+    return _marked(terminal.scrub_terminal_controls(data))
+
+
+def _fit(text: str, room: int) -> str:
+    """Return the longest start of the text that fills at most `room` cells.
+
+    A character that does not fit whole is left out.
+
+    Args:
+        text: The text, with its marks.
+        room: The cells, zero or more.
+
+    Returns:
+        The start.
+    """
+    # The sizes double from `room` characters, so a long text is measured near its start only.
+    most = max(room, 1)
+    while most < len(text) and cells.cell_len(text[:most]) <= room:
+        most *= 2
+    sizes = range(min(most, len(text)) + 1)
+    return text[: bisect.bisect_right(sizes, room, key=lambda n: cells.cell_len(text[:n])) - 1]
+
+
+def _draws_alone(text: str, at: int) -> bool:
+    """Return whether the character at an index is drawn apart from the one before it.
+
+    A character with no cells of its own (an accent, a variation selector, a skin tone) and a
+    character after a joiner are drawn with the one before them. Where such a character
+    starts a text, `cell_len` does not give the cells that a terminal draws.
+    """
+    return at in (0, len(text)) or (cells.cell_len(text[at]) > 0 and text[at - 1] != "\u200d")
+
+
+def _window_start(text: str, cur: int, room: int) -> int:
+    """Return the index where the drawn window of the text starts.
+
+    Args:
+        text: The line, with its marks.
+        cur: The cursor's index.
+        room: The cells for the text before the cursor, zero or more.
+
+    Returns:
+        The lowest index whose character `_draws_alone` and from which the text up to the
+        cursor fills at most `room` cells. Where no index does, the highest index at or before
+        the cursor whose character `_draws_alone`.
+    """
+    start = cur
+    while not _draws_alone(text, start):
+        start -= 1
+    at = start
+    while at > 0:
+        at -= 1
+        if _draws_alone(text, at):
+            if cells.cell_len(text[at:cur]) > room:
+                break
+            start = at
+    return start
+
+
 class _Reader:
     """One `menu_input` call's state, with one small method per key."""
 
@@ -274,32 +344,35 @@ class _Reader:
         self.saved = ""  # the line before search began; Esc restores it
 
     def render(self, write: Callable[[str], None]) -> None:
-        """Redraw the input row and the rows under it, never wider than the terminal."""
-        width = _width()
+        """Redraw the input row and the rows under it, each at most the width minus one cell."""
+        room = _width() - 1
         # The prompt is clamped first, then the line windowed into the remainder.
-        prompt = (_SEARCH_PROMPT if self.searching else self.prompt)[: width - 1]
-        avail = max(0, width - 1 - len(prompt))
-        start = 0 if self.cur < avail else self.cur - avail + 1
-        visible = self.line[start : start + avail].replace("\n", "↵")
-        out = ["\r\x1b[J", prompt, visible]
+        prompt = _fit(_SEARCH_PROMPT if self.searching else self.prompt, room)
+        avail = room - cells.cell_len(prompt)
+        text = _marked(self.line)
+        # The window holds the cursor's cell, or both cells of a wide character under it.
+        under = max(1, cells.cell_len(text[self.cur : self.cur + 1]))
+        start = _window_start(text, self.cur, max(0, avail - under))
+        shown = _fit(text[start:], avail)
+        out = ["\r\x1b[J", prompt, shown]
         rows, highlight = self._rows()
-        # A row's text is data, scrubbed here: this writer bypasses the stream's scrubber.
-        rows = [
-            (terminal.scrub_terminal_controls(label), terminal.scrub_terminal_controls(dim))
-            for label, dim in rows
-        ]
         if rows:
-            pad = max(len(label) for label, _dim in rows)
+            indent = "  "[:room]
+            inner = room - len(indent)
+            rows = [(_fit(_row_text(label), inner), _row_text(dim)) for label, dim in rows]
+            pad = max(cells.cell_len(label) for label, _dim in rows)
             for i, (label, dim) in enumerate(rows):
+                used = cells.cell_len(label)
+                # A label ends in spaces up to two cells past the widest, as many as fit.
+                gap = min(pad - used + 2, inner - used) if label else 0
+                tail = _fit(dim, inner - used - gap)
                 # The SGR codes take no columns and are never sliced through.
-                cell = "  " if not label else f"  {label:<{pad}}  "[: width - 1]
-                tail = dim[: max(0, width - 1 - len(cell))]
-                row = f"{cell}\x1b[2m{tail}\x1b[22m"
+                row = f"{indent}{label}{' ' * gap}\x1b[2m{tail}\x1b[22m"
                 if i == highlight:
                     row = f"\x1b[7m{row}\x1b[27m"
                 out.append("\r\n" + row)
             out.append(f"\x1b[{len(rows)}A")
-        col = len(prompt) + (self.cur - start)
+        col = cells.cell_len(prompt) + cells.cell_len(shown[: self.cur - start])
         out.append("\r" + (f"\x1b[{col}C" if col else ""))
         write("".join(out))
 
@@ -313,7 +386,7 @@ class _Reader:
         if self.searching:
             if not self.hits:
                 return [("", "(no match)")], -1
-            rows: list[tuple[str, str]] = [(hit.replace("\n", "↵"), "") for hit in self.hits]
+            rows: list[tuple[str, str]] = [(hit, "") for hit in self.hits]
             if self.more:
                 rows.append(("", f"… {self.more} more (type to narrow)"))
             return rows, self.sel
