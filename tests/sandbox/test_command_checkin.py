@@ -810,7 +810,7 @@ def test_background_request_requires_a_convertible_wait(
     try:
         d.dispatch("run_command", {"argv": ["true"], "background": case == "detached"})
         assert checked
-        # The approved command ran in a convertible wait and ended: its target is withdrawn.
+        # No ended command leaves a target on offer: the `approval` case withdrew the one it had.
         assert ipc.foreground_target(directory) is None
     finally:
         d.close()
