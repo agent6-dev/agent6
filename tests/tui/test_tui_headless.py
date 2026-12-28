@@ -481,16 +481,16 @@ def test_tools_table_shows_the_call_in_flight(tmp_path: pathlib.Path) -> None:
 @pytest.mark.parametrize(
     ("name", "ok", "exit_code", "summary", "verdict"),
     [
-        ("run_verify_command", True, 1, "exit=1 in 1.2s", "✗ failed"),
+        ("run_verify_command", True, 1, "exit=1 in 1.2s", "✓ ok"),
         ("run_verify_command", True, 0, "exit=0 in 1.2s", "✓ ok"),
-        ("run_command", True, -15, "terminated by signal 15", "✗ failed"),
+        ("run_command", True, -15, "terminated by signal 15", "✓ ok"),
         ("run_command", False, None, "approval denied", "✗ failed"),
         ("run_command", None, None, "", "… in flight"),
         ("run_command", True, None, "still running as bg1 after 1.2s", "✓ ok"),
         ("read_file", True, None, "read exit=1.txt", "✓ ok"),
     ],
 )
-def test_dashboard_tool_verdict_includes_the_command_exit(
+def test_dashboard_tool_verdict_is_the_handler_verdict(
     tmp_path: pathlib.Path,
     name: str,
     ok: bool | None,
@@ -498,7 +498,7 @@ def test_dashboard_tool_verdict_includes_the_command_exit(
     summary: str,
     verdict: str,
 ) -> None:
-    """The table, last call and detail showed a check mark beside a failed command."""
+    """A nonzero exit is a result the summary shows: the cross marks a call agent6 could not run."""
 
     async def scenario() -> None:
         app = tui_app.Agent6TUI(tmp_path)
