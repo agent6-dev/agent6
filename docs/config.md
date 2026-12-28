@@ -47,7 +47,7 @@ The per-repo config lives in the state dir, out of the workspace: per-machine, n
 
 | TUI config | Effect |
 |---|---|
-| Preset… | Shows effective values and their layers for the selected preset |
+| Preset… | Sets `agent6.preset` in the chosen layer, then shows effective values and their layers |
 | Save | Writes under `[presets.<name>]` in the chosen layer, or directly in that layer with `none` |
 | Unset in a preset | Removes the first override found, repo before global |
 | Remove entry… | Confirms name and layer before deleting the entry and its subtables (in the preset's layer if selected) |
