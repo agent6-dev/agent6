@@ -252,8 +252,8 @@ Run instance commands in the starting repository.
 | Command | Effect |
 | --- | --- |
 | `agent6 machine`, `agent6 machine list` | Show instance status and state, then [validate](state-machines.md#the-format) repository and [installed machines](state-machines.md#installed-machines) without instances. |
-| `agent6 machine create TASK` | [Draft a workflow](state-machines.md#machine-create), scripts and mock tests for review. |
-| `agent6 machine check FILE` | [Validate the bundle](state-machines.md#bundle-validation) without running the workflow. |
+| `agent6 machine create TASK` | [Draft a machine file](state-machines.md#machine-create), scripts and mock tests for review. |
+| `agent6 machine check FILE` | [Validate the bundle](state-machines.md#bundle-validation) without running the machine. |
 | `agent6 machine test FILE [--blackboard FIXTURE.toml]` | Run validation, offline mock tests under full isolation and a transition simulation. |
 | <code>agent6 machine graph FILE [--format mermaid&#124;dot]</code> | Render Mermaid `stateDiagram-v2` (default) or Graphviz DOT for `dot -Tsvg`, `dot -Tpng` or `xdot`. |
 | `agent6 machine run FILE` | Lock the instance and start or resume it ([timer and restart options](#a-machine-on-a-timer)). |
