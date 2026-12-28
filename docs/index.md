@@ -96,9 +96,9 @@ $ agent6 run "round the results. ask if unsure, i'll answer when i'm back"
     └ 3 edits: replace, replace, replace
   verify: ✓ pass · 0.4s
   ● passed  Rounded all three conversion results to 2 decimal places in temps.py. Also fixed…
-$ agent6 answer safe-valley-BW382Q --question question-1 "Round to whole numbers and fix the bug"
-answered safe-valley-BW382Q question-1; saved: `agent6 resume safe-valley-BW382Q` delivers it
-$ agent6 resume safe-valley-BW382Q
+$ agent6 answer crisp-fox-DRSGNE "Round to whole numbers and fix the bug"
+answered crisp-fox-DRSGNE question-1; saved: `agent6 resume crisp-fox-DRSGNE` delivers it
+$ agent6 resume crisp-fox-DRSGNE
   ── question-1 answered: Round to whole numbers and fix the bug ──
   ● passed  Per your answer: rounding changed to whole numbers (round() with no ndigits) in…
 ```
