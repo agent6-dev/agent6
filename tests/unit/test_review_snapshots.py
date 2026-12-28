@@ -346,15 +346,16 @@ def test_review_session_retains_its_supplied_target_not_the_checkout(
         review=review_gate.ReviewSettings(reviewers=[review_env.reviewer("s", "m", provider)]),
     )
     state = loop_state.LoopState(original_task="t", tool_calls=0)
+    request = review_gate.PreparedReview(state.original_task, (compared.target, compared.diff))
     if reuse:
-        harness.review_gate.prepare(state, compared.target, compared.diff, panel_id="retained")
+        harness.review_gate.prepare(state, request, panel_id="retained")
     if unavailable:
         side, kind = unavailable.split("-")
         tree = compared.target.base_tree if side == "base" else compared.target.head_tree
         suffix = {"tree": "", "blob": ":foo.py", "subtree": ":nested"}[kind]
         oid = git(repo, "rev-parse", tree + suffix).strip()
         (repo / ".git/objects" / oid[:2] / oid[2:]).unlink()
-    result = harness.review_gate.review_target(state, compared.target, compared.diff)
+    result = harness.review_gate.review_target(state, request)
     if unavailable:
         assert result is None and not state.review_panels
         assert any(r.get("reason") == "target_unreadable" for r in rows)

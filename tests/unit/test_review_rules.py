@@ -482,7 +482,8 @@ def test_prepared_review_freezes_rules_findings_and_failed_verification(repo: pa
     diff = tree_read.diff_range(repo, target.base_tree, target.head_tree)
     state.verify.last_ok = False
     state.verify.last_tail = "failed verify evidence"
-    prepared = reviewer.prepare(state, target, diff, panel_id="prepared")
+    review = review_gate.PreparedReview(state.original_task, (target, diff))
+    prepared = reviewer.prepare(state, review, panel_id="prepared")
     state.verify.last_ok = True
     state.verify.last_tail = "later pass"
     (repo / "foo.py").write_text("later parent\n")

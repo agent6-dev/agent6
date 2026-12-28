@@ -28,6 +28,7 @@ from agent6.harness import (
 from agent6.harness.compaction import strategy
 from agent6.harness.compaction import window as compaction_window
 from agent6.harness.prompt import blocks as prompt_blocks
+from agent6.harness.review import gate as review_gate
 from agent6.harness.review import history as review_history
 from agent6.providers import provider_calls, provider_types
 from agent6.sessions import journal_context, journal_model
@@ -277,8 +278,10 @@ def start_fresh(
             return loop_finish.unexecutable_abort(harness, exc, turn=start_turn, state=state)
     # The start gate is the harness's time: the stagnation window opens at the first turn.
     state.stagnation = guards.StagnationGuard(wait_at_start=harness.dispatcher.operator_wait_s)
-    if notice := harness.review_gate.target_notice(state, harness.review_target):
-        conversation.notice(notice)
+    if harness.review_target is not None:
+        review = review_gate.PreparedReview(state.original_task, harness.review_target)
+        if notice := harness.review_gate.target_notice(state, review):
+            conversation.notice(notice)
     return None
 
 

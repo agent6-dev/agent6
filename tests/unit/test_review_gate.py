@@ -820,7 +820,8 @@ def test_a_review_session_panel_sits_on_its_target_once(
     reviewer = _target_reviewer(tmp_path, monkeypatch, events)
     target = review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions")
     state = _state()
-    critique = reviewer.review_target(state, target, _TARGET_DIFF)
+    review = review_gate.PreparedReview(state.original_task, (target, _TARGET_DIFF))
+    critique = reviewer.review_target(state, review)
     assert critique is not None and critique.satisfied
     assert "x = 2 breaks the invariant" in critique.text
     kinds = [type(e).__name__ for e in events]
@@ -836,7 +837,7 @@ def test_a_review_session_panel_sits_on_its_target_once(
         mode="json", exclude={"repeat_merge"}
     )
     # A resume of the session reads the recorded panel; the trees did not change.
-    again = reviewer.review_target(state, target, _TARGET_DIFF)
+    again = reviewer.review_target(state, review)
     assert again is not None and "reused" in again.text
     assert type(events[-1]).__name__ == "ReviewReused"
 
@@ -849,7 +850,8 @@ def test_changing_a_review_request_sits_a_new_panel(
     gate = _target_reviewer(tmp_path, monkeypatch, [])
     target = review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions")
     state = _state()
-    gate.review_target(state, target, _TARGET_DIFF)
+    review = review_gate.PreparedReview(state.original_task, (target, _TARGET_DIFF))
+    gate.review_target(state, review)
     provider = mock.MagicMock()
     provider.call.return_value = _resp(_REVIEWER_REPLY)
     settings = (
@@ -860,7 +862,7 @@ def test_changing_a_review_request_sits_a_new_panel(
         if setting == "effort"
         else dataclasses.replace(gate.settings, max_turns=1)
     )
-    dataclasses.replace(gate, settings=settings).review_target(state, target, _TARGET_DIFF)
+    dataclasses.replace(gate, settings=settings).review_target(state, review)
     assert len(state.review_panels) == 2
 
 
@@ -872,7 +874,8 @@ def test_an_incomplete_saved_assignment_is_not_reused(
     gate = _target_reviewer(tmp_path, monkeypatch, [])
     target = review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions")
     state = _state()
-    gate.review_target(state, target, _TARGET_DIFF)
+    review = review_gate.PreparedReview(state.original_task, (target, _TARGET_DIFF))
+    gate.review_target(state, review)
     (panel,) = state.review_panels
     saved = panel.model_dump(mode="json")
     saved["roster"][0].pop(missing, None)
@@ -893,11 +896,12 @@ def test_a_grouping_panel_reuses_the_review_of_unchanged_trees(
     )
     target = review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions")
     state = _state()
-    gate.review_target(state, target, _TARGET_DIFF)
+    review = review_gate.PreparedReview(state.original_task, (target, _TARGET_DIFF))
+    gate.review_target(state, review)
     (sat,) = state.review_panels
     assert sat.repeat_merge is not None and grouper.call.call_count == 1
     sat_events = len(events)
-    again = gate.review_target(state, target, _TARGET_DIFF)
+    again = gate.review_target(state, review)
     assert again is not None and "reused" in again.text
     (reused,) = events[sat_events:]
     assert type(reused).__name__ == "ReviewReused" and reused.reused_panel_id == sat.panel_id
@@ -910,7 +914,9 @@ def test_a_review_target_without_a_diff_is_skipped(
     events: list[Any] = []
     reviewer = _target_reviewer(tmp_path, monkeypatch, events)
     target = review_records.ReviewTarget("b", "bt", "h", "bt", "h", (), "revisions")
-    assert reviewer.review_target(_state(), target, "  \n") is None
+    state = _state()
+    review = review_gate.PreparedReview(state.original_task, (target, "  \n"))
+    assert reviewer.review_target(state, review) is None
     (skipped,) = events
     assert type(skipped).__name__ == "ReviewSkipped" and skipped.reason == "no_diff"
 
@@ -1032,11 +1038,11 @@ def test_a_group_shows_its_block_before_reuse_and_a_folded_warning_can_return(
             )
             view = review.ReviewView()
             for i, head_tree in enumerate(("ht0", "ht0", "ht1")):
+                comparison = (dataclasses.replace(target, head_tree=head_tree), _TARGET_DIFF)
                 result = panel._sit(
                     state,
                     {"panel_id": f"p{i}", "turn": i, "execution_id": "e1", "trigger": "finish"},
-                    dataclasses.replace(target, head_tree=head_tree),
-                    _TARGET_DIFF,
+                    review_gate.PreparedReview(state.original_task, comparison),
                     block_on="any",
                     turn=i,
                     trigger="finish",
@@ -1119,11 +1125,10 @@ def test_review_without_grouping_keeps_the_request_bytes(
             gate = dataclasses.replace(
                 gate, settings=dataclasses.replace(gate.settings, reviewers=[reviewer])
             )
-            result = gate.review_target(
-                _state(),
-                review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions"),
-                _TARGET_DIFF,
-            )
+            state = _state()
+            target = review_records.ReviewTarget("b", "bt", "h", "ht", "h", (), "revisions")
+            review = review_gate.PreparedReview(state.original_task, (target, _TARGET_DIFF))
+            result = gate.review_target(state, review)
         finally:
             session.close()
     assert len(calls) == len(wire) == 1

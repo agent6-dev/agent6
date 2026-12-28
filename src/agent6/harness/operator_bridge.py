@@ -424,7 +424,7 @@ class Steering:
                 f"{heading}\n{prepared.message}", origin="operator", operator_words=(text,)
             )
             if self.review is not None and (
-                notice := self.review.target_notice(state, prepared.comparison, turn=turn)
+                notice := self.review.target_notice(state, prepared, turn=turn)
             ):
                 conversation.notice(notice)
             return None

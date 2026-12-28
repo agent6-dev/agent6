@@ -301,10 +301,10 @@ def take_notice(turn: loop_state.TurnState) -> str | None:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class PreparedReview:
-    """Keep the worker's bounded message with the comparison the panel reviews.
+    """Keep the task with the comparison the panel reviews.
 
     Attributes:
-        message: The instruction with the bounded patch.
+        message: The prepared `/review` message or the run's task for an automatic panel.
         comparison: The captured trees and their whole diff.
     """
 
@@ -352,8 +352,7 @@ class ReviewGate:
     def prepare(
         self,
         state: loop_state.LoopState,
-        target: review_records.ReviewTarget,
-        diff: str,
+        review: PreparedReview,
         *,
         panel_id: str,
     ) -> ReviewInput:
@@ -361,8 +360,7 @@ class ReviewGate:
 
         Args:
             state: The parent state whose evidence is captured once.
-            target: The already captured comparison, never replaced by the live checkout.
-            diff: Its whole diff with the original path coverage.
+            review: The task and the captured comparison, never replaced by the live checkout.
             panel_id: The parent-assigned panel identity.
 
         Returns:
@@ -372,13 +370,14 @@ class ReviewGate:
             GitError: A session-owned comparison cannot be retained.
             OSError: The repository cannot be read.
         """
+        target, diff = review.comparison
         if self.session_id:
             target = self.chain().retain_review_target(target, self.session_id)
         known, prior_findings = review_history.matching_findings(
             self.chain().root, target, state.review_panels
         )
         context = review_panel.ReviewContext(
-            task=state.original_task,
+            task=review.message,
             rules=repo_context.review_rules(self.chain().root, target.base_tree, self.hide),
             diff=diff,
             verification=(
@@ -575,20 +574,17 @@ class ReviewGate:
         reviewable = self._reviewable(identity)
         if reviewable is None:
             return None
-        target, diff = reviewable
         # Only the before-finish panel gates.
         block_on: review_panel.ReviewBlockOn = (
             self.settings.block_on if trigger == "finish" else "none"
         )
-        return self._sit(
-            state, identity, target, diff, block_on=block_on, turn=turn, trigger=trigger
-        )
+        review = PreparedReview(state.original_task, reviewable)
+        return self._sit(state, identity, review, block_on=block_on, turn=turn, trigger=trigger)
 
     def review_target(
         self,
         state: loop_state.LoopState,
-        target: review_records.ReviewTarget,
-        diff: str,
+        review: PreparedReview,
         *,
         turn: int = 0,
     ) -> CritiqueResult | None:
@@ -599,8 +595,7 @@ class ReviewGate:
 
         Args:
             state: The execution's state.
-            target: The reviewed comparison.
-            diff: Its whole diff.
+            review: The request and its comparison.
             turn: The steer's turn, or zero for an opening review.
 
         Returns:
@@ -610,17 +605,18 @@ class ReviewGate:
         identity: dict[str, Any] = dict(
             panel_id=panel_id, execution_id=state.execution_id, turn=turn, trigger="review_target"
         )
+        _, diff = review.comparison
         if not diff.strip():
             self.emit(journal_gates.ReviewSkipped(**identity, reason="no_diff"))
             return None
         return self._sit(
-            state, identity, target, diff, block_on="none", turn=turn, trigger="review_target"
+            state, identity, review, block_on="none", turn=turn, trigger="review_target"
         )
 
     def target_notice(
         self,
         state: loop_state.LoopState,
-        target: tuple[review_records.ReviewTarget, str] | None,
+        review: PreparedReview,
         *,
         turn: int = 0,
     ) -> str | None:
@@ -628,28 +624,25 @@ class ReviewGate:
 
         Args:
             state: The execution's state.
-            target: The reviewed comparison and its diff; None without a request.
+            review: The request and its comparison.
             turn: The steer's turn, or zero for an opening review.
 
         Returns:
             The review notice of the findings; None when no panel sat.
         """
-        if target is None:
-            return None
         gate = self
         if self.settings.on_request is not None:
             gate = dataclasses.replace(self, settings=self.settings.on_request())
         if not gate.available():
             return None
-        critique = gate.review_target(state, *target, turn=turn)
+        critique = gate.review_target(state, review, turn=turn)
         return None if critique is None else review_panel.review_notice(critique.text)
 
     def _sit(
         self,
         state: loop_state.LoopState,
         identity: dict[str, Any],
-        target: review_records.ReviewTarget,
-        diff: str,
+        review: PreparedReview,
         *,
         block_on: review_panel.ReviewBlockOn,
         turn: int,
@@ -660,8 +653,7 @@ class ReviewGate:
         Args:
             state: The execution's state.
             identity: The panel's identity fields for its events.
-            target: The reviewed comparison.
-            diff: Its diff.
+            review: The task and its comparison.
             block_on: The gating rule.
             turn: The turn the panel sits at.
             trigger: What called the panel.
@@ -681,8 +673,8 @@ class ReviewGate:
             )
             for i, s in enumerate(self.settings.reviewers)
         )
-        prior = reusable_panel(state.review_panels, target, roster)
-        if prior is not None:
+        target, _ = review.comparison
+        if (prior := reusable_panel(state.review_panels, target, roster)) is not None:
             return self._reuse(prior, identity)
         remaining = self.budget_remaining()
         if remaining is not None and remaining < self.settings.min_remaining_budget_fraction:
@@ -695,7 +687,7 @@ class ReviewGate:
             )
             return None
         try:
-            prepared = self.prepare(state, target, diff, panel_id=panel_id)
+            prepared = self.prepare(state, review, panel_id=panel_id)
         except (errors.GitError, OSError) as exc:
             self.emit(
                 journal_gates.ReviewSkipped(

@@ -377,6 +377,7 @@ def test_live_review_prepares_its_own_tree_or_refuses_with_a_fresh_ask_command(
         (panel,) = panels(directory)
         assert panel["turn"] == 1 and panel["trigger"] == "review_target"
         assert len(panel_children.calls) == 1
+        assert f"TASK:\\nReview: {text}" in panel_children.calls[0]
         if target:
             assert panel["target"]["base_tree"] == world_tests.git(repo, "rev-parse", "main^{tree}")
             assert panel["target"]["head_tree"] == world_tests.git(repo, "rev-parse", "HEAD^{tree}")
@@ -476,6 +477,7 @@ def test_a_new_review_steer_uses_its_whole_comparison_once(
     assert panel["target"]["base_tree"] == world_tests.git(repo, "rev-parse", "main^{tree}")
     assert panel["target"]["head_tree"] == world_tests.git(repo, "rev-parse", "HEAD^{tree}")
     (request,) = panel_children.calls
+    assert f"TASK:\\nReview: {task}" in request
     assert "+x = 2" in request
     worker = json.dumps(provider.calls[0]["messages"])
     assert "Patch cut at 8 bytes" in worker and "x = 2 breaks the invariant" in worker
