@@ -647,11 +647,45 @@ def test_show_nests_attempts_directly_under_the_verify_field(
     out = capsys.readouterr().out
     assert (
         "verify:     green on the final tree\n"
-        "            verify: ✗ exit 1 · 2.5s\n"
-        "            verify: ✓ pass · 1.2s\n"
+        "            ✗ exit 1 · 2.5s\n"
+        "            ✓ pass · 1.2s\n"
     ) in out
-    assert out.count("verify:") == 3
-    assert out.index("verify: ✓ pass") < out.index("pins:       Keep the regression checks")
+    assert out.count("verify:") == 1
+    assert out.index("✓ pass") < out.index("pins:       Keep the regression checks")
+
+
+def test_show_keeps_verify_in_the_command_and_the_reason(
+    group: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only the transcript's leading label belongs to the heading."""
+    events: list[dict[str, object]] = [
+        {"type": "session.start", "mode": "run", "user_task": "t"},
+        {"type": "verify.start", "command": ["echo", "verify: build"]},
+    ]
+    _log(group, "fan-l1", events)
+    layout = sessions_layout.SessionLayout(state_dir=paths.state_dir(group), session_id="fan-l1")
+    process.write_worker_pid(layout.session_dir, os.getpid())
+    assert entry.main(["sessions", "show", "fan-l1"]) == 0
+    assert "verify:\n            running `echo 'verify: build'`\n" in capsys.readouterr().out
+
+    events.extend(
+        [
+            {
+                "type": "verify.end",
+                "exit_code": 1,
+                "reason": "verify: build failed\nverify: missing target",
+                "duration_s": 1.5,
+            },
+            {"type": "session.stop", "reason": "finish_session", "verification": "failed"},
+        ]
+    )
+    _log(group, "fan-l1", events)
+    assert entry.main(["sessions", "show", "fan-l1"]) == 0
+    assert (
+        "verify:     red on the final tree\n"
+        "            ✗ exit 1: verify: build failed\n"
+        "            verify: missing target · 1.5s\n"
+    ) in capsys.readouterr().out
 
 
 def test_show_names_the_start_gates_verdict_beside_the_final_one(
@@ -669,7 +703,9 @@ def test_show_names_the_start_gates_verdict_beside_the_final_one(
     )
 
     assert entry.main(["sessions", "show", "fan-l1"]) == 0
-    assert "verify:     green on the final tree (red before the run)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "verify:     green on the final tree (red before the run)\ntask:" in out
+    assert out.count("verify:") == 1
 
     assert entry.main(["sessions", "show", "fan-l1", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["baseline_ok"] is False

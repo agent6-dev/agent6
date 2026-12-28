@@ -52,20 +52,25 @@ def test_status_duration_attaches_each_unit(seconds: int, text: str) -> None:
 def test_sessions_show_uses_the_verification_marker(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Sessions show reads the same waiting, running and result lines as the transcript."""
+    """Until the verdict, each phase of an attempt sits under a bare verify heading."""
+    from agent6.viewmodel import transcript
     from tests.unit import test_transcript_verify
 
     rows = test_transcript_verify.attempt()
     run = _make_run(tmp_path, monkeypatch, [])
     process.write_worker_pid(run, os.getpid())
     for length, text in [
-        (2, "verify: waiting for approval"),
-        (3, "verify: running `pytest -q`"),
-        (4, "verify: ✓ pass · 0.2s"),
+        (2, "waiting for approval"),
+        (3, "running `pytest -q`"),
+        (4, "✓ pass · 0.2s"),
     ]:
         (run / "logs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows[:length]))
         assert sessions_show._cmd_status(run.name) == 0
-        assert capsys.readouterr().out.count(text) == 1
+        out = capsys.readouterr().out
+        assert f"verify:\n            {text}\n" in out
+        assert out.count("verify:") == 1
+        (item,) = transcript.fold_transcript(rows[:length])
+        assert item.body == f"verify: {text}"
 
 
 def test_status_running_with_live_pid(

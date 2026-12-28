@@ -199,7 +199,7 @@ def _print_end_facts(
         resume: "" when the session stopped short of its end and a bare resume continues it,
             why a resume would refuse when it stopped short but cannot, None for an end that
             needs no resume.
-        attempts: The transcript's verification attempt lines.
+        attempts: The transcript's verification attempts without their labels.
     """
     failed = scan.stop_reason == "setup_command_failed"
     setup = scan.setup_output
@@ -511,7 +511,7 @@ def _cmd_status(
         gated=mode_display == "run",
         resume=resume,
         attempts=tuple(
-            item.body
+            item.body.removeprefix("verify: ")
             for item in transcript.fold_transcript(
                 list(tail.tail_events(layout.logs_path, follow=False)), worker_dead=not alive
             )
