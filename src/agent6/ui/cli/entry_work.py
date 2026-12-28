@@ -239,6 +239,7 @@ def dispatch_run_task(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR091
         model=getattr(args, "model", ""),
         effort=getattr(args, "effort", None),
         images=args.images,
+        git_init=getattr(args, "git_init", False),
     )
     # The TUI owns its screen: no prompt follows it.
     if args.tui:
@@ -377,6 +378,7 @@ def dispatch_plan(args: argparse.Namespace) -> int:
         model=getattr(args, "model", ""),
         effort=getattr(args, "effort", None),
         images=args.images,
+        git_init=getattr(args, "git_init", False),
     )
     # The TUI owns its screen; it does not prompt.
     if args.tui:

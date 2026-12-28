@@ -45,6 +45,7 @@ def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         "--session-id", default="", help="Use this id for the new session. Default: generate one."
     )
     common.add_image_flag(plan_run, "task")
+    common.add_git_init_flag(plan_run)
     plan_profile = plan_run.add_argument(
         "--preset",
         default=argparse.SUPPRESS,

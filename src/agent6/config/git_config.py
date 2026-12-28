@@ -187,6 +187,15 @@ class GitConfig(pydantic.BaseModel):
 
     model_config = validation.MODEL_CONFIG
 
+    # agent6 writes no `.gitignore` and filters nothing: git has no setting that skips binaries.
+    auto_init: bool = pydantic.Field(
+        default=False,
+        description=(
+            "In a directory outside every git repository, start a run or a plan by running `git "
+            "init` and committing every file there that no ignore rule excludes, as `initial "
+            "commit`; `false`: refuse that start; `--git-init` sets `true` for one start"
+        ),
+    )
     # A run records the untracked files present at its start and never commits them.
     dirty_tree: Literal["ask", "stash", "include"] = pydantic.Field(
         json_schema_extra={

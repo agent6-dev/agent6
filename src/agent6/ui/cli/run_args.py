@@ -151,6 +151,7 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
             " what git does not track. Merge the work with `agent6 sessions merge ID`."
         ),
     )
+    common.add_git_init_flag(run_p)
     run_profile = run_p.add_argument(
         "--preset",
         default=argparse.SUPPRESS,

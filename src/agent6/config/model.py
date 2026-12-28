@@ -842,6 +842,12 @@ class Config(pydantic.BaseModel):
             sandbox["run_commands"] = "deny"
         return self._validated_copy(data)
 
+    def with_git_auto_init(self) -> Config:
+        """Return a copy whose `git.auto_init` is true: `--git-init`, for one start."""
+        if self.git.auto_init:
+            return self
+        return self.model_copy(update={"git": self.git.model_copy(update={"auto_init": True})})
+
     def with_verify_command(self, argv: tuple[str, ...]) -> Config:
         """Return a copy whose `harness.verify.command` is the argv, `()` for a gateless run.
 

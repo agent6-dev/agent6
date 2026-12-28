@@ -332,7 +332,10 @@ def check_run(
     surface: directive.Surface,
     reporter: app_reporter.Reporter,
 ) -> tuple[RunStart, session_prepare.WorkspaceSelection | None]:
-    """Run every check a fresh session passes before anything is created.
+    """Run every check a fresh session passes before anything of the session is created.
+
+    Under `[git].auto_init`, a run or a plan in a directory outside every repository gets its
+    repository here, after the checks that come before the isolation level.
 
     Args:
         cfg: The run's config, overrides applied.
@@ -420,6 +423,9 @@ def check_run(
         model_flag=session_setup.route_text(model),
     ):
         raise preflight.SessionRefusedError(2)
+    # Late, so a start the checks above refuse creates nothing; the level below reads the checkout.
+    if cfg.git.auto_init and mode in ("run", "plan"):
+        preflight.create_git_repo(repo, cfg, reporter=reporter)
     # Before the git preflight. A worktree run selects in `claim_checkout`, once the worktree
     # its commands run in exists.
     selection = (

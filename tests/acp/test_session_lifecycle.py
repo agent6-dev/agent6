@@ -1162,8 +1162,8 @@ def test_list_and_resume_start_no_git_past_the_workspace_check(
     started: list[object] = []
     check, start = preflight.git_repo_refusal, subprocess.Popen.__init__
 
-    def checked(root: pathlib.Path) -> str | None:
-        refusal = check(root)
+    def checked(root: pathlib.Path, **kwargs: Any) -> str | None:
+        refusal = check(root, **kwargs)
         assert started, "the workspace check itself runs git"
         started.clear()
         return refusal

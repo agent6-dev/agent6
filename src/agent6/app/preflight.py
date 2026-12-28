@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import Literal
 
 from agent6 import budget as agent6_budget
-from agent6 import errors, host_path, kinds, paths, terminal
+from agent6 import errors, grammar, host_path, kinds, paths, terminal
 from agent6.app import reporter as app_reporter
 from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
@@ -28,8 +28,8 @@ from agent6.models import pricing, validate
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc_approvals, journal_gates, manifest
 from agent6.tools import schema, target_policy, verify_infer
+from agent6.vcs.git import index_ops, ref_read, status_read, tree_read, worktree_ops
 from agent6.vcs.git import read as git_read
-from agent6.vcs.git import ref_read, status_read, tree_read
 from agent6.viewmodel import format, listing
 
 
@@ -475,7 +475,13 @@ def dirty_tree_refusal(paths: Sequence[str], *, unmerged_run: str = "") -> str:
     )
 
 
-def git_repo_refusal(cwd: pathlib.Path) -> str | None:
+# The subject of the commit `create_git_repo` makes: the words the refusal gives the operator.
+FIRST_COMMIT_SUBJECT = "initial commit"
+
+
+def git_repo_refusal(
+    cwd: pathlib.Path, *, auto_init: Callable[[], bool] = lambda: False
+) -> str | None:
     """Refuse a workspace that is not a git repository, naming the fix.
 
     This is also the wall on the model's workspace: the run's directory is what the
@@ -484,9 +490,14 @@ def git_repo_refusal(cwd: pathlib.Path) -> str | None:
     A linked worktree's `.git` access record that an older agent6 wrote holds no git dir: it
     takes this start's read of the `.git` file here, once. That agent6 read the file at every
     git call, so this one read trusts no more than it did.
+    A `.git` at or above the directory that git reads no work tree from (an owner git distrusts,
+    a config it cannot parse) is a repository still: one created below it would nest in it.
 
     Args:
         cwd: The workspace.
+        auto_init: Says whether the start creates the repository a directory lacks
+            (`[git].auto_init`, `create_git_repo`). It is asked only of a directory with no
+            `.git` at or above it, which is then usable.
 
     Returns:
         The refusal, or None when the workspace is usable; a git jail that cannot open there
@@ -508,32 +519,114 @@ def git_repo_refusal(cwd: pathlib.Path) -> str | None:
         return f"{cwd / '.git'} is not a valid linked worktree pointer; no git dir is granted."
     if is_repo:
         return None
+    by_hand = (
+        "run `agent6 init` (it offers to set up git for you), or\n"
+        f'       `git init && git add -A && git commit -m "{FIRST_COMMIT_SUBJECT}"`.'
+    )
+    # The filesystem's answer: a `.git` on the path counts where git reads no work tree from it.
+    found = paths.checkout_root(cwd) / ".git"
+    if found.exists():
+        fix = (
+            f"{by_hand}\n"
+            f"  --git-init and [git].auto_init create no repository here: {found} exists."
+        )
+    elif auto_init():
+        return None
+    else:
+        fix = (
+            "pass --git-init to `agent6 run` or `agent6 plan`, or set [git].auto_init = true\n"
+            "       (agent6 then runs `git init` and commits the files here), or\n"
+            f"       {by_hand}"
+        )
     return (
         f"{cwd} is not a git repository.\n"
         "agent6 needs git here to create a run branch, commit each step, and let"
         " you review or revert what the agent did.\n"
-        "  Fix: run `agent6 init` (it offers to set up git for you), or\n"
-        '       `git init && git add -A && git commit -m "initial commit"`.'
+        f"  Fix: {fix}"
     )
 
 
 def require_git_repo(
-    cwd: pathlib.Path, *, reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER
+    cwd: pathlib.Path,
+    *,
+    auto_init: Callable[[], bool] = lambda: False,
+    reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> bool:
     """Report the git-repository refusal, if any.
 
     Args:
         cwd: The workspace.
+        auto_init: Says whether the start creates the repository a directory lacks, as
+            `git_repo_refusal` takes it.
         reporter: Receives the refusal.
 
     Returns:
         Whether the workspace is usable.
     """
-    refusal = git_repo_refusal(cwd)
+    refusal = git_repo_refusal(cwd, auto_init=auto_init)
     if refusal is None:
         return True
     reporter.refuse(refusal)
     return False
+
+
+def create_git_repo(
+    cwd: pathlib.Path, cfg: config_model.Config, *, reporter: app_reporter.Reporter
+) -> None:
+    """Create the repository `[git].auto_init` asks for, where no `.git` is at or above `cwd`.
+
+    `git init`, then `git add -A`, then one commit: a run commits no file that was untracked at
+    its start, so without that commit its diff would hold no edit of a file that was there.
+    Nothing is filtered: the commit holds every file the directory's own ignore rules leave
+    in. `git add -A` adds no file in an empty directory, which then gets no commit.
+    The three run as agent6's other git calls in a workspace do.
+    The commit carries the identity of a run's commits where one resolves (`[git.commit]`, then
+    `GIT_COMMITTER_*`, then git's config), else the one of agent6's review snapshot commits: a
+    machine whose git names nobody still gets the commit.
+
+    Args:
+        cwd: The workspace the front-end's wall passed (`git_repo_refusal`).
+        cfg: The start's config, for the `[git.commit]` identity.
+        reporter: Receives the line that says what was created, or git's error.
+
+    Raises:
+        SessionRefusedError: git could not create the repository or its first commit.
+    """
+    # A repository, or a `.git` git cannot read, as the wall decides; no git starts to tell.
+    if (paths.checkout_root(cwd) / ".git").exists():
+        return
+    try:
+        worktree_ops.init_repo(cwd)
+    except errors.GitError as exc:
+        reporter.error(f"could not create a git repository in {cwd}: {exc}")
+        raise SessionRefusedError(2) from exc
+    # A checkout from here: outside one, the wall's `drop_workspace` dropped no PATH entry.
+    host_path.drop_workspace(cwd)
+    try:
+        git_read.add_to_index(cwd, "-A")
+        files = len(git_read.tracked_files(cwd))
+        if files:
+            commit = cfg.git.commit
+            identity = git_read.CommitIdentity(name=commit.name, email=commit.email)
+            try:
+                git_read.verify_git_identity(cwd, identity)
+            except errors.GitError:
+                # A git that failed for another reason fails the commit below.
+                identity = git_read.CommitIdentity(name="agent6", email="agent6@localhost")
+            index_ops.commit_index(cwd, FIRST_COMMIT_SUBJECT, identity=identity)
+    except errors.GitError as exc:
+        reporter.error(
+            f"created a git repository in {cwd}, but not its first commit: {exc}\n"
+            "  Fix: commit there yourself"
+            f' (`git add -A && git commit -m "{FIRST_COMMIT_SUBJECT}"`), then start again.'
+        )
+        raise SessionRefusedError(2) from exc
+    made = (
+        f": the first commit holds {grammar.plural(files, 'file')}"
+        if files
+        else " with no commit: `git add -A` added no file"
+    )
+    reporter.note(f"created a git repository in {cwd}{made}")
 
 
 def headless_approval_refusal(

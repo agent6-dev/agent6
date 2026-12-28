@@ -172,7 +172,7 @@ class Sessions:
             RpcError: The cwd is relative or not a git repository, its config does not load,
                 its default is not ready, or the setup parameters are invalid.
         """
-        cwd, servers = self._opening(params, version, declared=declared)
+        cwd, servers = self._opening(params, version, declared=declared, starts=True)
         # The conversation's id is the run id its first prompt records under (the runner adopts
         # it unless a run took it meanwhile), so the id an editor keeps across a restart is one
         # `session/resume` and `session/list` know.
@@ -209,7 +209,7 @@ class Sessions:
     def preview(self, params: dict[str, Any]) -> dict[str, Any]:
         """Return setup without registering a session or changing the editor's last snapshot."""
         _check_editor_extras(params, preview=True)
-        cwd, _cfg = self._repository(params)
+        cwd, _cfg = self._repository(params, starts=params.get("sessionId") is None)
         if params.get("sessionId") is None:
             return self._setup(Session(acp_id="", cwd=cwd))
         # A preview opens nothing, so the resume refusals do not apply.
@@ -257,20 +257,24 @@ class Sessions:
             raise rpc.RpcError(rpc.INTERNAL_ERROR, str(exc)) from exc
 
     def _opening(
-        self, params: dict[str, Any], version: int, *, declared: tuple[str, ...]
+        self, params: dict[str, Any], version: int, *, declared: tuple[str, ...], starts: bool
     ) -> tuple[pathlib.Path, tuple[mcp_roster.EditorEntry, ...]]:
         """Return the workspace and servers checked under the same config as authentication."""
-        cwd, cfg = self._repository(params)
+        cwd, cfg = self._repository(params, starts=starts)
         _check_editor_extras(params)
         servers = mcp_servers.for_session(params.get("mcpServers"), version, cfg, declared=declared)
         auth.for_config(cfg).require_ready()
         return cwd, servers
 
-    def _repository(self, params: dict[str, Any]) -> tuple[pathlib.Path, config_model.Config]:
+    def _repository(
+        self, params: dict[str, Any], *, starts: bool
+    ) -> tuple[pathlib.Path, config_model.Config]:
         """Return the request's repository and effective config.
 
         Args:
             params: The request's params.
+            starts: The request is for a new run, whose first prompt creates the repository
+                that a directory lacks under `[git].auto_init`.
 
         Returns:
             The cwd and its config.
@@ -282,7 +286,9 @@ class Sessions:
         cwd = _cwd(params)
         # This directory becomes the jail's.
         with self.git_under_config(cwd) as cfg:
-            refusal = preflight.git_repo_refusal(cwd)
+            refusal = preflight.git_repo_refusal(
+                cwd, auto_init=lambda: starts and cfg.git.auto_init
+            )
         if refusal is not None:
             raise rpc.RpcError(rpc.INVALID_PARAMS, refusal)
         return cwd, cfg
@@ -483,7 +489,7 @@ class Sessions:
                 flight, or the cursor is not one agent6 replays from.
         """
         replay = _replays(params)
-        cwd, servers = self._opening(params, version, declared=declared)
+        cwd, servers = self._opening(params, version, declared=declared, starts=False)
         session = self._recorded(cwd, params)
         state_dir = self.state_dir_for(session.cwd)
         saved = session.layout(state_dir)

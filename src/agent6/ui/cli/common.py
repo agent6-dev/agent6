@@ -138,6 +138,19 @@ def add_image_flag(parser: argparse.ArgumentParser, message: str) -> None:
     )
 
 
+def add_git_init_flag(parser: argparse.ArgumentParser) -> None:
+    """Add `--git-init`, which sets `[git].auto_init` for one start."""
+    parser.add_argument(
+        "--git-init",
+        action="store_true",
+        help=(
+            "In a directory outside every git repository, run `git init` and commit every file"
+            " there that no ignore rule excludes, as `initial commit`, before the session starts."
+            " Inside a repository, change nothing. Default: [git].auto_init."
+        ),
+    )
+
+
 def _add_budget_flags(parser: argparse.ArgumentParser) -> None:
     """Add the per-run `[budget]` override flags."""
     group = parser.add_argument_group("budget", "-1 removes a limit.")

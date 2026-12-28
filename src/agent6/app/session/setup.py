@@ -400,6 +400,7 @@ def load_session_config(
     sandbox_overrides: SandboxOverrides | None = None,
     model: str | kinds.SessionDriver | None = None,
     effort: kinds.EffortPick | None = None,
+    git_init: bool = False,
     sets_git_policy: bool = True,
 ) -> layer_data.EffectiveConfig:
     """Load the config a session starts or resumes under, the same way at every entry point.
@@ -416,6 +417,7 @@ def load_session_config(
         model: A typed `--model` selector, parsed once here, or a record's driver applied as is.
         effort: The reasoning effort this execution runs at; `inherit` takes the role's from the
             config, and None keeps the one of the record, of the picked role or of the config.
+        git_init: The `--git-init` flag, which sets `git.auto_init` for this start.
         sets_git_policy: Whether this process's git operations run under the config from here on;
             False for a check of the flags alone.
 
@@ -451,6 +453,9 @@ def load_session_config(
             for key, value in dataclasses.asdict(budget_overrides).items()
             if value is not None
         )
+    if git_init:
+        cfg = cfg.with_git_auto_init()
+        sources["git.auto_init"] = "flag"
     role = kinds.session_kind(mode).role
     undriven = cfg
     cfg, driven, effort_source = with_driver(cfg, role, envelope, model, effort)

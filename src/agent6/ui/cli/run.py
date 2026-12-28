@@ -21,6 +21,7 @@ from agent6 import directive, errors, kinds, paths, portable
 from agent6.app import frontend, preflight, run
 from agent6.app.parallel import children as app_children
 from agent6.app.session import setup as session_setup
+from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.sessions import event_log, id, ipc_steer
 from agent6.sessions import layout as sessions_layout
@@ -339,9 +340,23 @@ def _attach_images(  # noqa: PLR0911
 
 
 def _ended_before_start(
-    mode: kinds.ResumableMode, surface: directive.Surface, task: str
+    mode: kinds.ResumableMode,
+    surface: directive.Surface,
+    task: str,
+    *,
+    auto_init: Callable[[], bool],
 ) -> int | None:
-    """Return the exit code of a first task that starts no execution, or None to start it."""
+    """Return the exit code of a first task that starts no execution, or None to start it.
+
+    Args:
+        mode: `run`, `plan` or `ask`.
+        surface: Where the task was sent.
+        task: The task as typed.
+        auto_init: Says whether the start creates the repository its directory lacks.
+
+    Returns:
+        0 after `/help`, 2 after a refusal, None to start.
+    """
     if task.strip() == "/help":
         # As a composer's `/help` lists them, without the picks: this command line has their flags.
         rows = [r for r in directive.commands_for(surface) if directive.parse_pick(r.name) is None]
@@ -350,7 +365,7 @@ def _ended_before_start(
             print(f"  {row.name:<{width}}  {row.help}")
         return 0
     # The git wall first, so a scratch dir does not clear every other wall before hitting it.
-    if mode != "ask" and not preflight.require_git_repo(pathlib.Path.cwd()):
+    if mode != "ask" and not preflight.require_git_repo(pathlib.Path.cwd(), auto_init=auto_init):
         return 2
     # The operator's words, before image labels, `--file` text or a seed join them.
     if (problem := common.steer_problem(task, surface)) is not None:
@@ -383,6 +398,7 @@ def _cmd_run(
     model: str = "",
     effort: kinds.EffortSetting | None = None,
     images: Sequence[pathlib.Path] = (),
+    git_init: bool = False,
     budget_settled: Callable[[agent6_budget.BudgetTracker], None] = lambda _budget: None,
 ) -> int:
     """Adapt `agent6 run`, `plan` and `ask` argv and drive the lifecycle.
@@ -414,13 +430,23 @@ def _cmd_run(
         model: The `--model` selector.
         effort: The `--effort` value.
         images: The `--image` files, sent with the task.
+        git_init: The `--git-init` flag: `git.auto_init` for this start.
         budget_settled: Receives the execution's budget tracker once its spend is settled.
 
     Returns:
         The exit code; 2 on a refusal.
     """
     surface: directive.Surface = "start" if mode == "run" else "plan/ask"
-    if (ended := _ended_before_start(mode, surface, task)) is not None:
+
+    def auto_init() -> bool:
+        """Return whether this start creates the repository its directory lacks."""
+        if git_init:
+            return True
+        # The wall asks only where no `.git` is on the directory's path; the session's load follows.
+        loaded = layer.load_effective(pathlib.Path.cwd(), config_paths, preset=preset)
+        return loaded.config.git.auto_init
+
+    if (ended := _ended_before_start(mode, surface, task, auto_init=auto_init)) is not None:
         return ended
     if operator_task is None:
         operator_task = task
@@ -441,6 +467,7 @@ def _cmd_run(
             sandbox_overrides=sandbox_overrides,
             model=model,
             effort=effort,
+            git_init=git_init,
         )
         cfg, explicit_leaves = effective.config, effective.explicit_leaves
         try:
