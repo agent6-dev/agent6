@@ -29,7 +29,7 @@ agent6 model default        # choose the default model if you skipped the prompt
 
 `agent6 completions` installs tab completion for your shell.
 
-## Features
+## [Features][features]
 
 - **Sandbox:** commands run in a [sandbox](#security), and you set file and network access
 - **Web UI for desktop or mobile:** start and steer runs, read diffs, edit files, commit, and fetch pull requests
@@ -88,7 +88,7 @@ Other commands:
 
 To give a finished run more work, use `agent6 resume <id> --steer "next task"`.
 
-## Providers
+## [Providers][providers]
 
 - **API:** Use `agent6 connect` for Anthropic or any OpenAI-compatible endpoint, including OpenAI, OpenRouter, Ollama, vLLM, llama.cpp, and LM Studio.
 - **Other options:** Use the Responses API (`providers.<name>.backend = "responses"`) or sign in at a [configured OAuth issuer][oauth].
@@ -136,9 +136,11 @@ On Ubuntu, `full` under Docker also needs the host to allow the jail launcher to
 [budgets]: https://agent6.dev/config/#budget
 [cli-demo]: https://agent6.dev/screenshots/out/hero-cli.gif "A run fixes a failing test and reads its score, the count of passing tests"
 [configuration]: https://agent6.dev/config/
+[features]: https://agent6.dev/#features
 [installation]: https://agent6.dev/installation/
 [mcp]: https://agent6.dev/mcp/
 [oauth]: https://agent6.dev/config/#configured-oauth
+[providers]: https://agent6.dev/providers/
 [security]: https://agent6.dev/security/
 [skills]: https://agent6.dev/config/#skills
 [state-machines]: https://agent6.dev/state-machines/
