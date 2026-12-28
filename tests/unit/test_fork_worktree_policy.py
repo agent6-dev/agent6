@@ -18,6 +18,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import jail_launcher
 from agent6.tools import policy as tools_policy
 from agent6.vcs.git import worktree_ops
+from tests import linked_worktree_env
 
 
 def _repo_and_worktree(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -60,12 +61,12 @@ def test_the_recorded_git_dir_is_granted_read_only(tmp_path: pathlib.Path) -> No
 
 
 @pytest.mark.parametrize("protect_git", ["auto", "on", "off"])
-def test_a_write_grant_inside_the_recorded_git_dir_refuses_the_start(
+def test_a_write_grant_inside_the_git_dir_refuses_the_start(
     tmp_path: pathlib.Path, protect_git: str
 ) -> None:
     """The jail protects paths under the workspace only, so such a grant is refused, not covered."""
     repo, worktree = _repo_and_worktree(tmp_path)
-    git_dir = repo / ".git"
+    git_dir = (repo / ".git").resolve()
     admin = git_dir / "worktrees" / worktree.name
     cfg = config_model.Config.model_validate(
         {
@@ -77,8 +78,10 @@ def test_a_write_grant_inside_the_recorded_git_dir_refuses_the_start(
         }
     )
     refusal = confine.check_write_grants_outside_git_dir(cfg, worktree, git_dir)
-    assert refusal is not None and str(admin) in refusal and str(git_dir) in refusal
-    assert confine.check_write_grants_outside_git_dir(cfg, worktree, None) is None
+    assert refusal == linked_worktree_env.refused(admin, git_dir)
+    # A start with no recorded dir finds the checkout's, and finds none outside a linked worktree.
+    assert confine.check_write_grants_outside_git_dir(cfg, worktree, None) == refusal
+    assert confine.check_write_grants_outside_git_dir(cfg, tmp_path, None) is None
     policy = tools_policy.jail_policy(worktree, cfg, "full", ("true",), worktree_git_dir=git_dir)
     assert git_dir not in policy.extra_protect_paths
 
