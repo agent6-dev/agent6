@@ -312,7 +312,7 @@ Sessions live in `<state-dir>/sessions/<bucket>/<session-id>/`.
 
 - **External effects can repeat.** A crash after an effect but before its step reaches disk makes resume run the step again.
 - If HEAD lacks work on the machine's chain or branch, `--restart` refuses, leaves the instance in place and names the merge and discard commands.
-- [Command results and cleanup](formats.md#executionjobs) are separate from workflow terminal status.
+- [Command results and cleanup](formats.md#executionjobs) are separate from the machine's terminal status.
 
 ## Events
 
