@@ -529,6 +529,7 @@ def build_harness(
         standing_goal=inputs.standing_goal,
         interactive=inputs.interactive and mode == "run",
         initial_pins=inputs.pins,
+        task_images=inputs.task_images,
         max_turns=cfg.harness.max_turns,
         dispatcher=tools.dispatcher,
         prompts=inputs.prompts,

@@ -7,6 +7,7 @@ The tests drive the command line against one scripted endpoint, which records ea
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 from typing import Any
@@ -34,6 +35,18 @@ _PLAN = "source-plan-AAA111"  # the plan `_seed_source` writes, with the step `1
 _PLAN_WORDS = "Execute the prepared plan: source plan"  # the words of a run of that plan
 _PLAN_BLOCK = f'<plan id="{_PLAN}">\n# Plan: source plan\n\n1. Do it.\n\n</plan>'
 _SEED = "source-run-AAA111"
+
+
+def _digest(shade: int) -> str:
+    """Return the SHA-256 of the image `operator_images.png(shade)`."""
+    return hashlib.sha256(operator_images.png(shade)).hexdigest()
+
+
+def _label(shade: int = 0) -> str:
+    """Return the label that stands in a message for the image `operator_images.png(shade)`."""
+    size = len(operator_images.png(shade))
+    ref = operator_input.ImageRef(media_type="image/png", byte_size=size, sha256=_digest(shade))
+    return f"[{ref.label()}]"
 
 
 def _undo(repo: pathlib.Path, session_id: str, text: str) -> str:  # noqa: F811
@@ -321,6 +334,55 @@ def test_the_record_of_the_new_message_reaches_the_start(
     (start,) = _starts(fork)
     assert (start["type"], start["message_id"]) == ("session.start", "m-2")
     assert start.get("images", []) == [image.model_dump() for image in images]
+
+
+@pytest.mark.parametrize(
+    ("words", "attached", "sent"),
+    [
+        (f"{_NEW}\n\n{_label()}", None, [0]),
+        (f"Compare {_label()} with the page", None, [0]),
+        (_NEW, None, []),
+        (f"{_NEW}\n\n{_label()}", 1, [0, 1]),
+        (f"{_NEW}\n\n{_label()}", 0, [0]),
+    ],
+    ids=[
+        "its label at the end",
+        "its label in a sentence",
+        "no label",
+        "another image attached",
+        "the same image attached",
+    ],
+)
+def test_the_image_of_the_message_taken_back_goes_where_its_label_stays(
+    endpoint: driver_change.Endpoint,  # noqa: F811
+    repo: pathlib.Path,  # noqa: F811
+    tmp_path: pathlib.Path,
+    words: str,
+    attached: int | None,
+    sent: list[int],
+) -> None:
+    """The text `/undo` returns names the image, and a resend of that text sent no image."""
+    path = tmp_path / "shot.png"
+    path.write_bytes(operator_images.png())
+    text = f"{_OLD}\n\n{_label()}"
+    first, fork = _undone_start(endpoint, repo, text, "run", "--image", str(path), _OLD)
+    assert json.dumps(first).count("data:image/png;base64,") == 1
+    if attached is not None:
+        # As a front-end sends an image with the new message: stored, then named by its record.
+        directory = roles.directory(fork)
+        message = operator_input.OperatorInput(
+            parts=(words, operator_images.stored(directory, attached))
+        )
+        ipc_steer.write_launch_input(directory, message, follow_up=True)
+        words = message.text
+
+    request = _first_request(endpoint, "resume", fork, "--steer", words)
+
+    assert _said(request).startswith(f"TASK:\n{words}\n\n")
+    assert json.dumps(request).count("data:image/png;base64,") == len(sent)
+    (start,) = _starts(fork)
+    assert start["user_task"] == words
+    assert [image["sha256"] for image in start.get("images", [])] == list(map(_digest, sent))
 
 
 def test_an_ordinary_fork_of_the_first_turn_adds_its_steer_to_the_task(

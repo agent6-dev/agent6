@@ -80,6 +80,7 @@ depends_on = [
   "agent6.models.registry",
   "agent6.models.validate",
   "agent6.net_safety",
+  "agent6.operator_input",  # a resume hands the start the images of an undone first message
   "agent6.pack",
   "agent6.path_safety",
   "agent6.paths",

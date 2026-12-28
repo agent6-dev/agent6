@@ -15,7 +15,7 @@ import pathlib
 import uuid
 from collections.abc import Callable
 
-from agent6 import budget, kinds, unicode_text
+from agent6 import budget, kinds, operator_input, unicode_text
 from agent6.app import (
     execution,
     execution_finish,
@@ -109,6 +109,7 @@ def resume_inputs(
     config_paths: tuple[pathlib.Path, ...],
     steer: str,
     task: str | None,
+    task_images: tuple[operator_input.ImageRef, ...],
     interactive: bool,
     budget_overrides: session_setup.BudgetOverrides | None,
     sandbox_overrides: session_setup.SandboxOverrides | None,
@@ -128,6 +129,7 @@ def resume_inputs(
         steer: The `--steer` text.
         task: The task the session starts over on, composed from `steer`; None continues the
             snapshot.
+        task_images: The images of the undone first message that go with `task`.
         interactive: Whether `-i` was given, or the question was typed at `ask>`.
         budget_overrides: The budget flags.
         sandbox_overrides: The sandbox flags.
@@ -159,6 +161,7 @@ def resume_inputs(
         interactive=interactive,
         task=task,
         operator_task=steer if task is not None else None,
+        task_images=task_images,
         pins=snapshot.pins if task is not None else (),
         gate=functools.partial(
             replay_gate,
@@ -344,12 +347,13 @@ def resume_task(
                 target.cwd, layout, target.manifest, chain, start.identity, reporter=reporter
             )
             task = resume_record.new_opening(target, snapshot, steer, merge_from=merge_from)
+            task_images: tuple[operator_input.ImageRef, ...] = ()
             if task is None:
                 resume_record.queue_resume_steer(
                     layout, steer, allow_task=allow_task, reporter=reporter
                 )
             else:
-                resume_record.drop_opening(target, steer)
+                task_images = resume_record.drop_opening(target, snapshot, steer)
             resume_setup.stamp_resume(
                 target,
                 start,
@@ -374,6 +378,7 @@ def resume_task(
                     config_paths=config_paths,
                     steer=steer,
                     task=task,
+                    task_images=task_images,
                     interactive=interactive,
                     budget_overrides=budget_overrides,
                     sandbox_overrides=sandbox_overrides,

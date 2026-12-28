@@ -97,6 +97,8 @@ class Harness:
         media_rejections: The media each route refused in this execution.
         initial_pins: Pins seeded before the first turn (a child inherits the parent's);
             fresh runs only, a resume restores pins from the snapshot.
+        task_images: The operator's images that go with the task of `run`, before those that
+            the task's launch record names.
         resume_state_path: Where the provider-agnostic resume snapshot is written before
             every model call; None writes none.
         merged_in: A branch merged into the run's chain before this execution, with the
@@ -152,6 +154,7 @@ class Harness:
     )
     media_rejections: provider_call.MediaRejections = dataclasses.field(default_factory=dict)
     initial_pins: Sequence[str] = ()
+    task_images: tuple[operator_input.ImageRef, ...] = ()
     resume_state_path: pathlib.Path | None = None
     operator_edits: Sequence[str] = ()
     merged_in: commit_data.ChainMerge | None = None
@@ -217,7 +220,7 @@ class Harness:
             if self.session_dir is not None and self.contract is None
             else operator_input.OperatorInput()
         )
-        images = launch.images
+        images = (*self.task_images, *launch.images)
         start = journal.SessionStart(
             session_id=self.session_id,
             user_task=operator_task,

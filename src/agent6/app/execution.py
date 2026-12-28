@@ -19,7 +19,16 @@ import sys
 from collections.abc import Callable
 
 from agent6 import budget as agent6_budget
-from agent6 import budget_summary, directive, errors, kinds, pack, paths, review_records
+from agent6 import (
+    budget_summary,
+    directive,
+    errors,
+    kinds,
+    operator_input,
+    pack,
+    paths,
+    review_records,
+)
 from agent6.app import (
     conversation_state,
     execution_finish,
@@ -80,6 +89,8 @@ class ExecutionInputs:
             first message; None resumes the snapshot.
         effective: The config origins before execution policy.
         operator_task: The words before composition; None means `task` is uncomposed.
+        task_images: The images of an undone first message that go with the `task` replacing
+            it, before those that the task's launch record names.
         gate: The gate step: a fresh execution infers one, a resumed one reuses the snapshot's;
             both drop an unrunnable gate and pin the result. Runs once the budget exists.
         chain_branch: The chain the execution's commits advance.
@@ -134,6 +145,7 @@ class ExecutionInputs:
     resolved_skills: skills.ResolvedSkills | None = None
     announced_plans: frozenset[kinds.ModelRoute] = frozenset()
     operator_task: str | None = None
+    task_images: tuple[operator_input.ImageRef, ...] = ()
     effective: layer_data.EffectiveConfig | None = None
     budget_overrides: session_setup.BudgetOverrides | None = None
     sandbox_overrides: session_setup.SandboxOverrides | None = None

@@ -10,7 +10,7 @@ import json
 import pathlib
 import shutil
 
-from agent6 import __version__, directive, errors, json_shape, kinds, task_text
+from agent6 import __version__, directive, errors, json_shape, kinds, operator_input, task_text
 from agent6.app import (
     fork_worktrees,
     preflight,
@@ -23,7 +23,7 @@ from agent6.app.parallel import resume as child_resume
 from agent6.app.session import prepare as session_prepare
 from agent6.config import model as config_model
 from agent6.graph import storage
-from agent6.harness import loop_snapshot
+from agent6.harness import loop_conversation, loop_snapshot
 from agent6.sessions import child_dispatch, id, ipc, ipc_requests, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
@@ -484,18 +484,32 @@ def new_opening(
     return before + steer + plan + rest if found else steer
 
 
-def drop_opening(target: ResumeTarget, steer: str) -> None:
+def drop_opening(
+    target: ResumeTarget, snapshot: loop_snapshot.SessionSnapshot, steer: str
+) -> tuple[operator_input.ImageRef, ...]:
     """Hand the new first message to the start, then delete the state that holds the undone one.
 
     Args:
         target: The session.
+        snapshot: The run's last snapshot, which names the images of the message taken back.
         steer: The `--steer` text.
+
+    Returns:
+        The images of the message taken back whose labels stand in `steer`, each image once; an
+        image that the launch record of the new message names is left out.
     """
     layout = target.layout
     # A front-end recorded the message as a steer; a start takes its images and its id as a task's.
     launch = ipc_steer.take_launch_input(layout.session_dir, steer, follow_up=True)
     if launch.images or launch.message_id:
         ipc_steer.write_launch_input(layout.session_dir, launch)
+    recorded = {image.sha256 for image in launch.images}
+    # Returned, not recorded: no record's text equals words with a label inside a sentence.
+    kept = {
+        image.sha256: image
+        for image in loop_conversation.referenced_images(snapshot.messages)
+        if f"[{image.label()}]" in steer and image.sha256 not in recorded
+    }
     with contextlib.suppress(FileNotFoundError):
         shutil.rmtree(layout.graph_dir)
     # The snapshot goes last: without it nothing resumes the session until its new first turn.
@@ -506,6 +520,7 @@ def drop_opening(target: ResumeTarget, steer: str) -> None:
         target.snapshot_path,
     ):
         path.unlink(missing_ok=True)
+    return tuple(kept.values())
 
 
 def _older_shape(target: ResumeTarget, what: str, fields: str) -> str:
