@@ -57,11 +57,17 @@ if TYPE_CHECKING:
 
 # The tool calls the inline table shows; the RowSelected handler maps rows through the same window.
 _TOOL_TABLE_ROWS = 20
+_TOOL_MARK = {None: "…", True: "✓", False: "✗"}
 
 # Below this terminal height the dashboard is compact.
 _COMPACT_ROWS = 28
 _PANE_ROWS = ("head", "tools", "body")
 _PANE_MIN = 4  # Two content lines inside the frame.
+
+
+def _tool_verdict(call: records.ToolCallView) -> bool | None:
+    """Return the handler verdict, counting a nonzero command exit as a failure."""
+    return call.ok and call.exit_code in (None, 0)
 
 
 class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.Screen[None]):
@@ -576,7 +582,9 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
         if 0 <= event.cursor_row < len(window):
             tc = window[event.cursor_row]
             self.app.push_screen(
-                modals.ToolCallDetailModal(tc.name, tc.ok, tc.args_detail, tc.result_summary)
+                modals.ToolCallDetailModal(
+                    tc.name, _tool_verdict(tc), tc.args_detail, tc.result_summary
+                )
             )
 
     def on_tree_node_selected(self, event: textual_widgets.Tree.NodeSelected[str | None]) -> None:
@@ -607,8 +615,7 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             calls = f"{s.tool_count} tool call{'' if s.tool_count == 1 else 's'}"
             if s.tool_calls:
                 last = s.tool_calls[-1]
-                ok = "…" if last.ok is None else ("✓" if last.ok else "✗")
-                calls += f" · last {last.name} {ok}"
+                calls += f" · last {last.name} {_TOOL_MARK[_tool_verdict(last)]}"
             folded = rich_text.Text(f"{calls} · Tab unfolds a pane")
             width = self.query_one("#top", dashboard_header.RunHeader).content_size.width
             folded.truncate(width or 200, overflow="ellipsis")
@@ -718,11 +725,10 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
             table.clear()
             self._visible_tools = tuple(tools[-_TOOL_TABLE_ROWS:])
             for tc in self._visible_tools:
-                ok = "…" if tc.ok is None else ("✓" if tc.ok else "✗")
                 table.add_row(
                     rich_text.Text(tc.name),
                     rich_text.Text(format.clip_cell(tc.args_preview, 90)),
-                    ok,
+                    _TOOL_MARK[_tool_verdict(tc)],
                     rich_text.Text(format.clip_cell(tc.result_summary, 40)),
                 )
             if table.row_count:

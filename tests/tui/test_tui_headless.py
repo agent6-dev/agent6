@@ -478,6 +478,65 @@ def test_tools_table_shows_the_call_in_flight(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(
+    ("name", "ok", "exit_code", "summary", "verdict"),
+    [
+        ("run_verify_command", True, 1, "exit=1 in 1.2s", "✗ failed"),
+        ("run_verify_command", True, 0, "exit=0 in 1.2s", "✓ ok"),
+        ("run_command", True, -15, "terminated by signal 15", "✗ failed"),
+        ("run_command", False, None, "approval denied", "✗ failed"),
+        ("run_command", None, None, "", "… in flight"),
+        ("run_command", True, None, "still running as bg1 after 1.2s", "✓ ok"),
+        ("read_file", True, None, "read exit=1.txt", "✓ ok"),
+    ],
+)
+def test_dashboard_tool_verdict_includes_the_command_exit(
+    tmp_path: pathlib.Path,
+    name: str,
+    ok: bool | None,
+    exit_code: int | None,
+    summary: str,
+    verdict: str,
+) -> None:
+    """The table, last call and detail showed a check mark beside a failed command."""
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path)
+        async with app.run_test(size=(100, 24)) as pilot:
+            await _show_dashboard(pilot)
+            app._handle_event(_ev(type="tool.call", name=name, call_id=1, args_preview={}))
+            if ok is not None:
+                app._handle_event(
+                    _ev(
+                        type="tool.result",
+                        name=name,
+                        call_id=1,
+                        ok=ok,
+                        exit_code=exit_code,
+                        summary=summary,
+                    )
+                )
+            app._tick()
+            call = app.state.tool_calls[-1]
+            assert call.ok is ok and call.exit_code == exit_code
+            table = app._dash.query_one("#tools", widgets.DataTable)
+            table.focus()
+            await _settle_focus(pilot, table)
+            row = table.get_row_at(0)
+            last = str(app._dash.query_one("#summary", widgets.Static).content)
+            await pilot.press("enter")
+            assert isinstance(app.screen, modals.ToolCallDetailModal)
+            header = str(app.screen.query_one("#toolcall-box Static", widgets.Static).content)
+            assert row[2] == verdict[0] and str(row[3]) == summary
+            assert f"last {name} {verdict[0]}" in last
+            assert header.endswith(verdict)
+            assert app.screen.query_one("#tc-summary", widgets.TextArea).text == (
+                summary or "(no summary)"
+            )
+
+    asyncio.run(scenario())
+
+
 def test_tools_table_maximizes_to_full_height(tmp_path: pathlib.Path) -> None:
     """`f` on the focused tool table fills the screen, not its 20% resting height."""
     (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
