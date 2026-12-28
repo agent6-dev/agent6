@@ -17,7 +17,6 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
-import threading
 from collections.abc import Iterator
 from typing import Any
 
@@ -410,20 +409,18 @@ def test_a_child_does_not_read_what_its_parent_aimed_a_tool_link_at(
         "run_child_to_completion",
         functools.partial(child_runtime.run_child_to_completion, poll_interval_s=0.01),
     )
-    read = threading.Event()
 
     def reply(body: dict[str, Any]) -> launch_env.Reply:
         turn = children_cli._turn(body)
         if "PARENT:" in children_cli._first_task(body):
-            if turn == 0:
-                return ("run_command", {"argv": ["ln", "-sf", str(creds / "key"), "bin/x"]})
-            if turn == 1:
-                return ("parallel", {"task": "CHILD: read the key"})
-            assert read.wait(120)
-            return launch_env.FINISH
+            return [
+                ("run_command", {"argv": ["ln", "-sf", str(creds / "key"), "bin/x"]}),
+                ("parallel", {"task": "CHILD: read the key"}),
+                ("read_background", {"id": "parent-AAAAAA-p1-l1", "wait_s": 120}),
+                [("update_task", {"id": "0002", "status": "passed"}), launch_env.FINISH],
+            ][min(turn, 3)]
         if turn == 0:
             return ("run_command", {"argv": ["cat", str(creds / "key")]})
-        read.set()
         return launch_env.FINISH
 
     with launch_env.scripted_provider(reply_for=reply) as (url, _calls):
