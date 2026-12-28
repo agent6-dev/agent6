@@ -101,6 +101,14 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
     assert "chowns new files" not in text
 
 
+_COMMAND_APPROVAL = (
+    "In a writable workspace, agent6 asks before running commands even if sandbox.run_commands"
+    " is `allow` or `auto`.",
+    "--auto-approve skips command prompts for this invocation without changing workspace"
+    " protection.",
+)
+
+
 @pytest.mark.parametrize(
     ("command", "phrases"),
     [
@@ -118,22 +126,8 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
         (("web",), ("non-loopback `--host`", "a non-loopback `[web].host` needs")),
         (("run",), ("Without a terminal the run continues in CLI mode", "cannot be used with -i")),
         (("plan", "run"), ("Without a terminal the plan continues in CLI mode",)),
-        (
-            ("plan",),
-            (
-                "A planning session asks before running commands even when the config approves"
-                " them, unless sandbox.protect_workspace keeps the workspace read-only to them;"
-                " --auto-approve approves them for this invocation.",
-            ),
-        ),
-        (
-            ("ask",),
-            (
-                "An ask asks before running commands even when the config approves them, unless"
-                " sandbox.protect_workspace keeps the workspace read-only to them; --auto-approve"
-                " approves them for this invocation.",
-            ),
-        ),
+        (("plan",), _COMMAND_APPROVAL),
+        (("ask", "query"), _COMMAND_APPROVAL),
         (
             ("sessions", "compare"),
             ("[harness.parallel].judges rank their changes", "with no ranking from a judge"),
@@ -233,6 +227,20 @@ def test_the_command_list_is_grouped_and_complete() -> None:
         "tools: mcp"
     )
     assert sorted(name for name in entries if not name.endswith(":")) == sorted(action.choices)
+
+
+@pytest.mark.parametrize("command", ["ask", "plan"])
+def test_root_help_qualifies_workspace_writes(
+    monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """The read-only exception must reach each summary, not just the command's own help."""
+    monkeypatch.setenv("COLUMNS", "10000")
+    lines = cli_parser.build_parser().format_help().splitlines()
+    entry = next(line for line in lines if line.lstrip().startswith(f"{command} "))
+    assert (
+        "without edit tools or automatic commits; approved commands can change workspace files"
+        " unless sandbox.protect_workspace keeps the workspace read-only."
+    ) in entry
 
 
 def test_sessions_help_follows_the_order_of_work() -> None:

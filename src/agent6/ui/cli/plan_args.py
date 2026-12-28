@@ -11,6 +11,15 @@ from agent6 import directive
 from agent6.config import model
 from agent6.ui.cli import common, completers, run_args
 
+_COMMAND_LIMITS = (
+    "without edit tools or automatic commits; approved commands can change workspace files"
+    " unless sandbox.protect_workspace keeps the workspace read-only."
+    " In a writable workspace, agent6 asks before running commands even if sandbox.run_commands"
+    " is `allow` or `auto`."
+    " --auto-approve skips command prompts for this invocation without changing workspace"
+    " protection."
+)
+
 
 def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add `plan` with its `run`, `show` and `edit` verbs."""
@@ -18,12 +27,9 @@ def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
         sub,
         "plan",
         help=(
-            "Write a plan to plan.md without edit tools or automatic commits; approved commands"
-            " can still modify files. A planning session asks before running commands even when"
-            " the config approves them, unless sandbox.protect_workspace keeps the workspace"
-            " read-only to them; --auto-approve approves them for this invocation. Execute"
-            " the plan with `agent6 run --from ID`; read or edit it with `agent6 plan show ID`"
-            " or `agent6 plan edit ID`."
+            f"Write a plan to plan.md {_COMMAND_LIMITS}"
+            " Execute the plan with `agent6 run --from ID`; read or edit it with"
+            " `agent6 plan show ID` or `agent6 plan edit ID`."
         ),
     )
     # `run` is the default verb, so `plan "fix the bug"` and `plan run "fix the bug"` are the same.
@@ -88,11 +94,9 @@ def _add_ask_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         sub,
         "ask",
         help=(
-            "Ask for a prose answer without edit tools or automatic commits; approved commands"
-            " can still modify files. No repository is required. On a foreground terminal, bare"
-            " `agent6 ask` starts a conversation. An ask asks before running commands even when"
-            " the config approves them, unless sandbox.protect_workspace keeps the workspace"
-            " read-only to them; --auto-approve approves them for this invocation."
+            f"Ask for a prose answer {_COMMAND_LIMITS}"
+            " On a foreground terminal, bare `agent6 ask` starts a conversation."
+            " No repository is required."
         ),
     )
     # `query` is the default verb, so `ask "why ..."` and `ask query "why ..."` are the same.
