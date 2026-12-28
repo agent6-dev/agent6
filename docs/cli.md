@@ -107,7 +107,7 @@ Repeat either flag for more files.
 
 ```sh
 agent6 attach                 # follow live, --raw for events, --tui full screen, --json one snapshot
-agent6 steer ID "focus on X"  # queue an instruction, --now interrupts the current call
+agent6 steer ID "focus on X"  # queue an instruction, --now interrupts the model call or moves the running command to the background
 agent6 steer ID /compact      # restart with a summary
 agent6 steer ID /clear        # restart without one before the next call
 agent6 stop ID                # stop now, signal only a dedicated worker (--all for every live session of this repository)

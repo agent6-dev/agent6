@@ -57,7 +57,7 @@ def test_steer_queues_for_a_live_run(
 
     assert entry.main(["steer", "tiny-run", "wrap up", "--now"]) == 0
     out = capsys.readouterr().out
-    assert "interrupting the call in flight" in out
+    assert "interrupting the model call or moving the running command to the background" in out
     assert ipc_steer.steer_interrupt_pending(d)
     assert ipc_steer.take_steer_answer(d) == "wrap up"
 

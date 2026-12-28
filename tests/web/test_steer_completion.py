@@ -21,7 +21,8 @@ def test_the_served_page_offers_the_registered_commands_for_each_composer() -> N
         mode: [
             [
                 c.name,
-                "interrupt the current call: Ctrl+Enter with plain text"
+                "interrupt the model call, or move the running command to the background:"
+                " Ctrl+Enter with plain text"
                 if c.name == "/now"
                 else c.help,
                 c.completes,

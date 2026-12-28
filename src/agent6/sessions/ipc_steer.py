@@ -82,7 +82,8 @@ class QueuedSteer(pydantic.BaseModel, frozen=True, extra="forbid"):
 
     Attributes:
         text: The instruction.
-        now: Whether it interrupts the in-flight call once it is the one in the slot.
+        now: Whether it interrupts the in-flight model call or moves the running command to the
+            background once it is the one in the slot.
         findings: The review findings a Fix steer carries, re-checked before delivery.
         images: The images the operator sent with the instruction, stored in the session's
             attachments.
@@ -254,7 +255,8 @@ def request_steer(session_dir: pathlib.Path, *, now: bool = False) -> bool:
 
     Args:
         session_dir: The session directory.
-        now: Write the urgency into the marker, so the loop aborts the in-flight model call.
+        now: Write the urgency into the marker: it aborts the in-flight model call, or moves
+            the running command to the background.
 
     Returns:
         Whether the marker landed.
@@ -300,7 +302,8 @@ def steer_interrupt_pending(session_dir: pathlib.Path) -> bool:
     """Return whether a pending steer carries the `now` urgency.
 
     Only this aborts an in-flight model call; a plain steer waits for the boundary, since
-    aborting wastes the streamed tokens and the step's partial work.
+    aborting wastes the streamed tokens and the step's partial work. With an instruction in
+    the slot, it also moves the running command to the background.
 
     Args:
         session_dir: The session directory.
@@ -335,7 +338,8 @@ def submit_steer(
     Args:
         session_dir: The session directory.
         text: The instruction.
-        now: Abort the in-flight model call to take it.
+        now: Abort the in-flight model call, or move the running command to the background, to
+            take it.
         findings: The review findings a Fix steer carries.
         images: The images sent with the instruction, stored in the session's attachments.
         message_id: The id the front-end gave the instruction, journaled with it.

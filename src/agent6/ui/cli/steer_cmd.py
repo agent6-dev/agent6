@@ -54,7 +54,8 @@ def _cmd_steer(
     Args:
         target: The session id or prefix.
         text: The line, as typed in a composer; `/stop` stops the session.
-        now: Interrupt the current call instead of waiting for a boundary.
+        now: Interrupt the model call or move the running command to the background, instead
+            of waiting for a boundary.
         config_paths: The invocation's `--config`, for a `/btw` and a `/parallel` spec.
 
     Returns:

@@ -238,7 +238,8 @@ def test_the_composer_names_no_question_a_steer_does_not_wait_behind(
         "steer queued behind 1 other; not yet delivered",
     ]
     assert directive_actions.submit_composer_line(tmp_path, "/now c")[1] == (
-        "steering now, interrupting the call in flight; the steer that waited follows it"
+        "steering now, interrupting the model call or moving the running command to the background;"
+        " the steer that waited follows it"
     )
 
 

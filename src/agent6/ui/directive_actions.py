@@ -3,10 +3,10 @@
 """Act on a composer line: a directive beside the run, or the steer it is.
 
 `/btw`, `/task`, `/standing`, `/metric`, `/model`, `/effort`, `/retire`, `/compact`, `/clear`
-and `/stop ID` never reach the model as a message. `/now` is a steer that interrupts the call
-in flight. Every entry point that takes a typed line routes it through here, so
-the same words do the same thing wherever they are typed. `/pin`, `/parallel`
-and `/review` are steers the loop parses itself; one it would refuse is not sent.
+and `/stop ID` never reach the model as a message. `/now` is a steer that interrupts the model
+call or moves the running command to the background. Every entry point that takes a typed line
+routes it through here, so the same words do the same thing wherever they are typed. `/pin`,
+`/parallel` and `/review` are steers the loop parses itself; one it would refuse is not sent.
 """
 
 from __future__ import annotations
@@ -485,8 +485,9 @@ def submit_composer_line(
     if stop:
         said = f"{session_dir.name} stop requested"
     elif now and not asked:
-        said = "steering now, interrupting the call in flight" + (
-            "; the steer that waited follows it" if ahead else ""
+        said = (
+            "steering now, interrupting the model call or moving the running command to the"
+            " background" + ("; the steer that waited follows it" if ahead else "")
         )
     else:
         behind = ["a waiting question"] if asked else []

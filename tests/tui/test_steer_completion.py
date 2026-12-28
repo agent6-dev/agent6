@@ -27,7 +27,8 @@ def test_each_composer_offers_its_registered_rows() -> None:
         rows = dict(composer.steer_completion_rows("/", mode=mode))
         for c in directive.commands_for(mode):
             assert rows.pop(c.name) == (
-                "interrupt the current call: /now <text>, then Enter"
+                "interrupt the model call, or move the running command to the background:"
+                " /now <text>, then Enter"
                 if c.name == "/now"
                 else c.help
             )
