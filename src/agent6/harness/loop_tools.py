@@ -97,9 +97,14 @@ def _dispatch(
         call.name.startswith(mcp_catalog.MCP_TOOL_PREFIX)
         or call.name == schema.MCPSearchInput.TOOL_NAME
     ):
-        return harness.dispatcher.dispatch(
+        loaded_before = len(state.mcp.loaded)
+        result = harness.dispatcher.dispatch(
             call.name, call.input, origin=origin, mcp=state.mcp, media_budget=media_budget
         )
+        # An exact name can appear in the result again without loading a new definition.
+        if isinstance(result, results.MCPSearchResult) and len(state.mcp.loaded) > loaded_before:
+            state.spiral.call_streak = 1
+        return result
     started, asked_before = time.monotonic(), harness.dispatcher.operator_wait_s
     result = harness.dispatcher.dispatch(call.name, call.input, origin=origin)
     if call.name == schema.ReadBackgroundInput.TOOL_NAME:

@@ -114,6 +114,30 @@ def test_search_changes_only_the_next_request(tmp_path: pathlib.Path) -> None:
     assert "MCP tool not offered in this request" in str(second["messages"])
 
 
+@pytest.mark.parametrize(("query", "pages"), [("worksheet", 8), (_NAME, 1)])
+def test_only_new_loads_restart_the_loop_guard(
+    tmp_path: pathlib.Path, query: str, pages: int
+) -> None:
+    """Paging advances, but empty pages and repeats of an exact name still count."""
+    cfg = config_model.Config.model_validate({"harness": {"loop_guard_kill_threshold": 4}})
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": _listing()}})
+        with contextlib.closing(mcp_client.MCPManager.start([peer.spec])) as manager:
+            d = dispatch.ToolDispatcher(root=tmp_path, config=cfg, mcp_manager=manager)
+            worker = mock.Mock()
+            worker.call.side_effect = [
+                test_harness._tool_resp(_SEARCH, {"query": query}, tool_id=str(i))
+                for i in range(12)
+            ]
+            wf = test_harness._wf(config=cfg, dispatcher=d, provider=worker, max_turns=12)
+            result = wf.run("Find the worksheet tools.")
+            assert result.reason == "loop_guard_killed"
+            assert result.tool_calls == pages + 3
+            calls = worker.call.call_args_list
+            assert '<harness topic="loop">' not in str(calls[-2].kwargs["messages"])
+            assert '<harness topic="loop">' in str(calls[-1].kwargs["messages"])
+
+
 def test_a_fresh_child_does_not_inherit_a_load(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
