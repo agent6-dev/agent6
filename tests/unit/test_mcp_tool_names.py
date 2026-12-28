@@ -97,14 +97,10 @@ def test_a_call_without_an_offer_is_refused_before_approval(tmp_path: pathlib.Pa
         narrow = mcp_search.State()
         tools = toolset.tool_definitions(d, mode="machine", mcp=narrow)
         assert not any(t.name.startswith("mcp_") for t in tools)
-        refusals = {
-            "mcp__s__item": "MCP tool not offered in this request",
-            "mcp_tool_search": "not available (mcp_tool_search was not offered in this request)",
-        }
-        for state, (name, refusal) in itertools.product((narrow, None), refusals.items()):
+        for state, name in itertools.product((narrow, None), ("mcp__s__item", "mcp_tool_search")):
             with pytest.raises(tool_errors.ToolError) as caught:
                 d.dispatch(name, {"query": "item"}, mcp=state)
-            assert str(caught.value) == refusal
+            assert str(caught.value) == f"not available ({name} was not offered in this request)"
         assert not asked
         d.dispatch("mcp__s__item", {}, mcp=harness_env.mcp_offer(d))
         assert len(asked) == 1
@@ -247,15 +243,17 @@ def test_search_does_not_call_or_approve_a_tool(
             assert first[-1].name == "mcp_tool_search"
             before = peer.methods
             assert before.count("tools/list") == 1
-            with pytest.raises(
-                tool_errors.ToolError, match=r"^MCP tool not offered in this request$"
-            ):
+            refusal = (
+                f"not available ({name} was not offered in this request); "
+                "mcp_tool_search with this exact name loads it for the next request"
+            )
+            with pytest.raises(tool_errors.ToolError) as caught:
                 d.dispatch(name, args, mcp=state)
+            assert str(caught.value) == refusal
             assert search("add") == [name]
-            with pytest.raises(
-                tool_errors.ToolError, match=r"^MCP tool not offered in this request$"
-            ):
+            with pytest.raises(tool_errors.ToolError) as caught:
                 d.dispatch(name, args, mcp=state)
+            assert str(caught.value) == refusal
             assert peer.methods == before and not asked
             assert toolset.tool_definitions(d, mode=mode, mcp=state)[-1].name == name
             d.dispatch(name, args, mcp=state)
@@ -297,8 +295,9 @@ def test_a_refresh_during_approval_cannot_reassign_the_offered_name(tmp_path: pa
             toolset.tool_definitions(d, mcp=state)
             d.dispatch("mcp_tool_search", {"query": "a_b"}, mcp=state)
             assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp__s__a_b"
-            with pytest.raises(tool_errors.ToolError, match="MCP tool not offered"):
+            with pytest.raises(tool_errors.ToolError) as caught:
                 d.dispatch("mcp__s__a_b", {"a": 3, "b": 7}, mcp=state)
+            assert str(caught.value) == "not available (mcp__s__a_b now refers to a different tool)"
             assert "tools/call" not in peer.methods
 
 
@@ -327,8 +326,9 @@ def test_search_withholds_a_reassigned_name_after_refresh(tmp_path: pathlib.Path
             assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp__s__a_b"
             with pytest.raises(tool_errors.ToolError, match="no longer offers"):
                 d.dispatch("mcp__s__a_b", {}, mcp=state)
-            with pytest.raises(tool_errors.ToolError, match="MCP tool not offered"):
+            with pytest.raises(tool_errors.ToolError) as caught:
                 d.dispatch("mcp__s__a_b", {}, mcp=state)
+            assert str(caught.value) == "not available (mcp__s__a_b now refers to a different tool)"
             assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp_tool_search"
             assert len(asked) == peer.methods.count("tools/call") == 1
             assert peer.methods.count("tools/list") == 2

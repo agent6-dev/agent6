@@ -111,7 +111,10 @@ def test_search_changes_only_the_next_request(tmp_path: pathlib.Path) -> None:
     assert [t["name"] for t in first["tools"] if t["name"].startswith("mcp_")] == [_SEARCH]
     loaded = next(t for t in plain["tools"] if t["name"] == _NAME)
     assert second["tools"] == third["tools"] == [*first["tools"], loaded]
-    assert "MCP tool not offered in this request" in str(second["messages"])
+    assert (
+        f"not available ({_NAME} was not offered in this request); "
+        f"{_SEARCH} with this exact name loads it for the next request"
+    ) in str(second["messages"])
 
 
 @pytest.mark.parametrize(("query", "pages"), [("worksheet", 8), (_NAME, 1)])

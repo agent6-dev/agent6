@@ -858,7 +858,17 @@ class ToolDispatcher:
         if not any(d.qualified_name == name for d in live.values()):
             raise tool_errors.ToolError(f"server {server!r} did not advertise {name!r}")
         if state.offer.definitions.get(name) not in live:
-            raise tool_errors.ToolError("MCP tool not offered in this request")
+            if name in state.offer.definitions:
+                raise tool_errors.ToolError(
+                    f"not available ({name} now refers to a different tool)"
+                )
+            reason = f"not available ({name} was not offered in this request)"
+            if state.offer.searchable.get(name) in live:
+                reason += (
+                    f"; {schema.MCPSearchInput.TOOL_NAME} with this exact name loads it"
+                    " for the next request"
+                )
+            raise tool_errors.ToolError(reason)
 
     def _approve_mcp_call(
         self, name: str, raw_input: dict[str, Any], state: mcp_search.State
