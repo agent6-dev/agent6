@@ -110,8 +110,8 @@ stateDiagram-v2
     giveup --> [*]
 ```
 
-Copy [the bundle](https://github.com/agent6-dev/agent6/tree/master/docs/screenshots/seed/machine-repo) into a repository or [install it](#installed-machines).
-Review and commit the definition and `scripts/` first: `machine run` refuses uncommitted changes it finds in either inside the repository.
+Copy [the whole folder](https://github.com/agent6-dev/agent6/tree/master/docs/screenshots/seed/machine-repo) into a repository: `stats.py` holds the bug to fix.
+Review and commit all of it first: `machine run` refuses uncommitted changes it finds in the definition or `scripts/` inside the repository.
 
 ```sh
 agent6 machine check code-fixer.asm.toml    # the format, the names and the schemas
