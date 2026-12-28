@@ -197,7 +197,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `enabled` | `false` | Master switch for MCP servers: `false` means no `mcp__*` tools reach the model, whatever `[mcp.servers]` lists. |
 | `acp_stdio_servers` | `false` | Allow the ACP client's stdio programs to start before tool approval; requires `mcp.enabled = true` |
 | `acp_http_servers` | `false` | Allow the ACP client to choose HTTP MCP endpoints and headers; requires `mcp.enabled = true`; discovery contacts the endpoints outside the jail before tool approval; anyone on the network path can read plain HTTP requests |
-| `tool_search_threshold` | `10` | Above this many offered MCP tools across all servers, load definitions on search. 0 turns search off. Claude Code always gets the full list. |
+| `tool_search_threshold` | `10` | Above this many offered MCP tools across all servers, load definitions on search; 0 turns search off; Claude Code always gets the full list |
 | `servers` | `{}` | Configured servers (`[mcp.servers.<name>]`); enabled tools appear as `mcp__<name>__<tool>` in `run`, `ask` and `plan` |
 | `servers.<name>.command` | `[]` | argv of a spawned stdio MCP server; jailed like a command, plus `sandbox` grants; exactly one of `command` or `url` required |
 | `servers.<name>.url` | `""` | operator-run http(s) MCP endpoint; connection only, environment and confinement outside agent6's control; exactly one of `command` or `url` required |

@@ -909,8 +909,8 @@ class MCPConfig(pydantic.BaseModel):
         default=10,
         ge=0,
         description=(
-            "Above this many offered MCP tools across all servers, load definitions on search. "
-            "0 turns search off. Claude Code always gets the full list."
+            "Above this many offered MCP tools across all servers, load definitions on search; "
+            "0 turns search off; Claude Code always gets the full list"
         ),
     )
     servers: dict[str, MCPServerEntry] = pydantic.Field(

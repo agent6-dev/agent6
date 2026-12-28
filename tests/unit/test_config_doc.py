@@ -201,7 +201,7 @@ def test_every_leaf_reaches_the_page() -> None:
         (
             "mcp.tool_search_threshold",
             "mcp",
-            "0 turns search off. Claude Code always gets the full list.",
+            "0 turns search off; Claude Code always gets the full list",
         ),
         (
             "mcp.servers.<name>.tools",
