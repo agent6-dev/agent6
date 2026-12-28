@@ -190,6 +190,7 @@ def test_jail_instructions_and_protocol_have_linked_owners() -> None:
     usage = (docs / "usage.md").read_text()
     recovery = usage.split("## Carry your state with the workspace")[1].split("\n## ")[0]
     assert "a pack you did not make" in recovery and "extra_read_paths" in recovery
+    assert any("Delete" in line and "pack.invalid" in line for line in recovery.splitlines())
     assert "usage.md#carry-your-state-with-the-workspace" in secrets
     config = (docs / "config.md").read_text().splitlines()
     (checkin,) = [line for line in config if line.startswith("| `command_checkin_s` |")]

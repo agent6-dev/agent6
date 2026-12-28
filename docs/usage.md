@@ -279,7 +279,7 @@ If a start refuses a pack, work in the directory that holds its `.agent6/`:
 - Delete a pack you did not make: remove only `pack.json`, `config/`, `machines/`, `repo/` and `skills/` from that `.agent6/`.
 
 A start moves a pack to `.agent6/pack.invalid/` when a session or machine of the checkout is live or died without an end, even a pack you synced.
-Let the live session end, or resume or remove the dead one, then sync the pack again.
+Delete the `pack.invalid` folder the warning names, finish the session (resume or remove dead sessions), then resync.
 
 Check subfolders yourself, and outside trees before adding them to `sandbox.extra_read_paths`: the run checks neither for packs.
 
