@@ -23,10 +23,10 @@ The layers, lowest precedence first:
 | global *(default location)* | `$XDG_CONFIG_HOME/agent6/config.toml` | `agent6 connect`, `agent6 model`, `agent6 config set` |
 | per-repo *(override)* | `$XDG_STATE_HOME/agent6/<repo-id>/config.toml` | `agent6 init`, `agent6 config set --repo` |
 | flag (FILE) | `--config FILE` | `agent6 run --config FILE`; may repeat, later files win |
-| machine overlay | a machine file's `[config]` table | `agent6 config set --machine-file FILE` |
+| [machine overlay](state-machines.md#machine-config-overlay-config) | a machine file's `[config]` table | `agent6 config set --machine-file FILE` |
 
 The per-repo config lives in the state dir, out of the workspace: per-machine, never committed.
-[Command line](cli.md) lists the commands that write and print config.
+[Command line](cli.md#config-commands) lists the commands that write and print config.
 
 ## `[agent6]`
 
@@ -44,6 +44,16 @@ The per-repo config lives in the state dir, out of the workspace: per-machine, n
 | `no_review` | turns off the review panel | `review.when = "never"` |
 | `review` | three reviewers that can block the finish | `review.when = "finish"`, `review.block_on = "any"`, `review.reviewers = [{ focus = "security" }, { focus = "correctness" }, { focus = "tests" }]`, `review.concurrency = 3` |
 | `deep_review` | five reviewers that can block the finish | `review.when = "finish"`, `review.block_on = "any"`, `review.reviewers = [{ focus = "security" }, { focus = "correctness" }, { focus = "tests" }, { focus = "edge-cases" }, { focus = "over-engineering" }]`, `review.concurrency = 5` |
+
+| TUI config | Effect |
+|---|---|
+| Preset… | Shows effective values and their layers for the selected preset |
+| Save | Writes under `[presets.<name>]` in the chosen layer, or directly in that layer with `none` |
+| Unset in a preset | Removes the first override found, repo before global |
+| Remove entry… | Confirms name and layer before deleting the entry and its subtables (in the preset's layer if selected) |
+| Remove a reviewer | Select by position |
+| Add preset… | Creates and selects the table |
+| Remove preset… | Deletes the table from both layers and resets `preset` to `none` |
 
 This preset pairs a smaller model with verification at finish:
 
@@ -81,6 +91,8 @@ Only local compaction uses `summarizer`, `elision_gists` and the `keep_` setting
 | `keep_thinking_turns` | `-1` | Newest assistant turns that keep their thinking when local compaction rewrites results or restarts; `-1`: all; else at least `1`, which keeps signed thinking with an in-flight tool call |
 | `summary_max_tokens` | `2048` | Output token cap for either summary writer and for gists; a model's per-call minimum for reasoning tokens overrides a lower cap; agent6 omits this cap on `chatgpt` and `responses` |
 | `elision_gists` | `true` | Replace a large `read_file` result of a text file with a model-written gist before a bare placeholder; gists go too under continued pressure; `false`: placeholders at once |
+
+- Above `drop_at_chars`, agent6 aims to cut tool output to half that limit.
 
 ## `[container]`
 
@@ -233,6 +245,8 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `task_finish_retries` | `3` | Finish requests returned for open model-created tasks; `0`: off; operator-queued tasks keep their three returns |
 | `task_stuck_notice_after_turns` | `0` | Turns between reminders to split or conclude the current task, up to three reminders per task; `0`, the default: off |
 
+- The TUI offers `provider/model` completions and accepts unlisted routes.
+
 ## `[notify]` (optional)
 
 The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#notify-hook-environment).
@@ -272,6 +286,8 @@ The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#not
 | `<name>.server_compaction` | by deployment and base_url | `true`: on a supported model, the endpoint clears old tool results and writes the summary; `false` or another model: agent6 compacts; default: `true` on a direct deployment without `base_url` |
 | `<name>.service_tier` | per endpoint | Processing tier for Chat Completions and Responses; unset: `default` for direct calls to `api.openai.com`, no tier sent elsewhere<ul><li><code>default</code>: Use standard processing</li><li><code>priority</code>: Request priority processing</li><li><code>flex</code>: Request flex processing</li><li><code>auto</code>: Let the OpenAI project&#x27;s setting decide</li></ul> |
 | `<name>.binary` | `"claude"` | executable for `backend = "claude_code"` only; a name on PATH or an absolute path |
+
+- To compact before cache expiry, set `idle_compact_s` below the endpoint's cache lifetime in seconds.
 
 ### Provider templates
 
@@ -370,6 +386,9 @@ For the controls each isolation level enforces, see [Sandbox](security.md#sandbo
 | `extra_device_paths` | `[]` | Device nodes under `/dev` that jailed commands may read and write directly, such as `/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` for GPU compute; each must be a path under `/dev`, or config load refuses; each must exist as a character or block device, or the run refuses; `full` refuses `/dev/ptmx` and any path in `/dev/pts` or `/dev/shm`, where the jail has its own |
 | `hide_paths` | `[]` | Paths the file tools refuse at every `sandbox.isolation`; for commands, `full` masks them and refuses a start where a command could move one, or change a link in its name, `partial` and `container` refuse a start that would expose one, and `none` leaves them unrestricted; an entry inside the repository also stays out of every tree agent6 commits or compares; each must be an absolute path with no `..` segment, or config load refuses |
 
+- Cached `HOME`: `$XDG_CACHE_HOME/agent6/homes/<repo-id>`.
+- In a private `HOME`, agent6 links `extra_read_paths` and `extra_write_paths` below your home at the same relative paths.
+
 ## `[skills]`
 
 Operator-installed SKILL.md packs (the agentskills.io format, shared with Claude Code), under `$XDG_DATA_HOME/agent6/skills/<name>/`.
@@ -394,6 +413,20 @@ What `agent6 telemetry export` sends, and where ([Telemetry export](cli.md#telem
 | `capture` | `"metadata"` | Export detail; content excerpts cover the task, steers, tool arguments, gate command, reviewer actor, model errors, finding titles and degradation details.<ul><li><code>metadata</code>: Export outcomes, counts, timings and identifiers</li><li><code>content</code>: Also export capped content excerpts</li></ul> |
 | `prometheus_file` | `""` | The absolute path `metrics = "prometheus"` writes atomically, in a directory node_exporter's textfile collector reads. |
 
+```toml
+[telemetry]
+traces = "otlp"
+metrics = "prometheus"
+logs = "otlp"
+endpoint = "https://collector.example:4318"
+headers = ["Authorization"]
+prometheus_file = "/var/lib/node_exporter/textfile/agent6.prom"
+```
+
+```sh
+agent6 config set --secret telemetry.headers.Authorization 'Bearer <token>'
+```
+
 ## `[web]`
 
 Bind and optional metrics route for `agent6 web` ([the web UI](web.md)).
@@ -404,6 +437,8 @@ Bind and optional metrics route for `agent6 web` ([the web UI](web.md)).
 | `port` | `7658` | Port `agent6 web` listens on. |
 | `allow_non_loopback` | `false` | Allow `host` to be a non-loopback address, so a typo can never silently expose the write surface (approvals, steers, config writes) beyond this machine. |
 | `metrics_route` | `false` | Serve `/metrics` on the web listener; scrapes require the web secret as `Authorization: Bearer <secret>`, never a cookie or browser sign-in token. |
+
+- For `/metrics`, set Prometheus `authorization.credentials` to the web secret.
 
 ## Environment variables
 

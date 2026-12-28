@@ -22,10 +22,10 @@ The layers, lowest precedence first:
 | global *(default location)* | `$XDG_CONFIG_HOME/agent6/config.toml` | `agent6 connect`, `agent6 model`, `agent6 config set` |
 | per-repo *(override)* | `$XDG_STATE_HOME/agent6/<repo-id>/config.toml` | `agent6 init`, `agent6 config set --repo` |
 | flag (FILE) | `--config FILE` | `agent6 run --config FILE`; may repeat, later files win |
-| machine overlay | a machine file's `[config]` table | `agent6 config set --machine-file FILE` |
+| [machine overlay](state-machines.md#machine-config-overlay-config) | a machine file's `[config]` table | `agent6 config set --machine-file FILE` |
 
 The per-repo config lives in the state dir, out of the workspace: per-machine, never committed.
-[Command line](cli.md) lists the commands that write and print config.
+[Command line](cli.md#config-commands) lists the commands that write and print config.
 
 ## `[agent6]`
 
@@ -36,6 +36,16 @@ The per-repo config lives in the state dir, out of the workspace: per-machine, n
 `agent6 config presets` lists them; select with `--preset <name>`, `agent6 config set agent6.preset <name>` (`--repo`), or the preset picker of the TUI and web new-task composers.
 
 <!-- presets-table -->
+
+| TUI config | Effect |
+|---|---|
+| Preset… | Shows effective values and their layers for the selected preset |
+| Save | Writes under `[presets.<name>]` in the chosen layer, or directly in that layer with `none` |
+| Unset in a preset | Removes the first override found, repo before global |
+| Remove entry… | Confirms name and layer before deleting the entry and its subtables (in the preset's layer if selected) |
+| Remove a reviewer | Select by position |
+| Add preset… | Creates and selects the table |
+| Remove preset… | Deletes the table from both layers and resets `preset` to `none` |
 
 This preset pairs a smaller model with verification at finish:
 
@@ -56,6 +66,8 @@ Reaching a cap stops the run (exit 3), but calls already in flight can take usag
 Only local compaction uses `summarizer`, `elision_gists` and the `keep_` settings.
 
 <!-- config-table: compaction -->
+
+- Above `drop_at_chars`, agent6 aims to cut tool output to half that limit.
 
 ## `[container]`
 
@@ -115,6 +127,8 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 
 <!-- config-table: models.default -->
 
+- The TUI offers `provider/model` completions and accepts unlisted routes.
+
 ## `[notify]` (optional)
 
 The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#notify-hook-environment).
@@ -126,6 +140,8 @@ The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#not
 [Providers](providers.md) covers connecting and each provider's setup.
 
 <!-- config-table: providers providers.<name> -->
+
+- To compact before cache expiry, set `idle_compact_s` below the endpoint's cache lifetime in seconds.
 
 ### Provider templates
 
@@ -159,6 +175,9 @@ For the controls each isolation level enforces, see [Sandbox](security.md#sandbo
 
 <!-- config-table: sandbox -->
 
+- Cached `HOME`: `$XDG_CACHE_HOME/agent6/homes/<repo-id>`.
+- In a private `HOME`, agent6 links `extra_read_paths` and `extra_write_paths` below your home at the same relative paths.
+
 ## `[skills]`
 
 Operator-installed SKILL.md packs (the agentskills.io format, shared with Claude Code), under `$XDG_DATA_HOME/agent6/skills/<name>/`.
@@ -171,11 +190,27 @@ What `agent6 telemetry export` sends, and where ([Telemetry export](cli.md#telem
 
 <!-- config-table: telemetry -->
 
+```toml
+[telemetry]
+traces = "otlp"
+metrics = "prometheus"
+logs = "otlp"
+endpoint = "https://collector.example:4318"
+headers = ["Authorization"]
+prometheus_file = "/var/lib/node_exporter/textfile/agent6.prom"
+```
+
+```sh
+agent6 config set --secret telemetry.headers.Authorization 'Bearer <token>'
+```
+
 ## `[web]`
 
 Bind and optional metrics route for `agent6 web` ([the web UI](web.md)).
 
 <!-- config-table: web -->
+
+- For `/metrics`, set Prometheus `authorization.credentials` to the web secret.
 
 ## Environment variables
 
