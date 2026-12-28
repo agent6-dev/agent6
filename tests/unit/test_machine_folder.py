@@ -509,3 +509,84 @@ def test_a_machine_whose_states_work_in_place_is_not_judged_by_its_repository(
     _granting("full", protect, ws.parent)
     assert _cloned(_started(cloning)) == []
     assert full
+
+
+def test_the_refusal_names_the_state_whose_own_config_sets_on(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy]
+) -> None:
+    """The operator's config holds no `on`, so nothing said where to look for it."""
+    ws = cloning.parent
+    own = '\n[states.fix.config.sandbox]\nprotect_git = "on"\n'
+    cloning.write_text(cloning.read_text(encoding="utf-8") + own, encoding="utf-8")
+    child_env.git(ws, "commit", "-qam", "on")
+    _granting("full", "auto", ws.parent)
+    code, said = _exit(cloning)
+    assert (code, len(said), full) == (2, 1, [])
+    lead = "REFUSING: [states.fix.config]: sandbox.protect_git = 'on' requires a repository"
+    assert said[0].startswith(lead)
+    assert f" covers {ws}, the repository that this machine's states clone. " in said[0]
+
+
+@pytest.fixture
+def cloning_worktree(cloning: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """Give the machine of `cloning` a linked worktree to start in, in a folder `trees`."""
+    repo = cloning.parent
+    checkout = repo.parent.parent / "trees/one"
+    checkout.parent.mkdir()
+    child_env.git(repo, "worktree", "add", "-q", "--detach", str(checkout))
+    monkeypatch.chdir(checkout)
+    return checkout / cloning.name
+
+
+def _of_the_source(said: list[str]) -> list[str]:
+    """Return each line about the source, whatever it is called: a machine's or a session's."""
+    return [line for line in said if "jailed commands can write" in line]
+
+
+@pytest.mark.usefixtures("home_outside_tmp")
+@pytest.mark.parametrize("at", ["trees", "a", "."])
+def test_a_machine_that_clones_a_linked_worktree_judges_it_and_its_repository(
+    cloning_worktree: pathlib.Path, full: list[kinds.JailPolicy], at: str
+) -> None:
+    """The machine starts in the worktree, whose `.git` a state in a clone could then change.
+
+    The repository drew two warnings for one grant, and the worktree none.
+    """
+    checkout = cloning_worktree.parent
+    you = checkout.parent.parent
+    grant = you / at
+    judged = [
+        (path, called)
+        for path, called in (
+            (checkout, "the checkout that this machine's states clone"),
+            (you / "a/ws", "the repository that this machine's states clone"),
+        )
+        if path.is_relative_to(grant)
+    ]
+    _granting("full", "auto", grant)
+    code, said = _exit(cloning_worktree, "[agent6] WARNING: ")
+    assert code == 0 and full
+    assert _of_the_source(said) == [
+        f"[agent6] WARNING: jailed commands can write {path}, {called}, because {grant}"
+        " (sandbox.extra_write_paths) covers it. A command could change its files and its .git,"
+        f" which git on this host uses. Grant the folders below {grant} that commands write."
+        for path, called in judged
+    ]
+    full.clear()
+    _granting("full", "on", grant)
+    code, said = _exit(cloning_worktree)
+    assert (code, len(said), full) == (2, 1, [])
+    if at == "trees":
+        path, called = judged[0]
+        assert f" entry {grant} covers {path}, {called}. Grant the folders below" in said[0]
+
+
+@pytest.mark.parametrize("protect", ["on", "auto"])
+def test_a_machine_that_works_in_a_linked_worktree_is_not_judged_by_it(
+    cloning_worktree: pathlib.Path, full: list[kinds.JailPolicy], protect: str
+) -> None:
+    """Its commands write that workspace anyway: no state works in a clone."""
+    _commit(cloning_worktree, "read_only")
+    _granting("full", protect, cloning_worktree.parent.parent)
+    assert _of_the_source(_started(cloning_worktree)) == []
+    assert full

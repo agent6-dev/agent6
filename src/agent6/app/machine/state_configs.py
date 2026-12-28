@@ -485,6 +485,11 @@ def resolve_configs(
     return configs
 
 
+def label_of(configs: MachineConfigs, name: str) -> str:
+    """Return the label a refusal names a state's config by, "" where it is the machine's."""
+    return "" if configs.states[name] is configs.machine else f"[states.{name}.config]: "
+
+
 def labelled_configs(configs: MachineConfigs) -> Iterator[tuple[str, StateConfig]]:
     """Yield each distinct config the run uses with the label a refusal names it by.
 
@@ -493,13 +498,13 @@ def labelled_configs(configs: MachineConfigs) -> Iterator[tuple[str, StateConfig
 
     Yields:
         The label and the config, in order: the operator's and the machine's with no label,
-        then each state config other than the machine's, labelled `[states.<name>.config]: `.
+        then each state config other than the machine's under its `label_of`.
     """
     yield "", configs.operator
     yield "", configs.machine
     for name, resolved in configs.states.items():
-        if resolved is not configs.machine:
-            yield f"[states.{name}.config]: ", resolved
+        if label := label_of(configs, name):
+            yield label, resolved
 
 
 def shared_write_regions(configs: MachineConfigs, cwd: pathlib.Path) -> tuple[pathlib.Path, ...]:

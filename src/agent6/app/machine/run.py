@@ -745,6 +745,7 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
                 env,
                 resolved.config,
                 root=cwd,
+                cloned=has_run_agent,
                 reporter=_unrepeated(_labelled(reporter, label.removesuffix(": ")), said),
             )
     except jail_launcher.JailUnavailableError as exc:

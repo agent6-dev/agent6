@@ -616,11 +616,40 @@ def _elsewhere(
 
 
 _KINDS = ("linked worktree", "session clone", "child")
-_COVERED = "the repository of this session's checkout"
+_CHECKOUT = "this session's checkout"
+_COVERED = f"the repository of {_CHECKOUT}"
+# What a command could change with a write on a checkout, and with one in a git dir.
+_ALL_OF_IT = "its files and its .git, which git on this host uses"
+_READ_THERE = "what git on this host reads there"
 
 
 def _covers(warned: list[str]) -> list[str]:
-    return [line for line in warned if _COVERED in line]
+    return [line for line in warned if _CHECKOUT in line]
+
+
+def _covering(
+    key: str, grant: pathlib.Path, path: pathlib.Path, called: str, change: str
+) -> tuple[str, str]:
+    """Return the refusal and the warning of a grant that covers a path."""
+    advice = f"Grant the folders below {grant} that commands write"
+    return (
+        "sandbox.protect_git = 'on' requires a repository that commands cannot write, but"
+        f" {key} entry {grant} covers {path}, {called}. {advice}, or set sandbox.protect_git ="
+        " 'auto' to run with a warning.",
+        f"jailed commands can write {path}, {called}, because {grant} ({key}) covers it. A command"
+        f" could change {change}. {advice}.",
+    )
+
+
+def _within(key: str, grant: pathlib.Path, path: pathlib.Path, called: str) -> tuple[str, str]:
+    """Return the refusal and the warning of a grant at or in a path that git reads."""
+    return (
+        "sandbox.protect_git = 'on' requires a repository that commands cannot write, but"
+        f" {key} entry {grant} lets commands write in {path}, {called}. Remove the entry, or set"
+        " sandbox.protect_git = 'auto' to run with a warning.",
+        f"jailed commands can write in {path}, {called}, because of {grant} ({key}). A command"
+        f" could change {_READ_THERE}. Remove the entry.",
+    )
 
 
 def _all_warned(cfg: config_model.Config, root: pathlib.Path, level: Any) -> list[str]:
@@ -771,6 +800,83 @@ def test_a_write_grant_in_the_git_dir_of_the_repository_follows_protect_git(
         _follows_protect_git(key, grant, root, refused, warned)
 
 
+@pytest.mark.parametrize(
+    ("kind", "at"),
+    [
+        *((kind, at) for kind in _KINDS for at in (".", ".git")),
+        ("child", ".git/objects"),
+        ("session clone", ".git/objects"),
+    ],
+)
+@pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
+def test_a_write_grant_on_the_checkout_of_a_subfolder_follows_protect_git(
+    disk: pathlib.Path,
+    repository: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    at: str,
+    key: str,
+) -> None:
+    """The start judged the repository alone: a command could point the checkout at another one."""
+    checkout, above = disk / "trees/one", disk / "trees"
+    above.mkdir()
+    _elsewhere(repository, checkout, kind, monkeypatch)
+    root, grant = checkout / "build", checkout / at
+    root.mkdir()
+    if at == ".":
+        refused, warned = _covering(key, grant, checkout, _CHECKOUT, _ALL_OF_IT)
+    else:
+        noun = ".git file" if kind == "linked worktree" else "git dir"
+        refused, warned = _within(key, grant, checkout / ".git", f"the {noun} of {_CHECKOUT}")
+    _follows_protect_git(key, grant, root, refused, warned)
+    # Two levels below a grant commands can move the subfolder too, which `on` refuses first.
+    said = confine.config_refusal(_granting(key, above, protect_git="on"), "full", root)
+    moves = "sandbox.protect_git = 'on' requires a workspace that commands cannot move"
+    assert said is not None and said.startswith(moves)
+    # A grant that covers both is named for each, the checkout first.
+    assert _covers(_all_warned(_granting(key, disk), root, "full")) == [
+        _covering(key, disk, path, called, _ALL_OF_IT)[1]
+        for path, called in ((checkout, _CHECKOUT), (repository, _COVERED))
+    ]
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_a_grant_that_reaches_no_git_of_a_subfolder_starts_under_on_and_draws_no_warning(
+    disk: pathlib.Path, repository: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A folder beside the workspace, one in it, a read grant, and a server that is off."""
+    checkout = disk / "trees/one"
+    checkout.parent.mkdir()
+    _elsewhere(repository, checkout, kind, monkeypatch)
+    root = checkout / "build"
+    root.mkdir()
+    off = _served(checkout, protect_git="on").model_dump(mode="python")
+    off["mcp"]["servers"]["notes"]["enabled"] = False
+    for cfg in (
+        _cfg(extra_write_paths=[str(checkout / "docs")], protect_git="on"),
+        _cfg(extra_write_paths=[str(root / "out")], protect_git="on"),
+        _cfg(extra_read_paths=[str(checkout)], protect_git="on"),
+        config_model.Config.model_validate(off),
+    ):
+        assert confine.config_refusal(cfg, "full", root) is None
+        assert _covers(_all_warned(cfg, root, "full")) == []
+
+
+def test_a_clone_marker_alone_leaves_the_clone_its_own_repository(
+    disk: pathlib.Path, repository: pathlib.Path
+) -> None:
+    """Anyone can write the marker: only the repository's own record makes it the clone's origin."""
+    clone, root = disk / "trees/one", disk / "trees/one/build"
+    _git(disk, "clone", "-q", str(repository), str(clone))
+    (clone / ".git" / paths.SESSION_CLONE_ORIGIN).write_text(f"{repository}\n", encoding="utf-8")
+    root.mkdir()
+    named = _cfg(extra_write_paths=[str(repository)], protect_git="on")
+    assert confine.config_refusal(named, "full", root) is None
+    assert _covers(_all_warned(named, root, "full")) == []
+    refused, warned = _covering(_KEY, clone, clone, _COVERED, _ALL_OF_IT)
+    _follows_protect_git(_KEY, clone, root, refused, warned)
+
+
 def test_a_rewritten_git_file_does_not_choose_the_git_dir_that_a_start_judges(
     disk: pathlib.Path, repository: pathlib.Path
 ) -> None:
@@ -829,11 +935,12 @@ def test_a_repository_that_no_write_grant_covers_starts_under_on_and_draws_no_wa
         assert confine.config_refusal(cfg, "full", checkout) is None
         assert _covers(_all_warned(cfg, checkout, "full")) == []
     # In the repository itself its commands write the workspace anyway, a mount that none renames.
+    # The jail protects its `.git`, and drops a grant of it.
     monkeypatch.delenv(child_launch.ENV, raising=False)
-    above = [str(disk / "you/a")]
-    own = _cfg(extra_write_paths=above, protect_git="on")
-    assert _COVERED not in str(confine.config_refusal(own, "full", repository))
-    assert _covers(_all_warned(_cfg(extra_write_paths=above), repository, "full")) == []
+    for at in ("you/a", "you/a/repo", "you/a/repo/.git"):
+        own = _cfg(extra_write_paths=[str(disk / at)], protect_git="on")
+        assert _COVERED not in str(confine.config_refusal(own, "full", repository))
+        assert _covers(_all_warned(own, repository, "full")) == []
 
 
 _OWN_KINDS = ("linked worktree", "session clone")

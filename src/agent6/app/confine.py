@@ -117,6 +117,7 @@ def warn_sandbox_gaps(
     *,
     root: pathlib.Path,
     worktree_git_dir: pathlib.Path | None = None,
+    cloned: bool = False,
     resolved_skills: skills.ResolvedSkills | None = None,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> None:
@@ -135,6 +136,8 @@ def warn_sandbox_gaps(
         cfg: The resolved config.
         root: The workspace.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        cloned: The commands work in clones of the workspace, as a machine's states can. The
+            machine's own check then names the write grants on what they clone.
         resolved_skills: Skills discovered for this execution, if any.
         reporter: Where the warnings go.
     """
@@ -193,7 +196,7 @@ def warn_sandbox_gaps(
     _warn_grants(cfg, root, grants, isolation, reporter, resolved_skills)
     for line in (
         *_private_folder_warnings(cfg, isolation, root, worktree_git_dir),
-        *repository_warnings(cfg, isolation, root, _repository_beyond(root), _OF_THE_CHECKOUT),
+        *(() if cloned else repository_warnings(cfg, isolation, root)),
     ):
         reporter.warn(line)
     if isolation in ("full", "partial"):
@@ -599,8 +602,8 @@ def check_protect_git_support(
     """Return the refusal when `protect_git = "on"` cannot be honored here, else None.
 
     `on` requires `full` `sandbox.isolation` to bind-remount `.git` read-only, in a workspace that
-    commands cannot move, and a repository that they cannot write where the workspace is not its
-    top folder; `auto` degrades with a warning instead.
+    commands cannot move, and a checkout and a repository that they cannot write where the
+    workspace is not its top folder; `auto` degrades with a warning instead.
 
     Args:
         cfg: The resolved config.
@@ -610,15 +613,14 @@ def check_protect_git_support(
 
     Returns:
         The refusal for `on` off `full`, in a workspace that commands can move, or with a write
-        grant on the repository of a workspace that is not its top folder; else None.
+        grant that `repository_refusal` names; else None.
     """
     if cfg.sandbox.protect_git != "on":
         return None
     if isolation == "full":
         moves = folder_moves(workspace.resolve(), jail_writes(cfg, workspace, worktree_git_dir))
         if not moves:
-            repository = _repository_beyond(workspace)
-            return repository_refusal(cfg, isolation, workspace, repository, _OF_THE_CHECKOUT)
+            return repository_refusal(cfg, isolation, workspace)
         folder, grant = moves[0]
         return (
             "sandbox.protect_git = 'on' requires a workspace that commands cannot move, but"
@@ -634,64 +636,103 @@ def check_protect_git_support(
     )
 
 
-# How a text names the repository of a session whose workspace is not its top folder.
-_OF_THE_CHECKOUT = "the repository of this session's checkout"
+# How a text names a session's checkout and its repository, then what a machine's states clone.
+_OF_A_SESSION = ("this session's checkout", "the repository of this session's checkout")
+_OF_A_MACHINE = (
+    "the checkout that this machine's states clone",
+    "the repository that this machine's states clone",
+)
 
 
-def _repository_beyond(root: pathlib.Path) -> pathlib.Path | None:
-    """Return the repository of a workspace that is not its top folder, else None."""
-    repository = launch.repository(root)
-    return None if repository == root.resolve() else repository
+@dataclasses.dataclass(frozen=True, slots=True)
+class _GitPlace:
+    """A path through which a write changes what git on this host uses.
+
+    Attributes:
+        path: A checkout, or its `.git`; resolved.
+        called: What a text calls it.
+        checkout: Whether it is a checkout: only a grant that covers one reaches its `.git`.
+    """
+
+    path: pathlib.Path
+    called: str
+    checkout: bool
 
 
-def _repository_grants(
-    cfg: config_model.Config, root: pathlib.Path, repository: pathlib.Path, git_dir: pathlib.Path
-) -> tuple[list[tools_policy.WriteGrant], list[tools_policy.WriteGrant]]:
-    """Return the write grants that cover a repository, then those at or in its git dir."""
+def _git_places(root: pathlib.Path, *, cloned: bool) -> list[_GitPlace]:
+    """Return the checkout that holds a folder, its repository and the `.git` of each.
+
+    Args:
+        root: The workspace, or the folder that a machine's states clone.
+        cloned: Whether it is the latter, whose commands work elsewhere.
+
+    Returns:
+        Each path once, the checkouts first. Without what lies in the workspace: commands write
+        it whatever the config grants, and the jail protects its `.git`.
+    """
+    own, source = _OF_A_MACHINE if cloned else _OF_A_SESSION
+    checkout, repository = paths.checkout_root(root), launch.repository(root)
+    # A checkout that is its own repository is called the repository.
+    named = {checkout: own, repository: source}
+    found = [_GitPlace(tree, called, True) for tree, called in named.items()]
+    for tree, called in named.items():
+        git = (tree / ".git").resolve()
+        noun = ".git file" if git.is_file() else "git dir"
+        found.append(_GitPlace(git, f"the {noun} of {called}", False))
+    workspace = root.resolve()
+    return [place for place in found if cloned or not place.path.is_relative_to(workspace)]
+
+
+def _git_writes(
+    cfg: config_model.Config, root: pathlib.Path, *, cloned: bool
+) -> list[tuple[tools_policy.WriteGrant, _GitPlace]]:
+    """Return each write grant that reaches a path of `_git_places`, in the order of the paths."""
     grants = tools_policy.write_grants(cfg, root, tools_policy.resolve_grants(cfg, root))
-    covering = [grant for grant in grants if repository.is_relative_to(grant.real)]
-    return covering, [grant for grant in grants if grant.real.is_relative_to(git_dir)]
+    out: list[tuple[tools_policy.WriteGrant, _GitPlace]] = []
+    for place in _git_places(root, cloned=cloned) if grants else ():
+        for grant in grants:
+            outer, inner = (grant.real, place.path) if place.checkout else (place.path, grant.real)
+            if inner.is_relative_to(outer):
+                out.append((grant, place))
+    return out
 
 
 def repository_refusal(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
     root: pathlib.Path,
-    repository: pathlib.Path | None,
-    called: str,
+    *,
+    cloned: bool = False,
 ) -> str | None:
-    """Return the refusal for a write grant on a repository under `protect_git = "on"`.
+    """Return the refusal for a write grant on a checkout or its repository under `on`.
 
-    The jail protects paths under the workspace only. Where the workspace is not the repository's
-    top folder, a grant that covers the repository lets commands write all of it, `.git` included,
-    and a grant at or in its git dir lets them write there.
+    The jail protects paths under the workspace only. A grant that covers a checkout elsewhere, or
+    the one that the workspace is a folder of, lets commands write its `.git`; a grant at or in a
+    git dir lets them write there.
 
     Args:
         cfg: The resolved config.
         isolation: The resolved isolation level.
         root: The workspace.
-        repository: The repository, resolved; None where the workspace is the repository itself.
-        called: What the text calls it.
+        cloned: The commands work in clones of it, as a machine's states can.
 
     Returns:
-        The refusal at `full` for the first grant that covers the repository, else for the first in
-        its git dir; None below `full`, where `on` refuses for the level.
+        The refusal at `full` for the first grant that covers a checkout, else for the first at or
+        in a git dir; None below `full`, where `on` refuses for the level.
     """
-    if cfg.sandbox.protect_git != "on" or isolation != "full" or repository is None:
+    if cfg.sandbox.protect_git != "on" or isolation != "full":
         return None
-    git_dir = (repository / ".git").resolve()
-    covering, inside = _repository_grants(cfg, root, repository, git_dir)
-    if covering:
-        grant = covering[0]
+    writes = _git_writes(cfg, root, cloned=cloned)
+    if not writes:
+        return None
+    grant, place = writes[0]
+    if place.checkout:
         said = (
-            f"covers {repository}, {called}. Grant the folders below {grant.path} that commands"
-            " write"
+            f"covers {place.path}, {place.called}. Grant the folders below {grant.path} that"
+            " commands write"
         )
-    elif inside:
-        grant = inside[0]
-        said = f"lets commands write in {git_dir}, the git dir of {called}. Remove the entry"
     else:
-        return None
+        said = f"lets commands write in {place.path}, {place.called}. Remove the entry"
     return (
         "sandbox.protect_git = 'on' requires a repository that commands cannot write, but"
         f" {grant.key} entry {grant.path} {said}, or set sandbox.protect_git = 'auto' to run with"
@@ -703,40 +744,38 @@ def repository_warnings(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
     root: pathlib.Path,
-    repository: pathlib.Path | None,
-    called: str,
+    *,
+    cloned: bool = False,
 ) -> list[str]:
-    """Return one warning per write grant on a repository whose `.git` is protected.
+    """Return one warning per write grant and path that `repository_refusal` judges.
 
     Args:
         cfg: The resolved config.
         isolation: The resolved isolation level.
         root: The workspace.
-        repository: The repository, resolved; None where the workspace is the repository itself.
-        called: What the text calls it.
+        cloned: The commands work in clones of it, as a machine's states can.
 
     Returns:
-        The warnings of the grants that cover the repository, then of those at or in its git dir;
-        none where no jail runs or the config protects no `.git`.
+        The warnings of the grants that cover a checkout, then of those at or in a git dir; none
+        where no jail runs or the config protects no `.git`.
     """
-    if not cfg.protects_git or isolation == "none" or repository is None:
+    if not cfg.protects_git or isolation == "none":
         return []
-    git_dir = (repository / ".git").resolve()
-    covering, inside = _repository_grants(cfg, root, repository, git_dir)
-    return [
-        *(
-            f"jailed commands can write {repository}, {called}, because {grant.path} ({grant.key})"
-            " covers it. A command could change its files and its .git, which git on this host"
-            f" uses. Grant the folders below {grant.path} that commands write."
-            for grant in covering
-        ),
-        *(
-            f"jailed commands can write in {git_dir}, the git dir of {called}, because of"
-            f" {grant.path} ({grant.key}). A command could change what git on this host reads"
-            " there. Remove the entry."
-            for grant in inside
-        ),
-    ]
+    out: list[str] = []
+    for grant, place in _git_writes(cfg, root, cloned=cloned):
+        if place.checkout:
+            out.append(
+                f"jailed commands can write {place.path}, {place.called}, because {grant.path}"
+                f" ({grant.key}) covers it. A command could change its files and its .git, which"
+                f" git on this host uses. Grant the folders below {grant.path} that commands write."
+            )
+        else:
+            out.append(
+                f"jailed commands can write in {place.path}, {place.called}, because of"
+                f" {grant.path} ({grant.key}). A command could change what git on this host reads"
+                " there. Remove the entry."
+            )
+    return out
 
 
 def check_protect_workspace_support(

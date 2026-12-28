@@ -17,7 +17,6 @@ from agent6 import kinds
 from agent6.app import confine, notify_hook
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import state_configs
-from agent6.app.parallel import launch
 from agent6.config import model as config_model
 from agent6.machine import schema
 from agent6.tools import policy as tools_policy
@@ -140,10 +139,6 @@ def hidden_data_refusal(
     return None
 
 
-# How a text names the repository of a machine whose states work in clones of it.
-_CLONED = "the repository that this machine's states clone"
-
-
 def _writing(states: Mapping[str, schema.StateSpec]) -> tuple[str, ...]:
     """Return the names of the `tool` and `mode = "run"` states, whose commands write."""
     return tuple(
@@ -164,7 +159,7 @@ def cloned_repository_refusal(
     states: Mapping[str, schema.StateSpec],
     configs: state_configs.MachineConfigs,
 ) -> str | None:
-    """Return the refusal for a write grant on the repository the states clone.
+    """Return the refusal for a write grant on the checkout the states clone or its repository.
 
     Args:
         cwd: The working directory, the machine's workspace.
@@ -172,15 +167,14 @@ def cloned_repository_refusal(
         configs: The run's resolved configs.
 
     Returns:
-        The refusal of the first state whose own `protect_git = "on"` cannot hold; else None.
+        The refusal of the first state whose own `protect_git = "on"` cannot hold, which names the
+        state where its own table is to blame; else None.
     """
     for name in _writing(states) if _in_clones(states) else ():
         own = configs.states[name]
-        refusal = confine.repository_refusal(
-            own.config, own.isolation, cwd, launch.repository(cwd), _CLONED
-        )
+        refusal = confine.repository_refusal(own.config, own.isolation, cwd, cloned=True)
         if refusal is not None:
-            return refusal
+            return f"{state_configs.label_of(configs, name)}{refusal}"
     return None
 
 
@@ -255,19 +249,16 @@ def movable_warnings(
         configs: The run's resolved configs.
 
     Returns:
-        For states that work in clones, one warning per write grant that covers the source
-        repository or targets its git directory or a path inside it. Then one per grant that lets
-        commands move the workspace, and one per link that they can change on the way to a file:
-        none unless the workspace holds a file of the machine, under its name or its resolved one,
-        and a `tool` or `mode = "run"` state resolves to `full`.
+        For states that work in clones, the warnings on the checkout they clone and its repository.
+        Then one per grant that lets commands move the workspace, and one per link that they can
+        change on the way to a file: none unless the workspace holds a file of the machine, under
+        its name or its resolved one, and a `tool` or `mode = "run"` state resolves to `full`.
     """
     root = cwd.resolve()
     lines: list[str] = []
     for name in _writing(states) if _in_clones(states) else ():
         own = configs.states[name]
-        lines += confine.repository_warnings(
-            own.config, own.isolation, cwd, launch.repository(cwd), _CLONED
-        )
+        lines += confine.repository_warnings(own.config, own.isolation, cwd, cloned=True)
     names = [cwd / path for path in _files(machine_path, config_paths)]
     if not any(path.is_relative_to(root) for name in names for path in (name, name.resolve())):
         return tuple(dict.fromkeys(lines))
