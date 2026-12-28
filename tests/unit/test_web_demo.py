@@ -33,7 +33,7 @@ def web_demo(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
         ("phone", 390, 844),
         ("machine", 1280, 800),
         ("task", 1280, 800),
-        ("workflow", 1280, 800),
+        ("parallel", 1280, 800),
     ],
 )
 def test_recording_uses_the_mode_viewport(
@@ -69,11 +69,11 @@ def test_recording_uses_the_mode_viewport(
     drive = mock.Mock(return_value=0.0)
     drive_machine = mock.Mock(return_value=0.0)
     drive_task = mock.Mock(return_value=(0.0, [("Follow progress", 0.0), ("", 1.0)]))
-    drive_workflow = mock.Mock(return_value=(0.0, [("Start", 0.0), ("", 1.0)]))
+    drive_parallel = mock.Mock(return_value=(0.0, [("Start", 0.0), ("", 1.0)]))
     monkeypatch.setattr(web_demo, "drive", drive)
     monkeypatch.setattr(web_demo, "drive_machine", drive_machine)
     monkeypatch.setattr(web_demo, "drive_task", drive_task)
-    monkeypatch.setattr(web_demo, "drive_workflow", drive_workflow)
+    monkeypatch.setattr(web_demo, "drive_parallel", drive_parallel)
 
     web_demo.main()
 
@@ -84,19 +84,19 @@ def test_recording_uses_the_mode_viewport(
         "desktop": drive,
         "hero": drive,
         "machine": drive_machine,
+        "parallel": drive_parallel,
         "phone": drive,
         "task": drive_task,
-        "workflow": drive_workflow,
     }[mode]
     assert ran.call_count == 1
-    for tour in (drive, drive_machine, drive_task, drive_workflow):
+    for tour in (drive, drive_machine, drive_task, drive_parallel):
         assert tour is ran or not tour.called
     if ran is drive:
         assert drive.call_args.args[2] == ("desktop" if mode == "hero" else mode)
-    assert (tmp_path / "out.vtt").exists() == (mode in ("task", "workflow"))
+    assert (tmp_path / "out.vtt").exists() == (mode in ("task", "parallel"))
 
 
-def test_workflow_poster_is_the_session_of_the_child_that_got_the_message(
+def test_parallel_poster_is_the_session_of_the_child_that_got_the_message(
     web_demo: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     """The poster was the hub before the run started, which names no task and shows no edit."""
@@ -109,13 +109,13 @@ def test_workflow_poster_is_the_session_of_the_child_that_got_the_message(
         seen.append("poster")
 
     parts = tuple(
-        (title, functools.partial(stop, title)) for title, _stop in web_demo.WORKFLOW_PARTS
+        (title, functools.partial(stop, title)) for title, _stop in web_demo.PARALLEL_PARTS
     )
-    monkeypatch.setattr(web_demo, "WORKFLOW_PARTS", parts)
+    monkeypatch.setattr(web_demo, "PARALLEL_PARTS", parts)
     page = mock.MagicMock()
     page.screenshot.side_effect = still
 
-    web_demo.drive_workflow(page, "http://localhost:8987", 0.0, tmp_path / "poster.png")
+    web_demo.drive_parallel(page, "http://localhost:8987", 0.0, tmp_path / "poster.png")
 
     assert seen[: seen.index("poster") + 1][-2:] == ["Switch sessions", "poster"]
     assert seen.count("poster") == 1

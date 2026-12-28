@@ -187,10 +187,10 @@ when = [
 </div>
 <figure class="a6-sample">
 <video controls muted playsinline preload="metadata" class="no-lightbox"
-       poster="screenshots/out/web-workflow.png">
-  <source src="screenshots/out/web-workflow.webm" type="video/webm">
-  <track kind="chapters" srclang="en" src="screenshots/out/web-workflow.vtt">
-  <a href="screenshots/out/web-workflow.webm">Watch the three attempts</a>.
+       poster="screenshots/out/web-parallel.png">
+  <source src="screenshots/out/web-parallel.webm" type="video/webm">
+  <track kind="chapters" srclang="en" src="screenshots/out/web-parallel.vtt">
+  <a href="screenshots/out/web-parallel.webm">Watch the three attempts</a>.
 </video>
 <figcaption>Follow three attempts at one task: steer one, stop another, read a review, and merge the result.</figcaption>
 </figure>

@@ -98,7 +98,7 @@ jobs:
         # Drives `agent6 web` in a headless Chromium: the hub tours at desktop +
         # phone viewports from the committed seed fixtures, then the state-machine
         # tour (a real `agent6 machine run` replayed from the committed cassette,
-        # watched from the browser), the single task and the workflow tour (a run and its three
+        # watched from the browser), the single task and the parallel tour (a run and its three
         # children, replayed the same way). Playwright comes from the dev group (a
         # docs tool, never a runtime dep); no API key, no network beyond the
         # browser download.
@@ -107,8 +107,8 @@ jobs:
           playwright install --with-deps chromium
           bash docs/screenshots/web_demo.sh
           bash docs/screenshots/web_machine_demo.sh
-          bash docs/screenshots/web_workflow_demo.sh task
-          bash docs/screenshots/web_workflow_demo.sh
+          bash docs/screenshots/web_parallel_demo.sh task
+          bash docs/screenshots/web_parallel_demo.sh
           bash docs/screenshots/web_demo.sh hero
 
       - name: Build the per-surface heroes

@@ -30,8 +30,8 @@ GIF encoding uses its own palette filter.
 - `temps_demo.sh`: records or replays a temperature-conversion fix with `temps_demo.tape`, `seed/temps-repo/` and `seed/temps-cassette.jsonl`.
 - `web_demo.sh`: records seeded desktop and phone web tours, or the web hero source with the `hero` argument, using Playwright; each tour gets its own clone, because it saves a file and commits it.
 - `web_machine_demo.sh`: replays the machine cassette and records the code-fixer machine started and watched from the browser.
-- `web_workflow_demo.sh task`: replays `seed/task-cassette.jsonl` against `seed/temps-repo/`, from a failing conversion test through a follow-up, a session review and a fork.
-- `web_workflow_demo.sh`: replays the temperature cassette once for each of three children and records the workflow tour: a run that starts them, a message to one, a stop for another, a switch between sessions, a review's findings and the merge.
+- `web_parallel_demo.sh task`: replays `seed/task-cassette.jsonl` against `seed/temps-repo/`, from a failing conversion test through a follow-up, a session review and a fork.
+- `web_parallel_demo.sh`: replays the temperature cassette once for each of three children and records the parallel tour: a run that starts them, a message to one, a stop for another, a switch between sessions, a review's findings and the merge.
 
 Supporting files:
 
@@ -43,8 +43,8 @@ Supporting files:
 - `seed.py`: installs the run fixtures into an isolated `$XDG_STATE_HOME/agent6` under the demo repo's id and writes `config.toml` and `ui.toml` with theme `agent6-dark`.
 - `build_fixtures.py`: rebuilds run fixtures from `$XDG_STATE_HOME/agent6/`, trimming token deltas and scrubbing paths; not run in CI.
 - `tui_snapshot.py`: captures a run's dashboard, log or transcript through Textual's headless Pilot as SVG, or PNG with Chromium or `rsvg-convert`; not run in CI.
-- `web_demo.py`: drives the browser tours with Playwright and trims the loading screen from each recording; the task and workflow tours also write chapter tracks.
-- `workflow_repo.py`: sets up the temperature repo and replay config for the task tour; the workflow tour also gets the stats bundle and seeded sessions.
+- `web_demo.py`: drives the browser tours with Playwright and trims the loading screen from each recording; the task and parallel tours also write chapter tracks.
+- `parallel_repo.py`: sets up the temperature repo and replay config for the task tour; the parallel tour also gets the stats bundle and seeded sessions.
 - `llm_proxy.py`: serves recorded LLM responses or forwards live requests to OpenRouter while recording a cassette; with `AGENT6_PROXY_PER_CONVERSATION=1` each conversation replays the cassette from its start, so a run's children each get it.
 - `make_cover.py`: composes the README cover from TUI and web screenshots and a frame from the temperature demo.
 - `sync_theme.py`: copies the terminal palette into each tape's `Set Theme` line.
@@ -59,7 +59,7 @@ The seeded tours clone `seed/stats-demo.bundle`, install the sessions with `seed
 The server inherits no provider keys.
 After sign-in the browser refuses every write except the recorded tour's own: a file save, a stage and a commit.
 No seeded tour starts or resumes a model run.
-The task and workflow tests start `llm_proxy.py` beside the server and run their tours against the cassettes.
+The task and parallel tests start `llm_proxy.py` beside the server and run their tours against the cassettes.
 
 ```sh
 uv run pytest -q -n 2 tests/web/test_seeded_tours.py -m browser -rA
@@ -103,11 +103,11 @@ Outputs under `out/` (built by Pages unless marked on demand):
 - `tour.webm`: seeded TUI tour with keystroke toasts from `generate.sh`.
 - `web-desktop.webm`: seeded 1280x800 web tour with captions from `web_demo.sh`.
 - `web-machine.webm`: browser code-fixer machine tour from `web_machine_demo.sh`.
+- `web-parallel.vtt`: the parallel tour's chapter track, one cue per part; the docs homepage builds its buttons from it.
+- `web-parallel.webm`: 1280x800 parallel tour with captions from `web_parallel_demo.sh`.
 - `web-phone.webm`: seeded 390x844 web tour with captions from `web_demo.sh`.
 - `web-task.vtt`: the task tour's chapter track.
-- `web-task.webm`: 1280x800 task tour from `web_workflow_demo.sh task`.
-- `web-workflow.vtt`: the workflow tour's chapter track, one cue per part; the docs homepage builds its buttons from it.
-- `web-workflow.webm`: 1280x800 workflow tour with captions from `web_workflow_demo.sh`.
+- `web-task.webm`: 1280x800 task tour from `web_parallel_demo.sh task`.
 
 Still images under `out/` (all built by Pages):
 
@@ -121,9 +121,9 @@ Still images under `out/` (all built by Pages):
 - `08-help.png`: TUI help from `generate.sh`.
 - `09-logs.png`: TUI log from `generate.sh`.
 - `cover.png`: 1600x900 README cover from `make_cover.py`.
+- `web-parallel.png`: the parallel tour's poster, the session of the child that got the message, with its task and its edit.
 - `web-shot.png`: web session screenshot from the desktop tour.
 - `web-task.png`: the task tour's first frame, with the task and the failing command.
-- `web-workflow.png`: the workflow tour's poster, the session of the child that got the message, with its task and its edit.
 
 The reel records at 1280x720 / Framerate 8. The live dashboard redraws ~5x/s, and at
 full resolution vhs cannot capture that fast (the dashboard records several times too
@@ -145,8 +145,8 @@ bash docs/screenshots/hero_run.sh        # -> hero-src-tui.webm (replay, no key)
 bash docs/screenshots/hero_cli.sh        # -> hero-src-cli.webm (replay, no key)
 bash docs/screenshots/web_demo.sh        # -> web-desktop.webm + web-phone.webm + web-shot.png
 bash docs/screenshots/web_machine_demo.sh # -> web-machine.webm
-bash docs/screenshots/web_workflow_demo.sh task # -> web-task.webm + .vtt + .png
-bash docs/screenshots/web_workflow_demo.sh # -> web-workflow.webm + .vtt + .png
+bash docs/screenshots/web_parallel_demo.sh task # -> web-task.webm + .vtt + .png
+bash docs/screenshots/web_parallel_demo.sh # -> web-parallel.webm + .vtt + .png
 bash docs/screenshots/web_demo.sh hero   # -> hero-src-web.webm
 bash docs/screenshots/hero.sh            # -> hero-{tui,cli,web}.webm + .gif (needs the three sources)
 ```

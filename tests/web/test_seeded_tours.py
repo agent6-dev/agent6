@@ -192,16 +192,16 @@ def test_recorded_tour_returns_to_the_hub(
     expect(page.locator(".item")).to_have_count(7)
 
 
-@pytest.mark.parametrize("workflow_page", ["task"], indirect=True)
+@pytest.mark.parametrize("parallel_page", ["task"], indirect=True)
 def test_recorded_task_tour_forks_the_reviewed_run(
-    workflow_page: Page,
+    parallel_page: Page,
     web_demo: types.ModuleType,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The first clip must review the same run that received the follow-up and fork from it."""
     from playwright.sync_api import expect
 
-    page = workflow_page
+    page = parallel_page
     page.set_viewport_size(web_demo.VIEWPORTS["task"])
     page.add_init_script(web_demo.OVERLAY_INIT_SCRIPT)
     page.set_default_timeout(5000)
@@ -232,14 +232,14 @@ def test_recorded_task_tour_forks_the_reviewed_run(
     )
 
 
-def test_recorded_workflow_tour_ends_merged(
-    workflow_page: Page, web_demo: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+def test_recorded_parallel_tour_ends_merged(
+    parallel_page: Page, web_demo: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every stop in the workflow tour must still exist for a live run and its children."""
+    """Every stop in the parallel tour must still exist for a live run and its children."""
     from playwright.sync_api import expect
 
-    page = workflow_page
-    page.set_viewport_size(web_demo.VIEWPORTS["workflow"])
+    page = parallel_page
+    page.set_viewport_size(web_demo.VIEWPORTS["parallel"])
     page.add_init_script(web_demo.OVERLAY_INIT_SCRIPT)
     page.set_default_timeout(5000)
 
@@ -247,11 +247,11 @@ def test_recorded_workflow_tour_ends_merged(
         """Skip the pauses for the viewer, not the waits for the run."""
 
     monkeypatch.setattr(page, "wait_for_timeout", skip_pause)
-    _ready, parts = web_demo.drive_workflow(page, page.url, time.monotonic())
+    _ready, parts = web_demo.drive_parallel(page, page.url, time.monotonic())
     assert [title for title, _start in parts] == [
-        *(title for title, _stop in web_demo.WORKFLOW_PARTS),
+        *(title for title, _stop in web_demo.PARALLEL_PARTS),
         "",
     ]
     page.locator("aside.rail a[data-tab='hub']").click()
-    run = page.locator(".item:not(.child)", has_text=web_demo.WORKFLOW_TASK)
+    run = page.locator(".item:not(.child)", has_text=web_demo.PARALLEL_TASK)
     expect(run.locator(".pill")).to_have_text("finished · children ranked")

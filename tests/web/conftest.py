@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from urllib import parse
 
 import pytest
-from docs.screenshots import seed, workflow_repo
+from docs.screenshots import parallel_repo, seed
 
 from tests.web import signin, test_web_browser
 
@@ -194,7 +194,7 @@ def tour_page(
 
 
 @pytest.fixture
-def workflow_page(
+def parallel_page(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     browser: Browser,
@@ -202,13 +202,13 @@ def workflow_page(
 ) -> Iterator[Page]:
     """Serve the live tours: one tape for the task and review, or one replay per child."""
     screenshots = pathlib.Path(__file__).resolve().parents[2] / "docs" / "screenshots"
-    task = getattr(request, "param", "workflow") == "task"
+    task = getattr(request, "param", "parallel") == "task"
     tape = "task-cassette.jsonl" if task else "temps-cassette.jsonl"
     repo = tmp_path / "repo"
     env = _homes(tmp_path, monkeypatch)
     monkeypatch.setenv("AGENT6_DEMO_REPO", str(repo))
     with _reserved_port() as proxy_port:
-        workflow_repo.main(proxy_port, task=task)
+        parallel_repo.main(proxy_port, task=task)
         proxy = subprocess.Popen(
             [sys.executable, str(screenshots / "llm_proxy.py")],
             env={

@@ -44,9 +44,9 @@ VIEWPORTS: dict[str, ViewportSize] = {
     # mode because it needs the replay-proxy environment (web_machine_demo.sh),
     # not the static seeds web_demo.sh serves.
     "machine": {"width": 1280, "height": 800},
-    # The workflow tour also needs a replay proxy, with one replay per child
-    # (web_workflow_demo.sh).
-    "workflow": {"width": 1280, "height": 800},
+    # The parallel tour also needs a replay proxy, with one replay per child
+    # (web_parallel_demo.sh).
+    "parallel": {"width": 1280, "height": 800},
 }
 
 # A virtual circle cursor (headless recordings have no OS pointer), a click
@@ -438,8 +438,8 @@ def drive_task(page: Page, base: str, t0: float) -> tuple[float, list[tuple[str,
     return ready, parts
 
 
-WORKFLOW_TASK = "A test in tests/test_temps.py is failing. Find and fix the bug in temps.py."
-WORKFLOW_STEER = "Keep the change to one line."
+PARALLEL_TASK = "A test in tests/test_temps.py is failing. Find and fix the bug in temps.py."
+PARALLEL_STEER = "Keep the change to one line."
 CHILD_ROWS = ".drawer details.card-children .child-row"
 
 
@@ -447,7 +447,7 @@ def start_children(page: Page) -> None:
     """Type a /parallel task into the hub's composer and start it."""
     toast(page, "One task, three attempts: /parallel starts a child for each")
     click(page, ".dock textarea", settle=300)
-    page.keyboard.type(f"/parallel 3 -- {WORKFLOW_TASK}", delay=24)
+    page.keyboard.type(f"/parallel 3 -- {PARALLEL_TASK}", delay=24)
     # The preview of the children grows the dock upward, which moves Start.
     page.locator(".dock .parallel-preview").wait_for()
     page.wait_for_timeout(1500)
@@ -474,7 +474,7 @@ def steer_and_stop(page: Page) -> None:
     rows = page.locator(CHILD_ROWS)
     message = rows.nth(0).get_by_role("textbox", name="Message")
     click(page, message, label="Message this child: it reads it at its next turn", settle=300)
-    page.keyboard.type(WORKFLOW_STEER, delay=40)
+    page.keyboard.type(PARALLEL_STEER, delay=40)
     click(page, rows.nth(0).get_by_role("button", name="Send", exact=True), settle=1500)
     stopped = rows.nth(2)
     click(page, stopped.locator(":scope > summary"), label="Stop another", settle=700)
@@ -497,7 +497,7 @@ def switch_sessions(page: Page) -> None:
     page.keyboard.press("Enter")
     page.wait_for_url(f"**/#/session/{child}")
     # The child reads a queued message at its next turn.
-    page.locator(".conv .ci", has_text=WORKFLOW_STEER).first.wait_for(timeout=60000)
+    page.locator(".conv .ci", has_text=PARALLEL_STEER).first.wait_for(timeout=60000)
     toast(page, "The child read the message and kept working")
     page.wait_for_timeout(2200)
     scroll_card(page, ".card-conv .conv-box", 4000, wait=1800)
@@ -520,7 +520,7 @@ def read_review(page: Page) -> None:
 def merge_run(page: Page) -> None:
     """Back on the run its children have ended; merge it into its base branch and see the commit."""
     page.evaluate("location.hash = '#/'")
-    run = page.locator(".item:not(.child)", has_text=WORKFLOW_TASK)
+    run = page.locator(".item:not(.child)", has_text=PARALLEL_TASK)
     click(page, run.locator("a.title"), label="Back to the run that started them", settle=1200)
     children = page.locator(".drawer details.card-children > summary")
     click(page, children, label="Each row follows its child to its end")
@@ -543,8 +543,8 @@ def merge_run(page: Page) -> None:
     page.wait_for_timeout(2400)
 
 
-# The workflow tour's parts in order: each title names a chapter of the recording.
-WORKFLOW_PARTS = (
+# The parallel tour's parts in order: each title names a chapter of the recording.
+PARALLEL_PARTS = (
     ("Start children", start_children),
     ("Watch them work", watch_children),
     ("Steer one, stop one", steer_and_stop),
@@ -556,12 +556,12 @@ WORKFLOW_PARTS = (
 POSTER_PART = "Switch sessions"
 
 
-def drive_workflow(
+def drive_parallel(
     page: Page, base: str, t0: float, shot: Path | None = None
 ) -> tuple[float, list[tuple[str, float]]]:
-    """The workflow tour: a run starts three children; steer one, stop one, switch, review, merge.
+    """The parallel tour: a run starts three children; steer one, stop one, switch, review, merge.
 
-    The children are REAL runs replaying the temperature cassette (web_workflow_demo.sh), so
+    The children are REAL runs replaying the temperature cassette (web_parallel_demo.sh), so
     their states are waited for, never assumed. Returns the loading head to trim and each
     part's title with its start, both in seconds since `t0`; a last untitled entry is the end.
     The first part starts where the trimmed recording does.
@@ -571,7 +571,7 @@ def drive_workflow(
     page.wait_for_timeout(500)
     ready = time.monotonic() - t0
     starts = [ready]
-    for title, stop in WORKFLOW_PARTS:
+    for title, stop in PARALLEL_PARTS:
         stop(page)
         if shot is not None and title == POSTER_PART:
             # The poster holds the child's edit, without the cursor and the toast.
@@ -579,7 +579,7 @@ def drive_workflow(
             edit.scroll_into_view_if_needed(timeout=60000)
             page.screenshot(path=str(shot), style=BARE_STYLE)
         starts.append(time.monotonic() - t0)
-    titles = [*(title for title, _stop in WORKFLOW_PARTS), ""]
+    titles = [*(title for title, _stop in PARALLEL_PARTS), ""]
     return ready, list(zip(titles, starts, strict=True))
 
 
@@ -648,11 +648,11 @@ def main() -> None:
         t0 = time.monotonic()
         if args.mode == "machine":
             trim_s = drive_machine(page, args.url, t0)
-        elif args.mode in ("task", "workflow"):
+        elif args.mode in ("task", "parallel"):
             if args.mode == "task":
                 trim_s, parts = drive_task(page, args.url, t0)
             else:
-                trim_s, parts = drive_workflow(page, args.url, t0, args.out.with_suffix(".png"))
+                trim_s, parts = drive_parallel(page, args.url, t0, args.out.with_suffix(".png"))
             write_chapters(args.out.with_suffix(".vtt"), parts, trim_s)
         else:
             shot = args.out.parent / "web-shot.png" if args.mode == "desktop" else None

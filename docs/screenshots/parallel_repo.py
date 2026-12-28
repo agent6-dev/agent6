@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build the task and workflow tours' repositories and config in an isolated agent6 home.
+"""Build the task and parallel tours' repositories and config in an isolated agent6 home.
 
 Clones the stats demo bundle into ``$AGENT6_DEMO_REPO`` and commits the temperature module
 with its failing test on top, so the children the tour starts have a test to fix from the
 committed temperature cassette. Installs the seeded sessions (seed.py), then points the
 default model at the replay proxy. The task tour starts with the temperature repo alone.
 
-  python3 -m docs.screenshots.workflow_repo PROXY_PORT [task]   # from the repository root
+  python3 -m docs.screenshots.parallel_repo PROXY_PORT [task]   # from the repository root
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ SEED = pathlib.Path(__file__).resolve().parent / "seed"
 # judges = []: a judge is a model call, and the cassette holds none, so the attempts rank
 # by verify result, then cost.
 CONFIG = """\
-# Config for the workflow tour: the model's answers come from llm_proxy.py; no secrets here.
+# Config for both tours: the model's answers come from llm_proxy.py; no secrets here.
 [sandbox]
 network = "auto"
 run_commands = "allow"
@@ -68,7 +68,7 @@ def main(proxy_port: int, *, task: bool = False) -> None:
 
     Args:
         proxy_port: The loopback port llm_proxy.py serves the cassette on.
-        task: Start with just the failing test and its module, without the workflow's sessions.
+        task: Start with just the failing test and its module, without the parallel tour's sessions.
     """
     repo = pathlib.Path(os.environ["AGENT6_DEMO_REPO"])
     files = ["temps.py", "tests/test_temps.py"]
