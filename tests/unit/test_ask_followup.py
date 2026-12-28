@@ -144,6 +144,27 @@ def _position(messages: list[dict[str, Any]], role: str, holds: str) -> int:
     return found
 
 
+@pytest.mark.parametrize("ask", [True, False], ids=["ask", "next"])
+def test_tab_previews_only_this_prompts_commands(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ask: bool
+) -> None:
+    """Tab at a follow-up used the Python build's editor instead of the command menu."""
+    with launch_env.scripted_provider(["One." if ask else launch_env.FINISH]) as (url, calls):
+        _prepare(tmp_path, monkeypatch, url)
+        _commit_the_notes(tmp_path / "work")
+        terminal = (
+            _Terminal("ask", "-i", "Read the notes") if ask else _Terminal("run", "Read the notes")
+        )
+        terminal.answer("\t\x15/exit", _PROMPT if ask else b"next (/exit to finish): ")
+        assert terminal.close() == 0, terminal.text()
+
+    assert len(calls) == 1
+    shown = terminal.text()
+    assert ("\n  /cost " if ask else "\n  /parallel ") in shown
+    assert ("\n  /parallel " if ask else "\n  /cost ") not in shown
+    assert "\n  /shells " not in shown
+
+
 def test_a_follow_up_sends_the_first_questions_turns_as_messages(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""A small fish-style line reader for the pause menu.
+"""A small fish-style line reader for the CLI message prompts.
 
 Tab previews the matching slash commands with their descriptions below the line
 and cycles them; Up and Down recall history; Ctrl-R searches it with the line as
-the query; Esc restores what was typed. Enter accepts, Ctrl-C stops the run,
-Ctrl-D on an empty line continues it. Hand-rolled on termios: GNU readline's
+the query; Esc restores what was typed. Enter accepts, Ctrl-C interrupts and
+Ctrl-D on an empty line ends input. Hand-rolled on termios: GNU readline's
 menu-complete cycles blind and libedit has only plain completion. Unix only;
 callers gate on `menu_capable`. The rendering uses CR, erase-below, cursor
 movement, reverse and dim only, and never wraps a row, which would break the
@@ -264,8 +264,10 @@ class _Reader:
 
     def open_menu(self, write: Callable[[str], None]) -> None:
         """Complete the command word or the argument under the caret."""
-        fragment = directive_completion.argument_fragment(self.line, self.cur, "pause")
-        if fragment and self.arguments:
+        fragment = None
+        if self.arguments and (
+            fragment := directive_completion.argument_fragment(self.line, self.cur, "pause")
+        ):
             matches = fragment.matches(self.arguments(fragment.kind))
         else:
             matches = [c for c in self.commands if c.startswith(self.line)]

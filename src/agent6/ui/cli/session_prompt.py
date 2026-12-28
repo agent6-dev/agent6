@@ -16,7 +16,7 @@ from agent6.app.session import setup as session_setup
 from agent6.models import choices
 from agent6.sessions import id, layout
 from agent6.ui import typed_picks
-from agent6.ui.cli import common, resume, run, steer_tty
+from agent6.ui.cli import common, menu_input, resume, run, steer_tty
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import status as session_status
@@ -132,12 +132,31 @@ def _last_execution(session_dir: pathlib.Path | None) -> str:
     return session_log.scan_session_log(session_dir / layout.LOGS_NAME).execution_id or ""
 
 
+def _needs_session(command: directive.SlashCommand) -> bool:
+    """Return whether an `ask>` command acts only on a session a first question started."""
+    return "resume" in command.accepts and "plan/ask" not in command.accepts
+
+
+def _read_message(
+    prompt: str, surface: directive.Surface, history: list[str], *, first_question: bool = False
+) -> str:
+    """Return a message edited with this prompt's commands and history, or a plain line off tty."""
+    if not menu_input.menu_capable():
+        return common.prompt_input(prompt)
+    commands = {
+        c.name: c.help
+        for c in directive.commands_for(surface)
+        if not first_question or not _needs_session(c)
+    }
+    return menu_input.read_line(prompt, commands, history)
+
+
 def end_of_session_prompt(
     *,
     rc: int,
     session_id: str,
     session_dir: pathlib.Path | None = None,
-    ask: Callable[[str], str],
+    ask: Callable[[str], str] | None = None,
     config_paths: tuple[pathlib.Path, ...] = (),
     budget_overrides: session_setup.BudgetOverrides | None = None,
     sandbox_overrides: session_setup.SandboxOverrides | None = None,
@@ -153,7 +172,7 @@ def end_of_session_prompt(
         rc: The exit code of the execution that just ended.
         session_id: The session.
         session_dir: The session dir; when given, `follow_up_on_offer` decides whether to ask.
-        ask: Reads one answer for a prompt.
+        ask: Reads one answer for a prompt; None uses the terminal's reader.
         config_paths: The invocation's `--config`.
         budget_overrides: The invocation's budget flags.
         sandbox_overrides: The invocation's sandbox flags.
@@ -163,9 +182,11 @@ def end_of_session_prompt(
         declined `/undo` does not.
     """
     typed = _TypedPicks(config_paths)
+    history: list[str] = []
     while True:
         try:
-            answer = ask(_NEXT_PROMPT).strip()
+            line = ask(_NEXT_PROMPT) if ask else _read_message(_NEXT_PROMPT, "next", history)
+            answer = line.strip()
         except (EOFError, KeyboardInterrupt):
             answer = EXIT_COMMAND
         if answer == EXIT_COMMAND:
@@ -214,12 +235,13 @@ def end_of_session_prompt(
             return rc
 
 
-def _read_question() -> str | None:
+def _read_question(history: list[str], *, first: bool) -> str | None:
     """Return the next line typed at `ask>` that is not blank, or None at its end."""
     try:
         while True:
             with steer_tty.idle_prompt_sigint():
-                if typed := common.prompt_input("\nask> ").strip():
+                print()
+                if typed := _read_message("ask> ", "ask -i", history, first_question=first).strip():
                     return typed
     except (EOFError, KeyboardInterrupt):
         print(file=sys.stderr)
@@ -240,8 +262,7 @@ def _continued(state: pathlib.Path, bucket: str, session_id: str) -> str:
 def _ask_banner() -> str:
     """Return the line that opens the `ask>` prompt: what it takes, from the command table."""
     rows = directive.commands_for("ask -i")
-    # These act on the session a first question starts.
-    later = [c.name for c in rows if "resume" in c.accepts and "plan/ask" not in c.accepts]
+    later = [c.name for c in rows if _needs_session(c)]
     commands = " ".join(c.name for c in rows if c.name not in later)
     return (
         f"ask REPL: type a question, or {commands} (Ctrl-D exits)."
@@ -295,6 +316,7 @@ def ask_prompt(
     taken = named.exists()  # by an earlier command: each start under the id is refused
     cost = ["[agent6] no question has run yet."]  # what /cost prints: the latest summary
     typed = _TypedPicks(config_paths, mode="ask")
+    history: list[str] = []
     command = choices.Picks(preset, model, effort or "")
 
     def keep_summary(tracker: budget.BudgetTracker) -> None:
@@ -303,7 +325,10 @@ def ask_prompt(
     while True:
         # An image alone is a first question: its text is "".
         at_prompt = question is None
-        asked, question = _read_question() if question is None else question, None
+        asked, question = (
+            _read_question(history, first=not resumes) if question is None else question,
+            None,
+        )
         if asked in (None, "/quit", "/q", "/exit"):
             return rc
         if asked == "/cost":
@@ -324,8 +349,7 @@ def ask_prompt(
             continue
         try:
             if not resumes:
-                snapshot = session_dir / "loop_state.json"
-                new = not snapshot.exists()
+                new = not (snapshot := session_dir / "loop_state.json").exists()
                 with typed.sent(session_dir):
                     rc = run._cmd_run(
                         config_paths,

@@ -678,11 +678,6 @@ def _type_at_prompts(
 @pytest.mark.needs_pty
 def test_left_edits_the_question_and_up_recalls_it_not_the_secret(tmp_path: pathlib.Path) -> None:
     """The arrow keys put escape bytes in the question instead of editing and recalling it."""
-    pytest.importorskip(
-        "readline",
-        reason="This Python cannot load readline for terminal editing.",
-        exc_type=ImportError,
-    )
 
     def child() -> int:
         # A fresh interpreter has neither pytest's streams nor its imports.
@@ -690,12 +685,14 @@ def test_left_edits_the_question_and_up_recalls_it_not_the_secret(tmp_path: path
             "import sys\n"
             "from agent6.ui.cli import common, session_prompt\n"
             "assert 'readline' not in sys.modules\n"
-            "first = session_prompt._read_question()\n"
+            "history = []\n"
+            "first = session_prompt._read_question(history, first=True)\n"
             "assert common.read_secret('Key: ') == 'hidden'\n"
-            "second = session_prompt._read_question()\n"
+            "second = session_prompt._read_question(history, first=False)\n"
+            "assert 'readline' not in sys.modules\n"
             "print('answers:', repr((first, second)))\n"
         )
-        env = dict(os.environ, HOME=str(tmp_path), INPUTRC=os.devnull, TERM="xterm")
+        env = dict(os.environ, HOME=str(tmp_path), TERM="xterm")
         os.execle(sys.executable, sys.executable, "-c", script, env)
 
     code, shown = _type_at_prompts(
@@ -724,14 +721,19 @@ def test_a_terminal_without_readline_still_takes_a_line() -> None:
 
 
 def test_a_pipe_does_not_load_readline() -> None:
-    """A prompt that reads a pipe needs no terminal editor."""
+    """Both message prompts still read a pipe without an editor or terminal controls."""
     script = (
         "import sys\n"
         "from agent6.ui.cli import session_prompt\n"
-        "assert session_prompt._read_question() == 'hello'\n"
+        "assert session_prompt.ask_prompt((), None) == 0\n"
+        "assert session_prompt.end_of_session_prompt(rc=0, session_id='X') == 0\n"
+        "assert input() == 'last'\n"
         "assert 'readline' not in sys.modules\n"
     )
-    subprocess.run([sys.executable, "-c", script], input=b"hello\n", timeout=60, check=True)
+    shown = subprocess.check_output(
+        [sys.executable, "-c", script], input=b" /exit \n /exit \nlast\n", timeout=60
+    )
+    assert b"ask> " in shown and b"next (/exit to finish): " in shown and b"\x1b" not in shown
 
 
 @pytest.mark.needs_pty
