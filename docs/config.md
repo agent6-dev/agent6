@@ -185,7 +185,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `enabled` | `false` | Master switch for MCP servers: `false` means no `mcp__*` tools reach the model, whatever `[mcp.servers]` lists. |
 | `acp_stdio_servers` | `false` | Allow the ACP client's stdio programs to start before tool approval; requires `mcp.enabled = true` |
 | `acp_http_servers` | `false` | Allow the ACP client to choose HTTP MCP endpoints and headers; requires `mcp.enabled = true`; discovery contacts the endpoints outside the jail before tool approval; anyone on the network path can read plain HTTP requests |
-| `servers` | `{}` | Configured servers (`[mcp.servers.<name>]`). Enabled tools appear as `mcp__<name>__<tool>` in `run`, `ask` and `plan`. |
+| `servers` | `{}` | Configured servers (`[mcp.servers.<name>]`); enabled tools appear as `mcp__<name>__<tool>` in `run`, `ask` and `plan` |
 | `servers.<name>.command` | `[]` | argv of a spawned stdio MCP server; jailed like a command, plus `sandbox` grants; exactly one of `command` or `url` required |
 | `servers.<name>.url` | `""` | operator-run http(s) MCP endpoint; connection only, environment and confinement outside agent6's control; exactly one of `command` or `url` required |
 | `servers.<name>.token_env` | `""` | The environment variable holding a `url` server's bearer token, never logged; over plain `http://` off this machine the token is readable, so `mcp add` asks and each run warns |
@@ -193,8 +193,8 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `servers.<name>.enabled` | `true` | `false` withholds this server's tools from the model without deleting the entry. |
 | `servers.<name>.tools` | `"all"` | Server tool names to offer, "all" for every usable tool or [] for none |
 | `servers.<name>.pass_env` | `[]` | Variables passed from your environment to a spawned server by name; excludes provider `api_key_env` names, `AGENT6_WEB_SECRET` and names set for this server in `secrets.toml`. |
-| `servers.<name>.sandbox` | none | Extra grants for a spawned server. Under `full`, `ask` and `plan` keep its workspace read-only. A `url` server runs under its own policy. |
-| `servers.<name>.approve` | `"ask"` | Approval for this server's tool calls. `--auto-approve` skips prompts for this invocation. Set `enabled = false` to withhold the tools.<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Skip prompts in run only</li></ul> |
+| `servers.<name>.sandbox` | none | Extra grants for a spawned server; `ask` and `plan` keep its workspace read-only under `full`; a `url` server runs under its own policy |
+| `servers.<name>.approve` | `"ask"` | Approval for this server's tool calls; `--auto-approve` skips prompts for this invocation; `enabled = false` withholds the tools<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Skip prompts in run only</li></ul> |
 | `servers.<name>.protocol_version` | `"auto"` | MCP revision: probe in auto, or require this revision without probing.<ul><li><code>auto</code>: Probe for the newest shared revision</li><li><code>2026-07-28</code>: Use stateless requests</li><li><code>2025-11-25</code>: Require this handshake revision</li><li><code>2025-06-18</code>: Require this handshake revision</li><li><code>2025-03-26</code>: Require this handshake revision</li><li><code>2024-11-05</code>: Require this handshake revision</li></ul> |
 | `servers.<name>.startup_timeout_s` | `10.0` | Seconds to wait for discovery, the handshake or a page of tools; a stdio server gets at most 10 seconds to answer discovery. |
 | `servers.<name>.call_timeout_s` | `60.0` | Seconds before a `tools/call` fails; each call can restart a spawned server once, after a timeout or if it finds the server has exited |
@@ -207,7 +207,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `extra_read_paths` | `[]` | Paths this server may read and run beyond the run's sandbox (absolute or `~`); the workspace, system and tool directories and a writable HOME need no grant |
 | `extra_write_paths` | `[]` | Paths this server may write beyond the run's sandbox (absolute or `~`). |
 | `network` | `"auto"` | The network this server joins<ul><li><code>auto</code>: Private network where supported, otherwise host with warning</li><li><code>none</code>: Require private disconnected network</li><li><code>session</code>: Join run network without outside access</li><li><code>host</code>: Use the machine network</li></ul> |
-| `unconfined` | `false` | Run on the host without a jail. Requires empty path lists and `network = "auto"`. Under `full`, `ask` and `plan` refuse an unconfined server. |
+| `unconfined` | `false` | Run on the host without a jail; requires empty path lists and `network = "auto"`; `ask` and `plan` refuse an unconfined server under `full` |
 
 ## `[models.<role>]`
 

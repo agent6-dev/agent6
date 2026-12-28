@@ -497,8 +497,8 @@ class MCPSandbox(pydantic.BaseModel):
     unconfined: bool = pydantic.Field(
         default=False,
         description=(
-            'Run on the host without a jail. Requires empty path lists and `network = "auto"`. '
-            "Under `full`, `ask` and `plan` refuse an unconfined server."
+            'Run on the host without a jail; requires empty path lists and `network = "auto"`; '
+            "`ask` and `plan` refuse an unconfined server under `full`"
         ),
     )
 
@@ -604,8 +604,8 @@ class MCPServerEntry(pydantic.BaseModel):
     sandbox: MCPSandbox | None = pydantic.Field(
         default=None,
         description=(
-            "Extra grants for a spawned server. Under `full`, `ask` and `plan` keep its "
-            "workspace read-only. A `url` server runs under its own policy."
+            "Extra grants for a spawned server; `ask` and `plan` keep its workspace read-only "
+            "under `full`; a `url` server runs under its own policy"
         ),
     )
     # A server's tools do things agent6 cannot classify, so the default is a command's: ask.
@@ -618,8 +618,8 @@ class MCPServerEntry(pydantic.BaseModel):
         },
         default="ask",
         description=(
-            "Approval for this server's tool calls. `--auto-approve` skips prompts for this "
-            "invocation. Set `enabled = false` to withhold the tools."
+            "Approval for this server's tool calls; `--auto-approve` skips prompts for this "
+            "invocation; `enabled = false` withholds the tools"
         ),
     )
     protocol_version: protocol.VersionSetting = pydantic.Field(
@@ -908,8 +908,8 @@ class MCPConfig(pydantic.BaseModel):
     servers: dict[str, MCPServerEntry] = pydantic.Field(
         default_factory=dict,
         description=(
-            "Configured servers (`[mcp.servers.<name>]`). Enabled tools appear as "
-            "`mcp__<name>__<tool>` in `run`, `ask` and `plan`."
+            "Configured servers (`[mcp.servers.<name>]`); enabled tools appear as "
+            "`mcp__<name>__<tool>` in `run`, `ask` and `plan`"
         ),
     )
 
