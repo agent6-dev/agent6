@@ -7,20 +7,22 @@ names. The lines are those of the Rust nightly that comes with Aeneas. -/
 
 namespace jail.std_facts
 
-/-- `Iterator::any`, unless an iterator overrides it, is the loop
-`while let Some(x) = self.next() { if f(x) { return true; } } false`: this is one turn of it.
-It holds because core defines `any` as a `try_fold` that stops at the first true answer, and
-`try_fold` as that loop: core/src/iter/traits/iterator.rs, lines 2906 and 2500. -/
-axiom any_unfold {S F T : Type} (I : core.iter.traits.iterator.Iterator S T)
-    (C : core.ops.function.FnMut F T Bool) (it : S) (f : F) :
-    core.iter.traits.iterator.Iterator.any.default I C it f = (do
-      let (item, it1) ← I.next it
+noncomputable abbrev protectIter :=
+  std.collections.hash.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAK std.path.PathBuf
+
+/-- The `HashSet<PathBuf>` iterator overrides `fold` but uses the default `any` and `try_fold` (std/src/collections/hash/set.rs, lines 1711 to 1734).
+`any` stops `try_fold` at the first true answer (core/src/iter/traits/iterator.rs, line 2906).
+`try_fold` loops over `next` (line 2500). -/
+axiom any_unfold {F : Type} (C : core.ops.function.FnMut F std.path.PathBuf Bool)
+    (it : std.collections.hash.set.Iter std.path.PathBuf) (f : F) :
+    core.iter.traits.iterator.Iterator.any.default protectIter C it f = (do
+      let (item, it1) ← protectIter.next it
       match item with
       | none => ok (false, it1)
       | some x =>
         let (found, f1) ← C.call_mut f x
         if found then ok (true, it1)
-        else core.iter.traits.iterator.Iterator.any.default I C it1 f1)
+        else core.iter.traits.iterator.Iterator.any.default protectIter C it1 f1)
 
 /-- The loop itself, written in Lean. No proof uses it: it shows that `any_unfold` can hold. -/
 def anyLoop {S F T : Type} (I : core.iter.traits.iterator.Iterator S T)

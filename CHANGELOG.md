@@ -74,6 +74,7 @@ A renamed or removed config key stops the config from loading with a message tha
   `agent6 attach ID --json` includes `rationale` on each task.
 - `agent6_docs` serves the [glossary](docs/glossary.md) and [decision log](DECISIONS.md).
 - The [security page](docs/security.md#the-launchers-rules) states what the launcher guarantees when it plans a jail and what the proofs assume.
+  The proofs check system paths against the launcher's bind list and assume the `any` loop only for the protected-path iterator.
 
 ### Changed
 

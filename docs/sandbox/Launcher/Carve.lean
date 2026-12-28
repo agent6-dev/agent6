@@ -6,6 +6,7 @@ open Aeneas Aeneas.Std Result
 is at or above it and, for a folder, none is below it. -/
 
 namespace jail
+open _root_.jail.std_facts
 
 /-- Calling `next` again and again from `it` gives `x` at some point. -/
 inductive Gives {S T : Type} (I : core.iter.traits.iterator.Iterator S T) : S → T → Prop
@@ -18,8 +19,7 @@ abbrev ProtectSet := std.collections.hash.set.HashSet std.path.PathBuf
 /-- `prot` is a protected path: `protect_set.iter()` gives it. -/
 def Protected (protect_set : ProtectSet) (prot : std.path.PathBuf) : Prop :=
   ∃ it, std.collections.hash.set.HashSet.iter protect_set = ok it ∧
-    Gives (std.collections.hash.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAK
-      std.path.PathBuf) it prot
+    Gives protectIter it prot
 
 /-- `path.starts_with(prot)`: `prot` is at or above `path`. -/
 noncomputable def atOrAbove (prot : std.path.PathBuf) (path : std.path.Path) : Result Bool :=
@@ -32,17 +32,17 @@ noncomputable def atOrBelow (prot : std.path.PathBuf) (path : std.path.Path) : R
   std.path.Path.starts_with (Shared0T.Insts.CoreConvertAsRef
     std.path.Path.Insts.CoreConvertAsRefPath) p path
 
-/-- `any` answered false, and its test `f` keeps its state: `f` answered false for each item. -/
-theorem any_false {S F T : Type} (I : core.iter.traits.iterator.Iterator S T)
-    (C : core.ops.function.FnMut F T Bool) (f : F)
+/-- If `any` answers false and `f` keeps its state, `f` answers false for each path the iterator gives. -/
+theorem any_false {F : Type} (C : core.ops.function.FnMut F std.path.PathBuf Bool) (f : F)
     (keeps : ∀ x b f1, C.call_mut f x = ok (b, f1) → f1 = f)
-    {it : S} {x : T} (hx : Gives I it x) :
-    ∀ it', core.iter.traits.iterator.Iterator.any.default I C it f = ok (false, it') →
+    {it : std.collections.hash.set.Iter std.path.PathBuf} {x : std.path.PathBuf}
+    (hx : Gives protectIter it x) :
+    ∀ it', core.iter.traits.iterator.Iterator.any.default protectIter C it f = ok (false, it') →
       C.call_mut f x = ok (false, f) := by
   induction hx with
   | here hn =>
     intro it' h
-    rw [std_facts.any_unfold] at h
+    rw [any_unfold] at h
     obtain ⟨⟨item, it2⟩, hn2, h⟩ := (bind_eq_ok_iff _ _ _).mp h
     rw [hn, Result.ok.injEq] at hn2
     cases hn2
@@ -53,7 +53,7 @@ theorem any_false {S F T : Type} (I : core.iter.traits.iterator.Iterator S T)
     | false => exact hc
   | later hn _ ih =>
     intro it' h
-    rw [std_facts.any_unfold] at h
+    rw [any_unfold] at h
     obtain ⟨⟨item, it2⟩, hn2, h⟩ := (bind_eq_ok_iff _ _ _).mp h
     rw [hn, Result.ok.injEq] at hn2
     cases hn2
@@ -73,7 +73,7 @@ theorem shadows_protection_false (path : std.path.Path) (protect_set : ProtectSe
   obtain rfl : it = it1 := by simpa [hit] using hit1
   obtain ⟨⟨b, it'⟩, ha, h⟩ := (bind_eq_ok_iff _ _ _).mp h
   obtain rfl : b = false := by simpa using h
-  have hc := any_false _ _ path (fun x b f1 hc => by
+  have hc := any_false _ path (fun x b f1 hc => by
     obtain ⟨_, _, hc⟩ := (bind_eq_ok_iff _ _ _).mp hc
     obtain ⟨_, _, hc⟩ := (bind_eq_ok_iff _ _ _).mp hc
     simp at hc; exact hc.2.symm) hg it' ha
@@ -99,7 +99,7 @@ theorem carve_grant {D : Type} (isDirInst : core.ops.function.FnOnce D Unit Bool
     constructor
     · rintro prot ⟨it2, hit2, hg⟩
       obtain rfl : it = it2 := by simpa [hit] using hit2
-      have hc := any_false _ _ path (fun x b f1 hc => by
+      have hc := any_false _ path (fun x b f1 hc => by
         obtain ⟨_, _, hc⟩ := (bind_eq_ok_iff _ _ _).mp hc
         simp at hc; exact hc.2.symm) hg it' ha
       obtain ⟨b, hb, hc⟩ := (bind_eq_ok_iff _ _ _).mp hc

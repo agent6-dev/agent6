@@ -29,6 +29,14 @@ info: 'jail.carve_grant' depends on axioms: [propext,
 #guard_msgs (whitespace := lax) in
 #print axioms jail.carve_grant
 
+-- `#print axioms` names `any_unfold` but cannot tell whether it applies to an arbitrary iterator.
+open Aeneas Aeneas.Std Result in
+example {S F T : Type} (I : core.iter.traits.iterator.Iterator S T)
+    (C : core.ops.function.FnMut F T Bool) (it it' : S) (f : F)
+    (_h : core.iter.traits.iterator.Iterator.any.default I C it f = ok (false, it')) : True := by
+  fail_if_success rw [jail.std_facts.any_unfold] at _h
+  trivial
+
 /--
 info: 'jail.mask_places_reach_every_bind' depends on axioms: [propext,
  Classical.choice,

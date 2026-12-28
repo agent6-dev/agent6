@@ -214,7 +214,7 @@ theorem carve_grant {D : Type} (isDirInst : core.ops.function.FnOnce D Unit Bool
       ∀ prot, Protected protect_set prot → atOrBelow prot path = ok false)
 ```
 
-[`Carve.lean`](sandbox/Launcher/Carve.lean) assumes `any_unfold`.
+[`Carve.lean`](sandbox/Launcher/Carve.lean) assumes `any_unfold` only for the `HashSet<PathBuf>` iterator.
 It does not cover the walk itself, the answers `Skip` and `Descend`, what `starts_with` means, links, or whether the answer of `is_dir()` is right.
 
 **`partial` skips write grants that would cover a protected path.**
