@@ -39,6 +39,7 @@ Supporting files:
 - `webm.py`: converts VHS output in place and checks WebM colour-space tags for the terminal, browser and overlay encoders.
 - `keystroke_overlay.py`: overlays animated keystroke toasts, scaling the tape's keypress timeline to the recording's duration.
 - `seed/`: sanitized run fixtures with trimmed `logs.jsonl` files and transcripts for the seeded tours, plus demo repos and cassettes; `stats-demo.bundle` holds the stats repository's history with the two reviewed runs' trees, fetched into the clone of this checkout the tours run in; `pages/` holds the Markdown and HTML pages the web tours open, copied untracked into the tour's working tree.
+- `seed/question-cassette.jsonl`: one run on `seed/temps-repo/` that queues a question and finishes, then its resume after `agent6 answer`; the home page's queued-question sample is cut from its replay.
 - `seed.py`: installs the run fixtures into an isolated `$XDG_STATE_HOME/agent6` under the demo repo's id and writes `config.toml` and `ui.toml` with theme `agent6-dark`.
 - `build_fixtures.py`: rebuilds run fixtures from `$XDG_STATE_HOME/agent6/`, trimming token deltas and scrubbing paths; not run in CI.
 - `tui_snapshot.py`: captures a run's dashboard, log or transcript through Textual's headless Pilot as SVG, or PNG with Chromium or `rsvg-convert`; not run in CI.
