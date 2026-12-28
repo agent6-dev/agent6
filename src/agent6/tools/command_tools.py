@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from agent6 import kinds, terminal
 from agent6.context import skills
 from agent6.sandbox import jail_launcher, jail_network, jail_session
-from agent6.sessions import journal_gates
+from agent6.sessions import ipc, journal_gates
 from agent6.tools import (
     background,
     child_tools,
@@ -165,11 +165,9 @@ def start_detached(
 
 
 def run_model_command(
+    ctx: dispatch.ToolContext,
     argv: tuple[str, ...],
     *,
-    shells: background.BackgroundShells | None,
-    checkin: float,
-    interrupted: Callable[[], bool],
     access: JailAccess,
 ) -> results.ExecResult:
     """Run a model command; check-ins hand it back and an immediate stop ends it.
@@ -178,10 +176,8 @@ def run_model_command(
     a bounded run with its timeout.
 
     Args:
+        ctx: The call, command roster and operator controls.
         argv: The command.
-        shells: The run's background roster; None without a session directory.
-        checkin: Seconds until a running command is handed back; 0 disables the hand-back.
-        interrupted: Whether the operator asked for an immediate stop.
         access: The resolved command policy and session.
 
     Returns:
@@ -190,28 +186,34 @@ def run_model_command(
     Raises:
         ToolError: The jail is unavailable or the operator's stop could not end the command.
     """
+    shells = ctx.shells
+    checkin = ctx.config.harness.command_checkin_s
     if shells is None or checkin <= 0:
         return run_argv_in_jail(
             argv,
             label="run_command",
             access=access,
         )
+    directory = ctx.session_dir
+    assert directory is not None and ctx.call_id is not None
+    command = ipc.ForegroundCommand(execution=ctx.execution_id, call_id=ctx.call_id)
+    command.publish(directory)
     try:
-        policy = access.policy
         outcome = access.session.run(
             argv,
-            env=policy.env,
+            env=access.policy.env,
             timeout_s=0.0,  # the check-in replaces the kill
             checkin_s=checkin,
-            # An immediate stop asks for the hand-back now; a stop after the step waits.
-            interrupted=interrupted,
+            interrupted=lambda: ctx.operator_wants_out_now() or command.pending(directory),
         )
     except jail_launcher.JailUnavailableError as exc:
         raise tool_errors.ToolError(access.unavailable(exc)) from exc
+    finally:
+        command.withdraw(directory)
     if isinstance(outcome, kinds.CommandResult):
         return result_format.exec_result(outcome)
     view = shells.adopt(outcome, session=access.session)
-    stopped_by_operator = interrupted()
+    stopped_by_operator = ctx.operator_wants_out_now()
     if stopped_by_operator:
         view = shells.stop(view.id)
         if view.detail:
@@ -363,13 +365,7 @@ def run_command(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ExecR
     if args.background:
         return start_detached(args.argv, get_background=ctx.get_background, access=access)
     with waits.during():
-        res = run_model_command(
-            args.argv,
-            shells=ctx.shells,
-            checkin=ctx.config.harness.command_checkin_s,
-            interrupted=ctx.operator_wants_out_now,
-            access=access,
-        )
+        res = run_model_command(ctx, args.argv, access=access)
     return dataclasses.replace(res, network=_refused_connections(ctx, access))
 
 

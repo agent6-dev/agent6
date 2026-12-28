@@ -109,6 +109,7 @@ class ToolContext:
     state_dir: pathlib.Path | None
     session_dir: pathlib.Path | None
     session_id: str
+    execution_id: str
     findings: Callable[[], results.FindingsResult] | None
     prompts: operator_prompts.OperatorPrompts
     call_id: int | None
@@ -606,6 +607,7 @@ class ToolDispatcher:
             state_dir=self._state_dir,
             session_dir=self._session_dir,
             session_id=self.session_id,
+            execution_id=self.execution_id,
             findings=self._findings,
             prompts=self._prompts,
             call_id=self._gating_call_id(),

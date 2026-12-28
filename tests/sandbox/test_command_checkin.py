@@ -13,6 +13,7 @@ loop needs a verdict from it, not a handle.
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import json
 import os
@@ -32,12 +33,14 @@ from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
-from agent6.sessions import ipc_steer, process
-from agent6.tools import dispatch
+from agent6.sessions import event_log, ipc, ipc_steer, process
+from agent6.tools import command_tools, dispatch
 from tests import jail_cases
 
 
-def _dispatcher(tmp_path: pathlib.Path, checkin: float) -> dispatch.ToolDispatcher:
+def _dispatcher(
+    tmp_path: pathlib.Path, checkin: float, *, roster: bool = True
+) -> dispatch.ToolDispatcher:
     root = tmp_path / "repo"
     root.mkdir(exist_ok=True)
     session_dir = tmp_path / "session"
@@ -52,7 +55,8 @@ def _dispatcher(tmp_path: pathlib.Path, checkin: float) -> dispatch.ToolDispatch
         root=root,
         config=cfg,
         isolation="none",
-        session_dir=session_dir,
+        session_dir=session_dir if roster else None,
+        events=event_log.EventSink(session_dir / "logs.jsonl"),
         command_access=session_runtime.prepare_local_execution(cfg, root, "none"),
     )
 
@@ -271,8 +275,6 @@ def test_an_operator_stop_cuts_a_wait_short(tmp_path: pathlib.Path) -> None:
     boundary; unread, a Stop sits for the whole wait (measured: the full 10s of a 10s wait,
     and the default wait is 900).
     """
-    from agent6.sessions import ipc
-
     d = _dispatcher(tmp_path, checkin=900.0)
     session_dir = tmp_path / "session"
     try:
@@ -341,8 +343,6 @@ def test_an_immediate_stop_ends_a_running_command_at_once(
 
     `agent6 stop` writes the abort steer; a group stops its children at the marker's `now` urgency.
     """
-    from agent6.sessions import ipc
-
     d = _dispatcher(tmp_path, checkin=900.0)
     session_dir = tmp_path / "session"
     try:
@@ -369,8 +369,6 @@ def test_a_stop_after_the_step_lets_the_command_finish(tmp_path: pathlib.Path) -
     `stop --after-turn` handed the turn's command back as a background job on the first poll, and
     the end of the execution then killed it: the step the operator asked to let finish was cut.
     """
-    from agent6.sessions import ipc
-
     d = _dispatcher(tmp_path, checkin=900.0)
     session_dir = tmp_path / "session"
     try:
@@ -692,3 +690,123 @@ def test_supervisor_bounds_request_frames(tmp_path: pathlib.Path) -> None:
         assert proc.stderr is not None
         assert b"frame exceeds" in proc.stderr.read()
         assert proc.returncode == 2
+
+
+@pytest.mark.parametrize("end", ["exit", "stop", "close"])
+def test_background_request_moves_the_same_process(tmp_path: pathlib.Path, end: str) -> None:
+    """Only the foreground wait ends, leaving the live command and its capture with the run."""
+    d = _dispatcher(tmp_path, checkin=900)
+    directory = tmp_path / "session"
+    process.write_worker_pid(directory, os.getpid(), d.execution_id)
+    repo = tmp_path / "repo"
+    script = (
+        "echo before; echo warning >&2; echo $$ >> started; "
+        "while [ ! -f release ]; do sleep 0.05; done; echo after; exit 2"
+    )
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            run = pool.submit(_run, d, script)
+            try:
+                deadline = time.monotonic() + 5
+                while not (repo / "started").exists():
+                    assert time.monotonic() < deadline and not run.done()
+                    time.sleep(0.01)
+                target = ipc.foreground_target(directory)
+                assert target == f"{d.execution_id}:1"
+                assert not ipc.request_background(directory, "old:1")
+                assert ipc.request_background(directory, target)
+                assert not ipc.request_background(directory, target)
+                out = run.result(timeout=5)
+            finally:
+                if not run.done():
+                    (repo / "release").touch()
+        assert out["background_id"] == "bg1" and out["still_running"] is True
+        assert out["returncode"] is None and 0 < out["duration_s"] < 10
+        assert out["stdout"] == "before\n" and out["stderr"] == "warning\n"
+        assert ipc.foreground_target(directory) is None
+        assert not ipc.request_background(directory, target)
+        read = d.dispatch("read_background", {"id": "bg1", "wait_s": 0}).to_wire()
+        assert "before" in read["output"] and "after" not in read["output"]
+        assert len(d.dispatch("read_background", {}).to_wire()["shells"]) == 1
+        if end == "exit":
+            (repo / "release").touch()
+            read = d.dispatch("read_background", {"id": "bg1", "wait_s": 5}).to_wire()
+            assert "after" in read["output"] and read["returncode"] == 2
+        elif end == "stop":
+            assert "stopped" in str(d.dispatch("stop_background", {"id": "bg1"}).to_wire())
+    finally:
+        d.close()
+    pid = int((repo / "started").read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    rows = [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
+    (moved,) = [r for r in rows if r["type"] == "command.backgrounded"]
+    (ended,) = [r for r in rows if r["type"] == "command.ended"]
+    assert moved["background_id"] == ended["background_id"] == "bg1"
+    assert moved["handle"].endswith(":1") and moved["elapsed_s"] == out["duration_s"]
+    assert ended["state"] == ("exited" if end == "exit" else "stopped")
+
+
+@pytest.mark.parametrize("winner", ["stop", "timer", "completion"])
+def test_background_request_racing_the_answer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, winner: str
+) -> None:
+    """A request between the launcher's answer and adoption never reaches the next call."""
+    d = _dispatcher(tmp_path, checkin=0.2)
+    directory = tmp_path / "session"
+    process.write_worker_pid(directory, os.getpid(), d.execution_id)
+    run = jail_session.JailSession.run
+
+    def race(session: jail_session.JailSession, *args: Any, **kwargs: Any) -> Any:
+        answer = run(session, *args, **kwargs)
+        target = ipc.foreground_target(directory)
+        assert target is not None and ipc.request_background(directory, target)
+        if winner == "stop":
+            ipc.request_stop(directory, d.execution_id, now=True)
+        return answer
+
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(jail_session.JailSession, "run", race)
+            out = _run(d, "exit 2" if winner == "completion" else "sleep 30")
+        assert ipc.foreground_target(directory) is None
+        if winner == "stop":
+            assert out["stopped_by_operator"] and "background_id" not in out
+        else:
+            if winner == "completion":
+                assert out["returncode"] == 2 and "background_id" not in out
+            else:
+                assert out["background_id"] == "bg1" and d.running_commands() == 1
+            assert _run(d, "echo next")["stdout"] == "next\n"
+    finally:
+        d.close()
+
+
+@pytest.mark.parametrize("case", ["approval", "detached", "no roster", "zero"])
+def test_background_request_requires_a_convertible_wait(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """The worker publishes no target before approval or on either nonconvertible path."""
+    d = _dispatcher(tmp_path, checkin=0 if case == "zero" else 900, roster=case != "no roster")
+    directory = tmp_path / "session"
+    process.write_worker_pid(directory, os.getpid(), d.execution_id)
+    owner, name = {
+        "approval": (d, "_approve_command"),
+        "detached": (command_tools, "start_detached"),
+    }.get(case, (command_tools, "run_argv_in_jail"))
+    original = getattr(owner, name)
+    checked = False
+
+    def check(*args: Any, **kwargs: Any) -> Any:
+        nonlocal checked
+        assert ipc.foreground_target(directory) is None
+        assert not ipc.request_background(directory, f"{d.execution_id}:1")
+        checked = True
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, check)
+    try:
+        d.dispatch("run_command", {"argv": ["true"], "background": case == "detached"})
+        assert checked
+    finally:
+        d.close()

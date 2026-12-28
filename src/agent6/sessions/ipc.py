@@ -400,6 +400,111 @@ class TerminalWaitStop:
             raise self._damaged
 
 
+_FOREGROUND = "foreground.json"
+
+
+class ForegroundCommand(pydantic.BaseModel, frozen=True, extra="forbid"):
+    """Pair the active wait and its one hand-back request in the same record."""
+
+    execution: str = pydantic.Field(min_length=1)
+    call_id: int = pydantic.Field(gt=0)
+    requested: bool = False
+
+    @property
+    def target(self) -> str:
+        """Name this call across executions, even when the call numbers restart."""
+        return f"{self.execution}:{self.call_id}"
+
+    def publish(self, directory: pathlib.Path) -> None:
+        """Open the wait only once the worker has permission to run the command.
+
+        Args:
+            directory: The session directory.
+
+        Raises:
+            StopError: The worker could not lock the record.
+        """
+        path = directory / _FOREGROUND
+        with portable.locked_file(path) as held:
+            if not held:
+                raise StopError(str(path))
+            portable.atomic_write(path, self.model_dump_json())
+
+    def pending(self, directory: pathlib.Path) -> bool:
+        """Return whether the request addresses this wait."""
+        record = _foreground(directory)
+        return record is not None and record.requested and record.target == self.target
+
+    def withdraw(self, directory: pathlib.Path) -> None:
+        """Remove this wait and any request racing its answer.
+
+        Args:
+            directory: The session directory.
+
+        Raises:
+            StopError: The worker could not lock the record.
+        """
+        path = directory / _FOREGROUND
+        with portable.locked_file(path) as held:
+            if not held:
+                raise StopError(str(path))
+            record = _foreground(directory)
+            if record is not None and record.target == self.target:
+                path.unlink(missing_ok=True)
+
+
+def _foreground(directory: pathlib.Path) -> ForegroundCommand | None:
+    """Return None for an unreadable wait without interrupting a launcher frame."""
+    try:
+        return ForegroundCommand.model_validate_json(
+            (directory / _FOREGROUND).read_bytes(), strict=True
+        )
+    except (OSError, pydantic.ValidationError):
+        return None
+
+
+def _eligible(directory: pathlib.Path) -> ForegroundCommand | None:
+    record = _foreground(directory)
+    if record is None or record.requested:
+        return None
+    worker = process.read_live_worker_identity(directory)
+    return record if worker and worker.execution == record.execution else None
+
+
+def foreground_target(directory: pathlib.Path) -> str | None:
+    """Return the call the live worker can hand back, or None."""
+    record = _eligible(directory)
+    return record.target if record else None
+
+
+def request_background(directory: pathlib.Path, target: str) -> bool:
+    """Request hand-back only while the worker still waits on the displayed call.
+
+    Args:
+        directory: The session directory.
+        target: The execution and call the operator chose.
+
+    Returns:
+        Whether the worker's active wait took the request.
+
+    Raises:
+        StopError: The request could not be written.
+    """
+    path = directory / _FOREGROUND
+    if not directory.is_dir():
+        return False
+    try:
+        with portable.locked_file(path) as held:
+            record = _eligible(directory)
+            if not held or record is None or record.target != target:
+                return False
+            requested = record.model_copy(update={"requested": True})
+            portable.atomic_write(path, requested.model_dump_json())
+            return True
+    except OSError as exc:
+        raise StopError(f"{path}: {exc}") from exc
+
+
 # A command's `bg<N>`, or a child's `<parent>-<group>-l<N>`.
 _BACKGROUND_ID = r"^(bg[0-9]+|[^/]+-l[0-9]+)$"
 
