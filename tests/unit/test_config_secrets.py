@@ -179,6 +179,23 @@ def test_a_conflict_does_not_prevent_unsetting_the_last_header(
     assert secret_store.load_secrets()["mcp"]["servers"]["notes"] == {"env": {"KEEP": "kept"}}
 
 
+def test_a_header_for_a_name_that_is_not_configured_names_the_server(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A mistyped name read as a server of the wrong transport."""
+    monkeypatch.chdir(tmp_path)
+    path = secret_store.save_secret("anthropic", "kept")
+    paths.global_config_path().write_text('[mcp.servers.notes]\nurl = "https://example.org"\n')
+    before = path.read_bytes()
+    key = "mcp.servers.note.headers.X-Key"
+    assert _run(["config", "set", "--secret", key, "private-value"]) == 2
+    assert capsys.readouterr().err == (
+        "ERROR: [mcp.servers.note.headers] in secrets.toml: no MCP server named 'note';"
+        " set mcp.servers.note.url first\n"
+    )
+    assert path.read_bytes() == before
+
+
 def test_stdio_secrets_are_private_literal_entries_listed_by_name_only(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

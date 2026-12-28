@@ -77,7 +77,11 @@ def _headers(cfg: config_model.Config, name: str, raw: object) -> dict[str, str]
     """
     where = f"[mcp.servers.{name}.headers] in secrets.toml"
     srv = cfg.mcp.servers.get(name)
-    if not srv or not srv.url:
+    if srv is None:
+        raise secret_store.SecretsError(
+            f"{where}: no MCP server named {name!r}; set mcp.servers.{name}.url first"
+        )
+    if not srv.url:
         raise secret_store.SecretsError(f"{where}: only a url server takes HTTP headers")
     if not json_shape.is_object(raw):
         raise secret_store.SecretsError(f"{where} must be a table")
