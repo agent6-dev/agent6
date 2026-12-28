@@ -24,6 +24,7 @@ from agent6.sessions import event_log, ipc_approvals, process
 from agent6.tools import dispatch, mcp_client, operator_prompts, tool_errors
 from agent6.ui import steer
 from agent6.ui.cli import interact, steer_menu, steer_tty
+from tests import harness_env
 from tests.unit import test_mcp_client
 
 _CALLS: dict[str, dict[str, Any]] = {
@@ -143,7 +144,7 @@ def test_a_call_says_whether_a_stop_or_the_operator_ended_its_approval(
             execution_id="e1",
         )
         with pytest.raises(tool_errors.ToolDeniedError) as refused:
-            dispatcher.dispatch(tool, _CALLS[tool])
+            dispatcher.dispatch(tool, _CALLS[tool], mcp=harness_env.mcp_offer(dispatcher))
     assert (dispatcher.stop() is not None) is stopped
     waited = not typed
     stop_text = f"{tool} not run: the run was asked to stop while awaiting approval"
