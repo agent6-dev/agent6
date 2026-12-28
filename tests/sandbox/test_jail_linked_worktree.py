@@ -152,6 +152,20 @@ def test_every_start_refuses_a_write_grant_in_the_git_dir(
     code, out, _err = exits("check", "sandbox")
     lead = "[FAIL] sandbox.refusal: a run would refuse: "
     assert code == 1 and said.replace("REFUSING: ", lead) in out.split("== summary ==")[1]
+    # A grant of the repository passes the check of entries inside its git dir.
+    if level == "full":
+        for protect in ("auto", "on"):
+            said = f"REFUSING: {linked_worktree_env.covered(repo, protect)}\n"
+            marking = grants(repo, protect)
+            assert exits(*marking) == (2, "", said)
+            assert not (repo / "marker").exists()
+            assert exits("mcp", "serve") == (2, "", said)
+            assert exits("run", "inspect git") == (2, "", said)
+    elif level == "partial":
+        code, _, err = exits(*grants(repo, "auto"))
+        assert code == 0 and (repo / "marker").is_file()
+        assert "jailed commands can write .git" in err
+        assert f"jailed commands can write {repo}, the repository" in err
     # Beside the git dir the same command runs, and the server answers.
     (repo / "notes").mkdir()
     assert exits(*grants(repo / "notes", "auto"))[0] == 0

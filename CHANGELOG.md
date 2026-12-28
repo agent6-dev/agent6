@@ -316,6 +316,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - Under `full`, a link on the way to a mount point prevents the mount of a read grant or tool folder and fails the launch for other mounts.
   A start refuses a configured read or tool folder behind a link in another grant unless the jail shows the target.
 - `full` refuses a workspace or write grant where another mount would hide a read-only mount.
+- **Breaking:** Under `full` isolation with `git.control = "agent6"`, `sandbox.protect_git = "auto"` refuses write grants that let commands write or replace `.git`.
 - `full` masks `sandbox.hide_paths` in every mount that shows them and refuses a start where a command could move a hidden path or change a link in its name.
   This includes children and forks with a write grant over the whole home and a hidden path in the repository.
 - A start warns about a workspace link to agent6's config or state folder and a write grant that holds either folder below its first level.

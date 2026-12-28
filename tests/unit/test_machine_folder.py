@@ -214,7 +214,7 @@ def test_a_grant_that_lets_commands_move_the_workspace_of_a_machine_warns_once(
     ws = you / "a/ws"
     machine = _bundle(ws / "machines")
     monkeypatch.chdir(ws)
-    _operator(f'[sandbox]\nisolation = "full"\nextra_write_paths = ["{you}"]\n')
+    _granting("full", "off", you)
     assert _moved(_started(machine)) == [
         f"jailed commands can rename {you / 'a'}, which holds this machine's workspace {ws},"
         f" because it sits inside {you} (sandbox.extra_write_paths). A command could then put"
@@ -279,7 +279,10 @@ def test_a_machine_whose_files_keep_their_place_draws_no_warning(
         machine = ws / "machines/cur/checker.asm.toml"
     monkeypatch.chdir(ws)
     level = "partial" if case == "partial" else "full"
-    _operator(f'[sandbox]\nisolation = "{level}"\nextra_write_paths = {[*map(str, grants)]}\n')
+    _operator(
+        f'[sandbox]\nisolation = "{level}"\nprotect_git = "off"\n'
+        f"extra_write_paths = {[*map(str, grants)]}\n"
+    )
     assert _moved(_started(machine)) == []
     assert full
 
@@ -463,16 +466,15 @@ def _cloned(said: list[str]) -> list[str]:
 
 
 @pytest.mark.usefixtures("full", "home_outside_tmp")
-@pytest.mark.parametrize("level", ["full", "partial"])
-def test_a_grant_that_covers_the_repository_a_machine_clones_warns_once(
-    cloning: pathlib.Path, level: str
+def test_a_grant_that_covers_the_repository_a_machine_clones_warns_once_at_partial(
+    cloning: pathlib.Path,
 ) -> None:
     """The states' commands could write the repository itself, and nothing said so."""
     ws = cloning.parent
-    _granting(level, "auto", ws.parent)
+    _granting("partial", "auto", ws.parent)
     # At `partial` the clone of a state ends the run: this process has no jail for agent6's git.
     code, said = _exit(cloning, "[agent6] WARNING: ")
-    assert code == (0 if level == "full" else 1)
+    assert code == 1
     assert _cloned(said) == [
         f"[agent6] WARNING: jailed commands can write {ws}, the repository that this machine's"
         f" states clone, because {ws.parent} (sandbox.extra_write_paths) covers it. A command could"
@@ -481,19 +483,20 @@ def test_a_grant_that_covers_the_repository_a_machine_clones_warns_once(
     ]
 
 
-def test_a_grant_that_covers_the_repository_a_machine_clones_refuses_under_on(
-    cloning: pathlib.Path, full: list[kinds.JailPolicy]
+@pytest.mark.parametrize("protect", ["auto", "on"])
+def test_a_grant_that_covers_the_repository_a_machine_clones_refuses_at_full(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], protect: str
 ) -> None:
     """The start ran each state with the repository writable."""
     ws = cloning.parent
-    _granting("full", "on", ws.parent)
+    _granting("full", protect, ws.parent)
     assert _exit(cloning) == (
         2,
         [
-            "REFUSING: sandbox.protect_git = 'on' requires a repository that commands cannot write,"
-            f" but sandbox.extra_write_paths entry {ws.parent} covers {ws}, the repository that"
-            f" this machine's states clone. Grant the folders below {ws.parent} that commands"
-            " write, or set sandbox.protect_git = 'auto' to run with a warning."
+            f"REFUSING: sandbox.protect_git = '{protect}' requires a repository that commands"
+            f" cannot write, but sandbox.extra_write_paths entry {ws.parent} covers {ws}, the"
+            f" repository that this machine's states clone. Grant the folders below {ws.parent}"
+            " that commands write, or set sandbox.protect_git = 'off' to let commands write .git."
         ],
     )
     assert full == []
@@ -511,18 +514,20 @@ def test_a_machine_whose_states_work_in_place_is_not_judged_by_its_repository(
     assert full
 
 
-def test_the_refusal_names_the_state_whose_own_config_sets_on(
-    cloning: pathlib.Path, full: list[kinds.JailPolicy]
+@pytest.mark.parametrize("state", ["check", "fix"])
+@pytest.mark.parametrize("protect", ["auto", "on"])
+def test_the_refusal_names_the_state_whose_own_config_protects_git(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], state: str, protect: str
 ) -> None:
-    """The operator's config holds no `on`, so nothing said where to look for it."""
+    """A tool state writes in a clone too, even if only that state protects git."""
     ws = cloning.parent
-    own = '\n[states.fix.config.sandbox]\nprotect_git = "on"\n'
+    own = f'\n[states.{state}.config.sandbox]\nprotect_git = "{protect}"\n'
     cloning.write_text(cloning.read_text(encoding="utf-8") + own, encoding="utf-8")
-    child_env.git(ws, "commit", "-qam", "on")
-    _granting("full", "auto", ws.parent)
+    child_env.git(ws, "commit", "-qam", protect)
+    _granting("full", "off", ws.parent)
     code, said = _exit(cloning)
     assert (code, len(said), full) == (2, 1, [])
-    lead = "REFUSING: [states.fix.config]: sandbox.protect_git = 'on' requires a repository"
+    lead = f"REFUSING: [states.{state}.config]: sandbox.protect_git = '{protect}' requires"
     assert said[0].startswith(lead)
     assert f" covers {ws}, the repository that this machine's states clone. " in said[0]
 
@@ -540,7 +545,11 @@ def cloning_worktree(cloning: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
 
 def _of_the_source(said: list[str]) -> list[str]:
     """Return each line about the source, whatever it is called: a machine's or a session's."""
-    return [line for line in said if "jailed commands can write" in line]
+    return [
+        line
+        for line in said
+        if line.removeprefix("[agent6] WARNING: ").startswith("jailed commands can write")
+    ]
 
 
 @pytest.mark.usefixtures("home_outside_tmp")
@@ -563,24 +572,26 @@ def test_a_machine_that_clones_a_linked_worktree_judges_it_and_its_repository(
         )
         if path.is_relative_to(grant)
     ]
-    _granting("full", "auto", grant)
-    code, said = _exit(cloning_worktree, "[agent6] WARNING: ")
-    assert code == 0 and full
+    for protect in ("auto", "on"):
+        _granting("full", protect, grant)
+        code, said = _exit(cloning_worktree)
+        assert (code, len(said), full) == (2, 1, [])
+        assert f"sandbox.protect_git = '{protect}'" in said[0]
+        if at == "trees":
+            path, called = judged[0]
+            assert f" entry {grant} covers {path}, {called}. Grant the folders below" in said[0]
+    _granting("partial", "auto", grant)
+    _, said = _exit(cloning_worktree, "[agent6] WARNING: ")
+    assert sum("jailed commands can write .git" in line for line in said) == 1
     assert _of_the_source(said) == [
         f"[agent6] WARNING: jailed commands can write {path}, {called}, because {grant}"
         " (sandbox.extra_write_paths) covers it. A command could change its files and its .git,"
         f" which git on this host uses. Grant the folders below {grant} that commands write."
         for path, called in judged
     ]
-    full.clear()
-    _granting("full", "on", grant)
-    code, said = _exit(cloning_worktree)
-    assert (code, len(said), full) == (2, 1, [])
-    if at == "trees":
-        path, called = judged[0]
-        assert f" entry {grant} covers {path}, {called}. Grant the folders below" in said[0]
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
 @pytest.mark.parametrize("covers", [False, True])
 def test_a_machine_that_clones_a_checkout_judges_the_git_dir_that_its_git_file_names(
     cloning: pathlib.Path, full: list[kinds.JailPolicy], covers: bool
@@ -605,18 +616,18 @@ def test_a_machine_that_clones_a_checkout_judges_the_git_dir_that_its_git_file_n
             f"write in {called}, because of {grant} (sandbox.extra_write_paths). {change} Remove"
             " the entry."
         )
-    _granting("full", "auto", grant)
-    code, said = _exit(cloning, "[agent6] WARNING: ")
-    assert code == 0 and full
+    for protect in ("auto", "on"):
+        _granting("full", protect, grant)
+        code, said = _exit(cloning)
+        assert (code, len(said), full) == (2, 1, [])
+        assert f"sandbox.protect_git = '{protect}'" in said[0]
+        reaches = "covers" if covers else "lets commands write in"
+        assert f" entry {grant} {reaches} {git_dir}, the git dir of the repository " in said[0]
+    _granting("partial", "auto", grant)
+    _, said = _exit(cloning, "[agent6] WARNING: ")
     assert [line for line in said if str(git_dir) in line] == [
         f"[agent6] WARNING: jailed commands can {warned}"
     ]
-    full.clear()
-    _granting("full", "on", grant)
-    code, said = _exit(cloning)
-    assert (code, len(said), full) == (2, 1, [])
-    reaches = "covers" if covers else "lets commands write in"
-    assert f" entry {grant} {reaches} {git_dir}, the git dir of the repository " in said[0]
 
 
 @pytest.mark.parametrize("protect", ["on", "auto"])

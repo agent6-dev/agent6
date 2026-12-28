@@ -1098,23 +1098,30 @@ def test_a_launch_names_the_repository_of_the_dispatching_checkout(
     if in_worktree:
         parent = tmp_path / "linked"
         background._git(repo, "worktree", "add", "-q", "--detach", str(parent))
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     seen: list[tuple[pathlib.Path | None, str | None]] = []
+    warnings: list[str] = []
     write = launch.write
 
     def written(
         directory: pathlib.Path, launched: launch.ChildLaunch, **options: Any
     ) -> pathlib.Path:
         file = write(directory, launched, **options)
-        covered = {
-            "isolation": "full",
-            "protect_git": "on",
-            "extra_write_paths": [str(repo.parent)],
-        }
-        child = config_model.Config.model_validate({"sandbox": covered})
         with monkeypatch.context() as env:
             env.setenv(launch.ENV, str(file))
-            refusal = confine.config_refusal(child, "full", launched.worktree)
-        seen.append((launched.repository, refusal))
+            for protect in ("auto", "on"):
+                covered = {
+                    "isolation": "full",
+                    "protect_git": protect,
+                    "extra_write_paths": [str(repo.parent)],
+                }
+                child = config_model.Config.model_validate({"sandbox": covered})
+                refusal = confine.config_refusal(child, "full", launched.worktree)
+                seen.append((launched.repository, refusal))
+            partial = config_model.Config.model_validate(
+                {"sandbox": {"isolation": "partial", "extra_write_paths": [str(repo.parent)]}}
+            )
+            warnings.extend(confine.repository_warnings(partial, "partial", launched.worktree))
         raise launch.LaunchError("seen")
 
     monkeypatch.setattr(launch, "write", written)
@@ -1123,9 +1130,16 @@ def test_a_launch_names_the_repository_of_the_dispatching_checkout(
     assert seen == [
         (
             repo,
-            "sandbox.protect_git = 'on' requires a repository that commands cannot write, but"
-            f" sandbox.extra_write_paths entry {repo.parent} covers {repo}, the repository of this"
-            f" session's checkout. Grant the folders below {repo.parent} that commands write, or"
-            " set sandbox.protect_git = 'auto' to run with a warning.",
+            f"sandbox.protect_git = '{protect}' requires a repository that commands cannot write,"
+            f" but sandbox.extra_write_paths entry {repo.parent} covers {repo}, the repository of"
+            f" this session's checkout. Grant the folders below {repo.parent} that commands write,"
+            " or set sandbox.protect_git = 'off' to let commands write .git.",
         )
+        for protect in ("auto", "on")
+    ]
+    assert warnings == [
+        f"jailed commands can write {repo}, the repository of this session's checkout, because"
+        f" {repo.parent} (sandbox.extra_write_paths) covers it. A command could change its files"
+        f" and its .git, which git on this host uses. Grant the folders below {repo.parent} that"
+        " commands write."
     ]

@@ -382,21 +382,22 @@ The Git page's **Fetch** connects wherever the remote's URL points with the oper
 | A command can | `sandbox.protect_git = "on"` | `"auto"` with `git.control = "agent6"` |
 |---|---|---|
 | write `.git`, under `partial`, `none` or `container` | the start refuses | the start warns, but not under `container` |
-| move `.git` with its folder, through a write grant that holds the workspace two or more levels down | the start refuses | the start warns |
-| from a linked worktree, a session's clone or a subfolder, write the whole repository, `.git` included, through a write grant that covers it | the start refuses | the start warns |
-| write in that repository's git directory, through a write grant there | the start refuses | the start warns |
+| move `.git` with its folder, through a write grant that holds the workspace two or more levels down | the start refuses | the start refuses under full isolation |
+| from a subfolder, linked worktree or clone, write the checkout or its source repository, `.git` included, through a write grant that covers it | the start refuses | the start refuses under full isolation |
+| write in the checkout's or source repository's git directory outside the workspace, through a write grant that covers it or lies at or inside it | the start refuses | the start refuses under full isolation |
 
 | Commands could write `.git` | agent6's own git runs |
 |---|---|
 | under `full` or `partial` | in the checkout's jail |
 | under `container` | in a jail at the level `auto` gives this host; on the host where that is `none`, as on macOS: there a command's change to the mounted `.git` can affect it |
 | under `none` | on the host |
-| only through a write grant, or never | on the host |
+| only through a grant to another repository that has no access record | on the host |
+| never | on the host |
 
 A child's or machine's clone sends its commits from its own jail; under `none` nothing confines that git.
 
-- In a linked worktree, commands get the repository git directory read-only, regardless of `protect_git`.
-  `agent6 run`, `plan`, `ask` and `resume` refuse a write grant at or inside it; `exec --new`, `mcp serve` and `machine run` do not.
+- In a linked worktree, agent6 refuses a `sandbox.extra_write_paths` entry at or inside the repository git directory, regardless of `sandbox.protect_git`.
+  A session's local jail grants the recorded git directory read-only.
 - Where a command can write `.git`, it can change what you see.
   The jail limits which files git can read, but does not verify the history or content git shows you.
 - A `.git` a jailed command can write is as untrusted as a script the model wrote: it can name another repository's objects.

@@ -1179,6 +1179,28 @@ def test_check_sandbox_fails_on_a_write_grant_in_the_git_dir_of_a_linked_worktre
     assert "  secrets: " in report.split(said, 1)[1]
 
 
+@pytest.mark.usefixtures("stub_jail")
+def test_check_sandbox_fails_on_a_grant_of_the_repository_but_not_its_output_folder(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`auto` resolved to full protection yet the check passed a grant covering `.git`."""
+    _force_profile(monkeypatch, "full")
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    monkeypatch.chdir(checkout)
+    config = tmp_path / "check.toml"
+    config.write_text(f'[sandbox]\nextra_write_paths = ["{repo}"]\n', encoding="utf-8")
+    assert check_cmds._cmd_check((config,), section="sandbox") == 1
+    report, summary = capsys.readouterr().out.split("== summary ==", 1)
+    said = linked_worktree_env.covered(repo)
+    assert f"[FAIL] a run would refuse: {said}\n" in report
+    assert f"[FAIL] sandbox.refusal: a run would refuse: {said}\n" in summary
+    assert "  secrets: " in report.split(said, 1)[1]
+    (repo / "out").mkdir()
+    config.write_text(f'[sandbox]\nextra_write_paths = ["{repo}/out"]\n', encoding="utf-8")
+    assert check_cmds._cmd_check((config,), section="sandbox") == 0
+    assert "[PASS] sandbox.refusal:" in capsys.readouterr().out.split("== summary ==", 1)[1]
+
+
 @pytest.mark.needs_namespaces
 def test_check_sandbox_runs_its_probes_unstubbed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

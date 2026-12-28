@@ -121,32 +121,34 @@ def test_mcp_check_applies_the_runs_config_refusals_before_a_probe(
     assert f"sandbox.{setting} = {value!r} requires sandbox.isolation = 'full'" in checks[0].detail
 
 
-def test_mcp_check_starts_no_server_under_a_write_grant_in_the_git_dir_of_a_linked_worktree(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("at", [".", ".git"])
+def test_mcp_check_starts_no_server_under_a_write_grant_reaching_a_linked_git_dir(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, at: str
 ) -> None:
     """The check reported the grant alone, and nothing said that a run would refuse it."""
 
     def _unexpected_start(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("the check started a server under a config a run refuses")
 
-    def _full(_requested: str, _env: object) -> str:
-        return "full"
-
     monkeypatch.setattr(detect, "probed_environment", object)
-    monkeypatch.setattr(detect, "resolve_isolation", _full)
+    monkeypatch.setattr(detect, "resolve_isolation", linked_worktree_env.full)
     monkeypatch.setattr(mcp_client.MCPManager, "start", staticmethod(_unexpected_start))
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     monkeypatch.chdir(checkout)
     cfg = config_model.Config.model_validate(
         {
-            "sandbox": {"extra_write_paths": [str(repo / ".git")]},
+            "sandbox": {"extra_write_paths": [str(repo / at)]},
             "mcp": {"enabled": True, "servers": {"files": {"command": ["server"]}}},
         }
     )
 
     checks = check_cmds._doctor_check_mcp(cfg)
 
-    said = linked_worktree_env.refused(repo / ".git", repo / ".git")
+    said = (
+        linked_worktree_env.covered(repo)
+        if at == "."
+        else linked_worktree_env.refused(repo / at, repo / ".git")
+    )
     assert [(check.name, check.status, check.detail) for check in checks] == [
         ("mcp", "FAIL", f"a run would refuse: {said}")
     ]

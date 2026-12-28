@@ -22,6 +22,7 @@ from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.graph import models, storage
 from agent6.mcp import protocol
+from agent6.sandbox import detect
 from agent6.sessions import child_dispatch, lock, manifest, process
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import command_tools, policy, results, target_policy, tool_errors
@@ -1367,9 +1368,15 @@ def test_serve_refuses_while_pack_writes_the_checkout(
     )
 
 
-@pytest.mark.parametrize("protect", ["auto", "off", "on"])
-@pytest.mark.parametrize("at", [".git", ".git/objects"])
-def test_serve_refuses_a_write_grant_in_the_git_dir_of_a_linked_worktree(
+@pytest.mark.parametrize(
+    ("at", "protect"),
+    [
+        *((at, word) for at in (".git", ".git/objects") for word in ("auto", "off", "on")),
+        (".", "auto"),
+        (".", "on"),
+    ],
+)
+def test_serve_refuses_a_write_grant_reaching_the_git_dir_of_a_linked_worktree(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1385,15 +1392,22 @@ def test_serve_refuses_a_write_grant_in_the_git_dir_of_a_linked_worktree(
     monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     monkeypatch.chdir(checkout)
+    level = "full" if at == "." else "none"
+    if level == "full":
+        monkeypatch.setattr(detect, "resolve_isolation", linked_worktree_env.full)
     cfg = tmp_path / "serve.toml"
     cfg.write_text(
-        f'[sandbox]\nisolation = "none"\nprotect_git = "{protect}"\n'
+        f'[sandbox]\nisolation = "{level}"\nprotect_git = "{protect}"\n'
         f'extra_write_paths = ["{repo / at}"]\n',
         encoding="utf-8",
     )
     assert ui_mcp_server.run_server((cfg,)) == 2
     captured = capsys.readouterr()
-    said = linked_worktree_env.refused(repo / at, repo / ".git")
+    said = (
+        linked_worktree_env.covered(repo, protect)
+        if at == "."
+        else linked_worktree_env.refused(repo / at, repo / ".git")
+    )
     assert (captured.out, captured.err) == ("", f"REFUSING: {said}\n")
 
 

@@ -16,6 +16,7 @@ import sys
 import pytest
 
 from agent6.config import layer, write
+from agent6.sandbox import detect
 from agent6.tools import policy
 from agent6.ui.cli import mcp_add as cli_mcp_add
 from tests import linked_worktree_env
@@ -135,8 +136,12 @@ def test_a_config_a_run_refuses_is_written_unprobed(
     assert layer.load_effective(tmp_path).config.mcp.servers["browser"].enabled is True
 
 
-def test_a_write_grant_in_the_git_dir_of_a_linked_worktree_leaves_the_entry_unprobed(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("level", ["full", "none"])
+def test_a_write_grant_reaching_a_linked_git_dir_leaves_the_entry_unprobed(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    level: str,
 ) -> None:
     """The add started the server under a config that a run refuses."""
     monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
@@ -145,9 +150,15 @@ def test_a_write_grant_in_the_git_dir_of_a_linked_worktree_leaves_the_entry_unpr
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     cfg = tmp_path / "cfg/agent6/config.toml"
     cfg.parent.mkdir(parents=True)
-    entry = repo / ".git/objects"
+    if level == "full":
+        monkeypatch.setattr(detect, "resolve_isolation", linked_worktree_env.full)
+        entry = repo
+        said = linked_worktree_env.covered(repo)
+    else:
+        entry = repo / ".git/objects"
+        said = linked_worktree_env.refused(entry, repo / ".git")
     cfg.write_text(
-        f'[sandbox]\nisolation = "none"\nextra_write_paths = ["{entry}"]\n', encoding="utf-8"
+        f'[sandbox]\nisolation = "{level}"\nextra_write_paths = ["{entry}"]\n', encoding="utf-8"
     )
 
     rc = cli_mcp_add.cmd_mcp_add(
@@ -155,7 +166,6 @@ def test_a_write_grant_in_the_git_dir_of_a_linked_worktree_leaves_the_entry_unpr
     )
 
     assert rc == 0
-    said = linked_worktree_env.refused(entry, repo / ".git")
     warned = f"[agent6] WARNING: browser not probed: a run would refuse: {said}\n"
     assert capsys.readouterr().err == warned
 

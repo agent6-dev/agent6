@@ -167,8 +167,8 @@ def cloned_repository_refusal(
         configs: The run's resolved configs.
 
     Returns:
-        The refusal of the first state whose own `protect_git = "on"` cannot hold, which names the
-        state where its own table is to blame; else None.
+        The refusal of the first writing state whose grant defeats git protection at `full`,
+        naming the state when it has its own config; else None.
     """
     for name in _writing(states) if _in_clones(states) else ():
         own = configs.states[name]
@@ -249,7 +249,7 @@ def movable_warnings(
         configs: The run's resolved configs.
 
     Returns:
-        For states that work in clones, the warnings on the checkout they clone and its repository.
+        For states in clones at `partial`, warnings on the checkout they clone and its repository.
         Then one per grant that lets commands move the workspace, and one per link that they can
         change on the way to a file: none unless the workspace holds a file of the machine, under
         its name or its resolved one, and a `tool` or `mode = "run"` state resolves to `full`.

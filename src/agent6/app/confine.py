@@ -171,8 +171,13 @@ def warn_sandbox_gaps(
         )
     commands = "commands" if isolation == "none" else "jailed commands"
     full = "sandbox.isolation = 'full'" + (" on Linux" if sys.platform == "darwin" else "")
-    if cfg.protects_git:
-        _warn_writable_git(cfg, isolation, root, worktree_git_dir, reporter)
+    if cfg.protects_git and isolation != "full":
+        reporter.warn(
+            "sandbox.protect_git = 'auto': bind-remounting .git read-only needs"
+            f" sandbox.isolation = 'full', but this run resolved to {isolation!r}, so {commands}"
+            " can write .git (the edit tools still refuse). Set sandbox.protect_git ="
+            f" 'off' to accept that silently, or {full}."
+        )
     persistent = tools_policy.persistent_jail_home(cfg, isolation, root, worktree_git_dir)
     if persistent is not None:
         reporter.warn(persistent_home_warning(isolation, persistent))
@@ -211,42 +216,6 @@ def warn_sandbox_gaps(
         )
         named = {pathlib.Path(skipped.entry).expanduser() for skipped in grants.skipped}
         _warn_command_paths(lookup, reporter, named)
-
-
-def _warn_writable_git(
-    cfg: config_model.Config,
-    isolation: kinds.IsolationLevel,
-    root: pathlib.Path,
-    worktree_git_dir: pathlib.Path | None,
-    reporter: app_reporter.Reporter,
-) -> None:
-    """Name what lets commands write a `.git` that `protect_git = "auto"` protects.
-
-    Args:
-        cfg: The resolved config. Under `on` a start with such a cause was refused.
-        isolation: The resolved isolation level.
-        root: The workspace.
-        worktree_git_dir: The linked worktree's git dir, when the run is in one.
-        reporter: Where the warnings go.
-    """
-    if isolation != "full":
-        commands = "commands" if isolation == "none" else "jailed commands"
-        full = "sandbox.isolation = 'full'" + (" on Linux" if sys.platform == "darwin" else "")
-        reporter.warn(
-            "sandbox.protect_git = 'auto': bind-remounting .git read-only needs"
-            f" sandbox.isolation = 'full', but this run resolved to {isolation!r}, so {commands}"
-            " can write .git (the edit tools still refuse). Set sandbox.protect_git ="
-            f" 'off' to accept that silently, or {full}."
-        )
-        return
-    for folder, grant in folder_moves(root.resolve(), jail_writes(cfg, root, worktree_git_dir)):
-        reporter.warn(
-            f"sandbox.protect_git = 'auto': {grant.key} entry {grant.path} lets commands rename"
-            f" {folder}, which holds this workspace, so a command can put another .git in its"
-            " place, and later git commands on this host would use it. Grant the folders below"
-            f" {grant.path} that commands write, or set sandbox.protect_git = 'off' to accept that"
-            " silently."
-        )
 
 
 def _warn_command_paths(
@@ -600,11 +569,10 @@ def check_protect_git_support(
     workspace: pathlib.Path,
     worktree_git_dir: pathlib.Path | None = None,
 ) -> str | None:
-    """Return the refusal when `protect_git = "on"` cannot be honored here, else None.
+    """Return the refusal when a grant defeats git protection or `on` lacks full isolation.
 
-    `on` requires `full` `sandbox.isolation` to bind-remount `.git` read-only, in a workspace that
-    commands cannot move, and a checkout and a repository that they cannot write where the
-    workspace is not its top folder; `auto` degrades with a warning instead.
+    A protected start writes no new access record for agent6's own git. A read-only mount pins
+    `.git` but not the folders above the workspace or a repository elsewhere.
 
     Args:
         cfg: The resolved config.
@@ -613,10 +581,10 @@ def check_protect_git_support(
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
 
     Returns:
-        The refusal for `on` off `full`, in a workspace that commands can move, or with a write
-        grant that `repository_refusal` names; else None.
+        The refusal for a movable workspace before one for a grant on the repository, or None.
+        Below `full` only `on` refuses, for the level.
     """
-    if cfg.sandbox.protect_git != "on":
+    if not cfg.protects_git:
         return None
     if isolation == "full":
         moves = folder_moves(workspace.resolve(), jail_writes(cfg, workspace, worktree_git_dir))
@@ -624,11 +592,13 @@ def check_protect_git_support(
             return repository_refusal(cfg, isolation, workspace, worktree_git_dir)
         folder, grant = moves[0]
         return (
-            "sandbox.protect_git = 'on' requires a workspace that commands cannot move, but"
-            f" {grant.key} entry {grant.path} holds it below a folder that commands can rename:"
-            f" {folder}. Grant the folders below {grant.path} that commands write, or set"
-            " sandbox.protect_git = 'auto' to run with a warning."
+            f"sandbox.protect_git = {cfg.sandbox.protect_git!r} requires a workspace that commands"
+            f" cannot move, but {grant.key} entry {grant.path} holds it below a folder that"
+            f" commands can rename: {folder}. Grant the folders below {grant.path} that commands"
+            " write, or set sandbox.protect_git = 'off' to let commands write .git."
         )
+    if cfg.sandbox.protect_git != "on":
+        return None
     where = "'container'" if cfg.sandbox.isolation == "container" else repr(isolation)
     return (
         "sandbox.protect_git = 'on' requires sandbox.isolation = 'full' to bind-remount .git"
@@ -753,7 +723,7 @@ def repository_refusal(
     *,
     cloned: bool = False,
 ) -> str | None:
-    """Return the refusal for a write grant on a checkout or its repository under `on`.
+    """Return the refusal for a write grant on a protected checkout or its repository.
 
     The jail protects paths under the workspace only. A grant that covers a checkout elsewhere, or
     the one that the workspace is a folder of, lets commands write its `.git`; a grant that covers
@@ -768,15 +738,16 @@ def repository_refusal(
         cloned: The commands work in clones of it, as a machine's states can.
 
     Returns:
-        The refusal at `full` for the first grant that covers a checkout, else for the first that
-        reaches a git dir; None below `full`, where `on` refuses for the level.
+        At `full`, the first grant covering a checkout or git dir takes priority over one inside.
+        None below `full`, where `on` refuses for the level.
     """
-    if cfg.sandbox.protect_git != "on" or isolation != "full":
+    if not cfg.protects_git or isolation != "full":
         return None
     writes = _git_writes(cfg, root, worktree_git_dir, cloned=cloned)
     if not writes:
         return None
-    grant, place, covers = writes[0]
+    # A server can cover a git dir that an earlier grant reaches only in part.
+    grant, place, covers = next((write for write in writes if write[2]), writes[0])
     if covers:
         said = (
             f"covers {place.path}, {place.called}. Grant the folders below {grant.path} that"
@@ -785,9 +756,9 @@ def repository_refusal(
     else:
         said = f"lets commands write in {place.path}, {place.called}. Remove the entry"
     return (
-        "sandbox.protect_git = 'on' requires a repository that commands cannot write, but"
-        f" {grant.key} entry {grant.path} {said}, or set sandbox.protect_git = 'auto' to run with"
-        " a warning."
+        f"sandbox.protect_git = {cfg.sandbox.protect_git!r} requires a repository that commands"
+        f" cannot write, but {grant.key} entry {grant.path} {said}, or set sandbox.protect_git ="
+        " 'off' to let commands write .git."
     )
 
 
@@ -809,10 +780,10 @@ def repository_warnings(
         cloned: The commands work in clones of it, as a machine's states can.
 
     Returns:
-        The warnings of the grants that cover a checkout, then of those that reach a git dir; none
-        where no jail runs or the config protects no `.git`.
+        At `partial`, the warnings of the grants that cover a checkout or reach a git dir.
+        None at other levels or where the config protects no `.git`.
     """
-    if not cfg.protects_git or isolation == "none":
+    if not cfg.protects_git or isolation != "partial":
         return []
     out: list[str] = []
     for grant, place, covers in _git_writes(cfg, root, worktree_git_dir, cloned=cloned):

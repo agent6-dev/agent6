@@ -337,6 +337,17 @@ def test_new_refuses_a_write_grant_in_the_git_dir_of_a_linked_worktree(
     assert "policy" not in host
 
 
+@pytest.mark.parametrize("isolation", ["auto", "full"])
+def test_new_refuses_a_grant_of_the_repository_before_opening_a_jail(
+    tmp_path: pathlib.Path, host: dict[str, Any], capsys: pytest.CaptureFixture[str], isolation: str
+) -> None:
+    """A grant of the repository passed the check of entries in its git dir."""
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    assert exec_cmds.exec_new(_writing(isolation, repo), checkout, ("true",)) == 2
+    assert capsys.readouterr().err == f"REFUSING: {linked_worktree_env.covered(repo)}\n"
+    assert host == {"nets": []}
+
+
 def test_new_with_a_write_grant_in_the_git_dir_of_a_linked_worktree_runs_nothing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
