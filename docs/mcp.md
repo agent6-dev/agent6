@@ -13,7 +13,7 @@ agent6 mcp remove files                 # --repo for the per-repo entry
 - Tools appear as `mcp__<name>__<tool>` in run mode only: plan, ask, machine and reviewer sessions never offer them, because agent6 cannot classify an external tool as read-only.
 - [`mcp.servers.<name>.tools = ["read_file"]`](config.md#mcp-and-mcpserversname-optional) offers only the server's `read_file` tool.
 - A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
-- The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
+- The model chooses the arguments, so audit each server before disabling [approval prompts](security.md#approvals) with `approve = "allow"`.
 - `agent6 mcp remove <name>` deletes the server's stored environment or signs out, then drops the config entry: `config unset` cannot, and dropping its `command`/`url` is refused.
 
 ## Web search
@@ -38,8 +38,8 @@ agent6 config unset --secret mcp.servers.NAME.env.VARIABLE
 
 # A url server that answers 401: a sign-in in place of token_env.
 agent6 connect mcp.tracker              # sign in
-agent6 connect mcp.tracker --status     # the stored sign-in; never refreshes
-agent6 connect mcp.tracker --logout     # revoke at the sign-in service, then delete
+agent6 connect mcp.tracker --status     # show the sign-in and list tools with a current token, without refreshing
+agent6 connect mcp.tracker --logout     # try revocation, then delete the local sign-in
 ```
 
 | `--flow` | Sign-in |
@@ -50,7 +50,7 @@ agent6 connect mcp.tracker --logout     # revoke at the sign-in service, then de
 
 - `agent6 mcp add NAME --url URL` signs in the same way when the server answers `401`, lists the tools, and only then writes the entry and the sign-in.
 - A client registered by hand at the sign-in service goes in `mcp.servers.<name>.oauth_client_id` (`--oauth-client-id ID` on `mcp add`); agent6 asks for its secret when the service requires one.
-- A run never signs in: without a usable sign-in, a server is skipped at start, or its call fails, with `needs a sign-in: run agent6 connect mcp.<name>`.
+- A run never signs in: if a server needs a sign-in, agent6 skips it at start or the call fails with `needs a sign-in: run agent6 connect mcp.<name>`.
 - `agent6 mcp list` shows the stored sign-in without dialling.
   `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
 - Both show the names of a stdio server's [private variables](security.md#mcp) only, `check mcp` when it passes.
@@ -60,7 +60,7 @@ agent6 connect mcp.tracker --logout     # revoke at the sign-in service, then de
 
 A spawned server runs as a jailed child by default, with a curated environment: never your provider keys, and `pass_env` adds named variables.
 Its `[sandbox]` block names what it needs on top of the sandbox a `run_command` gets, and `unconfined = true` there opts out.
-A `url` server is a process you run and confine yourself.
+agent6 connects to a [`url` server](security.md#mcp) without confining it.
 
 ```toml
 [mcp.servers.notes]
@@ -82,18 +82,20 @@ Turn these on only if you trust the editor's programs and endpoints: each ACP ex
 | HTTP or HTTPS endpoint | `enabled = true` and `acp_http_servers = true` | The editor chooses the endpoint and its headers. Discovery sends requests from the host outside the jail. Plain HTTP exposes headers and tool traffic on the network path. |
 
 - Editor endpoints get neither your sign-in nor `token_env`.
-- `initialize` advertises only transports enabled in the launch directory, including the `--config` layers.
-  The session directory's config must also permit each transport at setup and execution.
+- `initialize` checks the launch directory's config (including `--config` layers) before offering HTTP in either version or stdio in v2.
+  The session directory's config must permit each transport at setup and execution.
+- After successful setup, v1 lists skipped entries by position and reason in one notice.
 - agent6 never offers the SSE transport.
 
 ## When a server fails
 
 - A server fails to start if `tools/list` omits a name in `mcp.servers.<name>.tools`.
-- For each rejected editor entry or failed server start, agent6 records `mcp.server_unavailable` and shows the reason in the conversation.
+- For each skipped editor entry or failed server start, agent6 records `mcp.server_unavailable` and shows the reason in the conversation.
   The run continues even if no server starts.
 - A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
-- A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
-- `agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way.
+- For each server with skipped tools, agent6 records one `mcp.tools_skipped` event per execution.
+  Each surface names the first 20 skipped tools with reasons and counts the rest.
+- `agent6 check mcp` probes spawned servers under the run's sandbox with the repository read-only and skips those it cannot confine that way.
 
 ## Serve agent6 over MCP
 
