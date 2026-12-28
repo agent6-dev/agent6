@@ -20,7 +20,7 @@ The pause menu and editor reject an unknown lone slash word unless it names an e
 
 For the first task, TUI and web composers take `/effort`, `/model` and `/preset`.
 Pass [flags](cli.md#run-options) instead in a command-line task.
-At `next`, `ask>` and the pause menu, Enter sends a bracketed paste as one message with line breaks (`↵`).
+At `next`, `ask>` and the pause menu, Enter sends a bracketed paste as one message with line breaks (`↵`) and tabs (`⇥`).
 
 The editor offers [`/parallel`](cli.md#parallel-spec) only in a top-level run.
 The web composer hides `/undo` with `git.control = "model"`.

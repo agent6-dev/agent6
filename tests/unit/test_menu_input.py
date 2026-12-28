@@ -70,8 +70,30 @@ def test_a_paste_is_one_insert_at_the_cursor_not_editing_keys() -> None:
     """A pasted Tab opened the menu and pasted controls could edit or end the line."""
     data = b"ac\x1b[D\x1b[200~\xc3\xa9\t\n\x00\x15\x7f\x03\x04\xc2\x9bb\x1b[201~!\r"
     line, shown = _typed(data, [])
-    assert line == "aé \nb!c"
-    assert "P> aé ↵bc" in shown and "P> aéc" not in shown
+    assert line == "aé\t\nb!c"
+    assert "P> aé⇥↵bc" in shown and "P> aéc" not in shown
+
+
+def test_a_paste_keeps_its_tabs_through_recall_and_search() -> None:
+    """A pasted tab became a space, so a Makefile recipe came back as another text."""
+    recipe = "all:\n\tgo build ./...\n\t\t@echo ok"
+    history: list[str] = []
+    line, shown = _typed(b"\x1b[200~" + recipe.encode() + b"\x1b[201~\r", history)
+    assert line == recipe and history == [recipe]
+    assert "P> all:↵⇥go build ./...↵⇥⇥@echo ok" in shown and "\t" not in shown
+    recalled, shown = _run(["up", "enter"], history)
+    assert recalled == recipe and "↵⇥go" in shown and "\t" not in shown
+    found, shown = _run(["history-search", *_chars("build"), "enter", "enter"], history)
+    assert found == recipe
+    assert "  all:↵⇥go build ./...↵⇥⇥@echo ok" in shown and "\t" not in shown
+
+
+def test_ctrl_w_stops_at_a_pasted_tab() -> None:
+    """A kept tab still ends a word for Ctrl-W, as the space that it used to become did."""
+    line, _ = _run(["char:keep\tthis", "kill-word", "enter"])
+    assert line == "keep\t"
+    line, _ = _run(["char:keep this\tword \t", "kill-word", "enter"])
+    assert line == "keep this\t"
 
 
 def test_long_paste_and_recall_stay_in_the_cursor_window(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -440,6 +462,16 @@ def test_a_line_break_in_a_description_stays_on_its_row(monkeypatch: pytest.Monk
     """A skill's description may hold a line break, which drew its row as two."""
     rows, _column = _frame(monkeypatch, ["tab"], commands={"/a": "one\ntwo", "/b": "z"})
     assert rows == ["ask> /a", "  /a  one↵two", "  /b  z"]
+
+
+def test_a_tab_fills_the_one_cell_of_its_mark(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A raw tab is measured as no cell and moves a terminal to its next tab stop."""
+    rows, column = _frame(monkeypatch, ["char:" + "a\t" * 60])
+    assert rows == ["ask> ⇥" + "a⇥" * 36] and column == 78
+    rows, _column = _frame(monkeypatch, ["history-search"], history=["\t" * 100])
+    assert rows == ["search: ", "  " + "⇥" * 77]
+    rows, _column = _frame(monkeypatch, ["tab"], commands={"/a": "one\ttwo", "/b": "z"})
+    assert rows == ["ask> /a", "  /a  one⇥two", "  /b  z"]
 
 
 @pytest.mark.parametrize(("key", "column"), [("left", 77), ("home", 5)])

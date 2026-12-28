@@ -17,6 +17,46 @@ from agent6.ui import steer
 from agent6.ui.cli import menu_input, steer_menu
 
 
+@pytest.mark.parametrize(
+    ("line", "steer"),
+    [
+        ("/pin\ttext", "/pin text"),
+        ("/PIN\n\ttext", "/pin text"),
+        ("/now\tgo", "go"),
+    ],
+    ids=["tab", "break-and-tab", "now"],
+)
+def test_a_tab_after_the_command_word_starts_its_text(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], line: str, steer: str
+) -> None:
+    """A pasted tab stays a tab, and `/pin<tab>text` was an unknown command without a space."""
+    assert steer_menu.pause_line(line, tmp_path) == steer
+    assert "unknown command" not in capsys.readouterr().out
+
+
+def test_the_pause_menu_recalls_a_recorded_message_with_its_tabs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recall turned each tab of a recorded message into a space, so Up gave another text."""
+    recipe = "all:\n\tgo build ./...\n\t\t@echo ok"
+    start = {"type": "session.start", "user_task": "polish", "mode": "run"}
+    steered = {"type": "steer.injected", "chars": len(recipe), "text": recipe}
+    (tmp_path / "logs.jsonl").write_text(
+        json.dumps(start) + "\n" + json.dumps(steered) + "\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(steer_menu, "_RECALL", steer_menu._Recall())
+    keys = iter(["up", "enter"])
+    output: list[str] = []
+    read = menu_input.read_line
+
+    def scripted(*args: Any, **kwargs: Any) -> str:
+        return read(*args, **kwargs, read_key=lambda: next(keys), write=output.append)
+
+    monkeypatch.setattr(menu_input, "read_line", scripted)
+    assert steer_menu.pause_menu(tmp_path) == recipe
+    assert "↵⇥⇥@echo ok" in "".join(output)
+
+
 @pytest.mark.parametrize("text", ["/review", "/review feature-x", "/REVIEW main...HEAD"])
 def test_review_passes_through_the_pause_menu(tmp_path: pathlib.Path, text: str) -> None:
     """Bare review is a complete directive, not an unknown command or a help request."""

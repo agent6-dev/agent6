@@ -131,8 +131,8 @@ def _read_byte(fd: int, until: Callable[[], bool] | None) -> bytes:
 
 
 def message_text(text: str) -> str:
-    """Return a paste or recorded message with line breaks but no other terminal controls."""
-    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+    """Return a paste or recorded message with line breaks and tabs, no other terminal control."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     # Drop Escape itself, not the text following it as a terminal sequence.
     return terminal.scrub_terminal_controls(text.replace("\x1b", ""))
 
@@ -255,8 +255,8 @@ def _width() -> int:
 
 
 def _marked(text: str) -> str:
-    """Return the text as one row draws it, a mark in place of each line break."""
-    return text.replace("\n", "↵")
+    """Return the text as one row draws it, a mark in place of each line break and each tab."""
+    return text.replace("\n", "↵").replace("\t", "⇥")
 
 
 def _row_text(data: str) -> str:
@@ -512,7 +512,7 @@ class _Reader:
             self.line = self.line[: self.cur]
         elif key == "kill-word":
             head = self.line[: self.cur].rstrip()
-            cut = head.rfind(" ") + 1
+            cut = max(head.rfind(" "), head.rfind("\t")) + 1
             self.line = self.line[:cut] + self.line[self.cur :]
             self.cur = cut
 

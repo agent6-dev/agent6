@@ -5,7 +5,7 @@
 Line input comes from `menu_input` where termios can own the line: editing,
 history recall seeded from the session journal, and a Tab preview of the slash
 commands; elsewhere the plain one-line prompt. A command fires only when it is
-the whole line, typed in full. A line with a space is answered here when its
+the whole line, typed in full. A line with text after its word is answered here when its
 word is `/compact`, `/clear`, `/model`, `/effort`, `/preset`, `/btw` or a skill; `/pin`, `/parallel`
 and `/review` travel with their word lowercased; any other line goes to the run verbatim as the
 steering instruction, so no quoting is needed. Info commands print and re-prompt.
@@ -415,7 +415,9 @@ def _answer_line(  # noqa: PLR0911, PLR0912
         return ""
     if not stripped.startswith("/"):
         return stripped
-    first, _, args = stripped.partition(" ")
+    # A pasted line can hold a tab or a line break after its word.
+    first, *rest = stripped.split(maxsplit=1)
+    args = rest[0] if rest else ""
     word = first.lower()
     if word in ("/h", "/?"):
         word = "/help"
@@ -435,7 +437,7 @@ def _answer_line(  # noqa: PLR0911, PLR0912
             print(_start_btw(stripped, session_dir, btw_runner))
             return AGAIN
         if word == "/answer":
-            print(_answer_pending(session_dir, args.strip()))
+            print(_answer_pending(session_dir, args))
             return AGAIN
         acted = directive_actions.act_on_directive(session_dir, stripped)
         if acted is not None:
@@ -445,10 +447,10 @@ def _answer_line(  # noqa: PLR0911, PLR0912
             # A skill command travels as typed; the harness expands it.
             return stripped
         if word in _LOOP_DIRECTIVES:
-            return f"{word} {args.strip()}"
+            return f"{word} {args}"
         if word == "/now":
             # No call is in flight at a boundary, so the steer lands at once without the word.
-            return args.strip()
+            return args
         return stripped
     if word == "/review":
         return word
