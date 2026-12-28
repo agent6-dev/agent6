@@ -429,6 +429,8 @@ class ExecResult(ToolResult):
         timeout_s: The wall-clock cap the runner enforced, 0 when none.
         timed_out: The runner ended the command at its deadline.
         stopped_by_operator: The operator's immediate stop ended the command before it finished.
+        moved_by_operator: The operator's `/background` or urgent instruction handed the command
+            back; False for a hand-back at the check-in.
         network: The connections the run's proxy refused since the previous result that took
             them, an unlisted host's with the outcome of its ask.
     """
@@ -443,6 +445,7 @@ class ExecResult(ToolResult):
     timeout_s: float = 0.0
     timed_out: bool = False
     stopped_by_operator: bool = False
+    moved_by_operator: bool = False
     stdout_truncated: bool | None = None
     stderr_truncated: bool | None = None
     verification: evidence.VerificationEvidence | None = None
@@ -475,6 +478,8 @@ class ExecResult(ToolResult):
         elif self.background_id:
             wire["still_running"] = True
             wire["background_id"] = self.background_id
+            if self.moved_by_operator:
+                wire["moved_by_operator"] = True
         return wire
 
     @override

@@ -2369,3 +2369,61 @@ def test_the_model_hears_the_observed_background_end_once(
         if notice:
             line = f'<harness topic="tool">{notice}</harness>'
             assert request.count(json.dumps(line)[1:-1]) == 1
+
+
+def test_an_urgent_steer_during_a_command_is_in_the_next_request_after_its_result(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`/now TEXT` sent while a command ran reached the model when the command checked in.
+
+    The command moves to the background as for `/background`: its result says who moved it,
+    TEXT follows the result in the same request, and a later request holds the command's end.
+    """
+    from agent6.ui import directive_actions, steer
+
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    directory = tmp_path / "run"
+    script = "while [ ! -f release ]; do sleep 0.02; done; exit 2"
+    filed: list[float] = []
+
+    def steer_now() -> None:
+        """Send the line at the first poll of the command's wait; end a wait that goes on."""
+        if not filed:
+            assert directive_actions.submit_composer_line(directory, "/now focus on the parser")[0]
+            filed.append(time.monotonic())
+        elif time.monotonic() - filed[0] > 5:
+            (repo / "release").touch()
+
+    provider = _Script(
+        (None, _calls(("run_command", {"argv": ["/bin/sh", "-c", script]}))),
+        ((repo / "release").touch, _calls(("read_background", {"id": "bg1", "wait_s": 5}))),
+        (None, _calls(READ)),
+    )
+    wf = _harness(repo, directory, provider, _Children(repo, "run"), max_turns=3, commands=True)
+    bridge = steer.file_bridge_steer(directory)
+    wf.bridge = dataclasses.replace(
+        wf.bridge,
+        steer_requested=bridge.requested,
+        steer_prompt=bridge.prompt,
+        steer_clear=bridge.clear,
+        should_interrupt=bridge.interrupt,
+    )
+    wf.dispatcher.command_pause = steer_now
+    try:
+        wf.run("start")
+    finally:
+        bridge.restore()
+        wf.dispatcher.close()
+    assert len(provider.seen) == 3
+    blocks = [block for message in json.loads(provider.seen[1]) for block in message["content"]]
+    (at,) = [i for i, block in enumerate(blocks) if block["type"] == "tool_result"]
+    result = json.loads(blocks[at]["content"])
+    assert result["returncode"] is None and result["still_running"] is True
+    assert result["background_id"] == "bg1" and result["moved_by_operator"] is True
+    said = "OPERATOR STEERING (a mid-run instruction from the operator):\nfocus on the parser"
+    assert blocks[at + 1]["text"] == said
+    assert not ipc_steer.steer_request_pending(directory)
+    assert "Background command bg1" not in provider.seen[1]
+    ended = '<harness topic="tool">Background command bg1 exited with code 2.</harness>'
+    assert provider.seen[2].count(json.dumps(ended)[1:-1]) == 1

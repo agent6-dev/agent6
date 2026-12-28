@@ -634,6 +634,34 @@ def test_wire_exec_result_stopped_by_operator(returncode: int | None) -> None:
     )
 
 
+def test_wire_exec_result_moved_by_operator() -> None:
+    """A hand-back did not say whether the operator or the check-in ended the wait."""
+    handed_back = results.ExecResult(
+        returncode=None,
+        stdout="starting\n",
+        stderr="",
+        duration_s=8.0,
+        exec_failed=False,
+        background_id="bg1",
+    )
+    moved = dataclasses.replace(handed_back, moved_by_operator=True)
+    head = (
+        '{"returncode": null, "stdout": "starting\\n", "stderr": "", "duration_s": 8.0,'
+        ' "exec_failed": false, "still_running": true, "background_id": "bg1"'
+    )
+    assert _dumps(handed_back) == head + "}"
+    assert _dumps(moved) == head + ', "moved_by_operator": true}'
+    # Only a command that still runs was moved: a stop leaves no handle.
+    for no_handle in (
+        dataclasses.replace(moved, returncode=0, background_id=""),
+        dataclasses.replace(moved, stopped_by_operator=True),
+    ):
+        assert "moved_by_operator" not in no_handle.to_wire()
+    # The wire dict alone carries the field: the summary and the journal row do not.
+    assert moved.summary() == handed_back.summary() == "still running as bg1 after 8.0s"
+    assert "moved_by_operator" not in result_format.command_outcome("run_command", moved)
+
+
 def test_dispatch_keeps_streams_whole_for_the_fit(
     tmp_path: pathlib.Path, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
 ) -> None:

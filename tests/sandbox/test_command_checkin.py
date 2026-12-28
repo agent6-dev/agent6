@@ -23,7 +23,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import Any
 
 import pytest
@@ -34,7 +34,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sandbox import jail_session
 from agent6.sessions import event_log, ipc, ipc_steer, process
-from agent6.tools import command_tools, dispatch
+from agent6.tools import command_tools, dispatch, results
 from tests import jail_cases
 
 
@@ -93,6 +93,8 @@ def test_a_command_outliving_the_checkin_comes_back_as_a_background_job(
         assert out["returncode"] is None
         assert out["still_running"] is True
         assert out["background_id"] == "bg1"
+        # The check-in ended the wait, not the operator.
+        assert "moved_by_operator" not in out
         # The output from before the hand-back comes back with it.
         assert out["stdout"] == "starting\n"
         assert elapsed < 10, "the hand-back waited for the command instead of returning"
@@ -721,6 +723,7 @@ def test_background_request_moves_the_same_process(tmp_path: pathlib.Path, end: 
                 if not run.done():
                     (repo / "release").touch()
         assert out["background_id"] == "bg1" and out["still_running"] is True
+        assert out["moved_by_operator"] is True
         assert out["returncode"] is None and 0 < out["duration_s"] < 10
         assert out["stdout"] == "before\n" and out["stderr"] == "warning\n"
         assert ipc.foreground_target(directory) is None
@@ -745,6 +748,135 @@ def test_background_request_moves_the_same_process(tmp_path: pathlib.Path, end: 
     assert moved["background_id"] == ended["background_id"] == "bg1"
     assert moved["handle"].endswith(":1") and moved["elapsed_s"] == out["duration_s"]
     assert ended["state"] == ("exited" if end == "exit" else "stopped")
+
+
+def _run_within(
+    d: dispatch.ToolDispatcher,
+    directory: pathlib.Path,
+    script: str,
+    during: Callable[[], object] | None = None,
+) -> dict[str, Any]:
+    """Return a command's result, or fail when it has none after 10 s.
+
+    A wait that goes on is ended with an immediate stop, so a failing test costs seconds.
+
+    Args:
+        d: The dispatcher of a worker registered in `directory`.
+        directory: The session directory.
+        script: The shell script of the command.
+        during: Called once the command's wait is on offer; None calls nothing.
+
+    Returns:
+        The result's wire dict.
+    """
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        run = pool.submit(_run, d, script)
+        try:
+            if during is not None:
+                deadline = time.monotonic() + 5
+                while ipc.foreground_target(directory) is None:
+                    assert time.monotonic() < deadline and not run.done()
+                    time.sleep(0.01)
+                during()
+            return run.result(timeout=10)
+        finally:
+            if not run.done():
+                ipc.request_stop(directory, d.execution_id, now=True)
+
+
+@pytest.mark.parametrize("filed", ["during the command", "before the command"])
+def test_an_urgent_instruction_moves_the_command_to_the_background(
+    tmp_path: pathlib.Path, filed: str
+) -> None:
+    """`/now TEXT` sent while a command ran waited for the command, up to the check-in.
+
+    The instruction stays unread, so a command that starts with it in the slot is handed back
+    at its first poll.
+    """
+    d = _dispatcher(tmp_path, checkin=900)
+    directory = tmp_path / "session"
+    process.write_worker_pid(directory, os.getpid(), d.execution_id)
+
+    def steer() -> None:
+        assert ipc_steer.submit_steer(directory, "focus on the parser", now=True)
+
+    try:
+        if filed == "before the command":
+            steer()
+            out = _run_within(d, directory, "sleep 60")
+        else:
+            out = _run_within(d, directory, "sleep 60", steer)
+        assert out["returncode"] is None and out["still_running"] is True
+        assert out["background_id"] == "bg1" and out["moved_by_operator"] is True
+        assert out["duration_s"] < 10
+        # The wait ended, and nothing took the instruction or its urgency.
+        assert ipc_steer.slot_instruction(directory) == "focus on the parser"
+        assert ipc_steer.steer_interrupt_pending(directory)
+        assert ipc.foreground_target(directory) is None
+        again = _run_within(d, directory, "sleep 60")
+        assert again["background_id"] == "bg2" and again["moved_by_operator"] is True
+        assert again["duration_s"] < 10
+        # Both commands run on.
+        assert d.running_commands() == 2
+    finally:
+        d.close()
+    rows = [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
+    moved = [r["background_id"] for r in rows if r["type"] == "command.backgrounded"]
+    assert moved == ["bg1", "bg2"]
+
+
+@pytest.mark.parametrize(
+    ("text", "now"),
+    [("focus on the parser", False), ("detach", True)],
+    ids=["plain instruction", "urgent verb"],
+)
+def test_only_an_urgent_instruction_ends_a_command_wait(
+    tmp_path: pathlib.Path, text: str, now: bool
+) -> None:
+    """A plain steer waits for the command, and so does a verb, whatever its urgency."""
+    d = _dispatcher(tmp_path, checkin=900)
+    directory = tmp_path / "session"
+    process.write_worker_pid(directory, os.getpid(), d.execution_id)
+    try:
+        assert ipc_steer.submit_steer(directory, text, now=now)
+        assert ipc_steer.steer_interrupt_pending(directory) is now
+        out = _run_within(d, directory, "sleep 1; echo done")
+        assert out["returncode"] == 0 and out["stdout"] == "done\n"
+        assert "background_id" not in out and "moved_by_operator" not in out
+        assert d.running_commands() == 0
+    finally:
+        d.close()
+
+
+@pytest.mark.parametrize("stopped", ["before the command", "after the hand-back"])
+def test_an_immediate_stop_wins_over_an_urgent_instruction(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stopped: str
+) -> None:
+    """A stop beside an urgent instruction ends the command: its result names no move, no handle."""
+    d = _dispatcher(tmp_path, checkin=900)
+    directory = tmp_path / "session"
+    run = jail_session.JailSession.run
+
+    def then_stop(session: jail_session.JailSession, *args: Any, **kwargs: Any) -> Any:
+        answer = run(session, *args, **kwargs)
+        ipc.request_stop(directory, d.execution_id, now=True)
+        return answer
+
+    try:
+        assert ipc_steer.submit_steer(directory, "focus on the parser", now=True)
+        if stopped == "before the command":
+            ipc.request_stop(directory, d.execution_id, now=True)
+        else:
+            monkeypatch.setattr(jail_session.JailSession, "run", then_stop)
+        result = d.dispatch("run_command", {"argv": ["/bin/sh", "-c", "sleep 30"]})
+        assert isinstance(result, results.ExecResult)
+        assert result.stopped_by_operator and not result.moved_by_operator
+        assert result.duration_s < 10
+        out = result.to_wire()
+        assert out["stopped_by_operator"] is True and "background_id" not in out
+        assert d.running_commands() == 0
+    finally:
+        d.close()
 
 
 @pytest.mark.parametrize("winner", ["stop", "timer", "completion"])

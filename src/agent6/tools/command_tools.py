@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from agent6 import kinds, terminal
 from agent6.context import skills
 from agent6.sandbox import jail_launcher, jail_network, jail_session
-from agent6.sessions import ipc, journal_gates
+from agent6.sessions import ipc, ipc_steer, journal_gates
 from agent6.tools import (
     background,
     child_tools,
@@ -197,12 +197,18 @@ def run_model_command(
     directory = ctx.session_dir
     assert directory is not None and ctx.call_id is not None
     command = ipc.ForegroundCommand(execution=ctx.execution_id, call_id=ctx.call_id)
+    steered = False
 
     def hand_back_now() -> bool:
+        nonlocal steered
         if ctx.operator_wants_out_now():
             return True
         ctx.command_pause()
-        return command.pending(directory)
+        # An urgent instruction in the steer slot hands the command back as `/background` does.
+        steered = ipc_steer.steer_interrupt_pending(directory) and bool(
+            ipc_steer.slot_instruction(directory)
+        )
+        return steered or command.pending(directory)
 
     command.publish(directory)
     try:
@@ -216,7 +222,7 @@ def run_model_command(
     except jail_launcher.JailUnavailableError as exc:
         raise tool_errors.ToolError(access.unavailable(exc)) from exc
     finally:
-        requested = command.withdraw(directory)
+        requested = command.withdraw(directory) or steered
     if isinstance(outcome, kinds.CommandResult):
         return result_format.exec_result(outcome)
     view = shells.adopt(outcome, session=access.session)
@@ -237,6 +243,7 @@ def run_model_command(
         exec_failed=False,
         background_id="" if stopped_by_operator else view.id,
         stopped_by_operator=stopped_by_operator,
+        moved_by_operator=requested and not stopped_by_operator,
     )
 
 

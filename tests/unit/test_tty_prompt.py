@@ -1470,14 +1470,15 @@ def test_a_steer_that_takes_the_slot_ends_the_menu_open_over_a_filed_action(
     code, shown, ended = _pause_a_command(
         tmp_path,
         menu,
-        _UNTIL_RELEASED,
+        "sleep 60",
         (b"[agent6] paused: ", b"focus on the parser\r"),
         *_pause_again(session),
         (b"", lambda: ipc_steer.submit_steer(session, "check the lexer", now=True)),
-        (b"a steer arrived from a front-end; taking it", (tmp_path / "repo" / "release").touch),
+        (b"a steer arrived from a front-end; taking it", b""),
     )
     assert code == 0, shown
-    assert ended["result"]["returncode"] == 0
+    # The steer that took the slot is urgent, so it also moves the command to the background.
+    assert ended["result"]["background_id"] == "bg1" and ended["result"]["moved_by_operator"]
     slot = session / ipc_steer.STEER_ANSWER_FILE
     assert slot.read_text(encoding="utf-8") == "check the lexer"
     assert ipc_steer.steer_interrupt_pending(session)
