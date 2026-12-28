@@ -581,8 +581,9 @@ def test_a_machine_that_clones_a_linked_worktree_judges_it_and_its_repository(
         assert f" entry {grant} covers {path}, {called}. Grant the folders below" in said[0]
 
 
+@pytest.mark.parametrize("covers", [False, True])
 def test_a_machine_that_clones_a_checkout_judges_the_git_dir_that_its_git_file_names(
-    cloning: pathlib.Path, full: list[kinds.JailPolicy]
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], covers: bool
 ) -> None:
     """The start warned of nothing, and `on` ran each state with that git dir writable."""
     ws = cloning.parent
@@ -590,20 +591,32 @@ def test_a_machine_that_clones_a_checkout_judges_the_git_dir_that_its_git_file_n
     git_dir.parent.mkdir()
     child_env.git(ws, "init", "-q", "--separate-git-dir", str(git_dir))
     assert (ws / ".git").is_file()
-    _granting("full", "auto", git_dir / "objects")
+    called = f"{git_dir}, the git dir of the repository that this machine's states clone"
+    change = "A command could change what git on this host reads there."
+    if covers:
+        grant = git_dir.parent
+        warned = (
+            f"write {called}, because {grant} (sandbox.extra_write_paths) covers it. {change} Grant"
+            f" the folders below {grant} that commands write."
+        )
+    else:
+        grant = git_dir / "objects"
+        warned = (
+            f"write in {called}, because of {grant} (sandbox.extra_write_paths). {change} Remove"
+            " the entry."
+        )
+    _granting("full", "auto", grant)
     code, said = _exit(cloning, "[agent6] WARNING: ")
-    called = "the git dir of the repository that this machine's states clone"
     assert code == 0 and full
     assert [line for line in said if str(git_dir) in line] == [
-        f"[agent6] WARNING: jailed commands can write in {git_dir}, {called}, because of"
-        f" {git_dir / 'objects'} (sandbox.extra_write_paths). A command could change what git on"
-        " this host reads there. Remove the entry."
+        f"[agent6] WARNING: jailed commands can {warned}"
     ]
     full.clear()
-    _granting("full", "on", git_dir / "objects")
+    _granting("full", "on", grant)
     code, said = _exit(cloning)
     assert (code, len(said), full) == (2, 1, [])
-    assert f"lets commands write in {git_dir}, the git dir of the repository" in said[0]
+    reaches = "covers" if covers else "lets commands write in"
+    assert f" entry {grant} {reaches} {git_dir}, the git dir of the repository " in said[0]
 
 
 @pytest.mark.parametrize("protect", ["on", "auto"])

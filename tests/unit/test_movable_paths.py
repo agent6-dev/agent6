@@ -933,6 +933,46 @@ def test_a_write_grant_in_a_git_dir_elsewhere_follows_protect_git(
     )
 
 
+@pytest.mark.parametrize(
+    ("kind", "up"), [*((kind, 0) for kind in _APART), ("submodule", 1), ("submodule", 2)]
+)
+@pytest.mark.parametrize("folder", [".", "build"])
+@pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
+def test_a_write_grant_that_covers_a_git_dir_elsewhere_follows_protect_git(
+    disk: pathlib.Path, repository: pathlib.Path, kind: str, up: int, folder: str, key: str
+) -> None:
+    """Only a grant in the git dir was judged. The one around it lets commands write all of it."""
+    tree, git_dir = _apart(repository, disk, kind)
+    root, grant = tree / folder, git_dir.parents[up]
+    root.mkdir(exist_ok=True)
+    called = f"the git dir of {_COVERED}"
+    if up == 2 and folder == "build":
+        # The superproject also holds the submodule, below which commands can move the workspace.
+        warned = _covers(_all_warned(_granting(key, grant), root, "full"))
+        assert warned == [
+            _covering(key, grant, tree, _COVERED, _ALL_OF_IT)[1],
+            _covering(key, grant, git_dir, called, _READ_THERE)[1],
+        ]
+        return
+    _follows_protect_git(key, grant, root, *_covering(key, grant, git_dir, called, _READ_THERE))
+
+
+def test_a_write_grant_around_the_git_dir_inside_a_checkout_follows_protect_git(
+    disk: pathlib.Path, repository: pathlib.Path
+) -> None:
+    """A `.git` link can lead to a deeper folder, which a grant covers without the checkout."""
+    root, git_dir = repository / "build", repository / "store/git"
+    root.mkdir()
+    git_dir.parent.mkdir()
+    (repository / ".git").rename(git_dir)
+    (repository / ".git").symlink_to(git_dir)
+    said = _covering(_KEY, git_dir.parent, git_dir, f"the git dir of {_COVERED}", _READ_THERE)
+    _follows_protect_git(_KEY, git_dir.parent, root, *said)
+    # A grant of the checkout covers the git dir with it, and is named once.
+    said = _covering(_KEY, repository, repository, _COVERED, _ALL_OF_IT)
+    _follows_protect_git(_KEY, repository, root, *said)
+
+
 @pytest.mark.parametrize("kind", _APART)
 def test_a_grant_that_reaches_no_git_dir_elsewhere_starts_under_on_and_draws_no_warning(
     disk: pathlib.Path, repository: pathlib.Path, kind: str
@@ -1010,6 +1050,9 @@ def test_a_grant_in_the_git_dir_behind_a_clone_of_a_linked_worktree_follows_prot
         (linked / ".git", f"the .git file of {_COVERED}"),
     ):
         _follows_protect_git(_KEY, path, clone, *_within(_KEY, path, path, called))
+    git_dir = repository / ".git", f"the git dir of {_COVERED}"
+    said = _covering(_KEY, repository, *git_dir, _READ_THERE)
+    _follows_protect_git(_KEY, repository, clone, *said)
 
 
 def test_a_rewritten_git_file_does_not_choose_the_git_dir_that_a_start_judges(
