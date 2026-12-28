@@ -10,10 +10,10 @@ agent6 mcp list
 agent6 mcp remove files                 # --repo for the per-repo entry
 ```
 
-- Tools appear as `mcp__<name>__<tool>` in run mode only: plan, ask, machine and reviewer sessions never offer them, because agent6 cannot classify an external tool as read-only.
+- Configured tools appear as `mcp__<name>__<tool>` in `run`, `ask` and `plan`. Editor tools appear only in `run`.
 - [`mcp.servers.<name>.tools = ["read_file"]`](config.md#mcp-and-mcpserversname-optional) offers only the server's `read_file` tool.
 - A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
-- The model chooses the arguments, so audit each server before disabling [approval prompts](security.md#approvals) with `approve = "allow"`.
+- The model chooses the arguments, so audit each server before disabling [approval prompts](security.md#mcp) in `run` with `approve = "allow"`.
 - `agent6 mcp remove <name>` deletes the server's stored environment or signs out, then drops the config entry: `config unset` cannot, and dropping its `command`/`url` is refused.
 
 ## Web search

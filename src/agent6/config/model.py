@@ -894,6 +894,15 @@ class Config(pydantic.BaseModel):
                 out.append(f"[mcp.servers.{name}] {redaction.display_url(srv.url)}")
         return tuple(out)
 
+    def with_mcp_approval_clamped(self) -> Config:
+        """Return a copy with each configured server's `approve` set to `ask`."""
+        if not any(server.approve == "allow" for server in self.mcp.servers.values()):
+            return self
+        data = self.model_dump(mode="python")
+        for server in data["mcp"]["servers"].values():
+            server["approve"] = "ask"
+        return self._validated_copy(data)
+
     def with_run_commands_clamped(self) -> Config:
         """Clamp `sandbox.run_commands` from `allow` or `auto` to `ask` for an interactive mode.
 

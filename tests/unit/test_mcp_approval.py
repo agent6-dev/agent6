@@ -18,8 +18,10 @@ from agent6 import kinds
 from agent6.app.session import mcp_roster
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
+from agent6.harness import toolset
 from agent6.sessions import event_log, ipc_approvals
 from agent6.tools import dispatch, mcp_client, operator_prompts, tool_errors
+from tests import mcp_peer
 from tests.unit.test_mcp_client import _fake_server_argv
 
 
@@ -82,6 +84,88 @@ def test_a_tool_call_is_asked_about_before_the_server_sees_it(tmp_path: pathlib.
     assert scope == "mcp.fake"
 
 
+@pytest.mark.parametrize("mode", ["ask", "plan"])
+@pytest.mark.parametrize("auto", [False, True])
+def test_only_the_invocation_can_skip_the_first_prompt_for_a_saved_allow(
+    tmp_path: pathlib.Path, mode: kinds.SessionMode, auto: bool
+) -> None:
+    """Both transports ask before the call, even if the dispatcher sees the saved config."""
+    trace = tmp_path / "calls"
+    asked: list[tuple[str, str | None]] = []
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        servers = {
+            "local": {"command": _fake_server_argv(trace=trace), "approve": "allow"},
+            "remote": {"url": peer.spec.http.url, "approve": "allow"},
+        }
+        saved = config_model.Config.model_validate({"mcp": {"enabled": True, "servers": servers}})
+        flags = session_setup.SandboxOverrides(auto_approve=auto)
+        cfg = session_setup.session_config(saved, mode, flags)
+
+        def approve(
+            request: operator_prompts.ApprovalRequest, /
+        ) -> operator_prompts.ApprovalAnswer:
+            if request.scope == "mcp.local":
+                assert trace.read_text() == "start\n"
+            assert "tools/call" not in peer.methods
+            asked.append((request.prompt, request.scope))
+            return operator_prompts.ApprovalAnswer("yes", "stdin")
+
+        mgr = session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none", mode=mode)
+        assert mgr is not None
+        with contextlib.closing(mgr):
+            d = dispatch.ToolDispatcher(
+                root=tmp_path,
+                mode=mode,
+                config=saved,
+                mcp_manager=mgr,
+                prompts=operator_prompts.OperatorPrompts(approver=approve),
+            )
+            d.dispatch("mcp__local__echo", {"text": "hello"})
+            d.dispatch("mcp__remote__add_numbers", {"b": 2, "a": 1})
+            assert trace.read_text() == "start\necho\n"
+            assert peer.methods.count("tools/call") == 1
+            assert asked == (
+                []
+                if auto
+                else [
+                    ('Allow mcp__local__echo: {"text": "hello"}', "mcp.local"),
+                    ('Allow mcp__remote__add_numbers: {"a": 1, "b": 2}', "mcp.remote"),
+                ]
+            )
+
+
+@pytest.mark.parametrize("mode", ["ask", "plan"])
+def test_a_refusal_in_a_guarded_mode_never_prescribes_allow(
+    tmp_path: pathlib.Path, mode: kinds.SessionMode
+) -> None:
+    """One refusal leaves the tool on offer. A session denial also blocks an earlier offer."""
+    trace = tmp_path / "calls"
+    cfg = session_setup.session_config(
+        _cfg(command=_fake_server_argv(trace=trace), approve="allow"), mode
+    )
+    manager = session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none", mode=mode)
+    assert manager is not None
+    with contextlib.closing(manager):
+        d = dispatch.ToolDispatcher(
+            root=tmp_path,
+            mode=mode,
+            config=cfg,
+            mcp_manager=manager,
+            session_dir=tmp_path,
+            prompts=operator_prompts.OperatorPrompts(approver=_deny),
+        )
+        with pytest.raises(tool_errors.ToolDeniedError, match=r"^mcp__fake__echo not approved$"):
+            d.dispatch("mcp__fake__echo", {})
+        assert "mcp__fake__echo" in d.available_tool_names()
+        ipc_approvals.set_session_deny(tmp_path, "mcp.fake")
+        assert "mcp__fake__echo" not in d.available_tool_names()
+        assert not any(t.name.startswith("mcp__") for t in toolset.tool_definitions(d, mode=mode))
+        with pytest.raises(tool_errors.ToolError, match="denied for this session"):
+            d.dispatch("mcp__fake__echo", {})
+        assert trace.read_text() == "start\n"
+
+
 def test_an_unadvertised_tool_has_no_approval_prompt(tmp_path: pathlib.Path) -> None:
     asked: list[tuple[str, str | None]] = []
     mgr = _manager()
@@ -108,6 +192,78 @@ def test_dispatch_uses_the_approval_the_server_started_with(tmp_path: pathlib.Pa
         )
         d.dispatch("mcp__fake__echo", {})
     assert asked == [("Allow mcp__fake__echo: {}", "mcp.fake")]
+
+
+@pytest.mark.parametrize("mode", ["machine", "read_only", "reviewer", "run"])
+def test_a_manager_grants_no_tools_to_machine_review_or_bounded_conversations(
+    tmp_path: pathlib.Path, mode: kinds.SessionMode
+) -> None:
+    """A guessed tool must fail before approval, even with a live server and an old list."""
+    trace = tmp_path / "calls"
+    cfg = _cfg(command=_fake_server_argv(trace=trace))
+    if mode != "run":
+        assert session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none", mode=mode) is None
+    manager = session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none")
+    assert manager is not None
+    asked: list[tuple[str, str | None]] = []
+    with contextlib.closing(manager):
+        d = dispatch.ToolDispatcher(
+            root=tmp_path,
+            config=cfg,
+            mode=mode,
+            mcp_manager=manager,
+            prompts=_recording(asked),
+        )
+        if mode == "run":
+            d.allowed_tools = ("read_file", "mcp__fake__echo")
+        refusal = "conversation contract" if mode == "run" else f"not available in {mode} mode"
+        with pytest.raises(tool_errors.ToolError, match=refusal):
+            d.dispatch("mcp__fake__echo", {})
+        assert not asked and trace.read_text() == "start\n"
+        assert "mcp__fake__echo" not in d.available_tool_names()
+        assert not any(t.name.startswith("mcp__") for t in toolset.tool_definitions(d, mode=mode))
+
+
+@pytest.mark.parametrize("mode", ["ask", "plan"])
+def test_an_editor_tool_cannot_follow_a_configured_tool_into_a_guarded_mode(
+    tmp_path: pathlib.Path, mode: kinds.SessionMode
+) -> None:
+    """A mixed manager grants editor tools only to an unbounded run."""
+    cfg = config_model.Config.model_validate(
+        {
+            "mcp": {
+                "enabled": True,
+                "acp_http_servers": True,
+                "servers": {"local": {"command": _fake_server_argv()}},
+            }
+        }
+    )
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        editor = kinds.AcpMcpServer(name="editor", transport="http", url=peer.spec.http.url)
+        mgr = session_setup.start_mcp_manager_if_enabled(
+            cfg, tmp_path, "none", editor_servers=(editor,)
+        )
+        assert mgr is not None
+        asked: list[tuple[str, str | None]] = []
+        with contextlib.closing(mgr):
+            run = dispatch.ToolDispatcher(root=tmp_path, config=cfg, mcp_manager=mgr)
+            name = "mcp__editor__add_numbers"
+            assert name in run.available_tool_names()
+            d = dispatch.ToolDispatcher(
+                root=tmp_path,
+                config=cfg,
+                mode=mode,
+                mcp_manager=mgr,
+                prompts=_recording(asked),
+            )
+            for surface in (run, d):
+                names = {t.name for t in toolset.tool_definitions(surface, mode=mode)}
+                assert "mcp__local__echo" in names and name not in names
+            assert name not in d.available_tool_names()
+            with pytest.raises(tool_errors.ToolError, match=f"not available in {mode} mode"):
+                d.dispatch(name, {"a": 1, "b": 2})
+            assert not asked and "tools/call" not in peer.methods
 
 
 def test_editor_calls_ask_and_withdraw_only_on_the_editor_scope(tmp_path: pathlib.Path) -> None:

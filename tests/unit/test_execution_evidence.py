@@ -315,6 +315,110 @@ def resumed(
     return saved
 
 
+@pytest.mark.parametrize(
+    ("mode", "bounded"), [("run", False), ("ask", False), ("plan", False), ("reviewer", True)]
+)
+def test_only_an_unbounded_run_starts_and_records_editor_servers(
+    saved: layout.SessionLayout,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: kinds.LoopMode,
+    bounded: bool,
+) -> None:
+    """Withholding editor tools must also prevent a process start and HTTP discovery."""
+    import dataclasses
+
+    from agent6.app import execution, reporter, role_providers
+    from tests import mcp_peer
+    from tests.unit import test_mcp_client
+
+    local, editor = tmp_path / "local", tmp_path / "editor"
+    argv = test_mcp_client._fake_server_argv(trace=editor)
+    cfg = config_model.Config.model_validate(
+        {
+            "models": {"default": {"model": "anthropic/claude-test", "decompose": False}},
+            "sandbox": {"isolation": "none", "run_commands": "deny"},
+            "harness": {"verify": {"command": []}, "max_turns": 2},
+            "review": {"when": "never"},
+            "mcp": {
+                "enabled": True,
+                "acp_stdio_servers": True,
+                "acp_http_servers": True,
+                "servers": {"local": {"command": test_mcp_client._fake_server_argv(trace=local)}},
+            },
+        }
+    )
+    session_setup.apply_git_ops_policy(cfg)
+    provider = mock.Mock()
+    provider.call.return_value = (
+        test_harness._tool_resp("finish_session", {"summary": "ok"})
+        if mode == "run"
+        else test_harness._tool_resp("finish_planning", {"summary": "ok", "plan_markdown": "plan"})
+        if mode == "plan"
+        else test_harness._resp()
+    )
+    monkeypatch.setattr(role_providers, "build_role_provider", mock.Mock(return_value=provider))
+    contract = (
+        kinds.ConversationContract(system="Review", opening="Check", max_turns=1)
+        if bounded
+        else None
+    )
+    inputs = execution.ExecutionInputs(
+        session_id=saved.session_id,
+        mode=mode,
+        role=kinds.session_kind(mode).role,
+        explicit_leaves=frozenset(),
+        isolation="none",
+        tui_enabled=False,
+        interactive=False,
+        task="Check",
+        gate=lambda config, _budget, _available: config,
+        chain_branch=None,
+        base_sha=subprocess.check_output(("git", "rev-parse", "HEAD"), text=True).strip(),
+        untracked_at_start=frozenset(),
+        resume_state_path=saved.session_dir / "loop_state.json",
+        undo_forker=lambda: "nothing to undo",
+        prompts=operator_prompts.OperatorPrompts(),
+        ask_transcript_task="",
+        contract=contract,
+    )
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        servers = (
+            kinds.AcpMcpServer(name="program", transport="stdio", command=argv[0], args=argv[1:]),
+            kinds.AcpMcpServer(name="remote", transport="http", url=peer.spec.http.url),
+        )
+        surface = dataclasses.replace(cli_run.session_frontend(), mcp_servers=servers)
+        try:
+            end = execution.run_execution(
+                session_setup.session_config(cfg, mode),
+                saved,
+                inputs,
+                execution_id="test",
+                frontend=surface,
+                reporter=reporter.STDIO_REPORTER,
+                events=event_log.EventSink(saved.logs_path),
+                transcript_sink=mock.Mock(),
+                cwd=pathlib.Path.cwd(),
+                state_dir=saved.state_dir,
+            )
+        finally:
+            surface.close_console_view()
+        assert end.rc == 0
+        assert (local.read_text() if local.exists() else "") == ("" if bounded else "start\n")
+        assert (editor.read_text() if editor.exists() else "") == (
+            "start\n" if mode == "run" else ""
+        )
+        assert peer.methods == (["server/discover", "tools/list"] if mode == "run" else [])
+    names = {t.name for t in provider.call.call_args_list[0].kwargs["tools"]}
+    assert ("mcp__local__echo" in names) == (not bounded)
+    assert ("mcp__program__echo" in names) == (mode == "run")
+    assert ("mcp__remote__add_numbers" in names) == (mode == "run")
+    view = receipt.read_receipt(saved.session_dir, pathlib.Path.cwd())
+    editor_settings = [s.value for r in view.settings for s in r.settings if s.source == "editor"]
+    assert editor_settings == (["stdio", "http"] if mode == "run" else [])
+
+
 def test_app_run_and_resume_preserve_execution_evidence(resumed: layout.SessionLayout) -> None:
     """App-assigned identities reach setup, baseline and the snapshot's resumed execution."""
     import uuid

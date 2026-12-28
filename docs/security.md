@@ -426,12 +426,14 @@ A child's or machine's clone sends its commits from its own jail; under `none` n
 
 | Server | Runs | Limit |
 |---|---|---|
-| `command` | in its own jail at the run's level, with its [`sandbox`](config.md#mcpserversnamesandbox) grants | refuses a `container` run |
-| `command` with `unconfined = true` | on the host with your rights, in the workspace | a jailed command can change what it reads and runs: the jail does not bound a session that can call it |
+| `command` | in its own jail at the session's level, with its [`sandbox`](config.md#mcpserversnamesandbox) grants | `container` refuses the session. Under `full`, `ask` and `plan` give the server a read-only workspace from startup. |
+| `command` with `unconfined = true` | on the host with your rights, in the workspace | Under `full`, `ask` and `plan` refuse this server. A jailed command can change what it reads and runs: the jail does not bound a session that can call it. |
 | `url` | where you started it | agent6 connects from the host, outside `sandbox.network`; plain HTTP exposes headers, arguments and replies to anyone on the network path |
 | [from the editor](mcp.md#servers-from-the-editor) | a program in the run's jail, or an endpoint agent6 calls from the host | starts before tool approval, and discovery can reach any host agent6 can reach |
 | Sign-in service of a `url` | dialled after you answer `y` to `Continue? [y/N]`: its metadata, registration and token endpoints | https at public addresses; this machine too, over plain http, when `url` is on it |
 
+- In `ask` and `plan`, a saved `approve = "allow"` counts as `"ask"` even when commands can run without asking.
+- An MCP call can change things outside the workspace. Without a terminal, an unanswered approval waits for `agent6 attach` unless an away setting answers it.
 - A sign-in's token lives in `secrets.toml` and goes to the configured `url` only.
 - A service that sends no `iss` leaves a mix-up of sign-in services to the operator, who reads the service at `Continue?` and in the browser's address bar.
 - In successful replies, agent6 replaces that server's credentials with `<REDACTED>`.

@@ -285,10 +285,13 @@ def _mode_clamped(
         sets_up: Whether the execution has a worktree setup command to run.
 
     Returns:
-        The config, its `run_commands` clamped where the mode clamps commands and
-        `target_policy.workspace_protected` says its jail leaves the workspace writable.
+        The config with the mode's approval rules for servers and commands.
     """
-    if not kinds.session_kind(mode).clamps_commands:
+    kind = kinds.session_kind(mode)
+    # A read-only command workspace does not limit a server's external effects.
+    if kind.mcp == "guarded":
+        cfg = cfg.with_mcp_approval_clamped()
+    if not kind.clamps_commands:
         return cfg
     flagged = cfg if overrides is None else overrides.apply(cfg)
     level = policy.startup_isolation(flagged.sandbox.isolation)
@@ -455,6 +458,11 @@ def load_session_config(
     clamped = _mode_clamped(cfg, mode, sandbox_overrides)
     if clamped.sandbox.run_commands != cfg.sandbox.run_commands:
         sources["sandbox.run_commands"] = "mode"
+    sources.update(
+        (io.render_key(("mcp", "servers", name, "approve")), "mode")
+        for name, server in clamped.mcp.servers.items()
+        if server.approve != cfg.mcp.servers[name].approve
+    )
     cfg = clamped
     if sandbox_overrides:
         cfg = sandbox_overrides.apply(clamped)
@@ -706,7 +714,7 @@ def mcp_server_policy(
         isolation: The isolation level.
         srv: The server's config block.
         env: Literal values for this process only.
-        readonly: Bind the workspace read-only, for a probe that must not write it.
+        readonly: Bind the workspace read-only from process start.
 
     Returns:
         The policy, or None for a `url` or `unconfined` server.
@@ -742,6 +750,7 @@ def mcp_server_spec(
     srv: sandbox_config.MCPServerEntry,
     *,
     origin: mcp_client.MCPOrigin = "config",
+    mode: kinds.SessionMode = "run",
     env: tuple[tuple[str, str], ...] = (),
     headers: tuple[tuple[str, str], ...] = (),
     readonly: bool = False,
@@ -756,6 +765,7 @@ def mcp_server_spec(
         name: The server's name.
         srv: The server's config block.
         origin: Only a configured server can use the operator's credentials.
+        mode: The session mode, which can require a read-only workspace.
         env: The editor's literal values for this process.
         headers: The editor's HTTP fields for this endpoint.
         readonly: Bind the workspace read-only, for the `check mcp` and `mcp add` probes.
@@ -766,7 +776,14 @@ def mcp_server_spec(
         operator's sign-in, unless it has `token_env` or is plain http off this machine.
     """
     refusal = ""
-    if origin == "config" and not adding:
+    if not srv.url and kinds.session_kind(mode).protects_mcp_workspace(isolation):
+        readonly = True
+        if not srv.jailed:
+            refusal = (
+                f"mcp.servers.{name}.sandbox.unconfined = true: {mode} under full requires a"
+                " read-only workspace for this server"
+            )
+    if not refusal and origin == "config" and not adding:
         try:
             env = tuple(mcp_env.load(cfg, name).items())
         except secret_store.SecretsError as exc:
@@ -825,6 +842,7 @@ def start_mcp_manager_if_enabled(
     root: pathlib.Path,
     isolation: kinds.IsolationLevel,
     *,
+    mode: kinds.SessionMode = "run",
     editor_servers: tuple[mcp_roster.EditorEntry, ...] = (),
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
     events: event_log.EventSink | None = None,
@@ -836,6 +854,7 @@ def start_mcp_manager_if_enabled(
         cfg: The resolved config.
         root: The workspace.
         isolation: The isolation level.
+        mode: The session mode.
         editor_servers: The front-end's servers for this execution.
         reporter: Where a failed server is logged.
         events: The run's event sink; a skipped server becomes an `mcp.server_unavailable`
@@ -846,7 +865,10 @@ def start_mcp_manager_if_enabled(
     Returns:
         The manager, or None when a run starts no server.
     """
-    roster = mcp_roster.build(cfg, editor_servers)
+    kind = kinds.session_kind(mode)
+    if kind.mcp == "off":
+        return None
+    roster = mcp_roster.build(cfg, editor_servers if kind.mcp == "all" else ())
     for skip in roster.skips:
         reporter.err(f"[mcp] {skip.error}")
         if events is not None:
@@ -855,12 +877,21 @@ def start_mcp_manager_if_enabled(
         return None
     configs = [
         mcp_server_spec(
-            cfg, root, isolation, s.name, s.entry, origin=s.origin, env=s.env, headers=s.headers
+            cfg,
+            root,
+            isolation,
+            s.name,
+            s.entry,
+            mode=mode,
+            origin=s.origin,
+            env=s.env,
+            headers=s.headers,
         )
         for s in roster.starts
     ]
     _warn_servers_that_keep_the_network(roster, isolation, reporter=reporter)
-    _warn_servers_outside_the_jail(roster, isolation, reporter=reporter)
+    if not kind.protects_mcp_workspace(isolation):
+        _warn_servers_outside_the_jail(roster, isolation, reporter=reporter)
     manager = mcp_client.MCPManager.start(configs, logger=reporter.err, session_net=session_net)
     if events is not None:
         for failure in manager.failures:

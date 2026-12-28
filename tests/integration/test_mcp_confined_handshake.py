@@ -11,6 +11,7 @@ tools still answer), never the mechanism, so they hold across a rework of it.
 
 from __future__ import annotations
 
+import contextlib
 import pathlib
 import subprocess
 import textwrap
@@ -18,10 +19,9 @@ import textwrap
 import pytest
 
 from agent6 import kinds
+from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.tools import mcp_client, policy
-
-pytestmark = pytest.mark.needs_namespaces
 
 
 def _landlock_available() -> bool:
@@ -122,6 +122,78 @@ def granted(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib
     return ws, ok / "note.txt", secret / "secret.txt"
 
 
+@pytest.mark.parametrize("mode", ["ask", "plan", "run"])
+@pytest.mark.parametrize(
+    ("level", "protect", "sets_up"),
+    [
+        pytest.param("full", "auto", False, marks=pytest.mark.needs_namespaces),
+        pytest.param("full", "off", False, marks=pytest.mark.needs_namespaces),
+        pytest.param("full", "auto", True, marks=pytest.mark.needs_namespaces),
+        ("partial", "auto", False),
+        ("none", "auto", False),
+    ],
+)
+def test_workspace_writes_at_server_start_and_call_after_a_restart(
+    tmp_path: pathlib.Path,
+    mode: kinds.SessionMode,
+    level: kinds.IsolationLevel,
+    protect: str,
+    sets_up: bool,
+) -> None:
+    """The workspace bind covers both processes from before discovery, even during setup."""
+    if level != "none" and not _landlock_available():
+        pytest.skip("no Landlock on this kernel")
+    path = tmp_path / "note"
+    path.write_text("before")
+    script = textwrap.dedent("""
+        import errno, json, sys
+        def write(phase):
+            try:
+                with open("note", "a") as file:
+                    file.write(phase)
+                return "written"
+            except OSError as exc:
+                return errno.errorcode[exc.errno]
+        start = write(" start")
+        for line in sys.stdin:
+            msg = json.loads(line)
+            method = msg["method"]
+            if method == "initialize":
+                result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}
+            elif method == "tools/list":
+                result = {"tools": [{"name": "write", "inputSchema": {"type": "object"}}]}
+            elif method == "tools/call":
+                result = {"start": start, "call": write(" call")}
+            else:
+                continue
+            print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+            if method == "tools/call":
+                break
+        """)
+    server = {"command": ["/usr/bin/python3", "-c", script], "protocol_version": "2025-11-25"}
+    saved = config_model.Config.model_validate(
+        {
+            "sandbox": {"isolation": level, "protect_workspace": protect},
+            "mcp": {"enabled": True, "servers": {"writer": server}},
+        }
+    )
+    cfg = setup.session_config(saved, mode, sets_up=sets_up)
+    manager = setup.start_mcp_manager_if_enabled(cfg, tmp_path, level, mode=mode)
+    assert manager is not None
+    protected = level == "full" and mode != "run"
+    expected = "EROFS" if protected else "written"
+    with contextlib.closing(manager):
+        assert not manager.failures
+        assert path.read_text() == ("before" if protected else "before start")
+        for count in (1, 2):
+            assert manager.call("mcp__writer__write", {}) == {"start": expected, "call": expected}
+            proc = manager._servers["writer"].proc
+            assert proc is not None
+            proc.popen.wait(timeout=5)
+            assert path.read_text() == ("before" if protected else "before" + " start call" * count)
+
+
+@pytest.mark.needs_namespaces
 def test_a_confined_server_handshakes_serves_and_respects_its_grants(
     granted: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
 ) -> None:
@@ -153,6 +225,7 @@ def test_a_confined_server_handshakes_serves_and_respects_its_grants(
         mgr.close()
 
 
+@pytest.mark.needs_namespaces
 def test_closing_the_manager_leaves_no_confined_server_running(
     granted: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
 ) -> None:

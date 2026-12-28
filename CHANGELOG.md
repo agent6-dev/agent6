@@ -176,6 +176,7 @@ A renamed or removed config key stops the config from loading with a message tha
   Successful spans leave status unset.
 - **Breaking:** read the configured provider name from `agent6.provider` instead of `gen_ai.provider.name`, which uses the OpenTelemetry name where one exists.
   `gen_ai.response.model` names the model the provider reports.
+- `agent6 ask` and `agent6 plan` offer configured MCP tools, ask even for a saved `allow` and give spawned servers a read-only workspace under `full`.
 - The journal records model changes (`driver.set`), context clears (`compact.cleared`) and errors from git commands that exited 0 (`git.errors`).
 - The optional `sizing` object on `compact.deduped`, `compact.dropped`, `compact.summarize.call` and `compact.too_long` records the inputs and limits of the compaction decision.
   Older records can lack it.

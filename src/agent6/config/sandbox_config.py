@@ -497,8 +497,8 @@ class MCPSandbox(pydantic.BaseModel):
     unconfined: bool = pydantic.Field(
         default=False,
         description=(
-            "no sandbox for a server needing arbitrary host access; refused alongside any other "
-            "field in this block, no partial application"
+            'Run on the host without a jail. Requires empty path lists and `network = "auto"`. '
+            "Under `full`, `ask` and `plan` refuse an unconfined server."
         ),
     )
 
@@ -604,9 +604,8 @@ class MCPServerEntry(pydantic.BaseModel):
     sandbox: MCPSandbox | None = pydantic.Field(
         default=None,
         description=(
-            "extra grants for a spawned server beyond a jailed command's sandbox; unset: "
-            "exactly that sandbox; `url` server: operator's process, confinement at its launch "
-            "site"
+            "Extra grants for a spawned server. Under `full`, `ask` and `plan` keep its "
+            "workspace read-only. A `url` server runs under its own policy."
         ),
     )
     # A server's tools do things agent6 cannot classify, so the default is a command's: ask.
@@ -614,13 +613,13 @@ class MCPServerEntry(pydantic.BaseModel):
         json_schema_extra={
             "choice_meanings": {
                 "ask": "Prompt before each server tool call",
-                "allow": "Call server tools without prompting",
+                "allow": "Skip prompts in run only",
             }
         },
         default="ask",
         description=(
-            "Whether this server's tool calls ask first; `--auto-approve` makes it `allow` for the "
-            "run; to withhold the tools, set `enabled = false`"
+            "Approval for this server's tool calls. `--auto-approve` skips prompts for this "
+            "invocation. Set `enabled = false` to withhold the tools."
         ),
     )
     protocol_version: protocol.VersionSetting = pydantic.Field(
@@ -909,8 +908,8 @@ class MCPConfig(pydantic.BaseModel):
     servers: dict[str, MCPServerEntry] = pydantic.Field(
         default_factory=dict,
         description=(
-            "MCP servers by name (`[mcp.servers.<name>]`); their tools reach the model as "
-            "`mcp__<name>__<tool>` in run mode when `enabled` is on."
+            "Configured servers (`[mcp.servers.<name>]`). Enabled tools appear as "
+            "`mcp__<name>__<tool>` in `run`, `ask` and `plan`."
         ),
     )
 

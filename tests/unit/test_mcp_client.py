@@ -40,6 +40,7 @@ def _fake_server_argv(
     newline_tool: bool = False,
     single_tool: bool = False,
     block_on: str = "",
+    trace: pathlib.Path | None = None,
 ) -> tuple[str, ...]:
     """Return argv that runs a tiny Python MCP server inline.
 
@@ -53,6 +54,7 @@ def _fake_server_argv(
     * ``crash_after_init=True``: exits 0 right after handshake.
     * ``single_tool=True``: advertises ``echo`` alone.
     * ``block_on=TEXT``: the server stops answering at that ``tools/call``.
+    * ``trace``: record each start and tool call in this file.
     """
     script = textwrap.dedent(
         f"""
@@ -63,6 +65,11 @@ def _fake_server_argv(
         NEWLINE_TOOL = {newline_tool!r}
         SINGLE_TOOL = {single_tool!r}
         BLOCK_ON = {block_on!r}
+        def trace(event):
+            if path := {str(trace) if trace else ""!r}:
+                with open(path, "a") as file:
+                    print(event, file=file)
+        trace("start")
         def reply(req_id, result):
             sys.stdout.write(json.dumps({{
                 "jsonrpc": "2.0", "id": req_id, "result": result,
@@ -109,6 +116,7 @@ def _fake_server_argv(
             if method == "tools/call":
                 args = msg["params"].get("arguments", {{}})
                 tname = msg["params"].get("name")
+                trace(tname)
                 if BLOCK_ON and args.get("text") == BLOCK_ON:
                     signal.pause()
                 if tname == "shout":

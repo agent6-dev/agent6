@@ -23,7 +23,9 @@ from agent6.machine import journal as machine_journal
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc_steer, journal, process
 from agent6.viewmodel.machine import state as machine_state
+from tests import mcp_peer
 from tests.unit import test_compaction_writers as writers
+from tests.unit import test_harness
 
 JUDGE = """
 machine = "judge"
@@ -122,6 +124,7 @@ def _run(
     prov: _Finishes | None = None,
     *,
     compaction: dict[str, int] | None = None,
+    mcp: dict[str, object] | None = None,
 ) -> _Finishes:
     """Run one execution through `run_one` with the real harness, logging to `log`.
 
@@ -133,6 +136,7 @@ def _run(
         request: The execution's request.
         prov: The provider; by default one that finishes at once.
         compaction: Local restart settings for the state.
+        mcp: Configured servers in the state's config.
 
     Returns:
         The provider, holding the refusals it read.
@@ -156,6 +160,7 @@ def _run(
         root=repo,
         overlay={
             "compaction": compaction or {},
+            "mcp": mcp or {},
             "sandbox": {"isolation": "none"},
             "models": {"default": {"model": "p/m"}},
             "providers": {
@@ -236,6 +241,39 @@ def test_a_restart_states_the_rendered_prompt_as_the_task(
 
 def _types(log: pathlib.Path) -> list[str]:
     return [json.loads(line)["type"] for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def test_a_machine_state_with_a_run_dispatcher_never_contacts_a_configured_server(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A machine's run state has edit tools but no MCP manager."""
+    seen: list[str] = []
+
+    class Guesses(_Finishes):
+        @override
+        def call(self, **kw: Any) -> provider_types.ProviderResponse:
+            names = {t.name for t in kw["tools"]}
+            assert "apply_edit" in names and "mcp__s__add_numbers" not in names
+            seen.append(json.dumps(kw["messages"]))
+            if len(seen) == 1:
+                return test_harness._tool_resp("mcp__s__add_numbers", {"a": 1, "b": 2})
+            return super().call(**kw)
+
+    instance = tmp_path / "machines" / "judge"
+    instance.mkdir(parents=True)
+    log = instance / "states" / "0000-look" / "logs.jsonl"
+    request = contracts.AgentRequest(
+        prompt="Check the sum.", timeout_s=60, state_name="look", mode="run"
+    )
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        mcp: dict[str, object] = {
+            "enabled": True,
+            "servers": {"s": {"url": peer.spec.http.url, "approve": "allow"}},
+        }
+        _run(tmp_path, monkeypatch, instance, log, request, Guesses(None), mcp=mcp)
+        assert "MCP is not configured" in seen[1]
+        assert not peer.methods and "approval.prompt" not in _types(log)
 
 
 def test_a_running_agent_state_takes_a_steer_and_its_log_closes_with_it(

@@ -210,6 +210,69 @@ def _note(
     )
 
 
+@pytest.mark.parametrize("away", ["", "wait", "deny", "approve"])
+def test_a_headless_ask_with_no_commands_waits_for_an_mcp_answer_unless_away_answers(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    away: str,
+) -> None:
+    """A saved allow must neither skip the warning nor bypass the detached approval."""
+    import contextlib
+
+    from agent6 import portable
+    from agent6.app import frontend
+    from agent6.sessions import ipc
+    from agent6.tools import dispatch, tool_errors
+    from tests.unit import test_mcp_approval, test_mcp_client
+
+    monkeypatch.setenv("AGENT6_DETACHED_AWAY", away)
+    monkeypatch.setattr(portable, "has_controlling_tty", lambda: False)
+    waits: list[pathlib.Path] = []
+
+    def attach(session_dir: pathlib.Path, *_args: object, **_kwargs: object) -> str:
+        waits.append(session_dir)
+        return "yes"
+
+    monkeypatch.setattr(ipc, "await_frontend_reply", attach)
+    trace = tmp_path / "calls"
+    saved = test_mcp_approval._cfg(
+        command=test_mcp_client._fake_server_argv(trace=trace), approve="allow"
+    )
+    cfg = session_setup.session_config(
+        saved, "ask", session_setup.SandboxOverrides(no_commands=True)
+    )
+    assert (
+        app_preflight.headless_approval_refusal(
+            cfg, isolation="none", tui_enabled=False, away=away, can_ask=False
+        )
+        is None
+    )
+    note = app_preflight.headless_parking_note(
+        cfg, isolation="none", tui_enabled=False, away=away, can_ask=False
+    )
+    assert note == (None if away else _MCP_WAITS)
+    frontend.settle_away_mode(tmp_path, cfg, can_ask=False)
+    manager = session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none", mode="ask")
+    assert manager is not None
+    with contextlib.closing(manager):
+        d = dispatch.ToolDispatcher(
+            root=tmp_path,
+            config=cfg,
+            mode="ask",
+            mcp_manager=manager,
+            prompts=test_mcp_approval._cli_prompts(tmp_path),
+            session_dir=tmp_path,
+        )
+        if away == "deny":
+            with pytest.raises(tool_errors.ToolDeniedError, match="not approved"):
+                d.dispatch("mcp__fake__echo", {})
+            assert trace.read_text() == "start\n"
+        else:
+            d.dispatch("mcp__fake__echo", {})
+            assert trace.read_text() == "start\necho\n"
+    assert waits == ([tmp_path] if away in ("", "wait") else [])
+
+
 def test_the_parking_note_says_a_fetch_never_parks_under_hosts_unlisted_deny() -> None:
     """Under `sandbox.hosts_unlisted = "deny"` a fetch never asks, but the note said it parks."""
     note = _note({"hosts_unlisted": "deny", "hosts": ["pypi.org"]}, _ASKING_MCP)

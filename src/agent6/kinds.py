@@ -196,6 +196,8 @@ class SessionKind:
         name: The mode string.
         role: The model role that drives it.
         edits: May mutate the workspace in-process.
+        mcp: `off` withholds MCP. `guarded` takes configured servers with approval and
+            workspace limits. `all` takes configured and editor servers.
         runs_commands: May execute commands, in the foreground or as background commands.
         clamps_commands: Forces approval even where config says "allow".
         resumable: `agent6 resume` can pick it up; a machine's states are driven by the
@@ -206,10 +208,15 @@ class SessionKind:
     name: str
     role: BuiltinRole
     edits: bool
+    mcp: Literal["off", "guarded", "all"]
     runs_commands: bool
     clamps_commands: bool
     resumable: bool
     bucket: str
+
+    def protects_mcp_workspace(self, isolation: IsolationLevel) -> bool:
+        """Return whether a spawned server must get a read-only workspace."""
+        return self.mcp == "guarded" and isolation == "full"
 
 
 SESSION_KINDS: dict[str, SessionKind] = {
@@ -219,6 +226,7 @@ SESSION_KINDS: dict[str, SessionKind] = {
             name="run",
             role="worker",
             edits=True,
+            mcp="all",
             runs_commands=True,
             clamps_commands=False,
             resumable=True,
@@ -229,6 +237,7 @@ SESSION_KINDS: dict[str, SessionKind] = {
             name="plan",
             role="planner",
             edits=False,
+            mcp="guarded",
             runs_commands=True,
             clamps_commands=True,
             resumable=True,
@@ -239,6 +248,7 @@ SESSION_KINDS: dict[str, SessionKind] = {
             name="ask",
             role="worker",
             edits=False,
+            mcp="guarded",
             runs_commands=True,
             clamps_commands=True,
             resumable=True,
@@ -249,6 +259,7 @@ SESSION_KINDS: dict[str, SessionKind] = {
             name="machine",
             role="worker",
             edits=False,
+            mcp="off",
             runs_commands=False,
             clamps_commands=False,
             resumable=False,
@@ -259,6 +270,7 @@ SESSION_KINDS: dict[str, SessionKind] = {
             name="read_only",
             role="worker",
             edits=False,
+            mcp="off",
             runs_commands=False,
             clamps_commands=False,
             resumable=False,
@@ -270,6 +282,7 @@ SESSION_KINDS: dict[str, SessionKind] = {
             name="reviewer",
             role="reviewer",
             edits=False,
+            mcp="off",
             runs_commands=True,
             clamps_commands=False,
             resumable=False,

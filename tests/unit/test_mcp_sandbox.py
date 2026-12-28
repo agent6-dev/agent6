@@ -9,11 +9,13 @@ it spawns inherit.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import pathlib
 import sys
 import textwrap
+from unittest import mock
 
 import pytest
 
@@ -21,6 +23,12 @@ from agent6 import kinds
 from agent6.app import confine
 from agent6.app.session import mcp_roster, setup
 from agent6.config import model as config_model
+from agent6.sandbox import jail, jail_launcher
+from agent6.sessions import event_log
+from agent6.tools import dispatch
+from agent6.tools import policy as tools_policy
+from tests import mcp_peer
+from tests.unit import test_mcp_approval, test_mcp_client
 
 _SHIM = [sys.executable, "-m", "agent6.sandbox.exec_confined"]
 
@@ -430,6 +438,121 @@ def test_unusable_editor_environment_names_the_field_not_the_value(name: str, va
     assert not roster.starts
     (skip,) = roster.skips
     assert "env[0]" in skip.error and "private" not in skip.error
+
+
+@pytest.mark.parametrize("mode", ["ask", "plan", "run"])
+@pytest.mark.parametrize(
+    ("level", "protect", "sets_up"),
+    [
+        ("full", "auto", False),
+        ("full", "auto", True),
+        ("full", "off", False),
+        ("partial", "auto", False),
+        ("none", "auto", False),
+    ],
+)
+def test_the_server_start_protects_the_workspace_independently_of_commands(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: kinds.SessionMode,
+    level: kinds.IsolationLevel,
+    protect: str,
+    sets_up: bool,
+) -> None:
+    """Even a writable command workspace gets a read-only bind for ask and plan at full."""
+    data = tmp_path / "data"
+    data.mkdir()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    server = {
+        "command": ["server"],
+        "approve": "allow",
+        "sandbox": {"network": "host", "extra_read_paths": [str(data)]},
+    }
+    saved = config_model.Config.model_validate(
+        {
+            "sandbox": {"protect_workspace": protect},
+            "mcp": {"enabled": True, "servers": {"notes": server}},
+        }
+    )
+    attempts: list[kinds.JailPolicy] = []
+
+    def capture(policy: kinds.JailPolicy, **_kwargs: object) -> None:
+        attempts.append(policy)
+        raise jail_launcher.JailUnavailableError("test refusal")
+
+    monkeypatch.setattr(jail, "spawn_in_jail", capture)
+    monkeypatch.setattr(tools_policy, "startup_isolation", mock.Mock(return_value=level))
+    cfg = setup.session_config(saved, mode, sets_up=sets_up)
+    manager = setup.start_mcp_manager_if_enabled(cfg, workspace, level, mode=mode)
+    assert manager is not None
+    manager.close()
+    (policy,) = attempts
+    assert policy.network == "host" and data in policy.extra_ro_paths
+    assert (workspace in policy.extra_protect_paths) == (mode != "run" and level == "full")
+    assert cfg.mcp.servers["notes"].approve == ("allow" if mode == "run" else "ask")
+
+
+@pytest.mark.parametrize("mode", ["ask", "plan", "run"])
+@pytest.mark.parametrize("level", ["full", "partial", "none"])
+def test_only_the_spawned_unconfined_server_is_refused_in_guarded_modes_at_full(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: kinds.SessionMode,
+    level: kinds.IsolationLevel,
+) -> None:
+    """A failed server starts no process and leaves the URL server available."""
+    trace = tmp_path / "starts"
+    log = tmp_path / "logs.jsonl"
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        servers = {
+            "local": {
+                "command": test_mcp_client._fake_server_argv(trace=trace),
+                "sandbox": {"unconfined": True},
+            },
+            "remote": {"url": peer.spec.http.url, "approve": "allow"},
+        }
+        saved = config_model.Config.model_validate({"mcp": {"enabled": True, "servers": servers}})
+        monkeypatch.setattr(tools_policy, "startup_isolation", mock.Mock(return_value=level))
+        cfg = setup.session_config(saved, mode)
+        manager = setup.start_mcp_manager_if_enabled(
+            cfg,
+            tmp_path,
+            level,
+            mode=mode,
+            events=event_log.EventSink(log),
+        )
+        assert manager is not None
+        with contextlib.closing(manager):
+            remote = manager.server_spec("remote")
+            assert remote is not None and remote.policy is None
+            if level == "full" and mode != "run":
+                assert not trace.exists()
+                (failure,) = manager.failures
+                assert failure.error == (
+                    f"mcp.servers.local.sandbox.unconfined = true: {mode} under full requires a"
+                    " read-only workspace for this server"
+                )
+                assert failure.error in log.read_text()
+            else:
+                assert trace.read_text() == "start\n"
+                assert not manager.failures
+            assert remote.approve == ("allow" if mode == "run" else "ask")
+            asked: list[tuple[str, str | None]] = []
+            dispatcher = dispatch.ToolDispatcher(
+                root=tmp_path,
+                config=cfg,
+                mode=mode,
+                mcp_manager=manager,
+                prompts=test_mcp_approval._recording(asked),
+            )
+            dispatcher.dispatch("mcp__remote__add_numbers", {"a": 1, "b": 2})
+            assert asked == (
+                []
+                if mode == "run"
+                else [('Allow mcp__remote__add_numbers: {"a": 1, "b": 2}', "mcp.remote")]
+            )
 
 
 def test_no_block_still_confines(tmp_path: pathlib.Path) -> None:

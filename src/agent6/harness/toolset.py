@@ -42,7 +42,7 @@ def tool_definitions(
             takes the dispatcher's, which keeps the driver of the start.
 
     Returns:
-        The tool definitions, with MCP tools appended in the editing modes only.
+        The tool definitions, with the mode's MCP tools appended.
     """
     available = set(dispatcher.available_tool_names(policy))
     surface = tools_schema.mode_tools(mode)
@@ -114,18 +114,16 @@ def tool_definitions(
                 input_schema=tools_schema.wire_schema(cls),
             )
         )
-    # MCP tools cannot be classified as read-only, so only an editing mode offers them.
-    if kinds.session_kind(mode).edits:
-        for desc in dispatcher.mcp_descriptors():
-            schema = dict(desc.input_schema)
-            schema.setdefault("type", "object")
-            out.append(
-                provider_types.ToolDefinition(
-                    name=desc.qualified_name,
-                    description=desc.description or f"MCP tool {desc.tool_name!r}",
-                    input_schema=schema,
-                )
+    for desc in dispatcher.mcp_descriptors(mode):
+        schema = dict(desc.input_schema)
+        schema.setdefault("type", "object")
+        out.append(
+            provider_types.ToolDefinition(
+                name=desc.qualified_name,
+                description=desc.description or f"MCP tool {desc.tool_name!r}",
+                input_schema=schema,
             )
+        )
     return out
 
 

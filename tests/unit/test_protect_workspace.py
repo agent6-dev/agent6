@@ -10,13 +10,14 @@ from typing import Any, Literal, get_args
 import pytest
 
 from agent6 import kinds
-from agent6.app import confine, preflight
+from agent6.app import confine, preflight, reporter, resume_record, resume_setup
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.sandbox import jail_launcher
+from agent6.sessions import layout, manifest
 from agent6.tools import policy as tools_policy
 from agent6.tools import target_policy
 
@@ -189,6 +190,62 @@ def test_a_loaded_session_names_the_mode_as_the_source_of_a_clamped_word(
     assert clamped.applied_sources["sandbox.run_commands"] == "mode"
     loaded = session_setup.loaded_config(clamped, clamped.config)
     assert loaded.sandbox.run_commands == "auto"
+
+
+@pytest.mark.parametrize("mode", ["ask", "plan"])
+@pytest.mark.parametrize("isolation", _LEVELS)
+def test_the_command_workspace_never_lifts_the_mcp_clamp(
+    tmp_path: pathlib.Path,
+    level: list[kinds.IsolationLevel | None],
+    mode: kinds.ResumableMode,
+    isolation: kinds.IsolationLevel,
+) -> None:
+    """A start and a resume report the mode's change, even when commands keep `allow`."""
+    level[0] = isolation
+    path = tmp_path / "models.toml"
+    path.write_text(
+        '[providers.p]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1"\nauth_style = "none"\n'
+        '[models.default]\nmodel = "p/m"\n[sandbox]\nrun_commands = "allow"\n'
+        '[mcp]\nenabled = true\n[mcp.servers.local]\ncommand = ["local"]\napprove = "allow"\n'
+        '[mcp.servers.remote]\nurl = "http://127.0.0.1:1"\napprove = "allow"\n'
+        '[mcp.servers.other]\ncommand = ["other"]\napprove = "ask"\n'
+    )
+    target = resume_record.ResumeTarget(
+        repo=tmp_path,
+        state=tmp_path,
+        layout=layout.SessionLayout(tmp_path, "saved"),
+        manifest=manifest.SessionManifest(session_id="saved", mode=mode),
+        mode=mode,
+        driver="",
+        cwd=tmp_path,
+    )
+    start = session_setup.load_session_config(tmp_path, (path,), mode=mode, sets_git_policy=False)
+    for auto in (False, True):
+        flags = session_setup.SandboxOverrides(auto_approve=auto)
+        resumed = resume_setup.load_config(
+            target,
+            (path,),
+            sandbox_overrides=flags,
+            budget_overrides=None,
+            preset="",
+            effort=None,
+            reporter=reporter.STDIO_REPORTER,
+        )
+        if not auto:
+            assert start.config == resumed.config
+            assert "mcp.servers.other.approve" not in start.applied_sources
+        cfg = resumed.config
+        setup = session_setup.session_config(cfg, mode, flags, sets_up=True)
+        assert cfg.sandbox.run_commands == ("allow" if auto or isolation == "full" else "ask")
+        assert setup.sandbox.run_commands == ("allow" if auto else "ask")
+        assert cfg.mcp.servers["other"].approve == ("allow" if auto else "ask")
+        for name in ("local", "remote"):
+            assert cfg.mcp.servers[name].approve == ("allow" if auto else "ask")
+            assert setup.mcp.servers[name].approve == cfg.mcp.servers[name].approve
+            key = f"mcp.servers.{name}.approve"
+            assert start.applied_sources[key] == "mode"
+            assert resumed.applied_sources[key] == ("flag" if auto else "mode")
+    assert config_model.load_config(path).mcp.servers["local"].approve == "allow"
 
 
 # --- an execution with a setup command to run --------------------------------------------------

@@ -457,12 +457,15 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             reporter.note(f"{'resume ' if inputs.resuming else ''}session id: {inputs.session_id}")
 
         # A bounded conversation starts no server: its tool surface is the contract's.
-        editor_servers = frontend.mcp_servers if inputs.contract is None else ()
+        editor_servers = ()
         if inputs.contract is None:
+            if kinds.session_kind(mode).mcp == "all":
+                editor_servers = frontend.mcp_servers
             mcp_manager = session_setup.start_mcp_manager_if_enabled(
                 cfg,
                 cwd,
                 inputs.isolation,
+                mode=mode,
                 editor_servers=editor_servers,
                 reporter=reporter,
                 events=events,

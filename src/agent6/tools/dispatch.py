@@ -473,12 +473,22 @@ class ToolDispatcher:
             and ipc_approvals.standing_answer(self._session_dir, spec.scope) == "session-deny"
         )
 
-    def mcp_descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
-        """Return the MCP tools on offer right now, minus any server denied for the session."""
-        if self._mcp_manager is None:
+    def mcp_descriptors(
+        self, mode: kinds.SessionMode | None = None
+    ) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
+        """Return the session's MCP tools, narrowed by the requested mode and any denials."""
+        manager = self._mcp_manager
+        if manager is None or self.allowed_tools is not None:
+            return ()
+        access = kinds.session_kind(self._mode).mcp, kinds.session_kind(mode or self._mode).mcp
+        if "off" in access:
             return ()
         return tuple(
-            d for d in self._mcp_manager.descriptors() if not self.mcp_denied(d.server_name)
+            d
+            for d in manager.descriptors()
+            if (spec := manager.server_spec(d.server_name)) is not None
+            and (spec.origin == "config" or access == ("all", "all"))
+            and not self.mcp_denied(d.server_name)
         )
 
     def dispatch(
@@ -566,12 +576,12 @@ class ToolDispatcher:
         Raises:
             ToolError: The tool is unknown, withheld, outside the mode's surface, or failed.
         """
-        if self.allowed_tools is not None and name not in self.allowed_tools:
+        mcp = name.startswith(mcp_catalog.MCP_TOOL_PREFIX)
+        if self.allowed_tools is not None and (mcp or name not in self.allowed_tools):
             raise tool_errors.ToolError("not available in this conversation contract")
-        if name.startswith(mcp_catalog.MCP_TOOL_PREFIX):
-            if not kinds.session_kind(self._mode).edits:
-                # An MCP tool cannot be classified as read-only, so every non-run mode refuses it.
-                raise tool_errors.ToolError(f"not available in {self._mode} mode (run mode only)")
+        if mcp:
+            if kinds.session_kind(self._mode).mcp == "off":
+                raise tool_errors.ToolError(f"not available in {self._mode} mode")
             if self._mcp_manager is None:
                 raise tool_errors.ToolError("MCP is not configured")
             self._approve_mcp_call(name, raw_input)
@@ -821,6 +831,9 @@ class ToolDispatcher:
         spec = self._mcp_manager.server_spec(server) if self._mcp_manager else None
         if spec is None:
             raise tool_errors.ToolError(f"unknown MCP server in {name!r}")
+        guarded = kinds.session_kind(self._mode).mcp == "guarded"
+        if guarded and spec.origin == "editor":
+            raise tool_errors.ToolError(f"not available in {self._mode} mode")
         if self.mcp_denied(server):
             raise tool_errors.ToolError(f"not available ({server!r} was denied for this session)")
         if not any(d.qualified_name == name for d in self.mcp_descriptors()):
@@ -852,7 +865,7 @@ class ToolDispatcher:
                 f'{name} not approved: the operator answered "deny all" for server'
                 f" {server!r} this session"
             )
-        if spec.origin == "editor":
+        if guarded or spec.origin == "editor":
             raise tool_errors.ToolDeniedError(f"{name} not approved")
         raise tool_errors.ToolDeniedError(
             f"{name} not approved (set [mcp.servers.{server}].approve = 'allow' to stop asking)"

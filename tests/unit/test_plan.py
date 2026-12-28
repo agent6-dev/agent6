@@ -4,17 +4,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import pathlib
 import subprocess
 import types
-from typing import Any, cast
+from typing import Any
 from unittest import mock
 
 import pytest
 
 from agent6 import directive, kinds
+from agent6.app.session import setup
 from agent6.config import model as config_model
 from agent6.config import validation
 from agent6.harness import driver_parts, loop_prepare, loop_state, provider_call, run_chain, toolset
@@ -22,10 +24,10 @@ from agent6.harness import loop as loopmod
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.tasks import focus as dag_focus
 from agent6.providers import provider_types
-from agent6.tools import dispatch, mcp_client, results, schema, tool_errors
+from agent6.tools import dispatch, results, schema, tool_errors
 from agent6.ui.cli import entry, parser
 from tests import harness_env, launch_env
-from tests.unit import turn_context
+from tests.unit import test_mcp_approval, test_mcp_client, turn_context
 
 _VALID_TOML = """
 [agent6]
@@ -664,44 +666,38 @@ def test_tool_definitions_machine_and_agent_modes_are_read_only_finish(
         assert schema.FinishPlanningInput.TOOL_NAME not in names, mode
 
 
-def test_mcp_tools_are_run_mode_only(tmp_path: pathlib.Path) -> None:
-    """MCP tools are arbitrary external capabilities agent6 cannot classify as read-only.
-
-    Appended to the tool list in every mode, or routed by the dispatcher before its mode guards, a
-    "read-only" plan/ask (or a machine-authoring loop told not to touch anything) could call a
-    mutating filesystem/GitHub MCP tool. Both layers gate on run mode: the list omits them, and the
-    dispatcher refuses them.
-    """
-    cfg = _config(tmp_path)
-    fake_mgr = types.SimpleNamespace(
-        descriptors=lambda: [
-            types.SimpleNamespace(
-                qualified_name="mcp__fs__write_file",
-                server_name="fs",
-                tool_name="write_file",
-                description="write a file",
-                input_schema={"type": "object"},
-            )
-        ]
+@pytest.mark.parametrize("mode", ["ask", "plan", "run"])
+def test_the_mode_offers_and_dispatches_only_selected_mcp_tools(
+    tmp_path: pathlib.Path, mode: kinds.SessionMode
+) -> None:
+    """Withholding edits or commands must not hide a configured server's selected tools."""
+    cfg = setup.session_config(
+        test_mcp_approval._cfg(command=test_mcp_client._fake_server_argv(), tools=["shout"]),
+        mode,
+        setup.SandboxOverrides(no_commands=True),
     )
-
-    d_run = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-    d_run._mcp_manager = cast("mcp_client.MCPManager", fake_mgr)
-    run_names = {t.name for t in toolset.tool_definitions(d_run, mode="run")}
-    assert "mcp__fs__write_file" in run_names
-
-    for mode in ("plan", "ask", "machine", "read_only"):
-        d = dispatch.ToolDispatcher(root=tmp_path, config=cfg)
-        d._mcp_manager = cast("mcp_client.MCPManager", fake_mgr)
+    manager = setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none", mode=mode)
+    assert manager is not None
+    asked: list[tuple[str, str | None]] = []
+    with contextlib.closing(manager):
+        d = dispatch.ToolDispatcher(
+            root=tmp_path,
+            config=cfg,
+            mode=mode,
+            mcp_manager=manager,
+            prompts=test_mcp_approval._recording(asked),
+        )
         names = {t.name for t in toolset.tool_definitions(d, mode=mode)}
-        assert "mcp__fs__write_file" not in names, mode
-
-    # The dispatcher backstop: a read-only-mode dispatcher refuses mcp__* even
-    # if a tool-list regression re-exposed it.
-    d_plan = dispatch.ToolDispatcher(root=tmp_path, config=cfg, mode="plan")
-    d_plan._mcp_manager = cast("mcp_client.MCPManager", fake_mgr)
-    with pytest.raises(tool_errors.ToolError, match="not available in plan mode"):
-        d_plan._dispatch_inner("mcp__fs__write_file", {})
+        assert {n for n in names if n.startswith("mcp__")} == {"mcp__fake__shout"}
+        edits = {"apply_edit", "apply_patch"}
+        assert names & edits == (edits if mode == "run" else set())
+        assert "run_command" not in names
+        with pytest.raises(tool_errors.ToolError, match="did not advertise"):
+            d.dispatch("mcp__fake__echo", {})
+        assert not asked
+        result = d.dispatch("mcp__fake__shout", {"text": "ok"})
+        assert result.to_wire() == {"content": [{"type": "text", "text": "OK"}]}
+        assert asked == [('Allow mcp__fake__shout: {"text": "ok"}', "mcp.fake")]
 
 
 def test_build_system_prompt_machine_and_agent_modes(tmp_path: pathlib.Path) -> None:
