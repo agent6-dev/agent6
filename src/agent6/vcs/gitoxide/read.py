@@ -149,6 +149,14 @@ def toplevel(path: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(os.fsdecode(root))
 
 
+def separate_git_dir(checkout: pathlib.Path) -> pathlib.Path | None:
+    """Return the git dir that a `.git` file names, or None when it names none."""
+    try:
+        return pathlib.Path(os.fsdecode(helper.run(checkout, "common_dir", _BYTES))).resolve()
+    except helper.NotARepository:
+        return None
+
+
 def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tuple[str, str]]:
     """Return the status code and repo-relative path of every changed or untracked file."""
     try:

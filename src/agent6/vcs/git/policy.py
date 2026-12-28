@@ -712,7 +712,7 @@ def work_tree(cwd: pathlib.Path) -> str | None:
     git_dir, named = (pathlib.Path(line).resolve() for line in found)
     here = cwd.resolve()
     for checkout in (named, git_dir.parent):
-        if here.is_relative_to(checkout) and _git_dir_of(checkout) == git_dir:
+        if here.is_relative_to(checkout) and git_dir_of(checkout) == git_dir:
             return str(checkout)
     raise errors.GitError(
         f"core.worktree names {named}, which is not the checkout of {git_dir}; agent6 runs git"
@@ -721,8 +721,20 @@ def work_tree(cwd: pathlib.Path) -> str | None:
     )
 
 
-def _git_dir_of(checkout: pathlib.Path) -> pathlib.Path | None:
-    """Return the git dir a checkout's `.git` names, or None when it names none."""
+def git_dir_of(checkout: pathlib.Path) -> pathlib.Path | None:
+    """Return the git dir a checkout's `.git` names, or None when it names none.
+
+    git reads the `.git` file and no config, so nothing written in a config hides the answer.
+
+    Args:
+        checkout: The directory that holds `.git`.
+
+    Returns:
+        The git dir, resolved; for a linked worktree, its own entry in the repository's.
+
+    Raises:
+        GitError: git is not on PATH, or the checkout's jail cannot run it.
+    """
     pointer = checkout / ".git"
     if pointer.is_dir():
         return pointer.resolve()

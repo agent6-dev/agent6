@@ -29,6 +29,7 @@ from agent6.models import registry
 from agent6.sandbox import detect, jail_launcher, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.tools import skill_folders, skill_tools, target_policy
+from agent6.vcs.git import read as git_read
 from agent6.viewmodel import config_view
 
 # How a text names the source of the persistent HOME, a folder that no config key grants.
@@ -196,7 +197,7 @@ def warn_sandbox_gaps(
     _warn_grants(cfg, root, grants, isolation, reporter, resolved_skills)
     for line in (
         *_private_folder_warnings(cfg, isolation, root, worktree_git_dir),
-        *(() if cloned else repository_warnings(cfg, isolation, root)),
+        *(() if cloned else repository_warnings(cfg, isolation, root, worktree_git_dir)),
     ):
         reporter.warn(line)
     if isolation in ("full", "partial"):
@@ -620,7 +621,7 @@ def check_protect_git_support(
     if isolation == "full":
         moves = folder_moves(workspace.resolve(), jail_writes(cfg, workspace, worktree_git_dir))
         if not moves:
-            return repository_refusal(cfg, isolation, workspace)
+            return repository_refusal(cfg, isolation, workspace, worktree_git_dir)
         folder, grant = moves[0]
         return (
             "sandbox.protect_git = 'on' requires a workspace that commands cannot move, but"
@@ -649,7 +650,7 @@ class _GitPlace:
     """A path through which a write changes what git on this host uses.
 
     Attributes:
-        path: A checkout, or its `.git`; resolved.
+        path: A checkout, its `.git` file or its git dir; resolved.
         called: What a text calls it.
         checkout: Whether it is a checkout: only a grant that covers one reaches its `.git`.
     """
@@ -659,37 +660,68 @@ class _GitPlace:
     checkout: bool
 
 
-def _git_places(root: pathlib.Path, *, cloned: bool) -> list[_GitPlace]:
+def _git_dir(checkout: pathlib.Path) -> pathlib.Path | None:
+    """Return the git dir that git on this host uses for a checkout, None where it finds none."""
+    if (linked := paths.linked_worktree_git_dir(checkout)) is not None:
+        return linked
+    if not (checkout / ".git").is_file():
+        return (checkout / ".git").resolve()
+    try:
+        return git_read.separate_git_dir(checkout)
+    except errors.GitError:
+        return None
+
+
+def _git_places(
+    root: pathlib.Path, worktree_git_dir: pathlib.Path | None, *, cloned: bool
+) -> list[_GitPlace]:
     """Return the checkout that holds a folder, its repository and the `.git` of each.
 
     Args:
         root: The workspace, or the folder that a machine's states clone.
-        cloned: Whether it is the latter, whose commands work elsewhere.
+        worktree_git_dir: The linked worktree's git dir, when the session recorded one.
+        cloned: Whether the folder is what a machine's states clone: their commands work elsewhere.
 
     Returns:
         Each path once, the checkouts first. Without what lies in the workspace: commands write
-        it whatever the config grants, and the jail protects its `.git`.
+        that with no grant, all but the `.git` that the jail protects.
     """
     own, source = _OF_A_MACHINE if cloned else _OF_A_SESSION
     checkout, repository = paths.checkout_root(root), launch.repository(root)
-    # A checkout that is its own repository is called the repository.
+    linked = worktree_git_dir or paths.linked_worktree_git_dir(checkout)
+    # A checkout that is its own repository is called the repository; a linked worktree is not one.
     named = {checkout: own, repository: source}
+    if linked is not None:
+        named[checkout] = own
     found = [_GitPlace(tree, called, True) for tree, called in named.items()]
     for tree, called in named.items():
-        git = (tree / ".git").resolve()
-        noun = ".git file" if git.is_file() else "git dir"
-        found.append(_GitPlace(git, f"the {noun} of {called}", False))
+        git_dir = (linked if tree == checkout else None) or _git_dir(tree)
+        pointer = (tree / ".git").resolve()
+        if pointer.is_file():
+            found.append(_GitPlace(pointer, f"the .git file of {called}", False))
+        if git_dir is not None:
+            # What a `.git` file names is the repository's, whichever checkout holds the file.
+            whose = source if pointer.is_file() else called
+            found.append(_GitPlace(git_dir, f"the git dir of {whose}", False))
     workspace = root.resolve()
-    return [place for place in found if cloned or not place.path.is_relative_to(workspace)]
+    return [
+        place
+        for place in dict.fromkeys(found)
+        if cloned or not place.path.is_relative_to(workspace)
+    ]
 
 
 def _git_writes(
-    cfg: config_model.Config, root: pathlib.Path, *, cloned: bool
+    cfg: config_model.Config,
+    root: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None,
+    *,
+    cloned: bool,
 ) -> list[tuple[tools_policy.WriteGrant, _GitPlace]]:
     """Return each write grant that reaches a path of `_git_places`, in the order of the paths."""
     grants = tools_policy.write_grants(cfg, root, tools_policy.resolve_grants(cfg, root))
     out: list[tuple[tools_policy.WriteGrant, _GitPlace]] = []
-    for place in _git_places(root, cloned=cloned) if grants else ():
+    for place in _git_places(root, worktree_git_dir, cloned=cloned) if grants else ():
         for grant in grants:
             outer, inner = (grant.real, place.path) if place.checkout else (place.path, grant.real)
             if inner.is_relative_to(outer):
@@ -701,6 +733,7 @@ def repository_refusal(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
     root: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None = None,
     *,
     cloned: bool = False,
 ) -> str | None:
@@ -708,12 +741,14 @@ def repository_refusal(
 
     The jail protects paths under the workspace only. A grant that covers a checkout elsewhere, or
     the one that the workspace is a folder of, lets commands write its `.git`; a grant at or in a
-    git dir lets them write there.
+    git dir lets them write there. A git dir need not lie in its checkout: a `.git` file or a link
+    can name it, and a bare repository is one.
 
     Args:
         cfg: The resolved config.
         isolation: The resolved isolation level.
         root: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when the session recorded one.
         cloned: The commands work in clones of it, as a machine's states can.
 
     Returns:
@@ -722,7 +757,7 @@ def repository_refusal(
     """
     if cfg.sandbox.protect_git != "on" or isolation != "full":
         return None
-    writes = _git_writes(cfg, root, cloned=cloned)
+    writes = _git_writes(cfg, root, worktree_git_dir, cloned=cloned)
     if not writes:
         return None
     grant, place = writes[0]
@@ -744,6 +779,7 @@ def repository_warnings(
     cfg: config_model.Config,
     isolation: kinds.IsolationLevel,
     root: pathlib.Path,
+    worktree_git_dir: pathlib.Path | None = None,
     *,
     cloned: bool = False,
 ) -> list[str]:
@@ -753,6 +789,7 @@ def repository_warnings(
         cfg: The resolved config.
         isolation: The resolved isolation level.
         root: The workspace.
+        worktree_git_dir: The linked worktree's git dir, when the session recorded one.
         cloned: The commands work in clones of it, as a machine's states can.
 
     Returns:
@@ -762,7 +799,7 @@ def repository_warnings(
     if not cfg.protects_git or isolation == "none":
         return []
     out: list[str] = []
-    for grant, place in _git_writes(cfg, root, cloned=cloned):
+    for grant, place in _git_writes(cfg, root, worktree_git_dir, cloned=cloned):
         if place.checkout:
             out.append(
                 f"jailed commands can write {place.path}, {place.called}, because {grant.path}"

@@ -21,6 +21,7 @@ from agent6.sessions import lock
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import entry, exec_cmds
 from agent6.viewmodel import listing
+from tests import child_env as repositories
 from tests import linked_worktree_env
 
 
@@ -349,18 +350,25 @@ def test_new_with_a_write_grant_in_the_git_dir_of_a_linked_worktree_runs_nothing
         assert marker.exists() is (code == 0), at
 
 
-def test_new_in_a_linked_worktree_gives_its_command_no_read_grant_of_the_git_dir(
-    tmp_path: pathlib.Path, host: dict[str, Any]
+@pytest.mark.parametrize("linked", [True, False])
+def test_new_gives_its_command_no_read_grant_of_a_git_dir_that_it_finds(
+    tmp_path: pathlib.Path, host: dict[str, Any], linked: bool
 ) -> None:
     """The start finds the git dir for a refusal alone: no session recorded a grant of it.
 
     A hidden path that holds the git dir would refuse a jail that grants it.
     """
-    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
-    cfg = _writing("full", tmp_path / "notes", hide_paths=[str(repo)])
+    if linked:
+        repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+        git_dir = repo / ".git"
+    else:
+        git_dir, checkout = tmp_path / "store/one.git", tmp_path / "one"
+        git_dir.parent.mkdir()
+        repositories.git(tmp_path, "init", "-q", "--separate-git-dir", str(git_dir), str(checkout))
+    cfg = _writing("full", tmp_path / "notes", hide_paths=[str(git_dir.parent)])
     assert exec_cmds.exec_new(cfg, checkout, ("true",)) == 5
     policy = host["policy"]
-    assert repo / ".git" not in (*policy.extra_ro_paths, *policy.extra_rw_paths)
+    assert git_dir not in (*policy.extra_ro_paths, *policy.extra_rw_paths)
 
 
 def test_new_refuses_a_workspace_under_a_hidden_path(

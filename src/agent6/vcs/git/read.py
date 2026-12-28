@@ -12,6 +12,7 @@ from collections.abc import Collection, Sequence
 from agent6 import errors
 from agent6.vcs import backend
 from agent6.vcs.git import command as git_command
+from agent6.vcs.git import policy as git_policy
 
 # A name handed to git as a pathspec is the file, never a glob: `a*.txt` matches only itself.
 LITERAL_PATHSPECS = {"GIT_LITERAL_PATHSPECS": "1"}
@@ -157,6 +158,23 @@ def toplevel(path: pathlib.Path) -> pathlib.Path | None:
         return None
     text = res.stdout.strip()
     return pathlib.Path(text) if text else None
+
+
+@backend.routed
+def separate_git_dir(checkout: pathlib.Path) -> pathlib.Path | None:
+    """Return the git dir that a `.git` file names, or None when it names none.
+
+    Args:
+        checkout: A submodule, or a checkout made with `git init --separate-git-dir`. For a linked
+            worktree, `paths.linked_worktree_git_dir` has the answer.
+
+    Returns:
+        The git dir, resolved.
+
+    Raises:
+        GitError: The backend could not read the checkout.
+    """
+    return git_policy.git_dir_of(checkout)
 
 
 @backend.routed

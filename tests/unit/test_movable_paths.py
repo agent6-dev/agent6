@@ -22,6 +22,8 @@ from agent6.config import model as config_model
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import exec_cmds
+from agent6.vcs.git import policy as git_policy
+from agent6.vcs.gitoxide import helper
 from tests import link_env, linked_worktree_env
 from tests.unit import test_skill_folders
 
@@ -877,6 +879,139 @@ def test_a_clone_marker_alone_leaves_the_clone_its_own_repository(
     _follows_protect_git(_KEY, clone, root, refused, warned)
 
 
+_BARE = "linked worktree of a bare repository"
+_APART = ("absolute git file", "relative git file", "submodule", _BARE, "link")
+
+
+def _apart(repo: pathlib.Path, disk: pathlib.Path, kind: str) -> tuple[pathlib.Path, pathlib.Path]:
+    """Make a checkout whose git dir lies elsewhere, both as git makes them; return the two."""
+    tree, git_dir = disk / "super/tree", disk / "store/one.git"
+    for folder in (tree.parent, git_dir.parent / "other"):
+        folder.mkdir(parents=True)
+    if kind == "submodule":
+        _git(tree.parent, "init", "-q", "-b", "main")
+        file = ("-c", "protocol.file.allow=always")
+        _git(tree.parent, *file, "submodule", "add", "-q", str(repo), tree.name)
+        return tree, tree.parent / ".git/modules" / tree.name
+    if kind == _BARE:
+        _git(disk, "clone", "-q", "--bare", str(repo), str(git_dir))
+        _git(disk, "--git-dir", str(git_dir), "worktree", "add", "-q", "--detach", str(tree))
+        return tree, git_dir
+    _git(disk, "init", "-q", "-b", "main", "--separate-git-dir", str(git_dir), str(tree))
+    pointer = tree / ".git"
+    if kind == "relative git file":
+        pointer.write_text("gitdir: ../../store/one.git\n", encoding="utf-8")
+    elif kind == "link":
+        pointer.unlink()
+        pointer.symlink_to(git_dir)
+    return tree, git_dir
+
+
+@pytest.mark.parametrize("kind", _APART)
+@pytest.mark.parametrize("at", [".", "objects"])
+@pytest.mark.parametrize("folder", [".", "build"])
+@pytest.mark.parametrize("key", [_KEY, "mcp.servers.notes.sandbox.extra_write_paths"])
+def test_a_write_grant_in_a_git_dir_elsewhere_follows_protect_git(
+    disk: pathlib.Path, repository: pathlib.Path, kind: str, at: str, folder: str, key: str
+) -> None:
+    """The start took `.git` for the git dir, whatever it named, and said nothing of the real one.
+
+    A file of git's makes no linked worktree: only the entry in a bare repository, of which the
+    checkout is one, refuses under every word.
+    """
+    tree, git_dir = _apart(repository, disk, kind)
+    root, grant = tree / folder, git_dir / at
+    root.mkdir(exist_ok=True)
+    if kind == _BARE and key == _KEY:
+        said = linked_worktree_env.refused(grant, git_dir)
+        for word in ("auto", "off", "on"):
+            cfg = _granting(key, grant, protect_git=word)
+            assert confine.config_refusal(cfg, "full", root) == said
+        return
+    _follows_protect_git(
+        key, grant, root, *_within(key, grant, git_dir, f"the git dir of {_COVERED}")
+    )
+
+
+@pytest.mark.parametrize("kind", _APART)
+def test_a_grant_that_reaches_no_git_dir_elsewhere_starts_under_on_and_draws_no_warning(
+    disk: pathlib.Path, repository: pathlib.Path, kind: str
+) -> None:
+    """A folder beside the git dir, a read grant of it, and a grant that agent6 drops."""
+    tree, git_dir = _apart(repository, disk, kind)
+    beside = git_dir.parent / "other"
+    beside.mkdir(exist_ok=True)
+    for grants in (
+        {"extra_write_paths": [str(beside)]},
+        {"extra_read_paths": [str(git_dir)]},
+        {"extra_write_paths": [str(tree / ".git" if kind != "link" else tree / "docs")]},
+    ):
+        cfg = _cfg(protect_git="on", **grants)
+        assert confine.config_refusal(cfg, "full", tree) is None, grants
+        assert _covers(_all_warned(cfg, tree, "full")) == [], grants
+
+
+@pytest.mark.parametrize("folder", [".", "build"])
+def test_a_grant_that_covers_a_linked_worktree_of_a_bare_repository_calls_it_the_checkout(
+    disk: pathlib.Path, repository: pathlib.Path, folder: str
+) -> None:
+    """No checkout of the repository exists to stand for it, and the worktree is not one."""
+    tree, _git_dir = _apart(repository, disk, _BARE)
+    root = tree / folder
+    root.mkdir(exist_ok=True)
+    if folder == ".":
+        cfg = _cfg(extra_write_paths=[str(tree.parent)], protect_git="on")
+        assert confine.config_refusal(cfg, "full", root) is None
+        assert _covers(_all_warned(cfg, root, "full")) == []
+        return
+    _follows_protect_git(_KEY, tree, root, *_covering(_KEY, tree, tree, _CHECKOUT, _ALL_OF_IT))
+
+
+@pytest.mark.parametrize("backend", ["git", "gitoxide"])
+@pytest.mark.parametrize("kind", ["absolute git file", "relative git file", "submodule"])
+def test_each_git_backend_finds_the_git_dir_that_a_git_file_names(
+    disk: pathlib.Path, repository: pathlib.Path, kind: str, backend: Any
+) -> None:
+    """Under `gitoxide` agent6 starts no git, and an answer that only git gives ends the start."""
+    if backend == "gitoxide" and not helper.HELPER.is_file():
+        pytest.skip("the agent6-gitoxide helper is not built")
+    tree, git_dir = _apart(repository, disk, kind)
+    with git_policy.use(git_policy.GitPolicy(backend=backend)):
+        said = confine.config_refusal(_granting(_KEY, git_dir, protect_git="on"), "full", tree)
+        assert said == _within(_KEY, git_dir, git_dir, f"the git dir of {_COVERED}")[0]
+        # A file that names no git dir leaves nothing to judge.
+        (tree / ".git").write_text(f"gitdir: {disk / 'nowhere'}\n", encoding="utf-8")
+        gone = _granting(_KEY, disk / "nowhere", protect_git="on")
+        assert confine.config_refusal(gone, "full", tree) is None
+
+
+@pytest.mark.parametrize("line", ["[core]\n\tworktree = /usr\n", "[core\n"])
+def test_a_config_that_a_command_wrote_does_not_hide_a_git_dir_elsewhere(
+    disk: pathlib.Path, repository: pathlib.Path, line: str
+) -> None:
+    """With `core.worktree` elsewhere, or a line git cannot read, agent6's git answers nothing."""
+    tree, git_dir = _apart(repository, disk, "absolute git file")
+    with (git_dir / "config").open("a", encoding="utf-8") as config:
+        config.write(line)
+    said = confine.config_refusal(_granting(_KEY, git_dir, protect_git="on"), "full", tree)
+    assert said == _within(_KEY, git_dir, git_dir, f"the git dir of {_COVERED}")[0]
+
+
+def test_a_grant_in_the_git_dir_behind_a_clone_of_a_linked_worktree_follows_protect_git(
+    disk: pathlib.Path, repository: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`run --worktree` in a linked worktree clones it, and the clone's origin has a `.git` file."""
+    linked, clone = disk / "trees/linked", disk / "trees/one"
+    linked.parent.mkdir()
+    _elsewhere(repository, linked, "linked worktree", monkeypatch)
+    _elsewhere(linked, clone, "session clone", monkeypatch)
+    for path, called in (
+        (repository / ".git", f"the git dir of {_COVERED}"),
+        (linked / ".git", f"the .git file of {_COVERED}"),
+    ):
+        _follows_protect_git(_KEY, path, clone, *_within(_KEY, path, path, called))
+
+
 def test_a_rewritten_git_file_does_not_choose_the_git_dir_that_a_start_judges(
     disk: pathlib.Path, repository: pathlib.Path
 ) -> None:
@@ -896,6 +1031,11 @@ def test_a_rewritten_git_file_does_not_choose_the_git_dir_that_a_start_judges(
         for grant, said in ((kept, linked_worktree_env.refused(kept, git_dir)), (named, None)):
             cfg = _cfg(extra_write_paths=[str(grant)])
             assert confine.check_write_grants_outside_git_dir(cfg, checkout, recorded) == said
+        key = "mcp.servers.notes.sandbox.extra_write_paths"
+        refused = _within(key, kept, git_dir, f"the git dir of {_COVERED}")[0]
+        for grant, said in ((kept, refused), (named, None)):
+            cfg = _served(grant, protect_git="on")
+            assert confine.check_protect_git_support(cfg, "full", checkout, recorded) == said
 
 
 def test_a_grant_that_covers_the_repository_is_named_before_those_in_a_linked_git_dir(
