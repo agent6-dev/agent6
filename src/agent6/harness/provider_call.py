@@ -233,7 +233,7 @@ class MediaRecovery:
                         continue
                     detail = _REFUSAL_DETAIL[reason].format(modality=modality)
                     refusal = (
-                        f"Cannot deliver {modality} {attachment.source_path!r} to "
+                        f"Cannot deliver {modality} {attachment.source_label!r} to "
                         f"{self.capabilities.route.spec}: {detail}."
                     )
                     refusals[i] = refusal

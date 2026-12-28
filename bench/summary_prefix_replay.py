@@ -57,7 +57,7 @@ def _images(items: list[Body]) -> Iterator[tuple[str, Body]]:
                 if not label.startswith("image from tool call "):
                     raise ReplayError("image has no tool call label")
                 call_id, _, path = label.removeprefix("image from tool call ").partition(": ")
-                if path != part["source"]["source_path"]:
+                if path != part["source"]["source_label"]:
                     raise ReplayError("image path differs from its label")
                 yield call_id, part["source"]
 

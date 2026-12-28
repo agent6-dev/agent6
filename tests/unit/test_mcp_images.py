@@ -158,7 +158,7 @@ def test_only_supported_static_images_pass_and_others_keep_their_place(
     with peer_dispatch(tmp_path, reply) as dispatcher:
         result = dispatcher.dispatch(NAME, {"path": "fake"}, mcp=harness_env.mcp_offer(dispatcher))
     assert [a.data for a in result.attachments] == [gif, webp]
-    assert all(a.source_path == NAME for a in result.attachments)
+    assert all(a.source_label == NAME for a in result.attachments)
     assert list(mcp_rpc.content_texts(result.to_wire()["content"])) == [
         f"[image/gif, {len(gif)} bytes]",
         "safe text",

@@ -149,7 +149,12 @@ class McpToolsSkipped(journal.Event):
 class AttachmentMetadata(pydantic.BaseModel, frozen=True, extra="forbid"):
     """Identify an attachment without its binary content."""
 
-    source_path: str = pydantic.Field(description="The path the tool call requested.")
+    source_label: str = pydantic.Field(
+        description=(
+            "The file path or tool name that identifies the attachment's source;"
+            " empty for an image the operator sent."
+        )
+    )
     media_type: str = pydantic.Field(description="The attachment's media type.")
     byte_size: int = pydantic.Field(description="The size of the original bytes.")
     sha256: str = pydantic.Field(description="The SHA-256 digest of the original bytes.")

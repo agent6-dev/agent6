@@ -422,7 +422,7 @@ See [Model call actors](usage.md#model-call-actors) for `actor` values.
 - `attachment.media_type` (`str`): The attachment's media type.
 - `attachment.payload_omitted` (`Literal[True]`): Marks that the journal holds no payload.
 - `attachment.sha256` (`str`): The SHA-256 digest of the original bytes.
-- `attachment.source_path` (`str`): The path the tool call requested.
+- `attachment.source_label` (`str`): The file path or tool name that identifies the attachment's source; empty for an image the operator sent.
 - `attempt` (`int`): Retry attempt number.
 - `background_id` (`str`): Background job identifier.
 - `btw_id` (`str`): Side-question identifier.
@@ -953,7 +953,7 @@ Shared fields: `server`.
 ### media.refused
 An attachment was refused by its tool or model route.
 
-Shared fields: `reason`, `text` (optional), `attachment` (optional), `attachment.source_path`, `attachment.media_type`, `attachment.byte_size`, `attachment.sha256`, `attachment.payload_omitted`.
+Shared fields: `reason`, `text` (optional), `attachment` (optional), `attachment.source_label`, `attachment.media_type`, `attachment.byte_size`, `attachment.sha256`, `attachment.payload_omitted`.
 
 - `provider_tool_call_id` (`str`): The provider's tool-use identifier; empty for an image the operator sent.
 - `route` (`str, optional`): The model route that refused the attachment.
@@ -1437,7 +1437,7 @@ Shared fields: `name`, `panel_id` (optional), `provider_tool_call_id` (optional)
 ### tool.result
 A dispatched tool returned its result or refusal.
 
-Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id` (optional), `paths` (optional), `stdout_tail` (optional), `stderr_tail` (optional), `attachment` (optional), `attachment.source_path`, `attachment.media_type`, `attachment.byte_size`, `attachment.sha256`, `attachment.payload_omitted`.
+Shared fields: `name`, `summary`, `panel_id` (optional), `provider_tool_call_id` (optional), `paths` (optional), `stdout_tail` (optional), `stderr_tail` (optional), `attachment` (optional), `attachment.source_label`, `attachment.media_type`, `attachment.byte_size`, `attachment.sha256`, `attachment.payload_omitted`.
 
 - `ok` (`bool`): Whether the handler returned a result; a command's failure is its exit_code.
 - `call_id` (`int, optional`): The tool call correlated with this event; null in a journal written before ids.

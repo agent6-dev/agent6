@@ -749,7 +749,7 @@ def test_image_result_keeps_bytes_out_of_json_and_repr() -> None:
     assert "private pixels" not in repr(image)
     assert result.to_wire() == {"content": "image: page.png, 1 KiB; the image is attached below"}
     assert image.metadata() == {
-        "source_path": "page.png",
+        "source_label": "page.png",
         "media_type": "image/png",
         "byte_size": 14,
         "sha256": image.sha256,

@@ -181,6 +181,8 @@ A renamed or removed config key stops the config from loading with a message tha
   `review.reused` replaces `findings` with `finding_count` and `review.start` replaces `reviewers` with `roster`.
 - **Breaking:** in `logs.jsonl`, `review.panel` replaces `n_block` and `n_abstain` with `blocking_model_count` and `abstaining_reviewer_count`.
   In `review.panel.repeat_merge.groups[]`, `reviewers` becomes `reviewer_count`.
+- **Breaking:** in `logs.jsonl`, `tool.result` and `media.refused` replace `attachment.source_path` with `attachment.source_label`.
+  `agent6 sessions transcript ID --json` replaces `source.source_path` with `source.source_label` for each image and PDF.
 - **Breaking:** OpenTelemetry names the root span `invoke_agent` instead of `agent6.execution` and puts children in their parent's trace.
   The root carries `gen_ai.operation.name` and `gen_ai.conversation.id`.
 - **Breaking:** `process.exit.code` replaces `agent6.tool.exit_code`.

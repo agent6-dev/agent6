@@ -63,7 +63,7 @@ def _source(block: dict[object, object]) -> tuple[str, str] | None:
     return None
 
 
-def _source_path(text: str) -> str:
+def _source_label(text: str) -> str:
     try:
         obj: object = json_input.loads(text)
     except (ValueError, TypeError):
@@ -71,7 +71,7 @@ def _source_path(text: str) -> str:
     if _is_dict(obj):
         attachment = obj.get("attachment")
         if _is_dict(attachment):
-            return str(attachment.get("source_path", ""))
+            return str(attachment.get("source_label", ""))
         content = obj.get("content")
         if isinstance(content, str):
             text = content
@@ -123,7 +123,7 @@ def omit_payloads(value: object) -> Any:
             for item in obj:
                 text = item.get("text") if _is_dict(item) else None
                 if isinstance(text, str):
-                    path = _source_path(text) or path
+                    path = _source_label(text) or path
                 items.append(walk(item, path))
             return items
         if not _is_dict(obj):
@@ -131,7 +131,7 @@ def omit_payloads(value: object) -> Any:
         if source := _source(obj):
             media_type, encoded = source
             metadata: dict[str, object] = {
-                "source_path": path,
+                "source_label": path,
                 "media_type": media_type,
                 "payload_omitted": True,
             }
@@ -249,11 +249,11 @@ class AttachmentBudget:
             return reason
         if seen:
             return (
-                f"{kind.capitalize()} {attachment.source_path!r} was in an earlier request and is"
+                f"{kind.capitalize()} {attachment.source_label!r} was in an earlier request and is"
                 f" no longer in the request: {reason}."
                 f" To see this {kind} again, call `read_file` on it."
             )
-        return f"Cannot deliver {kind} {attachment.source_path!r}: {reason}. {advice}"
+        return f"Cannot deliver {kind} {attachment.source_label!r}: {reason}. {advice}"
 
 
 Support = Literal["supported", "unsupported", "unknown"]

@@ -167,12 +167,12 @@ def _jpeg(data: bytes, path: str) -> bool:
     return False
 
 
-def inspect_media(data: bytes, source_path: str, *, start_line: int = 1) -> kinds.MediaAttachment:
+def inspect_media(data: bytes, source_label: str, *, start_line: int = 1) -> kinds.MediaAttachment:
     """Recognize one bounded static image or a PDF header by content, not its filename.
 
     Args:
         data: The complete file bytes, read under the document cap plus one byte.
-        source_path: The requested contained path.
+        source_label: The file path or tool name that identifies the attachment's source.
         start_line: A page other than the first refuses; a line limit is ignored for media.
 
     Returns:
@@ -183,15 +183,15 @@ def inspect_media(data: bytes, source_path: str, *, start_line: int = 1) -> kind
     """
     advice = "Crop or convert the image, or extract the document text."
     if start_line != 1:
-        raise tool_errors.ToolError(f"Cannot read a page of media {source_path!r}. {advice}")
+        raise tool_errors.ToolError(f"Cannot read a page of media {source_label!r}. {advice}")
     is_pdf = data.startswith(b"%PDF-")
     cap = media.DOCUMENT_MAX_BYTES if is_pdf else media.IMAGE_MAX_BYTES
     if len(data) > cap:
         raise tool_errors.ToolError(
-            f"Media {source_path!r} exceeds {cap // (1024 * 1024)} MiB. {advice}"
+            f"Media {source_label!r} exceeds {cap // (1024 * 1024)} MiB. {advice}"
         )
     if is_pdf:
-        return kinds.MediaAttachment(data, "application/pdf", source_path)
+        return kinds.MediaAttachment(data, "application/pdf", source_label)
     checks = (
         (data.startswith(b"\x89PNG\r\n\x1a\n"), "image/png", _png),
         (data.startswith(b"\xff\xd8"), "image/jpeg", _jpeg),
@@ -199,8 +199,8 @@ def inspect_media(data: bytes, source_path: str, *, start_line: int = 1) -> kind
         (data.startswith(b"RIFF") and data[8:12] == b"WEBP", "image/webp", _webp),
     )
     for matches, media_type, check in checks:
-        if matches and check(data, source_path):
-            return kinds.MediaAttachment(data, media_type, source_path)
+        if matches and check(data, source_label):
+            return kinds.MediaAttachment(data, media_type, source_label)
     raise tool_errors.ToolError(
-        f"Unsupported, malformed or animated media {source_path!r}. {advice}"
+        f"Unsupported, malformed or animated media {source_label!r}. {advice}"
     )

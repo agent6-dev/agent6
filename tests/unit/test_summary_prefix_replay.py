@@ -73,7 +73,7 @@ def test_a_changed_prefix_fails_the_replay(key: str) -> None:
 def test_omitted_images_keep_their_position_and_identity_not_their_bytes() -> None:
     before, reply, after = point()
     ref = {
-        "source_path": "p.png",
+        "source_label": "p.png",
         "media_type": "image/png",
         "sha256": "aa" * 32,
         "byte_size": 42,

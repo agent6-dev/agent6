@@ -238,7 +238,7 @@ def test_transcripts_omit_images_and_error_echoes(tmp_path: pathlib.Path, shape:
                 "content": [
                     {
                         "type": "text",
-                        "text": json.dumps({"attachment": {"source_path": "page.png"}}),
+                        "text": json.dumps({"attachment": {"source_label": "page.png"}}),
                     },
                     blocks[shape],
                 ]
@@ -256,7 +256,7 @@ def test_transcripts_omit_images_and_error_echoes(tmp_path: pathlib.Path, shape:
     assert encoded not in text
     assert hashlib.sha256(data).hexdigest() in text
     assert '"payload_omitted": true' in text
-    assert "page.png" in text
+    assert '"source_label": "page.png"' in text
     assert json.dumps(body) == original
 
 
@@ -530,7 +530,7 @@ def test_omission_labels_the_payload_from_the_model_facing_sentence() -> None:
     out = media.omit_payloads({"messages": [{"role": "user", "content": [block]}]})
     flattened = out["messages"][0]["content"][0]["content"]
     assert isinstance(flattened, str)
-    assert '"source_path": "shot.png"' in flattened and "aGVsbG8=" not in json.dumps(out)
+    assert '"source_label": "shot.png"' in flattened and "aGVsbG8=" not in json.dumps(out)
 
 
 @pytest.mark.parametrize("other", [None, {"type": "text"}])
@@ -589,7 +589,7 @@ def test_payload_echo_replacement_changes_values_not_keys() -> None:
 
 @pytest.mark.parametrize("responses", [False, True])
 @pytest.mark.parametrize("mime, kind", [("image/png", "image"), ("application/pdf", "document")])
-def test_synthetic_media_labels_retain_source_path(
+def test_synthetic_media_labels_retain_source_label(
     tmp_path: pathlib.Path, responses: bool, mime: str, kind: str
 ) -> None:
     """OpenAI adapter labels supply the source path for metadata-only transcripts."""
@@ -636,7 +636,7 @@ def test_synthetic_media_labels_retain_source_path(
     assert encoded not in text
     body = objects.materialize(json.loads(text), tmp_path / "objects")["request"]["body"]
     last = body["input" if responses else "messages"][-1]["content"][-1]
-    assert last["source"]["source_path"] == path
+    assert last["source"]["source_label"] == path
 
 
 def test_mcp_result_transcript_keeps_two_omissions_and_no_echo(tmp_path: pathlib.Path) -> None:

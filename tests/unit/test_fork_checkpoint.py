@@ -533,7 +533,7 @@ def test_fork_copies_the_images_its_checkpoint_names(
     png = test_operator_images.png
     named = attachments.store(source.session_dir, kinds.MediaAttachment(png(1), "image/png", ""))
     attachments.store(source.session_dir, kinds.MediaAttachment(png(2), "image/png", ""))
-    reference = {**named.model_dump(), "source_path": "", "payload_omitted": True}
+    reference = {**named.model_dump(), "source_label": "", "payload_omitted": True}
     for path in (source.checkpoint_path(1), source.session_dir / "loop_state.json"):
         payload = json.loads(path.read_text(encoding="utf-8"))
         payload["messages"] = [

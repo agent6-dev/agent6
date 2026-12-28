@@ -3111,7 +3111,7 @@ def test_media_inspection_uses_content_not_extension(
         d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
         result = d.dispatch("read_file", {"path": "wrong.txt"})
         (attachment,) = result.attachments
-        assert attachment.data == data and attachment.source_path == "wrong.txt"
+        assert attachment.data == data and attachment.source_label == "wrong.txt"
         assert result.to_wire() == {
             "content": f"{attachment.summary()}; the {attachment.modality} is attached below"
         }

@@ -138,13 +138,13 @@ class MediaAttachment:
     Attributes:
         data: The original bytes, excluded from diagnostic representations.
         media_type: One of the supported image or document media types.
-        source_path: The file path or the name of the tool that supplied the media.
+        source_label: The file path or the name of the tool that supplied the media.
         result_block: The position of the label in an MCP reply, absent for other media.
     """
 
     data: bytes = dataclasses.field(repr=False)
     media_type: str
-    source_path: str
+    source_label: str
     result_block: int | None = dataclasses.field(default=None, compare=False)
 
     def __post_init__(self) -> None:
@@ -170,7 +170,7 @@ class MediaAttachment:
     def metadata(self) -> dict[str, str | int | bool]:
         """Return persistence-safe metadata with an explicit omission marker."""
         return {
-            "source_path": self.source_path,
+            "source_label": self.source_label,
             "media_type": self.media_type,
             "byte_size": self.byte_size,
             "sha256": self.sha256,
@@ -184,7 +184,7 @@ class MediaAttachment:
 
     def summary(self) -> str:
         """Return the shared text label without payload bytes."""
-        return f"{self.modality}: {self.source_path}, {(self.byte_size + 1023) // 1024} KiB"
+        return f"{self.modality}: {self.source_label}, {(self.byte_size + 1023) // 1024} KiB"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

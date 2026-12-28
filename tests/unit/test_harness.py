@@ -9827,7 +9827,7 @@ def test_image_results_cap_the_text_but_keep_the_attachment_on_each_read() -> No
     wf = _wf(mode="run", dispatcher=dispatcher)
     state = _state()
     for number in (1, 2):
-        tu = loop_conversation.ToolUse(f"t{number}", "read_file", {"path": image.source_path})
+        tu = loop_conversation.ToolUse(f"t{number}", "read_file", {"path": image.source_label})
         turn = _turn(number=number, assistant=loop_conversation.AssistantMessage((), (tu,)))
         loop_tools.turn_dispatch_tools(wf, state, turn, turn_context.turn_context())
         item = turn.tool_results[0]
