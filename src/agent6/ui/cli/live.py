@@ -317,6 +317,7 @@ class View:
         try:
             while proc.poll() is None:
                 if process.frontend_is_live(session_dir):
+                    notify.dashboard_claimed()
                     break
                 time.sleep(0.05)
             else:

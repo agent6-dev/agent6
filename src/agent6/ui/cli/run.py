@@ -84,12 +84,13 @@ def session_frontend(
     # Late-bound: the approver and questioner are built before the view or steer state exists.
     console_cell: list[console_render.ConsoleView | None] = [None]
     steer_cell: list[steer.SteerState | None] = [None]
-    tui_enabled = False
+    subscribed = False
 
-    def should_spawn_tui(tui: bool, interactive: bool, mode: str) -> bool:
-        nonlocal tui_enabled
-        tui_enabled = live.should_spawn_tui(tui=tui, interactive=interactive, mode=mode)
-        return tui_enabled
+    def subscribe(events: event_log.EventSink) -> None:
+        nonlocal subscribed
+        if activity := notify.watch(events.path.parent):
+            events.subscribe(activity)
+            subscribed = True
 
     def build_approver(session_dir: pathlib.Path) -> operator_prompts.Approver:
         """Remember the session record before any run prompts or model calls.
@@ -109,7 +110,7 @@ def session_frontend(
         def question(
             request: operator_prompts.QuestionRequest, /
         ) -> operator_prompts.QuestionAnswer:
-            if console_cell[0] is not None or tui_enabled:
+            if subscribed:
                 return ask(request)
             with notify.preflight(session_dir / sessions_layout.LOGS_NAME):
                 return ask(request)
@@ -126,8 +127,7 @@ def session_frontend(
         view = live.console_view(mode, session_id=events.path.parent.name)
         console_cell[0] = view
         events.subscribe(view)
-        if activity := notify.watch(events.path.parent):
-            events.subscribe(activity)
+        subscribe(events)
 
     def close_console_view() -> None:
         """Close the console view, if one was attached."""
@@ -145,8 +145,8 @@ def session_frontend(
         facts: Callable[[], frontend.SessionFacts],
     ) -> steer.SteerState:
         # The console subscriber is skipped when the command plans to open the dashboard.
-        if console_cell[0] is None and (activity := notify.watch(session_dir)):
-            dashboard.on_failure = lambda: events.subscribe(activity)
+        if console_cell[0] is None:
+            dashboard.on_failure = lambda: subscribe(events)
         state = steer_tty.make_steer_state(
             events,
             session_dir,
@@ -174,7 +174,9 @@ def session_frontend(
         capabilities=frontend.FrontendCapabilities(
             can_ask=sys.stdin.isatty() or portable.has_controlling_tty()
         ),
-        should_spawn_tui=should_spawn_tui,
+        should_spawn_tui=lambda tui, interactive, mode: live.should_spawn_tui(
+            tui=tui, interactive=interactive, mode=mode
+        ),
         console_stream=lambda tui_enabled: live.console_stream(tui_enabled=tui_enabled),
         attach_console_view=attach_console_view,
         close_console_view=close_console_view,

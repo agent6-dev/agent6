@@ -35,7 +35,7 @@ class _Update:
 
 
 class _Terminal:
-    """Deliver the first state, the latest pending change and finally one release."""
+    """Deliver the first state, the latest pending change and one release unless ownership moves."""
 
     def __init__(self, send: Callable[[_Update], None]) -> None:
         self._send = send
@@ -67,7 +67,15 @@ class _Terminal:
                 if self._pending is None:
                     break
                 current, self._pending = self._pending, None
-        self._send(_Update("terminal.exit", current.session_dir))
+        if self._last is not None:
+            self._send(_Update("terminal.exit", current.session_dir))
+
+    def handoff(self) -> None:
+        """Drop any pending change and leave the release to the new owner."""
+        with self._changed:
+            self._last = self._pending = None
+            self._closed = True
+            self._changed.notify()
 
     def close(self, timeout_s: float) -> None:
         """Release after at most the running and the latest pending call."""
@@ -141,6 +149,13 @@ def dashboard_flags() -> tuple[str, ...]:
     """Return the preset the dashboard needs to resolve the same notify settings."""
     preset = _foreground.get().preset
     return (f"--notify-preset={preset}",) if preset else ()
+
+
+def dashboard_claimed() -> None:
+    """Stop reporting from the command once the dashboard holds the terminal."""
+    if terminal := _foreground.get().terminal:
+        terminal.handoff()
+        _foreground.set(_NONE)
 
 
 def idle(session_dir: pathlib.Path | None = None) -> None:
