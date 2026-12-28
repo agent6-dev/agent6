@@ -95,31 +95,34 @@ def typed(
     capsys: pytest.CaptureFixture[str],
 ) -> Iterator[Typed]:
     """Return a function that types a line at one surface of the running session."""
-    capsys.readouterr()
-    yield lambda line: request.param(line, monkeypatch, capsys)
+
+    def submit(line: str) -> str:
+        assert ipc_requests.waiting_driver_pick(live) is None, line
+        assert not ipc_steer.steer_request_pending(live), line
+        capsys.readouterr()
+        printed = request.param(line, monkeypatch, capsys)
+        assert not ipc_steer.steer_request_pending(live), line
+        return printed
+
+    yield submit
     assert not ipc_steer.steer_request_pending(live), "the line reached the model"
 
 
-@pytest.mark.parametrize(
-    ("line", "pick"),
-    [
+def test_a_live_line_queues_the_pick(typed: Typed, live: pathlib.Path) -> None:
+    for line, (model, effort, words) in [
         ("/model small", ("small", "", ("model small",))),
         ("/Model chatgpt/gpt-6.3-astra", ("chatgpt/gpt-6.3-astra", "", ())),
         # A role of the preset that the session recorded.
         ("/model brief", ("brief", "", ())),
         ("/effort max", ("", "max", ("effort max",))),
         ("/EFFORT auto", ("", "auto", ())),
-    ],
-)
-def test_a_live_line_queues_the_pick(
-    typed: Typed, live: pathlib.Path, line: str, pick: tuple[str, str, tuple[str, ...]]
-) -> None:
-    name, value = line[1:].split()
-    assert f"{name.lower()} {value}: {_AT_NEXT}" in typed(line)
-    queued = ipc_requests.take_driver_pick(live)
-    assert queued is not None
-    assert (queued.model, queued.effort) == pick[:2]
-    assert not pick[2] or queued.typed == pick[2]
+    ]:
+        name, value = line[1:].split()
+        assert f"{name.lower()} {value}: {_AT_NEXT}" in typed(line), line
+        queued = ipc_requests.take_driver_pick(live)
+        assert queued is not None, line
+        assert (queued.model, queued.effort) == (model, effort), line
+        assert not words or queued.typed == words, line
 
 
 _STOP_FIRST = (
@@ -128,9 +131,8 @@ _STOP_FIRST = (
 )
 
 
-@pytest.mark.parametrize(
-    ("line", "said"),
-    [
+def test_a_live_line_refuses_what_needs_no_loop(typed: Typed, live: pathlib.Path) -> None:
+    for line, said in [
         (
             "/model high:small",
             "'high:small': /model takes a role or provider/model; set the effort with /effort",
@@ -147,13 +149,9 @@ _STOP_FIRST = (
         ("/effort high please", f"'high please': /effort takes {_LEVELS}"),
         ("/preset quick", _STOP_FIRST.format("quick")),
         ("/Preset nosuch", _STOP_FIRST.format("nosuch")),
-    ],
-)
-def test_a_live_line_refuses_what_needs_no_loop(
-    typed: Typed, live: pathlib.Path, line: str, said: str
-) -> None:
-    assert said in typed(line)
-    assert ipc_requests.take_driver_pick(live) is None
+    ]:
+        assert said in typed(line), line
+        assert ipc_requests.take_driver_pick(live) is None, line
 
 
 def test_an_unknown_role_reads_as_the_flag_does(
@@ -169,20 +167,16 @@ def test_an_unknown_role_reads_as_the_flag_does(
     assert ipc_requests.take_driver_pick(live) is None
 
 
-@pytest.mark.parametrize(
-    ("line", "said"),
-    [
+def test_a_word_alone_shows_what_the_session_recorded(typed: Typed, live: pathlib.Path) -> None:
+    for line, said in [
         ("/model", "model: anthropic/claude-opus-5-6 (deep)"),
         ("/effort", "effort: high"),
         ("/Preset", "preset: quick"),
-    ],
-)
-def test_a_word_alone_shows_what_the_session_recorded(
-    typed: Typed, live: pathlib.Path, line: str, said: str
-) -> None:
-    printed = typed(line)
-    assert said in printed and "still queued" not in printed and "stays queued" not in printed
-    assert ipc_requests.take_driver_pick(live) is None
+    ]:
+        printed = typed(line)
+        assert said in printed, line
+        assert "still queued" not in printed and "stays queued" not in printed, line
+        assert ipc_requests.take_driver_pick(live) is None, line
 
 
 def test_the_values_without_a_role_an_effort_or_a_preset(
@@ -269,21 +263,22 @@ def test_two_typed_picks_are_one_change_of_the_running_session(
     assert (captured.out + captured.err).count(now) == 1
 
 
-@pytest.mark.parametrize("name", ["model", "effort", "preset"])
-@pytest.mark.parametrize("value", ["", " x"], ids=["bare", "value"])
 def test_a_steer_of_a_session_that_is_not_running_names_the_flag(
-    live: pathlib.Path, capsys: pytest.CaptureFixture[str], name: str, value: str
+    live: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (live / "worker.pid").unlink()
     capsys.readouterr()
-    assert roles.cli("steer", "s-AAAAAA", f"/{name}{value}") == 2
-    said = capsys.readouterr().err.strip()
-    assert said.endswith(
-        f"session s-AAAAAA is not running: pass --{name} to agent6 resume s-AAAAAA"
-    )
+    for name in ("model", "effort", "preset"):
+        for line in (f"/{name}", f"/{name} x"):
+            assert roles.cli("steer", "s-AAAAAA", line) == 2, line
+            said = capsys.readouterr().err.strip()
+            assert said.endswith(
+                f"session s-AAAAAA is not running: pass --{name} to agent6 resume s-AAAAAA"
+            ), line
+            assert ipc_requests.take_driver_pick(live) is None, line
+            assert not ipc_steer.steer_request_pending(live), line
 
 
-@pytest.mark.parametrize("name", ["model", "effort", "preset"])
 @pytest.mark.parametrize(
     "argv",
     [
@@ -299,17 +294,19 @@ def test_the_words_are_no_task_and_no_steer(
     endpoint: Endpoint,  # noqa: F811
     capsys: pytest.CaptureFixture[str],
     argv: list[str],
-    name: str,
 ) -> None:
     """A task or a steer has the flag, and no composer of its own to type the line in."""
     assert run() == 0
     before = len(endpoint.calls)
-    for line in (f"/{name}", f"/{name.upper()} small"):
-        capsys.readouterr()
-        assert roles.cli(*argv, line) == 2
-        said = capsys.readouterr().err.strip().splitlines()[-1]
-        assert said.endswith(f"/{name} is not an instruction: pass --{name} instead")
-    assert len(endpoint.calls) == before
+    sessions = paths.state_dir(pathlib.Path.cwd()) / "sessions"
+    for name in ("model", "effort", "preset"):
+        for line in (f"/{name}", f"/{name.upper()} small"):
+            capsys.readouterr()
+            assert roles.cli(*argv, line) == 2, line
+            said = capsys.readouterr().err.strip().splitlines()[-1]
+            assert said.endswith(f"/{name} is not an instruction: pass --{name} instead"), line
+            assert len(endpoint.calls) == before, line
+            assert {d for d in sessions.glob("*/*") if d.is_dir()} == {roles.directory()}, line
 
 
 @pytest.mark.usefixtures("live")
@@ -411,23 +408,6 @@ def test_next_says_what_the_pickers_show(
     ]
 
 
-@pytest.mark.parametrize(
-    ("line", "said"),
-    [
-        (
-            "/model high:small",
-            "'high:small': /model takes a role or provider/model; set the effort with /effort",
-        ),
-        ("/model tiny", roles._NO_TINY),
-        ("/effort hi", f"'hi': /effort takes {_LEVELS}"),
-        ("/preset nosuch", "unknown preset 'nosuch'. Known presets: "),
-        (
-            "/model anthropic/clade",
-            "--model 'anthropic/clade' is not in anthropic's model listing (checked live)."
-            " Closest: claude-base. Pass an id as provider/model.",
-        ),
-    ],
-)
 @pytest.mark.parametrize("prompt", ["next", "ask"])
 def test_a_pick_that_a_start_refuses_is_refused_at_once(
     endpoint: Endpoint,  # noqa: F811
@@ -435,8 +415,6 @@ def test_a_pick_that_a_start_refuses_is_refused_at_once(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     prompt: str,
-    line: str,
-    said: str,
 ) -> None:
     """The refusal came with the next message, and took the message with it."""
     assert run() == 0
@@ -451,15 +429,29 @@ def test_a_pick_that_a_start_refuses_is_refused_at_once(
         return validate.ModelValidation(("clade",), {"clade": ("claude-base",)}, True)
 
     monkeypatch.setattr(validate, "validate_configured_model", listed)
-    capsys.readouterr()
-    if prompt == "next":
-        assert _at_next(line) == 0
-    else:
-        answers = iter([line, "/exit"])
-        monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
-        assert session_prompt.ask_prompt((), None) == 0
-    assert said in capsys.readouterr().err
-    assert (sent, endpoint.calls) == ([], [])
+    for line, said in [
+        (
+            "/model high:small",
+            "'high:small': /model takes a role or provider/model; set the effort with /effort",
+        ),
+        ("/model tiny", roles._NO_TINY),
+        ("/effort hi", f"'hi': /effort takes {_LEVELS}"),
+        ("/preset nosuch", "unknown preset 'nosuch'. Known presets: "),
+        (
+            "/model anthropic/clade",
+            "--model 'anthropic/clade' is not in anthropic's model listing (checked live)."
+            " Closest: claude-base. Pass an id as provider/model.",
+        ),
+    ]:
+        capsys.readouterr()
+        if prompt == "next":
+            assert _at_next(line) == 0, line
+        else:
+            answers = iter([line, "/exit"])
+            monkeypatch.setattr("builtins.input", lambda _prompt="", it=answers: next(it))
+            assert session_prompt.ask_prompt((), None) == 0, line
+        assert said in capsys.readouterr().err, line
+        assert (sent, endpoint.calls) == ([], []), line
 
 
 def test_picks_typed_at_ask_stand_over_the_flags_of_the_command(
