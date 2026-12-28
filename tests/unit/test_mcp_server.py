@@ -15,7 +15,7 @@ from typing import Any, override
 
 import pytest
 
-from agent6 import kinds, paths
+from agent6 import kinds, media, paths
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
 from agent6.config import layer
@@ -25,7 +25,7 @@ from agent6.mcp import protocol
 from agent6.sandbox import detect
 from agent6.sessions import child_dispatch, lock, manifest, process
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import command_tools, policy, results, target_policy, tool_errors
+from agent6.tools import command_tools, mcp_search, policy, results, target_policy, tool_errors
 from agent6.ui import mcp_server as ui_mcp_server
 from agent6.vcs.git import policy as git_policy
 from tests import linked_worktree_env
@@ -1280,7 +1280,12 @@ def test_a_handler_failure_answers_internal_error_and_keeps_serving(
     """
     server = _server(tmp_path, run_commands="allow")
 
-    def broken(name: str, raw_input: dict[str, Any]) -> results.ToolResult:
+    def broken(
+        name: str,
+        raw_input: dict[str, Any],
+        media_budget: media.AttachmentBudget | None,
+        state: mcp_search.State,
+    ) -> results.ToolResult:
         raise OSError("/private/secret: permission denied")
 
     monkeypatch.setattr(server._dispatcher, "_dispatch_inner", broken)
