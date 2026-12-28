@@ -179,7 +179,7 @@ agent6 run "/review feature-x"     # allow fixes too
 ```
 
 Send `/review` as a first message or, for the session's own tree, a live steer.
-To record findings, set [`review.when`](config.md#review) to a value other than `"never"`.
+`/review [TARGET]` records the panel's findings even with `review.when = "never"`.
 
 | Target | Changes to review |
 |---|---|

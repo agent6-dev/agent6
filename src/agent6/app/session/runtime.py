@@ -356,6 +356,7 @@ def build_session_providers(
     *,
     role: kinds.BuiltinRole,
     actor: str = "",
+    review_requested: bool = False,
     events: event_log.EventSink,
     transcript_sink: provider_types.TranscriptSink,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
@@ -367,6 +368,7 @@ def build_session_providers(
         cfg: The resolved config.
         role: The driving role.
         actor: The actor to record, or the role name when empty.
+        review_requested: An operator requested a panel on the opening comparison.
         events: The run's event sink.
         transcript_sink: Where every provider call is transcribed.
         reporter: Where the prompt-override warning goes.
@@ -396,8 +398,11 @@ def build_session_providers(
         events=events,
         conversations=conversations,
     )
-    # The panel is the in-loop review: a trigger with no reviewers builds one on the reviewer role.
-    reviewers = role_providers.resolve_reviewers(cfg) if cfg.review.when != "never" else []
+    reviewers = (
+        role_providers.resolve_reviewers(cfg)
+        if review_requested or cfg.review.when != "never"
+        else []
+    )
     return SessionProviders(
         budget=budget,
         provider=provider,

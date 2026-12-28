@@ -264,7 +264,7 @@ class FindingsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
             detail.update(
                 keymap.REVIEW_TEXT["empty"]
                 if self._view.panels or self._view.legacy_notice
-                else "No review panel ran. `review.when` in the config sets when one runs."
+                else "No review panel ran. Use /review to request one."
             )
             return
         observation = finding.observations[-1]

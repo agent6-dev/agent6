@@ -41,7 +41,7 @@ The per-repo config lives in the state dir, out of the workspace: per-machine, n
 
 | Preset | For | Sets |
 |---|---|---|
-| `no_review` | turns off the review panel | `review.when = "never"` |
+| `no_review` | turns off automatic review | `review.when = "never"` |
 | `review` | three reviewers that can block the finish | `review.when = "finish"`, `review.block_on = "any"`, `review.reviewers = [{ focus = "security" }, { focus = "correctness" }, { focus = "tests" }]`, `review.concurrency = 3` |
 | `deep_review` | five reviewers that can block the finish | `review.when = "finish"`, `review.block_on = "any"`, `review.reviewers = [{ focus = "security" }, { focus = "correctness" }, { focus = "tests" }, { focus = "edge-cases" }, { focus = "over-engineering" }]`, `review.concurrency = 5` |
 

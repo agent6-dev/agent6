@@ -85,6 +85,8 @@ def _models_brief(
     mode: str,
     sources: Mapping[str, str],
     effort_source: str,
+    *,
+    review_requested: bool = False,
 ) -> manifest.ModelsBrief:
     """Return the execution's roles and reviewers with each effort's config origin."""
     # A reviewer reads the configured roles, also the one that a session's driver stands in for.
@@ -97,7 +99,7 @@ def _models_brief(
         )
 
     reviewers: dict[str, manifest.ModelBrief] = {}
-    if cfg.review.when != "never":
+    if review_requested or cfg.review.when != "never":
         roster = cfg.review.reviewers or (harness_config.ReviewerConfig(focus="security"),)
         for index, entry in enumerate(roster, 1):
             source = (
@@ -215,7 +217,13 @@ def write_session_manifest(
         base_branch=base_branch,
         run_branch=run_branch,
         git_control=cfg.git.control,
-        models=_models_brief(cfg, mode, config_sources or {}, effort_source),
+        models=_models_brief(
+            cfg,
+            mode,
+            config_sources or {},
+            effort_source,
+            review_requested=review is not None and child_launch.operator_task(child_launch.read()),
+        ),
         harness=manifest.HarnessStamp(
             review_when=cfg.review.when,
             preset=preset.name,

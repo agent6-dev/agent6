@@ -438,9 +438,43 @@ def test_configured_top_level_ask_retains_panel_authority(short_repo: pathlib.Pa
     assert authority.panels and not authority.work
 
 
-def test_ask_review_uses_real_reviewer_sessions(
-    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("source", ["operator", "model", "panel"])
+def test_only_an_operator_child_can_request_a_panel_with_automatic_review_off(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
+    """A model task cannot turn itself into permission to launch reviewers."""
+    from agent6.app.parallel import launch as child_launch
+
+    repo = short_repo / "origin"
+    child_env.init_repo(repo)
+    clone = short_repo / "worker"
+    cfg = child_env.config()
+    cfg = cfg.model_copy(update={"review": cfg.review.model_copy(update={"when": "never"})})
+    path, launch = child_env.launch_worker(repo, clone, cfg, monkeypatch)
+    contract = (
+        kinds.ConversationContract(system="s", opening="o", max_turns=1)
+        if source == "panel"
+        else None
+    )
+    launch = launch.model_copy(
+        update={"task_source": source, "task": "/review HEAD^..HEAD", "contract": contract}
+    )
+    child_launch.write(path.parent, launch)
+    authority = child_launch.dispatch_authority(
+        cfg, mode="run", session_id=launch.session_id, root=clone
+    )
+    assert not authority.work and authority.panels == (source == "operator")
+    assert launch.limits and authority.deadline_at == launch.limits.deadline_at
+    assert not child_launch.dispatch_authority(
+        cfg, mode="run", session_id=launch.session_id, root=repo
+    ).panels
+
+
+@pytest.mark.parametrize("when", ["verify_fail", "never"])
+def test_ask_review_uses_real_reviewer_sessions(
+    short_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """An explicit comparison dispatches and records one reviewer even without a schedule."""
     from agent6 import paths
     from agent6.ui.cli import entry
     from agent6.viewmodel import receipt
@@ -464,7 +498,7 @@ isolation = "none"
 protect_git = "off"
 run_commands = "deny"
 [review]
-when = "verify_fail"
+when = "{when}"
 [harness]
 verify.command = []
 ''')
@@ -473,5 +507,6 @@ verify.command = []
     (parent,) = (paths.state_dir(repo) / "sessions" / "asks").iterdir()
     view = receipt.read_receipt(parent, repo)
     assert len(view.children) == 1 and len(view.review.panels) == 1
+    assert view.review.panels[0].completion == "complete"
     assert view.review.panels[0].reviewers[0].session_id == view.children[0].session_id
     assert len(calls) == 2

@@ -343,6 +343,8 @@ def run_execution(  # noqa: C901, PLR0912, PLR0915  # setup, run and teardown in
             cfg,
             role=role,
             actor=inputs.contract.actor if inputs.contract else "",
+            review_requested=inputs.review_target is not None
+            and child_launch.operator_task(launch),
             events=events,
             transcript_sink=transcript_sink,
             reporter=reporter,

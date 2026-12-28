@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import io
 import json
 import os
 import pathlib
@@ -10,14 +11,18 @@ from typing import Any, override
 
 import pytest
 
-from agent6 import paths
+from agent6 import kinds, paths
 from agent6.app import role_providers
+from agent6.app.review import actions as review_actions
 from agent6.app.session import runtime as session_runtime
+from agent6.config import model as config_model
 from agent6.harness import agents_md, loop, loop_snapshot
 from agent6.harness.review import gate as review_gate
 from agent6.providers import provider_types
 from agent6.sessions import manifest
 from agent6.ui import directive_actions
+from agent6.ui.acp import runner, server
+from agent6.ui.acp import session as acp_session
 from agent6.ui.cli import entry, session_prompt
 from agent6.viewmodel import transcript
 from tests import review_env
@@ -116,28 +121,36 @@ def install(monkeypatch: pytest.MonkeyPatch, provider: ScriptedReview) -> None:
 
 
 def session(repo: pathlib.Path, mode: str, sid: str = "review-session") -> pathlib.Path:
-    bucket = paths.state_dir(repo) / "sessions" / ("asks" if mode == "ask" else "runs")
+    bucket = paths.state_dir(repo) / "sessions" / kinds.session_bucket(mode)
     if mode == "ask" and bucket.exists():
         return next(bucket.iterdir())
     return bucket / sid
 
 
-def cli(mode: str, task: str) -> int:
-    flags = ["--session-id", "review-session"] if mode == "run" else []
-    return entry.cli_main([mode, *flags, task])
+def cli(mode: str, task: str, *options: str) -> int:
+    flags = ["--session-id", "review-session"] if mode != "ask" else []
+    return entry.cli_main([mode, *flags, *options, task])
 
 
-def assert_no_review_store(repo: pathlib.Path, directory: pathlib.Path) -> None:
+def assert_review_recorded_in_journal(repo: pathlib.Path, directory: pathlib.Path) -> None:
     assert not (paths.state_dir(repo) / "reviews").exists()
     assert not (directory / "review.jsonl").exists()
+    assert len(panels(directory)) == 1
+
+
+def panels(directory: pathlib.Path) -> list[dict[str, Any]]:
     events = [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
-    assert not any(event["type"].startswith("review.") for event in events)
+    return [e for e in events if e["type"] == "review.panel"]
 
 
 class ReviewerProvider:
     """One reviewer that blocks on the reviewed line."""
 
-    def call(self, **_kwargs: Any) -> provider_types.ProviderResponse:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
+        self.calls.append(json.dumps(kwargs["messages"]))
         reply = {
             "verdict": "block",
             "summary": "one defect",
@@ -161,39 +174,78 @@ class ReviewerProvider:
         )
 
 
+def schedule(repo: pathlib.Path, when: str) -> None:
+    path = repo.parent / "config" / "agent6" / "config.toml"
+    value = "" if when == "default" else f'when = "{when}"'
+    path.write_text(path.read_text().replace('when = "never"', value))
+
+
+@pytest.mark.parametrize(
+    ("mode", "when"),
+    [
+        ("ask", "default"),
+        ("ask", "never"),
+        ("plan", "never"),
+        ("run", "never"),
+        ("run", "no_review"),
+        ("run", "verify_fail"),
+        ("ask", "finish"),
+        ("plan", "periodic"),
+    ],
+)
 def test_the_panel_sits_on_the_reviewed_branch_and_records_its_findings(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    repo: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    panel_children: ReviewerProvider,
+    mode: str,
+    when: str,
 ) -> None:
-    """With the panel on, an ask review journals a panel over the branch; Fix stays a run's."""
-    from agent6.app.review import actions as review_actions
-
-    config_path = repo.parent / "config" / "agent6" / "config.toml"
-    config_path.write_text(
-        config_path.read_text(encoding="utf-8").replace('when = "never"', 'when = "finish"'),
-        encoding="utf-8",
-    )
-
-    def reviewers(*_args: Any, **_kwargs: Any) -> list[review_gate.Reviewer]:
-        return [review_env.reviewer(focus="correctness", model="p/m", provider=ReviewerProvider())]
-
-    monkeypatch.setattr(role_providers, "resolve_reviewers", reviewers)
+    """The opening comparison gets a panel independent of the automatic schedule."""
+    schedule(repo, "finish" if when == "no_review" else when)
+    options = ["--preset", "no_review"] if when == "no_review" else []
     world_tests.git(repo, "switch", "-q", "main")
     provider = ScriptedReview()
     install(monkeypatch, provider)
-    assert cli("ask", "/review feature-x") == 0
-    directory = session(repo, "ask")
-    events = [json.loads(line) for line in (directory / "logs.jsonl").read_text().splitlines()]
-    (panel,) = [e for e in events if e["type"] == "review.panel"]
+    assert cli(mode, "/review feature-x", *options) == 0
+    directory = session(repo, mode)
+    (panel,) = panels(directory)
+    assert len(panel_children.calls) == 1
     assert panel["trigger"] == "review_target" and panel["turn"] == 0
+    assert panel["block_on"] == "none" and not panel["blocked"]
     assert panel["target"]["head_tree"] == world_tests.git(repo, "rev-parse", "feature-x^{tree}")
     assert panel["target"]["base_tree"] == world_tests.git(repo, "rev-parse", "main^{tree}")
+    assert [r["focus"] for r in panel["roster"]] == ["security"]
+    saved = manifest.read_manifest(directory)
+    assert saved.harness.review_when == ("never" if when in ("default", "no_review") else when)
+    assert list(saved.models.reviewers) == ["reviewer 1 (security)"]
     assert [o["finding"]["title"] for o in panel["findings"]] == ["x = 2 breaks the invariant"]
-    # The worker read the findings with the patch.
     assert "x = 2 breaks the invariant" in json.dumps(provider.calls[0]["messages"])
+    if mode != "run":
+        assert "parallel" not in provider.calls[0]["tools"]
+        assert "apply_edit" not in provider.calls[0]["tools"]
+    capsys.readouterr()
     assert entry.cli_main(["sessions", "findings", directory.name]) == 0
     assert "x = 2 breaks the invariant" in capsys.readouterr().out
     view = review_actions.read_review(directory)
-    assert view.findings and review_actions.fixable_findings(directory, view) == ()
+    if mode == "ask":
+        assert view.findings and review_actions.fixable_findings(directory, view) == ()
+    elif mode == "run":
+        assert review_actions.fixable_findings(directory, view) == (view.findings[0].finding_id,)
+
+
+def test_acp_opens_with_a_target_panel(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first editor prompt records the same panel before the worker sees the task."""
+    provider = ScriptedReview()
+    install(monkeypatch, provider)
+    bridge = runner.RunBridge(server=server.ACPServer(io.BytesIO(), io.BytesIO()))
+    current = acp_session.Session(acp_id="review-session", cwd=repo)
+    task = "/review main...HEAD"
+    bridge.check(current, task)
+    assert bridge.run(current, task) == "end_turn"
+    (panel,) = panels(session(repo, "run"))
+    assert panel["turn"] == 0
+    assert "x = 2 breaks the invariant" in json.dumps(provider.calls[0]["messages"])
 
 
 def test_ask_bare_review_supplies_the_patch_without_edit_tools(
@@ -212,7 +264,7 @@ def test_ask_bare_review_supplies_the_patch_without_edit_tools(
     assert world_tests.git(repo, "status", "--porcelain") == before
     directory = session(repo, "ask")
     assert manifest.read_manifest(directory).worktree is None
-    assert_no_review_store(repo, directory)
+    assert_review_recorded_in_journal(repo, directory)
 
 
 @pytest.mark.parametrize("mode", ["ask", "run"])
@@ -248,7 +300,7 @@ def test_other_ref_runs_in_a_detached_worktree_at_its_head(
     assert "x = 2" in json.dumps(provider.calls[1]["messages"])
     assert world_tests.git(repo, "status", "--porcelain") == before
     assert (repo / "a.py").read_text() == "x = 1\n"
-    assert_no_review_store(repo, directory)
+    assert_review_recorded_in_journal(repo, directory)
 
 
 @pytest.mark.parametrize("mode", ["ask", "run"])
@@ -555,10 +607,17 @@ def test_a_session_that_is_no_review_records_no_comparison(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The manifest of every session named an empty base tree and an empty list of refs."""
+
+    def unexpected(_cfg: config_model.Config) -> list[review_gate.Reviewer]:
+        pytest.fail("an ordinary run with automatic review off must not require a reviewer")
+
+    monkeypatch.setattr(role_providers, "resolve_reviewers", unexpected)
     install(monkeypatch, ScriptedReview())
     assert cli("run", "inspect a.py") == 0
     saved = json.loads((session(repo, "run") / "manifest.json").read_text(encoding="utf-8"))
     assert saved["review"] is None
+    assert not saved["models"]["reviewers"]
+    assert not panels(session(repo, "run"))
 
 
 def test_a_resumed_review_takes_the_rules_of_its_base_tree(
@@ -638,5 +697,13 @@ def test_a_review_goes_on_with_a_warning_when_its_base_tree_is_gone(
 
 
 @pytest.fixture(autouse=True)
-def panel_children(monkeypatch: pytest.MonkeyPatch) -> None:
+def panel_children(monkeypatch: pytest.MonkeyPatch) -> ReviewerProvider:
+    provider = ReviewerProvider()
+    resolve = role_providers.resolve_reviewers
+
+    def reviewers(cfg: config_model.Config) -> list[review_gate.Reviewer]:
+        return [review_env.reviewer(r.focus, r.model, provider) for r in resolve(cfg)]
+
+    monkeypatch.setattr(role_providers, "resolve_reviewers", reviewers)
     monkeypatch.setattr(review_gate, "run_panel", review_env.run_panel)
+    return provider

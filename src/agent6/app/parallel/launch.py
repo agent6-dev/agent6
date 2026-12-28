@@ -229,6 +229,13 @@ def can_dispatch_work(mode: str) -> bool:
     return mode == "run" and not is_child() and not os.environ.get(ENV)
 
 
+def operator_task(launch: ChildLaunch | None) -> bool:
+    """Return whether the operator supplied this task, including in a child."""
+    if launch is None:
+        return not is_child()
+    return launch.contract is None and launch.task_source == "operator"
+
+
 def dispatch_authority(
     cfg: config_model.Config, *, mode: str, session_id: str, root: pathlib.Path
 ) -> child_records.DispatchAuthority:
@@ -241,7 +248,7 @@ def dispatch_authority(
         root: The execution's checkout, bound to its launch.
 
     Returns:
-        Work authority only in top-level runs; configured panels also in top-level ask/plan.
+        Work authority only in top-level runs; operator and scheduled panels also in ask/plan.
     """
     launch = read()
     in_child = launch is not None or is_child()
@@ -255,10 +262,11 @@ def dispatch_authority(
             and launch.worktree.resolve() == root.resolve()
         )
     deadline = launch.limits.deadline_at if launch is not None and launch.limits else None
+    operator_panel = operator_task(launch) and cfg.models.resolve("reviewer") is not None
     return child_records.DispatchAuthority(
         work=can_dispatch_work(mode),
         panels=(worker or (not in_child and mode in ("ask", "plan")))
-        and cfg.review.when != "never",
+        and (cfg.review.when != "never" or operator_panel),
         deadline_at=deadline,
     )
 

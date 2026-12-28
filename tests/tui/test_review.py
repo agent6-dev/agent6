@@ -62,7 +62,7 @@ def test_no_review_hint_requires_readable_evidence(tmp_path: pathlib.Path) -> No
             summary = screen.query_one("#review-summary", widgets.Static)
             detail = screen.query_one("#finding-detail", widgets.Static)
             assert _shown(summary) == "Open: 0 block, 0 warn, 0 nit. Review: no panel ran."
-            hint = "No review panel ran. `review.when` in the config sets when one runs."
+            hint = "No review panel ran. Use /review to request one."
             assert _shown(detail) == hint
             saved.logs_path.write_text('{"type":"review.panel","panel_id":"broken"}\n')
             screen.action_refresh()

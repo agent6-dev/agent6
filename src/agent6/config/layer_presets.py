@@ -16,7 +16,7 @@ from agent6.config import model as config_model
 
 # The generated config table prints each note.
 BUILTIN_PRESET_NOTES: dict[str, str] = {
-    "no_review": "turns off the review panel",
+    "no_review": "turns off automatic review",
     "review": "three reviewers that can block the finish",
     "deep_review": "five reviewers that can block the finish",
 }
