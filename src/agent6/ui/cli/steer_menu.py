@@ -32,6 +32,8 @@ from agent6.viewmodel.session import status as session_status
 from agent6.viewmodel.session import view as state_view
 
 PROMPT = "[agent6] paused: Enter=continue · type to steer · /help: "
+# What the pause of a command says once an urgent instruction waits in the steer slot.
+STEER_MOVES_COMMAND = "[agent6] your steer moves the running command to the background"
 
 MENU_COMMANDS = {c.name: c.help for c in directive.commands_for("pause")}
 # `/now` takes an argument, and its bare word stays available to a skill. The menu does not offer
@@ -369,6 +371,7 @@ def pause_menu(
     btw_runner: BtwRunner | None = None,
     config_paths: tuple[pathlib.Path, ...] = (),
     held: str | None = None,
+    during_command: bool = False,
 ) -> str | None:
     """Run the pause menu until a line ends it.
 
@@ -381,6 +384,8 @@ def pause_menu(
         config_paths: The invocation's `--config`.
         held: The answer the steer slot held when the menu opened: it stays there and does
             not end the menu.
+        during_command: Whether a command wait opened the menu: it then files `/now TEXT`
+            itself, with the urgency that moves the command to the background.
 
     Returns:
         The steer action: "" or None returns to the loop, "exit" stops and leaves,
@@ -401,7 +406,7 @@ def pause_menu(
                 return None
             print("[agent6] a steer arrived from a front-end; taking it")
             return ipc_steer.take_steer_answer(session_dir) or ""
-        answer = _answer_line(line, session_dir, btw_runner, skills, config_paths)
+        answer = _answer_line(line, session_dir, btw_runner, skills, config_paths, during_command)
         if not isinstance(answer, _Again):
             return answer
 
@@ -422,6 +427,7 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     btw_runner: BtwRunner | None,
     skills: dict[str, tuple[str, str]],
     config_paths: tuple[pathlib.Path, ...],
+    during_command: bool,
 ) -> str | _Again:
     """Return one typed line's answer, the same at both prompts; `pause_menu` has the contract."""
     stripped = line.strip()
@@ -467,6 +473,11 @@ def _answer_line(  # noqa: PLR0911, PLR0912
         if word in _LOOP_DIRECTIVES:
             return f"{word} {args}"
         if word == "/now":
+            if during_command and args.lower() not in ipc_steer.STEER_VERBS | {"abort"}:
+                # Only the steer slot's marker carries the urgency, so the menu files the steer.
+                sent = ipc_steer.submit_steer(session_dir, args, now=True)
+                print(STEER_MOVES_COMMAND if sent else "[agent6] could not write the steer request")
+                return ""
             # No call is in flight at a boundary, so the steer lands at once without the word.
             return args
         return stripped
@@ -492,6 +503,7 @@ def pause_line(
     *,
     btw_runner: BtwRunner | None = None,
     config_paths: tuple[pathlib.Path, ...] = (),
+    during_command: bool = False,
 ) -> str | None:
     """Return the plain prompt's answer for one line; a line that printed continues the run.
 
@@ -500,6 +512,7 @@ def pause_line(
         session_dir: The run's dir.
         btw_runner: Starts a btw; None withholds `/btw`.
         config_paths: The invocation's `--config`.
+        during_command: Whether a command wait opened the prompt, as for `pause_menu`.
 
     Returns:
         The steer action, as `pause_menu` returns it.
@@ -507,5 +520,5 @@ def pause_line(
     if line is None:
         return None
     skills, _models = menu_choices(config_paths)
-    answer = _answer_line(line, session_dir, btw_runner, skills, config_paths)
+    answer = _answer_line(line, session_dir, btw_runner, skills, config_paths, during_command)
     return "" if isinstance(answer, _Again) else answer

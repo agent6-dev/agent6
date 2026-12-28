@@ -1411,6 +1411,32 @@ def test_background_from_ctrl_c_during_a_command(tmp_path: pathlib.Path, menu: b
     assert not ended["requested"] and not ended["interrupt"]
 
 
+_STEER_MOVES = "[agent6] your steer moves the running command to the background"
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
+def test_now_typed_at_the_pause_of_a_command_moves_the_command(
+    tmp_path: pathlib.Path, menu: bool
+) -> None:
+    """`/now TEXT` typed while a command ran lost its urgency and waited, up to the check-in."""
+    session = tmp_path / "session"
+    # The helper kills the child at its deadline: a wait that goes on ends as None.
+    code, shown, ended = _pause_a_command(
+        tmp_path, menu, "sleep 60", (b"[agent6] paused: ", b"/now focus on the parser\r")
+    )
+    assert code == 0, shown
+    result = ended["result"]
+    assert result["background_id"] == "bg1" and result["moved_by_operator"] is True
+    assert result["duration_s"] < 10
+    # The text waits for the model without its word, and the marker keeps its urgency.
+    slot = session / ipc_steer.STEER_ANSWER_FILE
+    assert slot.read_text(encoding="utf-8") == "focus on the parser"
+    assert ended["requested"] and ended["interrupt"]
+    assert shown.count(f"{_STEER_MOVES}\r\n".encode()) == 1
+    assert b"waits for the running command" not in shown
+
+
 @pytest.mark.needs_pty
 @pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
 @pytest.mark.parametrize("second", ["background", "enter", "text", "stop"])
@@ -1479,6 +1505,9 @@ def test_a_steer_that_takes_the_slot_ends_the_menu_open_over_a_filed_action(
     assert code == 0, shown
     # The steer that took the slot is urgent, so it also moves the command to the background.
     assert ended["result"]["background_id"] == "bg1" and ended["result"]["moved_by_operator"]
+    # The typed text got the line of a steer that waits, the urgent steer the line of its move.
+    assert shown.count(b"waits for the running command") == 1
+    assert shown.count(f"{_STEER_MOVES}\r\n".encode()) == 1
     slot = session / ipc_steer.STEER_ANSWER_FILE
     assert slot.read_text(encoding="utf-8") == "check the lexer"
     assert ipc_steer.steer_interrupt_pending(session)
@@ -1521,16 +1550,20 @@ def test_an_action_filed_during_a_command_says_that_it_waits(
 
 
 @pytest.mark.parametrize(
-    ("typed", "during_command", "said"),
+    ("typed", "during_command", "said", "urgent"),
     [
-        ("/now focus on the parser", True, [f"{_STEER_WAITS}\n"]),
-        ("/undo", True, ["[agent6] /undo waits for the running command\n"]),
-        ("", True, []),
-        ("/stop", True, []),
-        ("/background", True, []),
-        # The menu after an approval's answer files its action without a line.
-        ("focus on the parser", False, []),
-        ("/detach", False, []),
+        # The menu files an urgent steer itself, with the line of its move.
+        ("/now focus on the parser", True, [], True),
+        # A verb is no instruction, with or without the word.
+        ("/now detach", True, ["[agent6] /detach waits for the running command\n"], False),
+        ("/undo", True, ["[agent6] /undo waits for the running command\n"], False),
+        ("", True, [], False),
+        ("/stop", True, [], False),
+        ("/background", True, [], False),
+        # The menu after an approval's answer files its action without a line or an urgency.
+        ("focus on the parser", False, [], False),
+        ("/now focus on the parser", False, [], False),
+        ("/detach", False, [], False),
     ],
 )
 def test_only_an_action_that_waits_for_a_command_gets_the_line(
@@ -1539,8 +1572,9 @@ def test_only_an_action_that_waits_for_a_command_gets_the_line(
     typed: str,
     during_command: bool,
     said: list[str],
+    urgent: bool,
 ) -> None:
-    """The line names a wait: no action waits after Enter, `/stop` or `/background`."""
+    """The line names a wait: none follows Enter, `/stop`, `/background` or `/now TEXT`."""
     lines: list[str] = []
 
     def answer(_text: str, **_kw: object) -> str:
@@ -1562,6 +1596,7 @@ def test_only_an_action_that_waits_for_a_command_gets_the_line(
     finally:
         state.restore()
     assert lines == said
+    assert ipc_steer.steer_interrupt_pending(tmp_path) is urgent
 
 
 @pytest.mark.needs_pty

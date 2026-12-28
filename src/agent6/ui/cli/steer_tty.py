@@ -311,23 +311,29 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
             return answer
         return _menu()
 
-    def _menu(held: str | None = None) -> str | None:
+    def _menu(*, during_command: bool = False) -> str | None:
         """Return the terminal's answer: the menu where termios owns the line, else a plain one.
 
         Args:
-            held: The answer the steer slot held when the prompt opened: it stays there and
-                does not end the prompt.
+            during_command: Whether a command wait opens the prompt. The answer that the steer
+                slot holds then stays there and does not end the prompt, and the prompt files
+                `/now TEXT` itself.
 
         Returns:
             The steer action, as `steer_menu.pause_menu` returns it.
         """
+        held = ipc_steer.peek_steer_answer(session_dir) if during_command else None
         pause = console_view.pause if console_view is not None else contextlib.nullcontext
         state["prompting"] = True
         try:
             with pause():
                 if menu_input.menu_capable():
                     return steer_menu.pause_menu(
-                        session_dir, btw_runner=btw_runner, config_paths=config_paths, held=held
+                        session_dir,
+                        btw_runner=btw_runner,
+                        config_paths=config_paths,
+                        held=held,
+                        during_command=during_command,
                     )
                 stop = ipc.TerminalWaitStop(session_dir)
                 typed = tty_prompt(
@@ -340,7 +346,11 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
                     tty_message("[agent6] a steer arrived from a front-end; taking it\n")
                     return ipc_steer.take_steer_answer(session_dir)
                 return steer_menu.pause_line(
-                    typed, session_dir, btw_runner=btw_runner, config_paths=config_paths
+                    typed,
+                    session_dir,
+                    btw_runner=btw_runner,
+                    config_paths=config_paths,
+                    during_command=during_command,
                 )
         finally:
             state["prompting"] = False
@@ -361,11 +371,12 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
 
         Args:
             during_command: Whether a command wait opens the menu. The answer that the steer
-                slot holds then stays there and the menu stays open over it. `/exit` then
-                also requests the stop that ends the command. A line says of any other
-                action filed that it waits for the running command.
+                slot holds then stays there and the menu stays open over it. The menu then
+                files `/now TEXT` itself. `/exit` then also requests the stop that ends the
+                command. A line says of any other action filed whether it waits for the
+                running command or moves it to the background.
         """
-        action = _menu(ipc_steer.peek_steer_answer(session_dir) if during_command else None)
+        action = _menu(during_command=during_command)
         state["stage"] = 0
         if action is None or not action.strip():
             return
@@ -388,13 +399,18 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
                 if ipc_steer.submit_steer(session_dir, "abort"):
                     return
                 tty_message(f"[agent6] could not write the stop request for {session_dir.name}\n")
-            # A verb ends the execution, which stops every command: no key makes it act sooner.
-            tty_message(
-                f"[agent6] /{verb.removeprefix('/')} waits for the running command\n"
-                if verb in ipc_steer.STEER_VERBS
-                else "[agent6] your steer waits for the running command;"
-                " Ctrl-C, then /background or /stop, acts sooner\n"
-            )
+            if verb in ipc_steer.STEER_VERBS:
+                # A verb ends the execution, which stops every command: no key makes it act sooner.
+                said = f"[agent6] /{verb.removeprefix('/')} waits for the running command"
+            elif ipc_steer.steer_interrupt_pending(session_dir):
+                # The menu took a front-end's urgent steer, which is in the slot again.
+                said = steer_menu.STEER_MOVES_COMMAND
+            else:
+                said = (
+                    "[agent6] your steer waits for the running command;"
+                    " Ctrl-C, then /background or /stop, acts sooner"
+                )
+            tty_message(f"{said}\n")
 
     def restore() -> None:
         """Put the previous SIGINT, SIGTERM and SIGTSTP handlers back."""
