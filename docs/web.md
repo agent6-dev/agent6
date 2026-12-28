@@ -97,6 +97,7 @@ Start a machine on the State machines page and watch the current state stream, a
 
 ### Session view
 
+- To resume, choose the preset, model and effort above the composer and send a follow-up.
 - In **Findings**, choose **Resolve…**, pick a [disposition](usage.md#review-and-findings) and give a reason.
   To request fixes for all eligible findings, choose **Fix all open…** or **Resume to fix all open…**.
 - **Receipt** on the Findings card shows Testing, Review, Children and How to revert from the [recorded session evidence](usage.md#review-and-findings).
@@ -110,7 +111,7 @@ The entry submits as **Steer** (into the current state) or **Message** (a `poke`
 
 ### Git page
 
-- Stage, unstage, discard, commit, switch a branch and create one at HEAD: each is refused while a session is live in this checkout (a worktree run, a fork or a child works elsewhere and does not block).
+- While a session is live in this checkout, agent6 refuses to stage, unstage, discard, commit, switch branches or create a branch at HEAD.
 - Push, pull, rebase, amend and reset stay in your terminal.
 - A commit takes your message and the repository's Git identity.
 - A discard restores one tracked file from the index, losing its unstaged edits, and never deletes untracked files.
@@ -130,7 +131,10 @@ agent6's git has no terminal to ask on: over ssh, load the key into an ssh agent
 - Markdown renders in a sandboxed frame, with any raw HTML shown as its source.
   An HTML file's **Preview** shows it in a sandboxed frame, with repository CSS and images at the listed revision.
 - HTML scripts are off by default; previews need HTTPS or localhost and refuse direct tabs ([preview containment](security.md#web-ui)).
-- **Edit…** loads the complete working-tree file, up to 20 MiB, even when the source preview is cut.
+- In working-tree markdown, click a checkbox and choose **Save** to change only its mark if the file still matches the preview.
+- **Edit…** loads the complete working-tree text file, up to 20 MiB, even when the source preview is cut.
+  If the file changes on disk, the editor keeps your draft and shows the disk version.
+  Choose **Load new file** to replace your draft, **Overwrite with mine** to replace the disk version or **Save as new file** to keep both.
 
 A working-tree HTML page can collect answers:
 
