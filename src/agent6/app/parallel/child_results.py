@@ -148,6 +148,10 @@ def recorded_result(
         # The label holds the sentence's opening words; the rest names the cap.
         _, opening, cap = recorded.end_summary.partition("budget exhausted: ")
         error += f": {cap if opening else recorded.end_summary}"
+    elif recorded.stop_reason == "provider_error" and recorded.end_summary:
+        # The sentence opens with the label's words and can hold the provider's raw text.
+        sentence = " ".join(terminal.scrub_terminal_controls(recorded.end_summary).split())
+        error = error.replace("provider error", sentence, 1)
     end = child_records.ChildEnd(
         status,
         stopped_by=recorded.core.lifecycle.stopped_by if status == "stopped" else "",

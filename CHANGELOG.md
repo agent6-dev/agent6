@@ -259,6 +259,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - After `/undo` of the opening message, the model gets your replacement as its task without the text you took back.
 - `update_task` can no longer mark the root task complete before the run finishes.
 - A child uses its parent's preset and git identity, and its approval shows the isolation and network the command gets.
+- When a provider error ends a child, you and its parent's model see the HTTP status, if any, and the provider's reason.
 - `agent6 sessions compare` waits for every judge it started and marks the spend as partial if one fails.
 - A review panel reports `inconclusive` when a reviewer cannot start.
 - `/review` records the panel's findings as a first message or a steer, even with `review.when = "never"`.

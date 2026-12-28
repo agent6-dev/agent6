@@ -27,7 +27,7 @@ from typing import Any, override
 
 import pytest
 
-from agent6 import child_records, directive, kinds, paths, portable
+from agent6 import budget, child_records, directive, kinds, paths, portable
 from agent6.app import compare, reporter, role_providers, stamps, worktrees
 from agent6.app.parallel import child_results, child_runtime
 from agent6.app.parallel import children as app_children
@@ -37,12 +37,14 @@ from agent6.app.parallel import results as parallel_results
 from agent6.app.parallel import wait as child_wait
 from agent6.config import model as config_model
 from agent6.context import memory
+from agent6.harness import loop_conversation, loop_state
 from agent6.harness.parallel import merge as parallel_merge
 from agent6.harness.parallel import repo as child_repo
+from agent6.harness.parallel import work as child_work
 from agent6.providers import provider_types
 from agent6.sessions import event_log, ipc, ipc_steer, layout, process
 from agent6.sessions import manifest as sessions_manifest
-from agent6.tools import operator_prompts
+from agent6.tools import child_tools, operator_prompts
 from agent6.ui import parallel_preview
 from agent6.ui.cli import child_agent, entry, interact
 from agent6.ui.cli import parallel as parallel_cmd
@@ -3045,6 +3047,117 @@ def test_a_stopped_childs_activity_line_says_its_cause_once(
     assert [item.body for item in transcript.fold_transcript(activity)] == [
         f"child {handle.session_id} {said}"
     ]
+
+
+def _refused(error: str, status: int | None, summary: str) -> list[dict[str, object]]:
+    """Return the rows a journal ends with when the provider refuses the driver's call for good."""
+    return [
+        {"type": "model.result", "actor": "worker", "ok": False, "error": error},
+        {"type": "provider.fatal", "status_code": status, "error": error},
+        {"type": "session.stop", "reason": "provider_error", "summary": summary},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rows", "said"),
+    [
+        (
+            _refused(
+                "API error 400: the \x1b[31mprompt\x1b[0m\nis too long",
+                400,
+                "provider error at turn 156 (HTTP 400)",
+            ),
+            "failed · provider error at turn 156 (HTTP 400): API error 400: the prompt is too long",
+        ),
+        (
+            [
+                {"type": "question.prompt", "id": "question-1", "questions": [], "wait": False},
+                *_refused("API error 404: no model", 404, "provider error at turn 3 (HTTP 404)"),
+            ],
+            "failed · provider error at turn 3 (HTTP 404): API error 404: no model"
+            " · 1 question pending",
+        ),
+        # Without a status, the end's own summary holds the text as the provider gave it.
+        (
+            _refused(
+                "\x1b[31mnot signed in\nto the provider\x1b[0m",
+                None,
+                "provider error at turn 2: \x1b[31mnot signed in\nto the provider\x1b[0m",
+            ),
+            "failed · provider error at turn 2: not signed in to the provider",
+        ),
+        # Another end names no provider error, though a call failed on the way.
+        (
+            [
+                {"type": "model.result", "actor": "worker", "ok": False, "error": "API error 503"},
+                {"type": "session.stop", "reason": "max_turns", "summary": "max_turns=9 reached"},
+            ],
+            "stopped · max turns",
+        ),
+    ],
+    ids=["status", "status beside a question", "no status", "max turns"],
+)
+def test_a_parent_reads_why_its_childs_provider_call_failed(
+    origin: pathlib.Path,
+    tmp_path: pathlib.Path,
+    runtime: child_runtime.ChildRuntime,
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[dict[str, object]],
+    said: str,
+) -> None:
+    """Each line said `failed · provider error`, for a refused prompt as for an outage."""
+    state = paths.state_dir(origin)
+    parent = state / "sessions" / "runs" / "parent"
+    sink = event_log.EventSink(parent / "logs.jsonl")
+    fake = _FakeSpawner(origin, state, tmp_path / "child-state", status_by_child={1: "running"})
+
+    def spawn(
+        spec: child_records.ChildSpec, task: str, **_kwargs: object
+    ) -> child_records.Launched | child_records.ChildResult:
+        res = fake(spec, task)
+        with (res.session_dir / "logs.jsonl").open("a", encoding="utf-8") as log:
+            log.writelines(json.dumps(row) + "\n" for row in rows)
+        return res
+
+    monkeypatch.setattr(child_runtime, "bridge_spawner", spawn)
+    cfg = _provider_cfg()
+    meter = budget.BudgetTracker(max_usd=10, max_tokens_fallback=-1, max_plan_points=-1)
+    dispatcher = child_env.dispatcher(origin, parent, cfg, meter)
+    dispatcher.emit = sink.emit
+    dispatcher.child_spawner = app_children.build_parent_spawner(
+        cfg,
+        origin,
+        state,
+        explicit_leaves=frozenset(),
+        mode="run",
+        session_id="parent",
+        execution_id="e",
+        runtime=runtime,
+        parent_events=sink,
+    )
+    conversation = loop_conversation.Conversation()
+    child_env.completed(
+        dispatcher,
+        conversation,
+        1,
+        loop_state.LoopState(original_task="t", tool_calls=0),
+        [directive.Segment(spec="", task="work")],
+        source="model",
+    )
+    sid = "parent-p1-l1"
+    journal = [json.loads(line) for line in sink.path.read_text(encoding="utf-8").splitlines()]
+    assert [item.body for item in transcript.fold_transcript(journal)][-2:] == [
+        f"child {sid} failed: no result ({said})",
+        f"group parent-p1 complete: 1 child\nfailed  {sid}  agent6/{sid}  1 commit  {said}",
+    ]
+    lines, _earlier = child_tools.listed(child_work.roster(dispatcher))
+    assert lines == (
+        f"[{sid}] attempt 1 · no result ({said}); agent6/{sid} holds 1 commit"
+        " · 1 commit beyond start: work",
+    )
+    told = str(conversation.to_wire())
+    assert f"child {sid} ended without a result ({said}); agent6/{sid} holds 1 commit" in told
+    assert f"{sid} (agent6/{sid}): FAILED -- no result ({said}); nothing merged." in told
 
 
 def test_a_parent_stop_during_import_preserves_the_childs_finish(
