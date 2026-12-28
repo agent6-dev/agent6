@@ -50,9 +50,15 @@ class MCPSearchResult(ToolResult):
     loaded: tuple[str, ...]
     more: bool
 
-    @override
     def to_wire(self) -> dict[str, Any]:
+        """Return the wire dict."""
         return {"loaded": list(self.loaded), "more": self.more}
+
+    @override
+    def summary(self) -> str:
+        """Return the one-line summary."""
+        count = grammar.plural(len(self.loaded), "definition")
+        return f"{count} loaded" + (", more match" if self.more else "")
 
 
 # The most UTF-8 a call's recorded diff holds: both sides of all its files together.

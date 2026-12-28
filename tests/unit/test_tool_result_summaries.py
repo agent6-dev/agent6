@@ -322,7 +322,17 @@ CASES: list[tuple[str, results_mod.ToolResult, str]] = [
         results_mod.SkillResult(skill="deploy", file="SKILL.md", content="12345"),
         "skill deploy/SKILL.md (5 chars)",
     ),
-    ("mcp_tool_search", results_mod.MCPSearchResult(("mcp__docs__lookup",), more=False), "ok"),
+    ("mcp_search_none", results_mod.MCPSearchResult((), more=False), "0 definitions loaded"),
+    (
+        "mcp_search_one",
+        results_mod.MCPSearchResult(("mcp__docs__lookup",), more=False),
+        "1 definition loaded",
+    ),
+    (
+        "mcp_search_more",
+        results_mod.MCPSearchResult(tuple(f"mcp__docs__{i}" for i in range(5)), more=True),
+        "5 definitions loaded, more match",
+    ),
     # MCP passthrough: DELIBERATE change from the base-tree sniffer, which would
     # have guessed "0 matches" from this payload's keys; the opaque server dict
     # now summarizes as the generic "ok" (reshape report, security-adjacent §).
