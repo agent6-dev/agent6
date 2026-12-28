@@ -23,6 +23,7 @@ def _generator() -> types.ModuleType:
 def test_formats_page_is_not_stale() -> None:
     """The committed public reference matches its serialized producers."""
     generated = _generator().build_markdown()
+    assert "`session.stop` when a run or plan execution ends" in generated
     assert generated == (_ROOT / "docs/formats.md").read_text(encoding="utf-8"), (
         "Regenerate with: uv run python docs/gen_formats.py"
     )

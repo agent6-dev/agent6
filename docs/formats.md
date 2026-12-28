@@ -1510,7 +1510,7 @@ Shared fields: `execution_id` (optional), `target_id` (optional), `command`, `ex
 
 ### Every event
 
-- `AGENT6_NOTIFY_EVENT` (`str`): `session.waiting` when a prompt opens (including a queued question), `session.stop` when an execution ends, `machine.notify` or `machine.end`. With `notify.terminal_events`, the foreground terminal also reports `terminal.working`, `terminal.blocked` (approval or blocking question), `terminal.idle` (ready for input) and `terminal.exit` (quit or detach).
+- `AGENT6_NOTIFY_EVENT` (`str`): `session.waiting` for prompts (including queued questions), `session.stop` when a run or plan execution ends, `machine.notify` or `machine.end`. With `notify.terminal_events`, the foreground terminal also reports `terminal.working`, `terminal.blocked` (approval or blocking question), `terminal.idle` (ready for input) and `terminal.exit` (quit or detach).
 - `AGENT6_NOTIFY_MESSAGE` (`str`): Empty for terminal events, otherwise the prompt's first line, the end reason or the machine's message.
 - `AGENT6_NOTIFY_LEVEL` (`str`): `info` for a wait or terminal event, `ok` or `failed` for an end and `info`, `warn` or `error` for a machine notify.
 

@@ -91,9 +91,9 @@ def fire(
         **subject: The `AGENT6_SESSION_*` or `AGENT6_MACHINE_*` facts.
 
     Attributes:
-        AGENT6_NOTIFY_EVENT: `session.waiting` when a prompt opens (including a queued question),
-            `session.stop` when an execution ends, `machine.notify` or `machine.end`. With
-            `notify.terminal_events`, the foreground terminal also reports `terminal.working`,
+        AGENT6_NOTIFY_EVENT: `session.waiting` for prompts (including queued questions),
+            `session.stop` when a run or plan execution ends, `machine.notify` or `machine.end`.
+            With `notify.terminal_events`, the foreground terminal also reports `terminal.working`,
             `terminal.blocked` (approval or blocking question), `terminal.idle` (ready for input)
             and `terminal.exit` (quit or detach).
         AGENT6_NOTIFY_MESSAGE: Empty for terminal events, otherwise the prompt's first line,
