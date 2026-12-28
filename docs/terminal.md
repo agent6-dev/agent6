@@ -38,8 +38,9 @@ The composer takes [slash commands](slash-commands.md).
 |---|---|
 | **Run this plan…** | Open the composer with this plan selected. |
 | **Session > Fork this session** | Create an unstarted [fork](usage.md#resume-and-fork) (only a run's fork gets a worktree). |
-| Find | Search literal text regardless of case, expanding hidden detail. |
+| Find (Ctrl+F) | Search literal text regardless of case, expanding hidden detail. |
 | Copy | Copy the selection or, without one, the whole transcript. |
+| Ctrl+B (twice inside tmux) | Send [`/background`](slash-commands.md). |
 | Esc or Ctrl+K | Return to the hub if you started there, otherwise close the view. |
 | Ctrl+Z in `agent6 run --tui` | Detach a live run after its current turn (`agent6 attach` reattaches). |
 | Ctrl+Z from a session opened with `attach --tui` or from the hub | Leave the view while the run continues. |
@@ -109,7 +110,7 @@ In the [`code-fixer` workflow](state-machines.md#a-first-workflow), watch the ag
 
 ## Keys
 
-Press `?` for the keys and actions overlay.
+Press `?` for the keys and actions overlay; from a message box, send `/help`.
 
 ![The keys and actions overlay](screenshots/out/08-help.png)
 
