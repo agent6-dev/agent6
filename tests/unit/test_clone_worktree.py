@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, override
 
 import pytest
@@ -24,6 +24,7 @@ from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import child_agent, entry, parallel
 from agent6.vcs.git import ref_read, tree_read
+from tests import launch_env
 
 _CONFIG = """
 [sandbox]
@@ -813,16 +814,23 @@ def test_a_marker_the_repository_does_not_confirm_names_no_repository(
     assert paths.state_dir(stranger) != paths.state_dir(repo)
 
 
-def _feature_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
-    """A clean repository on `main`, with a branch `feature` one commit ahead."""
-    repo = _repo(tmp_path, monkeypatch)
-    _git(repo, "checkout", "-q", "--", "a.py")
-    _git(repo, "switch", "-qc", "feature")
-    (repo / "b.py").write_text("y = 1\n", encoding="utf-8")
-    _git(repo, "add", "b.py")
-    _git(repo, "commit", "-qm", "feature")
-    _git(repo, "switch", "-q", "main")
-    return repo
+@pytest.fixture
+def feature_repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[pathlib.Path]:
+    """A clean repository on `main`, with `feature` one commit ahead and a scripted reviewer."""
+    # The reviewer runs in another process, beyond the worker's patched provider factory.
+    with launch_env.scripted_provider(("Done.",)) as (url, _calls):
+        reviewer = (
+            f'[providers.r]\nbackend = "openai"\nbase_url = "{url}"\napi_key_env = "PROBE_KEY"\n'
+            '[models.reviewer]\nmodel = "r/m"\n'
+        )
+        repo = _repo(tmp_path, monkeypatch, reviewer)
+        _git(repo, "checkout", "-q", "--", "a.py")
+        _git(repo, "switch", "-qc", "feature")
+        (repo / "b.py").write_text("y = 1\n", encoding="utf-8")
+        _git(repo, "add", "b.py")
+        _git(repo, "commit", "-qm", "feature")
+        _git(repo, "switch", "-q", "main")
+        yield repo
 
 
 class _Answers:
@@ -842,13 +850,13 @@ class _Answers:
 
 @pytest.mark.parametrize("target", ["main...feature", "main..feature~0", "feature"])
 def test_a_review_in_a_clone_resolves_the_names_its_range_gives(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, target: str
+    feature_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
     """`/review main...feature` ran in a clone holding only `origin/feature`.
 
     The worker's `git diff main...feature` exited 128 there.
     """
-    repo = _feature_repo(tmp_path, monkeypatch)
+    repo = feature_repo
 
     def factory(*_a: object, **_k: object) -> _Answers:
         return _Answers()
@@ -866,10 +874,10 @@ def test_a_review_in_a_clone_resolves_the_names_its_range_gives(
 
 
 def test_a_fork_of_a_review_in_a_clone_sets_the_names_its_range_gives(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    feature_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A fork's clone held only `origin/feature`, so the review it continues could not diff."""
-    repo = _feature_repo(tmp_path, monkeypatch)
+    repo = feature_repo
     _script(monkeypatch)
     assert entry.cli_main(["run", "--session-id", "rv-SRC001", "/review main...feature"]) == 0
     assert entry.cli_main(["fork", "--no-run", "--session-id", "rv-FRK001", "rv-SRC001"]) == 0
@@ -880,10 +888,10 @@ def test_a_fork_of_a_review_in_a_clone_sets_the_names_its_range_gives(
 
 
 def test_a_fork_of_a_review_with_no_base_commit_keeps_the_trees_it_compares(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    feature_repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A root commit's review compares the empty tree: its fork has no base commit to fetch."""
-    repo = _feature_repo(tmp_path, monkeypatch)
+    repo = feature_repo
     _script(monkeypatch)
     assert entry.cli_main(["run", "--session-id", "rv-SRC001", "/review main^..main"]) == 0
     assert entry.cli_main(["fork", "--no-run", "--session-id", "rv-FRK001", "rv-SRC001"]) == 0

@@ -34,6 +34,8 @@ from tests.security import test_git_import_boundary as import_boundary
 from tests.security import test_git_jail_routing as routing
 from tests.unit import test_clone_worktree as clone_tests
 
+feature_repo = clone_tests.feature_repo
+
 # One clone of a recorded repository at the level named, the transfer limit cut to 2 s.
 _CLONE = """
 import pathlib, sys
@@ -179,13 +181,13 @@ def test_a_fork_s_clone_of_a_recorded_repository_checks_out_an_undone_turn(
 
 @jail_cases.needs_partial
 def test_a_review_s_clone_of_a_recorded_repository_holds_the_base(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    feature_repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A review's clone by transfer held its head, and no base only a remote-tracking ref held.
 
     The reviewer's `git diff <base tree> <head tree>` then failed in the clone.
     """
-    repo = clone_tests._feature_repo(tmp_path, monkeypatch)
+    repo = feature_repo
     config = tmp_path / "cfg" / "agent6" / "config.toml"
     config.write_text(config.read_text(encoding="utf-8").replace('"none"', '"partial"'))
     import_boundary._git(repo, "switch", "-qc", "upstream")
@@ -220,14 +222,14 @@ def test_a_review_s_clone_of_a_recorded_repository_holds_the_base(
 @jail_cases.needs_partial
 @pytest.mark.parametrize("held", [True, False], ids=["remote-tracking-ref", "no-ref"])
 def test_a_fork_of_a_review_by_transfer_holds_the_base(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, held: bool
+    feature_repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, held: bool
 ) -> None:
     """A fork's clone by transfer lacked the review's base, and then held its tree alone.
 
     Its resume read no rule there and said nothing, and the diff the review names failed. With
     the tree alone, `git log` of the reviewed range still failed. A fork of the fork is the same.
     """
-    repo = clone_tests._feature_repo(tmp_path, monkeypatch)
+    repo = feature_repo
     config = tmp_path / "cfg" / "agent6" / "config.toml"
     config.write_text(config.read_text(encoding="utf-8").replace('"none"', '"partial"'))
     import_boundary._git(repo, "switch", "-qc", "upstream")
