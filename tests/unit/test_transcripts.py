@@ -637,3 +637,25 @@ def test_synthetic_media_labels_retain_source_path(
     body = objects.materialize(json.loads(text), tmp_path / "objects")["request"]["body"]
     last = body["input" if responses else "messages"][-1]["content"][-1]
     assert last["source"]["source_path"] == path
+
+
+def test_mcp_result_transcript_keeps_two_omissions_and_no_echo(tmp_path: pathlib.Path) -> None:
+    """A response that quotes either encoding leaves no second copy in objects or transcripts."""
+    from agent6.harness import loop_conversation
+    from tests.unit import test_mcp_images as images
+
+    conv = loop_conversation.Conversation()
+    with images.peer_dispatch(tmp_path, images.pair()) as dispatcher:
+        images._turn(dispatcher, conv, images.NAME)
+    path = provider_types.TranscriptSink(tmp_path, objects_dir=tmp_path / "objects").record(
+        request_headers={},
+        request_body={"messages": conv.to_wire()},
+        response_status=400,
+        response_body=" ".join(images.image(data)["data"] for data in (images.PNG, images.JPEG)),
+    )
+    assert path.exists()
+    stored = b"".join(f.read_bytes() for f in tmp_path.rglob("*") if f.is_file())
+    assert b"safe text" in stored and stored.count(b"payload_omitted") == 2
+    images.check_records(stored)
+    for data in (images.PNG, images.JPEG):
+        assert hashlib.sha256(data).hexdigest().encode() in stored

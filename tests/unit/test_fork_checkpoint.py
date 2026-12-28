@@ -53,6 +53,7 @@ from agent6.vcs.git import command as git_command
 from agent6.vcs.git import merge_ops, ref_read, tree_read, worktree_ops
 from agent6.viewmodel.session import view as state_view
 from tests import harness_env
+from tests.unit import test_mcp_images as images
 from tests.unit import test_opening_task, test_operator_images, turn_context
 
 pytestmark = pytest.mark.usefixtures("linked_worktrees")
@@ -118,8 +119,8 @@ def _wf(
 # --- checkpoint store -------------------------------------------------------
 
 
-@pytest.mark.parametrize("with_image", [False, True])
-def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_image: bool) -> None:
+@pytest.mark.parametrize("with_image", ["", "file", "mcp"])
+def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_image: str) -> None:
     """`save_resume_snapshot` writes loop_state.json and a per-turn checkpoint with the sha."""
     repo = tmp_path / "repo"
     head = _git_repo(repo)
@@ -146,7 +147,10 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
     state.system, state.tool_calls, state.root_task_id = "s", 0, None
     conversation = loop_conversation.Conversation()
     conversation.notice("task")
-    if with_image:
+    if with_image == "mcp":
+        with images.peer_dispatch(repo, images.pair()) as dispatcher:
+            images._turn(dispatcher, conversation, images.NAME)
+    elif with_image:
         assistant = conversation.assistant(
             [{"type": "tool_use", "id": "i1", "name": "read_file", "input": {"path": "page.png"}}]
         )
@@ -171,7 +175,19 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
     assert all(set(message) == {"$object"} for message in stored["messages"])
     assert json.loads(snap.read_text())["messages"][0]["role"] == "user"
     loaded = loop_snapshot.load_session_snapshot(cp)
-    if with_image:
+    if with_image == "mcp":
+        restored = loop_conversation.Conversation.from_wire(loaded.messages)
+        (result,) = restored.to_wire()[-1]["content"]
+        text = result["content"]
+        assert result["tool_use_id"] == "t1-0" and isinstance(text, str)
+        assert (
+            "safe text" in text and "read_file" not in text and text.count("payload_omitted") == 2
+        )
+        assert text.count(images.NAME) == 2
+        images.check_records(
+            b"".join(f.read_bytes() for f in session_dir.rglob("*") if f.is_file())
+        )
+    elif with_image:
         for text in (snap.read_text(), loaded.model_dump_json()):
             assert "cHJpdmF0ZSBwaXhlbHM=" not in text
             assert "payload_omitted" in text and "page.png" in text

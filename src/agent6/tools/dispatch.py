@@ -24,7 +24,7 @@ from typing import Any
 
 import pydantic
 
-from agent6 import directive, errors, evidence, kinds, path_safety, paths
+from agent6 import directive, errors, evidence, kinds, media, path_safety, paths
 from agent6.config import model as config_model
 from agent6.context import memory, skills
 from agent6.graph import curator as graph_curator
@@ -492,7 +492,12 @@ class ToolDispatcher:
         )
 
     def dispatch(
-        self, name: str, raw_input: dict[str, Any], *, origin: kinds.ToolCallOrigin | None = None
+        self,
+        name: str,
+        raw_input: dict[str, Any],
+        *,
+        origin: kinds.ToolCallOrigin | None = None,
+        media_budget: media.AttachmentBudget | None = None,
     ) -> results.ToolResult:
         """Execute one tool call, journaling a `tool.call` and `tool.result` pair around it.
 
@@ -504,6 +509,7 @@ class ToolDispatcher:
             raw_input: The model's arguments.
             origin: The model call and tool-use block the call answers; None for a call the
                 harness makes itself.
+            media_budget: The turn allowance shared by MCP tools and file reads.
 
         Returns:
             The typed result; the caller serializes it at the wire boundary.
@@ -529,7 +535,7 @@ class ToolDispatcher:
         self._gating.call_id = cid
         self._gating.origin = origin
         try:
-            result = self._dispatch_inner(name, raw_input)
+            result = self._dispatch_inner(name, raw_input, media_budget)
         except tool_errors.ToolError as exc:
             if isinstance(exc, tool_errors.ApprovalStoppedError):
                 identity["stopped_by_operator"] = True
@@ -563,12 +569,18 @@ class ToolDispatcher:
         )
         return result
 
-    def _dispatch_inner(self, name: str, raw_input: dict[str, Any]) -> results.ToolResult:
+    def _dispatch_inner(
+        self,
+        name: str,
+        raw_input: dict[str, Any],
+        media_budget: media.AttachmentBudget | None = None,
+    ) -> results.ToolResult:
         """Resolve and execute a tool; `dispatch` owns the events around it.
 
         Args:
             name: The tool's name; an `mcp__` name routes to its MCP server.
             raw_input: The model's arguments.
+            media_budget: The turn allowance for MCP images.
 
         Returns:
             The handler's result.
@@ -586,7 +598,9 @@ class ToolDispatcher:
                 raise tool_errors.ToolError("MCP is not configured")
             self._approve_mcp_call(name, raw_input)
             try:
-                return results.RawResult(self._mcp_manager.call(name, raw_input))
+                images = mcp_rpc.Images(name, media_budget or media.AttachmentBudget())
+                payload = self._mcp_manager.call(name, raw_input, images=images)
+                return results.RawResult(payload, tuple(images.accepted), images.summary)
             except mcp_rpc.MCPError as exc:
                 raise tool_errors.ToolError(str(exc)) from exc
         if name not in _HANDLERS:

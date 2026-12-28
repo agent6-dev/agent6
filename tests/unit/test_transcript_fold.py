@@ -1704,3 +1704,68 @@ def test_an_end_line_leaves_out_the_sentence_the_last_text_already_shows(
     assert (_CLOSING in transcript.restate(events).split(_CLOSING, 1)[1]) is (
         not said and _CLOSING in summary
     )
+
+
+@pytest.mark.parametrize("capture", ["metadata", "content"])
+def test_mcp_images_leave_only_a_summary_on_session_surfaces(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    capture: str,
+) -> None:
+    """Only the conversation and tool row show the journal's image labels."""
+    import json
+
+    from agent6 import paths
+    from agent6.ui.cli import entry
+    from agent6.ui.telemetry import export
+    from agent6.viewmodel import wire
+    from tests.unit import test_mcp_images as images
+    from tests.unit import test_sessions_show_group, test_telemetry_export, test_telemetry_fold
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    test_sessions_show_group._session(root, "camera", {"user_task": "look"})
+    session = paths.state_dir(root) / "sessions" / "runs" / "camera"
+    sink = event_log.EventSink(session / "logs.jsonl")
+    start, stop = sink.path.read_text().splitlines()
+    sink.path.write_text("")
+    with images.peer_dispatch(root, images.pair(), sink) as dispatcher:
+        dispatcher.dispatch(images.NAME, {"path": "argument.txt"})
+    rows = [json.loads(row) for row in sink.path.read_text().splitlines()]
+    ts = test_telemetry_fold._ts
+    test_telemetry_export._write_session(
+        root,
+        "camera",
+        [
+            {**json.loads(start), "ts": ts(0), "execution_id": "e"},
+            *rows,
+            {**json.loads(stop), "ts": ts(10), "execution_id": "e"},
+        ],
+    )
+    summary = "[image/png, 67 bytes] [image/jpeg, 28 bytes]"
+    result = rows[-1]
+    assert result["type"] == "tool.result" and result["ok"] and result["summary"] == summary
+    assert "attachment" not in result and "head_tail" not in result
+    assert transcript.fold_transcript(rows)[0].detail == summary
+    snap = wire.session_snapshot(session)
+    assert snap["tool_calls"][0]["result_summary"] == summary
+    assert entry.main(["sessions", "show", "camera"]) == 0
+    plain = capsys.readouterr().out
+    assert entry.main(["sessions", "show", "camera", "--json"]) == 0
+    status = capsys.readouterr().out
+    assert json.loads(status)["stop_reason"] == "finish_session"
+    assert summary not in plain + status and "tool_calls" not in json.loads(status)
+    collector = test_telemetry_export._Collector()
+    export.export(root, test_telemetry_export._config(capture=capture), post=collector.post)
+    sent = json.dumps(collector.requests)
+    assert images.NAME in sent and summary not in sent
+    assert ("argument.txt" in sent) == (capture == "content")
+    records = (plain + status + sent + json.dumps(snap)).encode() + b"".join(
+        f.read_bytes() for f in session.rglob("*") if f.is_file()
+    )
+    images.check_records(records)
+    assert b"safe text" not in records and b"data:image" not in records

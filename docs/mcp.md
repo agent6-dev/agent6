@@ -2,6 +2,8 @@
 
 ## Add a server
 
+An MCP tool can send the model [static images](security.md#media) within `read_file`'s image limits.
+
 ```sh
 agent6 config set mcp.enabled true      # turns MCP on
 agent6 mcp add files -- npx -y @modelcontextprotocol/server-filesystem .        # spawned (command)

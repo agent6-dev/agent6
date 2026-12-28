@@ -79,7 +79,11 @@ def list_tools(server: mcp_client._MCPServer, deadline: float) -> list[object]:
 
 
 def call(
-    server: mcp_client._MCPServer, tool_name: str, arguments: dict[str, Any]
+    server: mcp_client._MCPServer,
+    tool_name: str,
+    arguments: dict[str, Any],
+    *,
+    images: mcp_rpc.Images | None = None,
 ) -> dict[str, Any]:
     """Send one tools/call.
 
@@ -87,6 +91,7 @@ def call(
         server: The running server.
         tool_name: The name the server advertised.
         arguments: The LLM's arguments, forwarded verbatim.
+        images: The call's image collector, absent for text-only callers.
 
     Returns:
         The result, bounded.
@@ -106,7 +111,7 @@ def call(
             f"server {server.name!r} tool {mcp_wire.quoted(server, tool_name)} reported error:"
             f" {detail}"
         )
-    return mcp_rpc.bounded_result(result, server.credentials)
+    return mcp_rpc.bounded_result(result, server.credentials, images=images)
 
 
 def call_result(

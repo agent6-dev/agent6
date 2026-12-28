@@ -437,7 +437,7 @@ A child's or machine's clone sends its commits from its own jail; under `none` n
 - An MCP call can change things outside the workspace. Without a terminal, an unanswered approval waits for `agent6 attach` unless an away setting answers it.
 - A sign-in's token lives in `secrets.toml` and goes to the configured `url` only.
 - A service that sends no `iss` leaves a mix-up of sign-in services to the operator, who reads the service at `Continue?` and in the browser's address bar.
-- In successful replies, agent6 replaces that server's credentials with `<REDACTED>`.
+- In the text of successful replies, agent6 replaces that server's credentials with `<REDACTED>`.
   A server can encode a secret or return a `pass_env`, editor environment, query or argument value in a successful reply.
   Likewise, jailed command output can include `sandbox.pass_env` values.
 
@@ -488,7 +488,7 @@ There is no TLS: anyone on the network path can read the secret and token.
 
 ## Media
 
-- **Pixels and PDF contents, credentials included, are sent upstream unscrubbed.**
+- **The provider gets pixels from file reads, operator messages and MCP tools, and PDF contents, credentials included, unscrubbed.**
 - For Linux runs outside containers, agent6 copies each saved command stream to a folder the run's commands share.
   Under `partial` and `none`, every other process of your user can read, change and remove a copy.
 

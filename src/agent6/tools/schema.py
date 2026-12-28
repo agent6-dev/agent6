@@ -10,11 +10,12 @@ from typing import Annotated, Any, ClassVar, Literal, TypeIs, get_args
 
 import pydantic
 
-from agent6 import kinds
+from agent6 import kinds, media
 from agent6.graph import models
 
 # Caps the tool descriptions quote, so the model and the handler read one number.
 IMAGE_MAX_SIDE = 8_000
+_COUNTS = ("zero", "one", "two", "three", "four")
 LISTING_CAP = 1_000
 REGEX_QUERY_MAX = 1_000
 ROSTER_MAX = 40
@@ -60,8 +61,11 @@ class ReadFileInput(_ToolInput):
         " saved output line every {line_chars:,} characters, counting the line ending."
         " Each piece counts as one line."
         " Media ignores `limit` and refuses a `start_line` other than 1."
-        f" Each image is limited to 2 MiB and {IMAGE_MAX_SIDE:,} pixels per side."
-        " Each turn and each request can hold up to four images (4 MiB total) and one PDF (10 MiB)."
+        f" Each image is limited to {media.IMAGE_MAX_BYTES >> 20} MiB"
+        f" and {IMAGE_MAX_SIDE:,} pixels per side."
+        f" Each turn and each request can hold up to {_COUNTS[media.IMAGE_MAX_COUNT]} images"
+        f" ({media.IMAGE_TOTAL_BYTES >> 20} MiB total) and {_COUNTS[media.DOCUMENT_MAX_COUNT]} PDF"
+        f" ({media.DOCUMENT_MAX_BYTES >> 20} MiB)."
     )
 
     path: str = pydantic.Field(min_length=1)

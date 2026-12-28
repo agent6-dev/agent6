@@ -205,6 +205,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - After `/undo`, resume the fork to continue, not the session you took the message back from.
 - An approval prompt asks again when you type an answer outside the choices.
 - The CLI, TUI and web approval prompts label standing answers "for this session".
+- MCP tools send the model static images within `read_file`'s limits and report each image they leave out.
 - `agent6 connect mcp.NAME` uses `mcp.servers.NAME.startup_timeout_s` (10 seconds by default) per request and exits 1 on an HTTP error.
 - On Anthropic, a worker turn uses the model's listed output limit or 32,000 tokens without one, unless `providers.<name>.extra_body.max_tokens` sets it.
 - On `responses`, agent6 no longer sends an output cap, even for `compaction.summary_max_tokens`.

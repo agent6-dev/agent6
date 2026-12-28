@@ -85,7 +85,7 @@ def _source_path(text: str) -> str:
     return ""
 
 
-def _flatten(content: list[object]) -> str | list[object]:
+def _flatten(content: list[object], *, file: bool) -> str | list[object]:
     """Return tool result text, keeping the scrubbed list if a block is malformed."""
     lines: list[str] = []
     for block in content:
@@ -96,10 +96,12 @@ def _flatten(content: list[object]) -> str | list[object]:
                 return content
             lines.append(str(block["text"]))
         else:
-            lines.append(
-                json.dumps(block, ensure_ascii=False)
-                + " Media payload omitted; use read_file for a fresh image."
+            note = (
+                " Media payload omitted; use read_file for a fresh image."
+                if file
+                else " Media payload omitted."
             )
+            lines.append(json.dumps(block, ensure_ascii=False) + note)
     return "\n".join(lines)
 
 
@@ -113,6 +115,7 @@ def omit_payloads(value: object) -> Any:
         A JSON-safe copy containing no recognized media payloads.
     """
     payloads: set[str] = set()
+    tools: dict[str, str] = {}
 
     def walk(obj: object, path: str = "") -> object:
         if _is_list(obj):
@@ -140,6 +143,11 @@ def omit_payloads(value: object) -> Any:
                 metadata.update(byte_size=len(data), sha256=hashlib.sha256(data).hexdigest())
                 payloads.add(encoded)
             return {"type": obj["type"], "source": metadata}
+        if obj.get("type") == "tool_use" and isinstance(name := obj.get("name"), str):
+            tools[str(obj.get("id"))] = name
+        tool = tools.get(str(obj.get("tool_use_id"))) if obj.get("type") == "tool_result" else None
+        if tool and tool != "read_file":
+            path = tool
         out = {key: walk(item, path) for key, item in obj.items()}
         content = obj.get("content")
         if (
@@ -149,7 +157,7 @@ def omit_payloads(value: object) -> Any:
         ):
             cleaned = out["content"]
             assert _is_list(cleaned)
-            out["content"] = _flatten(cleaned)
+            out["content"] = _flatten(cleaned, file=not tool or tool == "read_file")
         return out
 
     clean = walk(value)
@@ -195,12 +203,15 @@ class AttachmentBudget:
     image_count: int = 0
     document_count: int = 0
 
-    def refusal(self, attachment: kinds.MediaAttachment, *, seen: bool = False) -> str:
+    def refusal(
+        self, attachment: kinds.MediaAttachment, *, seen: bool = False, file: bool = True
+    ) -> str:
         """Accept an attachment or return a path-bearing limit refusal.
 
         Args:
             attachment: The original bytes to count.
             seen: An earlier request held the attachment and the model answered it.
+            file: Only a file read can offer another read.
 
         Returns:
             Empty text on acceptance, otherwise the limit and what resolves it.
@@ -234,6 +245,8 @@ class AttachmentBudget:
             self.image_bytes += attachment.byte_size
         if not reason:
             return ""
+        if not file:
+            return reason
         if seen:
             return (
                 f"{kind.capitalize()} {attachment.source_path!r} was in an earlier request and is"

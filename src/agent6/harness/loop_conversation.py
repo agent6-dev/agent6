@@ -617,7 +617,10 @@ class Conversation:
             item: The result to update.
             refusals: Each refused attachment's index and reason.
         """
-        content = refusals[0] if item.for_call.name == "read_file" else item.content
+        if item.for_call.name == "read_file":
+            content = refusals[0]
+        else:
+            content = _refused_image_labels(item, refusals)
         kept = tuple(a for i, a in enumerate(item.attachments) if i not in refusals)
         self.set_result_content(message_idx, item_idx, content, attachments=kept)
 
@@ -696,10 +699,11 @@ class Conversation:
                     )
                     refused.extend(("", line) for line in lines)
                 elif item.attachments:
+                    file = item.for_call.name == "read_file"
                     refusals = {
                         i: reason
                         for i, attachment in enumerate(item.attachments)
-                        if (reason := budget.refusal(attachment, seen=mi < reply))
+                        if (reason := budget.refusal(attachment, seen=mi < reply, file=file))
                     }
                     if refusals:
                         self.refuse_attachments(mi, ii, item, refusals)
@@ -1056,6 +1060,37 @@ def _parse_user_block(
         text, attachments = _parse_result_content(content, call)
         return ToolResultItem(tool_use_id, text, call, attachments, answer, refs)
     raise ValueError(f"malformed conversation: {where} has unsupported type {block.get('type')!r}")
+
+
+def _refused_image_labels(item: ToolResultItem, refusals: dict[int, str]) -> str:
+    """Mark only the affected images, even if the server quotes one of our labels.
+
+    Args:
+        item: The text and images in reply order.
+        refusals: The attachment indices that lost their place, with reasons.
+
+    Returns:
+        The text with the refused labels in their original positions.
+    """
+    content = item.content
+    if item.attachments[0].result_block is not None:
+        result = json.loads(content)
+        if blocks := result.get("content"):
+            for i in refusals:
+                block = blocks[item.attachments[i].result_block]
+                block["text"] = block["text"][:-1] + ": not shown]"
+            return json.dumps(result, ensure_ascii=False)
+    # A text cap can fold the blocks into one excerpt.
+    offset = 0
+    for i, image in enumerate(item.attachments):
+        label = f"[{image.media_type}, {image.byte_size} bytes]"
+        start = content.find(label, offset)
+        if start < 0:
+            continue
+        offset = start + len(label)
+        if i in refusals:
+            content = content[: offset - 1] + ": not shown]" + content[offset:]
+    return content
 
 
 def _parse_result_content(

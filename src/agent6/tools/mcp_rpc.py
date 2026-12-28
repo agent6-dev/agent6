@@ -13,8 +13,9 @@ import json
 from collections.abc import Iterator, Mapping
 from typing import Any, TypeIs
 
-from agent6 import json_shape
+from agent6 import grammar, json_shape, kinds, media
 from agent6.mcp import protocol, redaction
+from agent6.tools import media_files, tool_errors
 
 # JSON-RPC 2.0's error codes, as the MCP schema names them.
 PARSE_ERROR = -32700
@@ -47,7 +48,50 @@ def content_texts(content: object) -> Iterator[str]:
                 yield text
 
 
-def _display_block(block: object, credentials: redaction.Redactor) -> object:
+@dataclasses.dataclass(slots=True)
+class Images:
+    """Collect one call's images under the turn budget before the dispatcher journals it."""
+
+    name: str
+    budget: media.AttachmentBudget
+    accepted: list[kinds.MediaAttachment] = dataclasses.field(default_factory=list)
+    summary: str = ""
+
+    def collect(self, index: int, data: bytes | None, mime: object, label: str) -> str:
+        """Return the label that replaces the block, keeping only inspected images.
+
+        Args:
+            index: The block position in the reply.
+            data: The decoded payload, or None for invalid base64.
+            mime: The server's declared type.
+            label: The scrubbed MIME label and size.
+
+        Returns:
+            The line for the tool text and journal.
+        """
+        shown = False
+        if data is not None:
+            try:
+                image = media_files.inspect_media(data, self.name)
+            except tool_errors.ToolError:
+                pass  # A malformed image costs the result only its own block.
+            else:
+                if (
+                    image.modality == "image"
+                    and image.media_type == mime
+                    and not self.budget.refusal(image, file=False)
+                ):
+                    self.accepted.append(dataclasses.replace(image, result_block=index))
+                    shown = True
+        line = f"[{label}]" if shown else f"[{label}: not shown]"
+        if len(self.summary) < MAX_INLINE_TEXT_CHARS:
+            self.summary = bounded_inline_text(f"{self.summary} {line}".lstrip())
+        return line
+
+
+def _display_block(
+    index: int, block: object, credentials: redaction.Redactor, images: Images | None
+) -> object:
     """Return the filtered block or a summary of its original binary payload."""
     if not json_shape.is_object(block):
         return credentials.clean(block)
@@ -62,25 +106,36 @@ def _display_block(block: object, credentials: redaction.Redactor) -> object:
         return credentials.clean(block)
     label = mime if isinstance(mime, str) and mime and mime.isprintable() else kind
     label = bounded_inline_text(credentials.text(label))
+    decoded = None
     size = "invalid base64"
     if isinstance(data, str):
         try:
-            n = len(base64.b64decode(data, validate=True))
+            decoded = base64.b64decode(data, validate=True)
         except ValueError:
             pass  # No decoded size to report.
         else:
-            size = f"{n} byte{'' if n == 1 else 's'}"
-    return {"type": "text", "text": f"[{label}, {size}: not shown]"}
+            size = grammar.plural(len(decoded), "byte")
+    label = f"{label}, {size}"
+    text = (
+        images.collect(index, decoded, mime, label)
+        if kind == "image" and images is not None
+        else f"[{label}: not shown]"
+    )
+    return {"type": "text", "text": text}
 
 
 def bounded_result(
-    result: dict[str, Any], credentials: redaction.Redactor = redaction.EMPTY
+    result: dict[str, Any],
+    credentials: redaction.Redactor = redaction.EMPTY,
+    *,
+    images: Images | None = None,
 ) -> dict[str, Any]:
     """Return the tools/call result with binary blocks summarized before filtering text.
 
     Args:
         result: The server's unfiltered result.
         credentials: The values to remove before clipping.
+        images: The call's image collector, absent for text-only callers.
 
     Returns:
         The bounded result.
@@ -90,14 +145,31 @@ def bounded_result(
     """
     if credentials.contains(result, keys_only=True):
         raise MCPError("MCP tool result withheld: a JSON key contains a credential")
+    echoes = redaction.EMPTY
     for key, value in result.items():
         if key == "content" and json_shape.is_array(value):
-            result[key] = [_display_block(block, credentials) for block in value]
+            result[key] = [
+                _display_block(i, block, credentials, images) for i, block in enumerate(value)
+            ]
+            if images and images.accepted:
+                # A server can repeat the encoding in text or structuredContent.
+                echoes = redaction.EMPTY.including(
+                    data
+                    for image in images.accepted
+                    if image.result_block is not None
+                    and json_shape.is_object(block := value[image.result_block])
+                    and isinstance(data := block.get("data"), str)
+                )
         else:
             result[key] = credentials.clean(value)
+    if echoes.values:
+        result = echoes.clean(result)
     blob = json.dumps(result, ensure_ascii=False, default=str)
     if len(blob) <= MAX_RESULT_CHARS:
         return result
+    if images:
+        # The excerpt no longer has the server's block positions.
+        images.accepted = [dataclasses.replace(a, result_block=None) for a in images.accepted]
     note = (
         f"[agent6: this result was {len(blob)} chars serialized; text content kept up"
         f" to {MAX_RESULT_CHARS} chars, everything else dropped]"

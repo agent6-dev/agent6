@@ -21,7 +21,7 @@ from agent6.harness import (
     tool_effects,
 )
 from agent6.sessions import journal_tools
-from agent6.tools import results, schema, tool_errors
+from agent6.tools import mcp_catalog, results, schema, tool_errors
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -127,6 +127,11 @@ def turn_dispatch_tools(
             result = harness.dispatcher.dispatch(
                 name,
                 tool_input,
+                **(
+                    {"media_budget": media_budget}
+                    if name.startswith(mcp_catalog.MCP_TOOL_PREFIX)
+                    else {}
+                ),
                 origin=(
                     kinds.ToolCallOrigin(state.call_context, tu.id, turn.number)
                     if state.call_context is not None

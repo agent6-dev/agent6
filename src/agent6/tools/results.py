@@ -744,9 +744,22 @@ class SkillResult(ToolResult):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class RawResult(ToolResult):
-    """An MCP server's result: an opaque dict forwarded to the model unchanged."""
+    """An opaque dict and any images delivered beside it."""
 
     payload: dict[str, Any]
+    images: tuple[kinds.MediaAttachment, ...] = ()
+    image_summary: str = ""
+
+    @property
+    @override
+    def attachments(self) -> tuple[kinds.MediaAttachment, ...]:
+        """The accepted images in reply order."""
+        return self.images
+
+    @override
+    def summary(self) -> str:
+        """Return the bounded image labels, never the server's text."""
+        return self.image_summary or "ok"
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""

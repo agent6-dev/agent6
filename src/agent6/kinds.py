@@ -139,11 +139,13 @@ class MediaAttachment:
         data: The original bytes, excluded from diagnostic representations.
         media_type: One of the supported image or document media types.
         source_path: The file path or the name of the tool that supplied the media.
+        result_block: The position of the label in an MCP reply, absent for other media.
     """
 
     data: bytes = dataclasses.field(repr=False)
     media_type: str
     source_path: str
+    result_block: int | None = dataclasses.field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.media_type not in {

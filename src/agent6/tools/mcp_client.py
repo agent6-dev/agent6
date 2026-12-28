@@ -314,13 +314,20 @@ class _MCPServer:
         """The selected tools the last listing could not offer, with why."""
         return self._skipped
 
-    def call_tool(self, qualified_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    def call_tool(
+        self,
+        qualified_name: str,
+        arguments: dict[str, Any],
+        *,
+        images: mcp_rpc.Images | None = None,
+    ) -> dict[str, Any]:
         """Call one advertised tool, starting a replacement if the server exited.
 
         Args:
             qualified_name: The name the model called; one outside the registered set is
                 refused before any request leaves agent6.
             arguments: The LLM's arguments, forwarded verbatim.
+            images: The call's image collector, absent for text-only callers.
 
         Returns:
             The tools/call result, bounded.
@@ -367,7 +374,7 @@ class _MCPServer:
                     raise mcp_rpc.MCPError(f"server {self.name!r} is not running")
                 generation = self.generation
             try:
-                return mcp_calls.call(self, tool_name, arguments)
+                return mcp_calls.call(self, tool_name, arguments, images=images)
             except mcp_rpc.MCPTimeoutError as exc:
                 with self._restart_lock:
                     status = self._restart(generation, defer=started)
@@ -574,12 +581,19 @@ class MCPManager:
         """Return the selected tools each server could not offer, with why."""
         return {name: srv.skipped for name, srv in self._servers.items() if srv.skipped}
 
-    def call(self, qualified_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    def call(
+        self,
+        qualified_name: str,
+        arguments: dict[str, Any],
+        *,
+        images: mcp_rpc.Images | None = None,
+    ) -> dict[str, Any]:
         """Route a qualified tool name to its server and call the tool.
 
         Args:
             qualified_name: The `mcp__<server>__<tool>` name.
             arguments: The LLM's arguments.
+            images: The call's image collector, absent for text-only callers.
 
         Returns:
             The tools/call result, bounded.
@@ -591,7 +605,7 @@ class MCPManager:
         srv = self._servers.get(server_name)
         if srv is None:
             raise mcp_rpc.MCPError(f"unknown MCP server: {server_name!r}")
-        return srv.call_tool(qualified_name, arguments)
+        return srv.call_tool(qualified_name, arguments, images=images)
 
     def close(self) -> frozenset[int]:
         """Close every server.
