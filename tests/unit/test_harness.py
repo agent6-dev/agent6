@@ -8616,6 +8616,135 @@ def test_steer_exit_ends_steer_exit_and_suppresses_the_follow_up() -> None:
         assert session_prompt.follow_up_on_offer(d) is True
 
 
+@pytest.mark.parametrize("typed", ["/exit", "/stop"])
+@pytest.mark.parametrize("last", [False, True], ids=["a-call-follows", "last-call"])
+def test_exit_at_the_pause_of_a_command_ends_steer_exit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, typed: str, last: bool
+) -> None:
+    """`/exit` typed while a command ran waited for the command and the turn's other calls.
+
+    A stop filed beside it ended the run `steer_abort`, and the next prompt opened.
+    """
+    import signal
+
+    from agent6.ui.cli import menu_input, session_prompt, steer_tty
+
+    def line(_text: str, **_kw: object) -> str:
+        return typed
+
+    monkeypatch.setattr(steer_tty, "tty_message", _noop)
+    monkeypatch.setattr(steer_tty, "tty_prompt", line)
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: False)
+    start = {"type": "session.start", "mode": "run", "user_task": "t"}
+    (tmp_path / "logs.jsonl").write_text(json.dumps(start) + "\n", encoding="utf-8")
+    events = event_log.EventSink(tmp_path / "logs.jsonl")
+    process.write_worker_pid(tmp_path, os.getpid(), "turn")
+    stop = ipc.StopReader(tmp_path, "turn")
+    pause = steer_tty.install_steer_sigint(events, tmp_path)
+    ran: list[str] = []
+    calls = [
+        {"type": "tool_use", "id": "call-a", "name": "run_command", "input": {"argv": ["sleep"]}},
+        {"type": "tool_use", "id": "call-b", "name": "read_file", "input": {"path": "a"}},
+    ][: 1 if last else 2]
+
+    class ProviderStub:
+        def call(self, **kwargs: Any) -> provider_types.ProviderResponse:
+            del kwargs
+            return provider_types.ProviderResponse(
+                text="",
+                tool_uses=tuple({k: c[k] for k in ("id", "name", "input")} for c in calls),
+                stop_reason="tool_use",
+                input_tokens=1,
+                output_tokens=1,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                raw={"content": calls},
+            )
+
+    class DispatcherStub(_StubDispatcher):
+        execution_id = "turn"
+
+        def dispatch(
+            self, name: str, raw_input: dict[str, Any], *, origin: object = None
+        ) -> tools_results.ToolResult:
+            del raw_input, origin
+            ran.append(name)
+            # The command's wait: Ctrl-C, the line typed at its pause, then the stop it reads.
+            ctrl_c = signal.getsignal(signal.SIGINT)
+            assert callable(ctrl_c)
+            ctrl_c(signal.SIGINT, None)
+            pause.command_pause()
+            cut = bool((request := stop()) and request.now)
+            return tools_results.ExecResult(
+                returncode=-15 if cut else 0,
+                stdout="",
+                stderr="",
+                duration_s=8.0,
+                exec_failed=False,
+                stopped_by_operator=cut,
+            )
+
+    try:
+        wf = _wf(
+            root=tmp_path,
+            config=_loop_config(),
+            provider=ProviderStub(),
+            dispatcher=DispatcherStub(),
+            events=events,
+            bridge=operator_bridge.OperatorBridge(
+                steer_requested=pause.requested,
+                steer_clear=pause.clear,
+                steer_prompt=pause.prompt,
+                stop=stop,
+            ),
+            max_turns=3,
+            resume_state_path=tmp_path / "loop_state.json",
+        )
+        with mock.patch("agent6.vcs.git.merge_ops.chain_commit", return_value="abc1234567890"):
+            result = loop_drive.drive_loop(
+                wf,
+                system="system",
+                conversation=loop_conversation.Conversation.from_wire(_TASK_WIRE),
+                tool_calls=0,
+                start_turn=1,
+                root_task_id=None,
+                original_task="t",
+            )
+    finally:
+        pause.restore()
+    assert ran == ["run_command"]  # the turn's later call did not run
+    leaving = typed == "/exit"
+    assert result.reason == ("steer_exit" if leaving else "steer_abort")
+    assert "; running command was cut short" in result.summary
+    assert session_prompt.follow_up_on_offer(tmp_path) is not leaving
+    rows = [json.loads(row) for row in (tmp_path / "logs.jsonl").read_text().splitlines()]
+    assert [row["reason"] for row in rows if row["type"] == "session.stop"] == [result.reason]
+    assert any(row["type"] == "steer.exited" for row in rows) is leaving
+    # The exit is taken with the stop: no verb waits in the slot for another execution.
+    assert not ipc_steer.steer_answer_written(tmp_path)
+    assert not ipc_steer.steer_request_pending(tmp_path)
+
+
+@pytest.mark.parametrize("case", ["parent", "unrequested"])
+def test_a_stop_is_an_exit_only_for_the_operators_own_waiting_exit(
+    tmp_path: pathlib.Path, case: str
+) -> None:
+    """A parent's stop keeps its `stopped_by`, and an `exit` no request names is not waiting."""
+    ipc_steer.write_steer_answer(tmp_path, "exit")
+    if case == "parent":
+        assert ipc_steer.request_steer(tmp_path)
+    by: child_records.StoppedBy = "parent" if case == "parent" else ""
+    wf = _wf(
+        events=event_log.EventSink(tmp_path / "logs.jsonl"),
+        bridge=operator_bridge.OperatorBridge(
+            stop=lambda: ipc.StopRequest(execution="turn", now=True, by=by)
+        ),
+    )
+    ended = loop_steer.operator_stop(wf, 4, _state())
+    assert ended is not None and ended.reason == "steer_abort"
+    assert ipc_steer.peek_steer_answer(tmp_path) == "exit"
+
+
 def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -> None:
     """An adopted verify whose first failure is an unrunnable signature is dropped again.
 

@@ -1561,3 +1561,53 @@ def test_only_an_action_that_waits_for_a_command_gets_the_line(
     finally:
         state.restore()
     assert lines == said
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
+def test_exit_at_the_pause_of_a_command_stops_the_command(
+    tmp_path: pathlib.Path, menu: bool
+) -> None:
+    """`/exit` typed while a command ran waited for the command, up to the check-in."""
+    session = tmp_path / "session"
+    # The helper kills the child at its deadline: a wait that goes on ends as None.
+    code, shown, ended = _pause_a_command(
+        tmp_path, menu, "sleep 60", (b"[agent6] paused: ", b"/exit\r")
+    )
+    assert code == 0, shown
+    assert ended["result"].get("stopped_by_operator") is True
+    assert ended["result"]["duration_s"] < 10
+    # The stop ends the command, and the `exit` beside it tells the loop how to end.
+    stop = sessions_ipc.read_stop_request(session)
+    assert stop is not None and stop.now
+    assert (session / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "exit"
+    assert b"waits for the running command" not in shown
+
+
+def test_exit_at_the_pause_of_a_command_says_that_its_stop_was_not_written(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without its stop the exit waits for the command, as it did in silence."""
+    lines: list[str] = []
+
+    def answer(_text: str, **_kw: object) -> str:
+        return "/exit"
+
+    monkeypatch.setattr(steer_tty, "tty_message", lines.append)
+    monkeypatch.setattr(steer_tty, "tty_prompt", answer)
+    monkeypatch.setattr(menu_input, "menu_capable", lambda: False)
+    state = steer_tty.install_steer_sigint(event_log.EventSink(tmp_path / "logs.jsonl"), tmp_path)
+    try:
+        ctrl_c = signal.getsignal(signal.SIGINT)
+        assert callable(ctrl_c)
+        ctrl_c(signal.SIGINT, None)
+        lines.clear()  # the handler's own line
+        # No worker is registered here, so no execution takes the stop.
+        state.command_pause()
+    finally:
+        state.restore()
+    assert lines == [
+        f"[agent6] could not write the stop request for {tmp_path.name}\n",
+        "[agent6] /exit waits for the running command\n",
+    ]
+    assert (tmp_path / ipc_steer.STEER_ANSWER_FILE).read_text(encoding="utf-8") == "exit"

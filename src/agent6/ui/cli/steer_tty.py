@@ -382,6 +382,11 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
             tty_message("[agent6] could not write the steer request\n")
         elif during_command:
             verb = action.strip().lower()
+            if verb == "exit":
+                # The stop ends the command; the loop finds the filed `exit` and ends `steer_exit`.
+                if ipc_steer.submit_steer(session_dir, "abort"):
+                    return
+                tty_message(f"[agent6] could not write the stop request for {session_dir.name}\n")
             # A verb ends the execution, which stops every command: no key makes it act sooner.
             tty_message(
                 f"[agent6] /{verb.removeprefix('/')} waits for the running command\n"

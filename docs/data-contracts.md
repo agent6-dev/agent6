@@ -177,7 +177,7 @@ The file bridge between the harness process and a front-end.
 | `live_children` | `tuple[str, ...] \| None` | `None` |
 
 - **Writers:** sessions/ipc
-- **Other importers:** app/{execution_finish, execution_harness, resume_record, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, operator_bridge}, harness/parallel/admission, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{command_tools, dispatch, operator_prompts, results}, ui/directive_actions, ui/cli/{answer_cmd, child_agent, entry, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, prompts}, ui/web/{actions, page}, viewmodel/wire, viewmodel/session/status
+- **Other importers:** app/{execution_finish, execution_harness, resume_record, stop}, app/machine/agent, app/parallel/{child_runtime, children, relay}, harness/{loop_finish, loop_steer, operator_bridge}, harness/parallel/admission, sessions/{ipc_approvals, ipc_questions, ipc_requests, ipc_steer}, tools/{command_tools, dispatch, operator_prompts, results}, ui/directive_actions, ui/cli/{answer_cmd, child_agent, entry, interact, plan_watch, steer_menu, steer_tty}, ui/tui/{app, composer, prompts}, ui/web/{actions, page}, viewmodel/wire, viewmodel/session/status
 - **Guards:** [test_execution_stop.py](https://github.com/agent6-dev/agent6/blob/master/tests/unit/test_execution_stop.py)
 
 ## SessionSnapshot

@@ -24,7 +24,7 @@ from agent6.harness.parallel import recovery as parallel_recovery
 from agent6.harness.parallel import tasks as child_tasks
 from agent6.prompts import notices
 from agent6.providers import provider_calls
-from agent6.sessions import child_dispatch, ipc_steer, journal, journal_operator, process
+from agent6.sessions import child_dispatch, ipc, ipc_steer, journal, journal_operator, process
 from agent6.tools import operator_prompts, tool_errors, waits
 from agent6.vcs.git import commit_data
 
@@ -294,7 +294,8 @@ def finish_stop(
         parked: The execution was parked waiting for a steer.
 
     Returns:
-        The stopped execution's result.
+        The stopped execution's result: `steer_exit` when the operator's `exit` waits in the
+        steer slot beside a direct stop, else `steer_abort`.
     """
     request = harness.bridge.stop()
     immediate = bool(call) or bool(request and request.now)
@@ -305,6 +306,12 @@ def finish_stop(
     elif call == "discarded":
         cut = "; model reply discarded"
     by = request.by if request else ""
+    if not by and _exit_waits(harness):
+        # `/exit` at the pause of a command files `exit`, then this stop to end the command.
+        harness.bridge.steer_clear()
+        harness.emit(journal_operator.SteerExited())
+        harness.log(f"LOOP: operator exit {when}{cut}")
+        return _exit(harness, turn, state, cut=cut, stop=request)
     if by:
         summary = f"{child_records.STOP_WORDS[by]} {when}{cut}"
         harness.log(f"LOOP: {summary}")
@@ -325,6 +332,47 @@ def finish_stop(
         ),
         turn=turn,
         stop=request,
+    )
+
+
+def _exit_waits(harness: loop.Harness) -> bool:
+    """Return whether the operator's `exit` waits in the session's steer slot."""
+    if (directory := harness.session_dir) is None or not ipc_steer.steer_request_pending(directory):
+        return False
+    return (ipc_steer.peek_steer_answer(directory) or "").strip().lower() == "exit"
+
+
+def _exit(
+    harness: loop.Harness,
+    turn: int,
+    state: loop_state.LoopState,
+    *,
+    cut: str = "",
+    stop: ipc.StopRequest | None = None,
+) -> loop_snapshot.SessionResult:
+    """End the execution on the operator's `exit`.
+
+    Args:
+        harness: The execution's harness.
+        turn: The turn the exit was taken in or after.
+        state: The execution's state.
+        cut: The summary's clause for the work a stop cut short.
+        stop: The stop the exit came with, if any.
+
+    Returns:
+        The execution's result.
+    """
+    return loop_finish.finish(
+        harness,
+        state,
+        loop_snapshot.End(
+            "steer_exit",
+            f"operator exited at turn {turn} via steering prompt{cut}"
+            f"{loop_finish.dirty_tree_note(harness)}",
+            checkpoint=False,
+        ),
+        turn=turn,
+        stop=stop,
     )
 
 
@@ -704,17 +752,7 @@ def steer_outcome(
     if harness.bridge.stop_now():
         return finish_stop(harness, turn, state)
     if steer_result == "exit":
-        return loop_finish.finish(
-            harness,
-            state,
-            loop_snapshot.End(
-                "steer_exit",
-                f"operator exited at turn {turn} via steering prompt"
-                f"{loop_finish.dirty_tree_note(harness)}",
-                checkpoint=False,
-            ),
-            turn=turn,
-        )
+        return _exit(harness, turn, state)
     if steer_result == "undo":
         forked = harness.bridge.undo_forker() if harness.bridge.undo_forker is not None else ""
         if isinstance(forked, str):
