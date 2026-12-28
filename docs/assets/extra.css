@@ -45,14 +45,9 @@
   border-bottom: 1px solid var(--a6-border);
 }
 
-.md-header__button[for="__drawer"] > .md-visually-hidden {
-  all: unset;
-  display: block;
-  /* Align the label beside the theme's 1.2rem block icon. */
-  margin-block-start: -1.2rem;
-  margin-inline-start: 1.6rem;
-  font-size: 0.9rem;
-  line-height: 1.2rem;
+/* The label beside the focused palette radio can be hidden. */
+.md-header__option:has(:focus-visible) .md-header__button {
+  outline: 2px solid var(--md-accent-fg-color);
 }
 
 .md-search__button {
@@ -67,26 +62,192 @@
   color: var(--md-default-fg-color);
 }
 
-/* ---- Home hero -------------------------------------------------------- */
+.md-content__inner :is(p, li, td, th) a[href]:not(.headerlink, .md-button) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .a6-hero {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   gap: 0.4rem;
-  padding: 2.2rem 0 1.4rem;
+  padding: 1rem 0 0.5rem;
 }
 .a6-hero h1 {
   color: var(--md-default-fg-color);
-  font-size: 2.6rem;
-  font-weight: 800;
   margin: 0;
   letter-spacing: -0.02em;
 }
 .a6-hero .a6-tagline {
+  margin: 0;
   font-size: 1.05rem;
   color: var(--md-default-fg-color--light);
   max-width: 42rem;
+}
+
+/* Zensical replaces the drawer label with a button when scripts run. */
+.md-header__button:is([for="__drawer"], [data-md-component="drawer"]) {
+  white-space: nowrap;
+  > svg {
+    display: inline-block;
+    vertical-align: middle;
+    margin-inline-end: 0.25rem;
+  }
+  > .md-visually-hidden {
+    all: unset;
+    vertical-align: middle;
+    font-size: 0.7rem;
+    line-height: 1.2rem;
+  }
+}
+@media (width < 76.25em) {
+  .md-header .md-header__title {
+    margin-inline-start: 0.2rem;
+  }
+}
+
+/* The drawer nests the section list inside the current page. */
+.md-nav--primary > ul > li > .md-nav__link {
+  border-radius: 6px;
+  @media (width >= 76.25em) {
+    margin-top: 2px;
+    padding: 6px 10px;
+  }
+  &.md-nav__link--active {
+    background-color: var(--a6-panel);
+    font-weight: 700;
+  }
+  &:hover:not(.md-nav__link--active) {
+    background-color: var(--a6-surface);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--md-accent-fg-color);
+    outline-offset: -2px;
+  }
+}
+
+.md-nav--secondary .md-nav__link {
+  border-inline-start: 2px solid transparent;
+  padding-inline-start: 8px;
+}
+.md-nav--secondary .md-nav__link--active {
+  border-inline-start-color: var(--md-accent-fg-color);
+}
+
+.md-content__inner .highlight pre > code {
+  border: 1px solid var(--a6-border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  line-height: 1.6;
+}
+
+.md-content__inner .md-typeset__table {
+  min-width: 100%;
+}
+.md-content__inner table:not([class]) {
+  border-radius: 8px;
+  font-size: 0.92em;
+  :is(th, td) {
+    padding: 8px 13px;
+  }
+  th {
+    background-color: var(--a6-panel);
+    font-family: var(--md-code-font), monospace;
+  }
+  th:last-child {
+    min-width: 14em;
+  }
+  td:first-child > code:only-child {
+    word-break: normal;
+  }
+}
+
+.md-content__inner {
+  line-height: 1.65;
+}
+.md-content__inner > :is(p:not(:has(img, video)), ul, ol) {
+  max-width: 720px;
+  margin-bottom: 1.1em;
+}
+
+.md-content__inner h1 {
+  font-size: clamp(2.1em, 4vw, 2.75em);
+  font-weight: 800;
+  line-height: 1.1;
+}
+.md-content__inner h2 {
+  margin: 36px 0 14px;
+  border-top: 1px solid var(--a6-border);
+  padding-top: 26px;
+  font-size: 1.55em;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.md-content__inner h3 {
+  font-family: var(--md-code-font), monospace;
+  font-size: 1.02em;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.md-content__inner :is(h2, h3) code {
+  font-size: inherit;
+}
+
+.md-footer__inner {
+  max-width: 720px;
+  gap: 16px;
+  padding-block: 1.2rem 0.6rem;
+}
+.md-footer__link {
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 13px 18px;
+  border: 1px solid var(--a6-border);
+  border-radius: 10px;
+}
+.md-footer__link:is(:hover, :focus-visible) {
+  color: var(--md-accent-fg-color);
+  border-color: currentColor;
+  opacity: 1;
+}
+.md-footer__link:focus-visible {
+  outline: 2px solid var(--md-accent-fg-color);
+  outline-offset: 2px;
+}
+.md-footer__button,
+.md-footer__title {
+  margin: 0;
+  padding: 0;
+}
+.md-footer__title {
+  max-width: none;
+  white-space: normal;
+  font-size: 16px;
+  font-weight: 700;
+}
+.md-footer__direction {
+  display: block;
+  color: var(--md-footer-fg-color--light);
+  opacity: 1;
+  font-family: var(--md-code-font), monospace;
+  font-size: 12px;
+  font-weight: 400;
+}
+@media (width <= 768px) {
+  .md-footer__inner {
+    flex-direction: column;
+    padding-inline: 0.8rem;
+  }
+  .md-footer__link {
+    width: 100%;
+  }
+  .md-footer__link--prev .md-footer__title {
+    display: block;
+  }
 }
 
 /* Diagrams. Material renders each one into a closed shadow root, so page CSS
