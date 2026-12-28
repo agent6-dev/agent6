@@ -45,6 +45,11 @@ EDITS: list[launch_env.Reply] = [
 ]
 CREATED = "[agent6] created a git repository in {}: the first commit holds {}\n"
 NO_REPOSITORY = "REFUSING: {} is not a git repository.\n"
+# The second line of the error for a repository that got no first commit.
+WAY_ON = (
+    '  Fix: commit there yourself (`git add -A && git commit -m "initial commit"`), then start'
+    " again. Where git refuses that too, its error names what to change first.\n"
+)
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -423,10 +428,32 @@ def test_a_first_commit_that_git_cannot_make_is_reported_with_the_way_on(
     said = capfd.readouterr().err
     failed = f"ERROR: created a git repository in {folder.root}, but not its first commit: git add"
     assert failed in said and "notes.txt" in said
-    way = '  Fix: commit there yourself (`git add -A && git commit -m "initial commit"`),'
-    assert f"{way} then start again.\n" in said
+    assert WAY_ON in said
     assert (folder.root / ".git").is_dir() and not folder.has_commit()
     assert not (paths.state_dir(folder.root) / "sessions" / "runs").exists()
+
+
+def test_the_way_on_from_a_failed_first_commit_works_where_git_refuses_the_operator_too(
+    folder: Folder, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A nested repository with no commit: the printed commands failed, with no word on why."""
+    nested = folder.root / "n0"
+    nested.mkdir()
+    _git(nested, "init", "-q")
+
+    assert folder.start("run", "--git-init", TASK) == 2
+
+    said = capfd.readouterr().err
+    assert "error: 'n0/' does not have a commit checked out" in said and WAY_ON in said
+    add = ["git", "-C", str(folder.root), "add", "-A"]
+    refused = subprocess.run(add, check=False, capture_output=True, text=True)
+    assert refused.returncode != 0 and "'n0/' does not have a commit checked out" in refused.stderr
+    # What git's error names is changed, and the printed commands and the next start pass.
+    _git(nested, "commit", "-q", "--allow-empty", "-m", "first")
+    _git(folder.root, "add", "-A")
+    _git(folder.root, "commit", "-qm", "initial commit")
+    assert folder.start("run", TASK) == 0
+    assert _git(folder.root, "show", f"agent6/{folder.run_id()}:made.py") == "made = 1"
 
 
 def test_a_first_commit_that_git_made_before_it_failed_is_not_reported_as_missing(

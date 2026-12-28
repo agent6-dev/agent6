@@ -631,6 +631,7 @@ def create_git_repo(
                 f"created a git repository in {cwd}, but not its first commit: {exc}\n"
                 "  Fix: commit there yourself"
                 f' (`git add -A && git commit -m "{FIRST_COMMIT_SUBJECT}"`), then start again.'
+                " Where git refuses that too, its error names what to change first."
             )
             raise SessionRefusedError(2) from exc
         reporter.warn(f"git made the first commit in {cwd} and then reported: {exc}")
