@@ -41,7 +41,7 @@ PLAN_VERIFY_RULE_PROTECTED = """- run_verify_command runs the operator's gate wi
 """
 
 READONLY_COMMAND_NOTE = (
-    "run_command follows the operator's sandbox.run_commands policy. Probes run"
+    "run_command follows this session's command approval policy. Probes run"
     " in the workspace and can write there."
 )
 # The same note where the jail binds the workspace read-only.
@@ -241,9 +241,10 @@ an edit describes it.
 </role>
 
 <answer>
-A message with no tool call ends the ask as the answer. `file:line`
-references, a stated interpretation of an ambiguous question, and a plain
-"the repo cannot answer this" all reach the user verbatim.
+A message with text and no tool call ends the ask as the answer, unless
+the message was cut off. `file:line` references, a stated interpretation
+of an ambiguous question, and a plain "the repo cannot answer this" all
+reach the user verbatim.
 </answer>
 """
 

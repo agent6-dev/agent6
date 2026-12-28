@@ -621,7 +621,12 @@ def test_read_only_mode_prompts_splice_the_command_note_cleanly(
             config=cfg, repo=repo, mode="ask", skills=None, isolation=isolation
         )
         assert "\n- run_command" not in ask
-        assert ("not exposed. run_command follows the" in ask) == (commands == "ask")
+        assert ("not exposed. run_command follows " in ask) == (commands == "ask")
+        answer = " ".join(ask.split("<answer>\n", 1)[1].split("</answer>", 1)[0].split())
+        assert answer.startswith(
+            "A message with text and no tool call ends the ask as the answer, unless the message"
+            " was cut off. `file:line` references,"
+        )
 
 
 def test_tool_definitions_plan_mode_filters_edit_tools(tmp_path: pathlib.Path) -> None:

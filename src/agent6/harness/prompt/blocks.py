@@ -89,8 +89,8 @@ def initial_instructions(mode: kinds.LoopMode) -> str:
     if mode == "ask":
         return notices.render(
             notices.Topic.TASK,
-            "The question is above; a message with no tool call is the answer"
-            " (`agent6_docs` covers agent6's own behaviour).",
+            "The question is above; a message with text and no tool call is the answer,"
+            " unless the message was cut off (`agent6_docs` covers agent6's own behaviour).",
         )
     return notices.render(
         notices.Topic.TASK, "The task is above; `finish_session` requests the run end."

@@ -18,8 +18,8 @@ from tests.unit import test_harness
 
 _OPENINGS: dict[kinds.LoopMode, str] = {
     "ask": (
-        "The question is above; a message with no tool call is the answer"
-        " (`agent6_docs` covers agent6's own behaviour)."
+        "The question is above; a message with text and no tool call is the answer,"
+        " unless the message was cut off (`agent6_docs` covers agent6's own behaviour)."
     ),
     "plan": "The task is above; `finish_planning` ends the pass with the plan markdown.",
     "read_only": (

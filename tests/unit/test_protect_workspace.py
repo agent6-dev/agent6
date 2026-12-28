@@ -509,7 +509,7 @@ def test_the_refusal_of_a_clamped_ask_or_plan_says_where_the_clamp_holds() -> No
 # --- what the model reads ----------------------------------------------------------------------
 
 _COMMAND_NOTE = (
-    "run_command follows the operator's sandbox.run_commands policy. Probes run in the workspace"
+    "run_command follows this session's command approval policy. Probes run in the workspace"
     " and can write there."
 )
 _COMMAND_NOTE_PROTECTED = (

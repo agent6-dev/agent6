@@ -20,11 +20,12 @@
  
 --- a/src/agent6/harness/prompt/blocks.py
 +++ b/src/agent6/harness/prompt/blocks.py
-@@ -89,6 +89,5 @@
-     if mode == "ask":
+@@ -90,7 +90,7 @@
          return notices.render(
              notices.Topic.TASK,
--            "The question is above; a message with no tool call is the answer"
--            " (`agent6_docs` covers agent6's own behaviour).",
-+            "The question is above; a message with no tool call is the answer.",
+             "The question is above; a message with text and no tool call is the answer,"
+-            " unless the message was cut off (`agent6_docs` covers agent6's own behaviour).",
++            " unless the message was cut off.",
          )
+     return notices.render(
+         notices.Topic.TASK, "The task is above; `finish_session` requests the run end."
