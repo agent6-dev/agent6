@@ -128,7 +128,9 @@ class _StubDispatcher:
     def available_tool_names(self, policy: str | None = None) -> tuple[str, ...]:
         return ()
 
-    def mcp_descriptors(self) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
+    def mcp_descriptors(
+        self, mode: kinds.SessionMode | None = None
+    ) -> tuple[mcp_catalog.MCPToolDescriptor, ...]:
         """No MCP servers, so nothing to add to the per-turn tool list."""
         return ()
 

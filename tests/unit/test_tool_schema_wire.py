@@ -301,7 +301,7 @@ def test_wire_schema_strips_schema_titles_but_keeps_a_field_named_title() -> Non
         def answer_child_available(self) -> bool:
             return False
 
-        def mcp_descriptors(self) -> tuple[object, ...]:
+        def mcp_descriptors(self, mode: kinds.SessionMode | None = None) -> tuple[object, ...]:
             return ()
 
     definitions = toolset.tool_definitions(_Dispatcher(), mode="run")  # pyrefly: ignore[bad-argument-type]
