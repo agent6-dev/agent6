@@ -2,7 +2,7 @@
 # Copyright 2026 Eric Lesiuta
 """Drift pins: prose that names code must track the code.
 
-Each pin failed in the wild before it existed: a tool renamed out from under a prompt mention, a
+Some pins failed in the wild before they existed: a tool renamed out from under a prompt mention, a
 bench config key that did not match the Config field, a dependency count written as a word.
 """
 
@@ -120,6 +120,20 @@ def test_security_docs_explain_the_visible_name_check_with_ech() -> None:
     assert "Encrypted Client Hello (ECH)" in network
     assert "no visible name" in network
     assert "outer name differs from the `CONNECT` host" in network
+
+
+def test_security_docs_state_each_theorem_as_lean_checks_it() -> None:
+    """An edit to one copy alone leaves the page with a statement that no proof covers."""
+    doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
+    proofs = [
+        " ".join(path.read_text(encoding="utf-8").split())
+        for path in (REPO / "docs/sandbox/Launcher").glob("*.lean")
+    ]
+    blocks = re.findall(r"^```lean\n(.*?)^```$", doc, re.M | re.S)
+    assert blocks
+    for block in blocks:
+        statement = " ".join(block.split()) + " := by"
+        assert any(statement in proof for proof in proofs), f"no Lean file proves:\n{block}"
 
 
 def test_the_proof_scripts_use_only_an_empty_folder_or_one_they_marked(
