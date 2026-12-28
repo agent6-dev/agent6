@@ -9,6 +9,7 @@ A renamed or removed config key stops the config from loading with a message tha
 
 ### Added
 
+- `--git-init` on `agent6 run` and `agent6 plan` creates a git repository in a folder outside one, with a first commit of the folder's files; `git.auto_init = true` does so at every start.
 - `notify.pass_env` passes named environment variables to the operator's notification hook.
 - `notify.terminal_events = true` sends `terminal.working`, `terminal.blocked`, `terminal.idle` and `terminal.exit` to `notify.on_event`.
 - agent6 reads context windows from vLLM and llama.cpp model lists.

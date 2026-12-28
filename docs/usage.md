@@ -55,7 +55,7 @@ agent6 run --from ID                        # execute the plan
 agent6 ask "how does the task-graph curator work?"  # answer without edit tools
 ```
 
-`run` and `plan` need a git repository, but `ask` works anywhere.
+`run` and `plan` need a git repository, which [`--git-init`](cli.md#run-options) creates, but `ask` works anywhere.
 Under `full` isolation, [`sandbox.protect_workspace = "auto"`](config.md#sandbox) makes the workspace read-only to `ask` and `plan` commands unless a worktree setup command has to run.
 Point caches and builds at `/tmp`.
 

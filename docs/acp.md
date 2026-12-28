@@ -17,7 +17,7 @@ It uses the same engine, config, and jail as `agent6 run`.
 }
 ```
 
-A session is one conversation in one directory, a git repository whose own layered config applies.
+A session is one conversation in one directory whose own layered config applies: a git repository, or a folder that [`git.auto_init`](config.md#git) makes one.
 The first task starts an `agent6 run`.
 After the run stops, a follow-up resumes it or starts a new run if it left no resume point.
 One connection runs one execution at a time across its sessions.

@@ -22,6 +22,7 @@ A parked session keeps the work you give it.
 | `--effort LEVEL` | Set `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max` until another `--effort` or `--model`. |
 | `--parallel SPEC` | Start [isolated attempts](usage.md#worktrees-and-parallel-attempts) at one task ([syntax](#parallel-spec)). |
 | `--worktree` | From the repository root, start at HEAD in a [worktree](usage.md#worktrees-and-parallel-attempts) under `git.worktree.base_dir`. |
+| `--git-init` | In `run` or `plan` outside a git repository, run `git init` and commit the folder's files first, as [`git.auto_init`](config.md#git) does at every start. |
 | `--metric SPEC` | [Score the run](#metric-spec). |
 | `--standing GOAL` | Return to the goal when the queue drains until you retire it or a [limit](config.md#harness) ends the run. |
 | `--pin TEXT` | Repeat the instruction after each compaction. |
