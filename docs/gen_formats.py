@@ -408,6 +408,7 @@ NOTIFY = (
     Producer("app.notify_hook", "fire", "Every event"),
     Producer("app.notify_hook", "attention", "`session.waiting`"),
     Producer("app.notify_hook", "session_end", "`session.stop`"),
+    Producer("app.notify_hook", "terminal", "`terminal.*`"),
     Producer(
         "app.machine.host_preflight",
         "build_machine_notify_hook",

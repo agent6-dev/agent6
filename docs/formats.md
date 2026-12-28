@@ -1510,22 +1510,27 @@ Shared fields: `execution_id` (optional), `target_id` (optional), `command`, `ex
 
 ### Every event
 
-- `AGENT6_NOTIFY_EVENT` (`str`): The event: `session.waiting` as a prompt opens, `session.stop`, `machine.notify` or `machine.end`.
-- `AGENT6_NOTIFY_MESSAGE` (`str`): The prompt's first line, the end reason or the machine's message.
-- `AGENT6_NOTIFY_LEVEL` (`str`): `info` for a wait, `ok` or `failed` for an end and `info`, `warn` or `error` for a machine notify.
+- `AGENT6_NOTIFY_EVENT` (`str`): `session.waiting` when a prompt opens (including a queued question), `session.stop` when an execution ends, `machine.notify` or `machine.end`. With `notify.terminal_events`, the foreground terminal also reports `terminal.working`, `terminal.blocked` (approval or blocking question), `terminal.idle` (ready for input) and `terminal.exit` (quit or detach).
+- `AGENT6_NOTIFY_MESSAGE` (`str`): Empty for terminal events, otherwise the prompt's first line, the end reason or the machine's message.
+- `AGENT6_NOTIFY_LEVEL` (`str`): `info` for a wait or terminal event, `ok` or `failed` for an end and `info`, `warn` or `error` for a machine notify.
 
 ### `session.waiting`
 
-- `AGENT6_SESSION_ID` (`str`): The session id under the per-repo state dir.
+- `AGENT6_SESSION_ID` (`str`): The id of the session asking the operator.
 - `AGENT6_SESSION_DIR` (`str`): The absolute path of the session dir.
 
 ### `session.stop`
 
-- `AGENT6_SESSION_ID` (`str`): The session id under the per-repo state dir.
+- `AGENT6_SESSION_ID` (`str`): The id of the session whose execution ended.
 - `AGENT6_SESSION_OK` (`str`): `1` when the agent stopped deliberately, else `0`.
 - `AGENT6_SESSION_VERIFIED` (`str`): What the gate said: `passed`, `failed`, `unverified` or `not_applicable`; a hook that wants "green" reads this, not `OK`.
 - `AGENT6_SESSION_REASON` (`str`): The end reason.
 - `AGENT6_SESSION_DIR` (`str`): The absolute path of the session dir.
+
+### `terminal.*`
+
+- `AGENT6_SESSION_ID` (`str`): The selected session's id. Absent without a selection.
+- `AGENT6_SESSION_DIR` (`str`): Its absolute directory path. Absent without a selection.
 
 ### `machine.notify` and `machine.end`
 

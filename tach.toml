@@ -620,10 +620,9 @@ depends_on = [
 ]
 
 [[modules]]
-# Best-effort desktop notification via notify-send (fixed argv). Consumed by the
-# CLI and the TUI. Pure stdlib leaf.
+# Desktop notifications and foreground terminal state shared by the CLI and TUI.
 path = "agent6.ui.notify"
-depends_on = []
+depends_on = ["agent6.app", "agent6.config.layer", "agent6.config.validation", "agent6.sessions.journal_types", "agent6.viewmodel"]
 
 [[modules]]
 # The telemetry exporter: a journal reader beside the front-ends; it encodes the

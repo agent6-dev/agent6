@@ -802,6 +802,7 @@ class Agent6HomeApp(tui_app.Agent6TUI):
     async def on_mount(self) -> None:
         """Push the hub."""
         self.push_screen(HomeScreen(self.agent6_dir, self.repo_cwd, self.config_paths))
+        notify.idle()
 
 
 def _merge_run(

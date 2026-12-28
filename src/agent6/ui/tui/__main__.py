@@ -11,6 +11,7 @@ import sys
 from agent6 import host_path
 from agent6.app.session import setup as session_setup
 from agent6.config import validation
+from agent6.ui import notify
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     host_path.drop_workspace(pathlib.Path.cwd())
     parser = argparse.ArgumentParser(prog="python -m agent6.ui.tui")
     parser.add_argument("--watch", required=True, help="Session directory to tail (<session-dir>)")
+    parser.add_argument("--notify-preset", default="", help=argparse.SUPPRESS)
     parser.add_argument(
         "--exit-on-end",
         action="store_true",
@@ -69,12 +71,13 @@ def main(argv: list[str] | None = None) -> int:
     layers = tuple(args.config)
     session_setup.defer_git_ops_policy(pathlib.Path.cwd(), layers)
     try:
-        app.run_tui(
-            session_dir,
-            exit_on_end=args.exit_on_end,
-            config_paths=layers,
-            budget_flags=session_setup.BudgetOverrides.from_args(args).argv(),
-        )
+        with notify.foreground(layers, preset=args.notify_preset):
+            app.run_tui(
+                session_dir,
+                exit_on_end=args.exit_on_end,
+                config_paths=layers,
+                budget_flags=session_setup.BudgetOverrides.from_args(args).argv(),
+            )
     except validation.ConfigError as exc:
         print(f"agent6 tui: {exc}", file=sys.stderr)
         return 2

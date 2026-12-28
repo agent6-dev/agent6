@@ -682,13 +682,13 @@ def test_left_edits_the_question_and_up_recalls_it_not_the_secret(tmp_path: path
     def child() -> int:
         # A fresh interpreter has neither pytest's streams nor its imports.
         script = (
-            "import sys\n"
+            "import pathlib, sys\n"
             "from agent6.ui.cli import common, session_prompt\n"
             "assert 'readline' not in sys.modules\n"
             "history = []\n"
-            "first = session_prompt._read_question(history, first=True)\n"
+            "first = session_prompt._read_question(history, session_dir=None)\n"
             "assert common.read_secret('Key: ') == 'hidden'\n"
-            "second = session_prompt._read_question(history, first=False)\n"
+            "second = session_prompt._read_question(history, session_dir=pathlib.Path.cwd())\n"
             "assert 'readline' not in sys.modules\n"
             "print('answers:', repr((first, second)))\n"
         )

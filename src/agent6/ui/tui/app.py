@@ -41,7 +41,7 @@ from agent6.app import fork, reporter, stop, undo
 from agent6.models import choices
 from agent6.sessions import ipc, ipc_questions, ipc_steer, journal_types, layout, process, shells
 from agent6.sessions import manifest as sessions_manifest
-from agent6.ui import directive_actions, keymap, spawn, typed_picks
+from agent6.ui import directive_actions, keymap, notify, spawn, typed_picks
 from agent6.ui.tui import composer, conversation, dashboard, modals, new_work, prompts, theme
 from agent6.vcs.git import policy as git_policy
 from agent6.vcs.git import ref_read
@@ -154,6 +154,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         # From the hub loop, Esc returns to it and q quits it; standalone, both close the view.
         self.from_hub = from_hub
         self.state: state_types.SessionState = state.initial_state()
+        self._activity: notify.Activity | None = None
         self._transcript = transcript.TranscriptFold()
         self.verification_item: transcript_items.TranscriptItem | None = None
         self._prompts = prompts.PromptDispatcher(
@@ -214,6 +215,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     def _bind_session(self, session_dir: pathlib.Path) -> None:
         self._session_dir = session_dir
+        self._activity = notify.watch(session_dir)
         # The (word, reason) the hub row shows too, refreshed on the ~1/s heartbeat; derived,
         # never latched, so a crash then a resume reads as running again.
         self.dir_status = session_status.status_for_session_dir(
@@ -395,6 +397,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         with contextlib.suppress(OSError):
             for event in tail.tail_events(self.logs_path, follow=False, on_position=heard):
                 self.state = state.apply_event(self.state, event)
+                if self._activity is not None:
+                    self._activity.fold(event, self.state)
                 self._track_verification(event)
             self._seen_steer = self.state.steer_requests
             self._seed_log_count = self.state.log_count
@@ -443,6 +447,12 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """Fold one event and mark what the next tick repaints."""
         self.state = state.apply_event(self.state, event)
         self._track_verification(event)
+        if (
+            self._activity is not None
+            and self._activity.fold(event, self.state)
+            and event.get("type") not in _STATUS_NOW_EVENTS
+        ):
+            self._activity.publish(live=self.dir_status[0] in session_status.LIVE_STATUS_WORDS)
         self.last_event_arrival = time.monotonic()
         if event.get("type") == "session.undone" and self.state.undone_to:
             # The fork is the continuation. The operator can resend the message taken back.
@@ -492,6 +502,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         status = session_status.status_for_session_dir(
             self.session_dir, state_view.status_facts(self.state)
         )
+        if self._activity is not None:
+            self._activity.publish(live=status[0] in session_status.LIVE_STATUS_WORDS)
         merge = self._merge if self.state.finished else merges.MergeState()
         unreadable = self.unreadable
         blocker = self.manifest_resume_blocker

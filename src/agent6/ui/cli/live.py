@@ -17,6 +17,7 @@ from typing import TextIO, override
 
 from agent6 import host_path
 from agent6.sessions import process
+from agent6.ui import notify
 from agent6.ui.cli import console_render
 
 
@@ -216,6 +217,7 @@ class View:
         self._proc: subprocess.Popen[bytes] | None = None
         self._console = sys.stdout, sys.stderr
         self._kept: list[tuple[TextIO, str]] = []
+        self.on_failure: Callable[[], None] | None = None
 
     @contextlib.contextmanager
     def over(self, session_dir: pathlib.Path, enabled: bool) -> Generator[None]:
@@ -240,6 +242,8 @@ class View:
         """
         opened = self._open(session_dir) if enabled else None
         if opened is None:
+            if enabled and self.on_failure is not None:
+                self.on_failure()
             yield
             return
         proc, log_fh = opened
@@ -298,6 +302,7 @@ class View:
                     str(session_dir),
                     "--exit-on-end",
                     *(arg for path in self._config_paths for arg in ("--config", str(path))),
+                    *notify.dashboard_flags(),
                     *self._budget_flags,
                 ],
                 env=host_path.agent6_env(),
@@ -310,8 +315,14 @@ class View:
         # Wait for the dashboard's claim as long as the dashboard lives: the loop's first approval
         # prompt would otherwise read the terminal the dashboard owns.
         try:
-            while proc.poll() is None and not process.frontend_is_live(session_dir):
+            while proc.poll() is None:
+                if process.frontend_is_live(session_dir):
+                    break
                 time.sleep(0.05)
+            else:
+                # Only a failure before the claim hands reporting back to the console.
+                if self.on_failure is not None:
+                    self.on_failure()
         except KeyboardInterrupt:
             _take_down(proc)
             log_fh.close()

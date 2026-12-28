@@ -25,7 +25,7 @@ from agent6.config import model as config_model
 from agent6.sessions import event_log, id, ipc_steer
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import operator_prompts, skill_tools
-from agent6.ui import btw, operator_images, spawn, steer
+from agent6.ui import btw, notify, operator_images, spawn, steer
 from agent6.ui.cli import (
     ask,
     common,
@@ -63,22 +63,6 @@ def _skills_task_prefix(cfg: config_model.Config, names: tuple[str, ...]) -> tup
     )
 
 
-def _remember_steer(
-    cell: list[steer.SteerState | None], state: steer.SteerState
-) -> steer.SteerState:
-    """Publish the execution's steer state for the approver's late-bound read.
-
-    Args:
-        cell: The slot the approver and the `run -i` hook read.
-        state: The execution's steer state.
-
-    Returns:
-        The state, unchanged.
-    """
-    cell[0] = state
-    return state
-
-
 def session_frontend(
     config_paths: tuple[pathlib.Path, ...] = (),
     budget_overrides: session_setup.BudgetOverrides | None = None,
@@ -99,6 +83,12 @@ def session_frontend(
     # Late-bound: the approver and questioner are built before the view or steer state exists.
     console_cell: list[console_render.ConsoleView | None] = [None]
     steer_cell: list[steer.SteerState | None] = [None]
+    tui_enabled = False
+
+    def should_spawn_tui(tui: bool, interactive: bool, mode: str) -> bool:
+        nonlocal tui_enabled
+        tui_enabled = live.should_spawn_tui(tui=tui, interactive=interactive, mode=mode)
+        return tui_enabled
 
     def build_approver(session_dir: pathlib.Path) -> operator_prompts.Approver:
         """Remember the session record before any run prompts or model calls.
@@ -112,6 +102,19 @@ def session_frontend(
         common.crash_session.set(session_dir)
         return interact.build_approver(session_dir, console_cell, steer_cell)
 
+    def build_questioner(session_dir: pathlib.Path) -> operator_prompts.Questioner:
+        ask = interact.build_questioner(session_dir, console_cell)
+
+        def question(
+            request: operator_prompts.QuestionRequest, /
+        ) -> operator_prompts.QuestionAnswer:
+            if console_cell[0] is not None or tui_enabled:
+                return ask(request)
+            with notify.preflight(session_dir / sessions_layout.LOGS_NAME):
+                return ask(request)
+
+        return question
+
     def attach_console_view(events: event_log.EventSink, mode: str) -> None:
         """Create the console view on the run's event sink.
 
@@ -122,6 +125,8 @@ def session_frontend(
         view = live.console_view(mode, session_id=events.path.parent.name)
         console_cell[0] = view
         events.subscribe(view)
+        if activity := notify.watch(events.path.parent):
+            events.subscribe(activity)
 
     def close_console_view() -> None:
         """Close the console view, if one was attached."""
@@ -132,15 +137,43 @@ def session_frontend(
     dashboard = live.View(
         config_paths, budget_overrides.argv() if budget_overrides is not None else ()
     )
+
+    def make_steer_state(
+        events: event_log.EventSink,
+        session_dir: pathlib.Path,
+        facts: Callable[[], frontend.SessionFacts],
+    ) -> steer.SteerState:
+        # The console subscriber is skipped when the command plans to open the dashboard.
+        if console_cell[0] is None and (activity := notify.watch(session_dir)):
+            dashboard.on_failure = lambda: events.subscribe(activity)
+        state = steer_tty.make_steer_state(
+            events,
+            session_dir,
+            console_cell[0],
+            facts,
+            btw.make_btw_runner(
+                session_dir.name,
+                launch=btw.direct_launch,
+                list_asks=lambda: (
+                    [d for d in btw.asks_dir(session_dir).iterdir() if d.is_dir()]
+                    if btw.asks_dir(session_dir).is_dir()
+                    else []
+                ),
+                events=events,
+                config_paths=config_paths,
+            ),
+            config_paths=config_paths,
+        )
+        steer_cell[0] = state
+        return state
+
     return frontend.SessionFrontend(
         # The CLI asks on the terminal, so a piped stdin means it cannot ask.
         # The terminal prompts read /dev/tty, so a redirected stdin under a terminal still asks.
         capabilities=frontend.FrontendCapabilities(
             can_ask=sys.stdin.isatty() or portable.has_controlling_tty()
         ),
-        should_spawn_tui=lambda tui, interactive, mode: live.should_spawn_tui(
-            tui=tui, interactive=interactive, mode=mode
-        ),
+        should_spawn_tui=should_spawn_tui,
         console_stream=lambda tui_enabled: live.console_stream(tui_enabled=tui_enabled),
         attach_console_view=attach_console_view,
         close_console_view=close_console_view,
@@ -148,29 +181,8 @@ def session_frontend(
         tui_session=dashboard.over,
         leave_view=dashboard.leave,
         build_approver=build_approver,
-        build_questioner=lambda session_dir: interact.build_questioner(session_dir, console_cell),
-        make_steer_state=lambda events, session_dir, facts: _remember_steer(
-            steer_cell,
-            steer_tty.make_steer_state(
-                events,
-                session_dir,
-                console_cell[0],
-                facts,
-                # The CLI has a terminal, so `/btw` launches directly.
-                btw.make_btw_runner(
-                    session_dir.name,
-                    launch=btw.direct_launch,
-                    list_asks=lambda: (
-                        [d for d in btw.asks_dir(session_dir).iterdir() if d.is_dir()]
-                        if btw.asks_dir(session_dir).is_dir()
-                        else []
-                    ),
-                    events=events,
-                    config_paths=config_paths,
-                ),
-                config_paths=config_paths,
-            ),
-        ),
+        build_questioner=build_questioner,
+        make_steer_state=make_steer_state,
         confirm_unconfined_autorun=preflight_prompts.confirm_unconfined_autorun,
         confirm_run_on_run_branch=preflight_prompts.confirm_run_on_run_branch,
         prompt_detach_away_mode=interact.prompt_detach_away_mode,

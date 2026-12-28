@@ -8,10 +8,13 @@ jail with the curated base environment, the operator's `pass_env` and the `AGENT
 
 from __future__ import annotations
 
+import contextlib
+import os
 import pathlib
+import signal
 import subprocess
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from agent6 import child_env
 from agent6.app.parallel import launch as child_launch
@@ -41,19 +44,30 @@ def run_notify_hook(
         label: The config key named in a failure note.
         note: Receives the failure note.
     """
+    background = env.get("AGENT6_NOTIFY_EVENT", "").startswith("terminal.")
     try:
-        res = subprocess.run(
+        with subprocess.Popen(
             list(argv),
+            stdin=subprocess.DEVNULL if background else None,
             stdout=subprocess.DEVNULL,
             env=env,
-            timeout=timeout_s,
-            check=False,
-        )
+            start_new_session=background,
+        ) as proc:
+            try:
+                code = proc.wait(timeout=timeout_s)
+            finally:
+                if proc.returncode is None:
+                    if background:
+                        # A script's last command must not report after terminal.exit.
+                        with contextlib.suppress(ProcessLookupError):
+                            os.killpg(proc.pid, signal.SIGKILL)
+                    else:
+                        proc.kill()
     except (OSError, subprocess.TimeoutExpired) as exc:
         note(f"{label} failed: {exc}")
         return
-    if res.returncode != 0:
-        note(f"{label} exited {res.returncode}")
+    if code != 0:
+        note(f"{label} exited {code}")
 
 
 def fire(
@@ -69,19 +83,22 @@ def fire(
 
     Args:
         notify: The notify config.
-        event: `session.waiting`, `session.stop`, `machine.notify` or `machine.end`.
-        message: The prompt's first line, the end reason, or the machine's notify message.
-        level: `info` for a wait or a machine notify (`warn`, `error` as the machine says);
-            `ok` or `failed` for an end.
+        event: The session, machine or terminal event.
+        message: The prompt's first line, end reason, machine message or empty terminal message.
+        level: The event's severity or outcome.
         note: Receives a failure note.
         **subject: The `AGENT6_SESSION_*` or `AGENT6_MACHINE_*` facts.
 
     Attributes:
-        AGENT6_NOTIFY_EVENT: The event: `session.waiting` as a prompt opens, `session.stop`,
-            `machine.notify` or `machine.end`.
-        AGENT6_NOTIFY_MESSAGE: The prompt's first line, the end reason or the machine's message.
-        AGENT6_NOTIFY_LEVEL: `info` for a wait, `ok` or `failed` for an end and `info`, `warn`
-            or `error` for a machine notify.
+        AGENT6_NOTIFY_EVENT: `session.waiting` when a prompt opens (including a queued question),
+            `session.stop` when an execution ends, `machine.notify` or `machine.end`. With
+            `notify.terminal_events`, the foreground terminal also reports `terminal.working`,
+            `terminal.blocked` (approval or blocking question), `terminal.idle` (ready for input)
+            and `terminal.exit` (quit or detach).
+        AGENT6_NOTIFY_MESSAGE: Empty for terminal events, otherwise the prompt's first line,
+            the end reason or the machine's message.
+        AGENT6_NOTIFY_LEVEL: `info` for a wait or terminal event, `ok` or `failed` for an end
+            and `info`, `warn` or `error` for a machine notify.
     """
     if not notify.on_event:
         return
@@ -101,6 +118,36 @@ def fire(
     run_notify_hook(
         notify.on_event, env, timeout_s=notify.timeout_s, label="notify.on_event", note=note
     )
+
+
+type TerminalEvent = Literal[
+    "terminal.blocked", "terminal.exit", "terminal.idle", "terminal.working"
+]
+
+
+def terminal(
+    notify: surface_config.NotifyConfig,
+    event: TerminalEvent,
+    session_dir: pathlib.Path | None,
+    *,
+    note: Callable[[str], None],
+) -> None:
+    """Send the foreground terminal's state or release without any session content.
+
+    Args:
+        notify: The operator's notify config.
+        event: The terminal event.
+        session_dir: The selected session, if any.
+        note: Receives a failure note.
+
+    Attributes:
+        AGENT6_SESSION_ID: The selected session's id. Absent without a selection.
+        AGENT6_SESSION_DIR: Its absolute directory path. Absent without a selection.
+    """
+    subject: dict[str, str] = {}
+    if session_dir is not None:
+        subject.update(AGENT6_SESSION_ID=session_dir.name, AGENT6_SESSION_DIR=str(session_dir))
+    fire(notify, event, message="", level="info", note=note, **subject)
 
 
 def attention(
@@ -127,7 +174,7 @@ def attention(
         The listener for `EventSink.subscribe`; every row that is not a prompt is ignored.
 
     Attributes:
-        AGENT6_SESSION_ID: The session id under the per-repo state dir.
+        AGENT6_SESSION_ID: The id of the session asking the operator.
         AGENT6_SESSION_DIR: The absolute path of the session dir.
     """
     watcher = launch.standing_dir if launch is not None else None
@@ -165,7 +212,7 @@ def session_end(
     verification: str,
     note: Callable[[str], None],
 ) -> None:
-    """Fire `session.stop` for a run, resume, plan or ask that stopped.
+    """Fire `session.stop` for a run or plan execution that stopped.
 
     Args:
         notify: The notify config.
@@ -177,7 +224,7 @@ def session_end(
         note: Receives a failure note.
 
     Attributes:
-        AGENT6_SESSION_ID: The session id under the per-repo state dir.
+        AGENT6_SESSION_ID: The id of the session whose execution ended.
         AGENT6_SESSION_OK: `1` when the agent stopped deliberately, else `0`.
         AGENT6_SESSION_VERIFIED: What the gate said: `passed`, `failed`, `unverified` or
             `not_applicable`; a hook that wants "green" reads this, not `OK`.

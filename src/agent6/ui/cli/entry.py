@@ -533,6 +533,11 @@ def main(argv: list[str] | None = None) -> int:
     if handler is None:  # pragma: no cover -- the top-level subparser is required
         parser.error("unknown command")
     try:
+        if args.command in {"ask", "attach", "fork", "plan", "resume", "run", "tui"}:
+            from agent6.ui import notify
+
+            with notify.foreground(args.config, preset=getattr(args, "preset", "")):
+                return handler(args)
         return handler(args)
     except event_log.EventWriteError as exc:
         # The run journal could not be appended; the lifecycle's finally already cleaned up.

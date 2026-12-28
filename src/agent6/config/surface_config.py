@@ -374,22 +374,8 @@ class NotifyConfig(pydantic.BaseModel):
 
     The argv is operator-controlled, never carries LLM output, and runs outside the jail
     with a curated environment plus `pass_env` (never a provider key); a failed hook is logged
-    and leaves the exit code unchanged. Its environment carries:
-
-    - `AGENT6_NOTIFY_EVENT`: `session.waiting`, `session.stop`, `machine.notify` or
-      `machine.end`
-    - `AGENT6_NOTIFY_MESSAGE`: the prompt's first line, the end reason, or the machine's
-      notify message
-    - `AGENT6_NOTIFY_LEVEL`: `info` for a wait; `ok` or `failed` for an end; `info`, `warn`
-      or `error` for a machine notify
-    - a session adds `AGENT6_SESSION_ID` (the session id under the per-repo state dir),
-      `AGENT6_SESSION_DIR` (the absolute path of the session dir), `AGENT6_SESSION_OK` (`1`
-      when the harness finished cleanly, else `0`), `AGENT6_SESSION_REASON` (the end reason:
-      `finish_session`, `budget_exhausted`, ...) and `AGENT6_SESSION_VERIFIED` (the gate's
-      verdict, `passed`, `failed`, `unverified` or `not_applicable`; a hook wanting green
-      reads this, not `OK`)
-    - a machine adds `AGENT6_MACHINE_ID`, `AGENT6_MACHINE_DIR` (the absolute path of the
-      instance dir) and `AGENT6_MACHINE_STATE` (the state that emitted the event)
+    and leaves the exit code unchanged. `app.notify_hook` supplies the event, message, level
+    and session or machine facts. Only the foreground terminal sends `terminal.*` events.
     """
 
     model_config = validation.MODEL_CONFIG
@@ -410,6 +396,10 @@ class NotifyConfig(pydantic.BaseModel):
             "Environment variables the notify hook receives by name; provider API keys and "
             "AGENT6_WEB_SECRET are refused."
         ),
+    )
+    terminal_events: bool = pydantic.Field(
+        default=False,
+        description="Send the foreground terminal's state changes and exit to on_event.",
     )
     timeout_s: float = pydantic.Field(
         gt=0.0,

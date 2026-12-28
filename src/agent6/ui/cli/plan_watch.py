@@ -24,7 +24,7 @@ from agent6.sessions import (
 )
 from agent6.sessions import layout as sessions_layout
 from agent6.tools import schema
-from agent6.ui import keymap
+from agent6.ui import keymap, notify
 from agent6.ui.cli import answer_cmd, common, console_render, interact, live, sessions_children
 from agent6.viewmodel import events, format, listing, merges, policy, tail
 from agent6.viewmodel.session import log as session_log
@@ -402,6 +402,7 @@ class _CliFrontEnd:
         self._session_dir = session_dir
         self._view = view
         self.terminal = terminal
+        self._activity = notify.watch(session_dir) if terminal else None
         self._answered: set[str] = set()
         self._handled: set[str] = set()
         # How many events the pre-scan decided; the append-only log hands them to `react` first.
@@ -428,6 +429,8 @@ class _CliFrontEnd:
         open_prompts: dict[str, dict[str, object]] = {}
         scanned = 0
         for ev in tail.tail_events(events_path, follow=False, on_position=self.heard):
+            if self._activity is not None:
+                self._activity.fold(ev)
             scanned += 1
             etype = str(ev.get("type", ""))
             pid = str(ev.get("id", ""))
@@ -443,6 +446,8 @@ class _CliFrontEnd:
                 self._answered.add(pid)
                 open_prompts.pop(pid, None)
         self._replayed = scanned
+        if self._activity is not None:
+            self._activity.publish()
         return list(open_prompts.values())
 
     def handle(self, event: dict[str, object]) -> None:
@@ -524,6 +529,8 @@ class _CliFrontEnd:
             # Inside the pre-scan's window, which decided each prompt: never ask.
             self._replayed -= 1
             return
+        if self._activity is not None:
+            self._activity(event)
         if etype in ("approval.answer", "question.answer"):
             self._answered.add(pid)
             return

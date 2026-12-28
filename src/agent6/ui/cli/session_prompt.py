@@ -15,7 +15,7 @@ from agent6 import budget, budget_summary, directive, errors, kinds, paths
 from agent6.app.session import setup as session_setup
 from agent6.models import choices
 from agent6.sessions import id, layout
-from agent6.ui import typed_picks
+from agent6.ui import notify, typed_picks
 from agent6.ui.cli import common, menu_input, resume, run, steer_tty
 from agent6.viewmodel import listing
 from agent6.viewmodel.session import log as session_log
@@ -184,6 +184,7 @@ def end_of_session_prompt(
     typed = _TypedPicks(config_paths)
     history: list[str] = []
     while True:
+        notify.idle(session_dir)
         try:
             line = ask(_NEXT_PROMPT) if ask else _read_message(_NEXT_PROMPT, "next", history)
             answer = line.strip()
@@ -235,8 +236,10 @@ def end_of_session_prompt(
             return rc
 
 
-def _read_question(history: list[str], *, first: bool) -> str | None:
+def _read_question(history: list[str], *, session_dir: pathlib.Path | None) -> str | None:
     """Return the next line typed at `ask>` that is not blank, or None at its end."""
+    notify.idle(session_dir)
+    first = session_dir is None
     try:
         while True:
             with steer_tty.idle_prompt_sigint():
@@ -311,7 +314,7 @@ def ask_prompt(
     state = paths.state_dir(pathlib.Path.cwd())
     bucket = kinds.session_bucket("ask")
     rc = 0
-    resumes = ""  # the session a follow-up resumes; "" until a start leaves a snapshot
+    resumes: str = ""  # the session a follow-up resumes; "" until a start leaves a snapshot
     named = layout.SessionLayout(state, session_id, subdir=bucket).manifest_path
     taken = named.exists()  # by an earlier command: each start under the id is refused
     cost = ["[agent6] no question has run yet."]  # what /cost prints: the latest summary
@@ -326,7 +329,14 @@ def ask_prompt(
         # An image alone is a first question: its text is "".
         at_prompt = question is None
         asked, question = (
-            _read_question(history, first=not resumes) if question is None else question,
+            _read_question(
+                history,
+                session_dir=layout.SessionLayout(state, resumes, subdir=bucket).session_dir
+                if resumes
+                else None,
+            )
+            if at_prompt
+            else question,
             None,
         )
         if asked in (None, "/quit", "/q", "/exit"):
