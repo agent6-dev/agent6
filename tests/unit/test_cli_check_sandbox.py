@@ -23,6 +23,7 @@ import pytest
 
 from agent6 import host_path, kinds, paths
 from agent6.app import confine, sandbox_paths
+from agent6.app.session import runtime as session_runtime
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
 from agent6.sandbox import detect, jail, jail_launcher, landlock, tool_paths
@@ -32,7 +33,7 @@ from agent6.tools import background, policy
 from agent6.ui.cli import check_cmds, check_render, check_sandbox
 from agent6.vcs.git import upload_pack
 from agent6.vcs.gitoxide import helper as gitoxide_helper
-from tests import link_env, tool_env
+from tests import link_env, linked_worktree_env, tool_env
 
 # An installed wheel's `rg` changes the report's program row and adds a tool row and a PATH row.
 pytestmark = pytest.mark.usefixtures("ripgrep_dir")
@@ -1137,6 +1138,44 @@ def test_check_sandbox_runs_the_refusal_ladder_a_run_applies(
     ok = config_model.Config.model_validate({"sandbox": {"isolation": "partial"}})
     checks = check_sandbox.check_sandbox_section(ok)
     assert _row(checks, "sandbox.refusal").status == "PASS"
+
+
+@pytest.mark.usefixtures("stub_jail")
+@pytest.mark.parametrize("level", ["container", "full", "none", "partial"])
+@pytest.mark.parametrize("protect", ["auto", "off", "on"])
+@pytest.mark.parametrize("at", [".git", ".git/objects"])
+def test_check_sandbox_fails_on_a_write_grant_in_the_git_dir_of_a_linked_worktree(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    level: str,
+    protect: str,
+    at: str,
+) -> None:
+    """The section said `[PASS] sandbox.refusal` of a config that `agent6 run` refused."""
+
+    def inspected(_cfg: object, _root: object) -> session_runtime.ContainerReport:
+        return session_runtime.ContainerReport("box", "docker", ())
+
+    _honour_request(monkeypatch)
+    monkeypatch.setattr(session_runtime, "describe_container", inspected)
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    monkeypatch.chdir(checkout)
+    config = tmp_path / "check.toml"
+    config.write_text(
+        f'[sandbox]\nisolation = "{level}"\nprotect_git = "{protect}"\n'
+        f'extra_write_paths = ["{repo / at}"]\n',
+        encoding="utf-8",
+    )
+    assert check_cmds._cmd_check((config,), section="sandbox") == 1
+    report, summary = capsys.readouterr().out.split("== summary ==", 1)
+    said = linked_worktree_env.refused(repo / at, repo / ".git")
+    assert f"[FAIL] a run would refuse: {said}\n" in report
+    lead = "" if level == "container" else "a run would refuse: "
+    failed = [line for line in summary.splitlines() if line.startswith("[FAIL]")]
+    assert failed == [f"[FAIL] sandbox.refusal: {lead}{said}"]
+    # The report goes on to its last block.
+    assert "  secrets: " in report.split(said, 1)[1]
 
 
 @pytest.mark.needs_namespaces

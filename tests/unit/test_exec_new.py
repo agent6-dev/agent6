@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import pathlib
+import shlex
 import signal
 from typing import Any
 
@@ -20,6 +21,7 @@ from agent6.sessions import lock
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import entry, exec_cmds
 from agent6.viewmodel import listing
+from tests import linked_worktree_env
 
 
 @pytest.mark.parametrize("isolation", ["none", "partial", "full"])
@@ -306,6 +308,59 @@ def test_new_refuses_what_a_run_refuses(
     err = capsys.readouterr().err
     assert "REFUSING: sandbox.network = 'session' requires sandbox.isolation = 'full'" in err
     assert "policy" not in host
+
+
+def _writing(isolation: str, grant: pathlib.Path, **sandbox: Any) -> config_model.Config:
+    return config_model.Config.model_validate(
+        {"sandbox": {"isolation": isolation, "extra_write_paths": [str(grant)], **sandbox}}
+    )
+
+
+@pytest.mark.parametrize("protect", ["auto", "off", "on"])
+@pytest.mark.parametrize("at", [".git", ".git/objects"])
+@pytest.mark.parametrize("folder", [".", "src"])
+def test_new_refuses_a_write_grant_in_the_git_dir_of_a_linked_worktree(
+    tmp_path: pathlib.Path,
+    host: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+    protect: str,
+    at: str,
+    folder: str,
+) -> None:
+    """`agent6 run` refused the grant, and `exec --new` built a jail with it."""
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    cfg = _writing("full", repo / at, protect_git=protect)
+    assert exec_cmds.exec_new(cfg, checkout / folder, ("true",)) == 2
+    said = linked_worktree_env.refused(repo / at, repo / ".git")
+    assert capsys.readouterr().err == f"REFUSING: {said}\n"
+    assert "policy" not in host
+
+
+def test_new_with_a_write_grant_in_the_git_dir_of_a_linked_worktree_runs_nothing(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The command ran, and left its marker in the repository's git dir."""
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    (repo / "notes").mkdir()
+    for at, code in ((".git", 2), (".git/objects", 2), ("notes", 0)):
+        marker = repo / at / "marker"
+        argv = ("/bin/sh", "-c", f"echo made >{shlex.quote(str(marker))}")
+        assert exec_cmds.exec_new(_writing("none", repo / at), checkout, argv) == code, at
+        assert marker.exists() is (code == 0), at
+
+
+def test_new_in_a_linked_worktree_gives_its_command_no_read_grant_of_the_git_dir(
+    tmp_path: pathlib.Path, host: dict[str, Any]
+) -> None:
+    """The start finds the git dir for a refusal alone: no session recorded a grant of it.
+
+    A hidden path that holds the git dir would refuse a jail that grants it.
+    """
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    cfg = _writing("full", tmp_path / "notes", hide_paths=[str(repo)])
+    assert exec_cmds.exec_new(cfg, checkout, ("true",)) == 5
+    policy = host["policy"]
+    assert repo / ".git" not in (*policy.extra_ro_paths, *policy.extra_rw_paths)
 
 
 def test_new_refuses_a_workspace_under_a_hidden_path(

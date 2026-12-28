@@ -27,6 +27,7 @@ from agent6.sessions import layout as sessions_layout
 from agent6.tools import command_tools, results, target_policy, tool_errors
 from agent6.ui import mcp_server as ui_mcp_server
 from agent6.vcs.git import policy as git_policy
+from tests import linked_worktree_env
 
 _VALID_TOML = """
 [agent6]
@@ -1364,6 +1365,35 @@ def test_serve_refuses_while_pack_writes_the_checkout(
     assert captured.err == (
         f"REFUSING: agent6 pack is writing {tmp_path}; wait for it to finish, then start again.\n"
     )
+
+
+@pytest.mark.parametrize("protect", ["auto", "off", "on"])
+@pytest.mark.parametrize("at", [".git", ".git/objects"])
+def test_serve_refuses_a_write_grant_in_the_git_dir_of_a_linked_worktree(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    protect: str,
+    at: str,
+) -> None:
+    """`agent6 run` refused the grant, and `mcp serve` gave it to its client's commands."""
+
+    def started(**_kwargs: object) -> None:
+        pytest.fail("the server started")
+
+    monkeypatch.setattr(ui_mcp_server, "MCPServer", started)
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    monkeypatch.chdir(checkout)
+    cfg = tmp_path / "serve.toml"
+    cfg.write_text(
+        f'[sandbox]\nisolation = "none"\nprotect_git = "{protect}"\n'
+        f'extra_write_paths = ["{repo / at}"]\n',
+        encoding="utf-8",
+    )
+    assert ui_mcp_server.run_server((cfg,)) == 2
+    captured = capsys.readouterr()
+    said = linked_worktree_env.refused(repo / at, repo / ".git")
+    assert (captured.out, captured.err) == ("", f"REFUSING: {said}\n")
 
 
 @pytest.mark.parametrize(

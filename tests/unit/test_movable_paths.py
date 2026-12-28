@@ -22,7 +22,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import exec_cmds
-from tests import link_env
+from tests import link_env, linked_worktree_env
 from tests.unit import test_skill_folders
 
 # Pytest keeps its files in the host's /tmp by default, which `partial` grants.
@@ -757,17 +757,39 @@ def test_a_write_grant_in_the_git_dir_of_the_repository_follows_protect_git(
         f"jailed commands can write in {git_dir}, the git dir of {_COVERED}, because of {grant}"
         f" ({key}). A command could change what git on this host reads there. Remove the entry."
     )
-    _follows_protect_git(key, grant, root, refused, warned)
     if kind != "linked worktree":
+        _follows_protect_git(key, grant, root, refused, warned)
         return
-    # With the git dir recorded, an entry of `sandbox` refuses for that under every word.
-    for word in ("on", "auto"):
-        cfg = _granting(key, grant, protect_git=word)
-        said = confine.config_refusal(cfg, "full", root, worktree_git_dir=git_dir)
-        if key == _KEY:
-            assert said is not None and "lies inside the repository git dir" in said
-        else:
-            assert said == (refused if word == "on" else None)
+    # An entry of `sandbox` refuses under every word, a server's grant follows the word.
+    server = {"auto": None, "off": None, "on": refused}
+    for word, said in server.items():
+        for recorded in (None, git_dir):
+            cfg = _granting(key, grant, protect_git=word)
+            found = confine.config_refusal(cfg, "full", root, worktree_git_dir=recorded)
+            assert found == (linked_worktree_env.refused(grant, git_dir) if key == _KEY else said)
+    if key != _KEY:
+        _follows_protect_git(key, grant, root, refused, warned)
+
+
+def test_a_rewritten_git_file_does_not_choose_the_git_dir_that_a_start_judges(
+    disk: pathlib.Path, repository: pathlib.Path
+) -> None:
+    """Commands can write the file at `partial`: a recorded git dir stands, whatever it names."""
+    checkout, git_dir, other = disk / "trees/one", repository / ".git", disk / "you/data"
+    checkout.parent.mkdir()
+    _git(repository, "worktree", "add", "-q", "--detach", str(checkout))
+    planted = disk / "planted"
+    planted.mkdir()
+    (planted / "commondir").write_text(f"{other}\n", encoding="utf-8")
+    (checkout / ".git").write_text(f"gitdir: {planted}\n", encoding="utf-8")
+    kept, named = git_dir / "objects", other / "keys"
+    # The one that the session recorded, then the one in the checkout's own record.
+    for recorded in (git_dir, None):
+        if recorded is None:
+            paths.write_git_exposure(checkout, paths.GitExposure("partial", git_dir))
+        for grant, said in ((kept, linked_worktree_env.refused(kept, git_dir)), (named, None)):
+            cfg = _cfg(extra_write_paths=[str(grant)])
+            assert confine.check_write_grants_outside_git_dir(cfg, checkout, recorded) == said
 
 
 def test_a_grant_that_covers_the_repository_is_named_before_those_in_a_linked_git_dir(

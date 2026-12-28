@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 import json
 import pathlib
 import shlex
+import sys
 from typing import Any
 
 import pytest
@@ -10,6 +12,7 @@ import pytest
 from agent6 import paths
 from agent6.sessions import manifest as sessions_manifest
 from agent6.ui.cli import entry
+from tests import jail_cases, linked_worktree_env
 from tests.unit import test_run_worktree as worktree_tests
 
 
@@ -101,27 +104,55 @@ def test_a_user_worktree_session_reads_git_but_cannot_write_metadata(
     assert hidden.read_text(encoding="utf-8") == "hidden-marker\n"
 
 
-@pytest.mark.needs_namespaces
-def test_a_write_grant_inside_the_git_dir_refuses_the_start(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("level", jail_cases.LOCAL)
+@pytest.mark.parametrize("at", [".git", ".git/objects"])
+def test_every_start_refuses_a_write_grant_in_the_git_dir(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    level: str,
+    at: str,
 ) -> None:
-    """The jail protects paths under the workspace only, so the start refuses the grant by name."""
-    repo = worktree_tests._repo(tmp_path, monkeypatch)
-    checkout = tmp_path / "user-worktree"
-    worktree_tests._git(repo, "worktree", "add", "--detach", str(checkout), "HEAD")
-    admin = repo / ".git" / "worktrees" / checkout.name
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config-home"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state-home"))
-    paths.global_config_dir().mkdir(parents=True)
-    config = worktree_tests._CONFIG.replace('isolation = "none"', 'isolation = "full"')
-    config = config.replace(
-        'run_commands = "deny"',
-        f'run_commands = "allow"\nnetwork = "session"\n'
-        f"extra_write_paths = [{json.dumps(str(admin))}]",
-    )
-    paths.global_config_path().write_text(config, encoding="utf-8")
+    """The jail protects paths under the workspace only, so each start refuses the grant by name.
+
+    `run` alone did. A command of `exec --new` wrote its marker in the repository's git dir.
+    """
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    monkeypatch.setenv("PROBE_KEY", "made up")
     monkeypatch.chdir(checkout)
     worktree_tests._script(monkeypatch)
-    assert entry.cli_main(["run", "--session-id", "jailed-linked-grant", "inspect git"]) == 2
-    err = capsys.readouterr().err
-    assert str(admin) in err and "inside the repository git dir" in err
+
+    def exits(*argv: str) -> tuple[int, str, str]:
+        ping = b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n'
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(ping)))
+        code = entry.cli_main([*argv])
+        return code, *capfd.readouterr()
+
+    def grants(entry_path: pathlib.Path, protect: str) -> tuple[str, ...]:
+        config = worktree_tests._CONFIG.replace('isolation = "none"', f'isolation = "{level}"')
+        config = config.replace(
+            'run_commands = "deny"',
+            f'run_commands = "allow"\nprotect_git = "{protect}"\n'
+            f"extra_write_paths = [{json.dumps(str(entry_path))}]",
+        )
+        paths.global_config_path().parent.mkdir(parents=True, exist_ok=True)
+        paths.global_config_path().write_text(config, encoding="utf-8")
+        marked = f"echo made >{shlex.quote(str(entry_path / 'marker'))}"
+        return "exec", "--new", "--", "/bin/sh", "-c", marked
+
+    said = f"REFUSING: {linked_worktree_env.refused(repo / at, repo / '.git')}\n"
+    for protect in ("auto", "off", "on"):
+        marking = grants(repo / at, protect)
+        assert exits(*marking) == (2, "", said), protect
+        assert exits("mcp", "serve") == (2, "", said), protect
+        assert exits("run", "inspect git") == (2, "", said), protect
+    assert not (repo / at / "marker").exists()
+    code, out, _err = exits("check", "sandbox")
+    lead = "[FAIL] sandbox.refusal: a run would refuse: "
+    assert code == 1 and said.replace("REFUSING: ", lead) in out.split("== summary ==")[1]
+    # Beside the git dir the same command runs, and the server answers.
+    (repo / "notes").mkdir()
+    assert exits(*grants(repo / "notes", "auto"))[0] == 0
+    assert (repo / "notes/marker").is_file()
+    code, out, _err = exits("mcp", "serve")
+    assert code == 0 and json.loads(out) == {"jsonrpc": "2.0", "id": 1, "result": {}}

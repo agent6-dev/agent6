@@ -17,6 +17,7 @@ import pytest
 
 from agent6.config import layer, write
 from agent6.ui.cli import mcp_add as cli_mcp_add
+from tests import linked_worktree_env
 
 # The interpreter a jailed probe can reach: the run's sandbox grants /usr,
 # not the venv (a server there needs `extra_read_paths`, which is the point).
@@ -131,6 +132,30 @@ def test_a_config_a_run_refuses_is_written_unprobed(
         f"not probed: a run would refuse: sandbox.{setting} = {value!r}" in capsys.readouterr().err
     )
     assert layer.load_effective(tmp_path).config.mcp.servers["browser"].enabled is True
+
+
+def test_a_write_grant_in_the_git_dir_of_a_linked_worktree_leaves_the_entry_unprobed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The add started the server under a config that a run refuses."""
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    monkeypatch.chdir(checkout)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    cfg = tmp_path / "cfg/agent6/config.toml"
+    cfg.parent.mkdir(parents=True)
+    entry = repo / ".git/objects"
+    cfg.write_text(
+        f'[sandbox]\nisolation = "none"\nextra_write_paths = ["{entry}"]\n', encoding="utf-8"
+    )
+
+    rc = cli_mcp_add.cmd_mcp_add(
+        "browser", command=_server_argv(), url="", token_env="", pass_env=[], to_repo=False
+    )
+
+    assert rc == 0
+    said = linked_worktree_env.refused(entry, repo / ".git")
+    warned = f"[agent6] WARNING: browser not probed: a run would refuse: {said}\n"
+    assert capsys.readouterr().err == warned
 
 
 def test_under_container_a_command_server_lands_unprobed_as_a_run_refuses_it(

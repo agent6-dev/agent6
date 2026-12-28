@@ -21,7 +21,7 @@ from agent6.config import model as config_model
 from agent6.machine import contracts, live_world
 from agent6.sandbox import jail, tool_paths
 from agent6.sessions import layout
-from tests import child_env
+from tests import child_env, linked_worktree_env
 from tests.unit import test_skill_folders
 
 # Pytest keeps its files in the host's /tmp by default, which `partial` grants.
@@ -371,6 +371,29 @@ def test_a_hidden_path_that_no_tool_state_is_given_alone_starts(
     _operator(f'[sandbox]\nisolation = "{level}"\nhide_paths = ["{entry}"]\n')
     assert _exit(machine) == (0, [])
     assert full
+
+
+@pytest.mark.parametrize("protect", ["auto", "off", "on"])
+def test_a_machine_in_a_linked_worktree_refuses_a_write_grant_in_the_git_dir(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    full: list[kinds.JailPolicy],
+    protect: str,
+) -> None:
+    """`agent6 run` refused the grant, and `machine run` gave it to each state."""
+    repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
+    machine = _bundle(checkout / "machines")
+    child_env.git(checkout, "add", "-A")
+    child_env.git(checkout, "commit", "-q", "-m", "machine")
+    monkeypatch.chdir(checkout)
+    grant = repo / ".git/objects"
+    _operator(
+        f'[sandbox]\nisolation = "full"\nprotect_git = "{protect}"\n'
+        f'extra_write_paths = ["{grant}"]\n'
+    )
+    said = linked_worktree_env.refused(grant, repo / ".git")
+    assert _exit(machine) == (2, [f"REFUSING: {said}"])
+    assert full == []
 
 
 _CLONING = """

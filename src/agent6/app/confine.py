@@ -1516,7 +1516,7 @@ def startup_refusal(
         cfg: The resolved config.
         isolation: The resolved isolation level.
         workspace: The workspace.
-        worktree_git_dir: The linked worktree's git dir, when present.
+        worktree_git_dir: The linked worktree's git dir, when the session recorded one.
         mcp_network: Include per-server network checks; MCP diagnostics report them separately.
         reporter: Receives the warning for a pack the checks set aside.
 
@@ -1550,7 +1550,7 @@ def config_refusal(
         cfg: The resolved config.
         isolation: The resolved isolation level.
         workspace: The workspace.
-        worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        worktree_git_dir: The linked worktree's git dir, when the session recorded one.
         mcp_network: Include each MCP server's network refusal; the MCP diagnostics leave
             it out, since they report that one per server.
         reporter: Receives the warning for a pack the checks set aside.
@@ -1595,29 +1595,29 @@ def config_refusal(
 def check_write_grants_outside_git_dir(
     cfg: config_model.Config, workspace: pathlib.Path, worktree_git_dir: pathlib.Path | None
 ) -> str | None:
-    """Return the refusal for a write grant at or inside the recorded git dir, else None.
+    """Return the refusal for a write grant at or inside a linked worktree's git dir, else None.
 
-    The jail protects paths under the workspace only, so a write grant inside the read-only
-    git dir would make that part of it writable.
+    The jail protects paths under the workspace only, so the grant would let commands write there.
+    A git dir found here serves this refusal alone: it grants no command a read.
 
     Args:
         cfg: The resolved config.
-        workspace: The workspace.
-        worktree_git_dir: The linked worktree's recorded git dir, when the run is in one.
+        workspace: The workspace, the linked worktree or a folder in it.
+        worktree_git_dir: The git dir the session recorded; None finds the checkout's.
 
     Returns:
-        The refusal naming the entry and the git dir, or None.
+        The refusal naming the entry and the git dir; None also outside a linked worktree.
     """
-    if worktree_git_dir is None:
+    git_dir = worktree_git_dir or paths.linked_worktree_git_dir(paths.checkout_root(workspace))
+    if git_dir is None:
         return None
-    git_dir = worktree_git_dir.resolve()
     key, grants = "sandbox.extra_write_paths", tools_policy.resolve_grants(cfg, workspace)
     for path, real in grants.write:
-        if real == git_dir or git_dir in real.parents:
+        if real.is_relative_to(git_dir.resolve()):
             return (
                 f"{key} entry {grants.configured(key, path)} lies inside the repository git dir"
-                f" {worktree_git_dir}, which this linked worktree's jail grants read-only;"
-                " remove the entry, or run from the repository itself."
+                f" {git_dir}, which commands in a linked worktree must not write; remove the"
+                " entry, or run from the repository itself."
             )
     return None
 
