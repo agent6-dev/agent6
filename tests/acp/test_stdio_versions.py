@@ -1106,8 +1106,12 @@ def test_a_lone_command_of_another_front_end_is_refused_at_every_prompt(
         errors = {word: editor.reply_to(prompt(word)).get("error", {}) for word in words}
         return {word: (error.get("code"), error.get("message")) for word, error in errors.items()}
 
-    def expected(surface: directive.Surface) -> dict[str, tuple[int, str]]:
-        offered = ", ".join(command.name for command in directive.commands_for(surface))
+    def expected(surface: directive.Surface, *, live: bool = False) -> dict[str, tuple[int, str]]:
+        offered = ", ".join(
+            command.name
+            for command in directive.commands_for(surface)
+            if live or command.name != "/background"
+        )
         why = "is neither a command nor an enabled skill here, so it was not sent"
         send = f"use {offered}, or add words to send it as text"
         return {word: (-32602, f"{word} {why}; {send}") for word in words}
@@ -1119,7 +1123,7 @@ def test_a_lone_command_of_another_front_end_is_refused_at_every_prompt(
     assert provider.asked.wait(_WAIT_S)
     during = refusals()
     if version == 2:
-        assert during == expected("acp")
+        assert during == expected("acp", live=True)
     else:
         assert {code for code, _why in during.values()} == {-32602}, "v1 takes no prompt in a run"
     provider.hold.set()
