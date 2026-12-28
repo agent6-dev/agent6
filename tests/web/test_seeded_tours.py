@@ -227,7 +227,9 @@ def test_recorded_task_tour_forks_the_reviewed_run(
         "",
     ]
     expect(page.locator(".card-head")).to_contain_text("forked from")
-    expect(page.locator(".card-conv")).to_contain_text("test_freezing")
+    expect(page.locator(".card-conv")).to_contain_text(
+        re.compile(r"Add a test for 32°F too\..*f_to_c\(32\), 0", re.DOTALL)
+    )
 
 
 def test_recorded_workflow_tour_ends_merged(

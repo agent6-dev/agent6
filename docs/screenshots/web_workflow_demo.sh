@@ -22,8 +22,8 @@ PROXY_PORT=8907
 WEB_PORT="${WEB_WORKFLOW_DEMO_PORT:-8991}"
 MODE=${1:-workflow}
 case "$MODE" in
-  workflow) REPO=acme-stats; TAPE=temps; PER_CONVERSATION=1 ;;
-  task) REPO=temperatures; TAPE=task; PER_CONVERSATION=0 ;;
+  workflow) REPO=acme-stats; TAPE=temps; PER_CONVERSATION=1; CHUNK_MS=250 ;;
+  task) REPO=temperatures; TAPE=task; PER_CONVERSATION=0; CHUNK_MS=350 ;;
   *) echo 'usage: web_workflow_demo.sh [workflow|task]' >&2; exit 2 ;;
 esac
 CASSETTE="$SS/seed/$TAPE-cassette.jsonl"
@@ -54,9 +54,10 @@ python3 -m docs.screenshots.workflow_repo "$PROXY_PORT" "$MODE"
 echo "web $MODE demo: REPLAY proxy on :$PROXY_PORT <- $CASSETTE"
 # One replay per conversation, so each child gets the whole cassette. 250ms
 # chunks keep a child working about 45s: long enough to be messaged before its
-# last turn and stopped on camera.
+# last turn and stopped on camera. 350ms chunks let the task tour send its follow-up before
+# the recorded read of the tests.
 AGENT6_PROXY_MODE=replay AGENT6_PROXY_CASSETTE="$CASSETTE" AGENT6_PROXY_PORT="$PROXY_PORT" \
-  AGENT6_PROXY_PER_CONVERSATION="$PER_CONVERSATION" AGENT6_PROXY_CHUNK_MS=250 python3 "$SS/llm_proxy.py" & PROXY_PID=$!
+  AGENT6_PROXY_PER_CONVERSATION="$PER_CONVERSATION" AGENT6_PROXY_CHUNK_MS="$CHUNK_MS" python3 "$SS/llm_proxy.py" & PROXY_PID=$!
 sleep 1
 
 echo "web $MODE demo: starting agent6 web on :$WEB_PORT"

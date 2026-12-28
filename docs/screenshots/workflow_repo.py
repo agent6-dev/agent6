@@ -50,12 +50,12 @@ verify.command = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", 
 [harness.parallel]
 judges = []
 
-[providers.{provider}]
+[providers.openrouter]
 backend = "openai"
 base_url = "http://127.0.0.1:{port}/api/v1"
 
 [models.default]
-model = "{provider}/{model}"
+model = "openrouter/moonshotai/{model}"
 """
 
 
@@ -76,12 +76,12 @@ def main(proxy_port: int, *, task: bool = False) -> None:
         (repo / "tests").mkdir(parents=True)
         _git(repo, "init", "--quiet")
         files.extend(["README.md", "tests/__init__.py"])
-        provider, model = "replay", "temperatures"
+        model = "kimi-k3"
     else:
         bundle = SEED / "stats-demo.bundle"
         subprocess.run(["git", "clone", "--quiet", str(bundle), str(repo)], check=True)
         _git(repo, "fetch", "--quiet", str(bundle), "+refs/agent6/*:refs/agent6/*")
-        provider, model = "openrouter", "moonshotai/kimi-k2.6"
+        model = "kimi-k2.6"
     _git(repo, "config", "user.name", "agent6 demo")
     _git(repo, "config", "user.email", "demo@agent6.dev")
     for name in files:
@@ -93,10 +93,10 @@ def main(proxy_port: int, *, task: bool = False) -> None:
         seed.main()
     config = paths.global_config_dir()
     config.mkdir(parents=True, exist_ok=True)
-    settings = CONFIG.format(port=proxy_port, provider=provider, model=model)
+    settings = CONFIG.format(port=proxy_port, model=model)
     (config / "config.toml").write_text(settings, encoding="utf-8")
     secrets = config / "secrets.toml"
-    secrets.write_text(f'[providers.{provider}]\napi_key = "unused-in-replay"\n', encoding="utf-8")
+    secrets.write_text('[providers.openrouter]\napi_key = "unused-in-replay"\n', encoding="utf-8")
     secrets.chmod(0o600)
 
 

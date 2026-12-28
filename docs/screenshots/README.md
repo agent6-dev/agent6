@@ -79,8 +79,7 @@ The cassette-backed demos run the real agent6 loop, tools, verification and comm
   OpenRouter needs a real key.
 - `replay` serves the committed cassette in order without a key; CI uses this mode.
 
-The task cassette holds scripted worker and session review replies recorded through the proxy on loopback (`replay/temperatures`).
-The other cassettes include streamed reasoning from live calls.
+The cassettes include streamed reasoning from live calls.
 The cassette and its seed repo are committed together because the recorded edits target that exact source.
 Re-record with `record` only when the run itself should change.
 The seeded TUI and web tours render saved sessions without running a model.

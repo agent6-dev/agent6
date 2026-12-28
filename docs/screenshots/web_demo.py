@@ -392,20 +392,22 @@ def drive_task(page: Page, base: str, t0: float) -> tuple[float, list[tuple[str,
     parts = [("Follow progress", ready)]
     page.wait_for_timeout(650)
     toast(page, "The test fails at 212°F")
-    conversation.filter(has_text="return (f - 32) * 5 / 9").first.wait_for(timeout=30000)
-    page.wait_for_timeout(1600)
+    page.wait_for_timeout(1000)
 
     parts.append(("Change direction", time.monotonic() - t0))
     follow_up = "Add a test for 32°F too."
     click(page, ".dock textarea", settle=200)
     page.keyboard.type(follow_up, delay=55)
+    move_to(page, ".dock button.send")
+    # The recorded run got the follow-up between its fix and its read of the tests.
+    conversation.filter(has_text="return (f - 32) * 5 / 9").first.wait_for(timeout=30000)
     with page.expect_response("**/steer") as sent:
         click(page, ".dock button.send", settle=600)
     assert sent.value.ok, sent.value.text()
     conversation.filter(has_text=follow_up).first.wait_for(timeout=30000)
     toast(page, "The run picks up your instruction at the next turn")
-    conversation.filter(has_text="test_freezing").first.wait_for(timeout=30000)
-    conversation.filter(has_text="All four tests pass").first.wait_for(timeout=30000)
+    conversation.filter(has_text="f_to_c(32), 0").first.wait_for(timeout=30000)
+    conversation.filter(has_text="All tests pass").first.wait_for(timeout=30000)
     page.locator(".card-head .v", has_text=re.compile("^passed")).first.wait_for(timeout=30000)
 
     def read_until(second: int, minimum_ms: int) -> None:
