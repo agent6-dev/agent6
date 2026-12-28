@@ -219,10 +219,7 @@ def test_an_installed_file_shares_nothing_with_the_workspace(
 def test_a_manifest_cannot_name_state_a_pack_never_carries(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A forged manifest listed `repo/worktrees/x/hook`, and `unpack` offered to install it.
-
-    `pack` leaves the sessions' worktrees, the locks and `pack-base.json` out of a pack.
-    """
+    """A forged manifest listed `repo/worktrees/x/hook`, and `unpack` offered to install it."""
     repo = _repo(tmp_path, monkeypatch)
     _forge(repo)
     hook = repo / ".agent6/repo/worktrees/x/hook"
@@ -234,7 +231,7 @@ def test_a_manifest_cannot_name_state_a_pack_never_carries(
     _terminal(monkeypatch)
 
     assert cli_entry.cli_main(["unpack", "--yes"]) == 2
-    assert "not locks, pack-base.json, worktrees" in capsys.readouterr().err
+    assert "not decisions.md, locks, pack-base.json, worktrees" in capsys.readouterr().err
     assert not (paths.state_dir(repo, allow_pack=True) / "worktrees").exists()
 
 
