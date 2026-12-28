@@ -111,6 +111,42 @@ def test_empty_findings_show_recorded_review_state(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(
+    ("tree", "blocks", "freshness"),
+    [("ht", 2, "current"), ("ht", 0, "current"), ("other", 2, "stale")],
+)
+def test_findings_and_receipt_compare_the_same_end_tree(
+    tmp_path: pathlib.Path, tree: str, blocks: int, freshness: str
+) -> None:
+    """Findings showed unknown even when the receipt could compare the recorded trees."""
+    saved = review_helpers.reviewed_session(tmp_path)
+    panel = json.loads(saved.logs_path.read_text())
+    if not blocks:
+        panel.update(findings=[], injected_finding_ids=[], blocking_model_count=0)
+    rows = [review_helpers.START, panel, {**review_helpers.END, "tree": tree}]
+    saved.logs_path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(saved.state_dir, tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await _open_findings(pilot)
+            summary = app.screen.query_one("#review-summary", widgets.Static)
+            await pilot.press("e")
+            await waits.mounted(pilot, review.ReceiptScreen)
+            receipt = _shown(app.screen.query_one("#receipt-summary", widgets.Static))
+            line = f"Review: complete · freshness: {freshness}"
+            assert line in receipt.splitlines()
+            assert _shown(summary) == f"Open: {blocks} block, 0 warn, 0 nit. {line}."
+
+            await pilot.press("escape")
+            with saved.logs_path.open("a", encoding="utf-8") as stream:
+                stream.write('{"type":"session.resume","execution_id":"next"}\n')
+            await pilot.press("r")
+            assert _shown(summary).endswith("Review: complete · freshness: unknown.")
+
+    asyncio.run(scenario())
+
+
 def test_the_findings_table_puts_open_blocks_first(tmp_path: pathlib.Path) -> None:
     """The table's first row, the one selected, was the first finding of the journal."""
     saved, order = review_helpers.shuffled_session(tmp_path)
@@ -151,7 +187,8 @@ def test_open_select_and_preview_recorded_trees(
     saved = review_helpers.reviewed_session(tmp_path)
     panel = json.loads(saved.logs_path.read_text())
     panel["target"].update(base_tree=base, head_tree=head)
-    saved.logs_path.write_text(json.dumps(panel) + "\n")
+    rows = [panel, {**review_helpers.END, "tree": head}]
+    saved.logs_path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     source.write_text("unreviewed workspace edit\n")
     before = git("status", "--porcelain")
 
@@ -172,6 +209,8 @@ def test_open_select_and_preview_recorded_trees(
             else:
                 await pilot.press("v")
             await waits.mounted(pilot, review.FindingsScreen)
+            header = _shown(app.screen.query_one("#review-summary", widgets.Static))
+            assert header.endswith("Review: complete · freshness: current.")
             table = app.screen.query_one("#findings", widgets.DataTable)
             assert table.row_count == 2
             assert "f1" in _shown(app.screen.query_one("#finding-detail", widgets.Static))

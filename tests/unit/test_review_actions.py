@@ -35,6 +35,47 @@ def test_cli_lists_line_evidence_without_lowering_severity(
     assert wire["findings"][2]["line_origin"]["kind"] == "changed"
 
 
+@pytest.mark.parametrize(
+    ("paths", "tree", "freshness", "anchor"),
+    [
+        ([], "ht", "current", "current"),
+        ([], "other", "stale", "outdated"),
+        (["parser.py"], "ht", "stale", "current"),
+    ],
+)
+def test_findings_json_compares_reused_review_with_the_whole_end_tree(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    paths: list[str],
+    tree: str,
+    freshness: str,
+    anchor: str,
+) -> None:
+    """A path-limited panel can anchor a finding without covering the whole run."""
+    monkeypatch.chdir(tmp_path)
+    saved = review_helpers.reviewed_session(tmp_path)
+    panel = json.loads(saved.logs_path.read_text())
+    panel["target"]["paths"] = paths
+    reused = {
+        "type": "review.reused",
+        "panel_id": "second",
+        "execution_id": "execution",
+        "reused_panel_id": "panel",
+        "target": panel["target"],
+    }
+    rows = [panel, reused, {**review_helpers.END, "tree": tree}]
+    saved.logs_path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    assert cli_entry.main(["sessions", "findings", saved.session_id, "--json"]) == 0
+    wire = json.loads(capsys.readouterr().out)
+    assert wire["freshness"] == freshness
+    assert wire["summary"] == f"reused · freshness: {freshness}"
+    assert wire["comparison"]["head_tree"] == tree
+    assert wire["comparison"]["paths"] == []
+    assert wire["findings"][0]["anchor_state"] == anchor
+
+
 def test_every_text_listing_puts_open_blocks_first(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

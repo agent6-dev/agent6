@@ -201,12 +201,6 @@ def read_receipt(session_dir: pathlib.Path, root: pathlib.Path) -> ReceiptView:
     notes.extend(fold.evidence_notes)
     if not fold.verifications and not fold.child_verification:
         notes.append("No verification recorded.")
-    review = fold.review
-    if fold.end_tree and fold.review.panels and fold.review.panels[-1].target:
-        target = fold.review.panels[-1].target
-        review = fold.review.for_comparison(
-            dataclasses.replace(target, head_tree=fold.end_tree, paths=())
-        )
     source_tip = fold.source_tip or (saved.merged.tip if saved.merged else None)
     return ReceiptView(
         session_dir.name,
@@ -215,7 +209,7 @@ def read_receipt(session_dir: pathlib.Path, root: pathlib.Path) -> ReceiptView:
         fold.end_tree or None,
         tuple(fold.verifications),
         fold.final_verify_id,
-        review,
+        fold.review_for_end_tree,
         revert_plan(root, saved.merged),
         tuple(notes),
         saved.merged,

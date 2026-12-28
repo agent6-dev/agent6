@@ -98,7 +98,7 @@ def read_review(session_dir: pathlib.Path) -> review.ReviewView:
         session_dir: The directory containing the session journal.
 
     Returns:
-        The session's review evidence.
+        The session's review evidence compared with the recorded end tree when available.
 
     Raises:
         ReviewActionError: The journal is missing or its review evidence is unreadable.
@@ -106,10 +106,10 @@ def read_review(session_dir: pathlib.Path) -> review.ReviewView:
     path = session_dir / layout.LOGS_NAME
     if not path.is_file():
         raise ReviewActionError("no session journal", 404)
-    view = session_log.scan_session_log(path).review
-    if view.read_failure:
-        raise ReviewActionError(f"cannot read review evidence: {view.read_failure}")
-    return view
+    scan = session_log.scan_session_log(path)
+    if scan.review.read_failure:
+        raise ReviewActionError(f"cannot read review evidence: {scan.review.read_failure}")
+    return scan.review_for_end_tree
 
 
 def findings_result(session_dir: pathlib.Path) -> results.FindingsResult:

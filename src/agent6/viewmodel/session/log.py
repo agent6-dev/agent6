@@ -160,6 +160,16 @@ class LogScan:
         return session_status.gate_word(self.verification, timed_out=self.verify_timeout_s > 0)
 
     @property
+    def review_for_end_tree(self) -> viewmodel_review.ReviewView:
+        """Compare the latest panel with the whole end tree when the journal records both."""
+        target = self.review.panels[-1].target if self.review.panels else None
+        if target is None or not self.end_tree:
+            return self.review
+        return self.review.for_comparison(
+            dataclasses.replace(target, head_tree=self.end_tree, paths=())
+        )
+
+    @property
     def usage_cell(self) -> str:
         """The session's cost as `usage_cell` spells it."""
         usage, account = self.budget.session, self.budget.account
