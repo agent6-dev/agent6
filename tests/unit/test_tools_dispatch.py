@@ -1573,8 +1573,13 @@ def test_agent6_docs_tool_lists_and_reads(tmp_path: pathlib.Path) -> None:
     assert "README" in listing["available"]
     doc = d.dispatch("agent6_docs", {"name": "CONFIG"}).to_wire()
     assert "content" in doc and len(doc["content"]) > 100
-    with pytest.raises(tool_errors.ToolError, match="unknown agent6 doc"):
-        d.dispatch("agent6_docs", {"name": "NOPE"})
+
+
+@pytest.mark.parametrize("name", ["AGENTS", "DECISIONS", "NOPE"])
+def test_agent6_docs_rejects_unknown_names(tmp_path: pathlib.Path, name: str) -> None:
+    d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
+    with pytest.raises(tool_errors.ToolError, match=f"unknown agent6 doc '{name}'"):
+        d.dispatch("agent6_docs", {"name": name})
 
 
 def _received_doc(

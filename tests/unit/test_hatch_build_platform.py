@@ -105,6 +105,8 @@ def _check_wheel(
     assert name.endswith(f"-{tag}.whl")
     with zipfile.ZipFile(pathlib.Path("dist") / name) as archive:
         files = archive.namelist()
+        assert "agent6/_docs/README.md" in files
+        assert not {"AGENTS.md", "DECISIONS.md"} & {pathlib.Path(f).name for f in files}
         metadata = archive.read(next(f for f in files if f.endswith(".dist-info/WHEEL"))).decode()
         assert f"Tag: {tag}" in metadata.splitlines()
         pure = "false" if binaries else "true"

@@ -76,7 +76,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - On the web Git page, `?path=<path>` opens a file's diff in a commit, a comparison or the working tree.
 - `agent6 sessions graph ID` shows a task's rationale when it differs from the title.
   `agent6 attach ID --json` includes `rationale` on each task.
-- `agent6_docs` serves the [glossary](docs/glossary.md) and [decision log](DECISIONS.md).
+- `agent6_docs` serves the [glossary](docs/glossary.md).
 - The [security page](docs/security.md#the-launchers-rules) states what the launcher guarantees when it plans a jail and what the proofs assume.
   The proofs check system paths against the launcher's bind list and assume the `any` loop only for the protected-path iterator.
 

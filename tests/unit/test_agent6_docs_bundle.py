@@ -12,7 +12,9 @@ import pathlib
 import re
 import tomllib
 
-from agent6.tools import schema
+import pytest
+
+from agent6.tools import docs_bundle, schema
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -20,6 +22,12 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
 def _bundled() -> dict[str, str]:
     data = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     return data["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+
+
+def _sdist_entries() -> list[str]:
+    data = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    carried = data["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
+    return [entry.removeprefix("/") for entry in carried]
 
 
 def test_every_bundled_doc_source_exists() -> None:
@@ -43,9 +51,7 @@ def test_the_sdist_carries_every_file_the_wheel_force_includes() -> None:
     Building both from the checkout never sees a file the sdist lacks: the wheel build from
     the sdist fails with "Forced include not found".
     """
-    data = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    carried = data["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
-    root_entries = [entry.removeprefix("/") for entry in carried]
+    root_entries = _sdist_entries()
     missing = [
         src
         for src in _bundled()
@@ -56,13 +62,23 @@ def test_the_sdist_carries_every_file_the_wheel_force_includes() -> None:
     assert not missing, f"force-included in the wheel but absent from the sdist: {missing}"
 
 
-def test_every_page_agents_md_names_ships_beside_it() -> None:
-    """The bundled AGENTS.md told its reader to read DECISIONS.md, which the wheel left out."""
-    agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    named = set(re.findall(r"`([\w/.-]+\.md)`", agents))
-    assert "DECISIONS.md" in named
-    missing = named - _bundled().keys()
-    assert not missing, f"AGENTS.md names pages the wheel lacks: {sorted(missing)}"
+def test_the_sdist_excludes_the_decision_log() -> None:
+    assert "DECISIONS.md" not in _sdist_entries()
+
+
+def test_the_wheel_maps_neither_development_page() -> None:
+    bundled = _bundled()
+    names = {pathlib.Path(path).name for path in (*bundled, *bundled.values())}
+    assert not names & {"AGENTS.md", "DECISIONS.md"}
+
+
+@pytest.mark.parametrize("name", ["AGENTS", "DECISIONS"])
+def test_checkout_does_not_serve_development_pages(name: str) -> None:
+    """The checkout has both files at its root, where the reader looks for README.md."""
+    assert (_ROOT / f"{name}.md").is_file()
+    assert name not in docs_bundle.list_agent6_docs()
+    assert docs_bundle.read_agent6_doc(name) is None
+    assert docs_bundle.read_agent6_doc(f"{name}.md") is None
 
 
 def test_the_advertised_docs_are_bundled() -> None:
@@ -79,8 +95,6 @@ def test_the_advertised_docs_are_bundled() -> None:
 
 def test_the_reader_serves_every_bundled_doc() -> None:
     """The reader's name list covers every bundled doc."""
-    from agent6.tools import docs_bundle
-
     bundled = {pathlib.Path(dest).name for dest in _bundled().values()}
     assert bundled == set(docs_bundle.AGENT6_DOC_FILES), (
         "bundle and reader disagree: only bundled"
@@ -94,8 +108,6 @@ def test_every_operator_facing_nav_page_is_servable() -> None:
 
     index.md (the home page) is not a name the reader carries.
     """
-    from agent6.tools import docs_bundle
-
     mkdocs = (_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     nav_pages = re.findall(r"^\s*-\s+.+:\s*(\S+\.md)\s*$", mkdocs, re.M)
     assert nav_pages
