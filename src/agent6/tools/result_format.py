@@ -145,8 +145,8 @@ def tool_result_fields(
         }
     if isinstance(result, results.ExecResult | results.MetricResult):
         return command_outcome(name, result)
-    if result.attachment is not None:
-        return {"attachment": result.attachment.metadata(), "head_tail": result.summary()}
+    if isinstance(result, results.ReadMediaResult):
+        return {"attachment": result.media.metadata(), "head_tail": result.summary()}
     if isinstance(result, results.ReadFileResult):
         head = "\n".join(result.content.splitlines()[:_READ_HEAD_LINES])
         return {

@@ -57,7 +57,7 @@ def pointer_tail(
                         content=elision.elision_placeholder(
                             item.for_call.name, item.for_call.input
                         ),
-                        attachment=None,
+                        attachments=(),
                     )
                     if isinstance(item, history.ToolResultItem) and item.for_call.name != "ask_user"
                     else item

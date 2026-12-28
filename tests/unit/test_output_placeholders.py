@@ -66,7 +66,7 @@ def _exchange(
     raw = json.dumps(result.to_wire() if result else {"content": text})
     stub = "Repeated." if repeat else None
     item = tool_effects.bounded_result(
-        assistant.tool_uses[0], raw, stub, None, result, result_fit.TOOL_RESULT_CAP, store
+        assistant.tool_uses[0], raw, stub, (), result, result_fit.TOOL_RESULT_CAP, store
     )
     conversation.results([item])
     return item

@@ -206,15 +206,11 @@ def message_chars(message: loop_conversation.Message) -> int:
             )
         return total
     return sum(
-        _result_chars(item)
+        item.context_chars
         if isinstance(item, loop_conversation.ToolResultItem)
         else len(item.text) + media.MEDIA_CONTEXT_CHARS * len(item.images)
         for item in message.items
     )
-
-
-def _result_chars(item: loop_conversation.ToolResultItem) -> int:
-    return len(item.content) + (media.MEDIA_CONTEXT_CHARS if item.attachment else 0)
 
 
 def tool_result_chars(
@@ -231,7 +227,7 @@ def tool_result_chars(
     """
     wanted = frozenset(ids) if ids is not None else None
     return sum(
-        _result_chars(item)
+        item.context_chars
         for message in conversation.messages
         if isinstance(message, loop_conversation.UserMessage)
         for item in message.items

@@ -12,7 +12,7 @@ import json
 import pathlib
 from typing import Any
 
-from agent6 import json_shape
+from agent6 import json_shape, media
 from agent6.prompts import notices
 from agent6.providers import provider_types
 
@@ -43,7 +43,7 @@ def tool_result_media(
 
     Args:
         block: The canonical tool result.
-        path: The source path from its paired tool call.
+        path: The source path or tool name from its paired tool call.
         responses: Use the Responses dialect instead of Chat Completions.
 
     Returns:
@@ -155,8 +155,9 @@ def anthropic_to_openai_messages(  # noqa: PLR0912
                 if not str(block.get("name") or "").strip():
                     dropped_tool_use_ids.add(str(block.get("id", "")))
                     continue
-                if json_shape.is_object(call_input := block.get("input")):
-                    paths[str(block.get("id", ""))] = str(call_input.get("path", ""))
+                paths[str(block.get("id", ""))] = media.tool_source(
+                    str(block["name"]), block.get("input")
+                )
                 tool_calls.append(
                     {
                         "id": str(block.get("id", "")),

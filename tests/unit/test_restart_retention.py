@@ -492,9 +492,7 @@ def _answers(
     for call, words in zip(calls, (first, second), strict=True):
         answer = results.AnswersResult(call.id, (words,))
         items.append(
-            tool_effects.bounded_result(
-                call, json.dumps(answer.to_wire()), None, None, answer, _CAP
-            )
+            tool_effects.bounded_result(call, json.dumps(answer.to_wire()), None, (), answer, _CAP)
         )
     conv.results(items)
     assert sum(item.unshown_answer is not None for item in items) == 1

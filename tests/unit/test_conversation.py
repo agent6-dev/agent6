@@ -478,7 +478,7 @@ def test_image_result_round_trip_preserves_pairing_text_and_pixels(media_type: s
     conv.results(
         [
             loop_conversation.ToolResultItem(
-                "t1", "image: page.png, 1 KiB", assistant.tool_uses[0], image
+                "t1", "image: page.png, 1 KiB", assistant.tool_uses[0], (image,)
             ),
             loop_conversation.ToolResultItem("t2", "text only", assistant.tool_uses[1]),
         ]
@@ -506,7 +506,7 @@ def test_image_result_round_trip_preserves_pairing_text_and_pixels(media_type: s
     last = restored.messages[-1]
     assert isinstance(last, loop_conversation.UserMessage)
     assert isinstance(last.items[0], loop_conversation.ToolResultItem)
-    assert last.items[0].attachment == image
+    assert last.items[0].attachments == (image,)
     assert restored.initiator == "agent"
 
 
@@ -519,7 +519,7 @@ def test_request_limits_keep_newest_media_and_leave_call_ids_intact() -> None:
         conv.results(
             [
                 loop_conversation.ToolResultItem(
-                    str(i), image.summary(), assistant.tool_uses[0], image
+                    str(i), image.summary(), assistant.tool_uses[0], (image,)
                 )
             ]
         )
@@ -541,7 +541,7 @@ def test_request_limits_keep_newest_media_and_leave_call_ids_intact() -> None:
         if isinstance(it, loop_conversation.ToolResultItem)
     ]
     assert [it.tool_use_id for it in items] == list("012345")
-    assert [it.attachment is not None for it in items] == [False, False, True, True, True, True]
+    assert [it.attachments != () for it in items] == [False, False, True, True, True, True]
 
 
 def test_an_image_no_request_held_reads_as_not_delivered() -> None:
@@ -551,7 +551,7 @@ def test_an_image_no_request_held_reads_as_not_delivered() -> None:
     images = [kinds.MediaAttachment(b"x", "image/png", f"{i}.png") for i in range(5)]
     conv.results(
         [
-            loop_conversation.ToolResultItem(use.id, image.summary(), use, image)
+            loop_conversation.ToolResultItem(use.id, image.summary(), use, (image,))
             for use, image in zip(reads.tool_uses, images, strict=True)
         ]
     )
@@ -566,8 +566,33 @@ def test_append_only_limit_refuses_the_new_image_without_changing_sent_results()
         message = conv.assistant([_tool_use_block(str(i), path=f"{i}.png")])
         image = kinds.MediaAttachment(b"x", "image/png", f"{i}.png")
         conv.results(
-            [loop_conversation.ToolResultItem(str(i), image.summary(), message.tool_uses[0], image)]
+            [
+                loop_conversation.ToolResultItem(
+                    str(i), image.summary(), message.tool_uses[0], (image,)
+                )
+            ]
         )
         refused = conv.limit_attachments(append_only=True)
         assert conv.to_wire()[:-2] == prefix
         assert [call_id for call_id, _ in refused] == (["4"] if i == 4 else [])
+
+
+def test_two_images_round_trip_under_one_tool_id() -> None:
+    """The tool name identifies a server image even if the call takes a path."""
+    conv = loop_conversation.Conversation()
+    name = "mcp__camera__snap"
+    (call,) = conv.assistant([_tool_use_block("shot", name, path="wrong")]).tool_uses
+    images = (
+        kinds.MediaAttachment(b"left", "image/png", name),
+        kinds.MediaAttachment(b"right", "image/jpeg", name),
+    )
+    item = loop_conversation.ToolResultItem(call.id, "both", call, images)
+    conv.results([item])
+    wire = conv.to_wire()
+    (result,) = wire[-1]["content"]
+    assert result["tool_use_id"] == call.id
+    assert result["content"] == [
+        {"type": "text", "text": "both"},
+        *map(loop_conversation.image_block, images),
+    ]
+    assert loop_conversation.Conversation.from_wire(wire).messages == conv.messages

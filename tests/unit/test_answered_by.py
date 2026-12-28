@@ -367,7 +367,7 @@ def _answered(words: str, answered_by: str, limit: int = 60_000) -> history.Conv
     (call,) = conv.assistant(reply.raw["content"]).tool_uses
     answer = results.AnswersResult("question-1", (words,), answered_by=answered_by)
     cap = dataclasses.replace(result_fit.TOOL_RESULT_CAP, limit=limit)
-    item = tool_effects.bounded_result(call, json.dumps(answer.to_wire()), None, None, answer, cap)
+    item = tool_effects.bounded_result(call, json.dumps(answer.to_wire()), None, (), answer, cap)
     conv.results([item])
     restart._reply(conv, "done")
     return conv

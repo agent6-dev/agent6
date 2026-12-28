@@ -30,9 +30,9 @@ class ToolResult(abc.ABC):
     __slots__ = ()
 
     @property
-    def attachment(self) -> kinds.MediaAttachment | None:
-        """The in-memory attachment, absent for text results."""
-        return None
+    def attachments(self) -> tuple[kinds.MediaAttachment, ...]:
+        """The attachments in delivery order, empty for text results."""
+        return ()
 
     @abc.abstractmethod
     def to_wire(self) -> dict[str, Any]:
@@ -176,9 +176,9 @@ class ReadMediaResult(ToolResult):
 
     @property
     @override
-    def attachment(self) -> kinds.MediaAttachment:
-        """The attachment delivered separately from the text result."""
-        return self.media
+    def attachments(self) -> tuple[kinds.MediaAttachment, ...]:
+        """The file delivered separately from the text result."""
+        return (self.media,)
 
     def to_wire(self) -> dict[str, Any]:
         """Return the one sentence the model reads; the journal keeps the metadata."""

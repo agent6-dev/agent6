@@ -1684,7 +1684,7 @@ depends_on = ["agent6.budget_usage", "agent6.errors", "agent6.evidence", "agent6
 
 [[modules]]
 path = "agent6.media"
-depends_on = ["agent6.json_input", "agent6.kinds", "agent6.prompts"]
+depends_on = ["agent6.json_input", "agent6.json_shape", "agent6.kinds", "agent6.prompts"]
 
 [[modules]]
 path = "agent6.sessions.objects"

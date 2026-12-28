@@ -9705,7 +9705,7 @@ def test_image_results_cap_the_text_but_keep_the_attachment_on_each_read() -> No
         turn = _turn(number=number, assistant=loop_conversation.AssistantMessage((), (tu,)))
         loop_tools.turn_dispatch_tools(wf, state, turn, turn_context.turn_context())
         item = turn.tool_results[0]
-        assert item.attachment is image
+        assert item.attachments == (image,)
         envelope = json.loads(item.content)
         assert envelope["_tool_result_truncated"] and envelope["tool"] == "read_file"
         assert ".png" in envelope["tail"]
@@ -9760,9 +9760,9 @@ def test_the_advice_for_a_fifth_image_holds_in_the_next_turn(
         return item
 
     refused = read("a", "b", "c", "d", "e")
-    assert refused.attachment is None and advice in refused.content
+    assert refused.attachments == () and advice in refused.content
     again = read("e")
-    assert (again.attachment is None) == append_only
+    assert (again.attachments == ()) == append_only
     assert (advice in again.content) == append_only
 
 
@@ -9789,7 +9789,7 @@ def test_media_recovery_updates_canonical_history_snapshot_and_execution_fact(
         conv.results(
             [
                 loop_conversation.ToolResultItem(
-                    tid, attachment.summary(), assistant.tool_uses[0], attachment
+                    tid, attachment.summary(), assistant.tool_uses[0], (attachment,)
                 )
             ]
         )
@@ -9863,7 +9863,7 @@ def test_media_recovery_is_one_shot_and_only_caches_unsupported() -> None:
                 "t",
                 "image",
                 assistant.tool_uses[0],
-                kinds.MediaAttachment(b"x", "image/png", "p.png"),
+                (kinds.MediaAttachment(b"x", "image/png", "p.png"),),
             )
         ]
     )

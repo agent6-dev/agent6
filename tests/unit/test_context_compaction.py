@@ -1045,15 +1045,20 @@ def test_compaction_elides_delivered_images_without_gisting_pixels(media_type: s
     """Image context is reserved separately, and only delivered images may be elided."""
     conv = loop_conversation.Conversation()
     image = kinds.MediaAttachment(b"pixels" * 20000, media_type, "page.png")
+    attachments = (image, image) if media_type == "image/png" else (image,)
     for tid in ("old", "fresh"):
         assistant = conv.assistant(
             [{"type": "tool_use", "id": tid, "name": "read_file", "input": {"path": "page.png"}}]
         )
         conv.results(
-            [loop_conversation.ToolResultItem(tid, image.summary(), assistant.tool_uses[0], image)]
+            [
+                loop_conversation.ToolResultItem(
+                    tid, image.summary(), assistant.tool_uses[0], attachments
+                )
+            ]
         )
     text_size = sum(len(c) for c in _result_contents(conv))
-    assert compaction_window.context_chars(conv) >= text_size + 2 * 6400
+    assert compaction_window.context_chars(conv) >= text_size + 2 * len(attachments) * 6400
     gister = mock.Mock()
     stats = compaction_rules.compact_old_tool_results(
         conv, max_total_bytes=100, keep_recent=0, gister=gister
@@ -1064,9 +1069,9 @@ def test_compaction_elides_delivered_images_without_gisting_pixels(media_type: s
         fresh, loop_conversation.UserMessage
     )
     assert isinstance(old.items[0], loop_conversation.ToolResultItem)
-    assert old.items[0].attachment is None and "page.png" in old.items[0].content
+    assert old.items[0].attachments == () and "page.png" in old.items[0].content
     assert isinstance(fresh.items[0], loop_conversation.ToolResultItem)
-    assert fresh.items[0].attachment is image
+    assert fresh.items[0].attachments == attachments
     gister.assert_not_called()
 
 

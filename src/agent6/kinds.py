@@ -138,7 +138,7 @@ class MediaAttachment:
     Attributes:
         data: The original bytes, excluded from diagnostic representations.
         media_type: One of the supported image or document media types.
-        source_path: The path requested by the tool call.
+        source_path: The file path or the name of the tool that supplied the media.
     """
 
     data: bytes = dataclasses.field(repr=False)

@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx2
 
-from agent6 import json_input, json_shape
+from agent6 import json_input, json_shape, media
 from agent6.providers import (
     openai_messages,
     openai_recovery,
@@ -197,7 +197,7 @@ def _content_items(
                 pending_reasoning.clear()
                 continue
             args = block.get("input")
-            paths[call_id] = str(args.get("path", "")) if json_shape.is_object(args) else ""
+            paths[call_id] = media.tool_source(str(block["name"]), args)
             emit(
                 {
                     "type": "function_call",

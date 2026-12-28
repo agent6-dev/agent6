@@ -152,7 +152,11 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
         )
         image = kinds.MediaAttachment(b"private pixels", "image/png", "page.png")
         conversation.results(
-            [loop_conversation.ToolResultItem("i1", image.summary(), assistant.tool_uses[0], image)]
+            [
+                loop_conversation.ToolResultItem(
+                    "i1", image.summary(), assistant.tool_uses[0], (image,)
+                )
+            ]
         )
     loop_resume.save_resume_snapshot(
         wf, state, conversation.to_wire(), next_turn=3, write_checkpoint=True
@@ -175,7 +179,7 @@ def test_save_snapshot_writes_per_turn_checkpoint(tmp_path: pathlib.Path, with_i
         last = restored.messages[-1]
         assert isinstance(last, loop_conversation.UserMessage)
         assert isinstance(last.items[0], loop_conversation.ToolResultItem)
-        assert last.items[0].attachment is None
+        assert last.items[0].attachments == ()
         assert "read_file" in last.items[0].content
     assert loaded.next_turn == 3
     assert loaded.head_sha == head

@@ -21,7 +21,7 @@ from agent6.harness import (
     tool_effects,
 )
 from agent6.sessions import journal_tools
-from agent6.tools import schema, tool_errors
+from agent6.tools import results, schema, tool_errors
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -112,7 +112,8 @@ def turn_dispatch_tools(
             loop_resume.mark_turn(harness, turn)
             continue
         served = None
-        result = attachment = None
+        result = None
+        attachments: tuple[kinds.MediaAttachment, ...] = ()
         try:
             if (refusal := turn.resp.refused.get(tu.id)) is not None:
                 # The provider's front-end refused the input; the same error is the result.
@@ -136,11 +137,12 @@ def turn_dispatch_tools(
                 # A child's prompt answered during the wait is in the operator's figure already.
                 asked_s = harness.dispatcher.operator_wait_s - asked_before
                 state.stagnation.background_wait_s += time.monotonic() - started - asked_s
-            attachment = result.attachment
-            if attachment is not None and (reason := media_budget.refusal(attachment)):
-                attachment = None
+            if isinstance(result, results.ReadMediaResult) and (
+                reason := media_budget.refusal(result.media)
+            ):
                 harness.emit(journal_tools.MediaRefused(provider_tool_call_id=tu.id, reason=reason))
                 raise tool_errors.ToolError(reason)
+            attachments = result.attachments
             wire_result = result.to_wire()
             if note := tool_effects.left_out_note(harness, turn, result):
                 wire_result["note"] = note
@@ -152,7 +154,7 @@ def turn_dispatch_tools(
             # A repeated call with an unchanged result serves a stub, so a re-read stays small.
             if (
                 not harness.parts.compaction.endpoint.clears_tool_results
-                and attachment is None
+                and not attachments
                 and state.spiral.stub_repeat(content, min_chars=DEDUPE_MIN_CHARS)
             ):
                 served = (
@@ -183,7 +185,7 @@ def turn_dispatch_tools(
                     tu,
                     content,
                     served,
-                    attachment,
+                    attachments,
                     result,
                     harness.parts.compaction.tool_result_cap,
                     harness.output_store,

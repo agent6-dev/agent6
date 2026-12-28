@@ -19,7 +19,7 @@ import pathlib
 import re
 from collections.abc import Sequence
 
-from agent6 import json_shape, media
+from agent6 import json_shape
 from agent6.harness import loop_conversation, result_fit
 from agent6.harness.compaction import elision as compaction_elision
 from agent6.providers import provider_types
@@ -109,7 +109,7 @@ def _tool_result_pointers(
         for item_idx, item in enumerate(message.items):
             if not isinstance(item, loop_conversation.ToolResultItem):
                 continue
-            size = len(item.content) + (media.MEDIA_CONTEXT_CHARS if item.attachment else 0)
+            size = item.context_chars
             pointers.append((message_idx, item_idx, size))
             total += size
     return pointers, total
@@ -142,7 +142,7 @@ def clearing(
         for item in message.items:
             if not isinstance(item, loop_conversation.ToolResultItem):
                 continue
-            size = len(item.content) + (media.MEDIA_CONTEXT_CHARS if item.attachment else 0)
+            size = item.context_chars
             kept += size
             if item.for_call.name != ASK_USER_TOOL:
                 clearable.append((item.tool_use_id, size))
@@ -377,7 +377,7 @@ def _dedupe_identical_results(
             or len(item.content) < _DEDUP_MIN_CHARS
             or _is_answer(item)
             or _protected_read(item, protect_paths)
-            or item.attachment is not None
+            or item.attachments
         ):
             continue
         call = item.for_call
@@ -484,7 +484,7 @@ class _Tier1Pass:
         newest_by_path: dict[str, tuple[int, int, int]] = {}
         for message_idx, item_idx, size in self.victims:
             item = self._item(message_idx, item_idx)
-            if item.attachment is not None:
+            if item.attachments:
                 continue
             call = item.for_call
             if call.name != "read_file" or not json_shape.is_object(call.input):
@@ -561,7 +561,7 @@ class _Tier1Pass:
                 self.gist_paths.append(str(call.input.get("path", "")))
             marker = files.render(placeholder)
             self.conversation.set_result_content(
-                message_idx, item_idx, marker, drop_attachment=True, outputs=files.refs
+                message_idx, item_idx, marker, attachments=(), outputs=files.refs
             )
             self.total -= size - len(marker)
             self.elided_calls.append(compaction_elision.call_label(call.name, call.input))

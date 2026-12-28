@@ -1591,7 +1591,7 @@ def _received_doc(
         call = loop_conversation.ToolUse(f"t{pages}", "agent6_docs", args)
         payload = json.dumps(result.to_wire(), ensure_ascii=False)
         received = json.loads(
-            tool_effects.bounded_result(call, payload, None, None, result, cap).content
+            tool_effects.bounded_result(call, payload, None, (), result, cap).content
         )
         text += received.get("content", "")
         args = received.get("read_on")
@@ -3100,8 +3100,7 @@ def test_media_inspection_uses_content_not_extension(
         (tmp_path / "wrong.txt").write_bytes(data)
         d = dispatch.ToolDispatcher(root=tmp_path, config=_config(tmp_path))
         result = d.dispatch("read_file", {"path": "wrong.txt"})
-        assert result.attachment is not None
-        attachment = result.attachment
+        (attachment,) = result.attachments
         assert attachment.data == data and attachment.source_path == "wrong.txt"
         assert result.to_wire() == {
             "content": f"{attachment.summary()}; the {attachment.modality} is attached below"
@@ -3145,7 +3144,7 @@ def test_media_reads_ignore_a_limit_and_refuse_a_later_page(tmp_path: pathlib.Pa
     with pytest.raises(tool_errors.ToolError, match="page of media"):
         d.dispatch("read_file", {"path": "p.pdf", "start_line": 2})
     delivered = d.dispatch("read_file", {"path": "p.pdf", "start_line": 1, "limit": 1})
-    assert delivered.attachment is not None and delivered.attachment.media_type == "application/pdf"
+    assert delivered.attachments[0].media_type == "application/pdf"
 
 
 @pytest.mark.parametrize(

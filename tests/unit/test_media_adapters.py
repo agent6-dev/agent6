@@ -51,13 +51,14 @@ def _provider(api: str) -> provider_calls.Provider:
 
 
 def _conversation_with_media(mime: str) -> loop_conversation.Conversation:
+    third = "mcp__camera__snap" if mime == "image/png" else "read_file"
     conv = loop_conversation.Conversation()
     conv.notice("inspect", origin="operator")
     conv.assistant(
         [
             {"type": "tool_use", "id": "a", "name": "read_file", "input": {"path": "dir/page"}},
             {"type": "tool_use", "id": "b", "name": "read_file", "input": {"path": "note.txt"}},
-            {"type": "tool_use", "id": "c", "name": "read_file", "input": {"path": "other"}},
+            {"type": "tool_use", "id": "c", "name": third, "input": {"path": "other"}},
         ]
     )
     assistant = conv.messages[-1]
@@ -68,9 +69,14 @@ def _conversation_with_media(mime: str) -> loop_conversation.Conversation:
                 call.id,
                 "result " + call.id,
                 call,
-                kinds.MediaAttachment(b"pixels" * 20, mime, str(call.input["path"]))
+                (
+                    kinds.MediaAttachment(b"pixels" * 20, mime, third),
+                    kinds.MediaAttachment(b"second", mime, third),
+                )
+                if call.name == "mcp__camera__snap"
+                else (kinds.MediaAttachment(b"pixels" * 20, mime, str(call.input["path"])),)
                 if mime and call.id != "b"
-                else None,
+                else (),
             )
             for call in assistant.tool_uses
         ]
@@ -105,8 +111,8 @@ def test_media_wire_bodies_and_attribution(
     conv = _conversation_with_media(mime)
     # One document per request; the second media result stays text-only for this case.
     if mime == "application/pdf":
-        conv.set_result_content(2, 2, "result c", drop_attachment=True)
-    canonical = conv.to_wire()
+        conv.set_result_content(2, 2, "result c", attachments=())
+    canonical = loop_conversation.Conversation.from_wire(conv.to_wire()).to_wire()
     captured: list[dict[str, Any]] = []
     facts: list[request_headers.RequestFacts] = []
 
@@ -139,7 +145,11 @@ def test_media_wire_bodies_and_attribution(
         return
     encoded = base64.b64encode(b"pixels" * 20).decode()
     parts: list[dict[str, Any]] = []
-    for call_id, path in [("a", "dir/page"), ("c", "other")]:
+    for call_id, path, data in [
+        ("a", "dir/page", encoded),
+        ("c", "mcp__camera__snap", encoded),
+        ("c", "mcp__camera__snap", base64.b64encode(b"second").decode()),
+    ]:
         if not mime or (mime == "application/pdf" and call_id == "c"):
             continue
         is_responses = api != "openai"
@@ -150,7 +160,7 @@ def test_media_wire_bodies_and_attribution(
                 "text": f'<harness topic="media">{kind} from tool call {call_id}: {path}</harness>',
             }
         )
-        url = f"data:{mime};base64,{encoded}"
+        url = f"data:{mime};base64,{data}"
         if kind == "image":
             parts.append(
                 {"type": "input_image", "image_url": url}
@@ -173,7 +183,7 @@ def test_media_wire_bodies_and_attribution(
                     {
                         "id": b["id"],
                         "type": "function",
-                        "function": {"name": "read_file", "arguments": json.dumps(b["input"])},
+                        "function": {"name": b["name"], "arguments": json.dumps(b["input"])},
                     }
                     for b in canonical[1]["content"]
                 ],
@@ -197,7 +207,7 @@ def test_media_wire_bodies_and_attribution(
                 {
                     "type": "function_call",
                     "call_id": b["id"],
-                    "name": "read_file",
+                    "name": b["name"],
                     "arguments": json.dumps(b["input"]),
                 }
                 for b in canonical[1]["content"]
@@ -301,6 +311,8 @@ def test_adapter_media_rejection_retries_text_only(
     assert not media.input_modalities(captured[1])
     assert "Cannot deliver" in json.dumps(captured[1])
     assert "dir/page" in json.dumps(captured[1])
+    if mime == "image/png":
+        assert "result c" in json.dumps(captured[1])
 
 
 def test_media_refusal_records_the_provider_tool_call_id(tmp_path: pathlib.Path) -> None:
@@ -312,8 +324,8 @@ def test_media_refusal_records_the_provider_tool_call_id(tmp_path: pathlib.Path)
     sink = event_log.EventSink(tmp_path / "logs.jsonl")
     assert recovery.replace(conversation, None, sink.emit)
     rows = [json.loads(line) for line in sink.path.read_text().splitlines()]
-    assert [row["type"] for row in rows] == ["media.refused"] * 2
-    assert [row.get("provider_tool_call_id") for row in rows] == ["a", "c"]
+    assert [row["type"] for row in rows] == ["media.refused"] * 3
+    assert [row.get("provider_tool_call_id") for row in rows] == ["a", "c", "c"]
     assert all("call_id" not in row for row in rows)
 
 

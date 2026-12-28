@@ -161,7 +161,7 @@ def test_resume_with_calls_pending_sends_the_same_request_and_helper_transcript(
                     "a", '{"status":"answered","answers":["yes"," no "]}', ask
                 ),
                 loop_conversation.ToolResultItem(
-                    "b", "page", read, kinds.MediaAttachment(b"pixels", "image/png", "a.png")
+                    "b", "page", read, (kinds.MediaAttachment(b"pixels", "image/png", "a.png"),)
                 ),
             ]
         )

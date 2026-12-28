@@ -708,7 +708,7 @@ def test_image_result_keeps_bytes_out_of_json_and_repr() -> None:
     """The model reads one sentence; the metadata and the bytes stay out of its JSON."""
     image = kinds.MediaAttachment(b"private pixels", "image/png", "page.png")
     result = results.ReadMediaResult(image)
-    assert result.attachment is image
+    assert result.attachments == (image,)
     assert image.byte_size == 14
     assert image.sha256 == hashlib.sha256(b"private pixels").hexdigest()
     assert "private pixels" not in repr(image)
@@ -721,7 +721,7 @@ def test_image_result_keeps_bytes_out_of_json_and_repr() -> None:
         "payload_omitted": True,
     }
     assert "private pixels" not in json.dumps(result.to_wire())
-    assert results.RawResult({"content": "text"}).attachment is None
+    assert results.RawResult({"content": "text"}).attachments == ()
 
 
 @pytest.mark.parametrize("media_type", ["text/plain", "image/svg+xml", "image/PNG", ""])
@@ -735,7 +735,7 @@ def test_pdf_uses_the_shared_attachment_shape() -> None:
     """PDF is one more media type with the same metadata-only result contract."""
     document = kinds.MediaAttachment(b"%PDF-1.7\nprivate", "application/pdf", "page.pdf")
     result = results.ReadMediaResult(document)
-    assert result.attachment is document
+    assert result.attachments == (document,)
     assert result.summary() == "document: page.pdf, 1 KiB"
     assert result.to_wire() == {
         "content": "document: page.pdf, 1 KiB; the document is attached below"

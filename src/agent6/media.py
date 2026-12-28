@@ -8,11 +8,18 @@ import hashlib
 import json
 from typing import Any, Literal, TypeIs
 
-from agent6 import json_input, kinds
+from agent6 import json_input, json_shape, kinds
 from agent6.prompts import notices
 
 # Anthropic vision guide: ~1,600 tokens per 1.15 MP image, at 4 chars/token; PDF is uncalibrated.
 MEDIA_CONTEXT_CHARS = 6_400
+
+
+def tool_source(name: str, arguments: object) -> str:
+    """Return the file path for a read, otherwise the tool name."""
+    if name == "read_file":
+        return str(arguments.get("path", "")) if json_shape.is_object(arguments) else ""
+    return name
 
 
 def _is_dict(value: object) -> TypeIs[dict[object, object]]:

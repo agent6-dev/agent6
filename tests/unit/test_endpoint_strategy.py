@@ -448,7 +448,7 @@ def test_rejected_sent_image_stays_in_the_prefix() -> None:
         [{"type": "tool_use", "name": "read_file", "id": "image", "input": {}}]
     ).tool_uses[0]
     image = kinds.MediaAttachment(b"x", "image/png", "page.png")
-    conv.results([loop_conversation.ToolResultItem(call.id, "image", call, image)])
+    conv.results([loop_conversation.ToolResultItem(call.id, "image", call, (image,))])
     conv.assistant(captured.SAMPLES["adopt-strict"]["messages"][1]["content"])
     last = conv.messages[-1]
     assert isinstance(last, loop_conversation.AssistantMessage)

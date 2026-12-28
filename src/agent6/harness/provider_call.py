@@ -225,32 +225,33 @@ class MediaRecovery:
                         conversation, mi, ii, why("image", ""), emit
                     )
                     continue
-                if item.attachment is None:
-                    continue
-                attachment = item.attachment
-                modality = attachment.modality
-                reason = why(modality, item.tool_use_id)
-                if not reason:
-                    continue
-                detail = _REFUSAL_DETAIL[reason].format(modality=modality)
-                refusal = (
-                    f"Cannot deliver {modality} {attachment.source_path!r} to "
-                    f"{self.capabilities.route.spec}: {detail}."
-                )
-                conversation.set_result_content(mi, ii, refusal, drop_attachment=True)
-                changed = True
-                if reason == "unsupported":
-                    self.unsupported.add(modality)
-                if emit is not None:
-                    emit(
-                        journal_tools.MediaRefused(
-                            provider_tool_call_id=item.tool_use_id,
-                            route=self.capabilities.route.spec,
-                            reason=reason,
-                            text=refusal,
-                            attachment=attachment.metadata(),
-                        )
+                refusals: dict[int, str] = {}
+                for i, attachment in enumerate(item.attachments):
+                    modality = attachment.modality
+                    reason = why(modality, item.tool_use_id)
+                    if not reason:
+                        continue
+                    detail = _REFUSAL_DETAIL[reason].format(modality=modality)
+                    refusal = (
+                        f"Cannot deliver {modality} {attachment.source_path!r} to "
+                        f"{self.capabilities.route.spec}: {detail}."
                     )
+                    refusals[i] = refusal
+                    if reason == "unsupported":
+                        self.unsupported.add(modality)
+                    if emit is not None:
+                        emit(
+                            journal_tools.MediaRefused(
+                                provider_tool_call_id=item.tool_use_id,
+                                route=self.capabilities.route.spec,
+                                reason=reason,
+                                text=refusal,
+                                attachment=attachment.metadata(),
+                            )
+                        )
+                if refusals:
+                    conversation.refuse_attachments(mi, ii, item, refusals)
+                    changed = True
         return changed
 
     def _refuse_operator_images(

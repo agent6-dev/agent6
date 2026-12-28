@@ -34,7 +34,7 @@ def bounded_result(
     call: loop_conversation.ToolUse,
     content: str,
     served: str | None,
-    attachment: kinds.MediaAttachment | None,
+    attachments: tuple[kinds.MediaAttachment, ...],
     result: results.ToolResult | None,
     cap: provider_types.ToolResultCap,
     store: result_fit.OutputStore = result_fit.NO_SESSION,
@@ -45,7 +45,7 @@ def bounded_result(
         call: The call the result answers.
         content: The serialized result or error.
         served: The text of a repeat stub, if any.
-        attachment: The accepted media, if any.
+        attachments: The accepted media, if any.
         result: The tool's typed result, if the call returned.
         cap: The bound on the text payload.
         store: Where a cut saves the text.
@@ -72,7 +72,7 @@ def bounded_result(
         and not result.answered_by
     ):
         answer = "\n".join(result.answers)
-    return loop_conversation.ToolResultItem(call.id, payload, call, attachment, answer, refs)
+    return loop_conversation.ToolResultItem(call.id, payload, call, attachments, answer, refs)
 
 
 def left_out_note(wf: loop.Harness, turn: loop_state.TurnState, result: results.ToolResult) -> str:

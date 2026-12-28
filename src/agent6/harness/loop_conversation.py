@@ -59,7 +59,7 @@ def image_block(image: kinds.MediaAttachment) -> dict[str, Any]:
         image: The media.
 
     Returns:
-        The block `read_file` results and operator messages share.
+        The block tool results and operator messages share.
     """
     return {
         "type": image.modality,
@@ -116,7 +116,7 @@ class ToolResultItem:
         content: The result text.
         for_call: The ToolUse it answers, paired at construction so compaction
             never rebuilds an id index; in-memory only.
-        attachment: The optional attachment, kept separately from the text.
+        attachments: The media in result order, kept separately from the text.
         unshown_answer: Operator words the tool payload cap or repeat stub omitted.
         outputs: Saved text the model can read again.
     """
@@ -124,9 +124,14 @@ class ToolResultItem:
     tool_use_id: str
     content: str
     for_call: ToolUse
-    attachment: kinds.MediaAttachment | None = None
+    attachments: tuple[kinds.MediaAttachment, ...] = ()
     unshown_answer: str | None = None
     outputs: tuple[session_outputs.OutputRef, ...] = ()
+
+    @property
+    def context_chars(self) -> int:
+        """The text size and the context reserved for every attachment."""
+        return len(self.content) + media.MEDIA_CONTEXT_CHARS * len(self.attachments)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -569,7 +574,7 @@ class Conversation:
         item_idx: int,
         content: str,
         *,
-        drop_attachment: bool = False,
+        attachments: tuple[kinds.MediaAttachment, ...] | None = None,
         outputs: tuple[session_outputs.OutputRef, ...] | None = None,
     ) -> None:
         """Rewrite one tool_result's content in place.
@@ -580,7 +585,7 @@ class Conversation:
             message_idx: The user message's index.
             item_idx: The result's index in the message.
             content: The new content.
-            drop_attachment: Remove the image when replacing it with a placeholder or refusal.
+            attachments: The remaining media, or None to keep all attachments.
             outputs: Saved texts the placeholder names, or None to keep the same references.
 
         Raises:
@@ -596,10 +601,25 @@ class Conversation:
         items[item_idx] = dataclasses.replace(
             item,
             content=content,
-            attachment=None if drop_attachment else item.attachment,
+            attachments=item.attachments if attachments is None else attachments,
             outputs=item.outputs if outputs is None else outputs,
         )
         self._messages[message_idx] = UserMessage(items=tuple(items))
+
+    def refuse_attachments(
+        self, message_idx: int, item_idx: int, item: ToolResultItem, refusals: dict[int, str]
+    ) -> None:
+        """Remove refused attachments without dropping other content.
+
+        Args:
+            message_idx: The user message's index.
+            item_idx: The result's index in the message.
+            item: The result to update.
+            refusals: Each refused attachment's index and reason.
+        """
+        content = refusals[0] if item.for_call.name == "read_file" else item.content
+        kept = tuple(a for i, a in enumerate(item.attachments) if i not in refusals)
+        self.set_result_content(message_idx, item_idx, content, attachments=kept)
 
     def drop_notice_images(
         self,
@@ -675,11 +695,15 @@ class Conversation:
                         mi, ii, lambda image, why=why: why if budget.refusal(image) else ""
                     )
                     refused.extend(("", line) for line in lines)
-                elif item.attachment is not None and (
-                    reason := budget.refusal(item.attachment, seen=mi < reply)
-                ):
-                    self.set_result_content(mi, ii, reason, drop_attachment=True)
-                    refused.append((item.tool_use_id, reason))
+                elif item.attachments:
+                    refusals = {
+                        i: reason
+                        for i, attachment in enumerate(item.attachments)
+                        if (reason := budget.refusal(attachment, seen=mi < reply))
+                    }
+                    if refusals:
+                        self.refuse_attachments(mi, ii, item, refusals)
+                        refused.extend((item.tool_use_id, reason) for reason in refusals.values())
         return tuple(refused)
 
     # ---- rolling cache breakpoints --------------------------------------
@@ -733,8 +757,11 @@ class Conversation:
                         "type": "tool_result",
                         "tool_use_id": item.tool_use_id,
                         "content": (
-                            [{"type": "text", "text": item.content}, image_block(item.attachment)]
-                            if item.attachment is not None
+                            [
+                                {"type": "text", "text": item.content},
+                                *map(image_block, item.attachments),
+                            ]
+                            if item.attachments
                             else item.content
                         ),
                     }
@@ -1026,14 +1053,14 @@ def _parse_user_block(
                 " the next open call"
             )
         call = pending.pop(0)
-        text, image = _parse_result_content(content, call)
-        return ToolResultItem(tool_use_id, text, call, image, answer, refs)
+        text, attachments = _parse_result_content(content, call)
+        return ToolResultItem(tool_use_id, text, call, attachments, answer, refs)
     raise ValueError(f"malformed conversation: {where} has unsupported type {block.get('type')!r}")
 
 
 def _parse_result_content(
     content: str | list[object], call: ToolUse
-) -> tuple[str, kinds.MediaAttachment | None]:
+) -> tuple[str, tuple[kinds.MediaAttachment, ...]]:
     """Parse text or a text-plus-media result at the wire boundary.
 
     Args:
@@ -1041,20 +1068,40 @@ def _parse_result_content(
         call: The answered tool call, carrying the source path.
 
     Returns:
-        The text and optional image.
+        The text and attachments in wire order.
 
     Raises:
         ValueError: The content is not a supported result shape.
     """
     if isinstance(content, str):
-        return content, None
+        return content, ()
     if (
-        len(content) != 2
+        len(content) < 2
         or not json_shape.is_object(text_block := content[0])
         or set(text_block) != {"type", "text"}
         or text_block["type"] != "text"
         or not isinstance(text := text_block["text"], str)
-        or not json_shape.is_object(media_block := content[1])
+    ):
+        raise ValueError("malformed conversation: not a text-plus-media tool_result")
+    path = media.tool_source(call.name, call.input)
+    return text, tuple(_parse_attachment(block, path) for block in content[1:])
+
+
+def _parse_attachment(media_block: object, path: str) -> kinds.MediaAttachment:
+    """Decode a tool result's image or document block.
+
+    Args:
+        media_block: The block that follows the text.
+        path: The file path or tool name.
+
+    Returns:
+        The decoded attachment.
+
+    Raises:
+        ValueError: The block, encoding or media type is invalid.
+    """
+    if (
+        not json_shape.is_object(media_block)
         or set(media_block) != {"type", "source"}
         or media_block["type"] not in ("image", "document")
     ):
@@ -1072,11 +1119,10 @@ def _parse_result_content(
         data = base64.b64decode(encoded, validate=True)
     except ValueError as exc:
         raise ValueError("malformed conversation: invalid media base64") from exc
-    path = str(call.input.get("path", "")) if json_shape.is_object(call.input) else ""
     attachment = kinds.MediaAttachment(data, media_type, path)
     if attachment.modality != media_block["type"]:
         raise ValueError("malformed conversation: media type disagrees with block type")
-    return text, attachment
+    return attachment
 
 
 def format_transcript_tail(

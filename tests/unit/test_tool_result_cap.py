@@ -40,7 +40,7 @@ def _bounded(
         content, typed = result, None
     else:
         content, typed = json.dumps(result.to_wire(), ensure_ascii=False), result
-    return tool_effects.bounded_result(call, content, None, None, typed, cap, _store(folder))
+    return tool_effects.bounded_result(call, content, None, (), typed, cap, _store(folder))
 
 
 @_each_cap

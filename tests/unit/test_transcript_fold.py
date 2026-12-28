@@ -1596,7 +1596,7 @@ def test_media_result_renders_metadata_on_shared_and_acp_surfaces() -> None:
 
     result = results.ReadMediaResult(kinds.MediaAttachment(b"x" * 2048, "image/png", "page.png"))
     tails = result_format.tool_result_fields("read_file", result)
-    assert tails["attachment"] == result.attachment.metadata()
+    assert tails["attachment"] == result.media.metadata()
     events = [
         {"type": "tool.call", "name": "read_file", "args_preview": {"path": "page.png"}},
         {
