@@ -40,6 +40,7 @@ _NON_CONFIG = {
     ("cli/live.py", "agent6.ui.tui"),
     ("cli/machine_cmds.py", "machine.asm.toml"),
     ("cli/watch.py", "machine.asm.toml"),
+    ("notify.py", "budget.turn"),
     ("telemetry/export.py", "agent6.export.scope"),
     ("telemetry/export.py", "agent6.repo"),
     ("telemetry/otlp.py", "agent6.telemetry"),
