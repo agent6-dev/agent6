@@ -1824,7 +1824,10 @@ def test_rejected_tool_emits_call_and_result_pair(tmp_path: pathlib.Path) -> Non
 def test_command_hand_back_distinguishes_operator_stop_from_checkin(
     tmp_path: pathlib.Path, reason: str, build_dispatcher: Callable[..., dispatch.ToolDispatcher]
 ) -> None:
-    """An operator-ended command must not reach the model or journal as a live background job."""
+    """An operator-ended command must not reach the model or journal as a live background job.
+
+    An urgent steer ends the wait too, and its command is one: the result names the move.
+    """
     import json
 
     from agent6.sessions import event_log, ipc, ipc_steer
@@ -1856,6 +1859,7 @@ def test_command_hand_back_distinguishes_operator_stop_from_checkin(
 
     session.read_background.side_effect = read_capture
     stopped = reason in ("stop now", "abort")
+    moved = reason == "now steer"
     duration = 8.0 if stopped else 10.0
 
     def run(
@@ -1875,8 +1879,8 @@ def test_command_hand_back_distinguishes_operator_stop_from_checkin(
         elif reason == "after turn":
             ipc.request_stop(session_dir, d.execution_id)
         elif reason in ("plain steer", "now steer"):
-            ipc_steer.submit_steer(session_dir, "inspect the output", now=reason == "now steer")
-        assert interrupted() is stopped
+            ipc_steer.submit_steer(session_dir, "inspect the output", now=moved)
+        assert interrupted() is (stopped or moved)
         return kinds.BackgroundHandoff(
             argv=argv,
             handle="42",
@@ -1916,6 +1920,7 @@ def test_command_hand_back_distinguishes_operator_stop_from_checkin(
             assert "stopped_by_operator" not in out
             assert out["returncode"] is None and out["still_running"] is True
             assert out["background_id"] == "bg1"
+            assert out.get("moved_by_operator", False) is moved
             assert command_result["background_id"] == "bg1"
             assert command_result["exit_code"] is None
             assert read["still_running"] is True
