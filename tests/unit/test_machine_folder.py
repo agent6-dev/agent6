@@ -765,6 +765,61 @@ def test_a_machine_that_clones_a_checkout_judges_the_git_dir_that_its_git_file_n
     ]
 
 
+@pytest.mark.usefixtures("home_outside_tmp")
+@pytest.mark.parametrize("mode", ["run", "read_only"])
+@pytest.mark.parametrize("reach", ["in the git dir", "around it", "moves the workspace"])
+def test_a_refused_grant_advises_off_where_it_starts_the_states_of_a_machine(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], reach: str, mode: str
+) -> None:
+    """For states in clones of a checkout with a separate git dir, the refusal left `off` out.
+
+    `off` starts them, since each clone has a `.git` directory. It starts no state that works in
+    the checkout itself.
+    """
+    ws = cloning.parent
+    you = ws.parent.parent
+    git_dir = you / "store/one.git"
+    git_dir.parent.mkdir()
+    child_env.git(ws, "init", "-q", "--separate-git-dir", str(git_dir))
+    if mode != "run":
+        _commit(cloning, mode)
+    grant = {"in the git dir": git_dir / "objects", "around it": git_dir.parent}.get(reach, you)
+    step = f"Grant the folders below {grant} that commands write"
+    if reach == "in the git dir":
+        step = "Remove the entry"
+    to_off = ", or set sandbox.protect_git = 'off' to let commands write .git"
+    for protect in ("auto", "on"):
+        _granting("full", protect, grant)
+        code, said = _exit(cloning)
+        assert (code, len(said), full) == (2, 1, [])
+        assert said[0].endswith(f". {step}{to_off if mode == 'run' else ''}."), said[0]
+        named = "that this machine's states clone" in said[0]
+        assert named is (mode == "run" and reach != "moves the workspace"), said[0]
+    _granting("full", "off", grant)
+    code, said = _exit(cloning, "")
+    # A state then ends either run: this process has no jail for agent6's git.
+    assert code == 1
+    assert not [line for line in said if line.startswith("REFUSING: ")]
+    no_worktree = f"jail unavailable: {ws / '.git'} is a file that names no linked worktree"
+    assert any(no_worktree in line for line in said) is (mode != "run"), said
+
+
+@pytest.mark.usefixtures("home_outside_tmp")
+def test_a_grant_that_the_machines_own_config_drops_does_not_refuse_its_start(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy]
+) -> None:
+    """The operator's own config is judged as for a session: clones change the words alone."""
+    ws = cloning.parent
+    dropped = "[config.sandbox]\nextra_write_paths = []\n\n[budget]"
+    cloning.write_text(
+        cloning.read_text(encoding="utf-8").replace("[budget]", dropped), encoding="utf-8"
+    )
+    child_env.git(ws, "commit", "-qam", "no grant")
+    _granting("full", "auto", ws.parent)
+    assert _exit(cloning) == (0, [])
+    assert full and not [policy for policy in full if ws.parent in policy.extra_rw_paths]
+
+
 @pytest.mark.parametrize("protect", ["on", "auto"])
 def test_a_machine_that_works_in_a_linked_worktree_is_not_judged_by_it(
     cloning_worktree: pathlib.Path, full: list[kinds.JailPolicy], protect: str

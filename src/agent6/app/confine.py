@@ -607,6 +607,8 @@ def check_protect_git_support(
     isolation: kinds.IsolationLevel,
     workspace: pathlib.Path,
     worktree_git_dir: pathlib.Path | None = None,
+    *,
+    cloned: bool = False,
 ) -> str | None:
     """Return the refusal when a grant defeats git protection or `on` lacks full isolation.
 
@@ -618,6 +620,10 @@ def check_protect_git_support(
         isolation: The resolved isolation level.
         workspace: The workspace.
         worktree_git_dir: The linked worktree's git dir, when the run is in one.
+        cloned: The commands work in clones of the workspace, as a machine's states can. A
+            grant on the repository then refuses in the words of `repository_refusal` for
+            what they clone, and both refusals keep the step to `off`: each clone has a
+            `.git` directory.
 
     Returns:
         The refusal for a movable workspace before one for a grant on the repository, or None.
@@ -628,13 +634,17 @@ def check_protect_git_support(
     if isolation == "full":
         moves = folder_moves(workspace.resolve(), jail_writes(cfg, workspace, worktree_git_dir))
         if not moves:
-            return repository_refusal(cfg, isolation, workspace, worktree_git_dir)
+            refusal = repository_refusal(cfg, isolation, workspace, worktree_git_dir)
+            if refusal is None or not cloned:
+                return refusal
+            # Refused as for a session, and said as for the clones, which start with `off`.
+            return repository_refusal(cfg, isolation, workspace, worktree_git_dir, cloned=True)
         folder, grant = moves[0]
         return (
             f"sandbox.protect_git = {cfg.sandbox.protect_git!r} requires a workspace that commands"
             f" cannot move, but {grant.key} entry {grant.path} holds it below a folder that"
             f" commands can rename: {folder}. Grant the folders below {grant.path} that commands"
-            f" write{_off_step(workspace)}."
+            f" write{_off_step(workspace, cloned=cloned)}."
         )
     if cfg.sandbox.protect_git != "on":
         return None
@@ -1616,6 +1626,7 @@ def startup_refusal(
     *,
     worktree_git_dir: pathlib.Path | None = None,
     mcp_network: bool = True,
+    cloned: bool = False,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> str | None:
     """Return the first network or config refusal a run applies before starting.
@@ -1626,6 +1637,7 @@ def startup_refusal(
         workspace: The workspace.
         worktree_git_dir: The linked worktree's git dir, when the session recorded one.
         mcp_network: Include per-server network checks; MCP diagnostics report them separately.
+        cloned: The commands work in clones of the workspace, as a machine's states can.
         reporter: Receives the warning for a pack the checks set aside.
 
     Returns:
@@ -1637,6 +1649,7 @@ def startup_refusal(
         workspace,
         worktree_git_dir=worktree_git_dir,
         mcp_network=mcp_network,
+        cloned=cloned,
         reporter=reporter,
     )
 
@@ -1648,6 +1661,7 @@ def config_refusal(
     *,
     worktree_git_dir: pathlib.Path | None = None,
     mcp_network: bool = True,
+    cloned: bool = False,
     reporter: app_reporter.Reporter = app_reporter.STDIO_REPORTER,
 ) -> str | None:
     """Return the first refusal for a config this host cannot honor, else None.
@@ -1661,6 +1675,7 @@ def config_refusal(
         worktree_git_dir: The linked worktree's git dir, when the session recorded one.
         mcp_network: Include each MCP server's network refusal; the MCP diagnostics leave
             it out, since they report that one per server.
+        cloned: The commands work in clones of the workspace, as a machine's states can.
         reporter: Receives the warning for a pack the checks set aside.
 
     Returns:
@@ -1686,7 +1701,9 @@ def config_refusal(
         lambda: check_write_grants_outside_git_dir(cfg, workspace, worktree_git_dir),
         lambda: check_workspace_outside_private_dirs(workspace),
         lambda: host_path.install_refusal(workspace),
-        lambda: check_protect_git_support(cfg, isolation, workspace, worktree_git_dir),
+        lambda: check_protect_git_support(
+            cfg, isolation, workspace, worktree_git_dir, cloned=cloned
+        ),
         lambda: check_protect_workspace_support(cfg, isolation),
         lambda: check_device_paths_support(cfg, isolation),
     )

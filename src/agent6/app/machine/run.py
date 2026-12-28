@@ -656,7 +656,9 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
         # Each config refuses as it would for a plain run with no MCP server: a machine starts none.
         for label, resolved in state_configs.labelled_configs(configs):
             judged = resolved.config.model_copy(update={"mcp": sandbox_config.MCPConfig()})
-            refusal = confine.startup_refusal(judged, resolved.isolation, cwd, reporter=reporter)
+            refusal = confine.startup_refusal(
+                judged, resolved.isolation, cwd, cloned=has_run_agent, reporter=reporter
+            )
             if refusal is not None:
                 reporter.refuse(f"{label}{refusal}")
                 return 2
