@@ -417,7 +417,11 @@ def test_the_run_prompt_states_no_route_off_the_box_under_the_session_network(
 
 def test_the_repository_and_recent_commits_are_a_snapshot(tmp_path: pathlib.Path) -> None:
     text = _run_prompt(tmp_path, config_model.Config(), "full")
-    seen = "<repo-priors>\nSeen at the first start and not read again since:\nRepository: branch="
+    seen = (
+        "<repo-priors>\n"
+        "Repository or directory, top-level names and recent commits, as seen at the\n"
+        "first start and not read again since:\nRepository: branch="
+    )
     assert seen in text
     assert "\nRecent commits:\n" in text
 

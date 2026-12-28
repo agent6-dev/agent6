@@ -15,6 +15,15 @@ from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import preview, repo_context
 from agent6.vcs.git import status_read
 
+_SEEN = (
+    "<repo-priors>\n"
+    "Repository or directory, top-level names and recent commits, as seen at the\n"
+    "first start and not read again since:\n"
+)
+_TOP_LEVEL = (
+    "Top-level (dot-prefixed entries and entries the workspace boundary withholds omitted): "
+)
+
 
 def _init_repo(root: pathlib.Path, files: dict[str, str]) -> None:
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
@@ -35,10 +44,9 @@ def test_the_system_prompt_names_no_folder_below_the_top_level(tmp_path: pathlib
     prompt = preview.system_prompt_for(config_model.Config(), tmp_path)
     assert "pkg/deep" not in prompt and "m.py" not in prompt
     assert (
-        "<repo-priors>\n"
-        "Seen at the first start and not read again since:\n"
+        f"{_SEEN}"
         f"Repository: branch={branch}, head={head[:12]}, files=2\n"
-        "Top-level (dot-prefixed entries omitted): pkg/, README.md\n"
+        f"{_TOP_LEVEL}pkg/, README.md\n"
         f"Recent commits:\n{head[:7]}"
     ) in prompt
 
@@ -51,7 +59,7 @@ def test_the_agents_md_that_a_resume_reads_again_follows_the_first_start(
     summary = repo_context.load_repo_summary(tmp_path)
     block = prompt_blocks.repo_priors_block(summary)
     first_start, _, after = block.partition(f"\nRecent commits:\n{summary.recent_log}\n\n")
-    assert "Seen at the first start and not read again since:\n" in first_start
+    assert first_start.startswith(f"{_SEEN}Repository: branch=")
     assert "AGENTS.md (project" not in first_start
     assert after.startswith("AGENTS.md (project conventions):\n")
     assert after.endswith("RULES\n\n\n</repo-priors>\n")
@@ -64,7 +72,7 @@ def test_repo_prior_labels_the_filtered_top_level_listing(tmp_path: pathlib.Path
     prompt = prompt_blocks.repo_priors_block(summary)
 
     assert summary.top_level == ("visible.txt",)
-    assert "Top-level (dot-prefixed entries omitted):" in prompt
+    assert f"\n{_TOP_LEVEL}visible.txt\n" in prompt
 
 
 @pytest.mark.parametrize("stem", ["entry-number-", "雪" * 8, "🌍" * 8])
@@ -80,7 +88,7 @@ def test_top_level_keeps_the_longest_whole_prefix(tmp_path: pathlib.Path, stem: 
 
     summary = repo_context.load_repo_summary(tmp_path, (str(hidden),))
     block = prompt_blocks.repo_priors_block(summary)
-    listing = block.split("Top-level (dot-prefixed entries omitted): ")[1].splitlines()[0]
+    listing = block.split(_TOP_LEVEL)[1].splitlines()[0]
     assert len(listing.encode()) <= 4096
     shown = len(summary.top_level)
     assert summary.top_level == names[:shown]
