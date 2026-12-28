@@ -149,9 +149,13 @@ def test_search_counts_admitted_tools_across_servers(
             tools = [t for t in toolset.tool_definitions(d, mcp=state) if t.name.startswith("mcp_")]
             assert [t.name for t in tools] == ["mcp_tool_search"]
             assert tools[0].description == (
-                "Load up to five MCP tool definitions for the next request. "
-                "An exact tool name comes first. Query words match names and descriptions "
-                "in any order, ignoring case. Tools by server:\n"
+                "Load up to five MCP tool definitions; each is offered from the next request on. "
+                "A query that is one tool's exact name loads that tool first. "
+                "A tool matches when its name and description together hold every query word, "
+                "in any order, ignoring case. "
+                "Other tools already loaded are skipped, so the same query loads the next matches. "
+                "Returns {loaded, more}: the names loaded and whether more match. "
+                "Tools by server:\n"
                 "a: mcp__a__extra\nz: " + ", ".join(sorted(names))
             )
             ipc_approvals.set_session_deny(tmp_path, "mcp.a")

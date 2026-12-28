@@ -729,9 +729,14 @@ class MCPSearchInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "mcp_tool_search"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        f"Load up to {_COUNTS[MCP_SEARCH_MAX]} MCP tool definitions for the next request. "
-        "An exact tool name comes first. Query words match names and descriptions "
-        "in any order, ignoring case. Tools by server:"
+        f"Load up to {_COUNTS[MCP_SEARCH_MAX]} MCP tool definitions; "
+        "each is offered from the next request on. "
+        "A query that is one tool's exact name loads that tool first. "
+        "A tool matches when its name and description together hold every query word, "
+        "in any order, ignoring case. "
+        "Other tools already loaded are skipped, so the same query loads the next matches. "
+        "Returns {loaded, more}: the names loaded and whether more match. "
+        "Tools by server:"
     )
 
     query: str
