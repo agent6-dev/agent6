@@ -49,6 +49,18 @@ def test_notify_failure_does_not_raise(
     assert "notify.on_event failed" in capsys.readouterr().err
 
 
+def test_only_terminal_events_silence_hook_stderr(
+    tmp_path: pathlib.Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A terminal hook cannot write over the dashboard, but a session hook keeps stderr."""
+    notify = surface_config.NotifyConfig(
+        on_event=("sh", "-c", 'echo "$AGENT6_NOTIFY_EVENT" >&2'), terminal_events=True
+    )
+    notify_hook.terminal(notify, "terminal.working", tmp_path, note=pytest.fail)
+    _end(notify, tmp_path)
+    assert capfd.readouterr().err == "session.stop\n"
+
+
 def test_both_callers_run_the_same_hook(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

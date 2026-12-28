@@ -50,6 +50,7 @@ def run_notify_hook(
             list(argv),
             stdin=subprocess.DEVNULL if background else None,
             stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL if background else None,
             env=env,
             start_new_session=background,
         ) as proc:
