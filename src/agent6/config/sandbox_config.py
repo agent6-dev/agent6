@@ -590,6 +590,7 @@ class MCPServerEntry(pydantic.BaseModel):
         ),
     )
     tools: Literal["all"] | validation.StrTuple = pydantic.Field(
+        json_schema_extra={"choice_meanings": {"all": "Offer every usable tool"}},
         default="all",
         description='Server tool names to offer, "all" for every usable tool or [] for none',
     )
