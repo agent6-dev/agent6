@@ -152,9 +152,10 @@ def toplevel(path: pathlib.Path) -> pathlib.Path | None:
 def separate_git_dir(checkout: pathlib.Path) -> pathlib.Path | None:
     """Return the git dir that a `.git` file names, or None when it names none."""
     try:
-        return pathlib.Path(os.fsdecode(helper.run(checkout, "common_dir", _BYTES))).resolve()
-    except helper.NotARepository:
+        git_dir = helper.run(checkout, "common_dir", _BYTES)
+    except errors.UnreadableRepositoryError:
         return None
+    return pathlib.Path(os.fsdecode(git_dir)).resolve()
 
 
 def porcelain_entries(path: pathlib.Path, *, ignored: bool = False) -> list[tuple[str, str]]:

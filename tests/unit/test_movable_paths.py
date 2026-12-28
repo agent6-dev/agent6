@@ -23,6 +23,7 @@ from agent6.sandbox import detect, tool_paths
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import exec_cmds
 from agent6.vcs.git import policy as git_policy
+from agent6.vcs.git import read as git_read
 from agent6.vcs.gitoxide import helper
 from tests import link_env, linked_worktree_env
 from tests.unit import test_skill_folders
@@ -1022,10 +1023,12 @@ def test_each_git_backend_finds_the_git_dir_that_a_git_file_names(
         pytest.skip("the agent6-gitoxide helper is not built")
     tree, git_dir = _apart(repository, disk, kind)
     with git_policy.use(git_policy.GitPolicy(backend=backend)):
+        assert git_read.separate_git_dir(tree) == git_dir
         said = confine.config_refusal(_granting(_KEY, git_dir, protect_git="on"), "full", tree)
         assert said == _within(_KEY, git_dir, git_dir, f"the git dir of {_COVERED}")[0]
         # A file that names no git dir leaves nothing to judge.
         (tree / ".git").write_text(f"gitdir: {disk / 'nowhere'}\n", encoding="utf-8")
+        assert git_read.separate_git_dir(tree) is None
         gone = _granting(_KEY, disk / "nowhere", protect_git="on")
         assert confine.config_refusal(gone, "full", tree) is None
 

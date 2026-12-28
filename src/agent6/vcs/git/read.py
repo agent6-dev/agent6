@@ -169,7 +169,7 @@ def separate_git_dir(checkout: pathlib.Path) -> pathlib.Path | None:
             worktree, `paths.linked_worktree_git_dir` has the answer.
 
     Returns:
-        The git dir, resolved.
+        The git dir, resolved. `gitoxide` opens the repository to tell: None also where it cannot.
 
     Raises:
         GitError: The backend could not read the checkout.
