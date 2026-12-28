@@ -15,8 +15,9 @@ from agent6.graph import models
 
 # Caps the tool descriptions quote, so the model and the handler read one number.
 IMAGE_MAX_SIDE = 8_000
-_COUNTS = ("zero", "one", "two", "three", "four")
+_COUNTS = ("zero", "one", "two", "three", "four", "five")
 LISTING_CAP = 1_000
+MCP_SEARCH_MAX = 5
 REGEX_QUERY_MAX = 1_000
 ROSTER_MAX = 40
 # In bytes of the JSON-escaped text; a test pins a full page under the smallest tool-result cap.
@@ -728,7 +729,7 @@ class MCPSearchInput(_ToolInput):
 
     TOOL_NAME: ClassVar[str] = "mcp_tool_search"
     TOOL_DESCRIPTION: ClassVar[str] = (
-        "Load up to five MCP tool definitions for the next request. "
+        f"Load up to {_COUNTS[MCP_SEARCH_MAX]} MCP tool definitions for the next request. "
         "An exact tool name comes first. Query words match names and descriptions "
         "in any order, ignoring case. Tools by server:"
     )
@@ -767,6 +768,7 @@ LOOP_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (
     DagListTasksInput,
     # Hidden by the dispatcher when no skill is installed or [skills].enabled is off.
     UseSkillInput,
+    # Offered only while more than `mcp.tool_search_threshold` MCP tools are admitted.
     MCPSearchInput,
 )
 

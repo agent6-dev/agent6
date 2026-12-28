@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from agent6.tools import dispatch
 
 NOT_OFFERED = "MCP tool not offered in this request"
-_LIMIT = 5
 
 
 class Identity(pydantic.BaseModel):
@@ -109,6 +108,8 @@ def mcp_tool_search(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.M
         text = f"{name} {live[key].description}".casefold()
         if all(word in text for word in words):
             matches.append(name)
-            if len(matches) > _LIMIT:
+            if len(matches) > schema.MCP_SEARCH_MAX:
                 break
-    return results.MCPSearchResult(tuple(matches[:_LIMIT]), more=len(matches) > _LIMIT)
+    return results.MCPSearchResult(
+        tuple(matches[: schema.MCP_SEARCH_MAX]), more=len(matches) > schema.MCP_SEARCH_MAX
+    )
