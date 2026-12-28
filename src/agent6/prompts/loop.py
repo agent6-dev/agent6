@@ -282,23 +282,25 @@ V2_STALE_GATE = """
 finish_session's stale_gate field records a replacement-gate proposal
 for the operator; the gate itself does not move."""
 
+# The finishes the gate returns, the same under `finish` and `turn`.
+_VERIFY_RETURNS = (
+    " While the gate has not passed on the current tree, finish_session returns"
+    " to you, at most {retries} time{plural}; after that the finish stands and the"
+    " run ends without a pass, unless finish_session returns for another reason."
+    " A gate the harness saw red on the untouched base returns no finish until it"
+    " has passed once."
+)
+
 # When the harness runs the gate, for the block above, by the role's `verify`; {retries} is
 # `[harness.verify].retries`.
 V2_VERIFY_RUNS = {
     "finish": (
         "The harness runs it when finish_session is called over a tree no"
-        " verify verdict covers. A red result attributable to this run returns"
-        " to you {retries} time{plural} with its output, then the run ends red"
-        " unless finish_session returns for another reason; a gate the harness saw"
-        " red on the untouched base is not returned until it has passed once."
+        " verify verdict covers." + _VERIFY_RETURNS
     ),
     "turn": (
         "The harness runs it over a tree no verdict covers: after a turn that edits"
-        " the tree, and when finish_session is called. A red finish attributable to"
-        " this run returns to you {retries} time{plural} with its output, then the"
-        " run ends red unless finish_session returns for another reason; a gate the"
-        " harness saw red on the untouched base is not returned until it has passed"
-        " once."
+        " the tree, and when finish_session is called." + _VERIFY_RETURNS
     ),
     "never": "The harness does not run it after a turn or when the run ends.",
 }
