@@ -23,12 +23,17 @@ from agent6.viewmodel import fork_history, listing
 from tests import child_env
 from tests.unit import test_driver_change as driver_change
 from tests.unit import test_operator_images as operator_images
+from tests.unit import test_run_from_session as run_from_session
 from tests.unit import test_session_role as roles
 from tests.unit.test_driver_change import endpoint  # noqa: F401  # fixture
 from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
 _OLD = "Inspect it"  # the task `driver_change.run` starts a session with
 _NEW = "Write the changelog"
+_PLAN = "source-plan-AAA111"  # the plan `_seed_source` writes, with the step `1. Do it.`
+_PLAN_WORDS = "Execute the prepared plan: source plan"  # the words of a run of that plan
+_PLAN_BLOCK = f'<plan id="{_PLAN}">\n# Plan: source plan\n\n1. Do it.\n\n</plan>'
+_SEED = "source-run-AAA111"
 
 
 def _undo(repo: pathlib.Path, session_id: str, text: str) -> str:  # noqa: F811
@@ -40,22 +45,40 @@ def _undo(repo: pathlib.Path, session_id: str, text: str) -> str:  # noqa: F811
     return fork
 
 
+def _first_request(endpoint: driver_change.Endpoint, *argv: str) -> dict[str, Any]:  # noqa: F811
+    """Run a command and return the first request that it sends."""
+    endpoint.calls.clear()
+    roles.cli(*argv)
+    return endpoint.calls[0]
+
+
+def _undone_start(
+    endpoint: driver_change.Endpoint,  # noqa: F811
+    repo: pathlib.Path,  # noqa: F811
+    words: str,
+    command: str,
+    *argv: str,
+) -> tuple[dict[str, Any], str]:
+    """Start `s-AAAAAA`, take `words` back after two turns; return its first request, the fork."""
+    endpoint.script.append(lambda _request: driver_change._CONTINUE)
+    first = _first_request(endpoint, command, "--session-id", "s-AAAAAA", *argv)
+    return first, _undo(repo, "s-AAAAAA", words)
+
+
 def _undone_opening(
     endpoint: driver_change.Endpoint,  # noqa: F811
     repo: pathlib.Path,  # noqa: F811
     *argv: str,
 ) -> str:
     """Run a session of two turns, take its only message back and return the fork's id."""
-    endpoint.script.append(lambda _request: driver_change._CONTINUE)
-    driver_change.run("s-AAAAAA", *argv)
-    return _undo(repo, "s-AAAAAA", _OLD)
+    return _undone_start(endpoint, repo, _OLD, "run", *argv, _OLD)[1]
 
 
-def _first_request(endpoint: driver_change.Endpoint, *argv: str) -> dict[str, Any]:  # noqa: F811
-    """Run a command and return the first request that it sends."""
-    endpoint.calls.clear()
-    roles.cli(*argv)
-    return endpoint.calls[0]
+def _install_tidy_skill() -> None:
+    """Install the skill `tidy`, which `--skill tidy` puts before the words."""
+    skill = paths.data_dir() / "skills" / "tidy" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: tidy\ndescription: Use when testing.\n---\n\nTidy up.\n")
 
 
 def _said(request: dict[str, Any]) -> str:
@@ -199,9 +222,7 @@ def test_what_the_first_start_was_given_stays_with_the_new_text(
     repo: pathlib.Path,  # noqa: F811
 ) -> None:
     """The words change; the skill block before them and the pins do not."""
-    skill = paths.data_dir() / "skills" / "tidy" / "SKILL.md"
-    skill.parent.mkdir(parents=True)
-    skill.write_text("---\nname: tidy\ndescription: Use when testing.\n---\n\nTidy up.\n")
+    _install_tidy_skill()
     given = ("--skill", "tidy", "--pin", "Keep it short")
     fork = _undone_opening(endpoint, repo, *given)
 
@@ -214,6 +235,70 @@ def test_what_the_first_start_was_given_stays_with_the_new_text(
     assert "Keep it short" in said and _OLD not in json.dumps(request)
     assert (roles.record(fork).user_task, _task_titles(fork)) == (_NEW, [_NEW])
     assert [row["user_task"] for row in _starts(fork)] == [_NEW]
+
+
+@pytest.mark.parametrize(
+    ("start", "words", "resent", "kept"),
+    [
+        (("run", "--from", _PLAN), _PLAN_WORDS, _PLAN_WORDS, (_PLAN_BLOCK,)),
+        (
+            ("run", "--from", _PLAN, "--skill", "tidy"),
+            _PLAN_WORDS,
+            _NEW,
+            ('<skill name="tidy">', f"\n---\n\n{_NEW}\n\n{_PLAN_BLOCK}"),
+        ),
+        (
+            ("run", "--from", _SEED, "--skill", "tidy", _OLD),
+            _OLD,
+            _NEW,
+            (f'<prior-run id="{_SEED}">', '<skill name="tidy">', f"\n---\n\n{_NEW}\n\n"),
+        ),
+        (
+            ("ask", "--from", _SEED, "--file", "README.md", _OLD),
+            _OLD,
+            _NEW,
+            (f'<prior-run id="{_SEED}">', f'<file path="README.md">\nbase\n\n</file>\n\n{_NEW}'),
+        ),
+    ],
+    ids=["a plan", "a skill and a plan", "a seed and a skill", "a seed and a file"],
+)
+def test_each_shape_of_a_first_task_keeps_what_stands_around_its_words(
+    endpoint: driver_change.Endpoint,  # noqa: F811
+    repo: pathlib.Path,  # noqa: F811
+    start: tuple[str, ...],
+    words: str,
+    resent: str,
+    kept: tuple[str, ...],
+) -> None:
+    """A plan stands after the words that run it: the new text lost it, and the skill too."""
+    run_from_session._seed_source(repo, "plans", _PLAN)
+    run_from_session._seed_source(repo, "runs", _SEED)
+    _install_tidy_skill()
+    first, fork = _undone_start(endpoint, repo, words, *start)
+    assert _said(first).count(words) == 1
+
+    said = _said(_first_request(endpoint, "resume", fork, "--steer", resent))
+
+    assert [text for text in kept if text not in said] == []
+    # The first start's words are gone and nothing else of its first message is.
+    assert said == _said(first).replace(words, resent)
+    assert roles.record(fork, start[0]).user_task == resent
+
+
+def test_words_that_also_stand_in_the_plan_change_before_it_only(
+    endpoint: driver_change.Endpoint,  # noqa: F811
+    repo: pathlib.Path,  # noqa: F811
+) -> None:
+    """The last place the words stand is the plan's step `1. Do it.`, which a text must not edit."""
+    run_from_session._seed_source(repo, "plans", _PLAN)
+    _first, fork = _undone_start(endpoint, repo, _PLAN_WORDS, "run", "--from", _PLAN)
+    endpoint.script.append(lambda _request: driver_change._CONTINUE)
+    assert roles.cli("resume", fork, "--steer", "Do it.") == 0
+    again = _undo(repo, fork, "Do it.")
+
+    said = _said(_first_request(endpoint, "resume", again, "--steer", _NEW))
+
+    assert said.startswith(f"TASK:\n{_NEW}\n\n{_PLAN_BLOCK}\n\n")
 
 
 @pytest.mark.parametrize("with_image", [True, False])

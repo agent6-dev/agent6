@@ -451,7 +451,8 @@ def new_opening(
 ) -> str | None:
     """Return the task of a session whose first message `/undo` took back, once a text replaces it.
 
-    What the first start put before its words (a skill, a seed, a file) stays before the new ones.
+    What the first start put around its words stays around the new ones: a skill, a seed or a
+    file before them, the plan to execute after them.
 
     Args:
         target: The session.
@@ -475,7 +476,12 @@ def new_opening(
         return None
     composed = snapshot.original_task
     words = snapshot.operator_task or task_text.operator_task_text(composed)
-    return composed.removesuffix(words) + steer if composed.endswith(words) else steer
+    if composed.endswith(words):
+        return composed.removesuffix(words) + steer
+    # `from_plan_task` puts the plan after the words of a run that typed none.
+    plan = "\n\n<plan id="
+    before, found, rest = composed.partition(words + plan)
+    return before + steer + plan + rest if found else steer
 
 
 def drop_opening(target: ResumeTarget, steer: str) -> None:
