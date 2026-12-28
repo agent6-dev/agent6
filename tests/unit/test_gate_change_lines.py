@@ -12,7 +12,7 @@ import pytest
 
 from agent6 import paths
 from agent6.app import execution_harness
-from agent6.sessions import journal, journal_gates
+from agent6.sessions import event_log, journal, journal_gates
 from agent6.viewmodel import transcript
 from tests.unit import test_driver_change as drivers
 from tests.unit import test_session_role as roles
@@ -22,7 +22,7 @@ from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
 def _row(event: journal.Event) -> dict[str, Any]:
     """Return an event as its journal row."""
-    return {"type": event.TYPE, **event.model_dump(mode="json")}
+    return {"type": event.TYPE, **event.model_dump(mode="json", exclude_unset=True)}
 
 
 def _shown(row: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -38,16 +38,16 @@ def _shown(row: dict[str, Any]) -> tuple[list[str], list[str]]:
     ("event", "line"),
     [
         (
-            journal_gates.VerifyInferred(
-                command=["sh", "verify.sh", "a b"], source="verify.sh", adopted_at=3
+            journal_gates.VerifyResolved(
+                command=["sh", "verify.sh", "a b"], source="verify.sh", turn=3
             ),
             "verify gate adopted from verify.sh: sh verify.sh 'a b'",
         ),
         (
-            journal_gates.VerifyInferred(
+            journal_gates.VerifyResolved(
                 command=[],
                 source="unadopted",
-                adopted_at=4,
+                turn=4,
                 dropped=["pytest", "-q"],
                 why="pytest is not installed",
             ),
@@ -77,13 +77,13 @@ def test_a_change_of_the_gate_is_one_line_on_every_surface(event: journal.Event,
     assert _shown(_row(event)) == ([line], [f"[agent6] {line}"])
 
 
-def test_a_dropped_row_of_an_older_journal_reads_without_its_command() -> None:
-    """A row written before the two fields holds neither the argv nor the reason."""
+def test_a_drop_without_details_prints_only_the_warning() -> None:
+    """The argv and reason are optional on a gate resolution."""
     row: dict[str, Any] = {
-        "type": "verify.inferred",
+        "type": "verify.resolved",
         "command": [],
         "source": "unadopted",
-        "adopted_at": 4,
+        "turn": 4,
     }
     line = "WARNING: verify gate dropped"
     assert _shown(row) == ([line], [f"[agent6] {line}"])
@@ -92,8 +92,9 @@ def test_a_dropped_row_of_an_older_journal_reads_without_its_command() -> None:
 def test_the_gate_of_a_start_prints_no_line() -> None:
     """An inferred gate without a turn is the start's, which the settings line shows."""
     for event in (
-        journal_gates.VerifyInferred(command=["pytest"], source="AGENTS.md"),
-        journal_gates.VerifyInferred(command=[], source="disabled"),
+        journal_gates.VerifyResolved(command=["pytest"], source="AGENTS.md"),
+        journal_gates.VerifyResolved(command=[], source="disabled"),
+        journal_gates.VerifyResolved(command=[], source="none"),
     ):
         assert _shown(_row(event)) == ([], [])
 
@@ -114,6 +115,10 @@ def _configure(endpoint: Endpoint, command: str | None) -> None:  # noqa: F811
 
 def _creates(path: str, text: str) -> _STEP:
     return ("apply_edit", {"path": path, "new_string": text})
+
+
+def _resolutions() -> list[dict[str, Any]]:
+    return [event_log.payload(row) for row in drivers.journal() if row["type"] == "verify.resolved"]
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> tuple[list[str], list[str]]:
@@ -142,6 +147,10 @@ def test_a_run_that_writes_its_gate_says_that_it_adopted_it(
     step = _creates("AGENTS.md", _GATE.format("true"))
     endpoint.script.extend([lambda _r: step, lambda _r: ("read_file", {"path": "."})])
     drivers.run()
+    assert _resolutions() == [
+        {"command": [], "source": "none"},
+        {"command": ["true"], "source": "AGENTS.md", "turn": 1},
+    ]
     _agree(_lines(capsys), "verify gate adopted from AGENTS.md: true")
 
 
@@ -161,6 +170,7 @@ def test_a_resume_with_another_gate_says_what_changed(
         roles.cli("resume", "s-AAAAAA", "--steer", "Go on")
         markers, printed = _lines(capsys)
         _agree((markers[-1:], printed), line)
+    assert _resolutions() == [{"command": [], "source": "disabled"}]
 
 
 def test_a_start_with_an_inferred_gate_prints_none_of_the_lines(
@@ -173,6 +183,6 @@ def test_a_start_with_an_inferred_gate_prints_none_of_the_lines(
     for argv in (["add", "AGENTS.md"], ["commit", "-qm", "gate"]):
         subprocess.run(["git", *argv], check=True)
     drivers.run()
-    assert any(row["type"] == "verify.inferred" for row in drivers.journal())
+    assert _resolutions() == [{"command": ["true"], "source": "AGENTS.md"}]
     markers, printed = _lines(capsys)
     assert (markers, printed) == ([], [])

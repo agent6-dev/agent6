@@ -28,8 +28,8 @@ ROWS: tuple[tuple[dict[str, Any], str], ...] = (
     ),
     (
         {
-            "type": "verify.inferred",
-            "adopted_at": 2,
+            "type": "verify.resolved",
+            "turn": 2,
             "source": "AGENTS.md",
             "command": ["make", "test"],
         },
@@ -37,9 +37,10 @@ ROWS: tuple[tuple[dict[str, Any], str], ...] = (
     ),
     (
         {
-            "type": "verify.inferred",
-            "adopted_at": 3,
-            "command": None,
+            "type": "verify.resolved",
+            "turn": 3,
+            "source": "unadopted",
+            "command": [],
             "dropped": ["make", "test"],
             "why": "it cannot run",
         },

@@ -1468,22 +1468,22 @@ Shared fields: `verify_id` (optional), `execution_id` (optional), `target_id` (o
 - `stderr_truncated` (`bool, optional`): Whether standard-error capture was truncated; null when unknown.
 - `baseline` (`bool`): Whether the attempt measured the baseline tree.
 
-### verify.inferred
-The verify command was inferred, restored, adopted or disabled.
-
-Shared fields: `source`.
-
-- `command` (`list`): Resolved verify argv; empty when no command is adopted.
-- `adopted_at` (`int, optional`): Turn where the gate was adopted, restored or dropped.
-- `dropped` (`list, optional`): The argv of a gate that was dropped; empty for any other row.
-- `why` (`str, optional`): Why the gate was dropped.
-
 ### verify.requested
 The harness requested verification.
 
 Shared fields: `turn`.
 
 - `reason` (`str`): Why the harness requested verification.
+
+### verify.resolved
+The verify command was inferred, disabled, adopted or dropped.
+
+Shared fields: `source`.
+
+- `command` (`list`): Resolved verify argv; empty when no command is adopted.
+- `turn` (`int, optional`): Turn where the gate was adopted or dropped.
+- `dropped` (`list, optional`): The argv of a gate that was dropped; empty for any other row.
+- `why` (`str, optional`): Why the gate was dropped.
 
 ### verify.start
 A verification attempt started.

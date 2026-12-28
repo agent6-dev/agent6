@@ -186,7 +186,8 @@ A renamed or removed config key stops the config from loading with a message tha
 - `parallel.returned.children[].end.kept_clone` gives the path of the clone agent6 kept at a stop or after a failed import, or `""` if agent6 recorded none.
   A child's `end` also includes `kept_clone` in `agent6 sessions list --json`, `agent6 sessions show ID --json` and `agent6 attach ID --json`.
 - A background command gets a `command.ended` event and an OpenTelemetry span.
-- `diff.updated` includes `additions` and `deletions`, and `verify.inferred` includes `dropped` and `why`.
+- `diff.updated` includes `additions` and `deletions`.
+- **Breaking:** `verify.resolved` records the verify command or its absence, with `turn` for an adoption or removal and `dropped` and `why` for a removal.
 - `agent6 attach ID --json` includes `answered_by` and `unseen` on questions and `last_model_call.retry_at` while the provider waits to retry.
   `provider.retry` records `delay_s`.
 - A session at its budget or turn limit reads `stopped` instead of `failed`.

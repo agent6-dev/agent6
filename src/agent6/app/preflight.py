@@ -772,7 +772,7 @@ def infer_verify_if_unset(
         cwd: The workspace.
         mode: The session mode; only run and plan infer.
         available: Says whether the run's commands have an executable.
-        events: Receives `verify.inferred`.
+        events: Receives `verify.resolved`.
         transcript_sink: The recorder the inference call goes to.
         budget: The tracker the inference call bills.
         reporter: Receives the note naming what was picked.
@@ -784,7 +784,7 @@ def infer_verify_if_unset(
         return cfg
     if not cfg.harness.verify.auto:
         # Pinned gateless: mid-run adoption reads the same value and stays off too.
-        events.emit(journal_gates.VerifyInferred(command=[], source="disabled"))
+        events.emit(journal_gates.VerifyResolved(command=[], source="disabled"))
         if mode == "run":
             reporter.note(
                 "harness.verify.command = []: running gateless"
@@ -824,7 +824,7 @@ def infer_verify_if_unset(
     inferred = verify_infer.infer_verify_command(
         cwd, agents_md, available=available, llm_call=_llm_call, hide=hide
     )
-    events.emit(journal_gates.VerifyInferred(command=list(inferred.argv), source=inferred.source))
+    events.emit(journal_gates.VerifyResolved(command=list(inferred.argv), source=inferred.source))
     passed = verify_infer.passed_over_text(inferred)
     passed_line = f"\n         passed over: {passed}" if passed else ""
     if not inferred.argv:

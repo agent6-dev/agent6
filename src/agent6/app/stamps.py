@@ -485,14 +485,14 @@ def pin_gate(
     events: event_log.EventSink,
     reporter: app_reporter.Reporter,
 ) -> None:
-    """Pin the execution's gate, and re-pin it when the loop adopts one mid-run.
+    """Pin the execution's gate, and re-pin it when the loop adopts or drops one.
 
     A failed stamp is reported because viewers and the next execution read it.
 
     Args:
         session_dir: The run.
         gate: The pinned command, source and execution availability.
-        events: The run's event sink, watched for an adopted gate.
+        events: The run's event sink, watched for gate changes.
         reporter: Where a failed stamp is reported.
     """
 
@@ -504,11 +504,11 @@ def pin_gate(
 
     _stamp(gate)
 
-    def _repin_adopted_gate(event: dict[str, Any]) -> None:
-        """Re-pin on a `verify.inferred` event that adopted a gate."""
-        if event.get("type") == "verify.inferred" and event.get("adopted_at") is not None:
+    def _repin(event: dict[str, Any]) -> None:
+        """Re-pin only on a mid-run `verify.resolved` event."""
+        if event.get("type") == "verify.resolved" and event.get("turn") is not None:
             command = tuple(event.get("command", ()))
             _stamp(manifest.GateStamp(command=command, source="adopted" if command else ""))
 
     # EventSink swallows a listener's exceptions; _stamp reports for itself.
-    events.subscribe(_repin_adopted_gate)
+    events.subscribe(_repin)

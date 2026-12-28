@@ -72,7 +72,7 @@ def headless_marker(event: dict[str, Any], *, log: Callable[[str], None]) -> Non
         "parallel.child_continued",
         "parallel.child_merged",
         "parallel.returned",
-        "verify.inferred",
+        "verify.resolved",
         "verify.scoped",
         "verify.swapped",
     ) or (event.get("type") == "compact.summarize.done" and event.get("reason") == "too_long")

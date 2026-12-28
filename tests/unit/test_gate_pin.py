@@ -57,9 +57,7 @@ def test_a_gate_adopted_mid_execution_re_pins(tmp_path: pathlib.Path) -> None:
     )
     assert sessions_manifest.read_manifest(layout.session_dir).harness.gate.command == ()
 
-    events.emit(
-        journal_gates.VerifyInferred(command=["pytest", "-q"], source="agents_md", adopted_at=3)
-    )
+    events.emit(journal_gates.VerifyResolved(command=["pytest", "-q"], source="agents_md", turn=3))
 
     pinned = sessions_manifest.read_manifest(layout.session_dir).harness
     assert pinned.gate.command == ("pytest", "-q")
@@ -74,16 +72,18 @@ def test_an_un_adopted_gate_re_pins_gateless(tmp_path: pathlib.Path) -> None:
     stamps.pin_gate(
         layout.session_dir, sessions_manifest.GateStamp(), events=events, reporter=reporter
     )
-    events.emit(
-        journal_gates.VerifyInferred(command=["pytest", "-q"], source="agents_md", adopted_at=3)
+    events.emit(journal_gates.VerifyResolved(command=["pytest", "-q"], source="agents_md", turn=3))
+    assert sessions_manifest.read_manifest(layout.session_dir).harness.gate.command == (
+        "pytest",
+        "-q",
     )
-    events.emit(journal_gates.VerifyInferred(command=[], source="unadopted", adopted_at=5))
+    events.emit(journal_gates.VerifyResolved(command=[], source="unadopted", turn=5))
     pinned = sessions_manifest.read_manifest(layout.session_dir).harness
     assert pinned.gate.command == () and pinned.gate.source == ""
 
 
 def test_a_preflight_inference_is_not_an_adoption(tmp_path: pathlib.Path) -> None:
-    """The event at run start carries no `adopted_at`, so it does not relabel a configured gate."""
+    """The event at run start carries no `turn`, so it does not relabel a configured gate."""
     layout = _layout(tmp_path)
     events = _sink(tmp_path)
     reporter, _said = _quiet()
@@ -93,7 +93,7 @@ def test_a_preflight_inference_is_not_an_adoption(tmp_path: pathlib.Path) -> Non
         events=events,
         reporter=reporter,
     )
-    events.emit(journal_gates.VerifyInferred(command=["pytest"], source="repo_signals"))
+    events.emit(journal_gates.VerifyResolved(command=["pytest"], source="repo_signals"))
     pinned = sessions_manifest.read_manifest(layout.session_dir).harness
     assert pinned.gate.command == ("make", "check")
     assert pinned.gate.source == "configured"
@@ -108,7 +108,7 @@ def test_a_pin_that_cannot_be_written_is_reported(tmp_path: pathlib.Path) -> Non
         layout.session_dir, sessions_manifest.GateStamp(), events=events, reporter=reporter
     )
     layout.manifest_path.unlink()
-    events.emit(journal_gates.VerifyInferred(command=["pytest"], source="agents_md", adopted_at=1))
+    events.emit(journal_gates.VerifyResolved(command=["pytest"], source="agents_md", turn=1))
     assert any("could not record this run's verify gate" in line for line in said)
 
 

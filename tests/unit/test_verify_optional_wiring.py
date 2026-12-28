@@ -802,12 +802,19 @@ def test_budget_block_names_the_plan_meter_for_subscription_runs(tmp_path: pathl
     assert "plan percent" not in plain
 
 
-def test_an_empty_verify_command_pins_gatelessness_at_preflight(tmp_path: pathlib.Path) -> None:
-    """`verify.command = []` skips every inference tier, so a run can be gateless on purpose."""
-    import json
-
+@pytest.mark.parametrize(
+    ("command", "expected", "source"),
+    [(None, ("true",), "AGENTS.md"), ((), (), "disabled"), (("false",), ("false",), None)],
+    ids=["auto", "disabled", "configured"],
+)
+def test_preflight_records_no_resolution_for_a_configured_gate(
+    tmp_path: pathlib.Path,
+    command: tuple[str, ...] | None,
+    expected: tuple[str, ...],
+    source: str | None,
+) -> None:
+    """An empty command pins gatelessness even when a fence would supply a gate."""
     from agent6 import budget as agent6_budget
-    from agent6.config import model as config_model
     from agent6.sessions import event_log
 
     (tmp_path / "AGENTS.md").write_text(
@@ -815,36 +822,24 @@ def test_an_empty_verify_command_pins_gatelessness_at_preflight(tmp_path: pathli
     )
     budget = agent6_budget.BudgetTracker(max_usd=-1.0, max_tokens_fallback=-1, max_plan_points=-1.0)
 
-    cfg_on = preflight.infer_verify_if_unset(
-        config_model.Config(),
+    events = event_log.EventSink(tmp_path / "logs.jsonl")
+    cfg = config_model.Config()
+    resolved = preflight.infer_verify_if_unset(
+        cfg if command is None else cfg.with_verify_command(command),
         tmp_path,
         available=lambda _exe: True,
         mode="run",
-        events=event_log.EventSink(tmp_path / "on.jsonl"),
+        events=events,
         transcript_sink=mock.MagicMock(),
         budget=budget,
     )
-    assert cfg_on.harness.verify.argv, "the fence must infer for auto"
-
-    off_log = tmp_path / "off.jsonl"
-    cfg_off = preflight.infer_verify_if_unset(
-        config_model.Config.model_validate(
-            {
-                "harness": {
-                    "verify": {"command": []},
-                }
-            }
-        ),
-        tmp_path,
-        available=lambda _exe: True,
-        mode="run",
-        events=event_log.EventSink(off_log),
-        transcript_sink=mock.MagicMock(),
-        budget=budget,
-    )
-    assert cfg_off.harness.verify.command == ()
-    rows = [json.loads(line) for line in off_log.read_text(encoding="utf-8").splitlines()]
-    assert any(r["type"] == "verify.inferred" and r["source"] == "disabled" for r in rows)
+    assert resolved.harness.verify.command == expected
+    if source is None:
+        assert not events.path.exists()
+    else:
+        row = json.loads(events.path.read_text(encoding="utf-8"))
+        assert row["type"] == "verify.resolved"
+        assert event_log.payload(row) == {"command": list(expected), "source": source}
 
 
 def test_an_empty_verify_command_pins_gatelessness_at_adoption(tmp_path: pathlib.Path) -> None:

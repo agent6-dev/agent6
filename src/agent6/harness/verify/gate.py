@@ -279,10 +279,10 @@ class VerifyGate:
                 self.log(f"LOOP: verify un-adopted ({why}): {cmd}")
                 self.emit(
                     # `command` stays empty: the manifest's pin of the gate is read from it.
-                    journal_gates.VerifyInferred(
+                    journal_gates.VerifyResolved(
                         command=[],
                         source="unadopted",
-                        adopted_at=turn.number,
+                        turn=turn.number,
                         dropped=list(dropped),
                         why=why,
                     )
@@ -377,10 +377,10 @@ class VerifyGate:
         cmd = " ".join(inferred.argv)
         self.log(f"LOOP: verify adopted from {inferred.source}: {cmd}")
         self.emit(
-            journal_gates.VerifyInferred(
+            journal_gates.VerifyResolved(
                 command=list(inferred.argv),
                 source=inferred.source,
-                adopted_at=turn.number,
+                turn=turn.number,
             )
         )
         turn.tool_results.append(

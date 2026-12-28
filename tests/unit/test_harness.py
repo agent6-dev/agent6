@@ -8627,11 +8627,7 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
     from agent6.config import model as config_model
 
     argv = ("python3", "-m", "pytest", "-q")
-    events: list[dict[str, Any]] = []
-
-    def emit(event: journal.Event) -> None:
-        events.append({"type": event.TYPE, **event.model_dump(exclude_unset=True)})
-
+    events = event_log.EventSink(tmp_path / "logs.jsonl")
     dispatcher = mock.MagicMock(
         last_verification=None, execution_id="execution", verify_withheld=False
     )
@@ -8640,7 +8636,7 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
         config=config_model.Config(),  # The run adopts the argv below.
         provider=mock.MagicMock(),
         dispatcher=dispatcher,
-        events=mock.MagicMock(emit=emit),
+        events=events,
     )
     st = _state()
     st.verify.adopted = argv
@@ -8664,13 +8660,16 @@ def test_an_adopted_gate_that_cannot_run_is_un_adopted(tmp_path: pathlib.Path) -
     assert not st.verify.broken_warned
     # No verdict: the turn is not "verify failed" (the panel and checkpoint logic key on the flag).
     assert turn.verify_just_failed is False
-    assert any(
-        e.get("command") == () and e.get("source") == "unadopted" and e.get("adopted_at") == 4
-        for e in events
-    )
     # The row keeps what was dropped and why, for the line the conversation shows.
-    (dropped,) = [e for e in events if e.get("source") == "unadopted"]
-    assert dropped["dropped"] and dropped["why"]
+    dropped = json.loads(events.path.read_text(encoding="utf-8"))
+    assert dropped["type"] == "verify.resolved"
+    assert event_log.payload(dropped) == {
+        "command": [],
+        "source": "unadopted",
+        "turn": 4,
+        "dropped": list(argv),
+        "why": "no module named pytest",
+    }
     assert dropped["why"] in next(t for t in texts if "The adopted verify command" in t)
 
     # A configured gate with the same failure stays a red verify; nothing is un-adopted.
@@ -9350,7 +9349,7 @@ def test_a_denied_gate_is_never_replaced_by_an_adopted_one(tmp_path: pathlib.Pat
     assert result.reason == "finish_session"
     assert dispatcher.adopted == []
     assert wf.parts.config.harness.verify.command == ("configured-gate",)
-    assert "verify.inferred" not in events_path.read_text(encoding="utf-8")
+    assert "verify.resolved" not in events_path.read_text(encoding="utf-8")
 
 
 def test_the_original_task_section_ends_at_the_skeletons_next_heading(

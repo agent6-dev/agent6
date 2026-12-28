@@ -532,21 +532,20 @@ def _argv(value: object) -> str:
     return shlex.join(str(word) for word in value) if json_shape.is_array(value) else ""
 
 
-def verify_inferred_body(event: dict[str, Any]) -> str | None:
+def verify_resolved_body(event: dict[str, Any]) -> str | None:
     """Return the line of a gate adopted or dropped during a session.
 
     Args:
-        event: A `verify.inferred` event.
+        event: A `verify.resolved` event.
 
     Returns:
         The line; None for the gate of a start, which the settings line shows.
     """
-    if event.get("adopted_at") is None:
+    if event.get("turn") is None:
         return None
     if command := _argv(event.get("command")):
         return f"verify gate adopted from {event.get('source', '')}: {command}"
     dropped = _argv(event.get("dropped"))
-    # A row of an older journal holds neither the argv nor the reason.
     named = f" ({event.get('why', '')}): {dropped}" if dropped else ""
     return f"WARNING: verify gate dropped{named}"
 
@@ -660,7 +659,7 @@ MARKER_BODIES: dict[str, Callable[[dict[str, Any]], str | None]] = {
     "compact.cold_start": lambda e: str(e.get("message", "")),
     "driver.set": driver_set_body,
     "git.errors": git_errors_body,
-    "verify.inferred": verify_inferred_body,
+    "verify.resolved": verify_resolved_body,
     "verify.scoped": verify_scoped_body,
     "verify.swapped": verify_swapped_body,
     "compact.summarize.done": compact_done_body,

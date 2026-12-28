@@ -372,30 +372,30 @@ class VerifyEnd(journal.Event):
     reason: str = pydantic.Field(description="The reason for the outcome.")
 
 
-class VerifyInferred(journal.Event):
-    """The verify command was inferred, restored, adopted or disabled."""
-
-    TYPE: ClassVar[str] = "verify.inferred"
-    command: tuple[str, ...] = pydantic.Field(
-        description="Resolved verify argv; empty when no command is adopted.",
-    )
-    source: str = pydantic.Field(description="Where the request or result came from.")
-    adopted_at: int | None = pydantic.Field(
-        default=None,
-        description="Turn where the gate was adopted, restored or dropped.",
-    )
-    dropped: tuple[str, ...] = pydantic.Field(
-        default=(), description="The argv of a gate that was dropped; empty for any other row."
-    )
-    why: str = pydantic.Field(default="", description="Why the gate was dropped.")
-
-
 class VerifyRequested(journal.Event):
     """The harness requested verification."""
 
     TYPE: ClassVar[str] = "verify.requested"
     reason: str = pydantic.Field(description="Why the harness requested verification.")
     turn: int = pydantic.Field(description="The session's turn number.")
+
+
+class VerifyResolved(journal.Event):
+    """The verify command was inferred, disabled, adopted or dropped."""
+
+    TYPE: ClassVar[str] = "verify.resolved"
+    command: tuple[str, ...] = pydantic.Field(
+        description="Resolved verify argv; empty when no command is adopted.",
+    )
+    source: str = pydantic.Field(description="Where the request or result came from.")
+    turn: int | None = pydantic.Field(
+        default=None,
+        description="Turn where the gate was adopted or dropped.",
+    )
+    dropped: tuple[str, ...] = pydantic.Field(
+        default=(), description="The argv of a gate that was dropped; empty for any other row."
+    )
+    why: str = pydantic.Field(default="", description="Why the gate was dropped.")
 
 
 class VerifyScoped(journal.Event):
