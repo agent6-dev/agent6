@@ -303,17 +303,18 @@ def _run_info_command(
         print(f"[agent6] {said}")
 
 
-def steer_arrived(session_dir: pathlib.Path, held: str | None) -> bool:
-    """Return whether the steer slot holds an answer other than `held`.
+def steer_arrived(session_dir: pathlib.Path, held: tuple[str, bool] | None) -> bool:
+    """Return whether the answer in the steer slot differs from `held` in text or urgency.
 
     Args:
         session_dir: The run's dir.
-        held: The answer the slot held when the prompt opened; None when it held none.
+        held: The text and urgency when the prompt opened, or None for an empty slot.
 
     Returns:
-        True once a steer is written to the slot while the prompt is open.
+        False for an empty slot or for the same text at the same urgency.
     """
-    return ipc_steer.peek_steer_answer(session_dir) not in (None, held)
+    answer = ipc_steer.peek_steer_answer(session_dir)
+    return answer is not None and (answer, ipc_steer.steer_interrupt_pending(session_dir)) != held
 
 
 def _line_reader(
@@ -321,7 +322,7 @@ def _line_reader(
     offered: dict[str, str],
     skills: dict[str, tuple[str, str]],
     models: tuple[str, ...],
-    held: str | None,
+    held: tuple[str, bool] | None,
 ) -> Callable[[str], str]:
     """Return the terminal's line reader: the menu, polling the session's steer file.
 
@@ -330,7 +331,7 @@ def _line_reader(
         offered: The commands and their help.
         skills: The skill commands.
         models: The roles and routes a child's selector can name.
-        held: The answer the steer slot held when the menu opened.
+        held: The text and urgency in the steer slot when the menu opened.
 
     Returns:
         Reads one line for a prompt; raises `LineSuperseded` once the slot holds a steer answer
@@ -370,7 +371,7 @@ def pause_menu(
     input_fn: Callable[[str], str] | None = None,
     btw_runner: BtwRunner | None = None,
     config_paths: tuple[pathlib.Path, ...] = (),
-    held: str | None = None,
+    held: tuple[str, bool] | None = None,
     during_command: bool = False,
 ) -> str | None:
     """Run the pause menu until a line ends it.
@@ -382,8 +383,8 @@ def pause_menu(
         input_fn: Reads one line for a prompt; the terminal's reader when None.
         btw_runner: Starts a btw; None withholds `/btw`.
         config_paths: The invocation's `--config`.
-        held: The answer the steer slot held when the menu opened: it stays there and does
-            not end the menu.
+        held: The text and urgency in the steer slot when the menu opened. An unchanged
+            answer stays there and does not end the menu.
         during_command: Whether a command wait opened the menu: it then files `/now TEXT`
             itself, with the urgency that moves the command to the background.
 

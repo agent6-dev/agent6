@@ -322,7 +322,8 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         Returns:
             The steer action, as `steer_menu.pause_menu` returns it.
         """
-        held = ipc_steer.peek_steer_answer(session_dir) if during_command else None
+        answer = ipc_steer.peek_steer_answer(session_dir) if during_command else None
+        held = None if answer is None else (answer, ipc_steer.steer_interrupt_pending(session_dir))
         pause = console_view.pause if console_view is not None else contextlib.nullcontext
         state["prompting"] = True
         try:

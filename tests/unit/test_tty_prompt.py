@@ -1513,10 +1513,11 @@ def test_a_verb_at_the_second_pause_keeps_the_first_instruction(
 
 @pytest.mark.needs_pty
 @pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
+@pytest.mark.parametrize("urgent", ["check the lexer", "focus on the parser"], ids=["new", "same"])
 def test_a_steer_that_takes_the_slot_ends_the_menu_open_over_a_filed_action(
-    tmp_path: pathlib.Path, menu: bool
+    tmp_path: pathlib.Path, menu: bool, urgent: str
 ) -> None:
-    """A menu that ignores the slot once an action is filed would hold the run on the keyboard."""
+    """The menu must take an urgent steer even when it repeats the filed instruction."""
     session = tmp_path / "session"
     code, shown, ended = _pause_a_command(
         tmp_path,
@@ -1524,7 +1525,7 @@ def test_a_steer_that_takes_the_slot_ends_the_menu_open_over_a_filed_action(
         "sleep 60",
         (b"[agent6] paused: ", b"focus on the parser\r"),
         *_pause_again(session),
-        (b"", lambda: ipc_steer.submit_steer(session, "check the lexer", now=True)),
+        (b"", lambda: ipc_steer.submit_steer(session, urgent, now=True)),
         (b"a steer arrived from a front-end; taking it", b""),
     )
     assert code == 0, shown
@@ -1534,7 +1535,7 @@ def test_a_steer_that_takes_the_slot_ends_the_menu_open_over_a_filed_action(
     assert shown.count(b"waits for the running command") == 1
     assert shown.count(f"{_STEER_MOVES}\r\n".encode()) == 1
     slot = session / ipc_steer.STEER_ANSWER_FILE
-    assert slot.read_text(encoding="utf-8") == "check the lexer"
+    assert slot.read_text(encoding="utf-8") == urgent
     assert ipc_steer.steer_interrupt_pending(session)
     assert [steer.text for steer in ipc_steer.queued_steers(session)] == ["focus on the parser"]
 
