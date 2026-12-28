@@ -338,6 +338,22 @@ def test_a_worker_cannot_claim_or_release_a_terminal(
     assert not calls(tmp_path)
 
 
+def test_a_background_job_cannot_claim_or_release_a_terminal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job can inherit a TTY while another process group owns it."""
+
+    def other_group(_fd: int) -> int:
+        return os.getpgrp() + 1
+
+    foreground(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(os, "tcgetpgrp", other_group)
+    with notify.foreground((hook(tmp_path),)):
+        notify.idle(tmp_path)
+    assert not calls(tmp_path)
+
+
 def test_an_interrupted_command_drains_only_the_latest_state_before_exit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
