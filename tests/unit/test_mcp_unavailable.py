@@ -10,6 +10,7 @@ there.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 
@@ -21,6 +22,7 @@ from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.sessions import event_log
 from agent6.viewmodel import transcript
+from tests import mcp_peer
 
 
 def _cfg(command: list[str]) -> config_model.Config:
@@ -59,6 +61,36 @@ def test_the_failure_reaches_the_journal(tmp_path: pathlib.Path) -> None:
     assert len(unavailable) == 1
     assert unavailable[0]["server"] == "notes"
     assert unavailable[0]["error"]
+
+
+def test_a_missing_tool_refuses_only_its_server(tmp_path: pathlib.Path) -> None:
+    """A qualified name selects no alias, and the editor keeps the full listing."""
+    logs = tmp_path / "logs.jsonl"
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        url = peer.spec.http.url
+        servers: dict[str, dict[str, str | list[str]]] = {
+            "notes": {"url": url, "tools": ["add_numbers", "mcp__notes__add_numbers"]},
+            "empty": {"url": url, "tools": []},
+        }
+        cfg = config_model.Config.model_validate(
+            {"mcp": {"enabled": True, "servers": servers, "acp_http_servers": True}}
+        )
+        editor = kinds.AcpMcpServer(name="editor", transport="http", url=url)
+        manager = session_setup.start_mcp_manager_if_enabled(
+            cfg, tmp_path, "none", editor_servers=(editor,), events=event_log.EventSink(logs)
+        )
+        assert manager is not None
+        with contextlib.closing(manager):
+            assert [d.qualified_name for d in manager.descriptors()] == ["mcp__editor__add_numbers"]
+            result = manager.call("mcp__editor__add_numbers", {"a": 1, "b": 2})
+            assert result["content"][0]["text"] == "3"
+    (event,) = [json.loads(line) for line in logs.read_text().splitlines()]
+    assert (event["type"], event["server"], event["error"]) == (
+        "mcp.server_unavailable",
+        "notes",
+        "server 'notes' did not advertise tool 'mcp__notes__add_numbers'",
+    )
 
 
 def test_skips_reach_the_conversation_even_when_no_server_can_start(tmp_path: pathlib.Path) -> None:

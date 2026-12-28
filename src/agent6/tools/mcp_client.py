@@ -107,6 +107,7 @@ class MCPServerSpec:
         name: The server's tool namespace.
         origin: Who supplied the server.
         approve: The call policy after execution overrides.
+        tools: The server tool names to offer, or `"all"` for every usable tool.
         command: The argv to spawn.
         startup_timeout_s: The handshake's timeout.
         call_timeout_s: Each tool call's timeout.
@@ -130,6 +131,7 @@ class MCPServerSpec:
     approve: Literal["ask", "allow"] = "ask"
     env: tuple[tuple[str, str], ...] = ()
     refusal: str = ""
+    tools: Literal["all"] | tuple[str, ...] = "all"
 
     def __post_init__(self) -> None:
         if problem := names.server_name_problem(self.name):
@@ -155,6 +157,7 @@ class _MCPServer:
     Attributes:
         name: The server's name in config.
         command: The argv to spawn.
+        selected_tools: The names to match in each listing, or None for all tools.
         startup_timeout_s: The handshake's timeout.
         call_timeout_s: Each tool call's timeout.
         pass_env: The env vars the server keeps by name.
@@ -174,6 +177,7 @@ class _MCPServer:
     http: mcp_http.HttpTransport | None = None
     version_setting: str = "auto"
     origin: MCPOrigin = "config"
+    selected_tools: frozenset[str] | None = None
     protocol_version: str = ""
     logger: Callable[[str], None] | None = None
     probe_notice: str = ""
@@ -307,7 +311,7 @@ class _MCPServer:
 
     @property
     def skipped(self) -> tuple[mcp_catalog.MCPToolSkip, ...]:
-        """The listed tools the handshake did not register, with why."""
+        """The selected tools the last listing could not offer, with why."""
         return self._skipped
 
     def call_tool(self, qualified_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -509,6 +513,7 @@ class MCPManager:
                 logger=logger,
                 version_setting=spec.protocol_version,
                 origin=spec.origin,
+                selected_tools=None if spec.tools == "all" else frozenset(spec.tools),
                 env=spec.env,
                 stdio_credentials=private if spec.origin == "config" else redaction.EMPTY,
                 private=private.including(redaction.arguments(spec.command[1:]))
@@ -566,7 +571,7 @@ class MCPManager:
         return tuple(out)
 
     def skipped(self) -> dict[str, tuple[mcp_catalog.MCPToolSkip, ...]]:
-        """Return each started server's listed tools that it did not register, with why."""
+        """Return the selected tools each server could not offer, with why."""
         return {name: srv.skipped for name, srv in self._servers.items() if srv.skipped}
 
     def call(self, qualified_name: str, arguments: dict[str, Any]) -> dict[str, Any]:

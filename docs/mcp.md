@@ -11,6 +11,7 @@ agent6 mcp remove files                 # --repo for the per-repo entry
 ```
 
 - Tools appear as `mcp__<name>__<tool>` in run mode only: plan, ask, machine and reviewer sessions never offer them, because agent6 cannot classify an external tool as read-only.
+- [`mcp.servers.<name>.tools = ["read_file"]`](config.md#mcp-and-mcpserversname-optional) offers only the server's `read_file` tool.
 - A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
 - The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
 - `agent6 mcp remove <name>` deletes the server's stored environment or signs out, then drops the config entry: `config unset` cannot, and dropping its `command`/`url` is refused.
@@ -74,6 +75,7 @@ Turn these on only if you trust the editor's programs and endpoints: each ACP ex
 
 ## When a server fails
 
+- A server fails to start if `tools/list` omits a name in `mcp.servers.<name>.tools`.
 - For each rejected editor entry or failed server start, agent6 records `mcp.server_unavailable` and shows the reason in the conversation.
   The run continues even if no server starts.
 - A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.

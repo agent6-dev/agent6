@@ -24,6 +24,7 @@ def refresh_tools(server: mcp_client._MCPServer, deadline: float = math.inf) -> 
         server.name,
         list_tools(server, deadline),
         server.redactor,
+        selected_tools=server.selected_tools,
         credentials=server.credentials,
         editor=server.origin == "editor",
         mirror_headers=server.http is not None and protocol.stateless(server.protocol_version),

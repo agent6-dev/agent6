@@ -798,6 +798,7 @@ def mcp_server_spec(
         name=name,
         origin=origin,
         approve=srv.approve,
+        tools=srv.tools,
         command=srv.command,
         protocol_version=srv.protocol_version,
         startup_timeout_s=srv.startup_timeout_s,

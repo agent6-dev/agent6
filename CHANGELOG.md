@@ -9,6 +9,7 @@ A renamed or removed config key stops the config from loading with a message tha
 
 ### Added
 
+- `mcp.servers.<name>.tools` selects the tools to offer from that server, by default all its usable tools.
 - `/clear` drops earlier turns and summaries before a live run's next model call.
   It keeps the task, opening images, files and memory.
 - `compaction.clear_at_task_start` clears the conversation after the opening job passes, at the start of tasks you queue (`"queued"`), top-level tasks (`"top_level"`) or every task (`"all"`).

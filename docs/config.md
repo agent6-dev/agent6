@@ -191,6 +191,7 @@ A run refuses to start if `[git.commit]`, `GIT_COMMITTER_NAME` and `GIT_COMMITTE
 | `servers.<name>.token_env` | `""` | The environment variable holding a `url` server's bearer token, never logged; over plain `http://` off this machine the token is readable, so `mcp add` asks and each run warns |
 | `servers.<name>.oauth_client_id` | `""` | client id registered by hand at a `url` server's sign-in service; `oauth_client_id = ""`: agent6 registers its own client |
 | `servers.<name>.enabled` | `true` | `false` withholds this server's tools from the model without deleting the entry. |
+| `servers.<name>.tools` | `"all"` | Server tool names to offer, "all" for every usable tool or [] for none |
 | `servers.<name>.pass_env` | `[]` | Variables passed from your environment to a spawned server by name; excludes provider `api_key_env` names, `AGENT6_WEB_SECRET` and names set for this server in `secrets.toml`. |
 | `servers.<name>.sandbox` | none | extra grants for a spawned server beyond a jailed command's sandbox; unset: exactly that sandbox; `url` server: operator's process, confinement at its launch site |
 | `servers.<name>.approve` | `"ask"` | Whether this server's tool calls ask first; `--auto-approve` makes it `allow` for the run; to withhold the tools, set `enabled = false`<ul><li><code>ask</code>: Prompt before each server tool call</li><li><code>allow</code>: Call server tools without prompting</li></ul> |

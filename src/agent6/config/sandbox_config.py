@@ -546,7 +546,7 @@ class MCPServerEntry(pydantic.BaseModel):
 
     A spawned server speaks JSON-RPC 2.0 over stdio as a jailed child with the curated
     environment a `[notify]` hook gets, never the agent6 process's own environ; its argv is
-    operator-controlled and never carries LLM output. The model sees each of its tools as
+    operator-controlled and never carries LLM output. The model sees each offered tool as
     `mcp__<name>__<tool>` and the server validates the arguments itself: agent6 forwards
     them verbatim. A crash, hang or malformed reply is a tool failure, not an agent crash.
     """
@@ -588,6 +588,10 @@ class MCPServerEntry(pydantic.BaseModel):
         description=(
             "`false` withholds this server's tools from the model without deleting the entry."
         ),
+    )
+    tools: Literal["all"] | validation.StrTuple = pydantic.Field(
+        default="all",
+        description='Server tool names to offer, "all" for every usable tool or [] for none',
     )
     pass_env: validation.PassEnv = pydantic.Field(
         default=(),
@@ -727,6 +731,34 @@ class MCPServerEntry(pydantic.BaseModel):
                 " and never signs in"
             )
         return self
+
+    @pydantic.field_validator("tools", mode="wrap")
+    @classmethod
+    def _check_tools(
+        cls, v: object, validate: pydantic.ValidatorFunctionWrapHandler
+    ) -> Literal["all"] | tuple[str, ...]:
+        """Return the selection in name order or refuse it at the `tools` key.
+
+        Args:
+            v: The server's tool selection.
+            validate: The field's type check.
+
+        Returns:
+            `"all"` or the distinct names to match against `tools/list`.
+
+        Raises:
+            ValueError: The selection has the wrong shape or a blank name or glob pattern.
+        """
+        try:
+            tools: Literal["all"] | tuple[str, ...] = validate(v)
+        except pydantic.ValidationError:
+            raise ValueError('use "all" or an array of server tool names') from None
+        if tools == "all":
+            return tools
+        for name in tools:
+            if not name.strip() or any(ch in name for ch in "*?["):
+                raise ValueError("use nonblank server tool names without '*', '?' or '['")
+        return tuple(sorted(set(tools)))
 
     @pydantic.field_validator("oauth_client_id")
     @classmethod

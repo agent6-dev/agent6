@@ -198,6 +198,11 @@ def test_every_leaf_reaches_the_page() -> None:
 @pytest.mark.parametrize(
     ("path", "section", "phrase"),
     [
+        (
+            "mcp.servers.<name>.tools",
+            "mcp.servers.<name>",
+            '"all" for every usable tool or [] for none',
+        ),
         ("providers", "providers", "provider endpoints by name"),
         (
             "providers.<name>.extra_headers",

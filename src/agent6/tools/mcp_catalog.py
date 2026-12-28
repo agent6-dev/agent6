@@ -107,7 +107,7 @@ class MCPToolDescriptor:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class MCPToolSkip:
-    """A tool a server listed that agent6 does not offer the model.
+    """A selected tool that agent6 cannot offer the model.
 
     Attributes:
         server_name: The server's name in config.
@@ -157,6 +157,7 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
     listed: list[object],
     redact: redaction.Redactor,
     *,
+    selected_tools: frozenset[str] | None,
     credentials: redaction.Redactor,
     editor: bool,
     mirror_headers: bool,
@@ -166,11 +167,12 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
     One bad entry would break the provider's whole tools array, so a tool without a usable name,
     one over the length bound, one whose model name another tool already holds, and one whose
     schema exceeds the size or depth bound or is no object schema are skipped; of two that
-    collide, the first listed wins.
+    collide, the first selected tool in listing order wins.
 
     Args:
         server_name: The server's name in config.
         listed: Every page's tool entries, unvalidated.
+        selected_tools: Exact names from `tools/list`, or None for every tool.
         mirror_headers: Validate header marks for stateless HTTP.
         redact: Strips both credentials and other inputs from skip notices.
         credentials: Strips only credentials from descriptors.
@@ -178,14 +180,22 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
 
     Returns:
         The offered tools in listing order, then each skipped tool with its reason.
+
+    Raises:
+        MCPError: The server did not list a selected name.
     """
     offered: dict[str, MCPToolDescriptor] = {}
     skipped: list[MCPToolSkip] = []
+    missing = set(selected_tools or ())
     source = "the editor's server" if editor else "the configured server"
     for raw in listed:
         entry = raw if json_shape.is_object(raw) else {}
         raw_name = entry.get("name")
         name = raw_name if isinstance(raw_name, str) else ""
+        if selected_tools is not None:
+            if name not in selected_tools:
+                continue
+            missing.discard(name)
         schema = entry.get("inputSchema")
         if not name:
             reason = "it has no name"
@@ -244,4 +254,7 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
         skipped.append(
             MCPToolSkip(server_name, mcp_rpc.bounded_inline_text(redact.text(name)), reason)
         )
+    if missing:
+        quoted = mcp_rpc.bounded_inline_text(repr(redact.text(min(missing))))
+        raise mcp_rpc.MCPError(f"server {server_name!r} did not advertise tool {quoted}")
     return tuple(offered.values()), tuple(skipped)

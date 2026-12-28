@@ -620,6 +620,62 @@ def test_the_resolved_values_leave_the_sandbox_leaves_auto_without_a_jail_binary
     assert values == {**registry.resolved_adaptive_values(cfg), "git.worktree.base_dir": base}
 
 
+def test_config_show_reports_each_mcp_tool_selection_without_starting_a_server(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A later layer replaces the set, and an omitted key differs from an empty list."""
+    monkeypatch.chdir(tmp_path)
+    base = tmp_path / "base.toml"
+    base.write_text(
+        '[mcp]\nenabled = true\n[mcp.servers.local]\ncommand = ["touch", "started"]\n'
+        '[mcp.servers.remote]\nurl = "https://example.org/mcp"\ntools = ["old"]\n'
+        '[mcp.servers.empty]\ncommand = ["touch", "started"]\ntools = []\n'
+    )
+    overlay = tmp_path / "overlay.toml"
+    overlay.write_text('[mcp.servers.remote]\ntools = ["read.file", "all", "read.file"]\n')
+    show = ["--config", str(base), "--config", str(overlay), "config", "show"]
+    local = "mcp.servers.local.tools"
+    remote = "mcp.servers.remote.tools"
+    empty = "mcp.servers.empty.tools"
+
+    assert cli_entry.main(show) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert any(local in line and '"all"' in line and "default" in line for line in lines)
+    assert any(
+        remote in line and '["all", "read.file"]' in line and str(overlay) in line for line in lines
+    )
+    assert cli_entry.main([*show, local, remote]) == 0
+    detail = capsys.readouterr().out
+    assert f'{local}\n    value:   "all"\n    source:  default' in detail
+    assert f'{remote}\n    value:   ["all", "read.file"]\n    default: "all"' in detail
+    assert f"source:  flag ({overlay})" in detail
+
+    for keys in ((), (local, remote, empty)):
+        assert cli_entry.main([*show, *keys, "--json"]) == 0
+        rows = json.loads(capsys.readouterr().out)
+        assert [
+            (rows[k]["value"], rows[k]["default"], rows[k]["source"])
+            for k in (local, remote, empty)
+        ] == [
+            ("all", "all", "default"),
+            (["all", "read.file"], "all", f"flag ({overlay})"),
+            ([], "all", f"flag ({base})"),
+        ]
+    assert not (tmp_path / "started").exists()
+
+
+@pytest.mark.parametrize("tools", ["read", 1, [1], [False], [""], ["  "], ["*"], ["r?"], ["[ab]"]])
+def test_mcp_tools_refuses_invalid_selections_at_load(tools: object) -> None:
+    """Only the literal string `all` or a list of exact, nonblank names selects tools."""
+    with pytest.raises(pydantic.ValidationError) as caught:
+        config_model.Config.model_validate(
+            {"mcp": {"servers": {"s": {"command": ["server"], "tools": tools}}}}
+        )
+    (error,) = caught.value.errors()
+    assert error["loc"] == ("mcp", "servers", "s", "tools")
+    assert "server tool names" in error["msg"]
+
+
 @pytest.mark.parametrize(
     "args", [["get", "mcp.servers.s.url"], ["show", "mcp"], ["show", "--json"]]
 )

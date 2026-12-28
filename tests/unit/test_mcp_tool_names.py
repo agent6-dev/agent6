@@ -19,10 +19,12 @@ import pytest
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
+from agent6.harness import toolset
 from agent6.sessions import event_log
-from agent6.tools import mcp_calls, mcp_catalog, mcp_client, mcp_rpc
+from agent6.tools import dispatch, mcp_calls, mcp_catalog, mcp_client, mcp_rpc, tool_errors
 from agent6.viewmodel import log_line, transcript_text
 from tests import mcp_peer
+from tests.unit import test_mcp_approval
 
 _TEXT = {"type": "text", "text": "ok"}
 
@@ -122,6 +124,91 @@ def test_a_dotted_tool_reaches_the_model_with_underscores_and_is_called_by_its_o
         assert mgr.skipped() == {}
     finally:
         mgr.close()
+
+
+@pytest.mark.parametrize("approve", ["ask", "allow"])
+def test_selection_precedes_name_collisions_and_approval(
+    tmp_path: pathlib.Path, approve: str
+) -> None:
+    """Only the selected spelling supplies the model's schema and receives its arguments."""
+    schema = {"type": "object", "properties": {"path": {"type": "string"}}}
+    tools = [
+        _tool("read_file"),
+        _tool("delete"),
+        {"name": "read.file", "inputSchema": schema},
+        _tool("all"),
+    ]
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": tools}})
+        peer.answers["tools/call"] = lambda _: (200, {"result": {"content": [_TEXT]}})
+        entry = {"url": peer.spec.http.url, "tools": ["all", "read.file"], "approve": approve}
+        cfg = config_model.Config.model_validate(
+            {"mcp": {"enabled": True, "servers": {"s": entry}}}
+        )
+        manager = session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none")
+        assert manager is not None
+        asked: list[tuple[str, str | None]] = []
+        with contextlib.closing(manager):
+            dispatcher = dispatch.ToolDispatcher(
+                root=tmp_path,
+                config=cfg,
+                mcp_manager=manager,
+                prompts=test_mcp_approval._recording(asked),
+            )
+            with pytest.raises(tool_errors.ToolError, match="did not advertise"):
+                dispatcher.dispatch("mcp__s__delete", {})
+            assert not asked and "tools/call" not in peer.methods
+            offered = [
+                t for t in toolset.tool_definitions(dispatcher) if t.name.startswith("mcp__")
+            ]
+            assert [t.name for t in offered] == ["mcp__s__read_file", "mcp__s__all"]
+            assert offered[0].input_schema == schema
+            assert not manager.skipped()
+            dispatcher.dispatch("mcp__s__read_file", {"path": "a.b"})
+            assert len(asked) == (1 if approve == "ask" else 0)
+            (call,) = [m["params"] for m, _ in peer.seen if m["method"] == "tools/call"]
+            assert (call["name"], call["arguments"]) == ("read.file", {"path": "a.b"})
+
+
+def test_selection_does_not_treat_unusable_tools_as_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A listed name counts before safety checks, even if the diagnostic must hide it."""
+    monkeypatch.setenv("TEST_KEY", "hidden")
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        peer.spec.http.token_env = "TEST_KEY"
+        tools = [
+            _tool("excluded"),
+            _tool("hidden"),
+            {"name": "text", "inputSchema": {"type": "string"}},
+            _tool("a_b"),
+            _tool("a.b"),
+        ]
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": tools}})
+        spec = dataclasses.replace(peer.spec, tools=("a.b", "a_b", "hidden", "text"))
+        with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
+            assert [d.tool_name for d in manager.descriptors()] == ["a_b"]
+            assert [(s.tool_name, s.reason) for s in manager.skipped()["s"]] == [
+                ("<REDACTED>", "the configured server listed a tool name containing a credential"),
+                ("text", "its input schema's type is not 'object'"),
+                ("a.b", "tool 'a_b' already reaches the model as mcp__s__a_b"),
+            ]
+
+
+def test_missing_selected_name_is_redacted_and_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An absent name must not put a server credential or an unbounded string in the error."""
+    monkeypatch.setenv("TEST_KEY", "hidden")
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        peer.spec.http.token_env = "TEST_KEY"
+        missing = "hidden" + "x" * (mcp_rpc.MAX_INLINE_TEXT_CHARS + 1)
+        spec = dataclasses.replace(peer.spec, tools=(missing,))
+        with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
+            (failure,) = manager.failures
+            assert failure.error.startswith("server 's' did not advertise tool '<REDACTED>")
+            assert "hidden" not in failure.error and "truncated" in failure.error
 
 
 def test_every_tool_that_is_not_offered_is_named_with_its_reason() -> None:
@@ -262,6 +349,36 @@ def test_the_listing_a_header_mismatch_refreshes_skips_an_oversized_schema_too()
             ]
 
 
+@pytest.mark.parametrize("missing", [False, True])
+def test_header_mismatch_rechecks_the_selection_before_retrying(missing: bool) -> None:
+    """An excluded name cannot replace a selected one or take its call after a refresh."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        tools = [_tool("a.b"), _tool("keep")]
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": tools}})
+
+        def mismatch(_: mcp_peer.Message) -> mcp_peer.Reply:
+            tools[:] = [_tool("a_b"), _tool("keep"), _tool("extra")]
+            if not missing:
+                tools.append(_tool("a.b"))
+            peer.answers["tools/call"] = lambda _: (200, {"result": {"content": [_TEXT]}})
+            return mcp_peer.error(-32020, "changed schema")
+
+        peer.answers["tools/call"] = mismatch
+        spec = dataclasses.replace(peer.spec, tools=("a.b", "keep"))
+        with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
+            if missing:
+                with pytest.raises(mcp_rpc.MCPError) as caught:
+                    manager.call("mcp__s__a_b", {})
+                assert str(caught.value) == "server 's' did not advertise tool 'a.b'"
+                assert [d.tool_name for d in manager.descriptors()] == ["a.b", "keep"]
+            else:
+                manager.call("mcp__s__a_b", {})
+                assert [d.tool_name for d in manager.descriptors()] == ["keep", "a.b"]
+            assert not manager.skipped()
+            calls = [m["params"]["name"] for m, _ in peer.seen if m["method"] == "tools/call"]
+            assert calls == (["a.b"] if missing else ["a.b", "a.b"])
+
+
 def test_a_listing_nested_past_max_depth_is_dropped_and_the_server_fails_to_start() -> None:
     """A listing 2,000 levels deep times out with the nesting reason, not just a deadline."""
     spec = mcp_client.MCPServerSpec(
@@ -316,8 +433,9 @@ _TOO_MANY = "server 's' tools/list listed more than 1,000 tools"
 
 @pytest.mark.parametrize("era", [mcp_peer.LEGACY, mcp_peer.MODERN])
 @pytest.mark.parametrize("total", [1000, 1001])
-def test_a_listing_past_1000_tools_fails_the_start(era: str, total: int) -> None:
-    """Entries count across pages; one past 1,000 fails the start, as a 65th page does."""
+@pytest.mark.parametrize("select", [False, True])
+def test_a_listing_past_1000_tools_fails_the_start(era: str, total: int, select: bool) -> None:
+    """Selection reaches the last page and counts excluded entries toward the cap."""
     script = textwrap.dedent(f"""
         import json, sys
         for line in sys.stdin:
@@ -343,11 +461,16 @@ def test_a_listing_past_1000_tools_fails_the_start(era: str, total: int) -> None
             print(json.dumps(reply), flush=True)
         """)
     spec = mcp_client.MCPServerSpec("s", (sys.executable, "-c", script), 5, 5)
+    if select:
+        spec = dataclasses.replace(spec, tools=("t10", "t999"))
     with contextlib.closing(mcp_client.MCPManager.start([spec])) as mgr:
         if total == 1000:
             assert mgr.failures == ()
             assert mgr.protocol_version("s") == era
-            assert len(mgr.descriptors()) == 1000
+            assert [d.tool_name for d in mgr.descriptors()] == (
+                ["t10", "t999"] if select else [f"t{i}" for i in range(1000)]
+            )
+            assert not mgr.skipped()
         else:
             assert [(f.name, f.error) for f in mgr.failures] == [("s", _TOO_MANY)]
             assert mgr.descriptors() == ()
@@ -523,10 +646,12 @@ _MOVED = (
 )
 
 
+@pytest.mark.parametrize("select", [False, True])
 def test_a_call_to_an_exited_server_does_not_follow_its_name_to_another_tool(
     tmp_path: pathlib.Path,
+    select: bool,
 ) -> None:
-    """The replacement lists `a_b` before `a.b`, so `mcp__s__a_b` names another operation."""
+    """A restart that lists `a_b` first must still call `a.b` or refuse the call."""
     starts = tmp_path / "starts"
     calls = tmp_path / "calls"
     script = tmp_path / "server.py"
@@ -562,13 +687,19 @@ def test_a_call_to_an_exited_server_does_not_follow_its_name_to_another_tool(
         encoding="utf-8",
     )
     spec = mcp_client.MCPServerSpec("s", (sys.executable, str(script)), 5, 5)
+    if select:
+        spec = dataclasses.replace(spec, tools=("a.b",))
     with contextlib.closing(mcp_client.MCPManager.start([spec])) as mgr:
         assert mgr.call("mcp__s__a_b", {})["content"][0]["text"] == "a.b"
         srv = mgr._servers["s"]
         assert srv.proc is not None
         srv.proc.popen.wait(timeout=5)
-        with pytest.raises(mcp_rpc.MCPError) as caught:
-            mgr.call("mcp__s__a_b", {})
-    assert str(caught.value) == _MOVED
+        if select:
+            assert mgr.call("mcp__s__a_b", {})["content"][0]["text"] == "a.b"
+            assert not mgr.skipped()
+        else:
+            with pytest.raises(mcp_rpc.MCPError) as caught:
+                mgr.call("mcp__s__a_b", {})
+            assert str(caught.value) == _MOVED
     assert starts.read_text() == "2"
-    assert calls.read_text().splitlines() == ["a.b"]
+    assert calls.read_text().splitlines() == (["a.b", "a.b"] if select else ["a.b"])

@@ -15,7 +15,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import detect, jail_launcher, jail_network
 from agent6.tools import mcp_catalog, mcp_client
 from agent6.ui.cli import check_cmds
-from tests import linked_worktree_env
+from tests import linked_worktree_env, mcp_peer
 
 # The interpreter a jailed probe can reach: the run's sandbox grants /usr, not the venv.
 _JAIL_PYTHON = "/usr/bin/python3"
@@ -185,6 +185,34 @@ def test_mcp_check_reports_a_session_network_refusal(
     assert checks[-1].name == "mcp"
     assert checks[-1].status == "FAIL"
     assert "session network could not be created" in checks[-1].detail
+
+
+def test_mcp_check_distinguishes_missing_and_empty_tool_selections(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The probe names a missing tool and counts only the tools the run offers."""
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        url = peer.spec.http.url
+        tools = [{"name": "all"}, {"name": "ping"}]
+        peer.answers["tools/list"] = lambda _: (200, {"result": {"tools": tools}})
+        servers: dict[str, dict[str, str | list[str]]] = {
+            "empty": {"url": url, "tools": []},
+            "missing": {"url": url, "tools": ["ping", "read.file"]},
+            "one": {"url": url, "tools": ["all"]},
+        }
+        cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "servers": servers}})
+        checks = check_cmds._doctor_check_mcp(cfg)
+    assert [(c.name, c.status) for c in checks] == [
+        ("mcp.empty", "FAIL"),
+        ("mcp.missing", "FAIL"),
+        ("mcp.one", "PASS"),
+    ]
+    shown = capsys.readouterr().out
+    assert "empty: started but exposed no usable tools" in shown
+    assert "missing: server 'missing' did not advertise tool 'read.file'" in shown
+    assert "one: 1 tool," in shown
+    assert "not offered" not in shown
 
 
 @pytest.mark.needs_namespaces
