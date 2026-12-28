@@ -123,7 +123,7 @@ So do fatal provider errors other than media input errors.
 
 | Output | Token cap unless `extra_body.max_tokens` overrides it |
 |---|---|
-| Worker | Listed model limit or 32,000 if unlisted |
+| Worker | Model limit if listed, else 32,000 (65,536 on metric runs until two empty-turn nudges per streak), or the thinking reserve plus 8,192 if larger |
 | Opus 5.6 summary | Raise `summary_max_tokens` to at least 16,000 (64,000 at `xhigh` or `max`) or the thinking reserve plus 8,192 if larger |
 
 - On a signed prefix mismatch with enabled or adaptive thinking, agent6 retries with `prefix_mismatch_behavior = "drop_block"`, even under local compaction.

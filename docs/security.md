@@ -307,7 +307,7 @@ docs/sandbox/facts.sh DIR
 - Running agent6 as root needs `--allow-root` and weakens the boundary: agent6 never drops privileges, even under `sudo`.
   Jailed children run as real root, even under `full`, and under `partial` they read root-only files such as `/etc/shadow`.
   A setuid bit planted through `openat2` is local root for whoever runs it outside the jail.
-- A run does not start from an agent6 installed inside its workspace: a jailed command can rewrite that install.
+- A run starts from an agent6 installed inside its workspace only with `--allow-workspace-install` or `AGENT6_ALLOW_WORKSPACE_INSTALL=1`: a jailed command can rewrite that install.
   A `PYTHONPATH` entry inside the workspace is not checked.
 - A repository can state a worktree's setup command, as `## Setup command` in its AGENTS.md.
 - Do not grant all of your host `~/.cargo` for its cache: it can contain registry credentials.

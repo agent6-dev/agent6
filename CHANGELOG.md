@@ -208,7 +208,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - The CLI, TUI and web approval prompts label standing answers "for this session".
 - MCP tools send the model static images within `read_file`'s limits and report each image they leave out.
 - `agent6 connect mcp.NAME` uses `mcp.servers.NAME.startup_timeout_s` (10 seconds by default) per request and exits 1 on an HTTP error.
-- On Anthropic, a worker turn uses the model's listed output limit or 32,000 tokens without one, unless `providers.<name>.extra_body.max_tokens` sets it.
+- On Anthropic, `providers.<name>.extra_body.max_tokens` overrides each worker turn's base cap: the listed output limit or 32,000 tokens without one (65,536 on metric runs until two empty-turn nudges per streak).
 - On `responses`, agent6 no longer sends an output cap, even for `compaction.summary_max_tokens`.
   `providers.<name>.extra_body.max_output_tokens` caps every call.
 - Claude Code takes up to 50,000 UTF-16 units per tool result.
