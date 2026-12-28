@@ -21,6 +21,7 @@ import select
 import signal
 import sys
 from collections.abc import Callable
+from typing import Any
 
 from agent6 import terminal
 from agent6.ui import directive_completion
@@ -59,7 +60,11 @@ _CTRL = {
     b"\x0b": "kill-to-end",  # Ctrl-K
     b"\x0c": "redraw",  # Ctrl-L
     b"\x12": "history-search",  # Ctrl-R
+    b"\x1a": "suspend",  # Ctrl-Z
 }
+# Bracketed paste begins. Closing leaves the last window in scrollback and erases the preview.
+_OPEN = "\x1b[?2004h"
+_CLOSE = "\r\n\x1b[J\x1b[?2004l"
 
 # History search renders only the newest matches; typing narrows to the rest.
 _SEARCH_ROWS = 8
@@ -185,9 +190,6 @@ def _read_key(fd: int, until: Callable[[], bool] | None = None) -> str:
         return "eof"
     if data in _CTRL:
         return _CTRL[data]
-    if data == b"\x1a":  # Ctrl-Z still reaches the run's status handler outside a paste.
-        signal.raise_signal(signal.SIGTSTP)
-        return ""
     b = data[0]
     if b == 0x1B:
         return _read_escape(fd, until)
@@ -212,6 +214,31 @@ def _read_exactly(fd: int, n: int) -> bytes:
             break
         data += chunk
     return data
+
+
+def _suspend(fd: int, saved: list[Any], raw: list[Any], write: Callable[[str], None]) -> None:
+    """Stop the job at Ctrl-Z as the terminal does with ISIG on, and return once it runs again.
+
+    The terminal has the mode the reader found while the job is stopped. Where SIGTSTP has
+    no default action the signal is raised and nothing else changes.
+
+    Args:
+        fd: The terminal.
+        saved: The mode the reader found.
+        raw: The mode the reader set.
+        write: The terminal writer.
+    """
+    if signal.getsignal(signal.SIGTSTP) != signal.SIG_DFL:
+        # A handler, such as a live run's status line, stops nothing: the row and the mode stay.
+        signal.raise_signal(signal.SIGTSTP)
+        return
+    assert termios is not None
+    write(_CLOSE)
+    termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+    # The whole job stops: a parent that only waits for this process would keep the shell waiting.
+    os.killpg(os.getpgrp(), signal.SIGTSTP)
+    termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+    write(_OPEN)
 
 
 def _width() -> int:
@@ -538,6 +565,8 @@ def read_line(
 
     r = _Reader(prompt, commands, history)
     r.arguments = arguments
+    # Scripted keys come with no terminal mode to restore: their Ctrl-Z only raises the signal.
+    suspend: Callable[[], object] = functools.partial(signal.raise_signal, signal.SIGTSTP)
     with contextlib.ExitStack() as restore:
         if read_key is None:
             assert termios is not None and tty is not None, "menu_input needs a Unix terminal"
@@ -550,10 +579,13 @@ def read_line(
             restore.callback(termios.tcsetattr, fd, termios.TCSADRAIN, old)
             termios.tcsetattr(fd, termios.TCSADRAIN, mode)
             read_key = functools.partial(_read_key, fd, until)
-        # Leave the last window in scrollback and erase the preview below it.
-        restore.callback(write, "\r\n\x1b[J\x1b[?2004l")
-        write("\x1b[?2004h")
+            suspend = functools.partial(_suspend, fd, old, mode, write)
+        restore.callback(write, _CLOSE)
+        write(_OPEN)
         while True:
             r.render(write)
-            if r.handle_key(read_key(), write):
+            key = read_key()
+            if key == "suspend":
+                suspend()
+            elif r.handle_key(key, write):
                 return r.line

@@ -771,6 +771,211 @@ def test_pause_brackets_paste_only_while_reading(
     assert b"\x1b[?2004lanswer: " + repr(want).encode() in shown
 
 
+_LINE_FLAGS = ("ICANON", "ECHO", "ISIG")
+_RAW = dict.fromkeys(_LINE_FLAGS, False)
+_COOKED = dict.fromkeys(_LINE_FLAGS, True)
+# The reader's row once `helo` and Left are typed at `ask> `: the cursor stands on the `o`.
+_HELO_ROW = b"\r\x1b[Jask> helo\r\x1b[8C"
+
+
+def _line_flags(fd: int) -> dict[str, bool]:
+    """Return whether the terminal has each of the flags the reader's mode turns off."""
+    lflag = termios.tcgetattr(fd)[3]
+    return {name: bool(lflag & getattr(termios, name)) for name in _LINE_FLAGS}
+
+
+def _process_state(pid: int) -> str:
+    """Return the state letter `/proc` gives a process, `T` once a signal stopped it; "" if gone."""
+    try:
+        stat = pathlib.Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    return stat.rpartition(") ")[2][:1]
+
+
+def _shell_with_a_job(read: Callable[[], int], report: pathlib.Path) -> int:
+    """Play the shell of a `pty.fork` child: run the reader as a job and continue it once stopped.
+
+    The job is a process group of its own in the terminal's foreground: a parent that only
+    waits for the reader, as `uv run` waits for agent6, and the reader. The session's leader
+    is no member of it, so the kernel lets it stop.
+
+    Args:
+        read: Runs the reader on the terminal; its return value is the reader's exit code.
+        report: Receives `stops`, how many times the parent stopped; `states`, the `/proc`
+            state of the parent and of the reader, and `flags`, the terminal's, both read at
+            the last stop, or after 10 s without a stop or an exit; `exit`, the parent's exit
+            code, None when it had to be killed; `restored`, whether the terminal had the
+            mode it had before the job once the parent exited.
+
+    Returns:
+        0.
+    """
+    # Behind the job, a shell's calls that change the terminal raise SIGTTOU.
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    cooked = termios.tcgetattr(0)
+    # The shell's own mode differs from the mode the job started in.
+    own = [*cooked[:3], cooked[3] ^ termios.ECHOCTL, *cooked[4:]]
+    pid_r, pid_w = os.pipe()
+    parent = os.fork()
+    if parent == 0:
+        code = 1
+        try:
+            os.setpgid(0, 0)
+            os.tcsetpgrp(0, os.getpgrp())
+            signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+            reader = os.fork()
+            if reader == 0:
+                try:
+                    # pytest's capture replaced the streams; the terminal is on fds 0 and 1.
+                    sys.stdin = open(0, closefd=False)  # noqa: SIM115
+                    sys.stdout = open(1, "w", closefd=False)  # noqa: SIM115
+                    code = read()
+                finally:
+                    os._exit(code)
+            os.write(pid_w, f"{reader}\n".encode())
+            _, status = os.waitpid(reader, 0)  # no WUNTRACED: a stopped reader is not seen
+            code = 0 if os.waitstatus_to_exitcode(status) == 0 else 13
+        finally:
+            os._exit(code)
+    os.close(pid_w)
+    seen: dict[str, Any] = dict.fromkeys(("states", "flags", "exit", "restored"), None)
+    seen["stops"] = 0
+    deadline = time.monotonic() + 10
+    try:
+        assert select.select([pid_r], [], [], 10)[0], "the parent never started the reader"
+        reader = int(os.read(pid_r, 32))
+
+        def look() -> None:
+            seen["states"] = [_process_state(parent), _process_state(reader)]
+            seen["flags"] = _line_flags(0)
+
+        while seen["exit"] is None and time.monotonic() < deadline:
+            done, status = os.waitpid(parent, os.WUNTRACED | os.WNOHANG)
+            if not done:
+                time.sleep(0.01)
+            elif os.WIFSTOPPED(status):
+                # One signal reaches the whole group, and each process stops in its own time.
+                while _process_state(reader) != "T" and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                seen["stops"] += 1
+                look()
+                # A shell takes the terminal and sets its own mode; `fg` hands the terminal back.
+                os.tcsetpgrp(0, os.getpgrp())
+                termios.tcsetattr(0, termios.TCSADRAIN, own)
+                os.tcsetpgrp(0, parent)
+                os.killpg(parent, signal.SIGCONT)
+            else:
+                seen["exit"] = os.waitstatus_to_exitcode(status)
+                seen["restored"] = termios.tcgetattr(0) == cooked
+        if seen["exit"] is None and not seen["stops"]:
+            look()
+    finally:
+        if seen["exit"] is None:
+            os.killpg(parent, signal.SIGKILL)
+            os.waitpid(parent, 0)
+        report.write_text(json.dumps(seen), encoding="utf-8")
+    return 0
+
+
+def _type_at_a_job(
+    read: Callable[[], int], report: pathlib.Path, *steps: tuple[bytes, bytes]
+) -> tuple[dict[str, Any], list[dict[str, bool]], bytes]:
+    """Type at a reader that `_shell_with_a_job` runs, and return what each side saw.
+
+    Args:
+        read: Runs the reader on the terminal; its return value is the reader's exit code.
+        report: Where the shell writes its report.
+        steps: Each text to wait for, with the bytes to type once it shows.
+
+    Returns:
+        The shell's report, the terminal's flags as each text showed, and what the terminal
+        showed until the shell exited.
+    """
+    pid, master = pty.fork()
+    if pid == 0:  # pragma: no cover - child process
+        code = 1
+        try:
+            code = _shell_with_a_job(read, report)
+        finally:
+            os._exit(code)
+    deadline = time.monotonic() + 15
+    shown = b""
+    flags: list[dict[str, bool]] = []
+    try:
+        for marker, keys in steps:
+            shown = _read_until(master, marker, shown, deadline)
+            if marker not in shown:
+                break
+            flags.append(_line_flags(master))
+            os.write(master, keys)
+        shown = _read_until(master, b"\0", shown, deadline)  # to the shell's exit
+    finally:
+        _reap(pid, deadline)
+        os.close(master)
+    assert report.exists(), f"the shell left no report: {shown!r}"
+    return json.loads(report.read_text(encoding="utf-8")), flags, shown
+
+
+@pytest.mark.needs_pty
+@pytest.mark.skipif(
+    not pathlib.Path("/proc/self/stat").exists(), reason="reads each process's state from /proc"
+)
+def test_ctrl_z_at_a_message_prompt_stops_the_whole_job_and_the_line_survives(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Ctrl-Z stopped the reader alone with its raw mode set, so the shell never came back."""
+
+    def read() -> int:
+        signal.signal(signal.SIGTSTP, signal.SIG_DFL)
+        print("answer:", repr(menu_input.read_line("ask> ", {}, [])), flush=True)
+        return 0
+
+    report, flags, shown = _type_at_a_job(
+        read,
+        tmp_path / "shell.json",
+        (b"ask> ", b"helo\x1b[D"),
+        (_HELO_ROW, b"\x1a"),
+        # The reader closes its row before the stop, and opens and redraws it once continued.
+        (b"\n\x1b[J\x1b[?2004l\x1b[?2004h" + _HELO_ROW, b"l\r"),
+    )
+
+    stopped = {"stops": 1, "states": ["T", "T"], "flags": _COOKED}
+    assert report == {**stopped, "exit": 0, "restored": True}, shown
+    assert flags == [_RAW, _RAW, _RAW], shown
+    assert b"answer: 'hello'" in shown, shown
+
+
+@pytest.mark.needs_pty
+def test_ctrl_z_calls_an_installed_handler_and_stops_nothing(tmp_path: pathlib.Path) -> None:
+    """Stopping the job where a run's handler prints its status would suspend the live run."""
+
+    def read() -> int:
+        at_the_call: list[dict[str, bool]] = []
+
+        def status(_signum: int, _frame: object) -> None:
+            at_the_call.append(_line_flags(0))
+            os.write(1, b"status\n")
+
+        signal.signal(signal.SIGTSTP, status)
+        print("answer:", repr(menu_input.read_line("ask> ", {}, [])), flush=True)
+        return 0 if at_the_call == [_RAW] else 13
+
+    report, flags, shown = _type_at_a_job(
+        read,
+        tmp_path / "shell.json",
+        (b"ask> ", b"helo\x1b[D"),
+        (_HELO_ROW, b"\x1a"),
+        (b"status\r\n" + _HELO_ROW, b"\r"),
+    )
+
+    never = {"stops": 0, "states": None, "flags": None}
+    assert report == {**never, "exit": 0, "restored": True}, shown
+    assert flags == [_RAW, _RAW, _RAW], shown
+    assert b"answer: 'helo'" in shown, shown
+    assert shown.count(b"\x1b[?2004h") == shown.count(b"\x1b[?2004l") == 1, shown
+
+
 @pytest.mark.needs_pty
 @pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
 @pytest.mark.parametrize("damaged", ["now", "", "{}"], ids=["word", "empty", "object"])
