@@ -149,7 +149,7 @@ So do fatal provider errors other than media input errors.
 | Built-in | Family function with a frozen `ToolContext` and raw arguments |
 | File | Host path resolution within the [file boundary](security.md#file-access) |
 | Command or verification | Same [execution target](#execution-targets), terminal escapes stripped before output caps (`terminal.py`) |
-| MCP | Approval policy of the running server, from its start spec |
+| MCP | The request's offer, then the approval policy of the running server, from its start spec |
 
 Under `partial` and `none`, a run's commands share a `TMPDIR` named `agent6-<session prefix>-*` (`tools/policy.py:command_temp`).
 
@@ -160,6 +160,7 @@ Under `partial` and `none`, a run's commands share a `TMPDIR` named `agent6-<ses
 | `tools/mcp_wire.py`, `mcp/redaction.py` | Stdio and HTTP messages, private inputs removed from [replies](security.md#mcp) |
 | `tools/mcp_handshake.py` | Revision negotiation, one deadline across retries |
 | `tools/mcp_calls.py` | Tool listing, one call deadline across continuations and roster refreshes |
+| `tools/mcp_search.py` | Tool search, loaded definitions, the offer each call must match |
 
 <!-- diagram: tool-dispatch -->
 
