@@ -141,9 +141,9 @@ $ agent6 fork rapid-hill-AW359B --at-turn 2 --no-run
 
 ## Workflows
 
-You define a long-running job as a workflow: a TOML state machine you can edit, which combines agent runs, sandboxed commands, timed waits and branches.
-A workflow comes with offline tests, crash recovery and replay from recorded results.
-[Workflows](state-machines.md)
+You define a long-running job as a state machine: a TOML file you can edit, which combines agent runs, sandboxed commands, timed waits and branches.
+A machine comes with offline tests, crash recovery and replay from recorded results.
+[State machines](state-machines.md)
 
 </div>
 <figure class="a6-sample" markdown>
