@@ -9,12 +9,8 @@ The [security model](security.md) covers what `[sandbox]` and `[git]` enforce.
 - **`"auto"`**: a key whose right value depends on what a run meets (the model, the machine, the repository) defaults to `"auto"`, and each run works the value out.
   Any layer can write `"auto"`, so a higher layer can return a key to it.
 - **The value a run uses**: `config show`, the TUI and the web print the written value, then the value a run uses when the two differ: `"auto"  (full)`.
-  `config show <key>` names the file a worked-out command came from: `uses: ["make", "check"] from packages/api/AGENTS.md`.
 - **`"auto"` and explicit values**: for a sandbox setting, `"auto"` takes the strongest option the host supports and warns when it falls back; an explicit value the host cannot honour refuses and names what is missing.
-- **`extra_body`**: a provider's `extra_body` is a layer over the role settings, for that provider's calls only.
-  Child config snapshots keep quoted keys such as `"x.y"` and empty objects (`{}`).
 - **Commands**: a command is a list of words run without a shell; write a pipeline as `["sh", "-c", "a && b"]`.
-- **Limits**: use `-1` for no limit only where the setting accepts it.
 - **Flags**: a per-run flag, such as `--max-usd`, overrides its key for that run.
 
 ## Where config lives
@@ -24,30 +20,13 @@ The layers, lowest precedence first:
 | Layer | Path | Set with |
 |---|---|---|
 | built-in defaults | (none) | (secure defaults, always present) |
-| global *(default location)* | `$XDG_CONFIG_HOME/agent6/config.toml` | `agent6 connect`, `agent6 model` |
+| global *(default location)* | `$XDG_CONFIG_HOME/agent6/config.toml` | `agent6 connect`, `agent6 model`, `agent6 config set` |
 | per-repo *(override)* | `$XDG_STATE_HOME/agent6/<repo-id>/config.toml` | `agent6 init`, `agent6 config set --repo` |
-| flag (FILE) | `--config FILE` | `agent6 run --config FILE` |
+| flag (FILE) | `--config FILE` | `agent6 run --config FILE`; may repeat, later files win |
 | machine overlay | a machine file's `[config]` table | `agent6 config set --machine-file FILE` |
 
-`--config FILE` may repeat; later files win.
-
-A selected preset is inserted above the config layer that selected it; [Presets](#presets) gives the precedence rules.
 The per-repo config lives in the state dir, out of the workspace: per-machine, never committed.
-
-## Creating and inspecting
-
-- `agent6 connect`: add a provider and, when needed, credentials (stored `0600`), global by default; `--repo` writes the provider entry to the repo config while credentials stay global.
-- `agent6 model <role> provider/model [--effort off|low|medium|high|xhigh|max]`: a configured provider name alone opens a model picker on a terminal, or lists its models without one.
-- `agent6 init`: optional setup wizard (per-repo config, inferred `harness.verify.command`, `AGENTS.md`); every step asks first unless `--yes` skips the prompts.
-- `agent6 config show`: every effective value and which layer set it.
-  `--descriptions` adds each value's meaning under its row; `config show <key>...` prints the named keys (or sections), meaning included.
-- `agent6 config set|unset|add|remove <dotted.key> [value]` (`--repo`, or `--machine-file FILE` for a machine `[config]` overlay); `agent6 config get <dotted.key>` prints the effective value and its layer.
-  A key component that is not a bare TOML key (`[A-Za-z0-9_-]+`) is written quoted, as in `providers.demo.extra_body."a.b"` (keep those quotes inside a shell-quoted argument).
-  Every edit is validated before it is written; a refused edit leaves the file untouched.
-  A sibling pair that must move together is set as one inline table: `agent6 config set compaction '{ drop_at_chars = 200000, summarize_at_chars = 400000 }'`.
-- `agent6 config fill`: materialize defaults + global config into the global file; pass `--force` to replace an existing file.
-- `agent6 config fix`: drop auto-removable invalid entries (unknown keys, stale values; none in `[providers]` and no known key's list of two or more items) from the global and repo configs and their presets, a global value a repo override masks included, naming each, and report entries that need manual repair; `--machine-file FILE` repairs an overlay instead.
-- `agent6 check`: validate config + sandbox + provider keys without starting an agent run.
+[Command line](cli.md) lists the commands that write and print config.
 
 ## `[agent6]`
 
