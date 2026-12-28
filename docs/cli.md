@@ -110,7 +110,7 @@ agent6 attach                 # follow live, --raw for events, --tui full screen
 agent6 steer ID "focus on X"  # queue an instruction, --now interrupts the current call
 agent6 steer ID /compact      # restart with a summary
 agent6 steer ID /clear        # restart without one before the next call
-agent6 stop ID                # stop now, signal only a dedicated worker (--all for all live sessions)
+agent6 stop ID                # stop now, signal only a dedicated worker (--all for every live session of this repository)
 agent6 stop ID --after-turn   # stop at the turn boundary
 agent6 ps                     # live sessions across repositories, --children, --json
 ```
@@ -230,7 +230,7 @@ agent6 exec --new -- go test ./...
 | `agent6 config fix` | Name and drop removable errors (unknown keys, stale values) from global and repo configs and presets, even under overrides. |
 
 - `model` assignments and `set`, `unset`, `add` and `remove` write global config unless you pass `--repo`.
-- agent6 validates edits before writing and leaves the file untouched on refusal.
+- agent6 validates edits before writing and leaves the file untouched on refusal, but `fix` keeps its removals when other errors remain (exit 2).
 - `fix` reports entries that need manual repair, including provider settings and known keys with lists of two or more items.
 - `--machine-file FILE` on `config show`, `get`, `set`, `unset`, `add`, `remove` or `fix` targets the [machine overlay](state-machines.md#machine-config-overlay-config) under the same restrictions as hand edits.
 

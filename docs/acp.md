@@ -108,6 +108,7 @@ Turning these on, and what each trusts: [Servers from the editor](mcp.md#servers
 agent6 serves ACP v1 and v2, one version per connection.
 Tests check outgoing frames against `schema-v1.39.0` and `schema-v2.0.0-beta.8` (Preview).
 The message names on this page are v1's.
+v2 has no `session/load`: `session/resume` takes `replayFrom: {"type": "start"}` to replay the conversation.
 
 ## Not implemented
 
