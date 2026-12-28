@@ -5,6 +5,8 @@
 Run `agent6 connect NAME` with a [template](config.md#provider-templates) such as `ollama` or a custom provider name.
 See [request headers](config.md#request-headers) for extra fields.
 
+The model list can report the context window as `context_length`, `meta.n_ctx` or `max_model_len`.
+
 | Credential | What to do |
 |---|---|
 | Custom HTTP endpoint | Choose `key` (default), [configure `oauth`](config.md#configured-oauth) or choose `none` to remove the saved key but not the key from `api_key_env`. |

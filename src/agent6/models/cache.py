@@ -240,6 +240,11 @@ def _parse_listing(payload: Mapping[str, object], *, models_api: bool = False) -
         window = listing_store.token_count(item.get("context_length"))
         if window is None and models_api:
             window = listing_store.token_count(item.get("max_input_tokens"))
+        if window is None:
+            meta = listing_store.fields(item.get("meta"))
+            window = listing_store.token_count(meta.get("n_ctx"))
+        if window is None:
+            window = listing_store.token_count(item.get("max_model_len"))
         if window is not None:
             context[model] = window
         limit = listing_store.token_count(item.get("max_tokens"))

@@ -597,6 +597,51 @@ def test_caches_context_length_and_reads_it_back(
     assert models_registry.context_window("vendorx", entry, "vendor/nocontext") is None
 
 
+def test_local_listings_keep_the_first_usable_window_and_the_other_facts(
+    cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A vLLM or llama.cpp window went unread unless the row also had `context_length`."""
+    rows: list[dict[str, object]] = [
+        {"id": "vllm", "max_model_len": 32_768},
+        {"id": "llama", "meta": {"n_ctx": 8192}},
+        {"id": "both", "context_length": False, "meta": {"n_ctx": 4096}, "max_model_len": 1024},
+        {"id": "first", "context_length": 2048, "meta": {"n_ctx": 4096}, "max_model_len": 8192},
+        {"id": "legacy", "meta": "bad", "max_model_len": 1024},
+        {"id": "next", "meta": {"n_ctx": 0}, "max_model_len": 512},
+        {"id": "unknown", "max_context_length": 2048, "context_window": 4096},
+        {
+            "id": "priced",
+            "meta": {"n_ctx": True},
+            "max_model_len": "8192",
+            "pricing": _BASE,
+            "architecture": {"input_modalities": ["image"]},
+            "max_tokens": 256,
+        },
+        *[
+            {"id": f"bad-{count}", "meta": {"n_ctx": count}, "max_model_len": count}
+            for count in (True, "1024", 1.5, 0, -1)
+        ],
+    ]
+    monkeypatch.setattr(transport, "http_request", _ok_full(rows))
+    entry = provider_config.OpenAIProviderEntry(backend="openai")
+    assert models_cache.list_models("local", entry, None) == [row["id"] for row in rows]
+    cached = listing_store.read(cache_home / "models/local.json")
+    assert cached["context"] == {
+        "vllm": 32_768,
+        "llama": 8192,
+        "both": 4096,
+        "first": 2048,
+        "legacy": 1024,
+        "next": 512,
+    }
+    assert cached["pricing"] == {"priced": [1, 2]}
+    assert cached["modalities"] == {"priced": ["image"]}
+    assert cached["output"] == {"priced": 256}
+    assert models_registry.known_window("local", entry, "llama") == models_registry.ContextWindow(
+        8192, "listing"
+    )
+
+
 def test_an_anthropic_listing_names_the_window_max_input_tokens(
     cache_home: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -609,6 +654,7 @@ def test_an_anthropic_listing_names_the_window_max_input_tokens(
         {"id": "claude-e", "max_input_tokens": 0},
         {"id": "claude-f", "max_input_tokens": True},
         {"id": "claude-g", "max_input_tokens": "1000000"},
+        {"id": "claude-h", "max_input_tokens": 300_000, "meta": {"n_ctx": 8192}},
     ]
     monkeypatch.setattr(transport, "http_request", _ok_full(rows))
     entries: dict[str, provider_config.ProviderEntry] = {
@@ -620,7 +666,10 @@ def test_an_anthropic_listing_names_the_window_max_input_tokens(
         assert models_cache.fetch_models_live(name, entry, "k") == [row["id"] for row in rows]
         written[name] = json.loads((cache_home / "models" / f"{name}.json").read_text())["context"]
     listed = {"claude-b": 200_000, "claude-c": 500_000}
-    assert written == {"anthropic": {"claude-a": 1_000_000, **listed}, "openai": listed}
+    assert written == {
+        "anthropic": {"claude-a": 1_000_000, "claude-h": 300_000, **listed},
+        "openai": {"claude-h": 8192, **listed},
+    }
 
 
 def test_the_listing_keeps_each_models_maximum_output(
