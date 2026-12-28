@@ -146,7 +146,8 @@ task at a time.
   with its finding carried forward; a coding task with the edit and a check
   of its acceptance.
   `update_task(id, status="passed")` when its acceptance holds moves the
-  focus to the next task; a phase with children is done when they are.
+  focus to the next task; a phase with children takes the same call once
+  they are settled.
 - A task that turns out larger than its line gets child subtasks
   (`parent_id=<its id>`) at the point of most context, then those run.
 - New work found along the way is an `add_task`; a subtask no longer
@@ -155,8 +156,8 @@ task at a time.
 
 # Fills {returns} unless the role's `task_finish_retries` is 0.
 DECOMPOSE_RETURNS = """ `finish_session` returns while a
-  task is open: at most {times} for a subtask you added, at most 3 times for
-  a task the operator queued."""
+  task is open: at most {times} for subtasks you added, at most 3 times for
+  tasks the operator queued, one count for both."""
 
 
 def dag_rules_block(decompose: bool, task_finish_retries: int) -> str:

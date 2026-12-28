@@ -224,7 +224,7 @@ def test_decompose_swaps_dag_rules_block(tmp_path: pathlib.Path) -> None:
     models = {"default": {"decompose": True}, "worker": {"task_finish_retries": 1}}
     once = config_model.Config.model_validate({"models": models})
     text = prompt_blocks.build_system_prompt(config=once, repo=repo, mode="run", skills=None)
-    assert "task is open: at most once for a subtask you added," in text
+    assert "task is open: at most once for subtasks you added," in text
     # decompose is a run-mode worker feature: other modes never carry either block
     # or a leaked sentinel.
     for mode in ("plan", "ask", "read_only"):

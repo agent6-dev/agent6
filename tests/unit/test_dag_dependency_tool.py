@@ -260,9 +260,9 @@ def test_the_decompose_prompt_counts_what_the_role_sets(retries: int, returns: s
     if returns:
         returns = (
             " `finish_session` returns while a\n"
-            f"  task is open: at most {returns} for a subtask you added, at most"
+            f"  task is open: at most {returns} for subtasks you added, at most"
             f" {finish_gates.OPERATOR_TASK_RETRIES} times for\n"
-            "  a task the operator queued."
+            "  tasks the operator queued, one count for both."
         )
 
     expected = f"""<decompose-first>
@@ -283,7 +283,8 @@ task at a time.
   with its finding carried forward; a coding task with the edit and a check
   of its acceptance.
   `update_task(id, status="passed")` when its acceptance holds moves the
-  focus to the next task; a phase with children is done when they are.
+  focus to the next task; a phase with children takes the same call once
+  they are settled.
 - A task that turns out larger than its line gets child subtasks
   (`parent_id=<its id>`) at the point of most context, then those run.
 - New work found along the way is an `add_task`; a subtask no longer

@@ -185,7 +185,7 @@ def test_a_picked_role_brings_its_rules_and_a_pick_back_the_first_prompt(
         never, turn
     )
     assert "<decompose-first>" in careful
-    assert "task is open: at most once for a subtask you added," in careful
+    assert "task is open: at most once for subtasks you added," in careful
     assert turn in careful
     assert back == last == first
 
