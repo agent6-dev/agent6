@@ -6,7 +6,7 @@ hide:
 ---
 
 <nav class="a6-links" aria-label="Project links" markdown>
-[Docs](usage.md)
+[Docs](installation.md)
 [GitHub](https://github.com/agent6-dev/agent6)
 [PyPI](https://pypi.org/project/agent6/)
 </nav>
