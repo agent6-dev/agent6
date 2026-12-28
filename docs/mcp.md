@@ -143,6 +143,6 @@ Turn these on only if you trust the editor's programs and endpoints: each ACP ex
 | `mcp.servers.<name>.pass_env` | variables added to a [spawned server's](#confine-a-spawned-server) environment |
 | `mcp.servers.<name>.sandbox` | what a spawned server needs beyond a command's sandbox |
 | `mcp.servers.<name>.token_env` | a `url` server's token, in place of a sign-in |
-| [`mcp.tool_search_threshold`](config.md#mcp-and-mcpserversname-optional) | load up to five definitions per `mcp_tool_search` call and keep them across resume and `/clear` |
+| [`mcp.tool_search_threshold`](config.md#mcp-and-mcpserversname-optional) | above this many offered MCP tools across servers (default `10`, `0` disables search), load up to five definitions per `mcp_tool_search` call and keep them across resume and `/clear` |
 
 A load costs a model round trip and changes the tool list, so budget for one more read of the conversation.
