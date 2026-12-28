@@ -1720,6 +1720,7 @@ def test_mcp_images_leave_only_a_summary_on_session_surfaces(
     from agent6.ui.cli import entry
     from agent6.ui.telemetry import export
     from agent6.viewmodel import wire
+    from tests import harness_env
     from tests.unit import test_mcp_images as images
     from tests.unit import test_sessions_show_group, test_telemetry_export, test_telemetry_fold
 
@@ -1734,7 +1735,9 @@ def test_mcp_images_leave_only_a_summary_on_session_surfaces(
     start, stop = sink.path.read_text().splitlines()
     sink.path.write_text("")
     with images.peer_dispatch(root, images.pair(), sink) as dispatcher:
-        dispatcher.dispatch(images.NAME, {"path": "argument.txt"})
+        dispatcher.dispatch(
+            images.NAME, {"path": "argument.txt"}, mcp=harness_env.mcp_offer(dispatcher)
+        )
     rows = [json.loads(row) for row in sink.path.read_text().splitlines()]
     ts = test_telemetry_fold._ts
     test_telemetry_export._write_session(
