@@ -69,6 +69,7 @@ Neither spelling copies file contents into the message.
 |---|---|
 | Images | [Web](web.md#pages), [editor](acp.md#images-in-a-prompt) or [`--image PATH`](cli.md#ask-options) on `run`, `plan` or `ask` |
 | A path instead, including in the TUI | Name a file in the workspace or `sandbox.extra_read_paths` for the model to read with `read_file` |
+| A PDF | Name its path instead of using `--image`: `read_file` accepts one PDF up to 10 MiB per turn and per request |
 
 - Per message: up to four static PNG, JPEG, GIF or WebP images, 4 MiB total.
 - Per image: up to 2 MiB and 8,000 pixels per side.
@@ -261,7 +262,7 @@ Use a trusted sync to a devcontainer, remote host or new location.
 
 | In the pack | Contents |
 |---|---|
-| `pack.json` | Origin and file hashes |
+| `pack.json` | [Manifest fields](formats.md#packjson) |
 | `config/` | Global `config.toml`, `ui.toml` and `secrets.toml` |
 | `config/` with `agent6 pack --repo-config` | Only `secrets.toml`, with global settings in the repository config |
 | `skills/`, `machines/` | Installed skills and machines with their install records |

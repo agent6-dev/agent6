@@ -419,7 +419,7 @@ agent6 keeps file tools, credentials and session records on the host.
 
 ### Static launcher
 
-Use a static Linux launcher for the container's architecture (x86-64 or aarch64).
+[Choose or build a launcher](installation.md#static-launcher) for the container's architecture.
 After `uname -m` in the container, agent6 selects `AGENT6_JAIL_BIN` if set, otherwise the bundled `agent6-jail-<arch>` or, failing that, `agent6-jail`.
 See the [installation trust boundary](security.md#containers).
 
@@ -430,6 +430,7 @@ See the [installation trust boundary](security.md#containers).
 
 - Use the container's config, sessions and credentials.
   Supply an API key with `agent6 connect` inside or the `api_key_env` variable (`podman exec -e NAME=value`).
+- To keep state across rebuilds, mount a volume at the [state directory](architecture.md#session-state-on-disk) or set `XDG_STATE_HOME` to a volume's mount point.
 - Run `agent6 check sandbox` inside to see the isolation level and [what blocks `full`](security.md#known-limitations).
 
 Start the MCP server in the container's workspace:
