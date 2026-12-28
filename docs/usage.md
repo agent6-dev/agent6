@@ -290,7 +290,9 @@ Read `actor` on provider transcripts and on `provider.request` and `model.*` jou
 
 - `helper:summarizer`: summaries and gists
 - `helper:verify_inferer`: verify command inference
+- `planner`: planning turn
 - `reviewer:<focus>`: panel review child (`reviewer` without a specified actor)
 - `reviewer:recap`: review of a finished session's record for `agent6 sessions review ID`
+- `reviewer:repeats`: grouping of repeated findings (`review.merge_repeats`)
 - `worker`: coding turn
 - `worker:squash`: squash commit message
