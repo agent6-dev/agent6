@@ -46,15 +46,22 @@ Also available as a [streaming CLI][cli-demo] and through [ACP editor integratio
 
 ## [Usage][usage]
 
-- **Checkout:** `agent6 run` edits your current checkout.
-- **Commits:** agent6 records edits on `agent6/<id>` without moving your branch or changing your index.
-- **Separate checkout:** `agent6 run --worktree "your task"` starts from committed HEAD without copying uncommitted changes or untracked dependencies.
-
 ```sh
 cd your-repo
+agent6 tui     # terminal interface
+agent6 web     # browser interface
+```
+
+Or run one task from the shell:
+
+```sh
 agent6 check                # check configuration and sandbox support
 agent6 run "your task here"
 ```
+
+- **Checkout:** `agent6 run` edits your current checkout.
+- **Commits:** agent6 records edits on `agent6/<id>` without moving your branch or changing your index.
+- **Separate checkout:** `agent6 run --worktree "your task"` starts from committed HEAD without copying uncommitted changes or untracked dependencies.
 
 Commands run without asking in a `full` sandbox, and ask elsewhere.
 After the task finishes, enter another instruction or type `/exit`.
