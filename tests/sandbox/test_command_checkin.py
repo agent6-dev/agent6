@@ -778,6 +778,8 @@ def test_background_request_racing_the_answer(
             else:
                 assert out["background_id"] == "bg1" and d.running_commands() == 1
             assert _run(d, "echo next")["stdout"] == "next\n"
+            # That call had no request: only its withdrawal takes its target off offer.
+            assert ipc.foreground_target(directory) is None
     finally:
         d.close()
 
@@ -808,5 +810,7 @@ def test_background_request_requires_a_convertible_wait(
     try:
         d.dispatch("run_command", {"argv": ["true"], "background": case == "detached"})
         assert checked
+        # The approved command ran in a convertible wait and ended: its target is withdrawn.
+        assert ipc.foreground_target(directory) is None
     finally:
         d.close()
