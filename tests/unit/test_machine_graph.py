@@ -52,3 +52,5 @@ def test_documented_graph_is_the_rendered_one(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "code-fixer.asm.toml"
     path.write_text(example, encoding="utf-8")
     assert graph.render_mermaid(semantics.load_machine(path)) == diagram.group(1)
+    setup = next(line for line in text.splitlines() if "seed/machine-repo" in line)
+    assert "contents" in setup and "repository root" in setup

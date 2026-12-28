@@ -110,7 +110,7 @@ stateDiagram-v2
     giveup --> [*]
 ```
 
-Copy [the whole folder](https://github.com/agent6-dev/agent6/tree/master/docs/screenshots/seed/machine-repo) into a repository: `stats.py` holds the bug to fix.
+Copy [this folder's contents](https://github.com/agent6-dev/agent6/tree/master/docs/screenshots/seed/machine-repo) to the repository root: `stats.py` holds the bug.
 Review and commit all of it first: `machine run` refuses uncommitted changes it finds in the definition or `scripts/` inside the repository.
 
 ```sh
