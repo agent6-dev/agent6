@@ -99,6 +99,7 @@ def test_every_operator_facing_nav_page_is_servable() -> None:
     mkdocs = (_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     nav_pages = re.findall(r"^\s*-\s+.+:\s*(\S+\.md)\s*$", mkdocs, re.M)
     assert nav_pages
+    assert "glossary.md" not in nav_pages
     for page in {p for p in nav_pages if p != "index.md"}:
         assert docs_bundle.read_agent6_doc(pathlib.Path(page).stem.upper()) is not None, (
             f"{page} is not servable"
