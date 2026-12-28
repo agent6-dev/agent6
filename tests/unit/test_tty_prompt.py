@@ -1488,6 +1488,31 @@ def test_the_pause_menu_of_a_command_stays_open_over_a_filed_action(
 
 @pytest.mark.needs_pty
 @pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
+@pytest.mark.parametrize(
+    ("typed", "verb"), [(b"/detach", "detach"), (b"/exit", "exit"), (b"/undo", "/undo")]
+)
+def test_a_verb_at_the_second_pause_keeps_the_first_instruction(
+    tmp_path: pathlib.Path, menu: bool, typed: bytes, verb: str
+) -> None:
+    """A verb at the second pause of a command erased the first pause's instruction."""
+    session = tmp_path / "session"
+    code, shown, _ended = _pause_a_command(
+        tmp_path,
+        menu,
+        _UNTIL_RELEASED,
+        (b"[agent6] paused: ", b"focus on the parser\r"),
+        *_pause_again(session),
+        (b"", typed + b"\r"),
+        (b"", (tmp_path / "repo" / "release").touch),
+    )
+    assert code == 0, shown
+    assert ipc_steer.steer_request_pending(session)
+    assert ipc_steer.peek_steer_answer(session) == verb
+    assert [steer.text for steer in ipc_steer.queued_steers(session)] == ["focus on the parser"]
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False], ids=["menu", "plain"])
 def test_a_steer_that_takes_the_slot_ends_the_menu_open_over_a_filed_action(
     tmp_path: pathlib.Path, menu: bool
 ) -> None:

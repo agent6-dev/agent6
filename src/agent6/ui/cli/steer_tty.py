@@ -380,20 +380,28 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         state["stage"] = 0
         if action is None or not action.strip():
             return
+        verb = action.strip().lower()
         slot = session_dir / ipc_steer.STEER_ANSWER_FILE
-        # The menu took a front-end's steer from the slot and left its marker: it goes back there.
         try:
-            filed = ipc_steer.steer_request_pending(session_dir) and ipc.publish_answer(
-                slot, action
-            )
-            # The request marker keeps the action alive across a Ctrl-Z and the next Ctrl-C.
-            filed = filed or ipc_steer.submit_steer(session_dir, action)
+            # The menu took a front-end's steer but left its marker: put the steer back.
+            if ipc_steer.steer_request_pending(session_dir) and ipc.publish_answer(slot, action):
+                filed = True
+            elif (
+                during_command
+                and verb in ipc_steer.STEER_VERBS
+                and ipc_steer.slot_instruction(session_dir)
+                and not ipc_steer.displace_slot(session_dir)
+            ):
+                # A verb would overwrite the instruction filed at the previous pause.
+                filed = False
+            else:
+                # The request marker keeps the action alive across a Ctrl-Z and the next Ctrl-C.
+                filed = ipc_steer.submit_steer(session_dir, action)
         except OSError:
             filed = False
         if not filed:
             tty_message("[agent6] could not write the steer request\n")
         elif during_command:
-            verb = action.strip().lower()
             if verb == "exit":
                 # The stop ends the command; the loop finds the filed `exit` and ends `steer_exit`.
                 if ipc_steer.submit_steer(session_dir, "abort"):
