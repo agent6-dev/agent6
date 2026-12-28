@@ -27,6 +27,7 @@ from agent6.ui.acp import rpc
 from agent6.ui.acp import session as acp_session
 from agent6.ui.cli import entry
 from agent6.vcs.git import read as git_read
+from agent6.vcs.gitoxide import helper
 from tests import launch_env
 from tests.acp import test_runner as editor
 
@@ -173,11 +174,23 @@ def test_the_flag_and_the_key_each_create_the_repository(
     assert _git(folder.root, "show", f"agent6/{folder.run_id()}:made.py") == "made = 1"
 
 
-def test_the_first_commit_holds_the_files_that_were_there(folder: Folder) -> None:
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "git",
+        pytest.param(
+            "gitoxide",
+            marks=pytest.mark.skipif(
+                not helper.HELPER.is_file(), reason="the agent6-gitoxide helper is not built"
+            ),
+        ),
+    ],
+)
+def test_the_first_commit_holds_the_files_that_were_there(folder: Folder, backend: str) -> None:
     """One commit of every file, a binary one too, and agent6 writes no ignore file."""
     (folder.root / "data.bin").write_bytes(bytes(range(256)))
 
-    assert folder.start("run", "--git-init", TASK) == 0
+    assert folder.start("run", "--git-init", TASK, backend=backend) == 0
 
     # HEAD stays where the start left it: the run's commits are on its own branch.
     made = _git(folder.root, "log", "--format=%s|%an <%ae>|%cn <%ce>").splitlines()
