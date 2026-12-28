@@ -142,7 +142,7 @@ nav:
   - Configuration: config.md
   - Providers: providers.md
   - MCP: mcp.md
-  - Formats: formats.md
   - Security: security.md
   - Workflows: state-machines.md
+  - Formats: formats.md
   - Architecture: architecture.md
