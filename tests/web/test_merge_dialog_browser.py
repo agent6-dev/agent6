@@ -24,6 +24,12 @@ pytestmark = pytest.mark.browser
 open_page = test_web_browser.open_page
 port = test_web_browser.port
 
+EXPLANATION = (
+    "Merges this session's branch into its base using your git.merge_method, as "
+    "agent6 sessions merge does. If the base is checked out, its files are updated too; "
+    "a file with uncommitted changes keeps them. No checkout switches branch."
+)
+
 
 def _dialog(open_page: Open, port: int, where: str = "") -> tuple[Page, Locator, list[object]]:
     """Open the merge dialog, and record the body of each merge the page posts."""
@@ -51,6 +57,7 @@ def test_a_typed_title_reaches_its_own_commit(
 
     titles_env._run(tmp_path)
     page, dialog, sent = _dialog(open_page, port, where)
+    assert EXPLANATION in dialog.inner_text()
     for number, title in enumerate(titles_env._titles(tmp_path), 1):
         expect(dialog.get_by_label(f"Commit title {number}")).to_have_value(title or "")
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
@@ -106,6 +113,7 @@ def test_the_session_switcher_opens_the_same_dialog_and_enter_cancels_it(
     page.get_by_role("dialog").get_by_role("button", name="Merge…").click()
     dialog = page.get_by_role("alertdialog")
     expect(dialog.get_by_label("Commit title", exact=True)).to_have_value("The test suite fails")
+    assert EXPLANATION in dialog.inner_text()
     page.keyboard.press("Enter")
     expect(dialog).to_have_count(0)
     assert titles_env._messages(tmp_path) == []
@@ -146,12 +154,21 @@ def test_the_fields_are_empty_where_a_model_writes_the_titles(
     assert sent == [{"titles": [""] * (count - 1) + ["Mine"]}]
 
 
-def test_a_fast_forward_shows_no_field(open_page: Open, port: int, tmp_path: pathlib.Path) -> None:
+def test_a_fast_forward_shows_the_same_paths_note_but_no_field(
+    open_page: Open, port: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from playwright.sync_api import expect
 
     titles_env._run(tmp_path, method="ff_only")
-    _page, dialog, _sent = _dialog(open_page, port)
-    expect(dialog).to_contain_text("Merges its branch into its base")
+    same = "unmerged sessions that changed some of the same paths: r2 (parser.py)"
+
+    def same_paths_note(_cwd: pathlib.Path, _session_dir: pathlib.Path) -> str:
+        return same
+
+    monkeypatch.setattr(merge_plan, "same_paths_note", same_paths_note)
+    page, dialog, _sent = _dialog(open_page, port)
+    captures.save(page, "merge-dialog-same-paths")
+    assert f"{EXPLANATION}\n\n{same}" in dialog.inner_text()
     expect(dialog.locator("input, label")).to_have_count(0)
 
 

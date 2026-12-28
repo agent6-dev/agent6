@@ -14,7 +14,7 @@ async function confirmMerge(r) {
     box.appendChild(el('label', 'muted cfg-label', one ? 'Commit title' : 'Commit title ' + (i + 1))).appendChild(field);
     return { field, shown: field.value };
   });
-  if (!await confirmDialog('Merge session ' + r.session_id + '?', 'Merges its branch into its base with your git.merge_method, as `agent6 sessions merge` does; the checkout never moves.' + (same ? '\n\n' + same : ''), 'Merge', false, titles.length ? box : null)) return null;
+  if (!await confirmDialog('Merge session ' + r.session_id + '?', 'Merges this session\'s branch into its base using your git.merge_method, as `agent6 sessions merge` does. If the base is checked out, its files are updated too; a file with uncommitted changes keeps them. No checkout switches branch.' + (same ? '\n\n' + same : ''), 'Merge', false, titles.length ? box : null)) return null;
   const typed = fields.map(({ field, shown }) => field.value.trim() && field.value !== shown ? field.value : '');
   return typed.some(Boolean) ? typed : [];
 }
