@@ -89,7 +89,8 @@ def test_a_missing_tool_refuses_only_its_server(tmp_path: pathlib.Path) -> None:
     assert (event["type"], event["server"], event["error"]) == (
         "mcp.server_unavailable",
         "notes",
-        "server 'notes' did not advertise tool 'mcp__notes__add_numbers'",
+        "server 'notes' did not advertise every tool in mcp.servers.notes.tools;"
+        " missing: 'mcp__notes__add_numbers'",
     )
 
 

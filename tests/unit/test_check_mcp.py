@@ -248,7 +248,10 @@ def test_mcp_check_distinguishes_missing_and_empty_tool_selections(
     ]
     shown = capsys.readouterr().out
     assert "empty: started but exposed no usable tools" in shown
-    assert "missing: server 'missing' did not advertise tool 'read.file'" in shown
+    assert (
+        "missing: server 'missing' did not advertise every tool in mcp.servers.missing.tools;"
+        " missing: 'read.file'\n"
+    ) in shown
     assert "one: 1 tool," in shown
     assert "not offered" not in shown
 

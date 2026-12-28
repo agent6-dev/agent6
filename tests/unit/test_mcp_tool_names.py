@@ -455,18 +455,46 @@ def test_selection_does_not_treat_unusable_tools_as_missing(
             ]
 
 
-def test_missing_selected_name_is_redacted_and_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+_MISSING = "server 's' did not advertise every tool in mcp.servers.s.tools; missing: "
+
+
+def test_every_missing_name_is_given_in_string_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The error named one missing tool and no setting, so each start showed the next name."""
+    key = "hid\\den"  # quoted, it has two backslashes and matches no more
+    monkeypatch.setenv("TEST_KEY", key)
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        peer.spec.http.token_env = "TEST_KEY"
+        tools = ("zeta", f"{key}.two", "Beta", "add_numbers", "alpha")
+        spec = dataclasses.replace(peer.spec, tools=tools)
+        with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
+            (failure,) = manager.failures
+    assert failure.error == f"{_MISSING}'Beta', 'alpha', '<REDACTED>.two', 'zeta'"
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ("hidden" + "x" * (mcp_rpc.MAX_INLINE_TEXT_CHARS + 1),),
+        tuple(f"hidden{n}" for n in range(1_000)),
+    ],
+    ids=["one-long", "many"],
+)
+def test_missing_selected_names_are_redacted_and_bounded(
+    monkeypatch: pytest.MonkeyPatch, missing: tuple[str, ...]
+) -> None:
     """An absent name must not put a server credential or an unbounded string in the error."""
     monkeypatch.setenv("TEST_KEY", "hidden")
     with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
         assert peer.spec.http is not None
         peer.spec.http.token_env = "TEST_KEY"
-        missing = "hidden" + "x" * (mcp_rpc.MAX_INLINE_TEXT_CHARS + 1)
-        spec = dataclasses.replace(peer.spec, tools=(missing,))
+        spec = dataclasses.replace(peer.spec, tools=missing)
         with contextlib.closing(mcp_client.MCPManager.start([spec])) as manager:
             (failure,) = manager.failures
-            assert failure.error.startswith("server 's' did not advertise tool '<REDACTED>")
-            assert "hidden" not in failure.error and "truncated" in failure.error
+    assert failure.error.startswith(f"{_MISSING}'<REDACTED>")
+    assert "hidden" not in failure.error
+    names, cut, rest = failure.error.removeprefix(_MISSING).partition(" …[agent6: truncated]")
+    assert (len(names), bool(cut), rest) == (mcp_rpc.MAX_INLINE_TEXT_CHARS, True, "")
 
 
 def test_every_tool_that_is_not_offered_is_named_with_its_reason() -> None:
@@ -627,7 +655,7 @@ def test_header_mismatch_rechecks_the_selection_before_retrying(missing: bool) -
             if missing:
                 with pytest.raises(mcp_rpc.MCPError) as caught:
                     manager.call("mcp__s__a_b", {})
-                assert str(caught.value) == "server 's' did not advertise tool 'a.b'"
+                assert str(caught.value) == f"{_MISSING}'a.b'"
                 assert [d.tool_name for d in manager.descriptors()] == ["a.b", "keep"]
             else:
                 manager.call("mcp__s__a_b", {})

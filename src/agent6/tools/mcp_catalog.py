@@ -255,6 +255,9 @@ def offered_tools(  # noqa: PLR0912  # one skip reason per check, in listing ord
             MCPToolSkip(server_name, mcp_rpc.bounded_inline_text(redact.text(name)), reason)
         )
     if missing:
-        quoted = mcp_rpc.bounded_inline_text(repr(redact.text(min(missing))))
-        raise mcp_rpc.MCPError(f"server {server_name!r} did not advertise tool {quoted}")
+        names = ", ".join(repr(redact.text(name)) for name in sorted(missing))
+        raise mcp_rpc.MCPError(
+            f"server {server_name!r} did not advertise every tool in"
+            f" mcp.servers.{server_name}.tools; missing: {mcp_rpc.bounded_inline_text(names)}"
+        )
     return tuple(offered.values()), tuple(skipped)
