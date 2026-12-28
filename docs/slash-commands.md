@@ -16,7 +16,7 @@ The pause menu and editor reject an unknown lone slash word unless it names an e
 - **run -i**: commit prompt, commands only.
 - **ask -i**: `ask>` follow-ups.
   The first question takes **plan/ask** commands plus `/cost`, `/exit`, `/quit` and `/reset`.
-- **next**: end-of-session prompt, accepting only `/effort`, `/exit`, `/model`, `/preset` and `/undo` as lone slash words.
+- **next**: end-of-session prompt, accepting only `/effort`, `/exit`, `/model`, `/preset`, `/review` and `/undo` as lone slash words.
 
 For the first task, TUI and web composers take `/effort`, `/model` and `/preset`.
 Pass [flags](cli.md#run-options) instead in a command-line task.

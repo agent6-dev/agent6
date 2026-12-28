@@ -201,12 +201,14 @@ def end_of_session_prompt(
         if (problem := common.steer_problem(answer, "next", mode)) is not None:
             print(f"[agent6] {problem}", file=sys.stderr)
             continue
-        if answer.startswith("/") and len(answer.split()) == 1 and answer != "/undo":
+        lone = answer.startswith("/") and len(answer.split()) == 1
+        if lone and answer != "/undo" and directive.parse_review(answer) is None:
             # A lone slash word is a composer command or a typo; sent, it would cost a model call.
             print(
                 f"[agent6] {answer!r} is not sent as a task: this prompt takes a"
-                " follow-up instruction (a new execution), /model, /effort, /preset, /undo, or"
-                " /exit; slash commands work in the pause menu and the TUI/web composers.",
+                " follow-up instruction (a new execution), /model, /effort, /preset, /review,"
+                " /undo, or /exit; slash commands work in the pause menu and the TUI/web"
+                " composers.",
                 file=sys.stderr,
             )
             continue

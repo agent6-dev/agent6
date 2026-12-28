@@ -494,6 +494,25 @@ def test_a_lone_slash_word_is_refused_not_sent_as_a_task(
     assert "'/cost' is not sent as a task" in err
 
 
+@pytest.mark.parametrize("word", ["/review", "/REVIEW"])
+def test_a_lone_review_is_sent_as_the_steer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], word: str
+) -> None:
+    """The menu at "next:" offers `/review`, and the lone word was refused as not a task."""
+    calls = _seen_resumes(monkeypatch)
+    answers = iter([word, "/cost", "/exit"])
+    rc = session_prompt.end_of_session_prompt(
+        rc=0, session_id="runny-one-AAAAAA", ask=lambda _p: next(answers)
+    )
+    assert rc == 0
+    assert calls == [("runny-one-AAAAAA", word)]
+    assert capsys.readouterr().err == (
+        "[agent6] '/cost' is not sent as a task: this prompt takes a follow-up instruction"
+        " (a new execution), /model, /effort, /preset, /review, /undo, or /exit; slash commands"
+        " work in the pause menu and the TUI/web composers.\n"
+    )
+
+
 def test_i_with_tui_is_refused_before_a_execution_starts(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
