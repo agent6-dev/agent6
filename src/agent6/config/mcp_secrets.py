@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 from agent6 import child_env, json_shape, paths
@@ -205,30 +205,37 @@ def write(
     return path
 
 
-def delete_headers(name: str) -> bool:
+def delete_headers(name: str) -> Callable[[], None] | None:
     """Remove the old server's headers before `mcp add` can change the destination.
 
     Args:
         name: The server being added.
 
     Returns:
-        True if the server had a headers table.
+        A call that puts the removed headers back, for an add that leaves the old destination;
+        None if the server had no headers table.
 
     Raises:
         SecretsError: The file or lock refused access.
     """
     user = paths.effective_user()
     if not paths.secrets_path(user).exists():
-        return False
+        return None
     with secret_store.writing_secrets(user) as data:
         mcp = data.get("mcp")
         servers = mcp.get("servers") if json_shape.is_object(mcp) else None
         if not json_shape.is_object(servers):
-            return False
+            return None
         entry = servers.get(name)
         if not json_shape.is_object(entry) or "headers" not in entry:
-            return False
-        del entry["headers"]
+            return None
+        removed = entry.pop("headers")
         if not entry:
             del servers[name]
-    return True
+
+    def restore() -> None:
+        with secret_store.writing_secrets(user) as data:
+            servers = data.setdefault("mcp", {}).setdefault("servers", {})
+            servers.setdefault(name, {})["headers"] = removed
+
+    return restore

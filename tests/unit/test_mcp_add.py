@@ -14,11 +14,12 @@ import json
 import os
 import pathlib
 import sys
+from collections.abc import Callable
 
 import pytest
 
 from agent6 import paths, portable
-from agent6.config import layer, write
+from agent6.config import layer, mcp_secrets, write
 from agent6.sandbox import detect
 from agent6.tools import policy
 from agent6.ui.cli import entry as cli_entry
@@ -371,6 +372,102 @@ def test_an_add_that_cannot_rewrite_the_secrets_file_writes_no_config(
     assert err.endswith(f"ERROR: {said}")
     assert "removed" not in out
     assert [file.read_bytes() for file in files] == before
+
+
+_OLD_URL = "https://example.org/mcp"
+
+
+def _add_s_where_a_write_fails(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fails: Callable[[pathlib.Path, pathlib.Path, pathlib.Path], bool],
+    *,
+    renamed: bool = False,
+) -> str:
+    """Add another `url` over the server `s`, which has a private header; return that `url`.
+
+    Args:
+        tmp_path: The workspace.
+        monkeypatch: Sets the config folder and the failing write.
+        fails: Given the path of a write, the config file and the secrets file, says whether
+            that write raises.
+        renamed: The write that raises does so after its rename, so its file has changed.
+
+    Returns:
+        The `url` of the add, which ended with the `OSError` of the write.
+    """
+    config, secrets = _server_with_a_private_header(
+        tmp_path, monkeypatch, f'[mcp.servers.s]\nurl = "{_OLD_URL}"\n'
+    )
+    publish = portable.atomic_write
+
+    def write_or_fail(path: pathlib.Path, data: str | bytes, *, mode: int | None = None) -> None:
+        failed = fails(path, config, secrets)
+        if renamed or not failed:
+            publish(path, data, mode=mode)
+        if failed:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(portable, "atomic_write", write_or_fail)
+    with mcp_peer.endpoint(mcp_peer.MODERN) as peer:
+        assert peer.spec.http is not None
+        url = peer.spec.http.url
+        with pytest.raises(OSError, match="No space left on device"):
+            cli_mcp_add.cmd_mcp_add(
+                "s", command=[], url=url, token_env="", pass_env=[], to_repo=False
+            )
+    return url
+
+
+def test_an_add_whose_config_write_fails_puts_the_private_headers_back(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The headers were deleted, the config write failed, and the old entry stayed without them."""
+    _add_s_where_a_write_fails(tmp_path, monkeypatch, lambda path, config, _: path == config)
+
+    cfg = layer.load_effective(tmp_path).config
+    assert cfg.mcp.servers["s"].url == _OLD_URL
+    assert mcp_secrets.load(cfg, "s").headers == (("X-Key", "private-key"),)
+    assert capsys.readouterr().out.endswith(
+        "removed mcp.servers.s.headers from secrets.toml\n"
+        "restored mcp.servers.s.headers in secrets.toml\n"
+    )
+
+
+def test_an_add_whose_config_write_fails_after_its_rename_leaves_the_headers_deleted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Headers that are put back beside the new `url` go to the new server."""
+    url = _add_s_where_a_write_fails(
+        tmp_path, monkeypatch, lambda path, config, _: path == config, renamed=True
+    )
+
+    cfg = layer.load_effective(tmp_path).config
+    assert cfg.mcp.servers["s"].url == url
+    assert mcp_secrets.load(cfg, "s").headers == ()
+    out = capsys.readouterr().out
+    assert out.endswith("removed mcp.servers.s.headers from secrets.toml\n")
+
+
+def test_an_add_that_cannot_put_the_private_headers_back_says_so(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The config write failed, and nothing said that the old entry had lost its headers."""
+    # The secrets file is written twice: the deletion goes through, and the restoring does not.
+    secrets_write_fails = iter([False, True])
+
+    def fails(path: pathlib.Path, config: pathlib.Path, secrets: pathlib.Path) -> bool:
+        return path == config or (path == secrets and next(secrets_write_fails))
+
+    _add_s_where_a_write_fails(tmp_path, monkeypatch, fails)
+
+    cfg = layer.load_effective(tmp_path).config
+    assert cfg.mcp.servers["s"].url == _OLD_URL
+    assert mcp_secrets.load(cfg, "s").headers == ()
+    out, err = capsys.readouterr()
+    assert out.endswith("removed mcp.servers.s.headers from secrets.toml\n")
+    said = "could not restore private headers for s: [Errno 28] No space left on device\n"
+    assert err.endswith(f"ERROR: {said}")
 
 
 def test_a_binary_missing_on_the_host_is_named_without_a_sandbox_hint(

@@ -16,6 +16,7 @@ import pathlib
 import shlex
 import shutil
 import sys
+from collections.abc import Callable
 
 import pydantic
 
@@ -292,14 +293,26 @@ def _write_entry(name: str, fields: dict[str, io.ConfigLeafValue], *, to_repo: b
     Returns:
         0 when written; 1 when the headers could not be deleted; 2 when the config refuses the
         entry. Neither refusal writes config, and the second keeps the headers.
+
+    Raises:
+        OSError: The config write failed. Where it left the config file as it was, the headers
+            are back, or an error line says that they are not.
     """
+    target = paths.repo_config_path(pathlib.Path.cwd()) if to_repo else paths.global_config_path()
+    before = b""
+    restore: Callable[[], None] | None = None
+
+    def config_bytes() -> bytes:
+        return target.read_bytes() if target.is_file() else b""
 
     def drop_headers() -> None:
+        nonlocal before, restore
+        before = config_bytes()
         try:
-            removed = mcp_secrets.delete_headers(name)
+            restore = mcp_secrets.delete_headers(name)
         except OSError as exc:
             raise secret_store.SecretsError(str(exc)) from exc
-        if removed:
+        if restore is not None:
             print(f"removed mcp.servers.{name}.headers from secrets.toml")
 
     try:
@@ -313,6 +326,16 @@ def _write_entry(name: str, fields: dict[str, io.ConfigLeafValue], *, to_repo: b
     except secret_store.SecretsError as exc:
         common.error(f"could not clear private headers for {name}: {exc}")
         return 1
+    except OSError:
+        # A write can fail after its rename, and headers put back then go to the new destination.
+        if restore is not None and config_bytes() == before:
+            try:
+                restore()
+            except (secret_store.SecretsError, OSError) as exc:
+                common.error(f"could not restore private headers for {name}: {exc}")
+            else:
+                print(f"restored mcp.servers.{name}.headers in secrets.toml")
+        raise
     if error is not None:
         common.error(error)
         return 2
