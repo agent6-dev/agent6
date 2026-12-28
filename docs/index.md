@@ -29,14 +29,15 @@ uv tool install agent6
 
 </div>
 
+<figure class="a6-sample">
 <video controls muted playsinline preload="metadata" class="no-lightbox"
        poster="screenshots/out/web-workflow.png">
   <source src="screenshots/out/web-workflow.webm" type="video/webm">
   <track kind="chapters" srclang="en" src="screenshots/out/web-workflow.vtt">
   <a href="screenshots/out/web-workflow.webm">Watch the workflow demo</a>.
 </video>
-
-One run starts three children in the browser: steer one, stop one, switch sessions, read a review, merge.
+<figcaption>Follow three attempts at one task: steer one, stop another, read a review, and merge the result.</figcaption>
+</figure>
 
 <div class="a6-feature" markdown>
 <div markdown>
@@ -178,4 +179,11 @@ when = [
 - **Telemetry and updates:** no telemetry unless you [configure an export](cli.md#telemetry-export), and no automatic updates.
 
 </div>
+<figure class="a6-sample a6-phone">
+<video controls muted playsinline preload="metadata" class="no-lightbox">
+  <source src="screenshots/out/web-phone.webm" type="video/webm">
+  <a href="screenshots/out/web-phone.webm">Watch the phone tour</a>.
+</video>
+<figcaption>On a phone: open a run, edit a file and commit it, and read a review's findings.</figcaption>
+</figure>
 </div>

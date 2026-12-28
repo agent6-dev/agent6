@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import pathlib
@@ -83,6 +84,31 @@ def test_recording_uses_the_mode_viewport(
     if ran is drive:
         assert drive.call_args.args[2] == ("desktop" if mode == "hero" else mode)
     assert (tmp_path / "out.vtt").exists() == (mode == "workflow")
+
+
+def test_workflow_poster_is_the_session_of_the_child_that_got_the_message(
+    web_demo: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """The poster was the hub before the run started, which names no task and shows no edit."""
+    seen: list[str] = []
+
+    def stop(title: str, _page: object) -> None:
+        seen.append(title)
+
+    def still(**_kwargs: object) -> None:
+        seen.append("poster")
+
+    parts = tuple(
+        (title, functools.partial(stop, title)) for title, _stop in web_demo.WORKFLOW_PARTS
+    )
+    monkeypatch.setattr(web_demo, "WORKFLOW_PARTS", parts)
+    page = mock.MagicMock()
+    page.screenshot.side_effect = still
+
+    web_demo.drive_workflow(page, "http://localhost:8987", 0.0, tmp_path / "poster.png")
+
+    assert seen[: seen.index("poster") + 1][-2:] == ["Switch sessions", "poster"]
+    assert seen.count("poster") == 1
 
 
 def test_chapter_track_starts_each_part_after_the_trimmed_head(

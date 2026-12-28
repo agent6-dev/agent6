@@ -117,7 +117,7 @@ Still images under `out/` (all built by Pages):
 - `09-logs.png`: TUI log from `generate.sh`.
 - `cover.png`: 1600x900 README cover from `make_cover.py`.
 - `web-shot.png`: web session screenshot from the desktop tour.
-- `web-workflow.png`: the workflow tour's poster, the hub before the run starts.
+- `web-workflow.png`: the workflow tour's poster, the session of the child that got the message, with its task and its edit.
 
 The reel records at 1280x720 / Framerate 8. The live dashboard redraws ~5x/s, and at
 full resolution vhs cannot capture that fast (the dashboard records several times too

@@ -488,6 +488,8 @@ WORKFLOW_PARTS = (
     ("Read a review", read_review),
     ("Merge", merge_run),
 )
+# The poster is the last view of this part: one child's session, with its task and its tool calls.
+POSTER_PART = "Switch sessions"
 
 
 def drive_workflow(
@@ -503,12 +505,15 @@ def drive_workflow(
     page.goto(base, wait_until="networkidle")
     page.wait_for_selector(".item")
     page.wait_for_timeout(500)
-    if shot is not None:  # the poster, without the cursor
-        page.screenshot(path=str(shot), style=BARE_STYLE)
     ready = time.monotonic() - t0
     starts = [ready]
-    for _title, stop in WORKFLOW_PARTS:
+    for title, stop in WORKFLOW_PARTS:
         stop(page)
+        if shot is not None and title == POSTER_PART:
+            # The poster holds the child's edit, without the cursor and the toast.
+            edit = page.locator(".card-conv .conv-box").get_by_text("apply_edit").first
+            edit.scroll_into_view_if_needed(timeout=60000)
+            page.screenshot(path=str(shot), style=BARE_STYLE)
         starts.append(time.monotonic() - t0)
     titles = [*(title for title, _stop in WORKFLOW_PARTS), ""]
     return ready, list(zip(titles, starts, strict=True))
