@@ -162,35 +162,44 @@ def test_diff_and_commits_show_the_whole_session(
 
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("commits", [1, 2])
-@pytest.mark.parametrize(
-    ("method", "collected"),
-    [("", False), ("tasks", False), ("squash", False), ("squash", True)],
-    ids=["branch", "tasks, pruned", "squash, pruned", "squash, its commits collected"],
-)
+@pytest.mark.parametrize("method", ["tasks", "squash"])
 def test_a_seed_and_a_comparison_read_the_whole_session(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     backend: str,
     commits: int,
     method: str,
-    collected: bool,
 ) -> None:
     """`run --from` gave the new session no diff, and `sessions compare` ranked it without one."""
     repo = Repo(tmp_path, monkeypatch, backend=backend)
     one = [[_write("parser.py", "parse = 1\n")], _finish("Wrote the parser.")]
     session = repo.session(TWO_TASKS if commits == 2 else one)
-    if method:
-        assert repo.agent6("sessions", "merge", session, "--method", method) == 0
-        assert repo.agent6("sessions", "prune", "--delete-squashed") == 0
-        assert not wire.commits_ref(repo.record(session), repo.root)
-    if collected:
+    originals = set(_git(repo.root, "rev-list", f"agent6/{session}").splitlines())
+    assert len(originals) == commits
+    if method == "tasks":
+        _check_session_diffs(repo, session, commits, pruned=False)
+
+    assert repo.agent6("sessions", "merge", session, "--method", method) == 0
+    assert repo.agent6("sessions", "prune", "--delete-squashed") == 0
+    _check_session_diffs(repo, session, commits, pruned=True)
+
+    if method == "squash":
         _git(repo.root, "reflog", "expire", "--expire=now", "--all")
         _git(repo.root, "gc", "-q", "--prune=now")
+        remaining = _git(
+            repo.root, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)"
+        )
+        assert originals.isdisjoint(remaining.splitlines())
+        _check_session_diffs(repo, session, commits, pruned=True)
 
+
+def _check_session_diffs(repo: Repo, session: str, commits: int, *, pruned: bool) -> None:
+    if pruned:
+        assert not wire.commits_ref(repo.record(session), repo.root)
     seed = ask.build_session_seed(repo.root, session, latest=False)
     assert seed is not None
     label, _, diff = seed.text.partition("## Diff ")[2].partition("\n")
-    if method:
+    if pruned:
         assert label.startswith(tree_read.empty_tree(repo.root)[:12])
         assert label.endswith("(run branch pruned; merged into a branch that had no commit)")
     else:
