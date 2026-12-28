@@ -1,6 +1,6 @@
 # agent6
 
-A coding agent with sandboxed commands, resumable sessions, and editable workflows.
+A coding agent you can walk away from.
 
 <table>
   <tr>

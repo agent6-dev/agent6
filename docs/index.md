@@ -8,9 +8,21 @@ hide:
 
 # agent6
 
-<p class="a6-tagline">A coding agent with sandboxed commands, resumable sessions, and editable workflows.</p>
+<p class="a6-tagline">A coding agent you can walk away from.</p>
 
 </div>
+
+Context switching is hard, and so is sitting through a long run to answer the next prompt.
+I built agent6 so I can hand off a task and leave.
+Its commands run in a sandbox with the access I set, so it does not stop to ask.
+Its questions queue while it keeps working.
+When I come back, the session, the diff and the review are waiting in the terminal, the browser, or on my phone.
+
+```sh
+uv tool install agent6
+```
+
+[Installation](installation.md) lists the requirements and the other ways to install.
 
 <video controls muted playsinline preload="metadata" class="no-lightbox"
        poster="screenshots/out/web-workflow.png">
@@ -21,56 +33,51 @@ hide:
 
 One run starts three children in the browser: steer one, stop one, switch sessions, read a review, merge.
 
-Also available as a [streaming CLI](screenshots/out/hero-cli.webm "A run fixes a failing test and reads its score, the count of passing tests") and through [ACP editor integration](acp.md).
+## Set what it can touch
 
-## Features
-
-### Sandboxed commands
-
-Runs the model's commands in a Linux sandbox with the file access you set.
-Under `full` isolation, the jail also applies the network access you set and hides agent6's secrets file.
-Under `partial`, commands can read the keys stored there if a granted path contains the file.
-agent6 warns about that grant.
+You set the file access, and agent6 runs the model's commands in a Linux sandbox that applies it.
+Under `full` isolation, the sandbox also applies the network access you set and hides agent6's secrets file.
+By default, commands run without asking under `full` isolation, unless they share the host's network, and ask for approval everywhere else.
 [Security model](security.md)
 
-### Models and budgets
+## Leave it running
 
-The worker, planner, and reviewer can use different models and reasoning effort.
-Budgets limit spending, tokens for unpriced calls, and supported subscription usage.
-[Budgets](config.md#budget)
-
-### Queued questions
-
+You answer a run's questions when you get to them, from the command line, the terminal UI, the browser UI or your editor.
 The model can queue a question and keep working, or wait for your answer before it goes on.
-You answer from the CLI, terminal UI, browser UI, or editor.
 [Answer questions](usage.md#answer-questions-and-approvals)
 
-### Resume and fork
+You cap what a run can use: budgets limit spending, tokens for unpriced calls and supported subscription usage, and a run stops at a cap.
+[Budgets](config.md#budget)
 
-Saves conversations, tool activity, and Git checkpoints so you can inspect, resume, or fork a session from an earlier turn.
-Pinned instructions survive compaction; repository memory carries facts across runs.
-[Session recovery](usage.md#resume-and-fork)
+You resume a session after a crash or an interruption: agent6 saves a snapshot before each model call, and `agent6 resume` continues from the last one.
+[Resume a session](usage.md#resume-and-fork)
 
-### Terminal, browser, and editor
+## Come back to it
 
-The CLI, terminal UI, browser UI, and editor integration share the same engine and session records.
-The browser also shows the repository's commit graph, diffs, and files with blame.
-[Follow and steer a run](usage.md#follow-and-steer-a-run)
+You find the whole session on record: agent6 saves the conversation, the tool activity and Git checkpoints.
+By default, a run commits to its own branch, where its diff waits until you merge it.
+[Inspect and merge a session](cli.md#inspect-and-merge-a-session)
 
-### Editable workflows
+You get a review when reviews are on (`review.when`, off by default): a review panel reads the run's diff, and its findings wait with the session.
+[Review and findings](usage.md#review-and-findings)
 
-Defines long-running workflows in editable TOML state machines, combining agent runs, tool calls, waits, and branches with offline tests, crash recovery, and replay from recorded results.
-[Agent state machines](state-machines.md)
+You try another direction from an earlier turn: `agent6 fork` copies the session at a saved turn and leaves the source unchanged.
+[Fork a session](usage.md#resume-and-fork)
 
-### Parallel attempts
+## Workflows
 
-Runs attempts in isolated clones with `--parallel N` or a list of models, then ranks the results.
-When agent6 controls git, it merges the winner into the parent's chain; merging that work into your checkout branch is a separate step.
-[Parallel runs](architecture.md#parallel-runs)
+You define a long-running job as a workflow: a TOML state machine you can edit, which combines agent runs, sandboxed commands, timed waits and branches.
+A workflow comes with offline tests, crash recovery and replay from recorded results.
+[Workflows](state-machines.md)
 
-### Instructions, skills, and MCP
+## More
 
-Supports repository `AGENTS.md` instructions, SKILL.md packs, MCP servers, and background commands for development servers and watchers.
-[Skills](config.md#skills)
-
-No telemetry unless you [configure an export](cli.md#telemetry-export), and no automatic updates.
+- **A model for each role:** the worker, the planner and the reviewer can use different [models and reasoning effort](config.md#modelsrole).
+- **Parallel attempts:** `--parallel N` or a list of models runs [attempts in isolated clones](usage.md#worktrees-and-parallel-attempts), then ranks the results.
+  When agent6 controls git, it merges the winner into the parent's chain; merging that work into your checkout branch is a separate step.
+- **Terminal, browser and editor:** the [command line](cli.md), the [terminal UI](terminal.md), the [browser UI](web.md) and the [editor integration](acp.md) share the same engine and session records.
+  The browser UI has a phone layout, and also shows the repository's commit graph, diffs and files with blame.
+  [Watch a run in the terminal](screenshots/out/hero-cli.webm "A run fixes a failing test and reads its score, the count of passing tests")
+- **Instructions, skills and MCP:** agent6 supports repository [`AGENTS.md`](usage.md#agentsmd) instructions, [SKILL.md packs](config.md#skills), [MCP servers](mcp.md), and background commands for development servers and watchers.
+  A [pinned instruction](slash-commands.md) survives compaction, and [repository memory](config.md#harness) carries facts across runs.
+- **Telemetry and updates:** no telemetry unless you [configure an export](cli.md#telemetry-export), and no automatic updates.

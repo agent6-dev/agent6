@@ -478,22 +478,29 @@ def test_architecture_event_table_has_one_generated_owner() -> None:
     assert "| Event |" not in template
 
 
-def test_only_installation_holds_an_install_command() -> None:
-    """The home page repeated `uv tool install agent6` from Installation."""
+def test_install_command_is_on_installation_and_once_on_home() -> None:
+    """A third page repeated an install command, or the home page showed more than its one line."""
     commands = ("uv tool install agent6", "pip install agent6", "pipx install agent6", "uvx agent6")
-    holders = [
-        page.name
+    counts = {
+        page.name: sum(page.read_text(encoding="utf-8").count(command) for command in commands)
         for page in sorted((REPO / "docs").glob("*.md"))
-        if any(command in page.read_text(encoding="utf-8") for command in commands)
-    ]
-    assert holders == ["installation.md"]
-
-
-def test_home_page_holds_the_hero_the_video_and_the_features() -> None:
-    """A rewrite gave the home page code blocks and walkthrough sections above the features."""
+    }
+    assert {name for name, count in counts.items() if count} == {"index.md", "installation.md"}
     home = (REPO / "docs/index.md").read_text(encoding="utf-8")
-    assert not re.search(r"^[ \t]*(```|~~~)", home, re.M)
-    assert re.findall(r"^## (.+)$", home, re.M) == ["Features"]
+    assert (counts["index.md"], home.count("uv tool install agent6")) == (1, 1)
+
+
+def test_home_page_holds_no_walkthrough() -> None:
+    """A rewrite gave the home page the steps that Installation and Usage own."""
+    home = (REPO / "docs/index.md").read_text(encoding="utf-8")
+    fence = r"^[ \t]*(```|~~~)[^\n]*\n(.*?)^[ \t]*\1[ \t]*$"
+    blocks = [body.splitlines() for _mark, body in re.findall(fence, home, re.M | re.S)]
+    assert [lines for lines in blocks if len(lines) != 1] == []
+    prose = re.sub(fence, "", home, flags=re.M | re.S)
+    headings = re.findall(r"^#{1,6}[ \t]+([^\n]+)$", prose, re.M)
+    headings += re.findall(r"<h[1-6][^>]*>(.*?)</h[1-6]>", prose, re.S)
+    walkthrough = re.compile(r"\b(install|usage|get(ting)? started|quick ?start|try it)", re.I)
+    assert [name for name in headings if walkthrough.search(name)] == []
 
 
 def test_documentation_and_source_use_straight_quotes() -> None:
