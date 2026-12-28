@@ -30,6 +30,7 @@ For `/<skill>`, use an enabled skill's name.
 | --- | --- | --- | --- |
 | <code>/&lt;skill&gt; [args]</code> | use an enabled skill as the instruction | acp, ask -i, next, pause, resume, script, steer | - |
 | <code>/answer &lt;question-id&gt; &lt;text&gt;...</code> | answer a question (pause menu: /answer lists questions, /answer ID asks one) | acp, pause | acp start |
+| <code>/background</code> | move the running command to the background | acp, pause, script, steer | acp start, ask -i, next, plan/ask, resume, run -i, start |
 | <code>/btw &lt;question&gt;</code> | ask a question beside the run: /btw &lt;question&gt; (answers inline, later) | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
 | <code>/clear</code> | drop the conversation, keep the session (tasks, files, memory). A new session starts empty | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |
 | <code>/compact [focus]</code> | compact the context now; /compact &lt;focus&gt; steers the summary | pause, script, steer | acp, acp start, ask -i, next, plan/ask, resume, start |

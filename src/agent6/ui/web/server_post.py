@@ -333,6 +333,7 @@ def route_session_post(handler: server._Handler, session_id: str, verb: str) -> 
             handler.cwd,
             session_id,
             body.text,
+            foreground_target=body.foreground_target,
             config_paths=handler.config_paths,
             images=server_bodies.encoded(body.images),
         )

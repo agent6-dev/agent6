@@ -90,3 +90,22 @@ def test_skill_names_come_from_the_configured_skills() -> None:
 def test_help_uses_lowercase_phrases() -> None:
     for command in directive.COMMANDS:
         assert command.help[0].islower() and not command.help.endswith("."), command.help
+
+
+def test_background_only_acts_on_a_live_command() -> None:
+    command = next(row for row in directive.COMMANDS if row.name == "/background")
+    assert command.usage == "/background"
+    assert command.help == "move the running command to the background"
+    assert command.accepts == {"pause", "steer", "script", "acp"}
+    for surface in (
+        "acp start",
+        "ask -i",
+        "child",
+        "next",
+        "plan/ask",
+        "resume",
+        "run -i",
+        "start",
+    ):
+        assert surface in command.refuses
+    assert directive.steer_problem("/BACKGROUND", "resume")

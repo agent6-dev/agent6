@@ -5,6 +5,7 @@
     /parallel [SPEC --] TASK [/parallel [SPEC --] TASK]...
     /pin <instruction that must survive context compaction>
     /compact [focus text for the summary]
+    /background
     /clear
     /review [REF | A..B | A...B]
 
@@ -281,8 +282,15 @@ def parse_pin(text: str) -> str | None:
 
 
 # The composers and the pause menu turn these commands into markers.
+_BACKGROUND_TOKEN = re.compile(r"\A\s*/background(?=\s|\Z)", re.IGNORECASE)
 _CLEAR_TOKEN = re.compile(r"\A\s*/clear(?=\s|\Z)", re.IGNORECASE)
 _COMPACT_TOKEN = re.compile(r"\A\s*/compact(?=\s|\Z)", re.IGNORECASE)
+
+
+def parse_background(text: str) -> str | None:
+    """Return the suffix of `/background` for the composer to refuse, or None for other text."""
+    match = _BACKGROUND_TOKEN.match(text)
+    return text[match.end() :].strip() if match else None
 
 
 def parse_clear(text: str) -> str | None:
@@ -643,6 +651,14 @@ COMMANDS: tuple[SlashCommand, ...] = (
         _at("pause", "acp"),
         "agent6.ui.acp.review._answer_reply",
         _at("acp start"),
+    ),
+    SlashCommand(
+        "/background",
+        "move the running command to the background",
+        "controls the run",
+        _LIVE | _at("acp"),
+        "agent6.ui.directive_actions.background_command",
+        _LIVE_ONLY - _at("acp") | _at("run -i"),
     ),
     SlashCommand(
         "/compact [focus]",

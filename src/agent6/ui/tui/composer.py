@@ -296,6 +296,7 @@ RUN_MENU = menubar.Menu(
     (
         menubar.MenuItem("Search past messages…", "history_search", priority=True),
         menubar.MenuItem(keymap.ANSWER_QUESTION, "answer_question"),
+        menubar.MenuItem("Background command", "background_command", priority=True),
         menubar.MenuItem("Compact context now", "compact"),
         menubar.MenuItem("Clear context", "clear"),
         menubar.MenuItem("Stop after this turn…", "stop_turn"),

@@ -14,7 +14,7 @@ from typing import Any
 from agent6 import budget_usage
 from agent6.machine import journal as machine_journal
 from agent6.machine import semantics
-from agent6.sessions import layout, process
+from agent6.sessions import ipc, layout, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs.git import ref_read
 from agent6.viewmodel import children, comparison, format, listing, merges, tail
@@ -154,6 +154,7 @@ def manifest_header(
         unreadable: Why the manifest cannot be read, which refuses resume, fork and merge; such
             a record carries no other header field.
         session_actions: Whether each session action applies to this session kind.
+        foreground_target: The live command a background request addresses, when available.
         manifest_resume_blocker: Why the manifest refuses every resume (a child's record, a
             worktree that is gone), naming the `agent6 fork` command when one continues the
             run; absent when it refuses none.
@@ -205,12 +206,13 @@ def manifest_header(
     if dispatches:
         header["dispatches"] = [dataclasses.asdict(view) for view in dispatches]
     # A reviewer's record and a machine draft's are read, never acted on.
-    header["session_actions"] = dict.fromkeys(
-        ("clear", "compact", "fork", "merge", "resume", "review"),
-        m.mode not in ("machine", "reviewer"),
-    )
-    if m.parallel is not None:
-        header["session_actions"].update(clear=False, compact=False)
+    can_act = m.mode not in ("machine", "reviewer")
+    actions = dict.fromkeys(("fork", "merge", "resume", "review"), can_act)
+    actions["clear"] = actions["compact"] = can_act and m.parallel is None
+    if can_act and (target := ipc.foreground_target(session_dir)):
+        actions["background"] = True
+        header["foreground_target"] = target
+    header["session_actions"] = actions
     if blocker := listing.manifest_resume_blocker(m, session_dir.name):
         header["manifest_resume_blocker"] = blocker
     header["git_control"] = m.git_control

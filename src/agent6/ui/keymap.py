@@ -225,6 +225,7 @@ SCREEN_KEYS: dict[str, dict[str, str]] = {
     # The run views carry no bare letters: the composer has the keyboard. Ctrl+K returns to
     # the hub, the session switcher, as the web's Ctrl-K opens its switcher.
     "conversation": {
+        "background_command": "ctrl+b",
         "close": "escape,ctrl+k",
         "quit_hub": "ctrl+q",
         "history_search": "ctrl+r",
@@ -240,6 +241,7 @@ SCREEN_KEYS: dict[str, dict[str, str]] = {
         "command_palette": "ctrl+p",
     },
     "dashboard": {
+        "background_command": "ctrl+b",
         "to_hub": "escape,ctrl+k",
         "quit_hub": "ctrl+q",
         "stop_child": "x",

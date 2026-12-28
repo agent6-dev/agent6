@@ -255,6 +255,8 @@ def waits_for_worker(session_dir: pathlib.Path, text: str) -> bool:
     pick = agent6_directive.parse_pick(text)
     if pick is not None and not pick[1]:
         return False
+    if agent6_directive.parse_background(text) is not None:
+        return False
     if agent6_directive.parse_metric(text) == "" or agent6_directive.parse_btw(text) is not None:
         return False
     if (typed := agent6_directive.parse_stop(text)) is not None:
@@ -295,6 +297,29 @@ def _stop(
         return False, stop_refusal(typed)
     outcome = stop.stop_child(session_dir, child, request_only=True)
     return (outcome.ok, outcome.message) if outcome else (False, stop_refusal(typed))
+
+
+NO_FOREGROUND = "No foreground command can move to the background."
+
+
+def background_command(
+    session_dir: pathlib.Path,
+    arg: str,
+    _config_paths: tuple[pathlib.Path, ...] = (),
+    *,
+    target: str | None = None,
+) -> tuple[bool, str]:
+    """Return the request's outcome for the displayed call, or the current one when typed."""
+    if arg:
+        return False, "/background takes no argument"
+    if target is None:
+        target = ipc.foreground_target(session_dir)
+    try:
+        if target and ipc.request_background(session_dir, target):
+            return True, "Background requested for the running command."
+    except ipc.StopError as exc:
+        return False, str(exc)
+    return False, NO_FOREGROUND
 
 
 def _compact(
@@ -344,6 +369,7 @@ _DIRECTIVES: tuple[_Directive, ...] = (
         _retire,
     ),
     _Directive(agent6_directive.parse_stop, "", _stop),
+    _Directive(agent6_directive.parse_background, "", background_command),
     _Directive(agent6_directive.parse_compact, "", _compact),
     _Directive(agent6_directive.parse_clear, "", _clear),
 )

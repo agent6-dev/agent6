@@ -25,7 +25,7 @@ from agent6.context import skills
 from agent6.models import choices, validate
 from agent6.sessions import ipc_steer, manifest
 from agent6.tools import skill_tools
-from agent6.ui import operator_images, typed_picks
+from agent6.ui import directive_actions, operator_images, typed_picks
 from agent6.ui.acp import model, rpc, updates
 from agent6.vcs.git import policy as git_policy
 
@@ -298,7 +298,11 @@ def refusal(
         ConfigError: The config that enables a skill does not load.
     """
     at = surface(session, state_dir)
-    names = [command.name for command in directive.commands_for(at)]
+    names = [
+        command.name
+        for command in directive.commands_for(at)
+        if command.name != "/background" or session.steerable
+    ]
     offered = ", ".join(names)
     word = text.split(maxsplit=1)[0].lower() if text.strip() else ""
     if (problem := directive.steer_problem(text, at)) is not None:
@@ -344,6 +348,8 @@ def start_refusal(
     Raises:
         ConfigError: The config that enables a skill does not load.
     """
+    if directive.parse_background(text) is not None:
+        return directive_actions.NO_FOREGROUND
     if (problem := refusal(session, text, state_dir, config_paths)) is not None:
         return problem
     segments = directive.parse_directive(text)
@@ -501,6 +507,14 @@ def steer(
             (`refusal`), an image is refused, or the steer could not be written.
         ConfigError: The config that enables a skill does not load.
     """
+    if (arg := directive.parse_background(text)) is not None:
+        if not session.steerable:
+            raise rpc.RpcError(rpc.INVALID_PARAMS, directive_actions.NO_FOREGROUND)
+        ok, said = directive_actions.background_command(session.layout(state_dir).session_dir, arg)
+        if not ok:
+            raise rpc.RpcError(rpc.INVALID_PARAMS, said)
+        answered(session, turn, text, [updates.notice(said)])
+        return
     _require_steerable(session)
     if (problem := refusal(session, text, state_dir, config_paths)) is not None:
         raise rpc.RpcError(rpc.INVALID_PARAMS, problem)

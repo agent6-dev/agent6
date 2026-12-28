@@ -197,6 +197,13 @@ def run_model_command(
     directory = ctx.session_dir
     assert directory is not None and ctx.call_id is not None
     command = ipc.ForegroundCommand(execution=ctx.execution_id, call_id=ctx.call_id)
+
+    def hand_back_now() -> bool:
+        if ctx.operator_wants_out_now():
+            return True
+        ctx.command_pause()
+        return command.pending(directory)
+
     command.publish(directory)
     try:
         outcome = access.session.run(
@@ -204,7 +211,7 @@ def run_model_command(
             env=access.policy.env,
             timeout_s=0.0,  # the check-in replaces the kill
             checkin_s=checkin,
-            interrupted=lambda: ctx.operator_wants_out_now() or command.pending(directory),
+            interrupted=hand_back_now,
         )
     except jail_launcher.JailUnavailableError as exc:
         raise tool_errors.ToolError(access.unavailable(exc)) from exc

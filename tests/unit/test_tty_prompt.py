@@ -1108,3 +1108,42 @@ def test_ctrl_c_stops_at_a_run_prompt(tmp_path: pathlib.Path, question: bool) ->
         code = _reap(pid, deadline)
         os.close(master)
     assert code == 0, buf
+
+
+@pytest.mark.needs_pty
+@pytest.mark.parametrize("menu", [True, False])
+def test_background_from_ctrl_c_during_a_command(tmp_path: pathlib.Path, menu: bool) -> None:
+    """The foreground wait must reach the real terminal before the command checks in."""
+    from tests.sandbox import test_command_checkin
+
+    session = tmp_path / "session"
+
+    def child() -> int:
+        sys.stdin, sys.stdout, sys.stderr = open(0), open(1, "w"), open(2, "w")  # noqa: SIM115
+        dispatcher = test_command_checkin._dispatcher(tmp_path, checkin=900)
+        process.write_worker_pid(session, os.getpid(), dispatcher.execution_id)
+        if not menu:
+            menu_input.menu_capable = lambda: False
+        state = steer_tty.install_steer_sigint(event_log.EventSink(session / "logs.jsonl"), session)
+        dispatcher.command_pause = state.command_pause
+        try:
+            print("starting wait", flush=True)
+            result = test_command_checkin._run(dispatcher, "sleep 60")
+            print("handed back:", result.get("background_id"), flush=True)
+            return int(state.requested() or state.interrupt())
+        finally:
+            state.restore()
+            dispatcher.close()
+
+    def started() -> None:
+        deadline = time.monotonic() + 5
+        while not sessions_ipc.foreground_target(session):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+
+    code, shown = _type_at_prompts(
+        child, (b"starting", started), (b" wait", b"\x03"), (b"[agent6] paused: ", b"/background\r")
+    )
+    assert code == 0, shown
+    assert b"Background requested for the running command." in shown
+    assert b"handed back: bg1" in shown

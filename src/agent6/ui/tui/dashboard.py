@@ -413,6 +413,10 @@ class DashboardScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, screen.
                 paths=bar.path_completions(),
             )
 
+    def action_background_command(self) -> None:
+        """Request hand-back without submitting the draft or moving focus."""
+        self._tui.submit_instruction("/background")
+
     def action_toggle_dashboard(self) -> None:
         """Flip to the conversation through the app."""
         self._tui.action_toggle_dashboard()

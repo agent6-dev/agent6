@@ -698,6 +698,7 @@ depends_on = [
   "agent6.tools",
   # The confirm of an unconfined run reads the resolved `sandbox.run_commands`.
   "agent6.tools.target_policy",
+  "agent6.ui.directive_actions",
   # A scoped approval offers the four answers every front-end shares.
   "agent6.ui.keymap",
   # A prompt's image blocks pass the intake the web's uploads pass.

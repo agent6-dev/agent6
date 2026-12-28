@@ -954,6 +954,10 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         """Leave the view and the hub through the host."""
         self._host.action_quit_hub()
 
+    def action_background_command(self) -> None:
+        """Request hand-back without submitting the draft or moving focus."""
+        self._host.submit_instruction("/background")
+
     def action_toggle_dashboard(self) -> None:
         """Flip to the dashboard through the host."""
         self._host.action_toggle_dashboard()

@@ -4251,3 +4251,29 @@ def test_the_merge_preview_gives_the_answer_that_the_merge_gives(
     assert (
         preview.get("resume_merge") == answer.get("resume_merge") == ("main" if worktree else None)
     )
+
+
+def test_background_steer_targets_the_displayed_command(
+    server: tuple[web_server.WebServer, int], tmp_path: pathlib.Path
+) -> None:
+    import os
+
+    from agent6.sessions import ipc, ipc_steer, process
+
+    _, port = server
+    _make_run(tmp_path, "move", [{"type": "session.start"}])
+    session = paths.state_dir(tmp_path) / "sessions" / "runs" / "move"
+    process.write_worker_pid(session, os.getpid(), "e1")
+    current = ipc.ForegroundCommand(execution="e1", call_id=2)
+    current.publish(session)
+    endpoint = "/api/session/move/steer"
+    for target in ("e1:1", "e0:2", current.target, current.target):
+        eligible = target == current.target and not current.pending(session)
+        _, body = _post(port, endpoint, {"text": "/background", "foreground_target": target})
+        assert body["ok"] is eligible
+        assert body["message" if eligible else "error"] == (
+            "Background requested for the running command."
+            if eligible
+            else "No foreground command can move to the background."
+        )
+    assert current.pending(session) and not ipc_steer.steer_request_pending(session)

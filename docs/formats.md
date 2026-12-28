@@ -334,6 +334,7 @@ Each approval has `head` and `payload` fields and each commit has a `label`.
 - `unmerged` (`JSON`): Whether the run holds unmerged work, when a repository is supplied.
 - `children` (`JSON`): ChildView rows in dispatch order, including launch failures and reviewers.
 - `dispatches` (`JSON`): The session's dispatch records, each with its children's outcomes.
+- `foreground_target` (`JSON`): The live command a background request addresses, when available.
 - `manifest_resume_blocker` (`JSON`): Why the manifest refuses every resume (a child's record, a worktree that is gone), naming the `agent6 fork` command when one continues the run; absent when it refuses none.
 - `forked_from` (`JSON`): The rendered fork lineage when recorded.
 - `comparison` (`JSON`): The group record from the parent, directly or through the child's group.

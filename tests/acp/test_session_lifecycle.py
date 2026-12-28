@@ -211,7 +211,7 @@ def test_reopen_checks_the_request_default_before_registration_or_replay(
 
 
 @pytest.mark.parametrize("method", ["session/new", "session/load", "session/resume"])
-def test_v1_setup_reply_is_followed_by_the_commands_v2_replies_with(
+def test_v1_setup_omits_the_command_only_a_live_v2_prompt_can_send(
     tmp_path: pathlib.Path, method: str
 ) -> None:
     """A v1 editor had no slash command to offer before its first prompt started a run."""
@@ -234,9 +234,10 @@ def test_v1_setup_reply_is_followed_by_the_commands_v2_replies_with(
     body = update["params"]["update"]
     assert body["sessionUpdate"] == "available_commands_update"
     newer = opened(2, "session/new" if method == "session/new" else "session/resume")[-1]
-    assert offered(body["availableCommands"]) == offered(newer["result"]["availableCommands"])
+    later = offered(newer["result"]["availableCommands"])
+    assert offered(body["availableCommands"]) == [row for row in later if row[0] != "background"]
     rows = directive.commands_for("acp start" if method == "session/new" else "acp")
-    assert [f"/{name}" for name, *_ in offered(body["availableCommands"])] == [r.name for r in rows]
+    assert [f"/{name}" for name, *_ in later] == [r.name for r in rows]
 
 
 def test_resume_opens_a_recorded_run_under_its_own_id(tmp_path: pathlib.Path) -> None:

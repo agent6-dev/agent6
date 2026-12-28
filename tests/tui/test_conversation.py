@@ -1031,3 +1031,34 @@ def test_the_app_shows_each_line_whole(
             assert line in " ".join(_body_text(app).split())
 
     asyncio.run(scenario())
+
+
+def test_background_key_keeps_the_composer_in_both_views(tmp_path: pathlib.Path) -> None:
+    import os
+
+    from agent6.sessions import ipc, ipc_steer, process
+
+    async def scenario() -> None:
+        run = tmp_path / "run"
+        run.mkdir()
+        _write(run / "logs.jsonl", [{"type": "session.start", "mode": "run", "user_task": "t"}])
+        process.write_worker_pid(run, os.getpid(), "run")
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(140, 40)) as pilot:
+            for call in (1, 2):
+                if call == 2:
+                    await pilot.press("ctrl+d")
+                await pilot.pause()
+                field = app.screen.query_one(composer.SteerInput)
+                field.text = "draft"
+                field.focus()
+                await pilot.pause()
+                command = ipc.ForegroundCommand(execution="run", call_id=call)
+                command.publish(run)
+                await pilot.press("ctrl+b")
+                assert command.pending(run)
+                command.withdraw(run)
+                assert field.has_focus and field.text == "draft"
+                assert not ipc_steer.steer_request_pending(run)
+
+    asyncio.run(scenario())

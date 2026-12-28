@@ -76,6 +76,14 @@ async function renderRun(id, opts, gen) {
       try { await postStop('/api/session/' + encodeURIComponent(id), { after_turn: true }); }
       catch (e) { toast(e.message, true); }
     };
+    const backgroundBtn = el('button', null, 'Background command');
+    cards._background_btn = backgroundBtn;
+    backgroundBtn.hidden = true;
+    backgroundBtn.onclick = async () => {
+      const body = { text: '/background', foreground_target: backgroundBtn.dataset.target };
+      try { toast((await postJSON('/api/session/' + encodeURIComponent(id) + '/steer', body)).message); }
+      catch (e) { toast(e.message, true); }
+    };
     const compactBtn = el('button', null, 'Compact context');
     cards._compact_btn = compactBtn;
     compactBtn.onclick = post('compact', 'compaction requested');
@@ -145,7 +153,7 @@ async function renderRun(id, opts, gen) {
     const menu = el('div', 'run-more-items');
     sizeRunMenu(menu);
     more.popoverTargetElement = menu;
-    menu.append(turnBtn, compactBtn, clearBtn, planBtn, forkBtn, reviewBtn, mergeBtn, rmBtn);
+    menu.append(turnBtn, backgroundBtn, compactBtn, clearBtn, planBtn, forkBtn, reviewBtn, mergeBtn, rmBtn);
     menu.addEventListener('click', e => { if (e.target.closest('button') && menu.matches(':popover-open')) menu.hidePopover(); });
     actions.append(more, menu);
     cards._refusals = actions.appendChild(el('div', 'run-refusals muted'));
@@ -623,7 +631,9 @@ function paintRun(cards, s) {
   const isDead = notLive(s);
   // An ended run hides its live controls; a reviewer's record offers no compact, fork, merge or review.
   const offered = (action) => s.session_actions?.[action] !== false;
+  if (cards._background_btn) cards._background_btn.dataset.target = s.foreground_target || '';
   const shown = { stop: !isDead, turn: !isDead, compact: !isDead && s.session_actions?.compact === true,
+                  background: !isDead && s.session_actions?.background === true,
                   clear: !isDead && s.session_actions?.clear === true,
                   fork: offered('fork'), merge: offered('merge') && (!s.merged_into_parent || s.unmerged),
                   review: offered('review') };

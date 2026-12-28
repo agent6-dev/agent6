@@ -19,10 +19,10 @@ import traceback
 from collections.abc import Callable
 from typing import Any, BinaryIO
 
-from agent6 import __version__, json_input, json_shape
+from agent6 import __version__, directive, json_input, json_shape
 from agent6.app import frontend
 from agent6.app.session import mcp_roster
-from agent6.ui import operator_images
+from agent6.ui import directive_actions, operator_images
 from agent6.ui.acp import auth, mcp_servers, model, prompt, review, rpc, updates, wire
 from agent6.ui.acp import session as acp_session
 
@@ -582,6 +582,8 @@ class ACPServer:
             if self.protocol_version == 1 or not sessions.steer(
                 session, text, turn=turn, images=images
             ):
+                if directive.parse_background(text) is not None and not session.is_running():
+                    raise rpc.RpcError(rpc.INVALID_PARAMS, directive_actions.NO_FOREGROUND)
                 sessions.start_execution(session, text, turn=turn, images=images)
         except rpc.RpcError as exc:
             answer.ended(exc)  # refused before its message was added: its retries hear it too
@@ -754,6 +756,10 @@ class ACPServer:
             update: The update.
         """
         if self.protocol_version == 1 and isinstance(update, model.AvailableCommandsUpdate):
+            # A v1 editor cannot send a prompt until the run ends.
+            update = model.AvailableCommandsUpdate(
+                tuple(c for c in update.commands if c.name != "background")
+            )
             if self._commands.get(acp_session_id) == update.commands:
                 return
             self._commands[acp_session_id] = update.commands

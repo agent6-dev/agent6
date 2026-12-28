@@ -432,3 +432,58 @@ def test_the_page_says_what_a_stop_did(
     if way == "typed":  # a line that did nothing stays to be sent again
         sync_api.expect(entry).to_have_value("" if ok else "/stop")
     assert [e for e in errors if "422" not in e] == []
+
+
+def test_background_button_tracks_the_foreground_call(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path
+) -> None:
+    import os
+
+    from playwright import sync_api
+
+    from agent6.sessions import process
+
+    session = session_logs.write_run(tmp_path, "move", [], live=True)
+    (session / "manifest.json").write_text(
+        json.dumps({"version": 0, "session_id": "move", "mode": "run"})
+    )
+    process.write_worker_pid(session, os.getpid(), "e")
+    page, errors = open_page(port)
+    page.goto(f"http://127.0.0.1:{port}/#/session/move")
+    button = page.get_by_role("button", name="Background command", exact=True)
+    for call in (1, 2):
+        command = ipc.ForegroundCommand(execution="e", call_id=call)
+        command.publish(session)
+        if call == 2:
+            page.set_viewport_size({"width": 390, "height": 640})
+            page.locator(".actions").get_by_text("More", exact=True).click()
+        sync_api.expect(button).to_be_visible()
+        with page.expect_request("**/move/steer") as posted:
+            button.click()
+        assert posted.value.post_data_json == {
+            "text": "/background",
+            "foreground_target": command.target,
+        }
+        sync_api.expect(
+            page.get_by_text("Background requested for the running command.", exact=True)
+        ).to_be_visible()
+        assert command.pending(session)
+        command.withdraw(session)
+        sync_api.expect(button).to_be_hidden()
+    page.set_viewport_size({"width": 1280, "height": 900})
+    old = ipc.ForegroundCommand(execution="e", call_id=3)
+    new = ipc.ForegroundCommand(execution="e", call_id=4)
+    old.publish(session)
+
+    def replace_before_delivery(route: sync_api.Route) -> None:
+        old.withdraw(session)
+        new.publish(session)
+        route.continue_()
+
+    page.route("**/move/steer", replace_before_delivery)
+    button.click()
+    sync_api.expect(
+        page.get_by_text("No foreground command can move to the background.", exact=True)
+    ).to_be_visible()
+    assert not new.pending(session)
+    assert [e for e in errors if "422" not in e] == []  # the stale click

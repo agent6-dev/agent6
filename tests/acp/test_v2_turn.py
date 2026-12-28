@@ -1147,3 +1147,39 @@ def test_a_retry_is_answered_after_the_first_request_faulted(
             assert "can't start new thread" in answer["error"]["message"]
     finally:
         wire.close()
+
+
+def test_background_is_a_reply_not_a_second_run_or_steer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent6.sessions import ipc, process
+
+    cwd = test_runner._repo(tmp_path)
+    started, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(run, "run_task", _steerable_run(cwd, started, release))
+    wire = _Wire()
+    try:
+        session = wire.new_session(cwd)
+        wire.prompt(session, "/background", req_id=3)
+        assert "error" in wire.collect(lambda f: f.get("id") == 3)[-1]
+        assert not started.is_set()
+        wire.prompt(session, "keep going", req_id=4)
+        wire.collect(lambda f: f.get("id") == 4)
+        assert started.wait(timeout=5.0)
+        directory = sessions_layout.SessionLayout(paths.state_dir(cwd), session).session_dir
+        process.write_worker_pid(directory, os.getpid(), "e1")
+        command = ipc.ForegroundCommand(execution="e1", call_id=1)
+        command.publish(directory)
+        wire.prompt(session, "/background", req_id=5)
+        frames = wire.collect(lambda f: f.get("id") == 5)
+        assert "result" in frames[-1] and command.pending(directory)
+        assert not ipc_steer.queued_steers(directory) and not ipc.read_stop_request(directory)
+        release.set()
+        frames += wire.collect(_idle(session))
+        assert "Background requested for the running command." in json.dumps(frames)
+        assert _states(frames, session) == [("idle", "end_turn")]
+        wire.prompt(session, "/background", req_id=6)
+        assert "error" in wire.collect(lambda f: f.get("id") == 6)[-1]
+    finally:
+        release.set()
+        wire.close()

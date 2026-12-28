@@ -130,9 +130,11 @@ class SteerBody(Body):
         text: The instruction.
         state_dir: For a machine, the state dir the prompt was rendered from; "" is the newest.
         images: The images sent with the instruction; a session's ordinary steer carries them.
+        foreground_target: The call the Background command button displayed.
     """
 
     text: str = ""
+    foreground_target: str | None = None
     state_dir: str = ""
     images: list[ImageBody] = []
 

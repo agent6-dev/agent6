@@ -296,3 +296,30 @@ def test_a_command_id_does_not_make_an_unrelated_session_a_child(tmp_path: pathl
         stop_env.refusal("bg"),
     )
     assert not ipc.read_stop_request(other)
+
+
+def test_background_never_queues_an_instruction(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    session = stop_env.family(tmp_path)
+    process.write_worker_pid(session, os.getpid(), "run")
+    refused = (False, "No foreground command can move to the background.")
+    assert directive_actions.submit_composer_line(session, "/background") == refused
+    command = ipc.ForegroundCommand(execution="run", call_id=2)
+    command.publish(session)
+    assert actions.steer(tmp_path, session.name, " /BACKGROUND\tbg1") == (
+        False,
+        "/background takes no argument",
+    )
+    assert entry.main(["steer", session.name, "/background"]) == 0
+    assert (
+        capsys.readouterr().out.rstrip().endswith("Background requested for the running command.")
+    )
+    assert command.pending(session)
+    assert directive_actions.submit_composer_line(session, "/background") == refused
+    process.write_worker_pid(session, os.getpid(), "next")
+    command.publish(session)
+    assert directive_actions.submit_composer_line(session, "/background") == refused
+    assert not ipc_steer.steer_request_pending(session) and not ipc_steer.queued_steers(session)
+    assert not ipc.read_stop_request(session) and not ipc.read_background_stops(session)

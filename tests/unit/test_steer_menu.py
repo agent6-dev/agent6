@@ -1195,3 +1195,18 @@ def test_pause_tab_offers_only_the_ids_stop_takes(
     assert all(value in "".join(out) for value in stop_env.IDS)
     assert "bg1" not in "".join(out).replace("bg10", "")
     assert ipc.read_background_stops(run) == {"bg2"}
+
+
+@pytest.mark.parametrize("menu", [True, False])
+def test_background_leaves_the_pause_without_another_line(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], menu: bool
+) -> None:
+    process.write_worker_pid(tmp_path, os.getpid(), "here")
+    command = ipc.ForegroundCommand(execution="here", call_id=1)
+    command.publish(tmp_path)
+    if menu:
+        assert steer_menu.pause_menu(tmp_path, input_fn=_feed(["/background", "wrong"])) == ""
+    else:
+        assert steer_menu.pause_line("/background", tmp_path) == ""
+    assert "Background requested for the running command." in capsys.readouterr().out
+    assert command.pending(tmp_path) and not ipc_steer.steer_request_pending(tmp_path)

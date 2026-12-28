@@ -272,6 +272,7 @@ def steer(
     session_id: str,
     text: str,
     *,
+    foreground_target: str | None = None,
     config_paths: tuple[pathlib.Path, ...] = (),
     images: Sequence[operator_images.EncodedImage] = (),
 ) -> tuple[bool, str]:
@@ -281,16 +282,20 @@ def steer(
         cwd: The repository.
         session_id: The run.
         text: A free instruction; "" continues, "abort" stops the run.
+        foreground_target: The displayed command for a button press, None for a typed directive.
         config_paths: The server's `--config`, which a `/btw` asks on.
         images: The images sent with the instruction.
 
     Returns:
         Whether the request landed, and the note or the refusal.
     """
-    if directive.parse_stop(text) is not None:
+    arg = directive.parse_background(text)
+    if directive.parse_stop(text) is not None or arg is not None:
         session_dir = model.session_dir_for(cwd, session_id)
         if session_dir is None:
             return False, f"no session {session_id!r}"
+        if arg is not None and not images:
+            return directive_actions.background_command(session_dir, arg, target=foreground_target)
     else:
         session_dir = _live_session_dir(cwd, session_id)
         if isinstance(session_dir, tuple):

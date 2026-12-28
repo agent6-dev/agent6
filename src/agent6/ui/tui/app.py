@@ -634,7 +634,11 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             if action() is False:
                 _restore_refused(bar, text)
             return
-        if self.session_controllable() or directive.parse_stop(text) is not None:
+        if (
+            self.session_controllable()
+            or directive.parse_stop(text) is not None
+            or directive.parse_background(text) is not None
+        ):
             did, said = directive_actions.submit_composer_line(
                 self.session_dir, text, config_paths=self.config_paths
             )
@@ -1045,7 +1049,14 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             None for a disabled action, False for a hidden one, else the default.
         """
         if self._session_dir is None:
-            return action not in ("detach_exit", "clear", "compact", "fork", "resume")
+            return action not in (
+                "background_command",
+                "detach_exit",
+                "clear",
+                "compact",
+                "fork",
+                "resume",
+            )
         if action in ("clear", "compact") and ipc.context_refusal(self.session_dir, action):
             return False
         if self._cannot_take(action):
@@ -1057,7 +1068,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         live = self.session_controllable()
         refused = False
         match action:
-            case "clear" | "compact" | "stop_now" | "stop_turn":
+            case "background_command" | "clear" | "compact" | "stop_now" | "stop_turn":
                 refused = not live
             case "delete_session":
                 refused = live

@@ -422,12 +422,13 @@ def _answer_line(  # noqa: PLR0911, PLR0912
     if refusal := directive_actions.children_refusal(session_dir, stripped):
         print(f"[agent6] {refusal}")
         return AGAIN
-    if word in ("/compact", "/clear") or directive.parse_pick(stripped) is not None:
+    background = directive.parse_background(stripped) is not None
+    if background or word in ("/compact", "/clear") or directive.parse_pick(stripped) is not None:
         # Complete with or without an argument; the owner composers share acts on it.
         acted = directive_actions.act_on_directive(session_dir, stripped, config_paths=config_paths)
         assert acted is not None
         print(f"[agent6] {acted[1]}")
-        return AGAIN
+        return "" if background and acted[0] else AGAIN
     if args or directive.parse_stop(stripped) is not None:
         # `/btw` is the menu's own; every other directive belongs to the owner composers share.
         if word == "/btw":

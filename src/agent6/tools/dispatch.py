@@ -118,6 +118,7 @@ class ToolContext:
     get_background: Callable[[], background.BackgroundShells]
     background_wait_interrupted: Callable[[], bool]
     operator_wants_out_now: Callable[[], bool]
+    command_pause: Callable[[], None]
     check_approval_stop: Callable[[str], None]
     emit: Callable[[journal.Event], None]
     approve_command: Callable[[str, tuple[str, ...]], None]
@@ -251,6 +252,7 @@ class ToolDispatcher:
         self._command_access = command_access
         self._session_dir = session_dir
         self._stop = ipc.StopReader(session_dir, self.execution_id)
+        self.command_pause: Callable[[], None] = lambda: None
         # The loop installs the run's children here; None where no dispatch can happen.
         self.children: child_tools.Children | None = None
         # A child's launch file says that its parent's model answers its `ask_user` questions.
@@ -616,6 +618,7 @@ class ToolDispatcher:
             get_background=self._background,
             background_wait_interrupted=self._background_wait_interrupted,
             operator_wants_out_now=self._operator_wants_out_now,
+            command_pause=self.command_pause,
             check_approval_stop=self._check_approval_stop,
             emit=self._emit,
             approve_command=self._approve_command,

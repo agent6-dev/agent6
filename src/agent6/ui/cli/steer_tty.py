@@ -231,7 +231,7 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
 ) -> steer.SteerState:
     """Install the escalating SIGINT handler and return the harness's steer callables.
 
-    The first Ctrl-C pauses at the next boundary and emits `steer.signalled`;
+    The first Ctrl-C pauses during a convertible command wait or at the next boundary;
     the prompt is a front-end's modal when one is live, else the pause menu, else a
     plain prompt on the controlling terminal. The second interrupts the in-flight
     call and prompts now. The third, or one at the prompt itself, stops the run.
@@ -273,8 +273,9 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         events.emit(journal_operator.SteerSignalled(source="sigint"))
         # A live front-end prompts in its own modal; its terminal is not scribbled on.
         if not process.frontend_is_live(session_dir):
+            when = "the command wait" if ipc.foreground_target(session_dir) else "after this turn"
             tty_message(
-                "\n[agent6] pausing after this turn; Ctrl-C again interrupts now\n"
+                f"\n[agent6] pausing {when}; Ctrl-C again interrupts now\n"
                 + _status_suffix(session_facts)
             )
 
@@ -340,8 +341,13 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         """Return whether a pause is armed."""
         return state["stage"] >= 1
 
+    def command_pause() -> None:
+        """Open the armed pause on the command's polling path, never over a front-end."""
+        if armed() and not process.frontend_is_live(session_dir):
+            prompt_now()
+
     def prompt_now() -> None:
-        """Open the menu right after an operator prompt's answer, which counts as a boundary.
+        """Open the menu at a command wait or after an operator prompt's answer.
 
         The pause ends with the menu. An action is filed as the answer the next boundary consumes.
         """
@@ -384,6 +390,7 @@ def install_steer_sigint(  # noqa: C901, PLR0915  # a closure factory over one s
         reset_stage=reset_stage,
         armed=armed,
         prompt_now=prompt_now,
+        command_pause=command_pause,
     )
 
 

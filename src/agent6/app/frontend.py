@@ -56,6 +56,7 @@ class SteerHooks(Protocol):
     restore: Callable[[], None]
     interrupt: Callable[[], bool]
     reset_stage: Callable[[], None]
+    command_pause: Callable[[], None]
 
 
 def approval_scopes(cfg: config_model.Config) -> tuple[str, ...]:

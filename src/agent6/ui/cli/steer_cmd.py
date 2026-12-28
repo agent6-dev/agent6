@@ -30,6 +30,8 @@ def _refusal(
             f"{text.strip()} acts on a view of the session, which a steer has none of:"
             " type it in the TUI, the web, or a live session's pause menu (Ctrl-C)"
         )
+    if directive.parse_background(text) is not None:
+        return None
     if directive.parse_stop(text) is None and not listing.session_is_live(layout.session_dir):
         if (pick := directive.parse_pick(text)) is not None:
             return (
@@ -78,7 +80,7 @@ def _cmd_steer(
     if not did:
         common.error(f"{said} ({layout.session_id})")
         return 1
-    print(f"{layout.session_id}: {said}.")
+    print(f"{layout.session_id}: {said.rstrip('.')}.")
     if not directive_actions.waits_for_worker(layout.session_dir, text):
         return 0
     summary = listing.summarize_session_dir(layout.session_dir)

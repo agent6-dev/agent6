@@ -409,7 +409,7 @@ def test_model_git_or_a_torn_manifest_disables_fork_and_merge(
     asyncio.run(scenario())
 
 
-_LIVE_ONLY = {"compact", "clear", "stop_turn", "stop_now"}
+_LIVE_ONLY = {"background_command", "compact", "clear", "stop_turn", "stop_now"}
 
 
 @pytest.mark.parametrize(

@@ -34,6 +34,7 @@ class SteerState:
         reset_stage: Called at each execution entry, so a stage armed in a finished
             execution cannot open a phantom pause; the marker files stay for `--steer`.
         armed: A Ctrl-C pause is armed, which the approval prompt reads as a boundary.
+        command_pause: Open an armed terminal pause during a convertible command wait.
         prompt_now: Run the pause menu at once and seed its action as the next
             boundary's answer; a no-op off the terminal.
     """
@@ -44,6 +45,7 @@ class SteerState:
     restore: Callable[[], None]
     interrupt: Callable[[], bool]
     reset_stage: Callable[[], None]
+    command_pause: Callable[[], None] = dataclasses.field(default=lambda: None)
     armed: Callable[[], bool] = dataclasses.field(default=lambda: False)
     prompt_now: Callable[[], None] = dataclasses.field(default=lambda: None)
 

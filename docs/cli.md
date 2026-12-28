@@ -90,9 +90,10 @@ Repeat either flag for more files.
 
 | At a terminal | Effect |
 |---|---|
-| Ctrl-C during a step | Ask for a pause after the step, which can take until a command returns or checks in. |
+| Ctrl-C during a step | Pause during a command that can move to the background, otherwise after the step. |
 | Ctrl-C at an approval, question or pause prompt | Stop the run. |
 | Tab in the pause menu | Complete [slash commands](slash-commands.md). |
+| [`/background`](slash-commands.md) | Hand the running command back now when `harness.command_checkin_s` is positive. |
 | `/detach` | Continue in the background after this turn (`agent6 attach` reattaches). |
 | Ctrl-Z | Print the run's state without suspending it. |
 | `/exit`, `/stop` | Leave the run resumable. |

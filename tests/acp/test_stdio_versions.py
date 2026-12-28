@@ -931,6 +931,8 @@ def test_a_v1_editor_drives_a_run_to_each_of_its_ends(
     assert provider.asked.wait(_WAIT_S)
     busy = editor.reply_to(editor.send("session/prompt", prompt))
     assert busy["error"]["code"] == -32602, "a v1 session refuses a prompt during a run"
+    move = editor.send("session/prompt", {"sessionId": session, "prompt": _text("/background")})
+    assert editor.reply_to(move)["error"] == busy["error"]
     editor.notify("session/cancel", {"sessionId": session})
     assert editor.reply_to(held)["result"] == {"stopReason": "cancelled"}
     provider.hold.set()
@@ -1056,6 +1058,9 @@ def test_an_editor_is_offered_the_commands_its_next_prompt_can_use(
         for surface in ("acp start", "acp")
     )
     assert first == ["parallel", "review", "model", "effort"] and {"pin", "receipt"} <= set(later)
+
+    if version == 1:
+        later.remove("background")
 
     def opened(editor: _Editor) -> list[str]:
         """Return what a setup offers: v2's reply holds it, and v1's is followed by it."""
@@ -1193,6 +1198,7 @@ def test_a_v1_editor_gets_no_command_list_it_already_holds(
     starts = [f for f in editor.frames if "this prompt starts a new run" in json.dumps(f)]
     assert len(starts) == 1, "the second prompt replaced the first one's run"
     if version == 1:
+        later.remove("background")
         assert sent(session) == [first, later, later], "its setup, its first run, its load"
         assert sent(other) == [first, later], "each session holds its own list"
     else:
