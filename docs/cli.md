@@ -151,6 +151,7 @@ agent6 history search TEXT    # conversations and session records, --regex
   In an empty repository it creates the current branch's first commit and refuses `--method merge`.
 - [`git.merge_method = "tasks"`](config.md#git) combines each subtask's consecutive checkpoints into one commit.
   Other checkpoints follow [`git.commit.squash_message`](config.md#gitcommit) (one commit without subtasks).
+  If you resume a merged session with `--steer`, `agent6 sessions merge ID` takes the `agent6` squash title for new work from that instruction.
 - `sessions list`, `sessions show` and rankings show whole-session usage in dollars, plan points or both (`1pt + $0.03`).
 - `history search` excludes the system prompt, skill index and tool declarations.
 - [Formats](formats.md#cli-json) lists `--json` fields and clipping rules for `sessions show`, `sessions list` and `attach`.

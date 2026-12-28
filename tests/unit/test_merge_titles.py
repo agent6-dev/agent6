@@ -274,6 +274,34 @@ def _configure(repo: pathlib.Path, text: str) -> None:
     paths.repo_config_path(repo).write_text(text, encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    ("method", "titles"),
+    [("tasks", ("Test the parser", "Document the parser")), ("squash", ("Document the parser",))],
+)
+def test_the_steer_titles_only_the_work_outside_subtasks_after_a_merge(
+    tmp_path: pathlib.Path, method: str, titles: tuple[str, ...]
+) -> None:
+    """A subtask before the untitled range does not bring back the original task's title."""
+    base = tasks_env._repo(tmp_path)
+    layout = tasks_env._session(tmp_path, SID, base)
+    ref = ref_read.chain_ref_for(SID)
+    tip = tasks_env._checkpoint(tmp_path, ref, base, "parser.py", None)
+    assert _merge(tmp_path)[0] == 0
+
+    _configure(tmp_path, f'[git]\nmerge_method = "{method}"\n')
+    _record(tmp_path, continued_task="Document the parser. Include a test.")
+    (test,) = tasks_env._subtasks(layout, "Test the parser")
+    tasks_env._checkpoint(tmp_path, ref, tip, "test_parser.py", test.id)
+    tasks_env._checkpoint(tmp_path, ref, tip, "guide.md", None)
+
+    preview = _titles(tmp_path)
+    assert _merge(tmp_path)[0] == 0
+    written = _messages(tmp_path)[1:]
+    assert tuple(message.splitlines()[0] for message in written) == preview == titles
+    assert written[-1].endswith("- agent6 turn: guide.md")
+    assert "continued:" not in written[-1]
+
+
 def _journal(repo: pathlib.Path, *rows: dict[str, Any]) -> None:
     with (_dir(repo) / "logs.jsonl").open("a", encoding="utf-8") as log:
         log.writelines(json.dumps(row) + "\n" for row in rows)

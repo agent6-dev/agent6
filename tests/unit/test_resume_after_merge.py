@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from agent6 import paths
-from agent6.app import role_providers
+from agent6.app import merge_plan, role_providers
 from agent6.app.session import runtime as session_runtime
 from agent6.providers import provider_types
 from agent6.sessions import manifest as sessions_manifest
@@ -151,24 +151,30 @@ def _changed(repo: pathlib.Path, old: str, new: str) -> list[str]:
     return _git(repo, "diff", "--name-only", old, new).splitlines()
 
 
+@pytest.mark.parametrize("options", [[], ["--method", "squash"]], ids=["default", "squash"])
 def test_a_resume_after_a_squash_merge_continues_from_head(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    options: list[str],
 ) -> None:
-    """After a squash merge, a resumed run commits, diffs and merges only new work.
+    """After a squash merge, the next merge takes only new work and uses its instruction.
 
     The resume parented on the old chain tip and committed the checkout's whole tree, so its
     next commit took the commits the base gained since, `sessions diff` showed work that had
     already merged, and the note called committed content "changes no commit has".
     """
     repo = _setup(tmp_path, monkeypatch)
-    run = ["run", "--session-id", "merge-SQUASH", "t"]
+    run = ["run", "--session-id", "merge-SQUASH", "Add z.txt. Start with one line."]
+    merge = ["sessions", "merge", "merge-SQUASH", *options]
     assert _play(monkeypatch, run, [_edit("z.txt", "1\n"), _finish()]) == 0
-    assert entry.cli_main(["sessions", "merge", "merge-SQUASH"]) == 0
+    assert entry.cli_main(merge) == 0
+    assert _git(repo, "log", "-1", "--format=%s") == "Add z.txt"
     _commit_on_main(repo, "r.md")
     head = _git(repo, "rev-parse", "HEAD")
     capfd.readouterr()
 
-    resume = ["resume", "merge-SQUASH", "--steer", "more"]
+    resume = ["resume", "merge-SQUASH", "--steer", "Add y.txt. Leave z.txt alone."]
     assert _play(monkeypatch, resume, [_edit("y.txt", "1\n"), _finish()]) == 0
 
     assert "holds changes no commit has" not in capfd.readouterr().err
@@ -181,8 +187,16 @@ def test_a_resume_after_a_squash_merge_continues_from_head(
     assert entry.cli_main(["sessions", "diff", "merge-SQUASH", "--stat"]) == 0
     shown = capfd.readouterr().out
     assert "y.txt" in shown and "r.md" not in shown and "z.txt" not in shown
-    assert entry.cli_main(["sessions", "merge", "merge-SQUASH"]) == 0
+    session = paths.state_dir(repo) / "sessions" / "runs" / "merge-SQUASH"
+    config = tmp_path / "preview.toml"
+    config.write_text('[git]\nmerge_method = "squash"\n', encoding="utf-8")
+    preview = merge_plan.merge_preview(repo, session, config_paths=(config,) if options else ())
+    assert entry.cli_main(merge) == 0
     assert _changed(repo, head, "main") == ["y.txt"]
+    subject = _git(repo, "log", "-1", "--format=%s")
+    body = _git(repo, "log", "-1", "--format=%b")
+    assert preview.titles == (subject,)
+    assert (subject, body) == ("Add y.txt", "done")
 
 
 def test_resume_reports_a_clean_merge_without_requesting_a_check(
@@ -342,6 +356,8 @@ def test_a_merged_run_takes_a_branch_in_where_it_continues(
     assert _git(repo, "rev-parse", "agent6/merge-TAKEIN") == _git(repo, "rev-parse", chain)
     assert _changed(repo, base, chain) == ["f.md", "y.txt"]
     assert (repo / "f.md").is_file()
+    assert entry.cli_main(["sessions", "merge", "merge-TAKEIN"]) == 0
+    assert _git(repo, "log", "-1", "--format=%B") == "t\n\ndone"
 
 
 def test_a_resumed_run_merges_cleanly_after_prune_delete_squashed(
@@ -390,6 +406,8 @@ def test_a_resume_keeps_its_chain_when_the_checkout_lacks_the_merge_commit(
     assert _manifest(repo, "merge-OTHER1").base_sha == base
     chain = ref_read.chain_ref_for("merge-OTHER1")
     assert _git(repo, "rev-parse", f"{chain}~1") == tip
+    assert entry.cli_main(["sessions", "merge", "merge-OTHER1"]) == 0
+    assert _git(repo, "log", "-1", "--format=%B") == "t\n\ncontinued: more\n\ndone"
 
 
 def _commit_on_the_run_branch(repo: pathlib.Path, session_id: str) -> str:

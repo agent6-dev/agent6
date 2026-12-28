@@ -20,7 +20,7 @@ from agent6.sessions import event_log
 from agent6.sessions import layout as sessions_layout
 from agent6.sessions import manifest as sessions_manifest
 from agent6.vcs import commit_message
-from agent6.vcs.git import tree_read
+from agent6.vcs.git import ref_read, tree_read
 from agent6.viewmodel import events as viewmodel_events
 from agent6.viewmodel import tail
 from agent6.viewmodel.session import state as session_state
@@ -62,9 +62,6 @@ def squash_message(
             tree_read.range_name_status(cwd, base_sha, run_branch), summary=whole[0]
         )
         return "\n".join([subject, *whole[1:]])
-    base_msg = commit_message.condense_commit_message(
-        rows, subject=task, summary=summary, continued=continued
-    )
     if style == "model":
         msg = model_squash_message(
             cwd,
@@ -82,7 +79,17 @@ def squash_message(
         )
         if msg:
             return msg
-    return base_msg
+    stamp = manifest.merged
+    if (
+        continued.strip()
+        and stamp is not None
+        and stamp.tip
+        and ref_read.is_ancestor(cwd, stamp.tip, base_sha)
+    ):
+        task, continued = continued, ""
+    return commit_message.condense_commit_message(
+        rows, subject=task, summary=summary, continued=continued
+    )
 
 
 # The most of a base-to-tip diff that the model reads, in bytes.
