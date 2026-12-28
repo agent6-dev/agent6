@@ -135,6 +135,39 @@ The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#not
 
 <!-- config-table: notify -->
 
+**herdr:** `notify.terminal_events = true` lets this hook report the foreground session and reopen it with `agent6 tui ID`.
+Save the script as an executable outside the workspace and set `on_event` to its absolute path.
+
+```toml
+[notify]
+on_event = ["/home/me/.local/bin/agent6-pane"]
+pass_env = ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_BIN_PATH", "HERDR_SOCKET_PATH"]
+terminal_events = true
+timeout_s = 1
+```
+
+```sh
+#!/bin/sh
+[ "${HERDR_ENV-}" = 1 ] && [ -n "${HERDR_PANE_ID-}" ] &&
+  [ -n "${HERDR_BIN_PATH-}" ] && [ -n "${HERDR_SOCKET_PATH-}" ] || exit 0
+set -- "$HERDR_PANE_ID" --source agent6 --agent agent6
+case $AGENT6_NOTIFY_EVENT in
+  terminal.exit) set -- release-agent "$@" ;;
+  terminal.working|terminal.blocked|terminal.idle)
+    set -- report-agent "$@" --state "${AGENT6_NOTIFY_EVENT#terminal.}"
+    id=${AGENT6_SESSION_ID-}
+    case $id in
+      '') set -- "$@" -- agent6 tui ;;
+      *"'"*|*[[:cntrl:]]*) ;;
+      *) set -- "$@" --agent-session-id "$id" -- agent6 tui "$id" ;;
+    esac ;;
+  *) exit 0 ;;
+esac
+"$HERDR_BIN_PATH" pane "$@" || :
+```
+
+herdr 0.9.2 or later restores the session; add any required `--config FILE` before `tui` in the restore command.
+
 ## `[providers.<name>]`
 
 [Providers](providers.md) covers connecting and each provider's setup.

@@ -254,10 +254,43 @@ The `AGENT6_*` variables the hook gets: [Notify hook environment](formats.md#not
 
 | Field | Default | Meaning |
 |---|---|---|
-| `on_event` | `[]` | Command (argv, no shell) run on the host on every notification: a session waiting for the operator's answer or ending, a machine's notify or end; its limited environment includes `PATH`, `HOME`, the locale, the desktop session variables and the notification's `AGENT6_*` variables, never the operator's whole environment; empty: no hook |
+| `on_event` | `[]` | Command (argv, no shell) run on every notification; empty: no hook. |
 | `pass_env` | `[]` | Environment variables the notify hook receives by name; provider API keys and AGENT6_WEB_SECRET are refused. |
 | `terminal_events` | `false` | Send the foreground terminal's state changes and exit to on_event. |
 | `timeout_s` | `30.0` | Seconds the hook may run before it is killed. |
+
+**herdr:** `notify.terminal_events = true` lets this hook report the foreground session and reopen it with `agent6 tui ID`.
+Save the script as an executable outside the workspace and set `on_event` to its absolute path.
+
+```toml
+[notify]
+on_event = ["/home/me/.local/bin/agent6-pane"]
+pass_env = ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_BIN_PATH", "HERDR_SOCKET_PATH"]
+terminal_events = true
+timeout_s = 1
+```
+
+```sh
+#!/bin/sh
+[ "${HERDR_ENV-}" = 1 ] && [ -n "${HERDR_PANE_ID-}" ] &&
+  [ -n "${HERDR_BIN_PATH-}" ] && [ -n "${HERDR_SOCKET_PATH-}" ] || exit 0
+set -- "$HERDR_PANE_ID" --source agent6 --agent agent6
+case $AGENT6_NOTIFY_EVENT in
+  terminal.exit) set -- release-agent "$@" ;;
+  terminal.working|terminal.blocked|terminal.idle)
+    set -- report-agent "$@" --state "${AGENT6_NOTIFY_EVENT#terminal.}"
+    id=${AGENT6_SESSION_ID-}
+    case $id in
+      '') set -- "$@" -- agent6 tui ;;
+      *"'"*|*[[:cntrl:]]*) ;;
+      *) set -- "$@" --agent-session-id "$id" -- agent6 tui "$id" ;;
+    esac ;;
+  *) exit 0 ;;
+esac
+"$HERDR_BIN_PATH" pane "$@" || :
+```
+
+herdr 0.9.2 or later restores the session; add any required `--config FILE` before `tui` in the restore command.
 
 ## `[providers.<name>]`
 
