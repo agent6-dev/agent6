@@ -969,8 +969,13 @@ def test_a_write_grant_around_the_git_dir_inside_a_checkout_follows_protect_git(
     said = _covering(_KEY, git_dir.parent, git_dir, f"the git dir of {_COVERED}", _READ_THERE)
     _follows_protect_git(_KEY, git_dir.parent, root, *said)
     # A grant of the checkout covers the git dir with it, and is named once.
-    said = _covering(_KEY, repository, repository, _COVERED, _ALL_OF_IT)
-    _follows_protect_git(_KEY, repository, root, *said)
+    whole = _covering(_KEY, repository, repository, _COVERED, _ALL_OF_IT)
+    _follows_protect_git(_KEY, repository, root, *whole)
+    # A server's grant of the checkout does not stand for the commands' own grant of the git dir.
+    server = "mcp.servers.notes.sandbox.extra_write_paths"
+    both = _served(repository, extra_write_paths=[str(git_dir.parent)])
+    whole = _covering(server, repository, repository, _COVERED, _ALL_OF_IT)
+    assert _covers(_all_warned(both, root, "full")) == [whole[1], said[1]]
 
 
 @pytest.mark.parametrize("kind", _APART)
