@@ -42,8 +42,8 @@ _LIMITS = {
 }
 _STOPS = pytest.mark.parametrize("stop", _LIMITS)
 _KEPT = (
-    " Its text is kept. If your next reply in this execution has text and no tool call and is not"
-    " cut off, agent6 joins the two texts into one message, the kept text first."
+    " Its text is kept. If your next reply in this execution is complete, with text and no tool"
+    " call, agent6 joins all kept texts and the new text in order, one blank line apart."
 )
 _NOT_RUN = " The tool call that the limit cut off did not run."
 _THINKING = {"type": "thinking", "thinking": "x" * 40}
@@ -146,10 +146,12 @@ def test_a_cut_reply_with_text_is_no_finish(tmp_path: pathlib.Path, stop: str) -
 
 @_STOPS
 def test_an_ask_is_not_answered_by_a_cut_reply(tmp_path: pathlib.Path, stop: str) -> None:
-    ran = _run(tmp_path, _cut("Part one", stop), _DONE, mode="ask")
+    """After two cuts the notice promised two texts, but the answer held three."""
+    ran = _run(tmp_path, _cut("One", stop), _cut("Two", stop), _DONE, mode="ask")
     assert (ran.result.completed, ran.result.reason) == (True, "answered")
-    assert len(ran.requests) == 2
-    assert _notices(ran.requests[-1]) == [_notice(stop, _KEPT)]
+    assert ran.result.summary == "One\n\nTwo\n\ndone"
+    assert len(ran.requests) == 3
+    assert _notices(ran.requests[-1]) == [_notice(stop, _KEPT)] * 2
 
 
 @_STOPS

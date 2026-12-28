@@ -129,9 +129,9 @@ def reply_cut_nudge(cut: kinds.ReplyCut, *, text_kept: bool, cut_call: bool) -> 
     if text_kept:
         # A resumed execution starts with no kept text.
         words += (
-            " Its text is kept. If your next reply in this execution has text and no tool call"
-            " and is not cut off, agent6 joins the two texts into one message, the kept text"
-            " first."
+            " Its text is kept. If your next reply in this execution is complete, with text"
+            " and no tool call, agent6 joins all kept texts and the new text in order,"
+            " one blank line apart."
         )
     if cut_call:
         words += " The tool call that the limit cut off did not run."
