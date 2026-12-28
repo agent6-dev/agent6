@@ -145,7 +145,8 @@ def add_git_init_flag(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "In a directory outside every git repository, run `git init` and commit every file"
-            " there that no ignore rule excludes, as `initial commit`, before the session starts."
+            " there except `.agent6/`, the sandbox.hide_paths entries and what an ignore rule"
+            " excludes, as `initial commit`, before the session starts."
             " Inside a repository, change nothing. Default: [git].auto_init."
         ),
     )

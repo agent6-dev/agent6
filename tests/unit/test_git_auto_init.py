@@ -50,6 +50,15 @@ WAY_ON = (
     '  Fix: commit there yourself (`git add -A && git commit -m "initial commit"`), then start'
     " again. Where git refuses that too, its error names what to change first.\n"
 )
+BACKENDS = [
+    "git",
+    pytest.param(
+        "gitoxide",
+        marks=pytest.mark.skipif(
+            not helper.HELPER.is_file(), reason="the agent6-gitoxide helper is not built"
+        ),
+    ),
+]
 
 
 def _git(repo: pathlib.Path, *args: str) -> str:
@@ -221,18 +230,7 @@ def test_the_flag_and_the_key_each_create_the_repository(
     assert _git(folder.root, "show", f"agent6/{folder.run_id()}:made.py") == "made = 1"
 
 
-@pytest.mark.parametrize(
-    "backend",
-    [
-        "git",
-        pytest.param(
-            "gitoxide",
-            marks=pytest.mark.skipif(
-                not helper.HELPER.is_file(), reason="the agent6-gitoxide helper is not built"
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("backend", BACKENDS)
 def test_the_first_commit_holds_the_files_that_were_there(folder: Folder, backend: str) -> None:
     """One commit of every file, a binary one too, and agent6 writes no ignore file."""
     (folder.root / "data.bin").write_bytes(bytes(range(256)))
@@ -260,6 +258,55 @@ def test_the_folders_own_ignore_rules_decide_what_the_first_commit_leaves_out(
     assert CREATED.format(folder.root, "3 files") in capfd.readouterr().err
     held = _git(folder.root, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
     assert held == [".gitignore", "app.py", "notes.txt"]
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_the_first_commit_leaves_out_the_paths_that_hide_paths_names(
+    folder: Folder, capfd: pytest.CaptureFixture[str], backend: str
+) -> None:
+    """A hidden file and a hidden folder were committed, and `git show HEAD:` printed each."""
+    hidden = {"hidden.txt": "a dummy secret\n", "private/key.txt": "a dummy key\n"}
+    (folder.root / "private").mkdir()
+    for name, text in hidden.items():
+        (folder.root / name).write_text(text, encoding="utf-8")
+    hide = {"hide_paths": [str(folder.root / "hidden.txt"), str(folder.root / "private")]}
+
+    assert folder.start("run", "--git-init", TASK, sandbox=hide, backend=backend) == 0
+
+    # The count in the start's line is the count of the commit.
+    assert CREATED.format(folder.root, "2 files") in capfd.readouterr().err
+    held = _git(folder.root, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+    assert held == ["app.py", "notes.txt"]
+    # The session's commit, which starts from the first one, holds neither.
+    session = _git(folder.root, "ls-tree", "-r", "--name-only", f"agent6/{folder.run_id()}")
+    assert session.splitlines() == ["app.py", "made.py", "notes.txt"]
+    for name, text in hidden.items():
+        assert (folder.root / name).read_text(encoding="utf-8") == text
+        # No object holds the file's content, under any name.
+        blob = _git(folder.root, "hash-object", name)
+        stored = ["git", "-C", str(folder.root), "cat-file", "-e", blob]
+        assert subprocess.run(stored, check=False, capture_output=True).returncode == 1
+
+
+@pytest.mark.parametrize("ignore", ["", "!.agent6/\n"], ids=["no-rule", "unignored"])
+def test_the_first_commit_leaves_out_agent6s_own_folder(
+    folder: Folder, capfd: pytest.CaptureFixture[str], ignore: str
+) -> None:
+    """`.agent6/plan.md` was committed: the exclude line follows, and loses to `!.agent6/`."""
+    plan = folder.root / ".agent6" / "plan.md"
+    plan.parent.mkdir()
+    plan.write_text("1. Do it.\n", encoding="utf-8")
+    if ignore:
+        (folder.root / ".gitignore").write_text(ignore, encoding="utf-8")
+    kept = [".gitignore", "app.py", "notes.txt"] if ignore else ["app.py", "notes.txt"]
+
+    assert folder.start("run", "--git-init", TASK) == 0
+
+    assert CREATED.format(folder.root, f"{len(kept)} files") in capfd.readouterr().err
+    assert _git(folder.root, "ls-tree", "-r", "--name-only", "HEAD").splitlines() == kept
+    session = _git(folder.root, "ls-tree", "-r", "--name-only", f"agent6/{folder.run_id()}")
+    assert session.splitlines() == sorted([*kept, "made.py"])
+    assert plan.read_text(encoding="utf-8") == "1. Do it.\n"
 
 
 def test_an_edit_of_a_file_that_was_there_shows_in_the_sessions_diff(

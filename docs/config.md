@@ -111,7 +111,7 @@ The container `sandbox.isolation = "container"` runs every command in; the runti
 
 | Field | Default | Meaning |
 |---|---|---|
-| `auto_init` | `false` | In a directory outside every git repository, start a run or a plan by running `git init` and committing every file there that no ignore rule excludes, as `initial commit`; `false`: refuse that start; `--git-init` sets `true` for one start |
+| `auto_init` | `false` | In a directory outside every git repository, start a run or a plan by running `git init` and committing every file there except `.agent6/`, the `sandbox.hide_paths` entries and what an ignore rule excludes, as `initial commit`; `false`: refuse that start; `--git-init` sets `true` for one start |
 | `dirty_tree` | `"ask"` | What a run does with uncommitted changes to tracked files at its start, and a resume with the changes made since its last execution; `ask` needs someone to answer<ul><li><code>ask</code>: Ask whether to stash, include or cancel</li><li><code>stash</code>: Stash tracked changes for the run</li><li><code>include</code>: Include tracked changes in first commit</li></ul> |
 | `auto_stash_pop` | `false` | At run or resume end, apply the pre-run stash back over the working tree, even over the run's uncommitted work; requires `git.dirty_tree = "stash"` |
 | `control` | `"agent6"` | Who owns git during a run; under `model`, agent6 keeps no per-turn chain or run branch, and refuses `sessions diff`, `sessions merge`, `/undo`, `fork` and `sandbox.protect_git = "on"`<ul><li><code>agent6</code>: Harness owns per-turn commits and run branch</li><li><code>model</code>: Model owns commits and branches</li></ul> |

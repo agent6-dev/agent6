@@ -23,6 +23,7 @@ from agent6.app import role_providers
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import provider_config
+from agent6.harness import run_chain
 from agent6.harness.prompt import repo_context
 from agent6.models import pricing, validate
 from agent6.providers import provider_types
@@ -581,8 +582,10 @@ def create_git_repo(
 
     `git init`, then `git add -A`, then one commit: a run commits no file that was untracked at
     its start, so without that commit its diff would hold no edit of a file that was there.
-    Nothing is filtered: the commit holds every file the directory's own ignore rules leave
-    in. `git add -A` adds no file in an empty directory, which then gets no commit.
+    The commit holds every file the directory's own ignore rules leave in, except the paths
+    that a session's own commits leave out (`RunChain.excluded`): the `[sandbox].hide_paths`
+    entries inside the directory, and `.agent6`. No object is written for a file left out.
+    `git add -A` adds no file in an empty directory, which then gets no commit.
     The three run as agent6's other git calls in a workspace do.
     The commit carries the identity of a run's commits where one resolves (`[git.commit]`, then
     `GIT_COMMITTER_*`, then git's config), else the one of agent6's review snapshot commits: a
@@ -590,7 +593,7 @@ def create_git_repo(
 
     Args:
         cwd: The workspace the front-end's wall passed (`git_repo_refusal`).
-        cfg: The start's config, for the `[git.commit]` identity.
+        cfg: The start's config, for the `[git.commit]` identity and the hidden paths.
         checks: Runs the start's checks that need no repository, and raises their refusal.
             Called before `git init`, so a start that one of them refuses leaves `cwd` as
             it was.
@@ -613,7 +616,10 @@ def create_git_repo(
     host_path.drop_workspace(cwd)
     files = 0
     try:
-        git_read.add_to_index(cwd, "-A")
+        # Left out as in a session's own commits: the chain owns the set.
+        hidden = status_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
+        left_out = run_chain.RunChain(root=cwd, hidden=hidden).excluded
+        git_read.add_to_index(cwd, "-A", exclude=left_out)
         files = len(git_read.tracked_files(cwd))
         if files:
             commit = cfg.git.commit
