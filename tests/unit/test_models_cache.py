@@ -467,6 +467,7 @@ def _step_rows(quote: pricing.Quote | None) -> list[list[float | None]]:
     [
         (price_env.HAIKU_PRICING, [0.1, 0.5, 0.01, 0.125], [100_000, 0.5, 2.5, 0.05, 0.625]),
         (price_env.ASTRA_PRICING, [8, 40, 0.4, 10], [272_000, 16, 60, 0.8, 20]),
+        (price_env.GROK_PRICING, [2, 6, 0.5, None], [200_000, 4, 12, 1, None]),
     ],
 )
 @pytest.mark.parametrize("tier", [None, "flex"])
@@ -474,8 +475,8 @@ def test_a_listing_keeps_the_price_step_of_a_long_prompt(
     cache_home: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     rates: dict[str, object],
-    base: list[float],
-    step: list[float],
+    base: list[float | None],
+    step: list[float | None],
     tier: str | None,
 ) -> None:
     """The parser dropped `overrides`, so the file held only the rates of a short prompt."""
@@ -519,6 +520,12 @@ _STEP: dict[str, object] = {
             [{**_STEP, "input_cache_read": "0.000008"}],
             [[100_000, 5, 6, 8, 4]],
             id="the-base-gives-an-absent-rate",
+        ),
+        pytest.param(
+            {**_BASE, "input_cache_read": "0.000003"},
+            [_STEP],
+            [[100_000, 5, 6, 3, None]],
+            id="the-base-gives-its-only-cache-rate",
         ),
         pytest.param(
             _BASE, [{**_STEP, **_CACHE}], [[100_000, 5, 6, 3, 4]], id="cache-rates-in-the-step-only"

@@ -74,7 +74,9 @@ def test_an_overflowing_search_fee_keeps_the_token_quote(
     )
 
 
-@pytest.mark.parametrize("row", [["1", 2], [1, True], [1, 2, 3], [1, 2, 0, float("nan")]])
+@pytest.mark.parametrize(
+    "row", [["1", 2], [1, True], [None, 2], [1, None], [1, 2, 3], [1, 2, 0, float("nan")]]
+)
 def test_a_malformed_default_row_does_not_fall_back(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, row: list[object]
 ) -> None:
@@ -456,6 +458,63 @@ def test_a_step_without_cache_rates_assumes_them_from_its_own_input_rate(
     assert long.estimate_usd()[0] == pytest.approx(0.05)
     assert "cache rates assumed" in budget_summary.format_summary(long)
     assert "cache rates assumed" not in budget_summary.format_summary(_spent([(0, 99_999, 0, 0)]))
+
+
+# The write rates equal the input rates, so the assumed 1.25x gives another cost.
+_WRITE_RATE_ONLY: dict[str, object] = {
+    "prompt": "0.000001",
+    "completion": "0.000002",
+    "input_cache_write": "0.000001",
+    "overrides": [
+        {
+            "min_prompt_tokens": 100_000,
+            "prompt": "0.000002",
+            "completion": "0.000004",
+            "input_cache_write": "0.000002",
+        }
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("rates", "call", "usd"),
+    [
+        pytest.param(price_env.GPT_4_1_PRICING, (5_000, 100_000, 0, 1_000), 0.068, id="read"),
+        pytest.param(price_env.GROK_PRICING, (5_000, 250_000, 0, 1_000), 0.282, id="read-step"),
+        pytest.param(_WRITE_RATE_ONLY, (0, 0, 50_000, 0), 0.05, id="write"),
+        pytest.param(_WRITE_RATE_ONLY, (0, 0, 100_000, 0), 0.2, id="write-step"),
+    ],
+)
+def test_a_listed_cache_rate_counts_without_the_other(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rates: dict[str, object],
+    call: tuple[int, int, int, int],
+    usd: float,
+) -> None:
+    """A GPT-4.1 call of $0.068 was estimated at $0.038."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    _publish(rates)
+    tracker = _spent([call])
+    assert tracker.estimate_usd() == (pytest.approx(usd), False)
+    assert "cache rates assumed" not in budget_summary.format_summary(tracker)
+
+
+@pytest.mark.parametrize(
+    ("rates", "usd"),
+    [
+        pytest.param(price_env.GPT_4_1_PRICING, 0.03, id="write"),
+        pytest.param(_WRITE_RATE_ONLY, 0.011, id="read"),
+    ],
+)
+def test_an_absent_cache_rate_is_assumed_beside_a_listed_one(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, rates: dict[str, object], usd: float
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    _publish(rates)
+    tracker = _spent([(0, 10_000, 10_000, 0)])
+    assert tracker.estimate_usd()[0] == pytest.approx(usd)
+    assert "cache rates assumed" in budget_summary.format_summary(tracker)
 
 
 def test_the_usd_cap_counts_the_step(

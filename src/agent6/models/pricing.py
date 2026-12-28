@@ -73,19 +73,20 @@ class Price:
             fresh * self.input + output * self.output + read * read_rate + write * write_rate
         ) / 1e6
 
-    def _numbers(self) -> list[float]:
-        if self.cache_read is None or self.cache_write is None:
+    def _numbers(self) -> list[float | None]:
+        if self.cache_read is None and self.cache_write is None:
             return [self.input, self.output]
         return [self.input, self.output, self.cache_read, self.cache_write]
 
-    def as_list(self) -> list[float | list[list[float]]]:
+    def as_list(self) -> list[float | list[list[float | None]] | None]:
         """Return the cache file's row.
 
         Returns:
-            `[input, output]`, plus both cache rates when known, plus the list of steps when
-            there are any, each `[min_prompt_tokens, input, output]` with its cache rates likewise.
+            `[input, output]`, plus both cache rates when either is known, an absent one as None,
+            plus the list of steps when there are any, each `[min_prompt_tokens, input, output]`
+            with its cache rates likewise.
         """
-        row: list[float | list[list[float]]] = [*self._numbers()]
+        row: list[float | list[list[float | None]] | None] = list(self._numbers())
         if self.steps:
             row.append([[step.min_prompt_tokens, *step.rates._numbers()] for step in self.steps])
         return row
@@ -255,16 +256,19 @@ def _cached_rate(value: object) -> float | None:
 
 
 def _cached_flat_price(values: list[object]) -> Price | None:
-    """Return a price only for a complete pair or a pair with both cache rates."""
+    """Return a price only for a complete pair, alone or with two cache rates that can be null."""
     if len(values) not in (2, 4):
         return None
-    rates: list[float] = []
+    rates: list[float | None] = []
     for value in values:
         rate = _cached_rate(value)
-        if rate is None:
+        if rate is None and value is not None:
             return None
         rates.append(rate)
-    return Price(*rates)
+    in_mtok, out_mtok, *cache = rates
+    if in_mtok is None or out_mtok is None:
+        return None
+    return Price(in_mtok, out_mtok, *cache)
 
 
 def _cached_price(row: object) -> Price | None:

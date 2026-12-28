@@ -156,15 +156,13 @@ def _per_mtok(raw: object) -> float | None:
 
 
 def _flat_price(rates: dict[str, object]) -> models_pricing.Price | None:
-    """Return the token price without steps, keeping cache rates only when both parse."""
+    """Return the token price without steps, keeping each cache rate that parses."""
     in_mtok = _per_mtok(rates.get("prompt"))
     out_mtok = _per_mtok(rates.get("completion"))
     if in_mtok is None or out_mtok is None:
         return None
     read = _per_mtok(rates.get("input_cache_read"))
     write = _per_mtok(rates.get("input_cache_write"))
-    if read is None or write is None:
-        return models_pricing.Price(in_mtok, out_mtok)
     return models_pricing.Price(in_mtok, out_mtok, read, write)
 
 

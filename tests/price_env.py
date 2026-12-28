@@ -14,7 +14,7 @@ PROVIDERS = {"testprovider": ENTRY}
 PRICE_LIST = "https://prices.example/v1/models"
 PRICE_LIST_NAME = "prices.example"
 # A cache file's price row: the rates, then the list of its steps where the model has any.
-type Row = Sequence[float | Sequence[Sequence[float]]]
+type Row = Sequence[float | Sequence[Sequence[float | None]] | None]
 # The `pricing` that OpenRouter publishes for two models with a step by prompt length.
 HAIKU_PRICING: dict[str, object] = {
     "prompt": "0.0000001",
@@ -47,6 +47,27 @@ ASTRA_PRICING: dict[str, object] = {
             "completion": "0.00006",
             "input_cache_read": "0.0000008",
             "input_cache_write": "0.00002",
+        }
+    ],
+}
+# The `pricing` that OpenRouter publishes for two models without a cache write rate.
+GPT_4_1_PRICING: dict[str, object] = {
+    "prompt": "0.000002",
+    "completion": "0.000008",
+    "web_search": "0.01",
+    "input_cache_read": "0.0000005",
+}
+GROK_PRICING: dict[str, object] = {
+    "prompt": "0.000002",
+    "completion": "0.000006",
+    "web_search": "0.005",
+    "input_cache_read": "0.0000005",
+    "overrides": [
+        {
+            "min_prompt_tokens": 200000,
+            "prompt": "0.000004",
+            "completion": "0.000012",
+            "input_cache_read": "0.000001",
         }
     ],
 }

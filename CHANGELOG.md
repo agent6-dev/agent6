@@ -275,6 +275,8 @@ A renamed or removed config key stops the config from loading with a message tha
 - On Claude Code, a reply no longer trails the conversation by one message after a refused tool call.
 - After Anthropic rejects the text before a signed thinking block, agent6 retries with `prefix_mismatch_behavior = "drop_block"` unless you set it yourself.
 - A model with several price tiers uses the rate for the prompt length.
+- A cost estimate uses a listed cache read or write rate even if the price list gives only one of them.
+  Estimates for cached input were too low for models such as `openai/gpt-4.1`.
 - `budget.max_plan_points` keeps counting when a plan window resets during a run.
 - An ACP editor can use an OpenAI-compatible endpoint without a key.
 - `agent6 machine run --restart` waits until the next run can start before archiving the previous one.
