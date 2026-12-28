@@ -8,59 +8,45 @@ Install from [PyPI](https://pypi.org/project/agent6) with [uv](https://docs.astr
 
     ```sh
     uv tool install agent6
+    uv tool update-shell    # only if the directory of `agent6` (normally ~/.local/bin) is not on PATH
     ```
 
 === "pipx"
 
     ```sh
     pipx install agent6
+    pipx ensurepath         # only if the directory of `agent6` (normally ~/.local/bin) is not on PATH
     ```
 
+Restart the shell after a `PATH` change.
 Both tools install agent6 outside your projects.
 By default, a run refuses to start from an agent6 installed inside its workspace, such as a project's own `.venv` ([Security](security.md#commands-and-environment)).
-If the directory containing the `agent6` command (normally `~/.local/bin`) is not on your `PATH`, add it:
-
-=== "uv"
-
-    ```sh
-    uv tool update-shell
-    ```
-
-=== "pipx"
-
-    ```sh
-    pipx ensurepath
-    ```
-
-Restart the shell afterwards.
-
-## Shell completion
-
-Install or refresh completion for the detected shell, or specify `bash`, `zsh`, `fish` or `xonsh`:
-
-```sh
-agent6 completions
-```
-
-To print the script for `eval` or a dotfiles repository without installing it, use `agent6 completions bash --print`.
 
 ## Check the install
 
 ```sh
 agent6 --version
-agent6 check                # sandbox (isolation, boundaries, probes), config (provider keys, git version), MCP, verify
+agent6 check            # sandbox (isolation, boundaries, probes), config (provider keys, git version), MCP, verify
+agent6 check sandbox    # the isolation level a run will use; probes the jail under full or partial
+agent6 check verify     # infers a gate or checks its first executable, without running it
 ```
 
-`agent6 check sandbox` reports the isolation level a run will use and probes the jail under `full` or `partial`.
-`agent6 check verify` infers a gate or checks its first executable without running it.
-For rustup's `cargo`, follow the [Rust toolchain setup](security.md#commands-and-environment).
+## Shell completion
+
+```sh
+agent6 completions                 # install or refresh for the detected shell
+agent6 completions fish            # or name the shell: bash, zsh, fish or xonsh
+agent6 completions bash --print    # print the script, for eval or a dotfiles repository
+```
 
 ## Requirements
 
 - Python 3.13 or newer
 - git 2.47 or newer
-- One provider: Anthropic, any OpenAI-compatible endpoint (a local one needs no key), a ChatGPT subscription, or a Claude Code login (`agent6 connect claude`)
+- One [provider](providers.md): Anthropic, any OpenAI-compatible endpoint (a local one needs no key), a ChatGPT subscription, or a Claude Code login (`agent6 connect claude`)
 - For the sandbox, Linux on x86_64 or aarch64, as recent as Debian 13 or Ubuntu 26.04 LTS
+- `tree-sitter-language-pack` ships wheels for glibc 2.34 and newer on x86_64 and aarch64, and for macOS 15 and newer on Apple silicon.
+  Without a wheel, installation builds it with maturin and needs a Rust toolchain.
 
 ## Platforms
 
@@ -68,25 +54,43 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#commands-and
   Run `agent6 system apparmor install` or set the sysctl to `0`.
   `agent6 system apparmor remove` removes the profile, not the sysctl setting.
 - **Debian**: unprivileged user namespaces are on by default.
-- **Kernels without user namespaces, or before Linux 5.12**: they cannot run `full`, and `sandbox.isolation = "auto"` falls back to `partial` with Landlock, or `none` without it.
-- **macOS** (Apple silicon only): macOS has no local sandbox.
-    - `sandbox.isolation = "auto"` resolves to `none` with a warning: local commands have your filesystem, process and network access.
-      With `sandbox.run_commands = "allow"`, the interactive CLI asks once before starting an unconfined run.
+- **macOS** (Apple silicon only): macOS has no local sandbox, and `sandbox.isolation = "auto"` resolves to `none` with a warning.
     - The PyPI wheel includes the native command supervisor for local sessions at `agent6/sandbox/_bin/agent6-launcher`.
-      [Cleanup](security.md#sandbox) targets the command's process group, not descendants that leave it.
-      Local commands require `sandbox.memory_limit_mib = -1` (no cap).
     - `agent6 check sandbox` checks the supervisor handshake without running a command.
       The jail check still fails for `auto` (exit 1) and warns for explicit `none` (exit 0 unless another check fails).
-    - Explicit `full` and `partial` refuse before execution.
-      Run agent6 on Linux for a local jail or choose [`sandbox.isolation = "container"`](cli.md#commands-inside-a-dev-container) for commands in a Linux dev container.
-      Under both `none` and `container`, agent6's own [git](security.md#git) runs on the Mac, outside any jail.
+    - Run agent6 on Linux for a local jail or choose [`sandbox.isolation = "container"`](cli.md#commands-inside-a-dev-container) for commands in a Linux dev container.
 - **Windows**: use WSL.
 - **Other architectures**: `auto`, `full` and `partial` behave as on macOS.
 - **Older Linux releases**: not supported.
-- **No `tree-sitter-language-pack` wheel**: installation builds it with maturin and needs a Rust toolchain.
-  It ships wheels for glibc 2.34 and newer on x86_64 and aarch64, and for macOS 15 and newer on Apple silicon.
 
-The [security model](security.md) describes what each isolation level enforces.
+[Security](security.md#sandbox) states what each isolation level runs on and enforces.
+
+## Tools on PATH
+
+Outside a container, commands search the `PATH` agent6 started with.
+They then search the folders in this list that exist and are not already on `PATH`: `/usr/bin`, `/bin`, `/usr/local/bin`, `/usr/local/sbin`, `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/snap/bin`, then the wheel's `rg` folder.
+Under `partial` and `full`, commands see a folder only if a grant or a `sandbox.tool_paths` folder covers it.
+Snap programs do not start in a jail.
+A hand-made link in one of that list's folders, `/usr/local/bin` to `/snap/bin`, needs its target's folder in `sandbox.tool_paths`.
+
+Start agent6 from a shell where the tool is active.
+Add the settings once per installation or environment.
+
+| Tool manager | Command |
+|---|---|
+| nvm | `agent6 config add sandbox.tool_paths "${NVM_BIN%/bin}"` |
+| pyenv | `agent6 config add sandbox.extra_read_paths "$(pyenv root)"` |
+| pyenv, where that folder is not `~/.pyenv` | also `export PYENV_ROOT="$(pyenv root)"` in the shell that starts agent6, and `agent6 config add sandbox.pass_env PYENV_ROOT` |
+| conda | `agent6 config add sandbox.tool_paths "$CONDA_PREFIX"` |
+| conda, for tools that read `CONDA_PREFIX` | also `agent6 config add sandbox.pass_env CONDA_PREFIX` |
+| A virtualenv outside the checkout | from the checkout: `agent6 config add --repo sandbox.tool_paths "$VIRTUAL_ENV"` and `agent6 config add --repo sandbox.pass_env VIRTUAL_ENV`. If its Python lies elsewhere (pyenv, conda), add that installation too. |
+| rustup | the [Rust toolchain setup](security.md#commands-and-environment) |
+
+```sh
+agent6 check sandbox                        # the search order, and such links
+agent6 exec --new -- python --version       # tests the interpreter
+agent6 exec --new -- cargo test --offline   # tests cargo before a run
+```
 
 ## From source
 
