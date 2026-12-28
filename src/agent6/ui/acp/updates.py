@@ -39,6 +39,7 @@ _TOOL_KINDS = {
     "read_file": "read",
     "agent6_docs": "read",
     "read_session": "read",
+    "mcp_tool_search": "search",
     "parallel": "execute",  # children run and merge; the closest ACP kind
     "merge_child": "execute",
     "steer_child": "other",

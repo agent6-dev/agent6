@@ -4,8 +4,8 @@
  )
  
  # Ask mode: no control tools (the answer is the final message), plus agent6's own docs.
--ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (Agent6DocsInput,)
-+ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = ()
+-ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (Agent6DocsInput, MCPSearchInput)
++ASK_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (MCPSearchInput,)
  
  # A machine `agent` state: file reads plus `finish_session`, whose `result` carries the output.
  MACHINE_EXTRA_TOOLS: tuple[type[_ToolInput], ...] = (FinishSessionInput,)

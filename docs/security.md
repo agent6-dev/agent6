@@ -42,7 +42,7 @@ The model sees the fixed tool set in `src/agent6/tools/schema.py`, plus configur
 | Kind | Tools |
 |---|---|
 | Edit | `apply_edit`, `apply_patch` |
-| Read | `read_file`, `read_session`, `list_findings`, `use_skill`, and `agent6_docs` under `agent6 ask` |
+| Read | `read_file`, `read_session`, `list_findings`, `use_skill`, `mcp_tool_search`, and `agent6_docs` under `agent6 ask` |
 | Run | `run_command`, `read_background`, `stop_background`; with fixed argv, `run_verify_command` and `run_metric_command` |
 | Fetch | `fetch` |
 | Dispatch | `parallel`, `steer_child`, `merge_child`, `answer_child` |
