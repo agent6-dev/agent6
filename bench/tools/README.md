@@ -210,4 +210,4 @@ done
   28 of its 36 asks read past a first page, in 46 calls.
   16 of those calls used `read_on`'s arguments as given; the other 30 chose their own start line or `limit`.
 - No question lost a right answer.
-  The root opt-in variable took a median of 84,236 input tokens against 17,243: it is on the second page of `SECURITY.md`, and `control` found it with one call.
+  The root opt-in variable took a median of 84,236 input tokens against 17,243: it was on the second page of `SECURITY.md`, and `control` found it with one call.
