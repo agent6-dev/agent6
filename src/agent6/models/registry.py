@@ -2,7 +2,8 @@
 # Copyright 2026 Eric Lesiuta
 """Model facts for the run path.
 
-Context windows (they size adaptive compaction), output limits and the effort each role sends.
+Context windows (they size adaptive compaction, except one from the public list), output limits and
+the effort each role sends.
 A window comes from the provider's cached listing, else from the bundled table, else from the
 public list that prices the model; an output limit comes from the provider's listing alone.
 Lookups never raise and never touch the network.
