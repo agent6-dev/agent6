@@ -23,4 +23,4 @@ tests/unit/test_portable.py
 tests/unit/test_sandbox_overrides.py
 tests/unit/test_ui_approval.py::test_ps_start_time_reports_self_and_rejects_dead
 tests/unit/test_ui_approval.py::test_worker_pid_identity_via_ps_where_proc_is_absent
-tests/unit/test_viewmodel_policy.py::test_git_location_comes_from_the_recorded_controls_not_the_viewer
+tests/unit/test_viewmodel_policy.py::test_the_header_holds_three_sandbox_facts_and_no_detail_of_the_target

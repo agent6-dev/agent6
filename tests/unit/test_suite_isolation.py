@@ -168,3 +168,13 @@ def test_a_macos_test_leaves_the_landlock_probe_to_the_host(
         f"tests/sandbox/test_macos_session.py::{on_a_mac}",
         "tests/sandbox/test_landlock_probe.py::test_the_cached_probe_gives_the_kernel_version",
     )
+
+
+def test_pytest_collects_the_macos_wheel_selection(tmp_path: pathlib.Path) -> None:
+    """One stale test id stops the macOS wheel job before pytest runs any test."""
+    path = "tests/macos.txt"
+    lines = (_REPO / path).read_text(encoding="utf-8").splitlines()
+    assert lines
+    for line in lines:
+        assert (_REPO / line.partition("::")[0]).is_file(), line
+    _run_in_one_process(tmp_path, "--collect-only", f"@{path}")
