@@ -410,7 +410,7 @@ def _numbers(sizing: dict[str, Any], *names: str) -> tuple[Any, ...]:
     return tuple(sizing[name] for name in names)
 
 
-_LIMITS = ("limits", "drop_at_chars", "summarize_at_chars", "keep_recent_chars")
+_LIMITS = ("limits_source", "drop_at_chars", "summarize_at_chars", "keep_recent_chars")
 _RATIO = ("chars_per_token", "ratio_call_id", "ratio_chars", "ratio_tokens")
 _CONSTANT = (4, "", 0, 0)
 
@@ -433,6 +433,7 @@ def test_a_size_summary_records_the_numbers_it_was_decided_on(tmp_path: pathlib.
         chars_per_token=first.chars / first.tokens,
     )
     assert call["reason"] == "size"
+    assert "limits" not in sizing
     assert _numbers(sizing, *_LIMITS) == ("window", *limits, 80_000)
     assert _numbers(sizing, *_RATIO) == _measured(first)
     assert _numbers(sizing, "window_tokens", "window_source") == (1_000_000, "bundled")
@@ -457,7 +458,7 @@ def test_a_drop_records_the_tool_results_it_was_decided_on(tmp_path: pathlib.Pat
     newest = _result_sizes(worker.requests[1])[-1]
     assert sizing["tool_result_chars"] == 28 * 10_000 + newest > sizing["drop_at_chars"]
     assert _numbers(sizing, *_RATIO) == _measured(worker.measured[0])
-    assert _numbers(sizing, "window_tokens", "limits") == (200_000, "window")
+    assert _numbers(sizing, "window_tokens", "limits_source") == (200_000, "window")
 
 
 def test_a_clearing_step_records_the_results_not_yet_cleared(tmp_path: pathlib.Path) -> None:
@@ -495,6 +496,7 @@ def test_a_length_refusal_records_the_numbers_of_the_refused_request(
         "compact.summarize.call",
         "compact.too_long",
     ]
+    assert one["sizing"]["limits_source"] == two["sizing"]["limits_source"] == "window"
     assert one["sizing"]["request_chars"] == worker.measured[1].chars
     assert _numbers(one["sizing"], *_RATIO) == _measured(worker.measured[0])
     assert one["sizing"]["prompt_tokens"] == worker.measured[0].tokens
@@ -524,7 +526,7 @@ def test_configured_limits_are_recorded_as_written(tmp_path: pathlib.Path) -> No
         "ratio_call_id": "",
         "ratio_chars": 0,
         "ratio_tokens": 0,
-        "limits": "configured",
+        "limits_source": "configured",
         "drop_at_chars": 100_000,
         "summarize_at_chars": 200_000,
         "keep_recent_chars": 80_000,

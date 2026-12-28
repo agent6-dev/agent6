@@ -120,7 +120,7 @@ class Context:
             ratio_call_id=ratio.model_call_id if ratio is not None else "",
             ratio_chars=ratio.chars if ratio is not None else 0,
             ratio_tokens=ratio.tokens if ratio is not None else 0,
-            limits=settings.limits_from,
+            limits_source=settings.limits_from,
             drop_at_chars=settings.drop_at_chars,
             summarize_at_chars=settings.summarize_at_chars,
             keep_recent_chars=settings.keep_recent_chars,

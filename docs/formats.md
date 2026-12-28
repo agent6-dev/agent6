@@ -483,7 +483,7 @@ See [Model call actors](usage.md#model-call-actors) for `actor` values.
 - `sizing.chars_per_token` (`float`): The ratio the automatic limits used.
 - `sizing.drop_at_chars` (`int`): The drop limit in force.
 - `sizing.keep_recent_chars` (`int`): The character limit in force for retained turns.
-- `sizing.limits` (`Literal['configured', 'window', 'default']`): Where the limits came from: the config, the model's window, or the fixed values.
+- `sizing.limits_source` (`Literal['configured', 'window', 'default']`): Where the limits came from: the config, the model's window, or the fixed values.
 - `sizing.prompt_tokens` (`int`): The provider's token count for the last prompt, or null if no count applies.
 - `sizing.ratio_call_id` (`str`): Call ID for the ratio, empty for the default of 4 characters per token.
 - `sizing.ratio_chars` (`int`): Characters counted for that call's request, or zero.
@@ -524,8 +524,8 @@ See [Model call actors](usage.md#model-call-actors) for `actor` values.
 
 ### Events without fields of their own
 
-- `compact.deduped`: Repeated tool results were removed from context. Shared fields: `count`, `calls`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
-- `compact.dropped`: Tool results were elided from context. Shared fields: `count`, `calls`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
+- `compact.deduped`: Repeated tool results were removed from context. Shared fields: `count`, `calls`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits_source`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
+- `compact.dropped`: Tool results were elided from context. Shared fields: `count`, `calls`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits_source`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
 - `compact.gist.failed`: The file-summary call failed. Shared fields: `error`.
 - `compact.refused`: The harness refused a requested restart. Shared fields: `reason`.
 - `compact.requested`: The operator requested a context restart. Shared fields: `focus`.
@@ -763,7 +763,7 @@ A resumed context restored its elision and summary counts.
 ### compact.summarize.call
 The model was asked to summarize the conversation.
 
-Shared fields: `writer` (optional), `fallback_reason` (optional), `messages`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
+Shared fields: `writer` (optional), `fallback_reason` (optional), `messages`, `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits_source`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
 
 - `reason` (`Literal['size', 'requested', 'idle', 'cold_start', 'too_long', ''], optional`): What triggered the summary, empty when not recorded.
 - `model_call_id` (`str, optional`): The summary attempt identity.
@@ -781,7 +781,7 @@ Shared fields: `writer` (optional), `fallback_reason` (optional), `summary`.
 ### compact.too_long
 The provider refused the length of the worker's request.
 
-Shared fields: `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
+Shared fields: `sizing` (optional), `sizing.request_chars`, `sizing.tool_result_chars`, `sizing.prompt_tokens`, `sizing.window_tokens`, `sizing.window_source`, `sizing.chars_per_token`, `sizing.ratio_call_id`, `sizing.ratio_chars`, `sizing.ratio_tokens`, `sizing.limits_source`, `sizing.drop_at_chars`, `sizing.summarize_at_chars`, `sizing.keep_recent_chars`.
 
 - `error` (`str`): The provider's diagnostic.
 - `compacted` (`bool`): The provider refused the shortened request.

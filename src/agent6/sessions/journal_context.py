@@ -68,7 +68,7 @@ class CompactSizing(pydantic.BaseModel, frozen=True, extra="forbid"):
     ratio_tokens: int = pydantic.Field(
         description="Prompt tokens the provider counted for that call, or zero."
     )
-    limits: kinds.LimitsFrom = pydantic.Field(
+    limits_source: kinds.LimitsFrom = pydantic.Field(
         description=(
             "Where the limits came from: the config, the model's window, or the fixed values."
         )
