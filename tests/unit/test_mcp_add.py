@@ -16,6 +16,7 @@ import sys
 import pytest
 
 from agent6.config import layer, write
+from agent6.tools import policy
 from agent6.ui.cli import mcp_add as cli_mcp_add
 from tests import linked_worktree_env
 
@@ -138,6 +139,7 @@ def test_a_write_grant_in_the_git_dir_of_a_linked_worktree_leaves_the_entry_unpr
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The add started the server under a config that a run refuses."""
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     monkeypatch.chdir(checkout)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))

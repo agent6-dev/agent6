@@ -338,9 +338,10 @@ def test_new_refuses_a_write_grant_in_the_git_dir_of_a_linked_worktree(
 
 
 def test_new_with_a_write_grant_in_the_git_dir_of_a_linked_worktree_runs_nothing(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The command ran, and left its marker in the repository's git dir."""
+    monkeypatch.setattr(tools_policy, "HOST_TMP", tmp_path / "host-tmp")
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     (repo / "notes").mkdir()
     for at, code in ((".git", 2), (".git/objects", 2), ("notes", 0)):

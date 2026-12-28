@@ -24,7 +24,7 @@ from agent6.graph import models, storage
 from agent6.mcp import protocol
 from agent6.sessions import child_dispatch, lock, manifest, process
 from agent6.sessions import layout as sessions_layout
-from agent6.tools import command_tools, results, target_policy, tool_errors
+from agent6.tools import command_tools, policy, results, target_policy, tool_errors
 from agent6.ui import mcp_server as ui_mcp_server
 from agent6.vcs.git import policy as git_policy
 from tests import linked_worktree_env
@@ -1382,6 +1382,7 @@ def test_serve_refuses_a_write_grant_in_the_git_dir_of_a_linked_worktree(
         pytest.fail("the server started")
 
     monkeypatch.setattr(ui_mcp_server, "MCPServer", started)
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     monkeypatch.chdir(checkout)
     cfg = tmp_path / "serve.toml"

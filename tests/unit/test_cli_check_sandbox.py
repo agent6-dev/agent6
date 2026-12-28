@@ -1159,6 +1159,7 @@ def test_check_sandbox_fails_on_a_write_grant_in_the_git_dir_of_a_linked_worktre
 
     _honour_request(monkeypatch)
     monkeypatch.setattr(session_runtime, "describe_container", inspected)
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     monkeypatch.chdir(checkout)
     config = tmp_path / "check.toml"

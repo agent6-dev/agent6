@@ -11,6 +11,7 @@ import pytest
 
 from agent6 import paths
 from agent6.sessions import manifest as sessions_manifest
+from agent6.tools import policy
 from agent6.ui.cli import entry
 from tests import jail_cases, linked_worktree_env
 from tests.unit import test_run_worktree as worktree_tests
@@ -117,6 +118,7 @@ def test_every_start_refuses_a_write_grant_in_the_git_dir(
 
     `run` alone did. A command of `exec --new` wrote its marker in the repository's git dir.
     """
+    monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     monkeypatch.setenv("PROBE_KEY", "made up")
     monkeypatch.chdir(checkout)
