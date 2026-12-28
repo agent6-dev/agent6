@@ -4958,7 +4958,7 @@ def test_summarize_and_restart_keeps_history_on_provider_error() -> None:
 
 def _steer_via_wire(
     wf: loop.Harness, messages: list[dict[str, Any]], *, turn: int, state: Any
-) -> str | None:
+) -> str | ipc.StopRequest | None:
     conversation = loop_conversation.Conversation.from_wire(messages)
     try:
         return wf.steering.handle(conversation, turn, state)

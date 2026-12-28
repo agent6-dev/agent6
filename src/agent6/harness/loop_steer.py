@@ -736,20 +736,23 @@ def park_for_steer(
 
 
 def steer_outcome(
-    harness: loop.Harness, steer_result: str | None, turn: int, state: loop_state.LoopState
+    harness: loop.Harness,
+    steer_result: str | ipc.StopRequest | None,
+    turn: int,
+    state: loop_state.LoopState,
 ) -> loop_snapshot.SessionResult | None:
-    """Map a steer verb to the execution's end.
+    """Map a steer verb or stop request to the execution's end.
 
     Args:
         harness: The execution's harness.
-        steer_result: The verb `Steering.handle` returned; None for an injected instruction.
+        steer_result: The verb or stop `Steering.handle` returned, or None to continue.
         turn: The current turn.
         state: The execution's state.
 
     Returns:
         The end, or None when the execution goes on.
     """
-    if harness.bridge.stop_now():
+    if isinstance(steer_result, ipc.StopRequest) or harness.bridge.stop_now():
         return finish_stop(harness, turn, state)
     if steer_result == "exit":
         return _exit(harness, turn, state)

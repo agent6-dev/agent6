@@ -283,7 +283,7 @@ class Steering:
         *,
         heading: str = "OPERATOR STEERING (a mid-run instruction from the operator):",
         next_turn: int | None = None,
-    ) -> str | None:
+    ) -> str | ipc.StopRequest | None:
         """Take the operator's steer between turns.
 
         The boundary is between completed turns, so a tool_use and tool_result pair is
@@ -297,9 +297,8 @@ class Steering:
             next_turn: The turn a review resumes at. None takes the turn after `turn`.
 
         Returns:
-            The verb's name ("exit", "undo", "detach") when the steer was one; None
-            otherwise (no request, an empty steer, a directive, a pin, a skill, an injected
-            instruction, or a parent's steer).
+            A verb's name ("exit", "undo", "detach"), a stop pending after a review,
+            or None to continue.
         """
         if not self.bridge.steer_requested():
             return None
@@ -343,7 +342,7 @@ class Steering:
         ):
             conversation.notice(notice)
             save_snapshot(state, conversation.to_wire(snapshot=True), next_turn=next_turn)
-        return None
+        return self.bridge.stop()
 
     def tell_operator(self, line: str) -> None:
         """Say a line to the operator: in the run's log and as feedback on the journal."""

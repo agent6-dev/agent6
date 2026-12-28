@@ -392,7 +392,7 @@ def test_live_review_prepares_its_own_tree_or_refuses_with_a_fresh_ask_command(
     assert manifest.read_manifest(directory).worktree is None
 
 
-@pytest.mark.parametrize("stop", ["limit", "now"])
+@pytest.mark.parametrize("stop", ["after-turn", "limit", "now"])
 def test_live_review_survives_a_stop_before_the_next_worker_call(
     repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, panel_children: ReviewerProvider, stop: str
 ) -> None:
@@ -410,8 +410,8 @@ def test_live_review_survives_a_stop_before_the_next_worker_call(
     def reviewing() -> None:
         directory = session(repo, "ask")
         during.update(json.loads((directory / "loop_state.json").read_text()))
-        if stop == "now":
-            assert ipc.request_live_stop(directory, now=True)
+        if stop != "limit":
+            assert ipc.request_live_stop(directory, now=stop == "now")
 
     panel_children.on_call = reviewing
     worker = ScriptedReview(steer)
