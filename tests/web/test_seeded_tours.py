@@ -192,6 +192,44 @@ def test_recorded_tour_returns_to_the_hub(
     expect(page.locator(".item")).to_have_count(7)
 
 
+@pytest.mark.parametrize("workflow_page", ["task"], indirect=True)
+def test_recorded_task_tour_forks_the_reviewed_run(
+    workflow_page: Page,
+    web_demo: types.ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first clip must review the same run that received the follow-up and fork from it."""
+    from playwright.sync_api import expect
+
+    page = workflow_page
+    page.set_viewport_size(web_demo.VIEWPORTS["task"])
+    page.add_init_script(web_demo.OVERLAY_INIT_SCRIPT)
+    page.set_default_timeout(5000)
+
+    def skip_pause(_ms: float) -> None:
+        """Skip the pauses for the viewer, not the waits for the run."""
+
+    monkeypatch.setattr(page, "wait_for_timeout", skip_pause)
+    urls: list[str] = []
+    page.on("response", lambda response: urls.append(response.url))
+    ready, parts = web_demo.drive_task(page, page.url, time.monotonic())
+
+    steer, review, fork = [url for url in urls if url.endswith(("/steer", "/review", "/fork"))]
+    session = steer.removesuffix("/steer")
+    assert review == session + "/review"
+    assert fork == session + "/fork"
+    assert parts[0][1] == ready
+    assert [title for title, _start in parts] == [
+        "Follow progress",
+        "Change direction",
+        "Review the result",
+        "Fork the session",
+        "",
+    ]
+    expect(page.locator(".card-head")).to_contain_text("forked from")
+    expect(page.locator(".card-conv")).to_contain_text("test_freezing")
+
+
 def test_recorded_workflow_tour_ends_merged(
     workflow_page: Page, web_demo: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

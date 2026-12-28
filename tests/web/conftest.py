@@ -195,26 +195,27 @@ def tour_page(
 
 @pytest.fixture
 def workflow_page(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, browser: Browser
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: Browser,
+    request: pytest.FixtureRequest,
 ) -> Iterator[Page]:
-    """Serve the workflow tour's repository with its replay proxy, so the children really run.
-
-    The model answers come from the committed temperature cassette, one replay per child;
-    every request passes, because the tour starts, steers, stops and merges.
-    """
+    """Serve the live tours: one tape for the task and review, or one replay per child."""
     screenshots = pathlib.Path(__file__).resolve().parents[2] / "docs" / "screenshots"
+    task = getattr(request, "param", "workflow") == "task"
+    tape = "task-cassette.jsonl" if task else "temps-cassette.jsonl"
     repo = tmp_path / "repo"
     env = _homes(tmp_path, monkeypatch)
     monkeypatch.setenv("AGENT6_DEMO_REPO", str(repo))
     with _reserved_port() as proxy_port:
-        workflow_repo.main(proxy_port)
+        workflow_repo.main(proxy_port, task=task)
         proxy = subprocess.Popen(
             [sys.executable, str(screenshots / "llm_proxy.py")],
             env={
                 "AGENT6_PROXY_MODE": "replay",
-                "AGENT6_PROXY_CASSETTE": str(screenshots / "seed" / "temps-cassette.jsonl"),
+                "AGENT6_PROXY_CASSETTE": str(screenshots / "seed" / tape),
                 "AGENT6_PROXY_PORT": str(proxy_port),
-                "AGENT6_PROXY_PER_CONVERSATION": "1",
+                "AGENT6_PROXY_PER_CONVERSATION": "0" if task else "1",
                 "AGENT6_PROXY_CHUNK_MS": "100",
             },
         )

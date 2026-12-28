@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Build the workflow tour's repository, sessions and config in an isolated agent6 home.
+"""Build the task and workflow tours' repositories and config in an isolated agent6 home.
 
 Clones the stats demo bundle into ``$AGENT6_DEMO_REPO`` and commits the temperature module
 with its failing test on top, so the children the tour starts have a test to fix from the
 committed temperature cassette. Installs the seeded sessions (seed.py), then points the
-default model at the replay proxy. Reads ``$XDG_STATE_HOME`` and ``$XDG_CONFIG_HOME`` as
-seed.py does.
+default model at the replay proxy. The task tour starts with the temperature repo alone.
 
-  python3 -m docs.screenshots.workflow_repo PROXY_PORT   # from the repository root
+  python3 -m docs.screenshots.workflow_repo PROXY_PORT [task]   # from the repository root
 """
 
 from __future__ import annotations
@@ -51,12 +50,12 @@ verify.command = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", 
 [harness.parallel]
 judges = []
 
-[providers.openrouter]
+[providers.{provider}]
 backend = "openai"
 base_url = "http://127.0.0.1:{port}/api/v1"
 
 [models.default]
-model = "openrouter/moonshotai/kimi-k2.6"
+model = "{provider}/{model}"
 """
 
 
@@ -64,30 +63,42 @@ def _git(repo: pathlib.Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True)
 
 
-def main(proxy_port: int) -> None:
-    """Create the repository, seed the sessions and write the replay config.
+def main(proxy_port: int, *, task: bool = False) -> None:
+    """Create the repository and write the replay config.
 
     Args:
         proxy_port: The loopback port llm_proxy.py serves the cassette on.
+        task: Start with just the failing test and its module, without the workflow's sessions.
     """
     repo = pathlib.Path(os.environ["AGENT6_DEMO_REPO"])
-    bundle = SEED / "stats-demo.bundle"
-    subprocess.run(["git", "clone", "--quiet", str(bundle), str(repo)], check=True)
-    _git(repo, "fetch", "--quiet", str(bundle), "+refs/agent6/*:refs/agent6/*")
+    files = ["temps.py", "tests/test_temps.py"]
+    if task:
+        (repo / "tests").mkdir(parents=True)
+        _git(repo, "init", "--quiet")
+        files.extend(["README.md", "tests/__init__.py"])
+        provider, model = "replay", "temperatures"
+    else:
+        bundle = SEED / "stats-demo.bundle"
+        subprocess.run(["git", "clone", "--quiet", str(bundle), str(repo)], check=True)
+        _git(repo, "fetch", "--quiet", str(bundle), "+refs/agent6/*:refs/agent6/*")
+        provider, model = "openrouter", "moonshotai/kimi-k2.6"
     _git(repo, "config", "user.name", "agent6 demo")
     _git(repo, "config", "user.email", "demo@agent6.dev")
-    shutil.copy(SEED / "temps-repo" / "temps.py", repo / "temps.py")
-    shutil.copy(SEED / "temps-repo" / "tests" / "test_temps.py", repo / "tests" / "test_temps.py")
-    _git(repo, "add", "temps.py", "tests/test_temps.py")
+    for name in files:
+        shutil.copy(SEED / "temps-repo" / name, repo / name)
+    _git(repo, "add", *files)
     _git(repo, "commit", "--quiet", "-m", "Add the temperature helpers and their tests")
 
-    seed.main()
+    if not task:
+        seed.main()
     config = paths.global_config_dir()
-    (config / "config.toml").write_text(CONFIG.format(port=proxy_port), encoding="utf-8")
+    config.mkdir(parents=True, exist_ok=True)
+    settings = CONFIG.format(port=proxy_port, provider=provider, model=model)
+    (config / "config.toml").write_text(settings, encoding="utf-8")
     secrets = config / "secrets.toml"
-    secrets.write_text('[providers.openrouter]\napi_key = "unused-in-replay"\n', encoding="utf-8")
+    secrets.write_text(f'[providers.{provider}]\napi_key = "unused-in-replay"\n', encoding="utf-8")
     secrets.chmod(0o600)
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]))
+    main(int(sys.argv[1]), task=sys.argv[2:] == ["task"])

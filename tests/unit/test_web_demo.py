@@ -32,6 +32,7 @@ def web_demo(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
         ("desktop", 1280, 800),
         ("phone", 390, 844),
         ("machine", 1280, 800),
+        ("task", 1280, 800),
         ("workflow", 1280, 800),
     ],
 )
@@ -67,9 +68,11 @@ def test_recording_uses_the_mode_viewport(
     monkeypatch.setattr(playwright_api, "sync_playwright", lambda: playwright)
     drive = mock.Mock(return_value=0.0)
     drive_machine = mock.Mock(return_value=0.0)
+    drive_task = mock.Mock(return_value=(0.0, [("Follow progress", 0.0), ("", 1.0)]))
     drive_workflow = mock.Mock(return_value=(0.0, [("Start", 0.0), ("", 1.0)]))
     monkeypatch.setattr(web_demo, "drive", drive)
     monkeypatch.setattr(web_demo, "drive_machine", drive_machine)
+    monkeypatch.setattr(web_demo, "drive_task", drive_task)
     monkeypatch.setattr(web_demo, "drive_workflow", drive_workflow)
 
     web_demo.main()
@@ -77,13 +80,20 @@ def test_recording_uses_the_mode_viewport(
     kwargs = browser.new_context.call_args.kwargs
     assert kwargs["viewport"] == {"width": width, "height": height}
     assert kwargs["record_video_size"] == {"width": width, "height": height}
-    ran = drive_machine if mode == "machine" else drive_workflow if mode == "workflow" else drive
+    ran = {
+        "desktop": drive,
+        "hero": drive,
+        "machine": drive_machine,
+        "phone": drive,
+        "task": drive_task,
+        "workflow": drive_workflow,
+    }[mode]
     assert ran.call_count == 1
-    for tour in (drive, drive_machine, drive_workflow):
+    for tour in (drive, drive_machine, drive_task, drive_workflow):
         assert tour is ran or not tour.called
     if ran is drive:
         assert drive.call_args.args[2] == ("desktop" if mode == "hero" else mode)
-    assert (tmp_path / "out.vtt").exists() == (mode == "workflow")
+    assert (tmp_path / "out.vtt").exists() == (mode in ("task", "workflow"))
 
 
 def test_workflow_poster_is_the_session_of_the_child_that_got_the_message(

@@ -39,6 +39,7 @@ VIEWPORTS: dict[str, ViewportSize] = {
     "desktop": {"width": 1280, "height": 800},
     "hero": {"width": 1600, "height": 900},
     "phone": {"width": 390, "height": 844},
+    "task": {"width": 1280, "height": 800},
     # The state-machine tour records at the desktop viewport; it is a separate
     # mode because it needs the replay-proxy environment (web_machine_demo.sh),
     # not the static seeds web_demo.sh serves.
@@ -374,6 +375,67 @@ def drive_machine(page: Page, base: str, t0: float) -> float:
     return ready
 
 
+def drive_task(page: Page, base: str, t0: float) -> tuple[float, list[tuple[str, float]]]:
+    """Record a failing test, a follow-up, the finished session's review and its fork."""
+    page.goto(base)
+    task = "Run python3 -m unittest. Fix the failing conversion: 212°F should give 100°C."
+    page.locator(".dock textarea").fill(task)
+    with page.expect_response("**/api/session/new") as started:
+        page.locator(".dock button.primary").click()
+    assert started.value.ok, started.value.text()
+    conversation = page.locator(".card-conv .ci")
+    conversation.filter(has_text=task).first.wait_for(timeout=30000)
+    move_to(page, ".card-conv h2")
+    conversation.filter(has_text="FAILED (failures=1)").wait_for(timeout=30000)
+    page.wait_for_timeout(250)
+    ready = time.monotonic() - t0
+    parts = [("Follow progress", ready)]
+    page.wait_for_timeout(650)
+    toast(page, "The test fails at 212°F")
+    conversation.filter(has_text="return (f - 32) * 5 / 9").first.wait_for(timeout=30000)
+    page.wait_for_timeout(1600)
+
+    parts.append(("Change direction", time.monotonic() - t0))
+    follow_up = "Add a test for 32°F too."
+    click(page, ".dock textarea", settle=200)
+    page.keyboard.type(follow_up, delay=55)
+    with page.expect_response("**/steer") as sent:
+        click(page, ".dock button.send", settle=600)
+    assert sent.value.ok, sent.value.text()
+    conversation.filter(has_text=follow_up).first.wait_for(timeout=30000)
+    toast(page, "The run picks up your instruction at the next turn")
+    conversation.filter(has_text="test_freezing").first.wait_for(timeout=30000)
+    conversation.filter(has_text="All four tests pass").first.wait_for(timeout=30000)
+    page.locator(".card-head .v", has_text=re.compile("^passed")).first.wait_for(timeout=30000)
+
+    def read_until(second: int, minimum_ms: int) -> None:
+        """Pace the reading stops by the clip clock, never cutting a slow response short."""
+        elapsed = time.monotonic() - t0 - ready
+        page.wait_for_timeout(max(minimum_ms, (second - elapsed) * 1000))
+
+    parts.append(("Review the result", time.monotonic() - t0))
+    read_until(36, 3200)
+    with page.expect_response("**/review") as review:
+        click(page, page.get_by_role("button", name="Review session"))
+    assert review.value.ok, review.value.text()
+    card = page.locator(".card-review", has_text=follow_up)
+    card.wait_for(timeout=30000)
+    move_to(page, ".card-head h2")
+    card.evaluate("el => el.scrollIntoView({block: 'end', behavior: 'smooth'})")
+    read_until(47, 5000)
+
+    parts.append(("Fork the session", time.monotonic() - t0))
+    click(
+        page,
+        page.get_by_role("button", name="Fork", exact=True),
+        label="Try another approach without changing this session",
+    )
+    page.locator(".card-head").get_by_text("forked from").wait_for(timeout=30000)
+    read_until(54, 2400)
+    parts.append(("", time.monotonic() - t0))
+    return ready, parts
+
+
 WORKFLOW_TASK = "A test in tests/test_temps.py is failing. Find and fix the bug in temps.py."
 WORKFLOW_STEER = "Keep the change to one line."
 CHILD_ROWS = ".drawer details.card-children .child-row"
@@ -584,8 +646,11 @@ def main() -> None:
         t0 = time.monotonic()
         if args.mode == "machine":
             trim_s = drive_machine(page, args.url, t0)
-        elif args.mode == "workflow":
-            trim_s, parts = drive_workflow(page, args.url, t0, args.out.with_suffix(".png"))
+        elif args.mode in ("task", "workflow"):
+            if args.mode == "task":
+                trim_s, parts = drive_task(page, args.url, t0)
+            else:
+                trim_s, parts = drive_workflow(page, args.url, t0, args.out.with_suffix(".png"))
             write_chapters(args.out.with_suffix(".vtt"), parts, trim_s)
         else:
             shot = args.out.parent / "web-shot.png" if args.mode == "desktop" else None
