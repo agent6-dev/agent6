@@ -49,6 +49,59 @@ def test_rewrites_keep_the_environment_separate_from_a_sign_in() -> None:
         assert mcp_sign_in.load("notes") is None
 
 
+@pytest.mark.parametrize(
+    ("entry", "reason"),
+    [
+        ('headers = ["privateNotesKey"]', "must be a table"),
+        ("headers.X = 654321", "nonempty string"),
+        ('headers.X = ["privateNotesKey"]', "nonempty string"),
+        ('headers.X = ""', "nonempty string"),
+        (r'headers.X = "privateNotesKey\r"', "printable ASCII"),
+        ('headers.X = "privateNotesKey"\nheaders.x = "other"', "duplicate"),
+    ],
+)
+def test_rewriting_a_bad_header_keeps_the_refusal(
+    tmp_path: pathlib.Path, entry: str, reason: str
+) -> None:
+    _store(f"[mcp.servers.notes]\n{entry}\n" + _TABLE.replace("notes.env", "other.env"))
+    before = secret_store.load_secrets()["mcp"]
+    secret_store.save_secret("anthropic", "other-value")
+    assert secret_store.load_secrets()["mcp"] == before
+    cfg = _config(notes={"url": "http://127.0.0.1:1/mcp", "token_env": "TOKEN"})
+    spec = setup.mcp_server_spec(cfg, tmp_path, "none", "notes", cfg.mcp.servers["notes"])
+    assert "mcp.servers.notes.headers" in spec.refusal and reason in spec.refusal
+    assert _SECRET not in spec.refusal and "654321" not in spec.refusal
+
+
+def test_headers_stop_only_the_misconfigured_command_before_spawn(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _store(_TABLE + f'[mcp.servers.notes.headers]\nX = "{_SECRET}"\n')
+    secret_store.write_telemetry_header("X-Test", "other-value")
+    assert mcp_sign_in.load("notes") is None
+    assert not mcp_sign_in.delete("notes")
+    marker = tmp_path / "started"
+    cfg = _config(notes={"command": ["touch", str(marker)]}, other=_echo())
+    log = tmp_path / "events.jsonl"
+    manager = setup.start_mcp_manager_if_enabled(
+        cfg, tmp_path, "none", events=event_log.EventSink(log)
+    )
+    assert manager is not None
+    with contextlib.closing(manager):
+        assert manager.server_spec("other") and not manager.server_spec("notes")
+        assert not marker.exists()
+        assert "mcp.server_unavailable" in log.read_text()
+        failed, started = check_cmds._mcp_rows(cfg, manager, ["notes", "other"])
+        assert (failed.status, started.status) == ("FAIL", "PASS")
+        shown = capsys.readouterr()
+        for text in (log.read_text(), failed.detail, shown.out, shown.err):
+            assert (
+                "[mcp.servers.notes.headers] in secrets.toml: only a url server takes HTTP headers"
+                in text
+            )
+            assert _SECRET not in text
+
+
 def test_a_rewrite_cannot_silently_clear_a_refusal(tmp_path: pathlib.Path) -> None:
     """Losing a non-string field would let the server start without its credential."""
     _store('[mcp.servers.notes.env]\nNOTES_KEY = ["privateNotesKey"]\n')

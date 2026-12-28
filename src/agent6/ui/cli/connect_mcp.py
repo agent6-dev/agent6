@@ -9,7 +9,15 @@ import pathlib
 import time
 
 from agent6.app.session import setup as session_setup
-from agent6.config import io, layer, mcp_env, mcp_sign_in, sandbox_config, secret_store, validation
+from agent6.config import (
+    io,
+    layer,
+    mcp_secrets,
+    mcp_sign_in,
+    sandbox_config,
+    secret_store,
+    validation,
+)
 from agent6.config import model as config_model
 from agent6.mcp import credential, redaction
 from agent6.providers import oauth_guard, oauth_protocol
@@ -93,7 +101,7 @@ def sign_in_state(sign_in: mcp_sign_in.SignIn | None, *, now: float) -> str:
 
 
 def stored_state(cfg: config_model.Config, name: str) -> str:
-    """Return the server's stored variable names or sign-in state.
+    """Return the server's sign-in state.
 
     Args:
         cfg: The effective config.
@@ -103,13 +111,6 @@ def stored_state(cfg: config_model.Config, name: str) -> str:
         The state, empty if none, or the reason it cannot be read.
     """
     srv = cfg.mcp.servers[name]
-    try:
-        env = mcp_env.load(cfg, name)
-    except secret_store.SecretsError as exc:
-        what = "sign-in" if srv.url and not srv.token_env else "environment"
-        return f"{what} unreadable: {mcp_sign_in_flow.shown(str(exc))}"
-    if env:
-        return "env from secrets.toml: " + " ".join(io.toml_key(k) for k in sorted(env))
     if not srv.url or srv.token_env:
         return ""
     try:
@@ -117,6 +118,36 @@ def stored_state(cfg: config_model.Config, name: str) -> str:
     except mcp_sign_in_flow.RefusedError as exc:
         return f"sign-in unreadable: {mcp_sign_in_flow.shown(str(exc))}"
     return sign_in_state(stored, now=time.time())
+
+
+def credential_summary(cfg: config_model.Config, name: str, *, failed: bool = False) -> str:
+    """Return the stored field names and sign-in state for `mcp list` and `check mcp`.
+
+    Args:
+        cfg: The effective config.
+        name: The server's name under `mcp.servers`.
+        failed: A failed probe shows the header names beside its own diagnostic.
+
+    Returns:
+        The summary, empty when there is nothing to show.
+    """
+    state = "" if failed else stored_state(cfg, name)
+    try:
+        fields = mcp_secrets.load(cfg, name)
+    except secret_store.SecretsError as exc:
+        if failed:
+            return ""
+        what = "credentials" if cfg.mcp.servers[name].url else "environment"
+        problem = mcp_sign_in_flow.shown(str(exc))
+        if problem in state:
+            return state
+        return f"{state + ', ' if state else ''}{what} unreadable: {problem}"
+    if fields.env and not failed:
+        return "env from secrets.toml: " + " ".join(io.toml_key(k) for k, _ in sorted(fields.env))
+    if fields.headers:
+        names = " ".join(k for k, _ in sorted(fields.headers))
+        return f"{state + ', ' if state else ''}headers from secrets.toml: {names}"
+    return state
 
 
 def status_rows(cfg: config_model.Config) -> list[tuple[str, str, str, str, str, str]]:
@@ -217,7 +248,7 @@ def _server(
         cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
         srv = cfg.mcp.servers.get(name)
         if srv and srv.url:
-            mcp_env.load(cfg, name)
+            mcp_secrets.load(cfg, name)
     except (validation.ConfigError, secret_store.SecretsError) as exc:
         return str(exc)
     if srv is None:
@@ -382,7 +413,7 @@ def sign_out(name: str, *, remove_server: bool = False) -> str:
 
     Args:
         name: The server's name under `mcp.servers`.
-        remove_server: Also delete any stored stdio environment.
+        remove_server: Also delete any stored environment and headers.
 
     Returns:
         The line that says so, naming why the service was not told; "" when none is stored.

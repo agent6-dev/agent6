@@ -88,7 +88,11 @@ def _unknown_names(module: str, text: str) -> list[str]:
     for match in _REFERENCE.finditer(text):
         name = match["root"] + match["tail"]
         # --secret writes values in secrets.toml, not the public config.
-        if name in {"mcp.servers.<name>.env", "telemetry.headers.<name>"} and module in {
+        if name in {
+            "mcp.servers.<name>.env",
+            "mcp.servers.<name>.headers",
+            "telemetry.headers.<name>",
+        } and module in {
             "cli/config_args.py",
             "cli/config_secrets.py",
         }:

@@ -16,7 +16,7 @@ agent6 mcp remove files                 # --repo for the per-repo entry
 - [`mcp.servers.<name>.tools = ["read_file"]`](config.md#mcp-and-mcpserversname-optional) offers only the server's `read_file` tool.
 - A server name is ASCII letters, digits, `-` and `_`, without `__` and not ending in `_`, since that tool name splits at the first `__`.
 - The model chooses the arguments, so audit each server before disabling [approval prompts](security.md#mcp) in `run` with `approve = "allow"`.
-- `agent6 mcp remove <name>` deletes the server's stored environment or signs out, then drops the config entry: `config unset` cannot, and dropping its `command`/`url` is refused.
+- `agent6 mcp remove <name>` signs out and deletes the server's private fields, then drops the config entry: `config unset` cannot, and dropping its `command`/`url` is refused.
 
 ## Web search
 
@@ -38,6 +38,9 @@ A provider's hosted search needs no server: [Network](security.md#network).
 agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE
 agent6 config unset --secret mcp.servers.NAME.env.VARIABLE
 
+agent6 config set --secret mcp.servers.NAME.headers.x-api-key VALUE  # a private header for a url server
+# If the first request needs the header: agent6 config set mcp.servers.NAME.url URL, then set the header, then agent6 check mcp.
+
 # A url server that answers 401: a sign-in in place of token_env.
 agent6 connect mcp.tracker              # sign in
 agent6 connect mcp.tracker --status     # show the sign-in and list tools with a current token, without refreshing
@@ -55,7 +58,7 @@ agent6 connect mcp.tracker --logout     # try revocation, then delete the local 
 - A run never signs in: if a server needs a sign-in, agent6 skips it at start or the call fails with `needs a sign-in: run agent6 connect mcp.<name>`.
 - `agent6 mcp list` shows the stored sign-in without dialling.
   `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
-- Both show the names of a stdio server's [private variables](security.md#mcp) only, `check mcp` when it passes.
+- Both show [private headers](security.md#mcp) and stdio variables by name only, stdio variables on `check mcp` only when it passes.
 - What a sign-in dials, and where the tokens live: [MCP](security.md#mcp).
 
 ## Confine a spawned server

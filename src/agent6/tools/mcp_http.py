@@ -91,7 +91,7 @@ def _header_value(token: str, where: str) -> str:
         MCPHttpError: The token cannot be a header value; a stray CR would make the HTTP
             layer raise with the value in its message, which reaches the model's context.
     """
-    if token and (any(ch in token for ch in "\r\n\x00") or not token.isprintable()):
+    if not mcp_headers.printable(token):
         raise MCPHttpError(
             f"{where} is not a usable header value (it contains a newline or a control character)"
         )
@@ -164,6 +164,7 @@ class HttpTransport:
             on every later request and cleared on the 404 that means it expired; "" for a
             stateless server.
         editor_headers: The editor's validated fields, None for configured servers.
+        private_headers: The configured server's fields from secrets.toml.
         answered: The answer to the last request or notification; None before the first, and
             when none came or its body could not be read. A 401 counts by its headers alone.
             A reply to a server's own request leaves it alone.
@@ -176,15 +177,18 @@ class HttpTransport:
     credential: mcp_credential.Credential | None = None
     session_id: str = ""
     editor_headers: tuple[tuple[str, str], ...] | None = None
+    private_headers: tuple[tuple[str, str], ...] = ()
     # Another call can refresh the token while this one waits for its response.
     _sent: set[str] = dataclasses.field(default_factory=set, init=False)
     answered: Answered | None = dataclasses.field(default=None, init=False)
 
     @property
     def credentials(self) -> redaction.Redactor:
-        """Cover editor headers, sent tokens and current credentials, even after a refresh."""
+        """Cover private and editor fields and sent tokens, even after a refresh."""
         values = self._sent.copy()
-        for _, header in self.editor_headers or ():
+        for _, header in (
+            self.editor_headers if self.editor_headers is not None else self.private_headers
+        ):
             values.add(header)
             scheme, _, token = header.partition(" ")
             if scheme.lower() == "bearer":
@@ -240,9 +244,12 @@ class HttpTransport:
         if protocol.stateless(version):
             headers.update(mcp_headers.for_request(payload, marks))
         fields = list(headers.items())
+        if self.editor_headers is None:
+            fields.extend(self.private_headers)
+            return fields
         fields.extend(
             (name, value)
-            for name, value in self.editor_headers or ()
+            for name, value in self.editor_headers
             if not mcp_headers.transport_owns(name)
         )
         return fields

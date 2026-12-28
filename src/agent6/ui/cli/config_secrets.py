@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Edit telemetry headers and stdio MCP credentials without displaying values."""
+"""Edit telemetry headers and private MCP fields without displaying values."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pathlib
 import pydantic
 
 from agent6 import json_shape
-from agent6.config import io, layer, mcp_env, secret_store, surface_config, validation
+from agent6.config import io, layer, mcp_secrets, secret_store, surface_config, validation
 from agent6.ui.cli import common
 
 
@@ -17,7 +17,7 @@ def write_value(key: str, value: str | None, config_paths: tuple[pathlib.Path, .
     """Set or unset one entry in the private secrets file.
 
     Args:
-        key: A telemetry header or MCP environment key.
+        key: A telemetry header, MCP environment variable or MCP header.
         value: The literal value; None removes it.
         config_paths: The explicit config layers in command-line order.
 
@@ -32,13 +32,14 @@ def write_value(key: str, value: str | None, config_paths: tuple[pathlib.Path, .
         match parts:
             case ["telemetry", "headers", header] if _valid_header(header):
                 target = secret_store.write_telemetry_header(header, value)
-            case ["mcp", "servers", name, "env", variable]:
+            case ["mcp", "servers", name, ("env" | "headers") as section, field]:
                 cfg = layer.load_effective(pathlib.Path.cwd(), config_paths).config
-                target = mcp_env.write(cfg, name, variable, value)
+                target = mcp_secrets.write(cfg, name, section, field, value)
             case _:
                 common.error(
                     "--secret accepts only telemetry.headers.<name> with a valid telemetry header"
-                    " name or mcp.servers.<name>.env.<VARIABLE>"
+                    " name, mcp.servers.<name>.env.<VARIABLE> or"
+                    " mcp.servers.<name>.headers.<HEADER>"
                 )
                 return 2
     except (secret_store.SecretsError, validation.ConfigError) as exc:
@@ -76,10 +77,13 @@ def keys(config_paths: tuple[pathlib.Path, ...]) -> list[str]:
         names = set(cfg.telemetry.headers)
         for server in cfg.mcp.servers:
             try:
-                env = mcp_env.load(cfg, server, secrets=data)
+                fields = mcp_secrets.load(cfg, server, secrets=data)
             except secret_store.SecretsError:
                 continue
-            accepted.extend(io.render_key(("mcp", "servers", server, "env", key)) for key in env)
+            for section, entries in (("env", fields.env), ("headers", fields.headers)):
+                accepted.extend(
+                    io.render_key(("mcp", "servers", server, section, key)) for key, _ in entries
+                )
     telemetry = data.get("telemetry")
     headers = telemetry.get("headers") if json_shape.is_object(telemetry) else None
     if json_shape.is_object(headers):

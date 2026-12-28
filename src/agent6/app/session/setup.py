@@ -26,7 +26,7 @@ from agent6.config import (
     io,
     layer,
     layer_data,
-    mcp_env,
+    mcp_secrets,
     provider_config,
     sandbox_config,
     secret_store,
@@ -769,7 +769,7 @@ def mcp_server_spec(
         env: The editor's literal values for this process.
         headers: The editor's HTTP fields for this endpoint.
         readonly: Bind the workspace read-only, for the `check mcp` and `mcp add` probes.
-        adding: Never give an `mcp add` candidate the configured command's keys.
+        adding: Never give an `mcp add` candidate the configured server's private fields.
 
     Returns:
         The spec the manager starts the server from. A configured `url` server carries the
@@ -783,9 +783,11 @@ def mcp_server_spec(
                 f"mcp.servers.{name}.sandbox.unconfined = true: {mode} under full requires a"
                 " read-only workspace for this server"
             )
+    private = mcp_secrets.Fields()
     if not refusal and origin == "config" and not adding:
         try:
-            env = tuple(mcp_env.load(cfg, name).items())
+            private = mcp_secrets.load(cfg, name)
+            env = private.env
         except secret_store.SecretsError as exc:
             refusal = str(exc)
     http = None
@@ -799,6 +801,7 @@ def mcp_server_spec(
             name=name,
             url=srv.url,
             token_env=srv.token_env,
+            private_headers=private.headers,
             http_trust_env=srv.http_trust_env,
             credential=(
                 oauth_mcp.OAuthCredential(name, srv.url, srv.oauth_client_id) if signs_in else None

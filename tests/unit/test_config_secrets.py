@@ -12,7 +12,7 @@ import tomllib
 import pytest
 
 from agent6 import paths
-from agent6.config import secret_store
+from agent6.config import secret_store, validation
 from agent6.ui.cli import completers, entry
 
 
@@ -21,6 +21,162 @@ def _run(argv: list[str]) -> int:
         return entry.main(argv)
     except SystemExit as exc:
         return int(exc.code or 0)
+
+
+def test_private_mcp_headers_follow_the_server_name_not_its_address(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    url = "mcp.servers.notes.url"
+    assert _run(["config", "set", url, "https://example.org/mcp"]) == 0
+    key = 'mcp.servers.notes.headers."X.Scope"'
+    other = "mcp.servers.notes.headers.X-Key"
+    value = 'literal ${NOTES_KEY} "quoted"\\key'
+    assert _run(["config", "set", "--secret", key.lower(), "first-private-value"]) == 0
+    assert _run(["config", "set", "--secret", other, "private-sibling"]) == 0
+    assert _run(["config", "set", "--secret", key, value]) == 0
+    path = paths.secrets_path()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert "[mcp.servers.notes.headers]" in path.read_text()
+    assert _run(["config", "set", url, "https://example.com/mcp"]) == 0
+    assert secret_store.load_secrets()["mcp"]["servers"]["notes"]["headers"] == {
+        "X.Scope": value,
+        "X-Key": "private-sibling",
+    }
+    for verb in ("set", "unset"):
+        args = argparse.Namespace(config_command=verb, secret=True, key=key)
+        assert completers._complete_config_keys("mcp.", parsed_args=args) == [key, other]
+        assert completers._complete_config_values("", args) == []
+    before = paths.global_config_path().read_bytes()
+    assert _run(["config", "set", other, "not-public"]) == 2
+    assert paths.global_config_path().read_bytes() == before
+    written = capsys.readouterr()
+    assert f"Set {key} in {path}" in written.out
+    for flag in ((), ("--json",)):
+        assert _run(["config", "show", "mcp", *flag]) == 0
+        shown = capsys.readouterr()
+        assert "example.com" in shown.out and "mcp.servers.notes.headers" not in shown.out
+        assert "X.Scope" not in shown.out and "X-Key" not in shown.out
+        for secret in ("first-private-value", "private-sibling", "NOTES_KEY"):
+            assert secret not in written.out + written.err + shown.out + shown.err
+    assert _run(["config", "unset", "--secret", key.lower()]) == 0
+    assert secret_store.load_secrets()["mcp"]["servers"]["notes"] == {
+        "headers": {"X-Key": "private-sibling"}
+    }
+    assert _run(["mcp", "remove", "notes"]) == 0
+    assert "notes" not in secret_store.load_secrets().get("mcp", {}).get("servers", {})
+    assert "private-sibling" not in capsys.readouterr().out
+
+
+def test_secret_header_help_and_public_table_refusal(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    for verb in ("set", "unset"):
+        assert _run(["config", verb, "--help"]) == 0
+        help_text = " ".join(capsys.readouterr().out.split())
+        assert "mcp.servers.<name>.headers.<HEADER>" in help_text
+        assert "shell history" in help_text and "process list" in help_text
+    overlay = tmp_path / "notes.toml"
+    overlay.write_text(
+        '[mcp.servers.notes]\nurl = "https://example.org"\n'
+        '[mcp.servers.notes.headers]\nX = "test"\n'
+    )
+    with pytest.raises(validation.ConfigError, match=r"mcp\.servers\.notes\.headers: unknown key"):
+        _run(["--config", str(overlay), "config", "show"])
+
+
+@pytest.mark.parametrize(
+    ("field", "reason"),
+    [
+        ('""', "HTTP field-name token"),
+        ('"bad name"', "HTTP field-name token"),
+        (
+            "aUthOrization",
+            "use mcp.servers.notes.token_env or agent6 connect mcp.notes for Authorization",
+        ),
+        *[
+            (key, "the MCP client owns this header")
+            for key in (
+                "aCCept",
+                "Accept-X",
+                "Connection",
+                "Content-X",
+                "Expect",
+                "Host",
+                "Keep-Alive",
+                "Last-Event-Id",
+                "McP-X",
+                "Origin",
+                "Proxy-Authenticate",
+                "Proxy-Authorization",
+                "Proxy-Connection",
+                "Te",
+                "Trailer",
+                "Transfer-Encoding",
+                "Upgrade",
+                "User-Agent",
+            )
+        ],
+    ],
+)
+def test_private_mcp_header_name_refusal_on_write_and_read(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    field: str,
+    reason: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = secret_store.save_secret("anthropic", "kept")
+    paths.global_config_path().write_text('[mcp.servers.notes]\nurl = "https://example.org"\n')
+    key = f"mcp.servers.notes.headers.{field}"
+    before = path.read_bytes()
+    assert _run(["config", "set", "--secret", key, "private-value"]) == 2
+    assert path.read_bytes() == before
+    path.write_text(f'[mcp.servers.notes.headers]\n{field} = "private-value"\n')
+    assert _run(["mcp", "list"]) == 0
+    shown = capsys.readouterr()
+    for text in (shown.err, shown.out):
+        assert key in text and reason in text and "private-value" not in text
+    assert "sign-in unreadable" not in shown.out
+
+
+@pytest.mark.parametrize(
+    "value", ["", " private", "private ", "privaté", *("private" + c for c in "\0\r\n\t\x1b\x7f")]
+)
+def test_private_mcp_header_value_refusal_leaves_the_file_alone(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    value: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = secret_store.save_secret("anthropic", "kept")
+    paths.global_config_path().write_text('[mcp.servers.notes]\nurl = "https://example.org"\n')
+    key = "mcp.servers.notes.headers.X-Key"
+    before = path.read_bytes()
+    assert _run(["config", "set", "--secret", key, value]) == 2
+    shown = capsys.readouterr()
+    assert key in shown.err and ("printable ASCII" if value else "nonempty") in shown.err
+    assert "privat" not in shown.out + shown.err and path.read_bytes() == before
+
+
+def test_a_conflict_does_not_prevent_unsetting_the_last_header(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = secret_store.save_secret("anthropic", "kept")
+    paths.global_config_path().write_text('[mcp.servers.notes]\ncommand = ["notes"]\n')
+    key = "mcp.servers.notes.headers.X-Key"
+    assert _run(["config", "set", "--secret", key, "private-value"]) == 2
+    assert "only a url server takes HTTP headers" in capsys.readouterr().err
+    path.write_text(
+        '[mcp.servers.notes.env]\nKEEP = "kept"\n'
+        '[mcp.servers.notes.headers]\nx-key = "private-value"\n'
+    )
+    assert _run(["config", "unset", "--secret", key]) == 0
+    assert secret_store.load_secrets()["mcp"]["servers"]["notes"] == {"env": {"KEEP": "kept"}}
 
 
 def test_stdio_secrets_are_private_literal_entries_listed_by_name_only(
@@ -261,6 +417,9 @@ def test_secret_set_rejects_unusable_header_values_without_echoing_them(
     ("barrier", "reason"), [("mode", "unsafe permissions"), ("link", "symlink"), ("lock", "lock")]
 )
 @pytest.mark.parametrize("verb", ["set", "unset"])
+@pytest.mark.parametrize(
+    "key", ["telemetry.headers.Authorization", "mcp.servers.notes.headers.X-Key"]
+)
 def test_secret_target_uses_the_secrets_files_security_checks(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -268,11 +427,16 @@ def test_secret_target_uses_the_secrets_files_security_checks(
     barrier: str,
     reason: str,
     verb: str,
+    key: str,
 ) -> None:
     """Both edits refuse an unsafe secrets file or an unavailable lock without changing it."""
     monkeypatch.chdir(tmp_path)
     path = secret_store.save_secret("anthropic", "keep-provider-key")
-    path.write_text(path.read_text() + '[telemetry.headers]\nAuthorization = "Bearer keep"\n')
+    paths.global_config_path().write_text('[mcp.servers.notes]\nurl = "https://example.org"\n')
+    path.write_text(
+        path.read_text() + '[telemetry.headers]\nAuthorization = "Bearer keep"\n'
+        '[mcp.servers.notes.headers]\nX-Key = "keep"\n'
+    )
     before = path.read_bytes()
     if barrier == "mode":
         path.chmod(0o644)
@@ -286,7 +450,7 @@ def test_secret_target_uses_the_secrets_files_security_checks(
         "config",
         verb,
         "--secret",
-        "telemetry.headers.Authorization",
+        key,
         *(["private-new-value"] if verb == "set" else []),
     ]
     assert _run(argv) == 2

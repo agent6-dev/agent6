@@ -22,7 +22,15 @@ import pydantic
 from agent6 import errors, kinds, paths, terminal
 from agent6.app import confine
 from agent6.app.session import setup as session_setup
-from agent6.config import io, layer_data, mcp_sign_in, sandbox_config, write
+from agent6.config import (
+    io,
+    layer_data,
+    mcp_secrets,
+    mcp_sign_in,
+    sandbox_config,
+    secret_store,
+    write,
+)
 from agent6.config import layer as config_layer
 from agent6.config import model as config_model
 from agent6.mcp import redaction
@@ -256,18 +264,29 @@ def cmd_mcp_add(
 
     # Values, not TOML text: a pre-quoted argv would validate as a tuple of characters.
     fields: dict[str, io.ConfigLeafValue] = {"enabled": True}
-    if command:
-        fields["command"] = command
-    else:
-        fields["url"] = url
-    named = {"token_env": token_env, "pass_env": pass_env, "oauth_client_id": oauth_client_id}
+    named: dict[str, io.ConfigLeafValue] = {
+        "command": command,
+        "url": url,
+        "token_env": token_env,
+        "pass_env": pass_env,
+        "oauth_client_id": oauth_client_id,
+    }
     fields.update({key: value for key, value in named.items() if value})
-    written = write.set_config_leaves(
-        pathlib.Path.cwd(), f"mcp.servers.{name}", fields, to_repo=to_repo
-    )
-    if written is not None:
-        common.error(f"{written}")
-        return 2
+    try:
+        removed = mcp_secrets.delete_headers(name)
+    except (secret_store.SecretsError, OSError) as exc:
+        error = f"could not clear private headers for {name}: {exc}"
+        code = 1
+    else:
+        if removed:
+            print(f"removed mcp.servers.{name}.headers from secrets.toml")
+        error = write.set_config_leaves(
+            pathlib.Path.cwd(), f"mcp.servers.{name}", fields, to_repo=to_repo
+        )
+        code = 2
+    if error is not None:
+        common.error(error)
+        return code
     print(f"\n{_written_line(effective, name, to_repo)}")
     if not cfg.mcp.enabled:
         # The master switch is a security default: named, never flipped on the operator's behalf.
@@ -495,7 +514,7 @@ def cmd_mcp_list(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
         print(f"  {name:<16} {how}{off}")
         if srv.token_env:
             print(f"  {'':<16} token from ${srv.token_env}")
-        if state := connect_mcp.stored_state(cfg, name):
+        if state := connect_mcp.credential_summary(cfg, name):
             print(f"  {'':<16} {state}")
         if srv.pass_env:
             print(f"  {'':<16} env {' '.join(srv.pass_env)}")

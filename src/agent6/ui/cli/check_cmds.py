@@ -221,15 +221,16 @@ def _mcp_rows(
             count = (
                 mcp_catalog.tool_count(len(tools)) if ok else "started but exposed no usable tools"
             )
-            # Read after the probe: the probe refreshes a stale token as a run does.
-            state = connect_mcp.stored_state(cfg, name)
             detail = (
                 f"{count}, protocol {manager.protocol_version(name)},"
                 f" network: {manager.networks[name]},"
-                f" approve: {cfg.mcp.servers[name].approve}{', ' + state if state else ''}"
+                f" approve: {cfg.mcp.servers[name].approve}"
             )
             if notice := manager.probe_notice(name):
                 print(f"  {notice}")
+        # Read after the probe: the probe refreshes a stale token as a run does.
+        if state := connect_mcp.credential_summary(cfg, name, failed=name in why_missing):
+            detail += f", {state}"
         skips = mcp_catalog.skip_notices(manager.skipped().get(name, ()))
         print("\n".join([f"  {name}: {detail}", *(f"    {line}" for line in skips)]))
         out.append(

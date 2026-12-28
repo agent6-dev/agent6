@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 import sys
 import textwrap
 import threading
@@ -15,6 +16,9 @@ from typing import Any, override
 
 import pytest
 
+from agent6 import paths
+from agent6.app.session import setup
+from agent6.config import model as config_model
 from agent6.tools import mcp_client, mcp_http, mcp_rpc
 
 # Called with the parsed request and the handler; it writes the whole HTTP response itself.
@@ -44,13 +48,17 @@ def http_server() -> Iterator[Callable[..., tuple[str, list[dict[str, Any]]]]]:
     """
     servers: list[server.ThreadingHTTPServer] = []
 
-    def start(answer_call: _Answer, ack_delay_s: float = 0.0) -> tuple[str, list[dict[str, Any]]]:
+    def start(
+        answer_call: _Answer, ack_delay_s: float = 0.0, *, keys: list[str | None] | None = None
+    ) -> tuple[str, list[dict[str, Any]]]:
         posted: list[dict[str, Any]] = []
 
         class _Handler(server.BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 request = json.loads(self.rfile.read(int(self.headers["content-length"])))
                 posted.append(request)
+                if keys is not None:
+                    keys.append(self.headers.get("x-key"))
                 method = request.get("method")
                 if "method" not in request or "id" not in request:
                     if "result" in request or "error" in request:
@@ -105,6 +113,35 @@ def _result(request: dict[str, Any], text: str) -> dict[str, Any]:
         "id": request["id"],
         "result": {"content": [{"type": "text", "text": text}]},
     }
+
+
+def test_pong_and_refusal_carry_the_private_header(
+    http_server: Any, tmp_path: pathlib.Path
+) -> None:
+    def answer(request: dict[str, Any], handler: server.BaseHTTPRequestHandler) -> None:
+        _start_stream(handler)
+        for method in ("ping", "sampling/createMessage"):
+            handler.wfile.write(_event({"jsonrpc": "2.0", "id": method, "method": method}))
+        handler.wfile.write(_event(_result(request, "done")))
+
+    keys: list[str | None] = []
+    url, posted = http_server(answer, keys=keys)
+    path = paths.secrets_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[mcp.servers.s.headers]\nX-Key = "private-key"\n')
+    path.chmod(0o600)
+    cfg = config_model.Config.model_validate(
+        {"mcp": {"enabled": True, "servers": {"s": {"url": url}}}}
+    )
+    manager = setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none")
+    assert manager is not None
+    try:
+        assert manager.call("mcp__s__t", {})["content"][0]["text"] == "done"
+    finally:
+        manager.close()
+    assert posted[-2] == {"jsonrpc": "2.0", "id": "ping", "result": {}}
+    assert posted[-1]["error"]["code"] == -32601
+    assert keys == ["private-key"] * len(posted)
 
 
 def test_a_log_on_the_stream_does_not_fail_the_call(http_server: Any) -> None:

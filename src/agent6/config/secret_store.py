@@ -428,8 +428,11 @@ def load_oauth_grant(
         return None
 
 
+MCP_TABLES = ("env", "headers")
+
+
 def _table(header: str, entry: dict[str, object], *, keep_types: bool = False) -> list[str]:
-    """Return one TOML table, keeping even invalid environment entries for validation."""
+    """Return one TOML table, keeping even invalid MCP entries for validation."""
     lines = [header]
     for field, value in sorted(entry.items()):
         if keep_types or isinstance(value, (bool, str)):
@@ -454,13 +457,16 @@ def _render_secrets_toml(data: dict[str, object]) -> str:
     for name, entry in sorted(servers.items()) if json_shape.is_object(servers) else ():
         if json_shape.is_object(entry):
             key = f"mcp.servers.{io.toml_key(name)}"
-            env = entry.get("env")
-            if json_shape.is_object(env):
-                if entry.keys() != {"env"}:
-                    lines += _table(f"[{key}]", entry)
-                lines += _table(f"[{key}.env]", env, keep_types=True)
-            else:
-                lines += _table(f"[{key}]", entry, keep_types="env" in entry)
+            fields = entry.copy()
+            nested: list[str] = []
+            for field in MCP_TABLES:
+                table = entry.get(field)
+                if json_shape.is_object(table):
+                    del fields[field]
+                    nested += _table(f"[{key}.{field}]", table, keep_types=True)
+            if fields or not nested:
+                lines += _table(f"[{key}]", fields, keep_types=True)
+            lines += nested
     telemetry = data.get("telemetry")
     headers = telemetry.get("headers") if json_shape.is_object(telemetry) else None
     if json_shape.is_object(headers) and headers:

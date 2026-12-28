@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import kinds
+from agent6 import kinds, paths
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.mcp import headers as mcp_headers
@@ -31,6 +31,57 @@ def _offer(peer: mcp_peer.Peer, *tools: mcp_peer.Message) -> None:
         200,
         {"result": {"content": [{"type": "text", "text": "ok"}]}},
     )
+
+
+@pytest.mark.parametrize("revision", [mcp_peer.LEGACY, mcp_peer.MODERN])
+def test_every_post_including_retries_gets_only_that_servers_headers(
+    tmp_path: pathlib.Path, revision: str
+) -> None:
+    path = paths.secrets_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[mcp.servers.s.headers]\nX-Key = "private-key"\n"X.Scope" = "${LITERAL}"\n')
+    path.chmod(0o600)
+    with mcp_peer.endpoint(revision) as peer, mcp_peer.endpoint(revision) as other:
+        assert peer.spec.http and other.spec.http
+        servers = {"s": {"url": peer.spec.http.url}, "other": {"url": other.spec.http.url}}
+        cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "servers": servers}})
+
+        def page(msg: mcp_peer.Message) -> mcp_peer.Reply:
+            if not msg["params"].get("cursor"):
+                return 200, {"result": {"tools": [], "nextCursor": "next"}}
+            return 200, {"result": {"tools": [_tool("lookup")]}}
+
+        def call(msg: mcp_peer.Message) -> mcp_peer.Reply:
+            if revision == mcp_peer.MODERN:
+                if peer.methods.count("tools/call") == 1:
+                    return mcp_peer.error(-32020, "changed schema")
+                if "requestState" not in msg["params"]:
+                    return 200, {"result": {"resultType": "input_required", "requestState": "next"}}
+            return 200, {"result": {"text": "private-key"}}
+
+        for server in (peer, other):
+            server.answers.update({"tools/list": page, "tools/call": call})
+        manager = session_setup.start_mcp_manager_if_enabled(cfg, tmp_path, "none")
+        assert manager is not None
+        with contextlib.closing(manager):
+            assert not manager.failures
+            result = manager.call("mcp__s__lookup", {})
+            assert manager.call("mcp__other__lookup", {}) == {"text": "private-key"}
+            assert "private-key" not in repr(manager.server_spec("s"))
+        pages = ["tools/list", "tools/list", "tools/call"]
+        assert peer.methods == [
+            "server/discover",
+            *(
+                [*pages, *pages, "tools/call"]
+                if revision == mcp_peer.MODERN
+                else ["initialize", "notifications/initialized", *pages]
+            ),
+        ]
+        for _, fields in peer.seen:
+            assert fields["x-key"] == "private-key" and fields["x.scope"] == "${LITERAL}"
+        assert other.methods[-1] == "tools/call"
+        assert all("x-key" not in h and "x.scope" not in h for _, h in other.seen)
+        assert result == {"text": "<REDACTED>"}
 
 
 @pytest.mark.parametrize("revision", [mcp_peer.LEGACY, mcp_peer.MODERN])

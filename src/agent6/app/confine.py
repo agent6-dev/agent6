@@ -21,8 +21,8 @@ from agent6.app import reporter as app_reporter
 from agent6.app import role_providers, sandbox_paths, worktree_setup, worktrees
 from agent6.app.parallel import launch
 from agent6.app.session import setup as session_setup
+from agent6.config import mcp_secrets, sandbox_config, secret_store
 from agent6.config import model as config_model
-from agent6.config import sandbox_config
 from agent6.context import skills
 from agent6.machine import installed
 from agent6.models import registry
@@ -370,7 +370,15 @@ def warn_cleartext_credential_endpoints(
         cfg: The config whose providers and MCP servers are checked.
         reporter: Where the warnings go.
     """
-    for label in cfg.cleartext_credential_endpoints():
+    with_headers: set[str] = set()
+    for name, srv in cfg.mcp.enabled_servers.items():
+        if srv.url and not srv.token_env and sandbox_config.is_cleartext_url(srv.url):
+            try:
+                if mcp_secrets.load(cfg, name).headers:
+                    with_headers.add(name)
+            except secret_store.SecretsError:
+                continue  # The server refuses to start and reports the error there.
+    for label in cfg.cleartext_credential_endpoints(with_headers=frozenset(with_headers)):
         reporter.warn(
             f"{label} sends its credential over plaintext http"
             " to a non-loopback host: anyone on the network path can read it."

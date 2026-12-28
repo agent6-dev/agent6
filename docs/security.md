@@ -436,6 +436,7 @@ A child's or machine's clone sends its commits from its own jail; under `none` n
 - In `ask` and `plan`, a saved `approve = "allow"` counts as `"ask"` even when commands can run without asking.
 - An MCP call can change things outside the workspace. Without a terminal, an unanswered approval waits for `agent6 attach` unless an away setting answers it.
 - A sign-in's token lives in `secrets.toml` and goes to the configured `url` only.
+- A `url` server's private headers live in `secrets.toml` and go only to the configured `url`, never to its sign-in service or an editor's server.
 - A service that sends no `iss` leaves a mix-up of sign-in services to the operator, who reads the service at `Continue?` and in the browser's address bar.
 - In the text of successful replies, agent6 replaces that server's credentials with `<REDACTED>`.
   A server can encode a secret or return a `pass_env`, editor environment, query or argument value in a successful reply.

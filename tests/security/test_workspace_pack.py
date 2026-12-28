@@ -6,11 +6,12 @@ import pytest
 
 from agent6 import errors, kinds, pack, path_safety, paths
 from agent6.app import confine
-from agent6.config import mcp_sign_in
+from agent6.config import mcp_sign_in, secret_store
 from agent6.config import model as config_model
 from agent6.sandbox import jail_launcher
 from agent6.sessions import lock
 from agent6.tools import dispatch
+from agent6.ui.cli import config_secrets
 
 
 @pytest.mark.parametrize("isolation", ["full", "partial", "none"])
@@ -184,14 +185,23 @@ def test_an_mcp_sign_in_travels_with_a_pack_and_stays_private(tmp_path: pathlib.
         scope_wanted="",
     )
     mcp_sign_in.save("tracker", sign_in)
+    paths.global_config_path().write_text(
+        '[mcp.servers.tracker]\nurl = "https://mcp.example.com/mcp"\n'
+    )
+    key = "mcp.servers.tracker.headers.X-Key"
+    assert config_secrets.write_value(key, "private-header", ()) == 0
     pack.pack(tmp_path)
     packed = tmp_path / ".agent6/config/secrets.toml"
     assert packed.stat().st_mode & 0o777 == 0o600
     paths.secrets_path().unlink()
 
     listed = pack.preview(tmp_path).settings["config/secrets.toml"]
+    assert key in {s.key for s in listed}
     access = next(s for s in listed if s.key == "mcp.servers.tracker.access_token")
     assert access.value == "" and all(s.value == "" for s in listed)
     pack.unpack(tmp_path)
     assert paths.secrets_path().stat().st_mode & 0o777 == 0o600
     assert mcp_sign_in.load("tracker") == sign_in
+    assert secret_store.load_secrets()["mcp"]["servers"]["tracker"]["headers"] == {
+        "X-Key": "private-header"
+    }

@@ -89,6 +89,13 @@ class SignIn:
 _FIELDS = tuple(field.name for field in dataclasses.fields(SignIn))
 
 
+def _private_tables(entry: object) -> dict[str, object]:
+    """Return the fields that survive a sign-in or sign-out, even when malformed."""
+    if not json_shape.is_object(entry):
+        return {}
+    return {k: entry[k] for k in secret_store.MCP_TABLES if k in entry}
+
+
 def save(name: str, sign_in: SignIn, *, user: paths.RealUser | None = None) -> pathlib.Path:
     """Replace a server's sign-in fields under the secrets lock.
 
@@ -113,9 +120,7 @@ def save(name: str, sign_in: SignIn, *, user: paths.RealUser | None = None) -> p
         mcp = mcp if json_shape.is_object(mcp) else {}
         servers = mcp.get("servers")
         servers = servers if json_shape.is_object(servers) else {}
-        previous = servers.get(name)
-        if json_shape.is_object(previous) and "env" in previous:
-            entry["env"] = previous["env"]
+        entry.update(_private_tables(servers.get(name)))
         servers[name] = entry
         data["mcp"] = {**mcp, "servers": servers}
     return paths.secrets_path(user)
@@ -145,7 +150,7 @@ def load(
     mcp = data.get("mcp")
     servers = mcp.get("servers") if validation.is_input_dict(mcp) else None
     entry = servers.get(name) if validation.is_input_dict(servers) else None
-    if entry is None or (json_shape.is_object(entry) and entry.keys() == {"env"}):
+    if entry is None or (entry and entry == _private_tables(entry)):
         return None
     try:
         return _parse(entry)
@@ -184,7 +189,7 @@ def _parse(entry: object) -> SignIn:
     """
     if not json_shape.is_object(entry):
         raise ValueError("it is not a table")
-    unknown = sorted(set(entry) - set(_FIELDS) - {"env"})
+    unknown = sorted(entry.keys() - _FIELDS - set(secret_store.MCP_TABLES))
     if unknown:
         raise ValueError(f"`{unknown[0]}` is not a sign-in field")
     values: dict[str, Any] = {"expires_at": None}
@@ -202,7 +207,7 @@ def delete(name: str, *, remove_server: bool = False, user: paths.RealUser | Non
 
     Args:
         name: The server's name under `mcp.servers`.
-        remove_server: Delete the entire record, including any stdio environment.
+        remove_server: Delete the entire record, including the environment and headers.
         user: The operator; None resolves the effective one.
 
     Returns:
@@ -220,10 +225,10 @@ def delete(name: str, *, remove_server: bool = False, user: paths.RealUser | Non
         if not json_shape.is_object(servers) or name not in servers:
             return False
         entry = servers[name]
-        if not remove_server and json_shape.is_object(entry) and "env" in entry:
-            if entry.keys() == {"env"}:
+        if not remove_server and (tables := _private_tables(entry)):
+            if entry == tables:
                 return False
-            servers[name] = {"env": entry["env"]}
+            servers[name] = tables
         else:
             del servers[name]
     return True

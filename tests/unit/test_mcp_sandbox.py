@@ -19,7 +19,7 @@ from unittest import mock
 
 import pytest
 
-from agent6 import kinds
+from agent6 import kinds, paths
 from agent6.app import confine
 from agent6.app.session import mcp_roster, setup
 from agent6.config import model as config_model
@@ -152,6 +152,32 @@ def test_a_hostname_that_merely_starts_with_127_is_not_loopback(host: str) -> No
         }
     )
     assert cfg.cleartext_credential_endpoints() == (f"[mcp.servers.s] http://{host}/mcp",)
+
+
+def test_cleartext_header_warning_once_per_enabled_server(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    url = "http://corp.example/mcp?token=private-query"
+    servers = {
+        "both": {"url": url, "token_env": "TOK"},
+        "header": {"url": url},
+        "local": {"url": "http://127.0.0.1/mcp"},
+        "off": {"url": url, "enabled": False},
+        "tls": {"url": "https://corp.example/mcp"},
+    }
+    cfg = config_model.Config.model_validate({"mcp": {"enabled": True, "servers": servers}})
+    path = paths.secrets_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "".join(f'[mcp.servers.{name}.headers]\nX = "private-header"\n' for name in servers)
+    )
+    path.chmod(0o600)
+    confine.warn_cleartext_credential_endpoints(cfg)
+    warnings = capsys.readouterr().err
+    assert warnings.count("plaintext http") == 2
+    for name in ("both", "header"):
+        assert warnings.count(f"[mcp.servers.{name}] http://corp.example/mcp?<REDACTED>") == 1
+    assert "private-query" not in warnings and "private-header" not in warnings + repr(cfg)
 
 
 def test_cleartext_warning_names_the_server_without_its_query() -> None:

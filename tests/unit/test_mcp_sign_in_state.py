@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from agent6 import paths
-from agent6.config import mcp_sign_in
+from agent6.config import mcp_sign_in, secret_store
 from agent6.providers import oauth_mcp
 from agent6.sandbox import detect
 from tests import mcp_sign_in_env as env
@@ -242,12 +242,77 @@ def test_connect_status_has_a_row_per_signed_in_server_with_the_checks_answer(
     assert tokens == (["refresh_token"] if refreshed else [])
 
 
-def test_connect_status_has_no_row_for_a_server_without_a_sign_in(
+@pytest.mark.usefixtures("probed")
+def test_private_header_on_the_sign_in_probe_and_resend_but_not_oauth(
     fakes: env.Fakes,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    config = _only_s(tmp_path, fakes)
+    key = "mcp.servers.s.headers.X-Key"
+    assert (
+        env.drive(
+            capsys, monkeypatch, [*config, "config", "set", "--secret", key, "private-header"]
+        )[0]
+        == 0
+    )
+    connect = [*config, "connect", "mcp.s"]
+    code, output, err = env.drive(
+        capsys, monkeypatch, [*connect, "--flow", "paste"], ["yes", env.paste]
+    )
+    assert code == 0, output + err
+    assert fakes.tokens[0] == "" and "Bearer at-1" in fakes.tokens
+    assert fakes.mcp_fields[0][1]["x-key"] == "private-header"
+    assert env.stored() is not None
+    fakes.valid.clear()
+    before = len(fakes.tokens)
+    code, output, err = env.drive(capsys, monkeypatch, [*config, "check", "mcp"])
+    assert code == 0, output + err
+    assert "signed in" in output and "headers from secrets.toml: X-Key" in output
+    assert "private-header" not in output + err
+    assert fakes.tokens[before : before + 2] == ["Bearer at-1", "Bearer at-2"]
+    assert fakes.methods[before] == fakes.methods[before + 1]
+    assert env.drive(capsys, monkeypatch, [*connect, "--logout"])[0] == 0
+    assert env.stored() is None
+    assert secret_store.load_secrets()["mcp"]["servers"]["s"] == {
+        "headers": {"X-Key": "private-header"}
+    }
+    code, output, err = env.drive(capsys, monkeypatch, [*config, "check", "mcp"])
+    assert code == 1 and "needs a sign-in" in output
+    assert "headers from secrets.toml: X-Key" in output and "private-header" not in output + err
+    assert fakes.paths("auth") == [
+        "GET /.well-known/oauth-authorization-server",
+        "POST /register",
+        "GET /authorize",
+        "POST /token",
+        "POST /token",
+        "POST /revoke",
+        "POST /revoke",
+    ]
+    assert fakes.mcp_fields[0][0] == "POST /mcp"
+    assert "GET /.well-known/oauth-protected-resource/mcp" in fakes.paths("mcp")
+    assert len(fakes.auth_fields) == 7
+    for target, fields in fakes.mcp_fields + fakes.auth_fields:
+        if target == "POST /mcp":
+            assert fields["x-key"] == "private-header"
+        else:
+            assert "x-key" not in fields and "private-header" not in fields.values()
+
+
+@pytest.mark.parametrize("headers", [False, True])
+def test_connect_status_has_no_row_for_a_server_without_a_sign_in(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    headers: bool,
+) -> None:
+    if headers:
+        path = paths.secrets_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'[mcp.servers.{env.NAME}.headers]\nX-Key = "private"\n')
+        path.chmod(0o600)
     argv = [*_only_s(tmp_path, fakes), "connect", "--status"]
     code, out, _err = env.drive(capsys, monkeypatch, argv)
     assert (code, out) == (

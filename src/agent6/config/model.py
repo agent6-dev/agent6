@@ -869,8 +869,13 @@ class Config(pydantic.BaseModel):
         data["git"]["worktree"]["setup_command"] = argv if argv == "auto" else list(argv)
         return self._validated_copy(data)
 
-    def cleartext_credential_endpoints(self) -> tuple[str, ...]:
+    def cleartext_credential_endpoints(
+        self, *, with_headers: frozenset[str] = frozenset()
+    ) -> tuple[str, ...]:
         """Return the endpoints that send a credential over plain http off loopback.
+
+        Args:
+            with_headers: Names of MCP servers with private headers.
 
         Returns:
             `[table] url` labels for the run-entry warning: every provider, and each MCP server
@@ -887,7 +892,7 @@ class Config(pydantic.BaseModel):
                 out.append(f"[providers.{name}] {entry.base_url}")
         for name, srv in sorted(self.mcp.enabled_servers.items()):
             if (
-                srv.token_env
+                (srv.token_env or name in with_headers)
                 and sandbox_config.is_cleartext_url(srv.url)
                 and not sandbox_config.is_loopback_url(srv.url)
             ):

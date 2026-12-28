@@ -59,6 +59,8 @@ class Fakes:
     auth: server.ThreadingHTTPServer | None = None
     wire: str = ""
     hits: list[tuple[str, str]] = dataclasses.field(default_factory=list)
+    mcp_fields: list[tuple[str, dict[str, str]]] = dataclasses.field(default_factory=list)
+    auth_fields: list[tuple[str, dict[str, str]]] = dataclasses.field(default_factory=list)
     # The `method` and the `Authorization` header of each POST to the MCP server, in order.
     methods: list[str] = dataclasses.field(default_factory=list)
     tokens: list[str] = dataclasses.field(default_factory=list)
@@ -216,10 +218,14 @@ class Fakes:
 
 def listen(
     answer: Callable[[str, str, bytes, str], tuple[int, dict[str, str], bytes]],
+    fields: list[tuple[str, dict[str, str]]] | None = None,
 ) -> server.ThreadingHTTPServer:
     class _Handler(server.BaseHTTPRequestHandler):
         def _serve(self) -> None:
             body = self.rfile.read(int(self.headers.get("content-length") or 0))
+            if fields is not None:
+                target = f"{self.command} {parse.urlsplit(self.path).path}"
+                fields.append((target, {k.lower(): v for k, v in self.headers.items()}))
             status, headers, raw = answer(
                 self.command, self.path, body, self.headers.get("authorization") or ""
             )
@@ -293,8 +299,8 @@ def serve(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[F
     port = free_port()
     monkeypatch.setattr(oauth_discovery, "REDIRECT_URI", f"http://127.0.0.1:{port}/auth/callback")
     found = Fakes()
-    found.mcp = listen(found.mcp_answer)
-    found.auth = listen(found.auth_answer)
+    found.mcp = listen(found.mcp_answer, found.mcp_fields)
+    found.auth = listen(found.auth_answer, found.auth_fields)
     yield found
     for httpd in (found.mcp, found.auth):
         httpd.shutdown()

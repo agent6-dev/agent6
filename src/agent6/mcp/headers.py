@@ -1,4 +1,4 @@
-"""Keep editor fields separate from HTTP framing and MCP request headers."""
+"""Keep private and editor fields separate from HTTP framing and MCP request headers."""
 
 from __future__ import annotations
 
@@ -30,12 +30,27 @@ _TRANSPORT = frozenset(
 )
 
 
+def valid_name(name: str) -> bool:
+    """Return whether the name is an HTTP field-name token."""
+    return _TOKEN.fullmatch(name) is not None
+
+
+def printable(value: str) -> bool:
+    """Return whether the credential is empty or contains only printable characters."""
+    return not value or value.isprintable()
+
+
+def valid_value(value: str) -> bool:
+    """Return whether the value is printable ASCII without leading or trailing spaces."""
+    return value.isascii() and printable(value) and value == value.strip()
+
+
 def editor_problem(headers: tuple[tuple[str, str], ...]) -> str:
     """Return the first invalid header's position, never its name or value."""
     for index, (name, value) in enumerate(headers):
-        if not _TOKEN.fullmatch(name):
+        if not valid_name(name):
             return f"headers[{index}].name must be a nonempty HTTP field-name token"
-        if value != value.strip() or not all(" " <= ch <= "~" for ch in value):
+        if not valid_value(value):
             return (
                 f"headers[{index}].value must be printable ASCII without leading or trailing spaces"
             )
@@ -120,7 +135,7 @@ def parameters(schema: dict[str, object]) -> tuple[Param, ...]:
             name = node["x-mcp-header"]
             if not path:
                 raise HeaderError("x-mcp-header is only allowed on a chain of properties")
-            if not isinstance(name, str) or not _TOKEN.fullmatch(name):
+            if not isinstance(name, str) or not valid_name(name):
                 raise HeaderError("x-mcp-header must be a nonempty HTTP field-name token")
             if name.lower() in found:
                 raise HeaderError("x-mcp-header names must be unique ignoring case")
@@ -161,11 +176,7 @@ def _encode(value: str) -> str:
     Raises:
         HeaderError: The string does not encode to UTF-8.
     """
-    if (
-        value == value.strip()
-        and all(" " <= c <= "~" for c in value)
-        and not (value.startswith("=?base64?") and value.endswith("?="))
-    ):
+    if valid_value(value) and not (value.startswith("=?base64?") and value.endswith("?=")):
         return value
     try:
         return "=?base64?" + base64.b64encode(value.encode("utf-8")).decode("ascii") + "?="

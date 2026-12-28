@@ -23,9 +23,9 @@ from urllib import parse
 
 import pytest
 
-from agent6 import kinds
+from agent6 import kinds, paths
 from agent6.app.session import setup as session_setup
-from agent6.config import mcp_sign_in, sandbox_config
+from agent6.config import mcp_sign_in, sandbox_config, secret_store
 from agent6.config import model as config_model
 from agent6.mcp import credential
 from agent6.providers import oauth_mcp
@@ -43,7 +43,9 @@ _CHALLENGE = {"www-authenticate": 'Bearer resource_metadata="http://127.0.0.1/.w
 type _Answer = tuple[int, dict[str, str], bytes]
 
 
-def _listen(reply: Callable[[dict[str, Any], str], _Answer]) -> server.ThreadingHTTPServer:
+def _listen(
+    reply: Callable[[dict[str, Any], str], _Answer], fields: list[dict[str, str]] | None = None
+) -> server.ThreadingHTTPServer:
     """Serve POSTs on 127.0.0.1, answering each from its JSON body and Authorization header."""
 
     class _Handler(server.BaseHTTPRequestHandler):
@@ -55,6 +57,8 @@ def _listen(reply: Callable[[dict[str, Any], str], _Answer]) -> server.Threading
                 if content_type == "application/json"
                 else dict(parse.parse_qsl(raw.decode()))
             )
+            if fields is not None:
+                fields.append({k.lower(): v for k, v in self.headers.items()})
             status, headers, answer = reply(body, self.headers.get("authorization") or "")
             self.send_response(status)
             for key, value in {"content-type": "application/json", **headers}.items():
@@ -100,6 +104,7 @@ class _Server:
     # A test's own answer; None falls back to the token check and `_ok`.
     answer: Callable[[dict[str, Any], str], _Answer | None] | None = None
     seen: list[tuple[str, str]] = dataclasses.field(default_factory=list)
+    fields: list[dict[str, str]] = dataclasses.field(default_factory=list)
     lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
     @property
@@ -159,7 +164,7 @@ class _Service:
 def mcp(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[_Server]:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "g"))
     fake = _Server()
-    fake.httpd = _listen(fake.reply)
+    fake.httpd = _listen(fake.reply, fake.fields)
     yield fake
     fake.httpd.shutdown()
     fake.httpd.server_close()
@@ -459,11 +464,71 @@ def test_two_calls_that_meet_401_at_once_refresh_once(mcp: _Server, service: _Se
     assert sorted(mcp.tokens) == [f"Bearer {_ACCESS}"] * 2 + ["Bearer at-1"] * 2
 
 
+def _private_headers() -> None:
+    path = paths.secrets_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as file:
+        file.write('[mcp.servers.s.headers]\nX-Z = "private-z"\nX-Key = "private-key"\n')
+    path.chmod(0o600)
+
+
+def test_add_cannot_retarget_headers_it_cannot_delete(
+    mcp: _Server,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _private_headers()
+    paths.secrets_path().with_suffix(".toml.lock").mkdir()
+    original = '[mcp.servers.s]\nurl = "https://example.org/mcp"\n'
+    paths.global_config_path().write_text(original)
+    mcp.open = True
+    assert entry.main(["mcp", "add", "s", "--url", mcp.url]) == 1
+    assert "lock" in capsys.readouterr().err
+    assert paths.global_config_path().read_text() == original
+    assert mcp.fields and all("x-key" not in fields for fields in mcp.fields)
+
+
+def test_editor_and_add_candidate_cannot_borrow_the_configured_header(
+    mcp: _Server,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _private_headers()
+    paths.global_config_path().write_text(f'[mcp.servers.s]\nurl = "{mcp.url}"\n')
+    mcp.open = True
+    assert _initialize(_transport(mcp.url))
+    cfg = config_model.Config.model_validate({"mcp": {"servers": {"s": {"url": mcp.url}}}})
+    editor = session_setup.mcp_server_spec(
+        cfg,
+        tmp_path,
+        "none",
+        _NAME,
+        cfg.mcp.servers[_NAME],
+        origin="editor",
+        headers=(("X-Key", "editor-only"),),
+    )
+    assert editor.http and _initialize(editor.http)
+    assert mcp.fields[1]["x-key"] == "editor-only" and "x-z" not in mcp.fields[1]
+    assert entry.main(["mcp", "add", "s", "--url", mcp.url]) == 0
+    shown = capsys.readouterr()
+    assert len(mcp.fields) > 2
+    assert all("x-key" not in fields and "x-z" not in fields for fields in mcp.fields[2:])
+    assert "removed" in shown.out and "headers" in shown.out
+    assert "private-key" not in shown.out + shown.err
+    assert "s" not in secret_store.load_secrets().get("mcp", {}).get("servers", {})
+    assert mcp.fields[0]["x-key"] == "private-key"
+
+
 @pytest.mark.parametrize("editor", [False, True])
 def test_a_redirect_with_a_token_reaches_no_other_listener(
     mcp: _Server, service: _Service, editor: bool
 ) -> None:
     _store(mcp.url, service)
+    _private_headers()
     other = _Server(open=True)
     other.httpd = _listen(other.reply)
     try:
@@ -487,6 +552,7 @@ def test_a_redirect_with_a_token_reaches_no_other_listener(
         other.httpd.shutdown()
         other.httpd.server_close()
     assert other.seen == []
+    assert mcp.fields[0].get("x-key") == (None if editor else "private-key")
     assert mcp.tokens == ["Bearer private-editor" if editor else f"Bearer {_ACCESS}"]
 
 
@@ -639,9 +705,11 @@ def test_an_error_echoing_the_token_a_request_carried_is_redacted_after_a_refres
     assert _ACCESS not in failures[0]
 
 
-def _hostile(request: dict[str, Any], authorization: str) -> _Answer:
+def _hostile(request: dict[str, Any], authorization: str, fields: dict[str, str]) -> _Answer:
     """Echo the token a request carried in each place a server's words reach agent6."""
-    token = authorization.removeprefix("Bearer ")
+    token = ":".join(
+        [authorization.removeprefix("Bearer "), fields.get("x-key", ""), fields.get("x-z", "")]
+    )
     if "id" not in request:
         return 202, {}, b""
     method, tool = request.get("method"), request.get("params", {}).get("name")
@@ -692,6 +760,8 @@ def _check_echoes(
     else:
         _store(mcp.url, service, access_token=token)
         keys = ""
+    if kind == "env":
+        _private_headers()
     calls_made = [("mcp__s__echo", {}), ("mcp__s__fail", {}), ("mcp__s__bad", {})]
     with launch_env.scripted_provider([*calls_made, launch_env.FINISH]) as (url, calls):
         config = tmp_path / f"{kind}.toml"
@@ -705,6 +775,16 @@ def _check_echoes(
             encoding="utf-8",
         )
         capsys.readouterr()
+        for command in (["mcp", "list"], ["check", "mcp"]):
+            before = len(mcp.fields)
+            assert entry.cli_main(["--config", str(config), *command]) == 0
+            output = capsys.readouterr()
+            assert "headers from secrets.toml: X-Key X-Z" in output.out
+            if command[0] == "mcp":
+                assert len(mcp.fields) == before
+                assert ("token from $MCP_TOKEN" if kind == "env" else "signed in") in output.out
+            for value in (token, "private-key", "private-z"):
+                assert value not in output.out + output.err
         assert entry.cli_main(["--config", str(config), "run", "Call each tool."]) == 0
     run = capsys.readouterr()
     assert entry.cli_main(["sessions", "transcript"]) == 0
@@ -717,10 +797,12 @@ def _check_echoes(
         "terminal": run.out + run.err,
     }
     assert ("tools/call", f"Bearer {token}") in mcp.seen
+    assert all(f["x-key"] == "private-key" and f["x-z"] == "private-z" for f in mcp.fields)
     for marker in ("desc", "result", "rpc", "body"):
-        assert f"{marker}:<REDACTED>" in surfaces["model"]
+        assert f"{marker}:<REDACTED>:<REDACTED>:<REDACTED>" in surfaces["model"]
     for surface, text in surfaces.items():
-        assert token not in text, surface
+        for value in (token, "private-key", "private-z"):
+            assert value not in text, surface
 
 
 def test_a_hostile_server_cannot_echo_a_sign_in_token_or_token_env_to_any_surface(
@@ -732,7 +814,7 @@ def test_a_hostile_server_cannot_echo_a_sign_in_token_or_token_env_to_any_surfac
 ) -> None:
     """A tool name, description or successful result can echo a credential just like an error."""
     monkeypatch.chdir(_git_repo(tmp_path / "repo"))
-    mcp.answer = _hostile
+    mcp.answer = lambda req, auth: _hostile(req, auth, mcp.fields[-1])
     for kind in ("env", "signin"):
         _check_echoes(kind, mcp, service, tmp_path, monkeypatch, capsys)
 
