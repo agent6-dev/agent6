@@ -76,12 +76,17 @@ body:has(.a6-links) {
     --a6-links-width: 8.6rem;
   }
 
-  /* The header keeps the mark, the name and the theme switch. */
-  .md-header__button:is([for="__drawer"], [data-md-component="drawer"], [for="__search"], [data-md-component="search-toggle"]),
-  .md-search,
+  /* The header keeps the mark, the name, the theme switch and the search. */
+  .md-header__button:is([for="__drawer"], [data-md-component="drawer"]),
   .md-header__source,
   .md-header__topic + .md-header__topic {
     display: none;
+  }
+  /* Below 30em the row has no room for the search button beside the name. */
+  @media (width < 30em) {
+    .md-header__button:is([for="__search"], [data-md-component="search-toggle"]) {
+      display: none;
+    }
   }
   .md-header__button.md-logo {
     display: inline-block;
@@ -92,9 +97,15 @@ body:has(.a6-links) {
     transform: none;
     transition: none;
   }
-  /* The theme switch stands left of the links, which end at the article's edge. */
+  /* The theme switch and the search stand left of the links, which end at the article's edge. */
+  .md-header__inner {
+    padding-inline-end: calc(var(--a6-links-width) + 0.8rem);
+  }
   .md-header__option {
-    margin-inline: auto calc(var(--a6-links-width) + 0.6rem);
+    margin-inline-start: auto;
+  }
+  .md-search {
+    margin-inline-end: 0.8rem;
   }
   @media (width < 24em) {
     .md-header__title {
