@@ -290,9 +290,7 @@ def test_wire_schema_strips_schema_titles_but_keeps_a_field_named_title() -> Non
         dag_available = True
         session_id = ""
 
-        def available_tool_names(
-            self, _policy: str | None = None, *, mcp: mcp_search.Offer | None = None
-        ) -> tuple[str, ...]:
+        def available_tool_names(self, _policy: str | None = None) -> tuple[str, ...]:
             return ("read_file",)
 
         def metric_configured(self) -> bool:
@@ -315,8 +313,6 @@ def test_wire_schema_strips_schema_titles_but_keeps_a_field_named_title() -> Non
 
         def answer_child_available(self) -> bool:
             return False
-
-        mcp = mcp_search.State()
 
         def mcp_descriptors(self, mode: kinds.SessionMode | None = None) -> mcp_search.Catalog:
             return {}

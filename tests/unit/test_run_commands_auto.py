@@ -28,6 +28,7 @@ from agent6.tools import dispatch, mcp_client, operator_prompts, target_policy, 
 from agent6.tools import policy as tools_policy
 from agent6.ui.cli import interact
 from agent6.viewmodel import config_view
+from tests import harness_env
 from tests.unit.test_mcp_client import _fake_server_argv
 
 _LEVELS: tuple[kinds.IsolationLevel, ...] = get_args(kinds.IsolationLevel)
@@ -335,7 +336,7 @@ def test_a_standing_no_answers_what_is_asked_and_no_command_is_asked_for(
         assert d.command_policy() == "allow"
         assert d.dispatch("run_command", {"argv": ["true"]}).to_wire()["returncode"] == 0
         with pytest.raises(tool_errors.ToolError) as refused:
-            d.dispatch("mcp__fake__echo", {"text": "hi"})
+            d.dispatch("mcp__fake__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d))
     assert str(refused.value) == refusal
     assert ipc_approvals.effective_run_commands("allow", tmp_path / "session") == "allow"
 
@@ -357,7 +358,7 @@ def test_an_mcp_call_and_a_fetch_off_the_list_are_asked_for_as_before(
         _dispatcher(tmp_path, _mcp_cfg(None), "full", prompts, mcp_manager=manager) as d,
     ):
         with pytest.raises(tool_errors.ToolDeniedError):
-            d.dispatch("mcp__fake__echo", {"text": "hi"})
+            d.dispatch("mcp__fake__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d))
         with pytest.raises(
             tool_errors.ToolDeniedError, match=re.escape("fetch not approved for docs.example")
         ):

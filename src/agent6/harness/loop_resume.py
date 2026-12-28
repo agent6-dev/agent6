@@ -349,11 +349,14 @@ def save_resume_snapshot(
             )
 
 
-def mark_turn(harness: loop.Harness, turn: loop_state.TurnState) -> None:
+def mark_turn(
+    harness: loop.Harness, state: loop_state.LoopState, turn: loop_state.TurnState
+) -> None:
     """Write the in-flight marker: the turn's calls and the results that returned so far.
 
     Args:
         harness: The execution's harness.
+        state: The execution's state, which holds what the returned results loaded.
         turn: This turn's state.
     """
     if harness.resume_state_path is None:
@@ -365,13 +368,11 @@ def mark_turn(harness: loop.Harness, turn: loop_state.TurnState) -> None:
             assistant=turn.assistant.raw_content,
             results=tuple(
                 loop_snapshot.InFlightResult(
-                    content=item.content,
-                    unshown_answer=item.unshown_answer,
-                    outputs=item.outputs,
-                    mcp_loaded_tools=turn.mcp_loads.get(index, ()),
+                    content=item.content, unshown_answer=item.unshown_answer, outputs=item.outputs
                 )
-                for index, item in enumerate(turn.tool_results)
+                for item in turn.tool_results
                 if isinstance(item, loop_conversation.ToolResultItem)
             ),
+            mcp_loaded_tools=tuple(state.mcp.loaded),
         ),
     )

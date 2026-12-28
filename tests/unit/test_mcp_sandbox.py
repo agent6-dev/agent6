@@ -27,7 +27,7 @@ from agent6.sandbox import jail, jail_launcher
 from agent6.sessions import event_log
 from agent6.tools import dispatch
 from agent6.tools import policy as tools_policy
-from tests import mcp_peer
+from tests import harness_env, mcp_peer
 from tests.unit import test_mcp_approval, test_mcp_client
 
 _SHIM = [sys.executable, "-m", "agent6.sandbox.exec_confined"]
@@ -574,7 +574,9 @@ def test_only_the_spawned_unconfined_server_is_refused_in_guarded_modes_at_full(
                 mcp_manager=manager,
                 prompts=test_mcp_approval._recording(asked),
             )
-            dispatcher.dispatch("mcp__remote__add_numbers", {"a": 1, "b": 2})
+            dispatcher.dispatch(
+                "mcp__remote__add_numbers", {"a": 1, "b": 2}, mcp=harness_env.mcp_offer(dispatcher)
+            )
             assert asked == (
                 []
                 if mode == "run"

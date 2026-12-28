@@ -20,7 +20,7 @@ from agent6.harness import loop_conversation, loop_tools, provider_call, toolset
 from agent6.providers import claude_code_wire, provider_types
 from agent6.sessions import event_log
 from agent6.tools import dispatch, mcp_client, mcp_rpc, tool_errors
-from tests import mcp_peer
+from tests import harness_env, mcp_peer
 from tests.unit import test_harness, test_image_dimensions, test_operator_images, turn_context
 
 NAME = "mcp__s__add_numbers"
@@ -156,7 +156,7 @@ def test_only_supported_static_images_pass_and_others_keep_their_place(
         ]
     }
     with peer_dispatch(tmp_path, reply) as dispatcher:
-        result = dispatcher.dispatch(NAME, {"path": "fake"})
+        result = dispatcher.dispatch(NAME, {"path": "fake"}, mcp=harness_env.mcp_offer(dispatcher))
     assert [a.data for a in result.attachments] == [gif, webp]
     assert all(a.source_path == NAME for a in result.attachments)
     assert list(mcp_rpc.content_texts(result.to_wire()["content"])) == [
@@ -188,7 +188,7 @@ def test_failed_or_withheld_call_never_delivers_images(
         peer_dispatch(tmp_path, reply) as dispatcher,
         pytest.raises(tool_errors.ToolError, match="broken" if failure else "JSON key") as exc,
     ):
-        dispatcher.dispatch(NAME, {})
+        dispatcher.dispatch(NAME, {}, mcp=harness_env.mcp_offer(dispatcher))
     assert image(PNG)["data"] not in str(exc.value) and "private-token" not in str(exc.value)
 
 
@@ -211,7 +211,7 @@ def test_side_image_bytes_and_text_bounds_are_independent(tmp_path: pathlib.Path
     huge = _sized((2 << 20) + 1)
     reply = {"content": [image(d) for d in (wide, too_tall, big, huge)]}
     with peer_dispatch(tmp_path, reply) as dispatcher:
-        result = dispatcher.dispatch(NAME, {})
+        result = dispatcher.dispatch(NAME, {}, mcp=harness_env.mcp_offer(dispatcher))
         assert [a.data for a in result.attachments] == [wide, big]
         assert list(mcp_rpc.content_texts(result.to_wire()["content"])) == [
             f"[image/png, {len(wide)} bytes]",
@@ -220,7 +220,7 @@ def test_side_image_bytes_and_text_bounds_are_independent(tmp_path: pathlib.Path
             "[image/png, 2097153 bytes: not shown]",
         ]
         reply["content"].append({"type": "text", "text": "x" * mcp_rpc.MAX_RESULT_CHARS})
-        cut = dispatcher.dispatch(NAME, {})
+        cut = dispatcher.dispatch(NAME, {}, mcp=harness_env.mcp_offer(dispatcher))
         assert cut.attachments == result.attachments
         (block,) = cut.to_wire()["content"]
         assert len(block["text"].split("\n", 1)[1]) == mcp_rpc.MAX_RESULT_CHARS
@@ -315,7 +315,7 @@ def test_image_echo_never_becomes_tool_text(tmp_path: pathlib.Path) -> None:
         "structuredContent": {"url": "data:image/png;base64," + block["data"]},
     }
     with peer_dispatch(tmp_path, reply) as dispatcher:
-        result = dispatcher.dispatch(NAME, {})
+        result = dispatcher.dispatch(NAME, {}, mcp=harness_env.mcp_offer(dispatcher))
     assert result.attachments[0].data == PNG
     assert block["data"] not in json.dumps(result.to_wire())
 

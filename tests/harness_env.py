@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""Build and rebuild the parts a test's harness builds from its driver."""
+"""Build what a test's harness builds: its driver's parts, and a request's MCP offer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ import functools
 import inspect
 from typing import Any
 
-from agent6.harness import driver_parts, loop, loop_snapshot
+from agent6.harness import driver_parts, loop, loop_snapshot, toolset
+from agent6.tools import dispatch, mcp_search
 
 # What `driver_parts.assemble` takes beside the harness.
 _ASSEMBLED = frozenset(inspect.signature(driver_parts.assemble).parameters) - {"harness"}
@@ -58,6 +59,20 @@ def build(**arguments: Any) -> loop.Harness:
     return loop.Harness(
         build_parts=functools.partial(driver_parts.assemble, **assembled), **arguments
     )
+
+
+def mcp_offer(dispatcher: dispatch.ToolDispatcher) -> mcp_search.State:
+    """Offer a dispatcher's MCP tools as a new conversation's first request does.
+
+    Args:
+        dispatcher: The execution's dispatcher.
+
+    Returns:
+        The conversation's MCP state, which each call of an offered tool takes.
+    """
+    state = mcp_search.State()
+    toolset.tool_definitions(dispatcher, mcp=state)
+    return state
 
 
 def rebuild(wf: loop.Harness, **inputs: Any) -> None:

@@ -206,7 +206,6 @@ class TurnState:
         waited_on_background: A read this turn selected a command still running, or the turn
             started parallel children.
         dag_mutated: A DAG tool ran this turn.
-        mcp_loads: The identities loaded by each completed result, by position in `tool_results`.
         metric_sampled: The worker ran the metric itself this turn.
         metric_feedback: The metric notice for the model, if any.
         metric_plateau_finish: The plateau finish text, if the metric guard ended
@@ -227,7 +226,6 @@ class TurnState:
     tool_results: list[loop_conversation.ToolResultItem | loop_conversation.Notice] = (
         dataclasses.field(default_factory=list)
     )
-    mcp_loads: dict[int, tuple[mcp_search.Identity, ...]] = dataclasses.field(default_factory=dict)
     verify_just_passed: bool = False
     verify_just_failed: bool = False
     edit_since_verify_pass: bool = False

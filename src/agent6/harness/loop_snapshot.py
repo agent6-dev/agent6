@@ -401,7 +401,6 @@ class InFlightResult(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
 
     content: str
-    mcp_loaded_tools: tuple[mcp_search.Identity, ...] = ()
     unshown_answer: str | None = None
     outputs: tuple[session_outputs.OutputRef, ...] = ()
 
@@ -413,6 +412,7 @@ class TurnInFlight(pydantic.BaseModel):
         turn: The turn.
         assistant: The assistant message's content blocks, verbatim.
         results: The results that returned, in call order.
+        mcp_loaded_tools: The snapshot's MCP loads, then those of these results.
     """
 
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
@@ -420,6 +420,7 @@ class TurnInFlight(pydantic.BaseModel):
     turn: int
     assistant: tuple[Any, ...]
     results: tuple[InFlightResult, ...] = ()
+    mcp_loaded_tools: tuple[mcp_search.Identity, ...] = ()
 
 
 def write_turn_marker(path: pathlib.Path, flight: TurnInFlight) -> None:
@@ -514,26 +515,23 @@ def fold_interrupted_turn(
     calls = conversation.assistant(flight.assistant).tool_uses
     if not calls:
         raise ValueError("the in-flight turn holds no tool call")
-    items: list[loop_conversation.ToolResultItem | loop_conversation.Notice] = []
-    loaded = dict.fromkeys(snapshot.mcp_loaded_tools)
-    for call, result in zip(calls, flight.results, strict=False):
-        items.append(
-            loop_conversation.ToolResultItem(
-                tool_use_id=call.id,
-                content=result.content,
-                for_call=call,
-                unshown_answer=result.unshown_answer,
-                outputs=result.outputs,
-            )
+    items: list[loop_conversation.ToolResultItem | loop_conversation.Notice] = [
+        loop_conversation.ToolResultItem(
+            tool_use_id=call.id,
+            content=result.content,
+            for_call=call,
+            unshown_answer=result.unshown_answer,
+            outputs=result.outputs,
         )
-        loaded.update(dict.fromkeys(result.mcp_loaded_tools))
+        for call, result in zip(calls, flight.results, strict=False)
+    ]
     interrupted = complete_interrupted_turn(conversation, calls, items)
     folded = snapshot.model_copy(
         update={
             "messages": conversation.to_wire(snapshot=True),
             "next_turn": flight.turn + 1,
             "tool_calls": snapshot.tool_calls + len(flight.results),
-            "mcp_loaded_tools": tuple(loaded),
+            "mcp_loaded_tools": flight.mcp_loaded_tools,
         }
     )
     return folded, interrupted

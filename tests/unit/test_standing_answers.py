@@ -25,7 +25,7 @@ from agent6.sessions import ipc_approvals, journal
 from agent6.tools import dispatch, fetch, mcp_client, operator_prompts, tool_errors
 from agent6.ui.cli import interact
 from agent6.ui.cli import parallel as cli_parallel
-from tests import launch_env
+from tests import harness_env, launch_env
 from tests.unit import test_children_background, test_host_gate
 from tests.unit.test_mcp_client import _fake_server_argv
 
@@ -407,7 +407,7 @@ def test_an_mcp_call_a_deny_all_refuses_says_so(
 
     def _call() -> None:
         try:
-            d.dispatch("mcp__fake__echo", {"text": "hi"})
+            d.dispatch("mcp__fake__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d))
         except tool_errors.ToolDeniedError as exc:
             refused.append(str(exc))
 
@@ -435,7 +435,7 @@ def test_a_plain_no_to_an_mcp_call_names_the_setting(tmp_path: pathlib.Path) -> 
     d, mgr = _mcp_dispatcher(tmp_path, operator_prompts.OperatorPrompts(approver=_no))
     try:
         with pytest.raises(tool_errors.ToolDeniedError) as denied:
-            d.dispatch("mcp__fake__echo", {"text": "hi"})
+            d.dispatch("mcp__fake__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d))
     finally:
         mgr.close()
     assert str(denied.value) == (

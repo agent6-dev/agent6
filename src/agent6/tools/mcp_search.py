@@ -35,7 +35,7 @@ type Catalog = dict[Identity, mcp_catalog.MCPToolDescriptor]
 class Offer:
     """The names one request lets the model call and search, each in presentation order."""
 
-    definitions: dict[str, Identity]
+    definitions: dict[str, Identity] = dataclasses.field(default_factory=dict)
     searchable: dict[str, Identity] = dataclasses.field(default_factory=dict)
 
     def description(self) -> str:
@@ -49,10 +49,10 @@ class Offer:
 
 @dataclasses.dataclass(slots=True)
 class State:
-    """Keep first-load order separate from the names the current reply can call."""
+    """One conversation's loads, in first-load order, beside the offer its last request made."""
 
     loaded: dict[Identity, None] = dataclasses.field(default_factory=dict)
-    offer: Offer | None = None
+    offer: Offer = dataclasses.field(default_factory=Offer)
 
     def prepare(self, catalog: Catalog, threshold: int) -> Offer:
         """Return and keep the offer until the next request."""
@@ -67,26 +67,17 @@ class State:
             self.offer = Offer({d.qualified_name: k for k, d in catalog.items()})
         return self.offer
 
-    def record(self, name: str, result: results.ToolResult) -> tuple[Identity, ...]:
-        """Record the identities a completed call establishes, never the server's text.
+    def record(self, name: str, result: results.ToolResult) -> None:
+        """Load what a completed call names: the tools a search found, or the tool called.
 
         Args:
             name: The name the model called.
-            result: The successful result of that call.
-
-        Returns:
-            The identities to carry with the result until the next snapshot.
+            result: The call's result, whose server text names nothing.
         """
-        if self.offer is None:
-            return ()
-        if name == schema.MCPSearchInput.TOOL_NAME and isinstance(result, results.MCPSearchResult):
-            keys = tuple(self.offer.searchable[n] for n in result.loaded)
+        if isinstance(result, results.MCPSearchResult):
+            self.loaded.update(dict.fromkeys(self.offer.searchable[n] for n in result.loaded))
         elif name in self.offer.definitions:
-            keys = (self.offer.definitions[name],)
-        else:
-            return ()
-        self.loaded.update(dict.fromkeys(keys))
-        return keys
+            self.loaded[self.offer.definitions[name]] = None
 
 
 def mcp_tool_search(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.MCPSearchResult:
@@ -104,7 +95,7 @@ def mcp_tool_search(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.M
         ValidationError: The arguments do not fit the schema.
     """
     offer = ctx.mcp.offer
-    if offer is None or not offer.searchable:
+    if not offer.searchable:
         raise tool_errors.ToolError(NOT_OFFERED)
     query = schema.MCPSearchInput.model_validate(raw).query.strip()
     words = query.casefold().split()

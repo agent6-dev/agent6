@@ -149,7 +149,7 @@ def turn_dispatch_tools(
                     for_call=tu,
                 )
             )
-            loop_resume.mark_turn(harness, turn)
+            loop_resume.mark_turn(harness, state, turn)
             continue
         served = None
         result = None
@@ -203,25 +203,24 @@ def turn_dispatch_tools(
         except tool_errors.OperatorCommandUnexecutableError as exc:
             return loop_finish.unexecutable_abort(harness, exc, turn=turn.number, state=state)
         # The AGENTS.md files this call's touch gives ride after its bounded answer.
-        item = agents_md.give(
-            harness,
-            state,
-            turn,
-            tool_effects.bounded_result(
-                tu,
-                content,
-                served,
-                attachments,
+        turn.tool_results.append(
+            agents_md.give(
+                harness,
+                state,
+                turn,
+                tool_effects.bounded_result(
+                    tu,
+                    content,
+                    served,
+                    attachments,
+                    result,
+                    harness.parts.compaction.tool_result_cap,
+                    harness.output_store,
+                ),
                 result,
-                harness.parts.compaction.tool_result_cap,
-                harness.output_store,
-            ),
-            result,
+            )
         )
-        if result is not None and (loaded := state.mcp.record(item.for_call.name, result)):
-            turn.mcp_loads[len(turn.tool_results)] = loaded
-        turn.tool_results.append(item)
-        loop_resume.mark_turn(harness, turn)
+        loop_resume.mark_turn(harness, state, turn)
     # The gate run the harness adds to the turn, after the model's calls.
     try:
         harness.parts.gate.harness_verify(state, turn)

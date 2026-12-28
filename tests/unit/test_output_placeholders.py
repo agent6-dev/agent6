@@ -282,7 +282,7 @@ def test_recovery_restores_a_returned_result_before_resuming(tmp_path: pathlib.P
     assert isinstance(assistant, loop_conversation.AssistantMessage)
     turn = loop_state.TurnState(1, mock.MagicMock(), assistant, tool_results=[result])
     harness = test_fork_checkpoint._wf(resume_state_path=tmp_path / "loop_state.json")
-    loop_resume.mark_turn(harness, turn)
+    loop_resume.mark_turn(harness, test_harness._state(), turn)
     folded, missing = loop_resume.fold_interrupted_turn(harness, snapshot)
     assert not missing and folded.next_turn == 2
     assert (

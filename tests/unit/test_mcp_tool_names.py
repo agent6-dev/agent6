@@ -28,11 +28,12 @@ from agent6.tools import (
     mcp_catalog,
     mcp_client,
     mcp_rpc,
+    mcp_search,
     operator_prompts,
     tool_errors,
 )
 from agent6.viewmodel import log_line, transcript_text
-from tests import mcp_peer
+from tests import harness_env, mcp_peer
 from tests.unit import test_mcp_approval
 
 _TEXT = {"type": "text", "text": "ok"}
@@ -83,8 +84,8 @@ def _start(tools: list[Any], logs: list[str] | None = None) -> mcp_client.MCPMan
     return mgr
 
 
-def test_an_empty_offer_does_not_default_to_the_live_list(tmp_path: pathlib.Path) -> None:
-    """A model with no MCP tools cannot guess a live name from a wider dispatcher."""
+def test_a_call_without_an_offer_is_refused_before_approval(tmp_path: pathlib.Path) -> None:
+    """Neither a narrower request nor a call outside a conversation offers the live tools."""
     asked: list[tuple[str, str | None]] = []
     with contextlib.closing(_start([_tool("item")])) as manager:
         d = dispatch.ToolDispatcher(
@@ -93,11 +94,18 @@ def test_an_empty_offer_does_not_default_to_the_live_list(tmp_path: pathlib.Path
             mcp_manager=manager,
             prompts=test_mcp_approval._recording(asked),
         )
-        tools = toolset.tool_definitions(d, mode="machine")
+        narrow = mcp_search.State()
+        tools = toolset.tool_definitions(d, mode="machine", mcp=narrow)
         assert not any(t.name.startswith("mcp_") for t in tools)
-        with pytest.raises(tool_errors.ToolError, match="MCP tool not offered in this request"):
-            d.dispatch("mcp__s__item", {})
+        guesses = {"mcp__s__item": dict[str, str](), "mcp_tool_search": {"query": "item"}}
+        for state, name in itertools.product((narrow, None), guesses):
+            with pytest.raises(
+                tool_errors.ToolError, match=r"^MCP tool not offered in this request$"
+            ):
+                d.dispatch(name, guesses[name], mcp=state)
         assert not asked
+        d.dispatch("mcp__s__item", {}, mcp=harness_env.mcp_offer(d))
+        assert len(asked) == 1
 
 
 def test_search_counts_admitted_tools_across_servers(
@@ -134,8 +142,9 @@ def test_search_counts_admitted_tools_across_servers(
             d = dispatch.ToolDispatcher(
                 root=tmp_path, config=cfg, mcp_manager=manager, session_dir=tmp_path
             )
+            state = mcp_search.State()
             names = [f"mcp__z__{name}" for name in (*numbered, "read_file")]
-            tools = [t for t in toolset.tool_definitions(d) if t.name.startswith("mcp_")]
+            tools = [t for t in toolset.tool_definitions(d, mcp=state) if t.name.startswith("mcp_")]
             assert [t.name for t in tools] == ["mcp_tool_search"]
             assert tools[0].description == (
                 "Load up to five MCP tool definitions for the next request. "
@@ -145,10 +154,10 @@ def test_search_counts_admitted_tools_across_servers(
             )
             ipc_approvals.set_session_deny(tmp_path, "mcp.a")
             assert [
-                t.name for t in toolset.tool_definitions(d) if t.name.startswith("mcp_")
+                t.name for t in toolset.tool_definitions(d, mcp=state) if t.name.startswith("mcp_")
             ] == names
             with pytest.raises(tool_errors.ToolError, match="MCP tool not offered in this request"):
-                d.dispatch("mcp_tool_search", {"query": "extra"})
+                d.dispatch("mcp_tool_search", {"query": "extra"}, mcp=state)
 
 
 def test_search_pages_in_catalog_order_and_keeps_the_definition_prefix(
@@ -161,11 +170,12 @@ def test_search_pages_in_catalog_order_and_keeps_the_definition_prefix(
         d = dispatch.ToolDispatcher(
             root=tmp_path, config=config_model.Config(), mcp_manager=manager
         )
+        state = mcp_search.State()
 
         def search(query: str) -> dict[str, Any]:
-            return d.dispatch("mcp_tool_search", {"query": query}).to_wire()
+            return d.dispatch("mcp_tool_search", {"query": query}, mcp=state).to_wire()
 
-        first = toolset.tool_definitions(d)
+        first = toolset.tool_definitions(d, mcp=state)
         assert first[-1].name == "mcp_tool_search"
         assert "LOOKUP" not in first[-1].description
         assert search(".*") == {"loaded": [], "more": False}
@@ -175,7 +185,7 @@ def test_search_pages_in_catalog_order_and_keeps_the_definition_prefix(
             "loaded": [f"mcp__s__item{i}" for i in range(5)],
             "more": True,
         }
-        middle = toolset.tool_definitions(d)
+        middle = toolset.tool_definitions(d, mcp=state)
         assert middle[: len(first)] == first
         assert search("lookup. ITEM [InDeX]") == {
             "loaded": [f"mcp__s__item{i}" for i in range(5, 10)],
@@ -183,14 +193,14 @@ def test_search_pages_in_catalog_order_and_keeps_the_definition_prefix(
         }
         assert search("mcp__s__a") == {"loaded": ["mcp__s__a"], "more": False}
         assert search("lookup.") == {"loaded": [], "more": False}
-        final = toolset.tool_definitions(d)
+        final = toolset.tool_definitions(d, mcp=state)
         assert final[: len(middle)] == middle
         assert [t.name for t in final[len(first) :]] == [
             "mcp__s__a",
             "mcp__s__ab",
             *[f"mcp__s__item{i}" for i in range(10)],
         ]
-        assert final == toolset.tool_definitions(d)
+        assert final == toolset.tool_definitions(d, mcp=state)
 
 
 @pytest.mark.parametrize("mode", ["run", "ask", "plan"])
@@ -219,7 +229,13 @@ def test_search_does_not_call_or_approve_a_tool(
                 session_dir=tmp_path,
                 prompts=test_mcp_approval._recording(asked),
             )
-            first = toolset.tool_definitions(d, mode=mode)
+            state = mcp_search.State()
+
+            def search(query: str) -> list[str]:
+                found = d.dispatch("mcp_tool_search", {"query": query}, mcp=state)
+                return found.to_wire()["loaded"]
+
+            first = toolset.tool_definitions(d, mode=mode, mcp=state)
             name = "mcp__s__add_numbers"
             args = {"a": 3, "b": 7}
             assert first[-1].name == "mcp_tool_search"
@@ -228,26 +244,26 @@ def test_search_does_not_call_or_approve_a_tool(
             with pytest.raises(
                 tool_errors.ToolError, match=r"^MCP tool not offered in this request$"
             ):
-                d.dispatch(name, args)
-            assert d.dispatch("mcp_tool_search", {"query": "add"}).to_wire()["loaded"] == [name]
+                d.dispatch(name, args, mcp=state)
+            assert search("add") == [name]
             with pytest.raises(
                 tool_errors.ToolError, match=r"^MCP tool not offered in this request$"
             ):
-                d.dispatch(name, args)
+                d.dispatch(name, args, mcp=state)
             assert peer.methods == before and not asked
-            assert toolset.tool_definitions(d, mode=mode)[-1].name == name
-            d.dispatch(name, args)
+            assert toolset.tool_definitions(d, mode=mode, mcp=state)[-1].name == name
+            d.dispatch(name, args, mcp=state)
             assert [scope for _, scope in asked] == ([] if mode == "run" else ["mcp.s"])
             assert peer.methods == [*before, "tools/call"]
             params = peer.seen[-1][0]["params"]
             assert (params["name"], params["arguments"]) == ("add.numbers", args)
             ipc_approvals.set_session_deny(tmp_path, "mcp.s")
             with pytest.raises(tool_errors.ToolError, match="denied for this session"):
-                d.dispatch(name, args)
-            assert d.dispatch("mcp_tool_search", {"query": "other"}).to_wire()["loaded"] == []
+                d.dispatch(name, args, mcp=state)
+            assert search("other") == []
             assert peer.methods == [*before, "tools/call"]
             assert not any(
-                t.name.startswith("mcp_") for t in toolset.tool_definitions(d, mode=mode)
+                t.name.startswith("mcp_") for t in toolset.tool_definitions(d, mode=mode, mcp=state)
             )
 
 
@@ -271,11 +287,12 @@ def test_a_refresh_during_approval_cannot_reassign_the_offered_name(tmp_path: pa
                 prompts=operator_prompts.OperatorPrompts(approver=approve),
                 config=config_model.Config.model_validate({"mcp": {"tool_search_threshold": 1}}),
             )
-            toolset.tool_definitions(d)
-            d.dispatch("mcp_tool_search", {"query": "a_b"})
-            assert toolset.tool_definitions(d)[-1].name == "mcp__s__a_b"
+            state = mcp_search.State()
+            toolset.tool_definitions(d, mcp=state)
+            d.dispatch("mcp_tool_search", {"query": "a_b"}, mcp=state)
+            assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp__s__a_b"
             with pytest.raises(tool_errors.ToolError, match="MCP tool not offered"):
-                d.dispatch("mcp__s__a_b", {"a": 3, "b": 7})
+                d.dispatch("mcp__s__a_b", {"a": 3, "b": 7}, mcp=state)
             assert "tools/call" not in peer.methods
 
 
@@ -298,14 +315,15 @@ def test_search_withholds_a_reassigned_name_after_refresh(tmp_path: pathlib.Path
                 prompts=test_mcp_approval._recording(asked),
                 config=config_model.Config.model_validate({"mcp": {"tool_search_threshold": 1}}),
             )
-            assert toolset.tool_definitions(d)[-1].name == "mcp_tool_search"
-            d.dispatch("mcp_tool_search", {"query": "a_b"})
-            assert toolset.tool_definitions(d)[-1].name == "mcp__s__a_b"
+            state = mcp_search.State()
+            assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp_tool_search"
+            d.dispatch("mcp_tool_search", {"query": "a_b"}, mcp=state)
+            assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp__s__a_b"
             with pytest.raises(tool_errors.ToolError, match="no longer offers"):
-                d.dispatch("mcp__s__a_b", {})
+                d.dispatch("mcp__s__a_b", {}, mcp=state)
             with pytest.raises(tool_errors.ToolError, match="MCP tool not offered"):
-                d.dispatch("mcp__s__a_b", {})
-            assert toolset.tool_definitions(d)[-1].name == "mcp_tool_search"
+                d.dispatch("mcp__s__a_b", {}, mcp=state)
+            assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp_tool_search"
             assert len(asked) == peer.methods.count("tools/call") == 1
             assert peer.methods.count("tools/list") == 2
 
@@ -393,7 +411,7 @@ def test_selection_precedes_name_collisions_and_approval(
                 prompts=test_mcp_approval._recording(asked),
             )
             with pytest.raises(tool_errors.ToolError, match="did not advertise"):
-                dispatcher.dispatch("mcp__s__delete", {})
+                dispatcher.dispatch("mcp__s__delete", {}, mcp=harness_env.mcp_offer(dispatcher))
             assert not asked and "tools/call" not in peer.methods
             offered = [
                 t for t in toolset.tool_definitions(dispatcher) if t.name.startswith("mcp__")
@@ -401,7 +419,9 @@ def test_selection_precedes_name_collisions_and_approval(
             assert [t.name for t in offered] == ["mcp__s__read_file", "mcp__s__all"]
             assert offered[0].input_schema == schema
             assert not manager.skipped()
-            dispatcher.dispatch("mcp__s__read_file", {"path": "a.b"})
+            dispatcher.dispatch(
+                "mcp__s__read_file", {"path": "a.b"}, mcp=harness_env.mcp_offer(dispatcher)
+            )
             assert len(asked) == (1 if approve == "ask" else 0)
             (call,) = [m["params"] for m, _ in peer.seen if m["method"] == "tools/call"]
             assert (call["name"], call["arguments"]) == ("read.file", {"path": "a.b"})
@@ -938,26 +958,27 @@ def test_a_call_to_an_exited_server_does_not_follow_its_name_to_another_tool(
             mcp_manager=mgr,
             prompts=test_mcp_approval._recording(asked),
         )
-        assert toolset.tool_definitions(d)[-1].name == "mcp_tool_search"
-        d.dispatch("mcp_tool_search", {"query": "a_b"})
+        state = mcp_search.State()
+        assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp_tool_search"
+        d.dispatch("mcp_tool_search", {"query": "a_b"}, mcp=state)
         assert not asked and not calls.exists() and starts.read_text() == "1"
-        assert toolset.tool_definitions(d)[-1].name == "mcp__s__a_b"
-        assert d.dispatch("mcp__s__a_b", {}).to_wire()["content"][0]["text"] == "a.b"
+        assert toolset.tool_definitions(d, mcp=state)[-1].name == "mcp__s__a_b"
+        assert d.dispatch("mcp__s__a_b", {}, mcp=state).to_wire()["content"][0]["text"] == "a.b"
         srv = mgr._servers["s"]
         assert srv.proc is not None
         srv.proc.popen.wait(timeout=5)
-        d.dispatch("mcp_tool_search", {"query": "other"})
+        d.dispatch("mcp_tool_search", {"query": "other"}, mcp=state)
         assert len(asked) == 1 and starts.read_text() == "1"
         if select:
-            assert d.dispatch("mcp__s__a_b", {}).to_wire()["content"][0]["text"] == "a.b"
+            assert d.dispatch("mcp__s__a_b", {}, mcp=state).to_wire()["content"][0]["text"] == "a.b"
             assert not mgr.skipped()
         else:
             with pytest.raises(tool_errors.ToolError) as caught:
-                d.dispatch("mcp__s__a_b", {})
+                d.dispatch("mcp__s__a_b", {}, mcp=state)
             assert str(caught.value) == _MOVED
             with pytest.raises(tool_errors.ToolError, match="not offered"):
-                d.dispatch("mcp__s__a_b", {})
-            assert "mcp__s__a_b" not in {t.name for t in toolset.tool_definitions(d)}
+                d.dispatch("mcp__s__a_b", {}, mcp=state)
+            assert "mcp__s__a_b" not in {t.name for t in toolset.tool_definitions(d, mcp=state)}
         assert len(asked) == 2
     assert starts.read_text() == "2"
     assert calls.read_text().splitlines() == (["a.b", "a.b"] if select else ["a.b"])

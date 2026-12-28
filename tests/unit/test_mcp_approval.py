@@ -21,7 +21,7 @@ from agent6.config import model as config_model
 from agent6.harness import toolset
 from agent6.sessions import event_log, ipc_approvals
 from agent6.tools import dispatch, mcp_client, operator_prompts, tool_errors
-from tests import mcp_peer
+from tests import harness_env, mcp_peer
 from tests.unit.test_mcp_client import _fake_server_argv
 
 
@@ -75,7 +75,7 @@ def test_a_tool_call_is_asked_about_before_the_server_sees_it(tmp_path: pathlib.
             mcp_manager=mgr,
             prompts=_recording(asked),
         )
-        d.dispatch("mcp__fake__echo", {"text": "hello"})
+        d.dispatch("mcp__fake__echo", {"text": "hello"}, mcp=harness_env.mcp_offer(d))
     finally:
         mgr.close()
     assert len(asked) == 1
@@ -121,8 +121,8 @@ def test_only_the_invocation_can_skip_the_first_prompt_for_a_saved_allow(
                 mcp_manager=mgr,
                 prompts=operator_prompts.OperatorPrompts(approver=approve),
             )
-            d.dispatch("mcp__local__echo", {"text": "hello"})
-            d.dispatch("mcp__remote__add_numbers", {"b": 2, "a": 1})
+            d.dispatch("mcp__local__echo", {"text": "hello"}, mcp=harness_env.mcp_offer(d))
+            d.dispatch("mcp__remote__add_numbers", {"b": 2, "a": 1}, mcp=harness_env.mcp_offer(d))
             assert trace.read_text() == "start\necho\n"
             assert peer.methods.count("tools/call") == 1
             assert asked == (
@@ -156,13 +156,13 @@ def test_a_refusal_in_a_guarded_mode_never_prescribes_allow(
             prompts=operator_prompts.OperatorPrompts(approver=_deny),
         )
         with pytest.raises(tool_errors.ToolDeniedError, match=r"^mcp__fake__echo not approved$"):
-            d.dispatch("mcp__fake__echo", {})
+            d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
         assert "mcp__fake__echo" in d.available_tool_names()
         ipc_approvals.set_session_deny(tmp_path, "mcp.fake")
         assert "mcp__fake__echo" not in d.available_tool_names()
         assert not any(t.name.startswith("mcp__") for t in toolset.tool_definitions(d, mode=mode))
         with pytest.raises(tool_errors.ToolError, match="denied for this session"):
-            d.dispatch("mcp__fake__echo", {})
+            d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
         assert trace.read_text() == "start\n"
 
 
@@ -190,7 +190,7 @@ def test_dispatch_uses_the_approval_the_server_started_with(tmp_path: pathlib.Pa
         d = dispatch.ToolDispatcher(
             root=tmp_path, config=_cfg(approve="allow"), mcp_manager=mgr, prompts=_recording(asked)
         )
-        d.dispatch("mcp__fake__echo", {})
+        d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
     assert asked == [("Allow mcp__fake__echo: {}", "mcp.fake")]
 
 
@@ -299,20 +299,20 @@ def test_editor_calls_ask_and_withdraw_only_on_the_editor_scope(tmp_path: pathli
         )
         ipc_approvals.set_session_allow(tmp_path, "mcp.fake")
         ipc_approvals.set_session_deny(tmp_path, "mcp.editor.notes")
-        d.dispatch("mcp__notes__echo", {})
+        d.dispatch("mcp__notes__echo", {}, mcp=harness_env.mcp_offer(d))
         with pytest.raises(tool_errors.ToolError, match="did not advertise"):
-            d.dispatch("mcp__fake__forged", {})
+            d.dispatch("mcp__fake__forged", {}, mcp=harness_env.mcp_offer(d))
         assert not asked
-        d.dispatch("mcp__fake__echo", {})
+        d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
         assert asked == ["mcp.editor.fake"]
         ipc_approvals.set_session_deny(tmp_path, "mcp.fake")
         assert "mcp__fake__echo" in d.available_tool_names()
-        d.dispatch("mcp__fake__echo", {})
+        d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
         ipc_approvals.set_session_deny(tmp_path, "mcp.editor.fake")
         assert "mcp__fake__echo" not in d.available_tool_names()
         assert "mcp__notes__echo" in d.available_tool_names()
         with pytest.raises(tool_errors.ToolError, match="denied for this session"):
-            d.dispatch("mcp__fake__echo", {})
+            d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
         assert asked == ["mcp.editor.fake"]
     assert not d.mcp_descriptors()
     assert "fake" not in cfg.mcp.servers
@@ -334,7 +334,7 @@ def test_an_editor_refusal_does_not_prescribe_a_config_override(tmp_path: pathli
             prompts=operator_prompts.OperatorPrompts(approver=_deny),
         )
         with pytest.raises(tool_errors.ToolDeniedError, match="not approved") as refused:
-            d.dispatch("mcp__fake__echo", {})
+            d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
         assert "mcp.servers" not in str(refused.value)
 
 
@@ -414,7 +414,11 @@ def test_the_prompt_carries_the_arguments_in_full(tmp_path: pathlib.Path) -> Non
             prompts=operator_prompts.OperatorPrompts(approver=_capture),
         )
         with pytest.raises(tool_errors.ToolDeniedError):
-            d.dispatch("mcp__fake__echo", {"text": "x" * 500, "items": list(range(20))})
+            d.dispatch(
+                "mcp__fake__echo",
+                {"text": "x" * 500, "items": list(range(20))},
+                mcp=harness_env.mcp_offer(d),
+            )
     finally:
         mgr.close()
     assert len(seen) == 1
@@ -432,7 +436,7 @@ def test_a_denied_call_never_reaches_the_server(tmp_path: pathlib.Path) -> None:
             prompts=operator_prompts.OperatorPrompts(approver=_deny),
         )
         with pytest.raises(tool_errors.ToolDeniedError, match="approve"):
-            d.dispatch("mcp__fake__echo", {"text": "hello"})
+            d.dispatch("mcp__fake__echo", {"text": "hello"}, mcp=harness_env.mcp_offer(d))
     finally:
         mgr.close()
 
@@ -455,7 +459,7 @@ def test_approve_allow_is_the_standing_consent(tmp_path: pathlib.Path) -> None:
             mcp_manager=mgr,
             prompts=operator_prompts.OperatorPrompts(approver=_forbidden),
         )
-        assert d.dispatch("mcp__fake__echo", {"text": "hi"})
+        assert d.dispatch("mcp__fake__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d))
     finally:
         mgr.close()
 
@@ -483,7 +487,7 @@ def test_allowing_every_command_does_not_allow_a_server(tmp_path: pathlib.Path) 
     try:
         d = dispatch.ToolDispatcher(root=tmp_path, config=_cfg(), mcp_manager=mgr, prompts=prompts)
         with pytest.raises(tool_errors.ToolDeniedError):
-            d.dispatch("mcp__fake__echo", {"text": "hi"})
+            d.dispatch("mcp__fake__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d))
     finally:
         mgr.close()
 
@@ -596,12 +600,12 @@ def test_deny_all_for_a_server_refuses_the_next_call_not_just_the_listing(
             prompts=_recording(asked),
             session_dir=session_dir,
         )
-        d.dispatch("mcp__fake__echo", {"text": "hi"})
+        d.dispatch("mcp__fake__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d))
         assert len(asked) == 1
         ipc_approvals.set_session_deny(session_dir, "mcp.fake")
         assert "mcp__fake__echo" not in d.available_tool_names()
         with pytest.raises(tool_errors.ToolError, match="denied for this session"):
-            d.dispatch("mcp__fake__echo", {"text": "hi"})
+            d.dispatch("mcp__fake__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d))
         assert len(asked) == 1, "the operator was asked again after denying the scope"
     finally:
         mgr.close()
@@ -638,7 +642,9 @@ def test_denying_one_server_leaves_a_sibling_alone(tmp_path: pathlib.Path) -> No
         ipc_approvals.set_session_deny(session_dir, "mcp.fake")
         assert d.mcp_denied("fake") and not d.mcp_denied("other")
         assert "mcp__other__echo" in d.available_tool_names()
-        d.dispatch("mcp__other__echo", {"text": "hi"})  # the sibling still answers
+        d.dispatch(
+            "mcp__other__echo", {"text": "hi"}, mcp=harness_env.mcp_offer(d)
+        )  # the sibling still answers
     finally:
         mgr.close()
 
@@ -667,7 +673,7 @@ def test_a_huge_payload_prompts_with_a_head_and_a_full_file(tmp_path: pathlib.Pa
             session_dir=session_dir,
         )
         with pytest.raises(tool_errors.ToolDeniedError):
-            d.dispatch("mcp__fake__echo", {"text": big})
+            d.dispatch("mcp__fake__echo", {"text": big}, mcp=harness_env.mcp_offer(d))
     finally:
         mgr.close()
     assert len(seen) == 1

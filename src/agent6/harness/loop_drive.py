@@ -149,7 +149,7 @@ def drive_loop(  # noqa: PLR0911, PLR0912
             continue
         turn_state = loop_state.TurnState(number=turn, resp=got, assistant=assistant)
         # The marker outlives a death mid-dispatch, so a resume never runs these calls again.
-        loop_resume.mark_turn(harness, turn_state)
+        loop_resume.mark_turn(harness, state, turn_state)
         try:
             with waits.bind(state.idle_deadline):
                 result = loop_tools.turn_dispatch_tools(harness, state, turn_state, ctx)

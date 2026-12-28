@@ -42,18 +42,18 @@ def tool_definitions(
         policy: The command policy to judge by; None reads the live one.
         driver_config: The config with the driver in force, whose roles `parallel` describes; None
             takes the dispatcher's, which keeps the driver of the start.
-        mcp: The conversation's MCP state, or None for the bare dispatcher's.
+        mcp: The conversation's loads, which keep this offer for its calls; None lists the tools
+            of a first request.
         fixed_tools: The driver needs the full list to keep its worker.
 
     Returns:
         The tool definitions, with the mode's MCP tools appended.
     """
     catalog = dispatcher.mcp_descriptors(mode)
-    mcp = mcp or dispatcher.mcp
     config = driver_config or dispatcher.config
     threshold = config.mcp.tool_search_threshold if len(catalog) and not fixed_tools else 0
-    offer = mcp.prepare(catalog, threshold)
-    available = set(dispatcher.available_tool_names(policy, mcp=offer))
+    offer = (mcp or mcp_search.State()).prepare(catalog, threshold)
+    available = set(dispatcher.available_tool_names(policy))
     surface = tools_schema.mode_tools(mode)
     descriptions = {
         tools_schema.MCPSearchInput.TOOL_NAME: offer.description(),
@@ -93,6 +93,7 @@ def tool_definitions(
             (cls in CHILD_TOOLS and not dispatcher.parallel_available())
             or (cls is tools_schema.MergeChildInput and not dispatcher.merge_child_available())
             or (cls is tools_schema.AnswerChildInput and not dispatcher.answer_child_available())
+            or (cls is tools_schema.MCPSearchInput and not offer.searchable)
         ):
             continue
         description = descriptions.get(cls.TOOL_NAME, cls.TOOL_DESCRIPTION).replace(
@@ -101,8 +102,6 @@ def tool_definitions(
         )
         if cls is tools_schema.ListFindingsInput and dispatcher.session_id:
             description = description.replace("steer ID", f"steer {dispatcher.session_id}")
-        if cls is tools_schema.MCPSearchInput and not offer.searchable:
-            continue
         if cls is tools_schema.ParallelInput:
             description = parallel_description(
                 config,

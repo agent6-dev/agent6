@@ -223,6 +223,7 @@ def test_a_headless_ask_with_no_commands_waits_for_an_mcp_answer_unless_away_ans
     from agent6.app import frontend
     from agent6.sessions import ipc
     from agent6.tools import dispatch, tool_errors
+    from tests import harness_env
     from tests.unit import test_mcp_approval, test_mcp_client
 
     monkeypatch.setenv("AGENT6_DETACHED_AWAY", away)
@@ -265,10 +266,10 @@ def test_a_headless_ask_with_no_commands_waits_for_an_mcp_answer_unless_away_ans
         )
         if away == "deny":
             with pytest.raises(tool_errors.ToolDeniedError, match="not approved"):
-                d.dispatch("mcp__fake__echo", {})
+                d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
             assert trace.read_text() == "start\n"
         else:
-            d.dispatch("mcp__fake__echo", {})
+            d.dispatch("mcp__fake__echo", {}, mcp=harness_env.mcp_offer(d))
             assert trace.read_text() == "start\necho\n"
     assert waits == ([tmp_path] if away in ("", "wait") else [])
 

@@ -24,6 +24,7 @@ from agent6.config import model as config_model
 from agent6.sandbox import jail, jail_launcher, jail_network
 from agent6.tools import dispatch, results
 from agent6.tools import policy as tools_policy
+from tests import harness_env
 
 pytestmark = pytest.mark.needs_namespaces
 
@@ -525,9 +526,19 @@ def test_an_mcp_server_reaches_the_dev_server_only_on_the_private_network(
         )
         d.dispatch("run_command", {"argv": ["/usr/bin/python3", "-c", serve], "background": True})
         time.sleep(2.0)
-        dev = str(d.dispatch("mcp__browser__load", {"url": f"http://127.0.0.1:{port}/"}).to_wire())
+        dev = str(
+            d.dispatch(
+                "mcp__browser__load",
+                {"url": f"http://127.0.0.1:{port}/"},
+                mcp=harness_env.mcp_offer(d),
+            ).to_wire()
+        )
         host = str(
-            d.dispatch("mcp__browser__load", {"url": f"http://127.0.0.1:{host_port}/"}).to_wire()
+            d.dispatch(
+                "mcp__browser__load",
+                {"url": f"http://127.0.0.1:{host_port}/"},
+                mcp=harness_env.mcp_offer(d),
+            ).to_wire()
         )
         assert ("HTTP 200" in dev) is sees_dev_server, f"{server_network}: dev server -> {dev}"
         assert ("HTTP 200" in host) is sees_host, f"{server_network}: host listener -> {host}"

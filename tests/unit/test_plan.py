@@ -704,7 +704,7 @@ def test_the_mode_offers_and_dispatches_only_selected_mcp_tools(
         with pytest.raises(tool_errors.ToolError, match="did not advertise"):
             d.dispatch("mcp__fake__echo", {})
         assert not asked
-        result = d.dispatch("mcp__fake__shout", {"text": "ok"})
+        result = d.dispatch("mcp__fake__shout", {"text": "ok"}, mcp=harness_env.mcp_offer(d))
         assert result.to_wire() == {"content": [{"type": "text", "text": "OK"}]}
         assert asked == [('Allow mcp__fake__shout: {"text": "ok"}', "mcp.fake")]
 

@@ -321,5 +321,6 @@ def test_no_search_in_a_bounded_conversation(
             state = loop_state.LoopState(original_task="sum", tool_calls=0)
             tools = loop_drive.turn_rules(wf, state, "system")
             assert not any(t.name.startswith("mcp_") for t in tools)
-            with pytest.raises(tool_errors.ToolError, match="not available"):
-                d.dispatch(_SEARCH, {"query": _NAME})
+            refusal = "MCP tool not offered" if mode == "run" else f"not available in {mode} mode"
+            with pytest.raises(tool_errors.ToolError, match=refusal):
+                d.dispatch(_SEARCH, {"query": _NAME}, mcp=state.mcp)
