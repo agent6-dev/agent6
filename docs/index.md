@@ -1,16 +1,19 @@
 ---
 title: agent6
 hide:
+  - navigation
   - toc
 ---
 
+<nav class="a6-links" aria-label="Project links" markdown>
+[Docs](usage.md)
+[GitHub](https://github.com/agent6-dev/agent6)
+[PyPI](https://pypi.org/project/agent6/)
+</nav>
+
 <div class="a6-hero" markdown>
 
-# agent6
-
-<p class="a6-tagline">A coding agent you can walk away from.</p>
-
-</div>
+# A coding agent you can walk away from.
 
 Context switching is hard, and so is sitting through a long run to answer the next prompt.
 I built agent6 so I can hand off a task and leave.
@@ -23,6 +26,8 @@ uv tool install agent6
 ```
 
 [Installation](installation.md) lists the requirements and the other ways to install.
+
+</div>
 
 <video controls muted playsinline preload="metadata" class="no-lightbox"
        poster="screenshots/out/web-workflow.png">

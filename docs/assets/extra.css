@@ -67,24 +67,145 @@
   text-underline-offset: 2px;
 }
 
-.a6-hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 0.4rem;
-  padding: 1rem 0 0.5rem;
+/* The home page: its article starts with nav.a6-links. Instant navigation keeps one header for every page, so :has() finds the page. */
+body:has(.a6-links) {
+  --a6-links-width: 9.6rem;
+  --a6-hero-bg: light-dark(#e8f0fc, #151d2b);
+  --a6-cyan: light-dark(#0b7f93, #02dbeb);
+  @media (width < 30em) {
+    --a6-links-width: 8.6rem;
+  }
+
+  /* The header keeps the mark, the name and the theme switch. */
+  .md-header__button:is([for="__drawer"], [data-md-component="drawer"], [for="__search"], [data-md-component="search-toggle"]),
+  .md-search,
+  .md-header__source,
+  .md-header__topic + .md-header__topic {
+    display: none;
+  }
+  .md-header__button.md-logo {
+    display: inline-block;
+  }
+  .md-header__topic:first-child {
+    z-index: 0;
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  /* The theme switch stands left of the links, which end at the article's edge. */
+  .md-header__option {
+    margin-inline: auto calc(var(--a6-links-width) + 0.6rem);
+  }
+  @media (width < 24em) {
+    .md-header__title {
+      display: none;
+    }
+  }
+
+  /* The opening's band starts under the header. */
+  .md-main__inner {
+    margin-top: 0;
+  }
+  .md-content__inner {
+    padding-top: 0;
+    &::before {
+      display: none;
+    }
+  }
+  .md-content__inner h2 {
+    margin: 4.4rem 0 0.6em;
+    border-top: 0;
+    padding-top: 0;
+    font-size: 1.9em;
+    letter-spacing: -0.015em;
+  }
 }
-.a6-hero h1 {
+
+/* The links stand in the header's row, above the article that holds them. */
+.a6-links {
+  position: sticky;
+  top: calc(2.4rem + 1px);
+  z-index: 5;
+  height: 0;
+  > p {
+    position: absolute;
+    inset: auto 0 1px auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: var(--a6-links-width);
+    height: 2.4rem;
+    margin: 0;
+  }
+  @media print {
+    display: none;
+  }
+}
+.md-content__inner nav.a6-links > p > a[href] {
+  padding-block: 0.4rem;
   color: var(--md-default-fg-color);
-  margin: 0;
-  letter-spacing: -0.02em;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.6;
+  text-decoration: none;
+  transition: none;
+  &:is(:hover, :focus-visible) {
+    color: var(--md-accent-fg-color);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--md-accent-fg-color);
+    outline-offset: 2px;
+  }
 }
-.a6-hero .a6-tagline {
-  margin: 0;
-  font-size: 1.05rem;
-  color: var(--md-default-fg-color--light);
-  max-width: 42rem;
+
+/* The opening's band spans the window: a shadow of its colour, cut to the band's height. */
+.md-content__inner .a6-hero {
+  margin-bottom: 2.4rem;
+  padding: 3.4rem 0 2.6rem;
+  background-color: var(--a6-hero-bg);
+  box-shadow: 0 0 0 100vmax var(--a6-hero-bg);
+  clip-path: inset(0 -100vmax);
+  h1 {
+    max-width: 15em;
+    margin: 0 0 0.5em;
+    color: var(--md-default-fg-color);
+    font-size: clamp(1.9rem, 1.2rem + 2.6vw, 3rem);
+    letter-spacing: -0.025em;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+  .headerlink {
+    display: none;
+  }
+  > p {
+    max-width: 37rem;
+  }
+  > h1 + p {
+    font-size: 1.2em;
+    line-height: 1.6;
+  }
+  .highlight {
+    width: fit-content;
+    max-width: 100%;
+    margin: 1.6em 0 0.9em;
+  }
+  .highlight pre > code {
+    padding-inline-end: 3.2em;
+    border-color: var(--md-primary-fg-color);
+    background-color: var(--a6-surface);
+    font-size: 0.8rem;
+  }
+  .highlight code > span:first-child::before {
+    color: var(--a6-cyan);
+    content: "$ ";
+  }
+  .md-code__button {
+    color: var(--md-primary-fg-color);
+    transition: none;
+    &:is(:hover, .focus-visible) {
+      color: var(--md-accent-fg-color);
+    }
+  }
 }
 
 /* Zensical replaces the drawer label with a button when scripts run. */
@@ -205,8 +326,10 @@
   margin: 0 calc(var(--a6-grid-edge) + 0.8rem) 1.2rem;
   padding: 0;
   overflow: visible;
-  @media (width >= 76.25em) {
-    margin-inline-start: calc(var(--a6-grid-edge) + 12.1rem + 1.2rem);
+  .md-main:has(.md-sidebar--primary:not([hidden])) + .md-footer > & {
+    @media (width >= 76.25em) {
+      margin-inline-start: calc(var(--a6-grid-edge) + 12.1rem + 1.2rem);
+    }
   }
   .md-main:has(.md-sidebar--secondary:not([hidden])) + .md-footer > & {
     @media (width >= 60em) {
