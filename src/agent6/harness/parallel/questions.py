@@ -167,7 +167,7 @@ def answer(
     dispatcher: parallel_dispatch.ParallelDispatcher,
     task: admission.OpenDispatch,
     started: child_records.StartedChild,
-    question: str,
+    question_id: str,
     answers: tuple[str, ...],
 ) -> bool:
     """Write the model's answers to a pending question of a running child.
@@ -179,7 +179,7 @@ def answer(
         dispatcher: The run's dispatcher.
         task: The child's dispatch.
         started: The child.
-        question: The question's id.
+        question_id: The id of the pending set of questions.
         answers: One answer per question of the set, in order.
 
     Returns:
@@ -195,23 +195,23 @@ def answer(
         for asked in unanswered(dispatcher, task, started)
         if directory is not None and not _answered_by_this_run(directory, asked.id)
     ]
-    prompt = next((asked for asked in pending if asked.id == question), None)
+    prompt = next((asked for asked in pending if asked.id == question_id), None)
     if prompt is None or directory is None:
         others = ", ".join(asked.id for asked in pending)
-        named = f" '{question}'; pending: {others}" if pending else ""
+        named = f" '{question_id}'; pending: {others}" if pending else ""
         raise tool_errors.ToolError(f"child {child} has no pending question{named}.")
     if len(answers) != len(prompt.questions):
         raise tool_errors.ToolError(
-            f"{question} has {grammar.plural(len(prompt.questions), 'question')};"
+            f"{question_id} has {grammar.plural(len(prompt.questions), 'question')};"
             f" {grammar.plural(len(answers), 'answer')} given."
         )
-    return ipc_questions.write_parent_answers(directory, question, answers)
+    return ipc_questions.write_parent_answers(directory, question_id, answers)
 
 
-def _answered_by_this_run(directory: pathlib.Path, question: str) -> bool:
+def _answered_by_this_run(directory: pathlib.Path, question_id: str) -> bool:
     """Return whether the run's own answer to the question waits on disk for the child."""
     try:
-        reply = ipc_questions.peek_question_reply(directory, question)
+        reply = ipc_questions.peek_question_reply(directory, question_id)
     except ValueError:
         return True  # An id that names no file is nobody's to answer.
     return reply is not None and reply.answered_by == ipc_questions.PARENT

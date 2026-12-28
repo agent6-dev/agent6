@@ -34,6 +34,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - `parallel`, `review.reviewers[].model` and `harness.parallel.judges` take roles you add.
   Each attempt uses its role's `verify` setting.
 - `harness.parallel.parent_answers = true` lets the parent's model answer a child's questions with `answer_child`.
+  `answer_child` takes `question_id` and returns it with `child` and `status`.
   You can still answer first, and only you can approve a call.
   The default is `false`.
 - `agent6 answer ID --approval APPROVAL_ID TEXT` answers only the named approval while it remains open.

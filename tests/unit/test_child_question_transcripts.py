@@ -114,7 +114,7 @@ def test_the_parents_transcript_holds_the_question_the_call_and_the_answer(beate
     said = "already answered from another surface" if beaten else "answered"
     rows = [
         {**activity, "activity": "asked"},
-        _call(3, "answer_child", {"id": CHILD, "question": "question-2", "answers": ["8080"]}),
+        _call(3, "answer_child", {"id": CHILD, "question_id": "question-2", "answers": ["8080"]}),
         _result(3, "answer_child", f"child {CHILD} question-2: {said}"),
         {**activity, "activity": "answered"},
     ]

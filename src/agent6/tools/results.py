@@ -820,25 +820,25 @@ class ChildAnswerResult(ToolResult):
 
     Attributes:
         child: The child's session id.
-        question: The question's id.
+        question_id: The id of the pending set of questions.
         answered: Whether this call's answer was written; False when another surface's
             answer was there first.
     """
 
     child: str
-    question: str
+    question_id: str
     answered: bool
 
     def to_wire(self) -> dict[str, Any]:
         """Return the wire dict."""
         status = "answered" if self.answered else "answered_elsewhere"
-        return {"child": self.child, "question": self.question, "status": status}
+        return {"child": self.child, "question_id": self.question_id, "status": status}
 
     @override
     def summary(self) -> str:
         """Return the one-line summary."""
         how = "answered" if self.answered else ipc.ANSWERED_ELSEWHERE
-        return f"child {self.child} {self.question}: {how}"
+        return f"child {self.child} {self.question_id}: {how}"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

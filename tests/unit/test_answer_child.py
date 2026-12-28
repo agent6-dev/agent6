@@ -27,7 +27,7 @@ _DESCRIPTION = (
     "Answer a question a child asked with `ask_user`: one answer per question, in order."
     " The child reads the answer as its parent's. The operator can answer too; the first"
     " answer stands. A `read_background` wait also ends when a child asks a question."
-    " Returns {child, question, status: answered | answered_elsewhere}."
+    " Returns {child, question_id, status: answered | answered_elsewhere}."
 )
 
 
@@ -57,7 +57,7 @@ def _refusal(tools: dispatch.ToolDispatcher, call: dict[str, Any]) -> str:
     return str(refused.value)
 
 
-_CALL = {"id": "run-p1-l1", "question": "question-1", "answers": ["8080"]}
+_CALL = {"id": "run-p1-l1", "question_id": "question-1", "answers": ["8080"]}
 
 
 def test_the_tool_is_offered_only_to_a_run_that_answers_its_children(
@@ -100,7 +100,7 @@ def test_the_tools_text_and_schema_are_the_decided_ones(
         "additionalProperties": False,
         "properties": {
             "id": {"minLength": 1, "type": "string"},
-            "question": {"minLength": 1, "type": "string"},
+            "question_id": {"minLength": 1, "type": "string"},
             "answers": {
                 "items": {"maxLength": 20000, "minLength": 1, "type": "string"},
                 "maxItems": 8,
@@ -108,7 +108,7 @@ def test_the_tools_text_and_schema_are_the_decided_ones(
                 "type": "array",
             },
         },
-        "required": ["id", "question", "answers"],
+        "required": ["id", "question_id", "answers"],
         "type": "object",
     }
 
@@ -166,8 +166,9 @@ def test_the_key_off_leaves_the_tool_list_as_it_was(
         ({**_CALL, "answers": ["a"] * 9}, "answers"),
         ({**_CALL, "answers": ["a" * 20_001]}, "answers"),
         ({**_CALL, "id": ""}, "id"),
-        ({**_CALL, "question": ""}, "question"),
-        ({"id": "run-p1-l1", "answers": ["a"]}, "question"),
+        ({**_CALL, "question_id": ""}, "question_id"),
+        ({"id": "run-p1-l1", "answers": ["a"]}, "question_id"),
+        ({**_CALL, "question": "question-1"}, "question:"),
     ],
 )
 def test_arguments_that_break_the_schema_are_refused_in_its_words(
@@ -188,16 +189,16 @@ def _answering(
     return dispatcher, children, sid, directory
 
 
-def _file(directory: pathlib.Path, question: str = "question-1") -> str | None:
-    path = directory / "questions" / f"{question}.answer"
+def _file(directory: pathlib.Path, question_id: str = "question-1") -> str | None:
+    path = directory / "questions" / f"{question_id}.answer"
     return path.read_text(encoding="utf-8") if path.exists() else None
 
 
 def _refused(
-    dispatcher: parallel_dispatch.ParallelDispatcher, child: str, question: str, *answers: str
+    dispatcher: parallel_dispatch.ParallelDispatcher, child: str, question_id: str, *answers: str
 ) -> str:
     with pytest.raises(tool_errors.ToolError) as refused:
-        child_work.answer(dispatcher, child, question, answers or ("8080", "here"))
+        child_work.answer(dispatcher, child, question_id, answers or ("8080", "here"))
     return str(refused.value)
 
 
@@ -261,11 +262,11 @@ def test_a_child_that_has_ended_is_written_nothing(tmp_path: pathlib.Path) -> No
 
 
 @pytest.mark.parametrize(
-    "question",
+    "question_id",
     ["approval-ab12cd34-1", "question-9", "../../root/questions/question-1", "question-1/../x"],
 )
 def test_only_a_pending_question_of_the_child_is_answered(
-    tmp_path: pathlib.Path, question: str
+    tmp_path: pathlib.Path, question_id: str
 ) -> None:
     """An approval's id, an unknown id and a path all read as no pending question."""
     dispatcher, _children, sid, directory = _answering(tmp_path)
@@ -278,8 +279,8 @@ def test_only_a_pending_question_of_the_child_is_answered(
     }
     asked._journal(dispatcher, sid, asked._question(2, wait=False), approval)
     before = sorted(p.name for p in directory.parent.rglob("*") if p.is_file())
-    assert _refused(dispatcher, sid, question) == (
-        f"child {sid} has no pending question '{question}'; pending: question-1, question-2."
+    assert _refused(dispatcher, sid, question_id) == (
+        f"child {sid} has no pending question '{question_id}'; pending: question-1, question-2."
     )
     assert sorted(p.name for p in directory.parent.rglob("*") if p.is_file()) == before
     assert not (directory / "approvals").exists()
@@ -362,21 +363,21 @@ def test_the_tool_returns_the_outcome_and_journals_only_its_own_call(
         source="model",
     ).children
     asked._ask(tmp_path, child, asked._question(), asked._question(2, wait=False))
-    call = {"id": child, "question": "question-1", "answers": ["8080", "here"]}
+    call = {"id": child, "question_id": "question-1", "answers": ["8080", "here"]}
     try:
         first = wf.dispatcher.dispatch("answer_child", call)
         assert ipc_questions.write_question_answers(tmp_path / child, "question-2", ["a", "b"])
         second = wf.dispatcher.dispatch(
-            "answer_child", {**call, "question": "question-2", "answers": ["c", "d"]}
+            "answer_child", {**call, "question_id": "question-2", "answers": ["c", "d"]}
         )
     finally:
         wf.parallel.close(3)
         wf.dispatcher.close()
-    assert first.to_wire() == {"child": child, "question": "question-1", "status": "answered"}
+    assert first.to_wire() == {"child": child, "question_id": "question-1", "status": "answered"}
     assert first.summary() == f"child {child} question-1: answered"
     assert second.to_wire() == {
         "child": child,
-        "question": "question-2",
+        "question_id": "question-2",
         "status": "answered_elsewhere",
     }
     assert second.summary() == (f"child {child} question-2: already answered from another surface")

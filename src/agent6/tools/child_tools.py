@@ -102,7 +102,7 @@ class Children(Protocol):
         """Request a child's merge at the next boundary; a refusal raises."""
         ...
 
-    def answer(self, child: str, question: str, answers: tuple[str, ...]) -> bool:
+    def answer(self, child: str, question_id: str, answers: tuple[str, ...]) -> bool:
         """Answer a child's pending question; False when another answer stands; a refusal raises."""
         ...
 
@@ -240,7 +240,7 @@ def steer_child(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.Steer
 def answer_child(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.ChildAnswerResult:
     """Answer a question a child of the run asked with `ask_user`, through the loop.
 
-    The arguments name the child, the question and the answers: the harness marks the answer
+    The arguments name the child, the question id and the answers: the harness marks the answer
     as the parent's, and nothing here can mark it as the operator's.
 
     Args:
@@ -248,7 +248,7 @@ def answer_child(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.Chil
         raw: The model's arguments.
 
     Returns:
-        The child, the question, and whether this answer or another surface's stands.
+        The child, the question id, and whether this answer or another surface's stands.
 
     Raises:
         ToolError: The loop holds no children, or the child has no such pending question.
@@ -256,8 +256,8 @@ def answer_child(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.Chil
     request = schema.AnswerChildInput.model_validate(raw)
     if ctx.children is None:
         raise tool_errors.ToolError("not available (no child dispatcher in this front-end)")
-    written = ctx.children.answer(request.id, request.question, request.answers)
-    return results.ChildAnswerResult(request.id, request.question, answered=written)
+    written = ctx.children.answer(request.id, request.question_id, request.answers)
+    return results.ChildAnswerResult(request.id, request.question_id, answered=written)
 
 
 def merge_child(ctx: dispatch.ToolContext, raw: dict[str, Any]) -> results.RawResult:

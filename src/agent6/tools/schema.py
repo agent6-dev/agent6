@@ -434,11 +434,11 @@ class AnswerChildInput(_ToolInput):
         "Answer a question a child asked with `ask_user`: one answer per question, in order."
         " The child reads the answer as its parent's. The operator can answer too; the first"
         " answer stands. A `read_background` wait also ends when a child asks a question."
-        " Returns {child, question, status: answered | answered_elsewhere}."
+        " Returns {child, question_id, status: answered | answered_elsewhere}."
     )
 
     id: str = pydantic.Field(min_length=1)
-    question: str = pydantic.Field(min_length=1)
+    question_id: str = pydantic.Field(min_length=1)
     answers: tuple[
         Annotated[str, pydantic.StringConstraints(min_length=1, max_length=20_000)], ...
     ] = pydantic.Field(min_length=1, max_length=8)

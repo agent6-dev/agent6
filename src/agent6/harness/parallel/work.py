@@ -340,7 +340,7 @@ def steer(dispatcher: parallel_dispatch.ParallelDispatcher, child: str, text: st
 def answer(
     dispatcher: parallel_dispatch.ParallelDispatcher,
     child: str,
-    question: str,
+    question_id: str,
     answers: tuple[str, ...],
 ) -> bool:
     """Answer a pending question of one of this run's children that has not ended.
@@ -348,7 +348,7 @@ def answer(
     Args:
         dispatcher: The run's dispatcher.
         child: The child's session id, one of the run's own dispatch records.
-        question: The question's id.
+        question_id: The id of the pending set of questions.
         answers: One answer per question of the set, in order.
 
     Returns:
@@ -369,7 +369,7 @@ def answer(
         None,
     )
     if found is not None:
-        return child_questions.answer(dispatcher, *found, question, answers)
+        return child_questions.answer(dispatcher, *found, question_id, answers)
     known = next((line for line in roster(dispatcher) if line.id == child), None)
     if known is None:
         raise tool_errors.ToolError(
@@ -468,12 +468,12 @@ class ChildWork:
             )
         return steer(dispatcher, child, text)
 
-    def answer(self, child: str, question: str, answers: tuple[str, ...]) -> bool:
+    def answer(self, child: str, question_id: str, answers: tuple[str, ...]) -> bool:
         """Answer a child's pending question for the model's `answer_child` call.
 
         Args:
             child: The child's session id.
-            question: The question's id.
+            question_id: The id of the pending set of questions.
             answers: One answer per question of the set, in order.
 
         Returns:
@@ -487,7 +487,7 @@ class ChildWork:
                 f"no child {child} in this run; read_background with no id lists this run's"
                 " children."
             )
-        return answer(dispatcher, child, question, answers)
+        return answer(dispatcher, child, question_id, answers)
 
     def merge(self, child: str) -> str:
         """Request a child's merge at the next boundary.

@@ -28,12 +28,12 @@
     "required": [
       "answers",
       "id",
-      "question"
+      "question_id"
     ],
     "properties": {
       "answers": "array[string]",
       "id": "string",
-      "question": "string"
+      "question_id": "string"
     }
   },
   {

@@ -714,19 +714,21 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
             return [("parallel", {"task": "CHILD: ask before writing"})]
         told = "\n".join(_text(m) for m in body["messages"] if m["role"] == "user")
         answered = {
-            json.loads(call["function"]["arguments"])["question"]
+            json.loads(call["function"]["arguments"])["question_id"]
             for message in body["messages"]
             if message["role"] == "assistant"
             for call in message.get("tool_calls") or ()
             if call["function"]["name"] == "answer_child"
         }
-        for question, answers in (("question-1", ["8080"]), ("question-2", ["yes"])):
-            if f"child {child} asked {question} and " in told and question not in answered:
+        for question_id, answers in (("question-1", ["8080"]), ("question-2", ["yes"])):
+            if f"child {child} asked {question_id} and " in told and question_id not in answered:
                 listed.extend(
                     (s.asker, s.prompt.id, s.status(), s.note)
                     for s in questions.open_sets(repo, questions.Folds())
                 )
-                return [("answer_child", {"id": child, "question": question, "answers": answers})]
+                return [
+                    ("answer_child", {"id": child, "question_id": question_id, "answers": answers})
+                ]
         if f"child {child} finished" in told:
             return [
                 ("update_task", {"id": "0002", "status": "passed"}),
@@ -801,11 +803,11 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
     results = [
         json.loads(_text(m))
         for m in parents[-1]["messages"]
-        if m["role"] == "tool" and '"question"' in _text(m)
+        if m["role"] == "tool" and '"question_id"' in _text(m)
     ]
     assert results == [
-        {"child": child_id, "question": "question-1", "status": "answered"},
-        {"child": child_id, "question": "question-2", "status": "answered"},
+        {"child": child_id, "question_id": "question-1", "status": "answered"},
+        {"child": child_id, "question_id": "question-2", "status": "answered"},
     ]
     rows = [json.loads(line) for line in (session_dir / "logs.jsonl").read_text().splitlines()]
     activity = [
@@ -820,18 +822,18 @@ def test_a_parents_model_answers_its_childs_waiting_and_queued_questions(
         ("asked", "question-2"),
     ]
     # Each question is journaled as asked before the model's answer to it, and answered after.
-    for question in ("question-1", "question-2"):
+    for question_id in ("question-1", "question-2"):
         order = [
             row["type"] if row["type"] == "tool.call" else row["activity"]
             for row in rows
-            if (row["type"] == "parallel.child_activity" and row.get("detail") == question)
+            if (row["type"] == "parallel.child_activity" and row.get("detail") == question_id)
             or (
                 row["type"] == "tool.call"
                 and row["name"] == "answer_child"
-                and row["args_preview"]["question"] == question
+                and row["args_preview"]["question_id"] == question_id
             )
         ]
-        assert order == ["asked", "tool.call", "answered"], question
+        assert order == ["asked", "tool.call", "answered"], question_id
     # No operator was asked: the parent journals no prompt of its own.
     assert not [row for row in rows if row["type"] in ("question.prompt", "approval.prompt")]
 
@@ -941,7 +943,7 @@ def test_the_waiting_hook_fires_once_from_the_session_that_asks_the_operator(
             ]
         called = json.dumps([m for m in body["messages"] if m["role"] == "assistant"])
         if f"child {child} asked question-1 and " in told and "answer_child" not in called:
-            return [("answer_child", {"id": child, "question": "question-1", "answers": ["80"]})]
+            return [("answer_child", {"id": child, "question_id": "question-1", "answers": ["80"]})]
         return [("read_background", {"wait_s": 10})]
 
     hook = (
