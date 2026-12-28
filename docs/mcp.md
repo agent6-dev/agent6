@@ -18,7 +18,7 @@ agent6 mcp remove files
 
 ## Sign in to a server
 
-For a configured stdio server, `agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE` sets one [private environment variable](security.md#mcp-replies); `agent6 config unset --secret mcp.servers.NAME.env.VARIABLE` removes it.
+For a configured stdio server, `agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE` sets one [private environment variable](security.md#mcp); `agent6 config unset --secret mcp.servers.NAME.env.VARIABLE` removes it.
 `agent6 mcp list` and a successful `agent6 check mcp` show the variable names only.
 
 A `url` MCP server that answers `401` takes a sign-in in place of `token_env`:
@@ -37,7 +37,7 @@ agent6 connect mcp.tracker --logout     # revoke at the sign-in service, then de
 - A run never signs in: without a usable sign-in, a server is skipped at start, or its call fails, with `needs a sign-in: run agent6 connect mcp.<name>`.
 - `agent6 mcp list` shows the stored sign-in without dialling: `signed in (expires in 42min, refreshes)`, or `sign-in expired` when it holds no refresh token.
   `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
-- What a sign-in dials, and where the tokens live: [MCP sign-in](security.md#mcp-sign-in).
+- What a sign-in dials, and where the tokens live: [MCP](security.md#mcp).
 
 ## Confine a spawned server
 
@@ -70,7 +70,7 @@ For each rejected editor entry or failed server start, agent6 records `mcp.serve
 The run continues even if no server starts.
 A request for elicitation, sampling or roots fails: agent6 supplies none of these inputs.
 A run journals one `mcp.tools_skipped` event per server; every surface names the first 20 skipped tools of a server with the reason and counts the rest.
-`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way ([the rule](security.md#sandbox)).
+`agent6 check mcp` probes under the run's sandbox with the repository bound read-only and skips a server it cannot hold that way.
 
 ## Serve agent6 over MCP
 

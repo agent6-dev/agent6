@@ -163,7 +163,7 @@ Start a machine on the State machines page and watch the current state stream, a
 - **regex**, at that box and at each revision box here and in **Compare**, reads the text as a Perl-compatible pattern, as `git grep -P` does.
 - a markdown file opens rendered in a sandboxed frame, with any raw HTML shown as its source; **Source** shows the text; **Show ignored** lists the files every exclude rule hides, badged `I`
 - an HTML file opens as **Source**; **Preview** shows it in a sandboxed frame, with repository CSS and images at the listed revision
-- HTML scripts are off by default; previews need HTTPS or localhost and refuse direct tabs ([preview containment](security.md#preview-containment))
+- HTML scripts are off by default; previews need HTTPS or localhost and refuse direct tabs ([preview containment](security.md#web-ui))
 - **Run scripts…** asks each time the page opens; a page with scripts can read every file under its folder and send them to any server through WebRTC; for a page at the top of the repository that is every file Files shows
 - a working-tree HTML form can submit answers with `<form method="post">` and no `action`
 - **Answer pages:** an answer page is one form, since a Send writes the file whole

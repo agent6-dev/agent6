@@ -366,7 +366,7 @@ agent6 config fill [--force]                         # write the defaults + glob
 ```
 
 See [workspace state transfer](usage.md#carry-your-state-with-the-workspace) for pack contents and conflict handling.
-See [repo memory](security.md#file-access) for the distinction between facts and rules.
+See [repo memory](security.md#file-access) for what a hostile write can do.
 `agent6 connect mcp.NAME` [signs in to a `url` MCP server](mcp.md#sign-in-to-a-server).
 
 ## Commands inside a dev container
@@ -428,7 +428,7 @@ rustup target add "$target"
 AGENT6_JAIL_TARGET="$target" uv sync --reinstall-package agent6
 ```
 
-See the [installation trust boundary](security.md#container-transport-boundary).
+See the [installation trust boundary](security.md#containers).
 
 ### agent6 inside the container
 

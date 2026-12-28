@@ -184,7 +184,7 @@ Each `reviewers` entry has these fields:
 
 ## `[sandbox]`
 
-For the controls each isolation level enforces, see [Effective controls](security.md#effective-controls) and [Network](security.md#network).
+For the controls each isolation level enforces, see [Sandbox](security.md#sandbox) and [Network](security.md#network).
 
 <!-- config-table: sandbox -->
 

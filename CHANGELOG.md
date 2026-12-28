@@ -61,7 +61,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - On the web, **regex** searches files and revisions with Perl-compatible patterns under `git.backend = "git"`.
 - On the web Git page, `?path=<path>` opens a file's diff in a commit, a comparison or the working tree.
 - `agent6_docs` serves the [glossary](docs/glossary.md) and [decision log](DECISIONS.md).
-- The [sandbox proofs page](docs/sandbox/proofs.md) states what the launcher guarantees when it plans a jail and what the proofs assume.
+- The [security page](docs/security.md#the-launchers-rules) states what the launcher guarantees when it plans a jail and what the proofs assume.
 
 ### Changed
 

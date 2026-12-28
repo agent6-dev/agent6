@@ -94,7 +94,7 @@ _NON_TOOL_SPANS = {
 def test_security_docs_name_the_data_argument_exceptions() -> None:
     """The direct-spawn rule names both model-data exceptions and the checkpoint's stdin."""
     doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
-    allowlist = doc.split("## Host-side subprocess allowlist", 1)[1].split("## Skills", 1)[0]
+    allowlist = doc.split("## Host-side subprocess allowlist", 1)[1].split("\n## ", 1)[0]
     assert "Two data arguments are the exceptions" in allowlist
     assert "no stdin mode" in allowlist
     assert "one data argument after `--`" in allowlist
@@ -115,24 +115,24 @@ def test_security_docs_scope_escalation_and_install_claims_to_confined_levels() 
 def test_security_docs_explain_the_visible_name_check_with_ech() -> None:
     """A listed host still needs a matching visible TLS name."""
     doc = (REPO / "docs/security.md").read_text(encoding="utf-8")
-    proxy = doc.split("### The listed-hosts proxy")[1].split("## Ingress")[0]
-    assert "visible TLS server name" in proxy
-    assert "Encrypted Client Hello (ECH)" in proxy
-    assert "no visible name" in proxy and "outer name differs from the `CONNECT` host" in proxy
+    network = doc.split("## Network")[1].split("\n## ")[0]
+    assert "visible TLS server name" in network
+    assert "Encrypted Client Hello (ECH)" in network
+    assert "no visible name" in network
+    assert "outer name differs from the `CONNECT` host" in network
 
 
-def test_security_holds_has_one_line_per_boundary() -> None:
-    """Keep the six promises flat and the enforcement details in Sandbox."""
+def test_security_holds_has_one_row_per_boundary() -> None:
+    """Keep each promise and its limit in one row and the enforcement details in Sandbox."""
     doc = (REPO / "docs/security.md").read_text()
-    holds = doc.split("**Holds**")[1].split("**Does not hold**")[0]
-    lines = [line for line in holds.splitlines() if line.strip()]
-    assert len(lines) == 6 and all(line.startswith("- ") for line in lines)
+    holds = doc.split("## Threat model")[1].split("\n## ")[0]
+    lines = [line for line in holds.splitlines() if line.startswith("| ")][1:]
     for line, subject in zip(
         lines,
-        ("Writes", "Reads", "`/tmp`", "`HOME`", "agent6's own git", "Persistence"),
+        ("Writes", "Reads", "`/tmp`", "`HOME`", "agent6's own git", "Persistence", "Egress"),
         strict=True,
     ):
-        assert subject in line
+        assert line.startswith(f"| {subject} | ") and line.count(" | ") == 2
     assert "ABI 1-2" in lines[0] and "truncation" in lines[0]
     assert "partial" in lines[1] and "protect_git" in lines[4]
     assert "openat2" in lines[5] and "HOME" in lines[5]
@@ -144,11 +144,13 @@ def test_security_holds_has_one_line_per_boundary() -> None:
 def test_jail_instructions_and_protocol_have_linked_owners() -> None:
     """A refusal leads to Usage, a hand-back to Configuration, the channel to Architecture."""
     docs = REPO / "docs"
-    sandbox = (docs / "security.md").read_text().split("## Sandbox")[1].split("## File access")[0]
+    security = (docs / "security.md").read_text()
+    sandbox = security.split("## Sandbox")[1].split("## File access")[0]
+    secrets = security.split("## Secrets")[1].split("\n## ")[0]
     usage = (docs / "usage.md").read_text()
     recovery = usage.split("## Carry your state with the workspace")[1].split("\n## ")[0]
     assert "a pack you did not make" in recovery and "extra_read_paths" in recovery
-    assert "usage.md#carry-your-state-with-the-workspace" in sandbox
+    assert "usage.md#carry-your-state-with-the-workspace" in secrets
     config = (docs / "config.md").read_text().splitlines()
     (checkin,) = [line for line in config if line.startswith("| `command_checkin_s` |")]
     assert "600 s" in checkin
@@ -161,13 +163,13 @@ def test_jail_instructions_and_protocol_have_linked_owners() -> None:
     assert "command_checkin_s" not in sandbox and "nonblocking reader" not in sandbox
 
 
-def test_ingress_distinguishes_credentials() -> None:
+def test_the_web_ui_section_distinguishes_credentials() -> None:
     """Preview keys and scrape credentials do not grant API writes."""
     doc = (REPO / "docs/security.md").read_text()
-    ingress = doc.split("## Ingress")[1].split("## Approvals")[0]
+    web = doc.split("## Web UI")[1].split("\n## ")[0]
     for term in ("HMAC-SHA256", "web.metrics_route", "256-bit"):
-        assert term in ingress
-    assert "/api/session/" not in ingress and "/api/machine/" not in ingress
+        assert term in web
+    assert "/api/session/" not in web and "/api/machine/" not in web
 
 
 def _registered_tool_names() -> set[str]:

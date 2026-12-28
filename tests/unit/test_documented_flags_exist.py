@@ -22,6 +22,8 @@ DOCS = [*sorted((ROOT / "docs").glob("*.md")), ROOT / "README.md"]
 # Other tools' flags in prose: git's, uv's, Docker's, Chromium's, and Claude Code's on its argv.
 _NOT_OURS = {
     "--link-mode",
+    "--offline",
+    "--reinstall",
     "--allow-empty",
     "--config-env",
     "--ignore-submodules",

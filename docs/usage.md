@@ -334,7 +334,7 @@ Run `agent6 unpack` in the destination checkout to move the pack into that home'
 
 Use `agent6 pack --repo-config` to carry global settings in the repository config instead of exporting global config files.
 
-**The pack contains credentials.** Use a trusted workspace sync and see [Secrets](security.md#secrets-and-connect).
+**The pack contains credentials.** Use a trusted workspace sync and see [Secrets](security.md#secrets).
 
 The pack contains:
 

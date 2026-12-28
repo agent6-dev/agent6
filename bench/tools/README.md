@@ -74,7 +74,7 @@ python3.13 -m bench.tools.table "$base/control/results.jsonl" "$base/no-patch/re
 **Bounds.** Each run gets a new repository and private config, state, data and cache homes.
 The build finds `git` and `uv` on the caller's `PATH`.
 Trial processes on the host use `PATH=/usr/bin:/bin` and invoke the arm by absolute path.
-Commands inside the jail use [agent6's jail PATH](../../docs/security.md#tools-on-path).
+Commands inside the jail use agent6's jail PATH ([`sandbox.tool_paths`](../../docs/config.md#sandbox)).
 The plan cap measures observed account movement in percentage points and does not stop an in-flight call.
 The metered cap counts priced spend and observed account credit declines.
 Tokens count toward the fallback when a call has no plan reading, reported cost or known price.

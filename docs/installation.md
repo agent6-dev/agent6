@@ -53,7 +53,7 @@ agent6 check                # sandbox (isolation, boundaries, probes), config (p
 
 `agent6 check sandbox` reports the isolation level a run will use and probes the jail under `full` or `partial`.
 `agent6 check verify` infers a gate or checks its first executable without running it.
-For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolchains).
+For rustup's `cargo`, follow the [Rust toolchain setup](security.md#commands-and-environment).
 
 ## Requirements
 
@@ -73,7 +73,7 @@ For rustup's `cargo`, follow the [Rust toolchain setup](security.md#rust-toolcha
     - `sandbox.isolation = "auto"` resolves to `none` with a warning: local commands have your filesystem, process and network access.
       With `sandbox.run_commands = "allow"`, the interactive CLI asks once before starting an unconfined run.
     - The PyPI wheel includes the native command supervisor for local sessions at `agent6/sandbox/_bin/agent6-launcher`.
-      [Cleanup](security.md#owned-process-cleanup) targets the command's process group, not descendants that leave it.
+      [Cleanup](security.md#sandbox) targets the command's process group, not descendants that leave it.
       Local commands require `sandbox.memory_limit_mib = -1` (no cap).
     - `agent6 check sandbox` checks the supervisor handshake without running a command.
       The jail check still fails for `auto` (exit 1) and warns for explicit `none` (exit 0 unless another check fails).

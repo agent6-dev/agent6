@@ -257,7 +257,7 @@ The graph is a side store: it never picks the next tool.
 - `<state-dir>/memory-use.json` records each fact's writes and reads, and `agent6 memory list` prints it.
 - When skills are on, `context/skills.py` discovers them once at execution start.
 - The prompt of every execution of a run includes the text of `always` skills and an index of other enabled skills.
-- `tools/skill_folders.py` prepares [read-only skill grants](security.md#skills) when the jail starts.
+- `tools/skill_folders.py` prepares read-only skill grants when the jail starts.
 
 ## Tool dispatch
 
@@ -269,7 +269,7 @@ The graph is a side store: it never picks the next tool.
   The dispatcher reads each running server's approval policy from the spec `MCPManager` started it with.
 - `tools/mcp_client.py` owns the state of each MCP connection and the process for each stdio server.
   `tools/mcp_wire.py` exchanges messages over stdio or HTTP using that state.
-  Both transports use `mcp/redaction.py` to remove each server's private inputs from [MCP replies](security.md#mcp-replies).
+  Both transports use `mcp/redaction.py` to remove each server's private inputs from [MCP replies](security.md#mcp).
   `tools/mcp_handshake.py` negotiates the revision and keeps the request deadline across retries.
   `tools/mcp_calls.py` lists tools and shares one call deadline across continuations and roster refreshes.
 - Each built-in routes to its family function with a frozen `ToolContext` and the raw arguments.
@@ -301,7 +301,7 @@ Built-in tools: `agent6_docs`, `read_file`, `apply_edit`, `apply_patch`, `run_ve
 - `tools/policy.py` owns permission and grant assembly, and `tools/target_policy.py` resolves local controls, networking and HOME.
 - `sandbox.isolation = "container"` runs commands in a dev container: `sandbox/container.py` discovers it (`discover`) and installs the launcher through its exec prefix (`prepare`).
 - The run whose own start made the container appear owns it, and every other run is a borrower.
-- [Effective controls](security.md#effective-controls) and the [container transport boundary](security.md#container-transport-boundary) state what each target enforces.
+- [Sandbox](security.md#sandbox) and [Containers](security.md#containers) state what each target enforces.
 
 ## Jail supervisor protocol
 
@@ -347,7 +347,7 @@ On Linux a spawn starts one command on the caller's own descriptors.
   The worker signals the group before reaping its leader but cannot stop a descendant that left the group.
 - An exit code received in a status or stop response stays authoritative after a cleanup failure or transport loss.
 - No completion response means an unknown outcome, even if the transport exits successfully.
-- [Owned-process cleanup](security.md#owned-process-cleanup) states the boundary.
+- [Sandbox](security.md#sandbox) states what cleanup cannot guarantee.
 
 ## A review
 
@@ -407,7 +407,7 @@ Work starts through `run --parallel`, a composer's `/parallel` slash command, a 
 | `plan.md` | the plan itself, in plan sessions |
 | `transcripts/<timestamp>-<seq>.json` | provider attempt records with redacted request references, outcomes and response evidence |
 | `objects/<sha256 hex>.json` | distinct sanitized JSON values shared by transcripts and numbered checkpoints, and each file's text before and after an edit, referenced by its `tool.result` |
-| `outputs/<sha256>.txt` | [saved outputs](security.md#saved-outputs) named by the SHA-256 of their UTF-8 bytes |
+| `outputs/<sha256>.txt` | [saved outputs](security.md#media) named by the SHA-256 of their UTF-8 bytes |
 | `pruned.json` | explicit artifact pruning time, file counts and last transcript sequence |
 | `worker.pid` | the worker process and its execution id, if recorded |
 | `approvals/`, `questions/` | one `<id>.answer` file per prompt, whichever front-end answers, in `questions/` also a parent's `answer_child` and the operator's unsent `<id>.draft` ([drafts](usage.md#answer-questions-and-approvals)), and in `approvals/` the session-wide allow and deny marker per scope, a child's in its run's dir |
@@ -453,12 +453,12 @@ A fork clones a source run's state as of a checkpoint into a new session dir wit
 
 - `providers/oauth.py` resolves a configured issuer or the fixed ChatGPT registration through `profile_for(entry)` into a frozen `OAuthProfile`.
 - `ui/cli/connect_oauth.py` runs the browser, device and paste flows through the resolved profile.
-- [Secrets and `connect`](security.md#secrets-and-connect) states the bound store's rules.
+- [Secrets](security.md#secrets) states the bound store's rules.
 
 ## Media attachments
 
 - `kinds.MediaAttachment` holds static image or PDF bytes in memory, and a tool result carries it beside unchanged text.
-- [Media retention](security.md#media-retention) lists the PDF limits and covers persistence.
+- [Media](security.md#media) states what goes upstream.
 
 ## Bench and development switches
 
