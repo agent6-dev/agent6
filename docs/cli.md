@@ -40,7 +40,7 @@ To connect a provider and start your first run, see [Usage](usage.md).
 
 ## Foreground runs
 
-`agent6 run` executes in the foreground; Ctrl-C opens its pause menu to steer it.
+On a terminal, Ctrl-C asks `agent6 run` to pause after the current step, which can take until a command returns or checks in; at an open approval, question or pause prompt, Ctrl-C stops the run.
 
 - Tab completes the pause menu's [slash commands](slash-commands.md).
 - `/detach` hands the run to the background after its current turn (`agent6 attach` reattaches); Ctrl-Z prints the run's state and never suspends it
