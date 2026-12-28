@@ -15,8 +15,10 @@ from typing import Any
 import pytest
 
 from agent6 import kinds, paths
+from agent6.app import confine
 from agent6.app import reporter as app_reporter
 from agent6.app.machine import agent, host_preflight, run, state_configs
+from agent6.config import layer
 from agent6.config import model as config_model
 from agent6.machine import contracts, live_world
 from agent6.sandbox import jail, tool_paths
@@ -453,17 +455,21 @@ def _commit(machine: pathlib.Path, mode: str) -> None:
     child_env.git(machine.parent, "commit", "-q", "-m", f"machine {mode}")
 
 
+# A model for the agent state, then the table of an MCP server's own sandbox settings.
+_MODEL = (
+    '[providers.stub]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n'
+    'auth_style = "none"\n[models.default]\nmodel = "stub/m"\n'
+)
+_SERVER = (
+    '[mcp]\nenabled = true\n[mcp.servers.notes]\ncommand = ["notes"]\n[mcp.servers.notes.sandbox]\n'
+)
+
+
 def _granting(level: str, protect: str, grant: pathlib.Path, *, served: bool = False) -> None:
     """Write a config whose one write grant is the commands', or an MCP server's own."""
-    table = ""
-    if served:
-        table = '[mcp]\nenabled = true\n[mcp.servers.notes]\ncommand = ["notes"]\n'
-        table += "[mcp.servers.notes.sandbox]\n"
     _operator(
-        '[providers.stub]\nbackend = "openai"\nbase_url = "http://127.0.0.1:1/v1"\n'
-        'auth_style = "none"\n[models.default]\nmodel = "stub/m"\n[sandbox]\n'
-        f'isolation = "{level}"\nprotect_git = "{protect}"\n'
-        f'{table}extra_write_paths = ["{grant}"]\n'
+        f'{_MODEL}[sandbox]\nisolation = "{level}"\nprotect_git = "{protect}"\n'
+        f'{_SERVER if served else ""}extra_write_paths = ["{grant}"]\n'
     )
 
 
@@ -529,6 +535,106 @@ def test_a_servers_own_grant_does_not_count_for_the_repository_a_machine_clones(
     assert code == (0 if level == "full" else 1), said
     assert bool(full) is (level == "full")
     assert not [policy for policy in full if grant in policy.extra_rw_paths]
+
+
+def _starts_for_a_servers_grant_alone(
+    machine: pathlib.Path,
+    full: list[kinds.JailPolicy],
+    grant: pathlib.Path,
+    refused: str,
+    *,
+    protect: str,
+    served: bool,
+) -> None:
+    """Check that a machine starts with a server's own grant, and refuses the commands' own.
+
+    Args:
+        machine: The machine file, in the workspace.
+        full: The policies of the commands that ran.
+        grant: The one write grant.
+        refused: What a refusal says of the grant, after its key.
+        protect: The `sandbox.protect_git` of the start.
+        served: The grant is an MCP server's own; else `sandbox.extra_write_paths` lists it.
+    """
+    _granting("full", protect, grant, served=served)
+    code, said = _exit(machine)
+    if not served:
+        # Each state's jail gets this grant.
+        assert (code, len(said), full) == (2, 1, [])
+        assert f"but sandbox.extra_write_paths entry {grant} {refused}" in said[0]
+        return
+    assert (code, said) == (0, [])
+    assert full and not [policy for policy in full if grant in policy.extra_rw_paths]
+    # A session starts the server, so its start refuses the same config.
+    cfg = layer.load_effective(machine.parent).config
+    session = confine.config_refusal(cfg, "full", machine.parent) or ""
+    assert f"but mcp.servers.notes.sandbox.extra_write_paths entry {grant} {refused}" in session
+
+
+@pytest.mark.usefixtures("home_outside_tmp")
+@pytest.mark.parametrize("served", [True, False])
+@pytest.mark.parametrize("mode", ["run", "read_only"])
+@pytest.mark.parametrize("protect", ["auto", "on"])
+def test_a_servers_own_grant_that_holds_the_workspace_two_levels_down_starts_a_machine(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], protect: str, mode: str, served: bool
+) -> None:
+    """The start refused for a folder that no state can rename: no state gets a server."""
+    ws = cloning.parent
+    if mode != "run":
+        _commit(cloning, mode)
+    refused = f"holds it below a folder that commands can rename: {ws.parent}."
+    _starts_for_a_servers_grant_alone(
+        cloning, full, ws.parent.parent, refused, protect=protect, served=served
+    )
+
+
+@pytest.mark.usefixtures("home_outside_tmp")
+@pytest.mark.parametrize("served", [True, False])
+@pytest.mark.parametrize("mode", ["run", "read_only"])
+@pytest.mark.parametrize("protect", ["auto", "on"])
+def test_a_servers_own_grant_on_the_repository_of_a_linked_worktree_starts_a_machine(
+    cloning_worktree: pathlib.Path,
+    full: list[kinds.JailPolicy],
+    protect: str,
+    mode: str,
+    served: bool,
+) -> None:
+    """From a linked worktree the start refused for a repository that no state can write."""
+    repo = cloning_worktree.parent.parent.parent / "a/ws"
+    if mode != "run":
+        _commit(cloning_worktree, mode)
+    refused = f"covers {repo}, the repository "
+    _starts_for_a_servers_grant_alone(
+        cloning_worktree, full, repo.parent, refused, protect=protect, served=served
+    )
+
+
+@pytest.mark.usefixtures("home_outside_tmp")
+@pytest.mark.parametrize("case", ["network", "link", "hidden"])
+def test_a_machine_is_not_refused_for_what_a_server_alone_would_get(
+    cloning: pathlib.Path, full: list[kinds.JailPolicy], case: str
+) -> None:
+    """The start refused for a server's network, a link on its grant, its grant in a hidden path."""
+    ws, you = cloning.parent, cloning.parent.parent.parent
+    level, sandbox = "full", ""
+    if case == "network":
+        level, server = "partial", 'network = "session"\n'
+    elif case == "link":
+        (you / "real").mkdir()
+        (you / "link").symlink_to(you / "real")
+        server = f'extra_read_paths = ["{you / "link/notes"}"]\n'
+    else:
+        (you / "secret/notes").mkdir(parents=True)
+        sandbox = f'hide_paths = ["{you / "secret"}"]\n'
+        server = f'extra_write_paths = ["{you / "secret/notes"}"]\n'
+    _operator(f'{_MODEL}[sandbox]\nisolation = "{level}"\n{sandbox}{_SERVER}{server}')
+    code, said = _exit(cloning)
+    assert said == []
+    # At `partial` the clone of a state ends the run: this process has no jail for agent6's git.
+    assert (code, bool(full)) == ((0, True) if level == "full" else (1, False))
+    # A session starts the server, so its start refuses the same config.
+    session = confine.config_refusal(layer.load_effective(ws).config, level, ws) or ""
+    assert "notes" in session
 
 
 @pytest.mark.parametrize("protect", ["on", "auto"])

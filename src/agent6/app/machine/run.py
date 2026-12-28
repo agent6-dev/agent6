@@ -25,7 +25,7 @@ from agent6.app import reporter as app_reporter
 from agent6.app.machine import agent, bundle, crash_spend, host_preflight, state_configs, workspace
 from agent6.app.session import runtime as session_runtime
 from agent6.app.session import setup as session_setup
-from agent6.config import validation
+from agent6.config import sandbox_config, validation
 from agent6.harness.parallel import repo as child_repo
 from agent6.machine import contracts, live_world, schema, semantics
 from agent6.machine import engine as machine_engine
@@ -653,11 +653,10 @@ def run_machine(  # noqa: C901, PLR0911, PLR0912, PLR0915  # the refusals, one p
         if not lock.hold_workspace(cwd):
             reporter.refuse(lock.WORKSPACE_PACKING.format(root=cwd))
             return 2
-        # The operator's own config refuses here as it would for a plain run; then each state's.
+        # Each config refuses as it would for a plain run with no MCP server: a machine starts none.
         for label, resolved in state_configs.labelled_configs(configs):
-            refusal = confine.startup_refusal(
-                resolved.config, resolved.isolation, cwd, reporter=reporter
-            )
+            judged = resolved.config.model_copy(update={"mcp": sandbox_config.MCPConfig()})
+            refusal = confine.startup_refusal(judged, resolved.isolation, cwd, reporter=reporter)
             if refusal is not None:
                 reporter.refuse(f"{label}{refusal}")
                 return 2
