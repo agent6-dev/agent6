@@ -97,7 +97,7 @@ Repeat either flag for more files.
 | `/detach` | Continue in the background after this turn (`agent6 attach` reattaches). |
 | Ctrl-Z | Print the run's state without suspending it. |
 | `/exit`, `/stop` | Leave the run resumable. |
-| `/stop` or `abort` at the pause menu | Stop now (`abort` uses no steer slot). |
+| `/stop` or `abort` at the pause menu | Stop now. |
 
 <video controls muted loop playsinline preload="metadata" class="no-lightbox">
   <source src="/screenshots/out/temps-demo.webm" type="video/webm">
