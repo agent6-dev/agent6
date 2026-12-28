@@ -16,6 +16,19 @@ agent6 mcp remove files                 # --repo for the per-repo entry
 - The model chooses the arguments, so each call is approved like a command (`approve`); audit each server like a `run_command` allow-list.
 - `agent6 mcp remove <name>` deletes the server's stored environment or signs out, then drops the config entry: `config unset` cannot, and dropping its `command`/`url` is refused.
 
+## Web search
+
+Exa hosts a search server that takes no key:
+
+```bash
+agent6 mcp add search --url https://mcp.exa.ai/mcp
+agent6 config set mcp.enabled true
+```
+
+The model gets `mcp__search__web_search_exa` and `mcp__search__web_fetch_exa`.
+Each call asks first (`approve = "ask"`, the default), and Exa receives each query.
+A provider's hosted search needs no server: [Network](security.md#network).
+
 ## Sign in to a server
 
 ```sh
