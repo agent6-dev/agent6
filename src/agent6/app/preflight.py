@@ -619,6 +619,8 @@ def create_git_repo(
         # Left out as in a session's own commits: the chain owns the set.
         hidden = status_read.hidden_in_repo(cwd, cfg.sandbox.hide_paths)
         left_out = run_chain.RunChain(root=cwd, hidden=hidden).excluded
+        # `git add` exits 1 on a pathspec that names an ignored path, which it never adds.
+        left_out = git_read.unignored(cwd, tuple(sorted(left_out)))
         git_read.add_to_index(cwd, "-A", exclude=left_out)
         files = len(git_read.tracked_files(cwd))
         if files:

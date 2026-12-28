@@ -309,6 +309,27 @@ def test_the_first_commit_leaves_out_agent6s_own_folder(
     assert plan.read_text(encoding="utf-8") == "1. Do it.\n"
 
 
+@pytest.mark.parametrize("ignored", [".agent6", "secret.key"])
+def test_a_path_left_out_that_git_ignores_too_does_not_fail_the_first_commit(
+    folder: Folder, capfd: pytest.CaptureFixture[str], ignored: str
+) -> None:
+    """The first commit failed where git ignored a path left out and warned on the same add."""
+    (folder.root / ".agent6").mkdir()
+    (folder.root / ".agent6" / "plan.md").write_text("1. Do it.\n", encoding="utf-8")
+    (folder.root / "secret.key").write_text("a dummy key\n", encoding="utf-8")
+    (folder.root / ".gitignore").write_text(f"{ignored}\n", encoding="utf-8")
+    # A line-ending warning is git's other output on the same `git add`.
+    (folder.root / ".gitattributes").write_text("*.txt text\n", encoding="utf-8")
+    (folder.root / "crlf.txt").write_bytes(b"one\r\ntwo\r\n")
+    hide = {"hide_paths": [str(folder.root / "secret.key")]}
+
+    assert folder.start("run", "--git-init", TASK, sandbox=hide) == 0
+
+    assert CREATED.format(folder.root, "5 files") in capfd.readouterr().err
+    held = _git(folder.root, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+    assert held == [".gitattributes", ".gitignore", "app.py", "crlf.txt", "notes.txt"]
+
+
 def test_an_edit_of_a_file_that_was_there_shows_in_the_sessions_diff(
     folder: Folder, capfd: pytest.CaptureFixture[str]
 ) -> None:
