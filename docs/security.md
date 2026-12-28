@@ -268,8 +268,8 @@ At a release or by hand, the [proofs workflow](https://github.com/agent6-dev/age
 
 ```bash
 # On Linux x86_64 with glibc 2.34 or later, rustup, curl, git, a C compiler,
-# about 14 GB of disk and 6 GB of memory; from the checkout, with a folder of
-# your choice for DIR.
+# about 14 GB of disk and 6 GB of memory; from the checkout, with a new or
+# empty folder for DIR.
 docs/sandbox/install.sh DIR
 docs/sandbox/extract.sh DIR
 docs/sandbox/check-proofs.sh DIR

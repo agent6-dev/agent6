@@ -122,6 +122,32 @@ def test_security_docs_explain_the_visible_name_check_with_ech() -> None:
     assert "outer name differs from the `CONNECT` host" in network
 
 
+def test_the_proof_scripts_use_only_an_empty_folder_or_one_they_marked(
+    tmp_path: pathlib.Path,
+) -> None:
+    """They deleted `crate`, `gen` and `lean/Launcher` in any folder the operator named."""
+
+    def prepare(folder: pathlib.Path) -> subprocess.CompletedProcess[str]:
+        argv = ["bash", "-c", '. "$0"', REPO / "docs/sandbox/env.sh", folder]
+        return subprocess.run(argv, capture_output=True, text=True, check=False)
+
+    own = tmp_path / "own"
+    own.mkdir()
+    (own / ".notes").touch()
+    refused = prepare(own)
+    refusal = f"{own} holds files but no .agent6-proofs: name a new or empty folder\n"
+    assert (refused.returncode, refused.stderr) == (2, refusal)
+    own.chmod(0o300)
+    assert prepare(own).returncode != 0, "a folder that cannot be listed counted as empty"
+    own.chmod(0o700)
+    assert [path.name for path in own.iterdir()] == [".notes"]
+
+    new = tmp_path / "new"
+    for _ in range(2):
+        assert prepare(new).returncode == 0
+    assert sorted(path.name for path in new.iterdir()) == [".agent6-proofs", "home", "tmp"]
+
+
 def test_security_holds_has_one_row_per_boundary() -> None:
     """Keep each promise and its limit in one row and the enforcement details in Sandbox."""
     doc = (REPO / "docs/security.md").read_text()
