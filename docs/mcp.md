@@ -55,7 +55,7 @@ agent6 connect mcp.tracker --logout     # try revocation, then delete the local 
 
 - `agent6 mcp add NAME --url URL` signs in the same way when the server answers `401`, lists the tools, and only then writes the entry and the sign-in.
 - A client registered by hand at the sign-in service goes in `mcp.servers.<name>.oauth_client_id` (`--oauth-client-id ID` on `mcp add`); agent6 asks for its secret when the service requires one.
-- A run never signs in: if a server needs a sign-in, agent6 skips it at start or the call fails with `needs a sign-in: run agent6 connect mcp.<name>`.
+- A run never signs in: if a server needs a sign-in, agent6 skips it at start or the call fails with an error that names `agent6 connect mcp.<name>`.
 - `agent6 mcp list` shows the stored sign-in without dialling.
   `agent6 check mcp` adds the same state to a server that passes, and fails one that needs a sign-in.
 - Both show [private headers](security.md#mcp) and stdio variables by name only, stdio variables on `check mcp` only when it passes.

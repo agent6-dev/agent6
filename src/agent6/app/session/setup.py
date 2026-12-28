@@ -804,7 +804,11 @@ def mcp_server_spec(
             private_headers=private.headers,
             http_trust_env=srv.http_trust_env,
             credential=(
-                oauth_mcp.OAuthCredential(name, srv.url, srv.oauth_client_id) if signs_in else None
+                oauth_mcp.OAuthCredential(
+                    name, srv.url, srv.oauth_client_id, private_headers=bool(private.headers)
+                )
+                if signs_in
+                else None
             ),
         )
     policy = mcp_server_policy(cfg, root, isolation, srv, env=env, readonly=readonly)

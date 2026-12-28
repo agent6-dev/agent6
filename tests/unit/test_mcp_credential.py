@@ -271,6 +271,34 @@ def test_a_401_with_no_stored_sign_in_needs_a_sign_in(service: _Service) -> None
     assert _credential().rejected("") == credential.Bearer(problem=_NEEDS)
 
 
+@pytest.mark.parametrize(
+    ("private_headers", "problem"),
+    [
+        (False, _NEEDS),
+        (
+            True,
+            "server 'tracker' returned HTTP 401: check [mcp.servers.tracker.headers] in"
+            " secrets.toml; if the server supports OAuth, run agent6 connect mcp.tracker",
+        ),
+    ],
+)
+def test_a_sign_in_that_is_gone_is_a_problem_only_after_a_401(
+    service: _Service, private_headers: bool, problem: str
+) -> None:
+    """Another process signed out: the next request goes without a token."""
+    now = _NOW
+    held = oauth_mcp.OAuthCredential(
+        _NAME, _URL, "", private_headers=private_headers, now=lambda: now
+    )
+    _store(service)
+    assert held.bearer() == credential.Bearer(_ACCESS)
+    assert mcp_sign_in.delete(_NAME)
+    now = _NOW + 3_600
+    assert held.bearer() == credential.Bearer()
+    assert held.rejected("") == credential.Bearer(problem=problem)
+    assert service.forms == []
+
+
 def test_a_401_takes_another_stored_token_without_a_refresh(service: _Service) -> None:
     """Another process refreshed, or the operator signed in again, since this token was read."""
     held = _credential()

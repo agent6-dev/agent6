@@ -85,7 +85,17 @@ class OAuthCredential:
     another `url` or `oauth_client_id` is no sign-in for this server.
     """
 
-    __slots__ = ("_binding", "_guard", "_held", "_lock", "_name", "_now", "_read", "_user")
+    __slots__ = (
+        "_binding",
+        "_guard",
+        "_held",
+        "_lock",
+        "_name",
+        "_now",
+        "_private_headers",
+        "_read",
+        "_user",
+    )
 
     def __init__(
         self,
@@ -93,6 +103,7 @@ class OAuthCredential:
         url: str,
         oauth_client_id: str,
         *,
+        private_headers: bool = False,
         user: paths.RealUser | None = None,
         now: Callable[[], float] = time.time,
     ) -> None:
@@ -102,12 +113,14 @@ class OAuthCredential:
             name: The server's name under `mcp.servers`.
             url: The server's configured `url`.
             oauth_client_id: The server's configured `oauth_client_id`.
+            private_headers: Each request carries private headers too, which a 401 can refuse.
             user: The operator; None resolves the effective one.
             now: The clock, as Unix time.
         """
         self._name = name
         self._binding = fingerprint(url, oauth_client_id)
         self._guard = oauth_guard.Guard.for_server(url)
+        self._private_headers = private_headers
         self._user = user or paths.effective_user()
         self._now = now
         self._lock = threading.Lock()
@@ -238,9 +251,11 @@ class OAuthCredential:
                 if stored is not None:
                     return self._fresh_token(stored, sent)
         self._held, self._read = None, True
-        if after_401:
-            raise _UnusableError(credential.needs_sign_in(self._name))
-        return credential.Bearer()
+        if not after_401:
+            return credential.Bearer()
+        if self._private_headers:
+            raise _UnusableError(credential.headers_or_sign_in(self._name))
+        raise _UnusableError(credential.needs_sign_in(self._name))
 
     def _fresh_token(self, stored: mcp_sign_in.SignIn, sent: str) -> credential.Bearer:
         """Return the stored token when it is newer and fresh, else refresh and save.

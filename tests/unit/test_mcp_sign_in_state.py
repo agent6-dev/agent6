@@ -279,8 +279,12 @@ def test_private_header_on_the_sign_in_probe_and_resend_but_not_oauth(
         "headers": {"X-Key": "private-header"}
     }
     code, output, err = env.drive(capsys, monkeypatch, [*config, "check", "mcp"])
-    assert code == 1 and "needs a sign-in" in output
-    assert "headers from secrets.toml: X-Key" in output and "private-header" not in output + err
+    assert code == 1 and "private-header" not in output + err
+    assert (
+        "[FAIL] mcp.s: server 's' returned HTTP 401: check [mcp.servers.s.headers] in secrets.toml;"
+        " if the server supports OAuth, run agent6 connect mcp.s,"
+        " headers from secrets.toml: X-Key\n"
+    ) in output
     assert fakes.paths("auth") == [
         "GET /.well-known/oauth-authorization-server",
         "POST /register",
@@ -300,6 +304,35 @@ def test_private_header_on_the_sign_in_probe_and_resend_but_not_oauth(
             assert "x-key" not in fields and "private-header" not in fields.values()
 
 
+def _private_header() -> None:
+    """Add a private header for the server beside whatever the secrets file holds."""
+    path = paths.secrets_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(f'[mcp.servers.{env.NAME}.headers]\nX-Key = "private"\n')
+    path.chmod(0o600)
+
+
+@pytest.mark.usefixtures("probed")
+def test_check_mcp_names_the_sign_in_that_expired_beside_a_private_header(
+    fakes: env.Fakes,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stored sign-in is what stops the request: no header was sent, so none was refused."""
+    _store(fakes, _TWO_HOURS_PAST, refresh_token="")
+    _private_header()
+    argv = [*_only_s(tmp_path, fakes), "check", "mcp"]
+    code, out, _err = env.drive(capsys, monkeypatch, argv)
+    assert code == 1
+    assert (
+        "[FAIL] mcp.s: server 's' needs a sign-in: run agent6 connect mcp.s,"
+        " headers from secrets.toml: X-Key\n"
+    ) in out
+    assert fakes.hits == []
+
+
 @pytest.mark.parametrize("headers", [False, True])
 def test_connect_status_has_no_row_for_a_server_without_a_sign_in(
     fakes: env.Fakes,
@@ -309,10 +342,7 @@ def test_connect_status_has_no_row_for_a_server_without_a_sign_in(
     headers: bool,
 ) -> None:
     if headers:
-        path = paths.secrets_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f'[mcp.servers.{env.NAME}.headers]\nX-Key = "private"\n')
-        path.chmod(0o600)
+        _private_header()
     argv = [*_only_s(tmp_path, fakes), "connect", "--status"]
     code, out, _err = env.drive(capsys, monkeypatch, argv)
     assert (code, out) == (

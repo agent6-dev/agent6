@@ -47,6 +47,23 @@ def needs_sign_in(name: str) -> str:
     return f"server {name!r} needs a sign-in: {sign_in_command(name)}"
 
 
+def headers_or_sign_in(name: str) -> str:
+    """Return the text of a 401 from a server with private headers and no stored sign-in.
+
+    A header the server refuses and a sign-in agent6 lacks give the same 401.
+
+    Args:
+        name: The server's name under `mcp.servers`.
+
+    Returns:
+        The text, naming the headers' table and the command that signs in.
+    """
+    return (
+        f"server {name!r} returned HTTP 401: check [mcp.servers.{name}.headers] in secrets.toml;"
+        f" if the server supports OAuth, {sign_in_command(name)}"
+    )
+
+
 class Credential(Protocol):
     """A server's sign-in as its requests see it.
 
