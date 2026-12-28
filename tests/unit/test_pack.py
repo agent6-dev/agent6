@@ -96,8 +96,8 @@ def test_session_listing_survives_move(
 def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
     """A pack carries global settings, installed skills and machines and repo payload.
 
-    It carries the install records beside the installed folders and leaves out locks, transfer
-    hashes and the staging folders a refused install left.
+    It carries the install records beside the installed folders and leaves out the old decisions
+    file, locks, transfer hashes and the staging folders a refused install left.
     """
     root = tmp_path / "project"
     root.mkdir()
@@ -114,6 +114,8 @@ def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
     state = paths.state_dir(root)
     for name in ("config.toml", "sessions/runs/s1/journal.jsonl", "memory/a.md", "other"):
         _write(state / name)
+    decisions = _write(state / "decisions.md", "old decisions")
+    _write(state / "memory/decisions.md", "memory")
     _write(state / "locks/writer", "do not carry")
     _write(paths.cache_dir() / "cache", "do not carry")
     _write(state / "pack-base.json", json.dumps({"repo/other": _digest("base")}))
@@ -131,16 +133,17 @@ def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
     }
     assert set(manifest["files"]) == {
         "config/config.toml",
-        "config/ui.toml",
         "config/secrets.toml",
-        "skills/demo/run.sh",
-        "machines/demo/scripts/step.py",
-        "skills/.origin/demo.toml",
+        "config/ui.toml",
         "machines/.origin/demo.toml",
+        "machines/demo/scripts/step.py",
         "repo/config.toml",
-        "repo/sessions/runs/s1/journal.jsonl",
         "repo/memory/a.md",
+        "repo/memory/decisions.md",
         "repo/other",
+        "repo/sessions/runs/s1/journal.jsonl",
+        "skills/.origin/demo.toml",
+        "skills/demo/run.sh",
     }
     for name, facts in manifest["files"].items():
         assert facts["sha256"] == hashlib.sha256((packed / name).read_bytes()).hexdigest()
@@ -151,8 +154,37 @@ def test_pack_snapshot(tmp_path: pathlib.Path) -> None:
     assert (packed / "skills/demo/run.sh").stat().st_mode & 0o777 == 0o750
     assert (packed / "machines/demo/scripts/step.py").stat().st_mode & 0o777 == 0o750
     assert (packed / "repo/other").stat().st_mode & 0o777 == 0o640
+    assert not (packed / "repo/decisions.md").exists()
+    assert (packed / "repo/memory/decisions.md").read_text() == "memory"
+    assert decisions.read_text() == "old decisions"
     assert (cfg / "secrets.toml").exists()
     assert (state / "other").exists()
+
+
+def test_unpack_rejects_old_decisions_manifest(tmp_path: pathlib.Path) -> None:
+    """The top-level name is invalid even when the packed file matches its entry."""
+    state = paths.state_dir(tmp_path)
+    _write(state / "memory/decisions.md")
+    pack.pack(tmp_path)
+    packed = tmp_path / ".agent6"
+    old = _write(packed / "repo/decisions.md")
+    manifest = packed / "pack.json"
+    data = json.loads(manifest.read_text())
+    data["files"]["repo/decisions.md"] = data["files"]["repo/memory/decisions.md"]
+    manifest.write_text(json.dumps(data))
+    with pytest.raises(errors.PackError, match=r"files\.repo/decisions\.md.*must name"):
+        pack.unpack(tmp_path)
+    assert old.exists()
+    assert not (state / "decisions.md").exists()
+
+
+def test_pack_rejects_old_decisions_base(tmp_path: pathlib.Path) -> None:
+    """A saved base cannot name a file the manifest excludes."""
+    base = paths.state_dir(tmp_path) / "pack-base.json"
+    _write(base, json.dumps({"repo/decisions.md": _digest("old decisions")}))
+    with pytest.raises(errors.PackError, match=r"repo/decisions\.md.*must name"):
+        pack.pack(tmp_path)
+    assert not (tmp_path / ".agent6/pack.json").exists()
 
 
 def test_pack_replaces_own_snapshot_and_refuses_foreign(tmp_path: pathlib.Path) -> None:

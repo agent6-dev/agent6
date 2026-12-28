@@ -15,9 +15,8 @@ Hash = Annotated[str, pydantic.Field(pattern=r"^[0-9a-f]{64}$")]
 CONFIG_FILES = ("config.toml", "secrets.toml", "ui.toml")
 # A pack is `pack.json` and these directories inside `.agent6/`; every other name there is not its.
 AREAS = ("config", "machines", "repo", "skills")
-# The state a pack never carries, so no manifest may name it: this home's locks, its record
-# of the last unpack, and the sessions' own worktrees.
-REPO_LEFT_OUT = ("locks", "pack-base.json", "worktrees")
+# The snapshot, manifest and base must agree on which top-level names stay in this home.
+REPO_LEFT_OUT = ("decisions.md", "locks", "pack-base.json", "worktrees")
 
 
 class Origin(pydantic.BaseModel):
