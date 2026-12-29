@@ -1315,7 +1315,7 @@ def test_tui_hub_is_pointed_at_the_state_dir_not_the_sessions_root(
     monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
     seen: list[pathlib.Path] = []
 
-    def _capture(base: pathlib.Path, _cwd: pathlib.Path, _cp: object = None) -> None:
+    def _capture(base: pathlib.Path, *_rest: object) -> None:
         seen.append(base)
 
     monkeypatch.setattr(home, "run_home", _capture)
@@ -1393,6 +1393,83 @@ def test_the_hub_opens_the_fork_that_its_own_view_has_started(
         (source, None, ""),
     ]
     assert hubs == ["first", "back"]
+
+
+def test_a_quit_on_the_hub_names_each_session_it_leaves_running(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sessions this terminal UI had open or started went on spending without a word.
+
+    One that has ended by the quit is not named, nor one of another terminal that the hub only
+    lists.
+    """
+    import functools
+
+    from textual import app as textual_app
+    from textual import widgets
+
+    from agent6.ui.cli import live, plan_watch
+    from agent6.ui.tui import home
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(live, "tui_has_terminal", lambda: True)
+    root = paths.state_dir(tmp_path)
+
+    def write(name: str, worker_pid: int) -> pathlib.Path:
+        rows: list[dict[str, object]] = [{"type": "session.start", "mode": "run", "user_task": "x"}]
+        run = _write_run(root, "runs", f"{name}-AAAAAA", rows)
+        process.write_worker_pid(run, worker_pid)
+        return run
+
+    # A worker that this process has started, as a resume from the hub does.
+    worker = subprocess.Popen(["sleep", "60"])
+    opened, over = write("opened", os.getpid()), write("over", os.getpid())
+    started = write("started", worker.pid)
+    write("beside", os.getppid())
+
+    def start(*_a: object, **_k: object) -> tuple[pathlib.Path, str]:
+        return write("in-place", os.getpid()), ""
+
+    monkeypatch.setattr(spawn, "spawn_new_work", start)
+    visits: list[pathlib.Path | None] = [None, opened, over]
+
+    async def drive(pilot: Any) -> None:
+        app = pilot.app
+        if isinstance(app, home.Agent6HomeApp):
+            hub = await waits.mounted(pilot, home.HomeScreen)
+            if not visits:
+                await pilot.press("q")
+                return
+            if (visit := visits.pop(0)) is not None:
+                table = hub.query_one("#sessions", widgets.DataTable)
+                table.move_cursor(row=hub._runs.index(visit))
+                await pilot.press("enter")
+                return
+            await pilot.press("n", "x", "enter")
+            await waits.wait_for(pilot, lambda: app._session_dir is not None, "the new session")
+        await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+        if app.session_dir == over:
+            process.clear_worker_pid(over)
+        await pilot.press("escape")
+
+    monkeypatch.setattr(
+        textual_app.App,
+        "run",
+        functools.partialmethod(textual_app.App.run, headless=True, auto_pilot=drive),
+    )
+    try:
+        assert plan_watch._cmd_tui() == 0
+    finally:
+        worker.kill()
+        worker.wait()
+    assert capsys.readouterr().out.splitlines() == [
+        line
+        for name in ("in-place-AAAAAA", opened.name, started.name)
+        for line in (
+            f"[agent6] detached: {name} keeps running.",
+            f"          reattach:  agent6 attach {name}",
+        )
+    ]
 
 
 def test_a_wide_hub_names_the_branch_and_r_opens_the_review_composer(

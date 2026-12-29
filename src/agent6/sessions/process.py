@@ -101,7 +101,7 @@ def _ps_field(pid: int, column: str) -> str:
 
     Args:
         pid: The pid.
-        column: The fixed ps column, `stat` or `lstart`.
+        column: The fixed ps column, `stat`, `lstart` or `ppid`.
 
     Returns:
         The field text; "" for a dead pid or a host without ps.
@@ -392,6 +392,25 @@ def read_live_worker_identity(session_dir: pathlib.Path) -> WorkerIdentity | Non
     if rec is None or not process_is_alive(rec.process):
         return None
     return rec
+
+
+def worker_parent_pid(session_dir: pathlib.Path) -> int | None:
+    """Return the process that started the session's live worker.
+
+    A detached worker stays its starter's child for as long as the starter lives.
+
+    Args:
+        session_dir: The session directory.
+
+    Returns:
+        The parent's pid, or None without a live worker.
+    """
+    worker = read_live_worker_identity(session_dir)
+    if worker is None:
+        return None
+    pid = worker.process[0]
+    parent = "".join(_proc_stat_fields(pid)[1:2]) if _HAS_PROC else _ps_field(pid, "ppid")
+    return int(parent) if parent.isdigit() else None
 
 
 def worker_is_alive(session_dir: pathlib.Path) -> bool:

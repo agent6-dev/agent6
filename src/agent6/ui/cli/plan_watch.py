@@ -228,7 +228,7 @@ def _cmd_tui(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     """Run the TUI hub (`agent6 tui`): browse runs and start new work.
 
     Loops between the home screen and the run view; opening a run watches it, then returns
-    here on close.
+    here on close. A quit names the sessions it leaves running.
 
     Args:
         config_paths: The `--config` files in command-line order, if any.
@@ -254,9 +254,12 @@ def _cmd_tui(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
     # Every bucket lookup goes through `bucket_dir`, which appends `sessions/` itself.
     agent6_dir = paths.state_dir(cwd)
     result = app.TuiExit()
+    opened: list[pathlib.Path] = []
     while not result.quit_hub:
         # Esc in a run view reopens home, Run this plan… hands the new run back, Ctrl+Q quits.
-        chosen = result if result.open_next else home.run_home(agent6_dir, cwd, config_paths)
+        chosen = (
+            result if result.open_next else home.run_home(agent6_dir, cwd, config_paths, opened)
+        )
         if chosen is None or chosen.open_next is None:
             break
         result = app.run_tui(
@@ -265,7 +268,9 @@ def _cmd_tui(config_paths: tuple[pathlib.Path, ...] = ()) -> int:
             config_paths=config_paths,
             sent=chosen.sent,
             draft=chosen.draft,
+            opened=opened,
         )
+    app.print_left_running(opened)
     return 0
 
 

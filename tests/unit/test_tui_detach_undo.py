@@ -27,8 +27,8 @@ def _session_dir(tmp_path: pathlib.Path) -> pathlib.Path:
     return d
 
 
-def test_ctrl_z_detaches_and_says_so(tmp_path: pathlib.Path) -> None:
-    """Ctrl-Z exits the app with `detached` set, even with the composer's undo binding focused."""
+def test_ctrl_z_leaves_the_view(tmp_path: pathlib.Path) -> None:
+    """Ctrl-Z leaves the view, even with the composer's undo binding focused."""
     app = tui_app.Agent6TUI(_session_dir(tmp_path))
 
     async def drive() -> None:
@@ -38,7 +38,7 @@ def test_ctrl_z_detaches_and_says_so(tmp_path: pathlib.Path) -> None:
             await pilot.pause()
 
     asyncio.run(drive())
-    assert app.detached is True
+    assert app.return_value == tui_app.TuiExit()
 
 
 def test_ctrl_underscore_undoes_composer_typing(tmp_path: pathlib.Path) -> None:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 import json
 import os
 import pathlib
@@ -1433,112 +1434,107 @@ def test_stop_now_aborts_via_bridge(
     asyncio.run(scenario())
 
 
-def test_ctrl_z_on_the_run_spawned_view_detaches_the_run_itself(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Ctrl-Z on the view `agent6 run --tui` spawns steers a detach; a plain viewer leaves the run.
+def _leave_by(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    """Have every run view open without a terminal and leave by a key."""
 
-    That view fronts a run in the terminal's own process, so leaving it alone left the run
-    streaming in the foreground.
-    """
-    import os
+    async def leave(pilot: Any) -> None:
+        await waits.wait_for(pilot, lambda: _screen_is(pilot.app, "_conv"), "the conversation")
+        await pilot.press(key)
 
-    async def spawned_view() -> None:
-        (tmp_path / "logs.jsonl").write_text("", encoding="utf-8")
-        # A follow-up typed in the view: its worker is not the command that opened the view.
-        process.write_worker_pid(tmp_path, os.getpid())
-        app = tui_app.Agent6TUI(tmp_path, exit_on_end=True)
-        async with app.run_test(size=(100, 30)) as pilot:
-            await pilot.pause()
-            await pilot.press("ctrl+z")
-            await pilot.pause()
-        assert app.detached and not ipc_steer.steer_request_pending(tmp_path)
-        app.print_detach_hint()
-        name = tmp_path.name
-        assert capsys.readouterr().out.splitlines() == [
-            f"[agent6] detached: {name} keeps running.",
-            f"          reattach:  agent6 attach {name}",
-        ]
-        process.write_worker_pid(tmp_path, os.getppid())
-        app = tui_app.Agent6TUI(tmp_path, exit_on_end=True)
-        async with app.run_test(size=(100, 30)) as pilot:
-            await pilot.pause()
-            await pilot.press("ctrl+z")
-            await pilot.pause()
-        assert app.detached
-        app.print_detach_hint()
-        assert "detaches to the background after this turn" in capsys.readouterr().out
-        assert (tmp_path / "steer.answer").read_text(encoding="utf-8") == "detach"
-        assert ipc_steer.steer_request_pending(tmp_path)
-
-    async def viewer() -> None:
-        (tmp_path / "steer.answer").unlink()
-        (tmp_path / "steer.request").unlink()
-        app = tui_app.Agent6TUI(tmp_path)
-        async with app.run_test(size=(100, 30)) as pilot:
-            await pilot.pause()
-            await pilot.press("ctrl+z")
-            await pilot.pause()
-        assert app.detached
-        assert not ipc_steer.steer_request_pending(tmp_path)
-
-    async def hub_viewer() -> None:
-        app = tui_app.Agent6TUI(tmp_path, from_hub=True)
-        async with app.run_test(size=(100, 30)) as pilot:
-            await pilot.pause()
-            await pilot.press("ctrl+z")
-            await pilot.pause()
-        assert app.detached
-        assert app.return_value == tui_app.TuiExit()  # reopen the hub, do not quit its loop
-
-    asyncio.run(spawned_view())
-    asyncio.run(viewer())
-    asyncio.run(hub_viewer())
-
-
-def test_detach_prints_only_the_session_and_reattach_command(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    import functools
-
-    async def detach(pilot: Any) -> None:
-        await pilot.pause()
-        await pilot.press("ctrl+z")
-
-    process.write_worker_pid(tmp_path, os.getpid())
-    (tmp_path / "logs.jsonl").touch()
     monkeypatch.setattr(
         tui_app.Agent6TUI,
         "run",
-        functools.partialmethod(tui_app.Agent6TUI.run, headless=True, auto_pilot=detach),
+        functools.partialmethod(tui_app.Agent6TUI.run, headless=True, auto_pilot=leave),
     )
-    tui_app.run_tui(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("key", "leaves"),
+    [
+        ("ctrl+z", "detaches to the background after this turn"),
+        ("ctrl+q", "keeps running in this terminal"),
+        ("escape", "keeps running in this terminal"),
+    ],
+)
+def test_leaving_the_view_of_the_terminals_own_run_says_what_the_run_does(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    leaves: str,
+) -> None:
+    """Ctrl-Z on the view `agent6 run --tui` spawns steers a detach; a quit left without a word.
+
+    That view fronts a run in the terminal's own process, so leaving it alone leaves the run in
+    the foreground: "detached" would be false after a quit.
+    """
+    _leave_by(monkeypatch, key)
+    (tmp_path / "logs.jsonl").touch()
+    process.write_worker_pid(tmp_path, os.getppid())
+    assert tui_app.run_tui(tmp_path, exit_on_end=True) == tui_app.TuiExit()
+    assert capsys.readouterr().out.splitlines() == [
+        f"[agent6] leaving the view: {tmp_path.name} {leaves}."
+    ]
+    assert ipc_steer.steer_request_pending(tmp_path) == (key == "ctrl+z")
+
+
+@pytest.mark.parametrize("exit_on_end", [False, True], ids=["viewer", "follow-up"])
+@pytest.mark.parametrize("key", ["ctrl+z", "ctrl+q", "escape"])
+def test_leaving_a_view_names_the_session_it_leaves_running(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    exit_on_end: bool,
+) -> None:
+    """Only Ctrl-Z said that the session went on; the other keys left it spending without a word.
+
+    A follow-up typed in the view that `agent6 run --tui` spawned has a worker of its own, which
+    no key detaches.
+    """
+    _leave_by(monkeypatch, key)
+    (tmp_path / "logs.jsonl").touch()
+    process.write_worker_pid(tmp_path, os.getpid())
+    assert tui_app.run_tui(tmp_path, exit_on_end=exit_on_end) == tui_app.TuiExit()
     assert capsys.readouterr().out.splitlines() == [
         f"[agent6] detached: {tmp_path.name} keeps running.",
         f"          reattach:  agent6 attach {tmp_path.name}",
     ]
+    assert not ipc_steer.steer_request_pending(tmp_path)
+
+
+def test_ctrl_z_in_a_view_from_the_hub_returns_to_the_hub(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "logs.jsonl").touch()
+    process.write_worker_pid(tmp_path, os.getpid())
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(tmp_path, from_hub=True)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await waits.wait_for(pilot, lambda: _screen_is(app, "_conv"), "the conversation")
+            await pilot.press("ctrl+z")
+        assert app.return_value == tui_app.TuiExit()  # reopen the hub, do not quit its loop
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("exit_on_end", [False, True])
-def test_ctrl_z_leaves_an_ended_run_without_a_detach(
-    tmp_path: pathlib.Path, exit_on_end: bool
+@pytest.mark.parametrize("key", ["ctrl+z", "ctrl+q"])
+def test_leaving_an_ended_run_prints_nothing(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+    exit_on_end: bool,
 ) -> None:
     """There is no worker to detach or to reattach to after the end hold."""
     (tmp_path / "logs.jsonl").write_text(
         '{"type":"session.start","mode":"run","user_task":"read the guide"}\n'
         '{"type":"session.stop","reason":"completed","verification":"passed"}\n'
     )
-
-    async def scenario() -> None:
-        app = tui_app.Agent6TUI(tmp_path, exit_on_end=exit_on_end)
-        async with app.run_test(size=(80, 24)) as pilot:
-            await waits.wait_for(pilot, lambda: app.state.finished, "the recorded stop")
-            await pilot.press("ctrl+z")
-        assert app.return_value == tui_app.TuiExit()
-        assert not ipc_steer.steer_request_pending(tmp_path)
-        assert not app.detached  # run_tui prints the reattach hint for a detach
-
-    asyncio.run(scenario())
+    _leave_by(monkeypatch, key)
+    assert tui_app.run_tui(tmp_path, exit_on_end=exit_on_end) == tui_app.TuiExit()
+    assert capsys.readouterr().out == ""
+    assert not ipc_steer.steer_request_pending(tmp_path)
 
 
 def test_a_typed_stop_is_the_one_stop(

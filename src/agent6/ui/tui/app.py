@@ -36,7 +36,7 @@ except ImportError as e:  # pragma: no cover - clear runtime message
         " Reinstall agent6, or `pip install textual`."
     ) from e
 
-from agent6 import directive, errors, pack, terminal
+from agent6 import directive, errors, pack, paths, terminal
 from agent6.app import fork, reporter, stop, undo
 from agent6.models import choices
 from agent6.sessions import ipc, ipc_questions, ipc_steer, journal_types, layout, process, shells
@@ -136,9 +136,12 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         budget_flags: Sequence[str] = (),
         sent: _Sent | None = None,
         draft: str = "",
+        opened: list[pathlib.Path] | None = None,
     ) -> None:
         super().__init__()
         self._session_dir = session_dir
+        # Every session that a view of this terminal UI has shown, for `print_left_running`.
+        self._opened = opened if opened is not None else []
         # What the view that started this session handed over: its message and its composer's text.
         self._handed_over = (sent, draft)
         self._dash: dashboard.DashboardScreen
@@ -173,9 +176,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self._end_hold = False
         # The fork this view created (/undo, Session > Fork); continue_as routes follow-ups there.
         self._continue_child = ""
-        # Set by action_detach_exit; run_tui reads it to print the reattach hint.
-        self.detached = False
-        self._detaches_run = False  # and the run detaches with it, or keeps running as it was
+        # The run that `agent6 run --tui` fronts was asked to detach.
+        self.detaches_run = False
         self._merge = merges.MergeState()
         # The command sandbox of the session the message box writes to, as it holds now.
         self._policy = ""
@@ -217,6 +219,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
 
     def _bind_session(self, session_dir: pathlib.Path) -> None:
         self._session_dir = session_dir
+        self._opened.append(session_dir)
         self._activity = notify.watch(session_dir)
         # The (word, reason) the hub row shows too, refreshed on the ~1/s heartbeat; derived,
         # never latched, so a crash then a resume reads as running again.
@@ -1283,13 +1286,11 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         A follow-up typed after that run's end has a worker of its own, which keeps running.
         """
         if self.session_controllable():
-            # The command that opened this view is its parent process.
-            worker = process.read_worker_pid(self.session_dir)
-            fronted = self.exit_on_end and worker == os.getppid()
-            if fronted and not ipc_steer.submit_steer(self.session_dir, "detach"):
+            self.detaches_run = self.exit_on_end and _holds_this_terminal(self.session_dir)
+            if self.detaches_run and not ipc_steer.submit_steer(self.session_dir, "detach"):
+                self.detaches_run = False
                 self.notify("could not write the detach request", severity="warning")
                 return
-            self.detached, self._detaches_run = True, fronted
         self.exit(TuiExit())
 
     @override
@@ -1303,14 +1304,36 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             if cmd.title != "Quit" or self._session_dir is None:
                 yield cmd
 
-    def print_detach_hint(self) -> None:
-        """Print the reattach command after leaving the terminal."""
-        if not self.detached:
-            return
-        sid = self.session_dir.name
-        if self._detaches_run:
-            # The parent's lifecycle prints the reattach line once the run is in the background.
+
+def _holds_this_terminal(session_dir: pathlib.Path) -> bool:
+    """Return whether the session's worker is the command that opened this view, its parent."""
+    return process.read_worker_pid(session_dir) == os.getppid()
+
+
+def print_left_running(
+    opened: Iterable[pathlib.Path], *, detaches: pathlib.Path | None = None
+) -> None:
+    """Print each session that the terminal UI leaves running, once the terminal is back.
+
+    Those are the sessions its views had open, then the others that this process has started.
+
+    Args:
+        opened: The sessions its views had open.
+        detaches: The run of this terminal's own command that was asked to detach, if any.
+    """
+    recorded = listing.listed_dirs(
+        paths.state_dir(pathlib.Path.cwd(), allow_pack=True), layout.SESSION_BUCKETS
+    )
+    started = [d for d in recorded if process.worker_parent_pid(d) == os.getpid()]
+    for session_dir in dict.fromkeys(d.resolve() for d in (*opened, *started)):
+        if not listing.session_is_live(session_dir):
+            continue
+        sid = session_dir.name
+        if detaches is not None and session_dir == detaches.resolve():
+            # The command prints the reattach line once the run is in the background.
             print(f"[agent6] leaving the view: {sid} detaches to the background after this turn.")
+        elif _holds_this_terminal(session_dir):
+            print(f"[agent6] leaving the view: {sid} keeps running in this terminal.")
         else:
             print(f"[agent6] detached: {sid} keeps running.")
             print(f"          reattach:  agent6 attach {sid}")
@@ -1351,8 +1374,9 @@ def run_tui(
     budget_flags: Sequence[str] = (),
     sent: _Sent | None = None,
     draft: str = "",
+    opened: list[pathlib.Path] | None = None,
 ) -> TuiExit:
-    """Run the views over a session and print the reattach hint after a detach.
+    """Run the views over a session, then name the sessions they leave running.
 
     Args:
         session_dir: The session to follow.
@@ -1362,10 +1386,13 @@ def run_tui(
         budget_flags: The invocation's budget flags.
         sent: The message that started the session, from the `TuiExit` that names it.
         draft: The text for the composers, from the same exit.
+        opened: The hub loop's record of the sessions its views had open; the loop names those
+            left running when the hub itself is quit.
 
     Returns:
         How the view ended.
     """
+    opened = opened if opened is not None else []
     app = Agent6TUI(
         session_dir,
         exit_on_end=exit_on_end,
@@ -1374,6 +1401,7 @@ def run_tui(
         budget_flags=budget_flags,
         sent=sent,
         draft=draft,
+        opened=opened,
     )
     result = run_view(app) or TuiExit()
     while result.open_next is not None and not from_hub:
@@ -1385,9 +1413,11 @@ def run_tui(
             budget_flags=budget_flags,
             sent=result.sent,
             draft=result.draft,
+            opened=opened,
         )
         result = run_view(app) or TuiExit()
-    app.print_detach_hint()
+    if not from_hub:
+        print_left_running(opened, detaches=session_dir if app.detaches_run else None)
     return result
 
 

@@ -792,9 +792,10 @@ class Agent6HomeApp(tui_app.Agent6TUI):
         agent6_dir: pathlib.Path,
         repo_cwd: pathlib.Path,
         config_paths: tuple[pathlib.Path, ...] = (),
+        opened: list[pathlib.Path] | None = None,
     ) -> None:
-        """Bind the app to the state dir, the repo and the config path."""
-        super().__init__(None, from_hub=True, config_paths=config_paths)
+        """Bind the app to the state dir, the repo, the config path and the hub loop's record."""
+        super().__init__(None, from_hub=True, config_paths=config_paths, opened=opened)
         self.agent6_dir = agent6_dir
         self.repo_cwd = repo_cwd
 
@@ -849,13 +850,24 @@ def _run_clear_asks_cli(
 
 
 def run_home(
-    agent6_dir: pathlib.Path, repo_cwd: pathlib.Path, config_paths: tuple[pathlib.Path, ...] = ()
+    agent6_dir: pathlib.Path,
+    repo_cwd: pathlib.Path,
+    config_paths: tuple[pathlib.Path, ...] = (),
+    opened: list[pathlib.Path] | None = None,
 ) -> tui_app.TuiExit | None:
-    """Return the exit that names the session to open next, or None to quit."""
+    """Run the hub until the operator picks a session or quits.
+
+    Args:
+        agent6_dir: The repo's state dir.
+        repo_cwd: The repo.
+        config_paths: The invocation's `--config`.
+        opened: Gains each session that the hub shows in its own app, as it does one started there.
+
+    Returns:
+        The exit that names the session to open next, or None to quit.
+    """
     while True:
-        hub = Agent6HomeApp(agent6_dir, repo_cwd, config_paths)
-        result = tui_app.run_view(hub)
-        hub.print_detach_hint()
+        result = tui_app.run_view(Agent6HomeApp(agent6_dir, repo_cwd, config_paths, opened))
         if result is not None and not isinstance(result, tui_app.TuiExit):
             result = tui_app.TuiExit(open_next=result)  # a session picked on a screen of the hub
         if result is None or result.quit_hub:

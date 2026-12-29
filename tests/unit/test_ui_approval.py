@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 import threading
 import time
 
@@ -288,3 +289,20 @@ def test_worker_pid_identity_via_ps_where_proc_is_absent(
     # Same pid, different start time = a recycled pid: reads dead.
     (tmp_path / "worker.pid").write_text(f"{os.getpid()} Sun Jan  4 00:00:00 1970\nturn")
     assert process.worker_is_alive(tmp_path) is False
+
+
+@pytest.mark.parametrize("has_proc", [process._HAS_PROC, False], ids=["host", "ps"])
+def test_a_workers_parent_is_the_process_that_started_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, has_proc: bool
+) -> None:
+    """A closing terminal UI tells the sessions it has started from the ones it only lists."""
+    monkeypatch.setattr(process, "_HAS_PROC", has_proc)
+    assert process.worker_parent_pid(tmp_path) is None  # no worker
+    process.write_worker_pid(tmp_path, os.getpid())
+    assert process.worker_parent_pid(tmp_path) == os.getppid()
+    worker = subprocess.Popen(["sleep", "60"])
+    process.write_worker_pid(tmp_path, worker.pid)
+    assert process.worker_parent_pid(tmp_path) == os.getpid()
+    worker.kill()
+    worker.wait()
+    assert process.worker_parent_pid(tmp_path) is None  # a dead one
