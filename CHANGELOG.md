@@ -9,7 +9,7 @@ A renamed or removed config key stops the config from loading with a message tha
 
 ### Added
 
-- `--git-init` on `agent6 run` and `agent6 plan` creates a git repository in a folder outside one, with a first commit of the folder's files; `git.auto_init = true` does so at every start.
+- `--git-init` on `agent6 run` and `agent6 plan` creates a git repository in a folder outside one, with a first commit of the folder's files; `git.auto_init = true` does so at every start of a run or a plan.
 - `notify.pass_env` passes named environment variables to the operator's notification hook.
 - `notify.terminal_events = true` sends `terminal.working`, `terminal.blocked`, `terminal.idle` and `terminal.exit` to `notify.on_event`.
 - agent6 reads context windows from vLLM and llama.cpp model lists.
@@ -17,10 +17,10 @@ A renamed or removed config key stops the config from loading with a message tha
 - Above 10 offered MCP tools, `mcp_tool_search` loads up to five definitions at a time.
   Set `mcp.tool_search_threshold = 0` to turn it off.
   Claude Code keeps the full list.
-- Compaction events report the source of their thresholds in `sizing.limits_source`.
 - `agent6 config set --secret mcp.servers.NAME.headers.HEADER VALUE` sets a private HTTP header for a `url` MCP server.
 - `/background`, `Ctrl+B` in the terminal UI and **Background command** on the web move the running command to the background at once.
-  `/now TEXT`: interrupt the model call or, if `harness.command_checkin_s > 0`, background `run_command` (with an image, the instruction waits in the queue).
+  `/now TEXT`: interrupt the model call or background `run_command` (with an image, the instruction waits in the queue).
+  Moving a command to the background needs `harness.command_checkin_s > 0`, the default.
 - `mcp.servers.<name>.tools` selects the tools to offer from that server, by default all its usable tools.
 - `/clear` drops earlier turns and summaries before a live run's next model call.
   It keeps the task, opening images, files and memory.
@@ -56,7 +56,7 @@ A renamed or removed config key stops the config from loading with a message tha
   Both reminders default to `0` (off).
 - `read_session` includes answers to questions and takes `regex = true` to search with a case-sensitive ripgrep pattern on one line.
 - A cut tool result shows both ends and a path for `read_file` to page through the saved text, even after compaction.
-  Commands can also read saved command output.
+  On Linux, commands can also read saved command output.
 - Linux and macOS wheels include `rg` for searches and jailed commands.
 - The macOS wheel for Apple silicon includes a supervisor for local commands without a container.
   They require `sandbox.memory_limit_mib = -1` and run without a jail.
@@ -65,6 +65,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - `agent6 connect bedrock-claude` and `agent6 connect bedrock-openai` ask for the base URL with your region in place of `{region}` and set `api_key_env = "AWS_BEARER_TOKEN_BEDROCK"`.
 - `agent6 connect` asks for the base URL and OAuth settings of a custom provider.
   For a provider name without a template it offers the `openai` backend, where 0.0.47 offered `anthropic`.
+  At its credential prompt, `none` removes a saved key.
 - `agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE` saves a stdio server's key in `secrets.toml`.
   `agent6 config unset --secret mcp.servers.NAME.env.VARIABLE` removes it, and `agent6 mcp remove NAME` removes the server's keys.
 - `agent6 acp connect` signs in through the editor's terminal and checks the default model.
@@ -78,12 +79,12 @@ A renamed or removed config key stops the config from loading with a message tha
   agent6 skips them under `container` and runs them without a jail under `none`.
   `mcp.acp_http_servers = true` lets the editor supply HTTP endpoints and headers for discovery from the host before tool approval.
   Both default to `false`.
-- In the TUI, `Ctrl+F` searches the conversation, including collapsed entries.
+- In the TUI, `Ctrl+F` searches the conversation, including collapsed entries; Findings opens from the menu.
 - The TUI and web merge dialogs let you edit each commit's title and say why a merge would fail.
 - In browsers that support `hidden="until-found"` and `beforematch`, Find reveals matches in collapsed transcript text and thinking.
 - With clipboard access, you can now copy a full finding ID from the web transcript as well as the findings view.
 - On the web, **regex** searches files and revisions with Perl-compatible patterns under `git.backend = "git"`.
-- On the web Git page, `?path=<path>` opens a file's diff in a commit, a comparison or the working tree.
+- On the web Git page, `?path=<path>` now also opens a file's diff in the working tree.
 - `agent6 sessions graph ID` shows a task's rationale when it differs from the title.
   `agent6 attach ID --json` includes `rationale` on each task.
 - `agent6_docs` serves the [glossary](docs/glossary.md).
@@ -93,7 +94,7 @@ A renamed or removed config key stops the config from loading with a message tha
 ### Changed
 
 - **Breaking:** `agent6 resume`, `agent6 fork` and `/undo` refuse sessions saved by 0.0.47, including sessions from a pack.
-  You can still read and prune them or start a new run with their context using `agent6 run --from ID`.
+  You can still read and prune them or start a new run with their context using `agent6 run --from ID "TASK"`.
   For a start that 0.0.47 parked, copy the task from `agent6 sessions show ID` and start again.
 - **Breaking:** `agent6 sessions merge ID` refuses a session with a `review.start` or `review.panel` record from 0.0.47, even with no findings and `review.block_on = "none"`.
   You can still merge sessions without those records.
@@ -159,8 +160,8 @@ A renamed or removed config key stops the config from loading with a message tha
 - **Breaking:** sessions stream even to a pipe or file, including the model's reasoning.
   With no terminal on standard error, runs and plans stream to standard output, as do the agent states of `agent6 machine run`.
   `agent6 machine create` streams to standard error.
-- **Breaking:** provider stream limits replace `http_timeout_s` for those replies.
-  Under `[providers.<name>]`, `stream_first_token_timeout_s` defaults to 120 seconds, `stream_idle_timeout_s` to 45 and `stream_block_idle_timeout_s` to 300 inside thinking or tool calls.
+- The limits on a silent provider reply are config keys.
+  Under `[providers.<name>]`, `stream_first_token_timeout_s` defaults to 120 seconds, `stream_idle_timeout_s` to 45 and `stream_block_idle_timeout_s` to 300 inside thinking or tool calls; 0.0.47 applied the 300 seconds to thinking only.
 - **Breaking:** `agent6 sessions list --json` and `agent6 sessions show ID --json` replace `model_from_flag` with `role`.
   `sessions show` also replaces `parent_session_id` with `forked_from_session_id`.
 - **Breaking:** in `agent6 sessions receipt ID --json`, `cache_usage` replaces `thinking_blocks_dropped` with `thinking_blocks_dropped_peak` and `tool_results_cleared` with `tool_results_cleared_peak`.
@@ -194,7 +195,7 @@ A renamed or removed config key stops the config from loading with a message tha
   `gen_ai.response.model` names the model the provider reports.
 - `agent6 ask` and `agent6 plan` offer configured MCP tools, ask even for a saved `allow` and give spawned servers a read-only workspace under `full`.
 - The journal records model changes (`driver.set`), context clears (`compact.cleared`) and errors from git commands that exited 0 (`git.errors`).
-- The optional `sizing` object on `compact.deduped`, `compact.dropped`, `compact.summarize.call` and `compact.too_long` records the inputs and limits of the compaction decision.
+- The optional `sizing` object on `compact.deduped`, `compact.dropped`, `compact.summarize.call` and `compact.too_long` records the inputs and limits of the compaction decision, and the source of the limits in `sizing.limits_source`.
   Older records can lack it.
 - `parallel.returned.children[].end.kept_clone` gives the path of the clone agent6 kept at a stop or after a failed import, or `""` if agent6 recorded none.
   A child's `end` also includes `kept_clone` in `agent6 sessions list --json`, `agent6 sessions show ID --json` and `agent6 attach ID --json`.
@@ -210,20 +211,18 @@ A renamed or removed config key stops the config from loading with a message tha
 - `agent6 sessions merge --method ff_only` refuses `-m`.
 - `agent6 sessions show ID` says why a parent cannot continue a child.
   The dispatch record holds the reason in `continue_error`.
-- `agent6 plan show`, `sessions graph` and `sessions transcript` exit 0 when the named session has no plan, graph or transcript yet.
+- `agent6 plan show`, `sessions graph` and `sessions transcript` exit 0 when the named session has no plan, graph or transcript yet; `sessions transcript --json` still exits 2.
   `sessions transcript --seq` refuses a missing call.
 - A follow-up at the `ask>` prompt resumes the conversation, including tool calls and results.
   After `/reset`, the next question starts a new session.
 - In the TUI, `Alt+S` opens **Session** in place of `Alt+R` for **Run**.
-- In the TUI, a waiting question stays above the message box instead of opening a dialog and taking focus.
+- In the TUI, a waiting question stays above the message box instead of opening a dialog and taking focus, and a message you send waits behind it.
   Press `Tab` in the box to open the question.
   **Session > Answer a question…** also opens queued questions.
-- In a task, `exit`, `detach` and `abort` without a slash go to the model.
-- After `/undo`, resume the fork to continue, not the session you took the message back from.
 - An approval prompt asks again when you type an answer outside the choices.
 - The CLI, TUI and web approval prompts label standing answers "for this session".
 - MCP tools send the model static images within `read_file`'s limits and report each image they leave out.
-- `agent6 connect mcp.NAME` uses `mcp.servers.NAME.startup_timeout_s` (10 seconds by default) per request and exits 1 on an HTTP error.
+- `agent6 connect mcp.NAME` uses `mcp.servers.NAME.startup_timeout_s` (10 seconds by default) for discovery, the handshake and each page of tools, and exits 1 on an HTTP error.
 - `agent6 connect --status [NAME]` exits 2, not 0, when it cannot read the config or `secrets.toml` or when provider NAME is not configured; a failed live check still exits 0.
 - On Anthropic, `providers.<name>.extra_body.max_tokens` overrides each worker turn's base cap: the listed output limit or 32,000 tokens without one (65,536 on metric runs until two empty-turn nudges per streak).
 - On `responses`, agent6 no longer sends an output cap, even for `compaction.summary_max_tokens`.
@@ -265,14 +264,13 @@ A renamed or removed config key stops the config from loading with a message tha
 - A resume or fork tells the model the rules in force for this execution, not those of the first one.
   A change to the gate, metric or command permissions reaches the next request.
 - A stop interrupts a model call even when output goes to a file.
-- A message you send during a question waits behind it instead of answering it.
 - At `next`, `ask>` and the pause menu, a bracketed paste no longer sends each line separately.
-- `/exit` at the pause menu stops the running command at once, as `/stop` does.
 - After `/undo` of the opening message, the model gets your replacement as its task without the text you took back.
+- A second `/undo` of a session is refused and names the fork to resume; it used to revert the edits you made after the first.
 - `update_task` can no longer mark the root task complete before the run finishes.
 - A child uses its parent's preset and git identity, and its approval shows the isolation and network the command gets.
 - When a provider error ends a child, you and its parent's model see the HTTP status, if any, and the provider's reason.
-- `agent6 sessions compare` waits for every judge it started and marks the spend as partial if one fails.
+- `agent6 sessions compare` waits for every judge it started and marks the spend as partial when a judge's usage is unknown.
 - A review panel reports `inconclusive` when a reviewer cannot start.
 - The output limit error for reviewers and judges no longer suggests raising `max_tokens`.
 - `/review` records the panel's findings as a first message or a steer, even with `review.when = "never"`.
@@ -287,7 +285,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - At a setup prompt, `Ctrl+D` no longer accepts the default.
   `agent6 init` skips the step and `connect`, `model` and `answer` stop.
 - `agent6 connect mcp.NAME` and `agent6 mcp add NAME --url URL` handle a sign-in request at any step of startup.
-- `agent6 config fix` checks presets even when you have not selected them.
+- `agent6 config fix` keeps a preset's key that another config layer completes.
 - After a provider refuses a worker request for its length, agent6 compacts once and retries.
 - On Claude Code, a reply no longer trails the conversation by one message after a refused tool call.
 - After Anthropic rejects the text before a signed thinking block, agent6 retries with `prefix_mismatch_behavior = "drop_block"` unless you set it yourself.
@@ -295,25 +293,24 @@ A renamed or removed config key stops the config from loading with a message tha
 - A cost estimate uses a listed cache read or write rate even if the price list gives only one of them.
   Estimates for cached input were too low for models such as `openai/gpt-4.1`.
 - `budget.max_plan_points` keeps counting when a plan window resets during a run.
-- An ACP editor can use an OpenAI-compatible endpoint without a key.
 - `agent6 machine run --restart` waits until the next run can start before archiving the previous one.
 - A machine state can narrow `sandbox.home = "host"` but cannot widen it to `"host"`.
-- A failed background stop reports the error and lets you retry.
+- A background command whose stop failed is no longer recorded as ended, so the stop can be tried again.
 - A command that cannot start names the execution error instead of blaming the sandbox.
 - A foreground command reports failure if agent6 cannot confirm cleanup, even when the command exited 0.
 - agent6 refuses a command deadline outside the clock's range before starting the command.
 - The job worker reaps processes that exit while the rest of the job runs.
-- Under `sandbox.network = "listed"`, a tunnel closes after one end stops sending and the other sends nothing for 30 seconds.
+- Under `sandbox.network = "listed"`, a tunnel keeps carrying the reply after one end stops sending, and closes when the other sends nothing for 30 seconds.
 - On Linux 6.12 and later, commands can rename or hard-link files across workspace folders under `partial` and under `full` with `sandbox.network = "host"`.
 - Under `sandbox.isolation = "none"`, a missing executable gives an error and exit 2 instead of a crash.
 - The TUI accepts a follow-up in `agent6 run --tui` without holding up notifications or automatic merges.
-- The web Git page can commit staged files beyond the first 2,000 and open their diffs by link.
+- The web Git page can commit staged files beyond the first 2,000 changed files, and a link opens the diff of a file that a cut list leaves out.
 - After you answer `allow all` or `deny all` at a command approval, the TUI's message box shows `run_commands allow (this session)` or `run_commands deny (this session)` on its border instead of `run_commands ask`.
 - When you quit the TUI, it names each session it leaves running.
 - The TUI's edit dialog stays open with the value you typed when the config refuses it.
 - The address `agent6 web` prints signs in from a tab that is already open, and the secret leaves the address bar before the server answers.
 - While a session is live in the checkout, the web Git page disables its write buttons and says why.
-- The session lists of the TUI and the web UI read the journal of a finished session once, not at every refresh.
+- The session lists of the TUI and the web UI reuse their reading of a journal that has not changed, instead of reading it at every refresh.
 - The TUI's session list keeps its scroll position when a refresh changes nothing.
 
 ### Security
@@ -332,11 +329,9 @@ A renamed or removed config key stops the config from loading with a message tha
 - Config errors no longer print passwords from provider, MCP, OAuth or telemetry URLs or `sandbox.hosts` entries.
 - `agent6 connect` names the hosts that receive a `token_command` token before you accept the command.
   If you decline, agent6 writes no template and exits 2.
-- `agent6 connect` tells you which saved key it keeps when you give no credential.
-  Choosing `none` removes the key.
 - agent6 masks server credentials in MCP replies and other inputs in errors.
   It withholds a tool whose name or schema contains a credential and a result whose JSON key contains one.
-- A start warns by name about each server with `mcp.servers.<name>.sandbox.unconfined = true`.
+- Unless `sandbox.isolation` is `none`, a start warns by name about each server with `mcp.servers.<name>.sandbox.unconfined = true`.
 - **Breaking:** agent6 refuses a shortened flag as unknown.
   In 0.0.47 and earlier, `--auto` meant `--auto-approve` and `--disable` meant `--disable-sandbox`.
 - **Breaking:** a start in a subdirectory of a repository refuses and names the repository's top level.
@@ -351,7 +346,7 @@ A renamed or removed config key stops the config from loading with a message tha
   A grant that becomes a link during launch fails the launch.
 - A grant below a system link such as `/usr/local` now works and stays on `PATH` where the jail shows it.
   Under `partial`, folders outside the jail's grants stay off `PATH`, including virtual environments.
-- `agent6 check sandbox` shows grants at their resolved paths and tests git in its jail under `jail_git`.
+- `agent6 check sandbox` shows where linked grants lead and tests git in its jail under `jail_git`.
   A start that cannot run git there names the folder to grant.
 - **Breaking:** under `full` and `partial`, `sandbox.extra_read_paths` and `sandbox.extra_write_paths` below your home also appear at the same paths in the jail's `HOME`.
   Writes there fail for a read grant and reach your own folder for a write grant.
@@ -373,7 +368,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - Jailed commands cannot create user namespaces, so Chromium cannot start with its own sandbox there.
 - On `x86_64`, the jail refuses x32 system calls.
 - Under `full`, a machine in a subfolder keeps the whole first-level folder read-only to its states.
-  Under `full` and `partial`, a machine refuses to start if `sandbox.hide_paths` overlaps its `data/` folder.
+  Under `full` and `partial`, a machine with a tool state refuses to start if a `sandbox.hide_paths` entry is its `data/` folder or inside it.
 - At a terminal, "allow all" and "allow host" last through follow-ups at `next` until the `agent6` command exits.
   A new command, including `agent6 resume`, clears those grants on its first execution.
   A "deny all" answer lasts for the session.
