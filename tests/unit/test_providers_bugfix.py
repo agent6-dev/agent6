@@ -60,7 +60,9 @@ class _FakeJSONResponse:
 
 
 def test_openai_non_json_200_is_provider_error() -> None:
-    provider = openai.OpenAIProvider(api_key="sk-test", model="gpt-4o-mini")
+    provider = openai.OpenAIProvider(
+        api_key="sk-test", model="alias", provider_name="work", base_url="http://localhost:1/v1"
+    )
     resp = _FakeJSONResponse(status_code=200, text="<html>502 Bad Gateway</html>")
     with (
         mock.patch("agent6.providers.transport.http_post", return_value=resp),
@@ -69,7 +71,7 @@ def test_openai_non_json_200_is_provider_error() -> None:
         provider.call(system="sys", messages=[{"role": "user", "content": "x"}])
     # Retryable: status_code stays unset (None), not a non-retryable 4xx.
     assert ei.value.status_code is None
-    assert "non-JSON" in str(ei.value)
+    assert "non-JSON response from the provider (status 200)" in str(ei.value)
 
 
 def test_anthropic_non_json_200_is_provider_error() -> None:
@@ -92,7 +94,7 @@ def test_a_2xx_body_python_cannot_hold_is_a_retryable_provider_error() -> None:
     with provider_endpoint.serve(_DEEP) as (url, calls):
         provider = openai.OpenAIProvider(api_key="", model="m", base_url=url, auth_style="none")
         unreadable = (
-            "unreadable JSON response from OpenAI \\(status 200\\):"
+            "unreadable JSON response from the provider \\(status 200\\):"
             " the value is nested 100000 levels deep"
         )
         with pytest.raises(provider_types.ProviderError, match=unreadable) as ei:
@@ -756,7 +758,9 @@ def test_non_object_json_200_is_retryable_provider_error() -> None:
     ):
         provider.call(system="sys", messages=[{"role": "user", "content": "x"}])
     assert ei.value.status_code is None
-    assert "non-object" in str(ei.value)
+    assert str(ei.value) == (
+        f"the provider returned a non-object JSON body (status 200): {resp.text}"
+    )
 
 
 def test_openai_malformed_choices_entry_is_provider_error() -> None:

@@ -746,14 +746,12 @@ class ProviderCall:
             data: object = json_input.loads(resp.content)
         except (json.JSONDecodeError, ValueError) as exc:
             # A gateway glitch; without a status the error is retryable.
-            what = json_failure(self.api_label, resp.status_code, exc)
+            what = json_failure("the provider", resp.status_code, exc)
             excerpt = error_excerpt(resp, resp.text, lambda text: self._safe_text(text, headers))
             raise provider_types.ProviderError(f"{what}: {excerpt}") from exc
         if not json_shape.is_object(data):
             raise provider_types.ProviderError(
-                f"{self.api_label} returned a non-object JSON body "
-                ""
-                f"(status {resp.status_code}): "
+                f"the provider returned a non-object JSON body (status {resp.status_code}): "
                 f"{self._safe_text(resp.text, headers)[:500]}"
             )
         transcript.observe_serving(data)
