@@ -397,8 +397,8 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         sub,
         "history",
         help=(
-            "Search this repository's sessions' transcripts and records (`sessions` shows"
-            " one session)."
+            "Search this repository's sessions' transcripts and records (`sessions show`"
+            " prints one session)."
         ),
     )
     hist_sub = hist_p.add_subparsers(dest="history_command", required=True, metavar="<subcommand>")

@@ -130,6 +130,7 @@ _COMMAND_APPROVAL = (
         (("plan", "run"), ("Without a terminal the plan continues in CLI mode",)),
         (("plan",), _COMMAND_APPROVAL),
         (("ask", "query"), _COMMAND_APPROVAL),
+        (("history",), ("records (`sessions show` prints one session).",)),
         (
             ("sessions", "compare"),
             ("[harness.parallel].judges rank their changes", "with no ranking from a judge"),
@@ -150,6 +151,7 @@ _COMMAND_APPROVAL = (
         "plan-tui",
         "plan-commands",
         "ask-commands",
+        "history-show",
         "compare-judge",
         "remove-asks",
     ],
