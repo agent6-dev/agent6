@@ -121,7 +121,8 @@ function childRow(sid, card, readOnly, parent) {
   };
   row.refresh = async () => {
     if (busy || !child?.launched || !row.open || !card.open || !row.checkVisibility()) return;
-    if (!live && seenStatus === child.status) return;
+    // A stop and a continuation can fall between two parent frames that both say running.
+    if (!live && child.end && seenStatus === child.status) return;
     busy = true;
     const status = child.status;
     try {

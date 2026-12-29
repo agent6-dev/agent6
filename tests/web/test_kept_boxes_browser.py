@@ -240,7 +240,12 @@ def test_a_childs_empty_message_box_goes_at_its_end_unless_it_holds_the_focus(
     expect(entry).to_be_visible()
     record = _end_child(child)
     expect(entry).to_have_count(0)
-    _continue_child(child, record, lambda: expect(entry).to_have_count(0))
+
+    def still_empty() -> None:
+        expect(row.locator(":scope > summary")).to_contain_text("· queued ·")
+        expect(entry).to_have_count(0)
+
+    _continue_child(child, record, still_empty)
     expect(entry).to_be_editable()
     entry.focus()
     append(child, {"type": "session.stop", "reason": "steer_abort", "ts": time.time()})
@@ -251,7 +256,27 @@ def test_a_childs_empty_message_box_goes_at_its_end_unless_it_holds_the_focus(
     page.go_back()
     row = _child_row(page)
     expect(row.get_by_text("Recent conversation")).to_be_visible()
+    expect(row.locator("pre.plan")).to_contain_text("stopped")
     expect(row.get_by_role("textbox", name="Message")).to_have_count(0)
+    assert not errors
+
+
+def test_a_child_can_resume_between_parent_frames(
+    open_page: OpenPage, family: tuple[int, pathlib.Path]
+) -> None:
+    """A child that continued before the next parent frame lost its message box."""
+    from playwright.sync_api import expect
+
+    port, child = family
+    page, errors = open_page(port)
+    page.route(f"**/{test_children_browser.PARENT}/events", lambda route: None)
+    page.goto(f"http://127.0.0.1:{port}/#/session/{test_children_browser.PARENT}")
+    entry = _child_row(page).get_by_role("textbox", name="Message")
+    expect(entry).to_be_visible()
+    record = _end_child(child)
+    expect(entry).to_have_count(0)
+    _continue_child(child, record, lambda: expect(entry).to_have_count(0))
+    expect(entry).to_be_editable()
     assert not errors
 
 
