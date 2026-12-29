@@ -389,9 +389,12 @@ def test_each_consequential_modal_delivers_one_result() -> None:
 
 
 @pytest.mark.parametrize("key", ["ctrl+s", "send"])
-def test_an_empty_answer_asks_before_the_agent_gets_it(key: str) -> None:
+@pytest.mark.parametrize("from_harness", [False, True])
+def test_an_empty_answer_asks_before_the_agent_gets_it(key: str, from_harness: bool) -> None:
     """Ctrl+S or Send with every field empty never answers alone; Enter keeps asking."""
-    modal = modals.QuestionModal("q", (state_types.Question(question="Which DB?"),))
+    modal = modals.QuestionModal(
+        "q", (state_types.Question(question="Which DB?"),), from_harness=from_harness
+    )
     host = _ModalHost(modal)
 
     async def send(pilot: Any) -> None:
@@ -409,7 +412,7 @@ def test_an_empty_answer_asks_before_the_agent_gets_it(key: str) -> None:
             assert isinstance(confirm, modals.ConfirmModal)
             said = str(confirm.query_one("#confirm-box > Static", widgets.Static).render())
             assert said == (
-                "Skip this question?\n\nThe agent gets an empty answer. agent6 cannot take it back."
+                "Skip this question?\n\nSkipping sends an empty answer. agent6 cannot take it back."
             )
             assert confirm.focused is confirm.query_one("#no")
             await pilot.press("enter")

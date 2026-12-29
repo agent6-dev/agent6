@@ -392,7 +392,7 @@ function questionBox(q, base, extra) {
     // An all-empty Send asks first, as the TUI and the terminal do: the run reads empty answers.
     const many = qs.length > 1;
     if (answers.every(a => a === '') && !await confirmDialog(many ? 'Skip these questions?' : 'Skip this question?',
-      many ? 'The agent gets empty answers. agent6 cannot take them back.' : 'The agent gets an empty answer. agent6 cannot take it back.',
+      many ? 'Skipping sends empty answers. agent6 cannot take them back.' : 'Skipping sends an empty answer. agent6 cannot take it back.',
       'Skip', true)) return;
     if (send.disabled) return; // the question closed while the dialog asked
     setPromptBusy(box, true); // from the draft's save on, so a second click sends nothing

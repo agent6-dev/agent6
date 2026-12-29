@@ -762,7 +762,7 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         self.dismiss(None)
 
     def _confirm_empty(self) -> None:
-        """Ask before the agent gets an empty answer to every question."""
+        """Ask before sending an empty answer to every question."""
         many = len(self.questions) > 1
 
         def skip(yes: bool | None) -> None:
@@ -773,9 +773,9 @@ class QuestionModal(screen.ModalScreen["tuple[str, ...] | None"]):
         self.app.push_screen(
             ConfirmModal(
                 "Skip these questions?" if many else "Skip this question?",
-                "The agent gets empty answers. agent6 cannot take them back."
+                "Skipping sends empty answers. agent6 cannot take them back."
                 if many
-                else "The agent gets an empty answer. agent6 cannot take it back.",
+                else "Skipping sends an empty answer. agent6 cannot take it back.",
                 confirm_label="Skip",
                 danger=True,
             ),

@@ -229,11 +229,11 @@ def test_an_all_empty_send_asks_before_the_agent_gets_an_empty_answer(
     send = page.locator(".qset").get_by_role("button", name="Send", exact=True)
     question = page.get_by_role("alertdialog", name="Skip this question?")
     send.click()
-    expect(question).to_have_accessible_description(
-        "The agent gets an empty answer. agent6 cannot take it back."
-    )
     expect(question.get_by_role("button", name="Cancel", exact=True)).to_be_focused()
     captures.save(page, "questions-skip-confirm")
+    expect(question).to_have_accessible_description(
+        "Skipping sends an empty answer. agent6 cannot take it back."
+    )
     page.keyboard.press("Enter")
     expect(question).to_have_count(0)
     assert not ipc_questions.question_answers_written(session, "question-1")
