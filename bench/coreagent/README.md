@@ -26,8 +26,6 @@ run's `logs.jsonl` + the grader):
   earlier `(name,args)`. The primary compaction-quality signal.
 - `iterations` (loop turns), `usd`, `tokens_in/out`, `wall_s`, `stop_reason`, `tampered`.
 - `verification`: the final `session.stop.verification` word, not a guess from the grader.
-- `task_rewritten`: whether `loop.prompt_revision.result` was recorded (historical `revise_auto` runs used the rewrite automatically).
-  A started or failed revision alone does not count.
 
 ## Tasks (`tasks/<name>/`)
 

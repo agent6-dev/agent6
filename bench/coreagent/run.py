@@ -210,7 +210,6 @@ def _extract_metrics(state_home: Path) -> dict[str, Any]:
         "iterations": None,
         "stop_reason": None,
         "verification": None,
-        "task_rewritten": False,
         "usd": None,
         "tokens_in": None,
         "tokens_out": None,
@@ -253,8 +252,6 @@ def _extract_metrics(state_home: Path) -> dict[str, Any]:
             # Recorded benchmark rows keep their schema; live events use last_turn.
             m["iterations"] = e.get("last_turn")
             m["verification"] = e.get("verification")
-        elif t == "loop.prompt_revision.result":
-            m["task_rewritten"] = True
         elif t == "compact.summarize.done":
             m["compactions"] += 1
             compacted = True
