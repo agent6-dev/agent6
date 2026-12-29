@@ -452,9 +452,13 @@ def test_sessions_help_matches_each_commands_target_scope() -> None:
         "model",
         "role",
         "id_cell",
+        "number",
         "children",
     ):
         assert field in json_help
+    assert "child," not in json_help
+    show_help = _option(_find(sessions, "show"), "--json").help or ""
+    assert "budget" in show_help and "cost_usd" not in show_help
 
     diff = _find(sessions, "diff")
     assert diff.description == "Print the committed changes a session made."

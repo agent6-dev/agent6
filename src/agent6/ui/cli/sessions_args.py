@@ -38,12 +38,13 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         dest="list_json",
         action="store_true",
         help=(
-            "Print a JSON array. Each row has session_id, mode, task (full text), continued_task,"
+            "Print a JSON array. Row fields include session_id, mode, task (full text),"
+            " continued_task,"
             " task_line, status, status_detail, status_label, status_level,"
             " stop_reason, last_activity, group_last_activity, when,"
             " cost_usd, usd_partial, plan_observed_points,"
             " plan_cap, usage, model, role, id_cell, unmerged, verification,"
-            " winner, child,"
+            " winner, number,"
             " parent, worktree, open_findings, merge_note, and nested children."
         ),
     )
@@ -68,7 +69,7 @@ def _add_sessions_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser
         action="store_true",
         help=(
             "Print one JSON object with task (full text), continued_task, task_line (headline),"
-            " cost_usd and the session's status and progress."
+            " budget (including spend) and the session's status and progress."
         ),
     )
 
