@@ -116,6 +116,40 @@ def test_a_started_task_starts_once_while_the_sessions_page_loads(
     assert not errors
 
 
+@pytest.mark.parametrize("answer", ["refused", "started"])
+@pytest.mark.parametrize("press", ["Enter", "Start"])
+def test_the_start_button_says_that_its_start_is_pending(
+    open_page: OpenPage, port: int, tmp_path: pathlib.Path, press: str, answer: str
+) -> None:
+    """The button still read `Start`, only paler, for the seconds until the session opened."""
+    from playwright.sync_api import expect
+
+    page, _errors = open_page(port)
+    box, _sent = _open(page, port, tmp_path)
+    button = page.locator(".dock button.primary")
+    starts: list[Route] = []
+    page.route("**/api/session/new", starts.append)
+    expect(button).to_have_text("Start")
+    with page.expect_request("**/api/session/new"):
+        _start(page, box, press)
+    expect(button).to_have_text("Starting…")
+    if answer == "refused":
+        starts[0].fulfill(status=422, json={"error": "no model"})
+        expect(page.locator(".toast.bad")).to_contain_text("no model")
+    else:
+        # The box waits for the session's page, and its button with it.
+        reads: list[Route] = []
+        page.route(f"**/api/session/{SESSION}", reads.append)
+        with page.expect_request(f"**/api/session/{SESSION}"):
+            starts[0].fulfill(json={"ok": True, "session_id": SESSION})
+        expect(button).to_have_text("Starting…")
+        page.unroute(f"**/api/session/{SESSION}")
+        reads[0].continue_()
+        expect(page.locator(".card-conv")).to_be_visible()
+        page.go_back()
+    expect(button).to_have_text("Start")
+
+
 @pytest.mark.parametrize("press", ["Enter", "Start"])
 def test_a_refused_start_keeps_its_task(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path, press: str

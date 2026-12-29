@@ -111,6 +111,7 @@ function newWorkDock(presets, presetDefault, sessions) {
       return;
     }
     task.readOnly = true;
+    go.textContent = 'Starting…';
     try {
       const d = await postJSON('/api/session/new', attached.into({
         mode: mode.value, task: task.value, preset: preset.value, model: model.value, effort: effort.value,
@@ -126,6 +127,7 @@ function newWorkDock(presets, presetDefault, sessions) {
       }
     } catch (e) { toast(e.message, true); }
     task.readOnly = false;
+    go.textContent = 'Start';
   }, () => capOk() && (!!task.value.trim() || attached.count() > 0 || (!!seed.value && mode.value === 'run')));
   task.addEventListener('input', go.sync); mode.addEventListener('change', go.sync); seed.onchange = go.sync;
   const checkCap = () => { cap.setAttribute('aria-invalid', String(!capOk())); go.sync(); };
