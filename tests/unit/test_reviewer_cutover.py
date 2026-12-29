@@ -111,8 +111,8 @@ def test_a_roster_runs_in_batches_each_under_what_the_run_has_left(
         ("tools", "no verdict within 3 turns", 3, "max_turns"),
         (
             "truncated",
-            "output hit the cap mid-answer (stop_reason=length, 20 output tokens); raise max_tokens"
-            " or use a model with more output headroom",
+            "output hit the cap mid-answer (stop_reason=length, 20 output tokens);"
+            " use a model with a higher output token limit",
             1,
             "reply_cut",
         ),

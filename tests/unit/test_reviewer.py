@@ -184,7 +184,7 @@ def test_structured_review_starved_output_names_the_cap() -> None:
 _CUT_ERRORS = {
     "length": (
         "output hit the cap {where} (stop_reason=length, 1500 output tokens);"
-        " raise max_tokens or use a model with more output headroom"
+        " use a model with a higher output token limit"
     ),
     "model_context_window_exceeded": (
         "output hit the end of the context window {where}"

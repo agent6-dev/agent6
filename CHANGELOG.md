@@ -273,6 +273,7 @@ A renamed or removed config key stops the config from loading with a message tha
 - When a provider error ends a child, you and its parent's model see the HTTP status, if any, and the provider's reason.
 - `agent6 sessions compare` waits for every judge it started and marks the spend as partial if one fails.
 - A review panel reports `inconclusive` when a reviewer cannot start.
+- The output limit error for reviewers and judges no longer suggests raising `max_tokens`.
 - `/review` records the panel's findings as a first message or a steer, even with `review.when = "never"`.
 - `agent6 sessions diff`, `sessions compare`, `sessions merge` and `run --from` work with sessions that started before the repository's first commit.
 - After a merge, the `agent6` squash title and summary describe only the work since that merge.

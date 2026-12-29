@@ -67,7 +67,7 @@ def coerce_findings(raw: object) -> tuple[review_records.Finding, ...]:
 # What a cut reply hit, and what gives the next one more room.
 _CUT_ERRORS: dict[kinds.ReplyCut, tuple[str, str]] = {
     "context_window": ("the end of the context window", "use a model with a larger context window"),
-    "output_cap": ("the cap", "raise max_tokens or use a model with more output headroom"),
+    "output_cap": ("the cap", "use a model with a higher output token limit"),
 }
 
 

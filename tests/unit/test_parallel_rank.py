@@ -176,7 +176,7 @@ def test_a_reply_with_no_usable_order_says_why(
         (
             "length",
             "output hit the cap mid-answer (stop_reason=length, 900 output tokens);"
-            " raise max_tokens or use a model with more output headroom",
+            " use a model with a higher output token limit",
         ),
         (
             "model_context_window_exceeded",
