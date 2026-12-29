@@ -25,14 +25,17 @@ from tests.unit.test_session_role import repo  # noqa: F401  # fixture
 
 
 async def _send(app: tui_app.Agent6TUI, pilot: Any, text: str) -> composer.SteerInput:
-    """Send a message from the conversation of an ended session, and wait for its worker."""
+    """Wait for the send's worker or for the handoff that closes the sending view."""
     await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
     bar = app._conv.query_one("#conv-input", composer.SteerInput)
     await waits.wait_for(pilot, lambda: bar.mode == "resume", "the ended session")
     bar.focus()
     bar.load_text(text)
     await pilot.press("enter")
-    await app.workers.wait_for_complete()
+    if app.continue_as:
+        await waits.wait_for(pilot, lambda: app.return_value is not None, "the view to close")
+    else:
+        await app.workers.wait_for_complete()
     assert bar.text == ""
     return bar
 
@@ -87,7 +90,6 @@ def test_a_message_whose_forks_start_was_cancelled_comes_back_in_the_forks_view(
             await waits.wait_for(pilot, lambda: bool(app.state.undone_to), "the undo")
             app.resume_picks = picks
             await _send(app, pilot, "go on with it")
-            await waits.wait_for(pilot, lambda: app.return_value is not None, "the view to close")
         assert app.return_value is not None
         return app.return_value
 
