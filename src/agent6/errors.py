@@ -72,6 +72,10 @@ class RefNotContainedError(GitError):
         self.ref, self.held, self.fetched = ref, held, fetched
 
 
+class RemoteNotShownError(GitError):
+    """A fetch contacted nothing: the page showed another URL for the remote, or sent none."""
+
+
 class GitTimeoutError(GitError):
     """git got no answer within the runner's time bound, and the runner stopped it."""
 

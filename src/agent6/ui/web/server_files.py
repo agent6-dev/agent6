@@ -41,7 +41,7 @@ def under_git_policy(handler: server._Handler, route: Callable[[], None]) -> Non
 
 
 def route_git_post(handler: server._Handler, sub: str) -> None:
-    """Dispatch a Git page write; a live session answers 409, git's own refusal 422.
+    """Dispatch a Git page write; `GitWriteRefusedError` answers 409, git's own refusal 422.
 
     Attributes:
         message: The one-line outcome.
@@ -84,7 +84,7 @@ def route_git_post(handler: server._Handler, sub: str) -> None:
             payload = {"message": git_model.switch(cwd, name)}
         elif sub == "fetch":
             wanted = server_bodies.GitFetchBody.model_validate(body)
-            payload = {"message": git_model.fetch(cwd, wanted.remote, wanted.pull)}
+            payload = {"message": git_model.fetch(cwd, wanted.remote, wanted.url, wanted.pull)}
         else:
             handler.send_json({"error": f"not found: /api/git/{sub}"}, status=404)
             return

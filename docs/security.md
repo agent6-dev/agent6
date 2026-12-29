@@ -378,7 +378,7 @@ A query is text the model chose, which can include workspace content, and it goe
 
 By default, agent6's git switches off the repository's hooks, fsmonitor, external diff, textconv, commit signing, signature verification, automatic maintenance, and filter and merge drivers.
 `sessions prune --delete-squashed` force-deletes a run branch or chain ref the manifest confirms was squash-merged.
-The Git page's **Fetch** connects wherever the remote's URL points with the operator's own credentials for that host.
+The Git page's **Fetch** connects wherever the remote's URL points with the operator's own credentials for that host, and refuses when the page shows another URL.
 
 | A command can | `sandbox.protect_git = "on"` | `"auto"` with `git.control = "agent6"` |
 |---|---|---|

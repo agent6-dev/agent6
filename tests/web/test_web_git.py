@@ -1360,13 +1360,14 @@ def test_fetch_brings_a_remotes_branches_and_a_pull_request_into_its_tracking_re
         {"name": "up", "url": str(upstream)},
         {"name": "web", "url": "https://example.invalid/x.git"},
     ]
-    assert _post(port, "/api/git/fetch", {"remote": "up"}) == (
+    shown = {"remote": "up", "url": str(upstream)}
+    assert _post(port, "/api/git/fetch", shown) == (
         200,
         {"ok": True, "message": "fetched up: main"},
     )
     assert _run_git(path, "rev-parse", "up/main") == tip
     assert _run_git(path, "rev-parse", "HEAD") == head
-    assert _post(port, "/api/git/fetch", {"remote": "up", "pull": 3}) == (
+    assert _post(port, "/api/git/fetch", {**shown, "pull": 3}) == (
         200,
         {"ok": True, "message": f"fetched up/pr/3 at {tip[:12]}"},
     )
@@ -1376,8 +1377,27 @@ def test_fetch_brings_a_remotes_branches_and_a_pull_request_into_its_tracking_re
         422,
         {"ok": False, "error": "no remote 'nope'"},
     )
-    status, _body = _post(port, "/api/git/fetch", {"remote": "up", "pull": 0})
+    status, _body = _post(port, "/api/git/fetch", {**shown, "pull": 0})
     assert status == 400  # the body's own refusal: a pull request number starts at 1
+
+
+def test_a_fetch_request_without_the_remotes_url_is_refused(
+    repo: tuple[pathlib.Path, dict[str, str]], port: int
+) -> None:
+    """A page loaded before an upgrade sends the remote's name alone, and the server fetched."""
+    path, _shas = repo
+    _run_git(path, "remote", "add", "up", str(path))
+
+    assert _post(port, "/api/git/fetch", {"remote": "up"}) == (
+        409,
+        {
+            "ok": False,
+            "error": f"the remote's URL was not in this request: it is {path}. Reload the page,"
+            " check the URL, then press Fetch again.",
+        },
+    )
+
+    assert _run_git(path, "for-each-ref", "refs/remotes/up") == ""
 
 
 def _worktree_rows(port: int) -> dict[str, Any]:

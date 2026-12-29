@@ -67,7 +67,7 @@ class BlobTooLargeError(GitRequestError):
 
 
 class GitWriteRefusedError(GitRequestError):
-    """A Git page write refused while a session is live in the checkout; answered 409."""
+    """A Git page write refused for a live session or a remote's URL not shown; answered 409."""
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -677,7 +677,7 @@ def switch(repo: pathlib.Path, name: str) -> str:
     )
 
 
-def fetch(repo: pathlib.Path, remote: str, pull: int | None = None) -> str:
+def fetch(repo: pathlib.Path, remote: str, url: str, pull: int | None = None) -> str:
     """Fetch a remote's branches, or one pull request, into its remote-tracking refs.
 
     No checkout, index or branch moves, so a live session does not block it.
@@ -685,6 +685,7 @@ def fetch(repo: pathlib.Path, remote: str, pull: int | None = None) -> str:
     Args:
         repo: The repository.
         remote: The remote's name.
+        url: The remote's URL as the page showed it; "" when its request has none.
         pull: The pull request's number; None fetches the remote's branches.
 
     Returns:
@@ -692,10 +693,13 @@ def fetch(repo: pathlib.Path, remote: str, pull: int | None = None) -> str:
 
     Raises:
         GitRequestError: No such remote, a refused transport, or a fetch that failed.
+        GitWriteRefusedError: The remote's URL is not the one shown; nothing was contacted.
     """
     _repo(repo)
     try:
-        return git_fetch.fetch_remote(repo, remote, pull=pull)
+        return git_fetch.fetch_remote(repo, remote, shown_url=url, pull=pull)
+    except errors.RemoteNotShownError as exc:
+        raise GitWriteRefusedError(str(exc)) from exc
     except errors.GitError as exc:
         raise GitRequestError(str(exc)) from exc
 

@@ -481,7 +481,8 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   bar.appendChild(branchRow);
 
   // -- your remotes: fetch one's branches, or one pull request, into its remote-tracking refs.
-  // Nothing is merged and no branch of yours moves; the URL shown is where the fetch goes.
+  // Nothing is merged and no branch of yours moves. A press sends the URL shown, and the server
+  // fetches from no other.
   const fetchRow = el('span', 'row git-branch git-fetch');
   const remoteSel = el('select', 'field'); remoteSel.title = 'the remote to fetch from';
   const remoteUrl = el('span', 'muted git-counts');
@@ -494,6 +495,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // The number typed, '#' allowed before it; 0, and Fetch PR waits, until it is a whole number above zero.
   const pullNumber = () => { const t = pullNum.value.trim().replace(/^#/, ''); return /^\d+$/.test(t) ? Number(t) : 0; };
   const gatePull = () => { pullBtn.disabled = !pullNumber(); };
+  const shownUrl = () => remotes.find(r => r.name === remoteSel.value)?.url || '';
   const paintRemotes = () => {
     const kept = remoteSel.value;
     remoteSel.textContent = '';
@@ -501,7 +503,7 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
     fetchRow.hidden = !remotes.length;
     remoteSel.onchange();
   };
-  remoteSel.onchange = () => { const url = (remotes.find(r => r.name === remoteSel.value) || { url: '' }).url; remoteUrl.textContent = url && 'from ' + url; };
+  remoteSel.onchange = () => { const url = shownUrl(); remoteUrl.textContent = url && 'from ' + url; };
   for (const x of [together(remoteSel, fetchBtn), together(pullNum, pullBtn), remoteUrl]) fetchRow.appendChild(x);
   bar.appendChild(fetchRow);
 
@@ -729,14 +731,18 @@ async function renderGit(gen, link = [], query = new URLSearchParams()) {
   // fetched pull request is left selected, so Review is the next click.
   fetchBtn.dataset.room = pullBtn.dataset.room = 'Fetching…';
   const gitFetch = async (pull) => {
-    const remote = remoteSel.value, button = pull ? pullBtn : fetchBtn, label = button.textContent;
+    const remote = remoteSel.value, url = shownUrl(), button = pull ? pullBtn : fetchBtn, label = button.textContent;
     const had = document.activeElement === button;
     fetchBtn.disabled = pullBtn.disabled = true; button.textContent = 'Fetching…';
     try {
-      const d = await postJSON('/api/git/fetch', pull ? { remote, pull } : { remote });
+      const d = await postJSON('/api/git/fetch', pull ? { remote, url, pull } : { remote, url });
       toast(d.message || 'fetched');
       await reload(pull ? remote + '/pr/' + pull : '');
-    } catch (e) { toast(e.message, true); }
+    } catch (e) {
+      toast(e.message, true);
+      // The remote's URL is no longer the one shown: show it, and keep the number for the next press.
+      if (e.status === 409) { if (pull) pullNum.value ||= pull; await reload(); }
+    }
     button.textContent = label; fetchBtn.disabled = false; gatePull();
     if (had && document.activeElement === document.body) (button.disabled ? pullNum : button).focus();
   };

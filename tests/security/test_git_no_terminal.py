@@ -43,7 +43,7 @@ def _repo(root: pathlib.Path) -> pathlib.Path:
 
 
 def _fetch(work: pathlib.Path) -> None:
-    git_fetch.fetch_remote(work, "origin")
+    git_fetch.fetch_remote(work, "origin", shown_url="ssh://agent6.invalid/x.git")
 
 
 def _clone(work: pathlib.Path) -> None:

@@ -1517,6 +1517,51 @@ def test_the_fetch_row_hides_in_a_repository_without_a_remote(
     assert errors == [], errors
 
 
+@pytest.mark.parametrize(
+    ("button", "fetched"), [("Fetch", "fetched up: main"), ("Fetch PR", "fetched up/pr/3 at ")]
+)
+def test_a_press_fetches_from_no_url_the_page_did_not_show(
+    open_page: OpenPage,
+    git_port: int,
+    tmp_path: pathlib.Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    button: str,
+    fetched: str,
+) -> None:
+    """A press fetched from the URL a command wrote after the page showed the remote's old one.
+
+    The refusal leaves the new URL on the page and the button ready, so a second press fetches.
+    """
+    from playwright.sync_api import expect
+
+    upstream = tmp_path_factory.mktemp("upstream")
+    _git(upstream, "init", "-q", "-b", "main")
+    _git(upstream, "commit", "-q", "--allow-empty", "-m", "upstream")
+    _git(upstream, "update-ref", "refs/pull/3/head", "HEAD")
+    _git(tmp_path, "remote", "add", "first", "/srv/first")
+    _git(tmp_path, "remote", "add", "up", "/srv/shown")
+    page, errors = open_page(git_port)
+    page.goto(f"http://127.0.0.1:{git_port}/#/git")
+    page.wait_for_selector(".gc-row")
+    row, toasts = page.locator(".git-fetch"), page.locator("#toasts")
+    expect(row).to_contain_text("from /srv/first")
+    row.get_by_title("the remote to fetch from").select_option("up")
+    expect(row).to_contain_text("from /srv/shown")
+    _git(tmp_path, "remote", "set-url", "up", str(upstream))
+    row.get_by_placeholder("PR #").fill("3")
+    press = row.get_by_role("button", name=button, exact=True)
+    press.click()
+    expect(toasts).to_contain_text(
+        "the remote's URL changed since this page loaded: it was /srv/shown, it is"
+        f" {upstream}. Check it, then press {button} again."
+    )
+    expect(row).to_contain_text(f"from {upstream}")
+    assert _git(tmp_path, "for-each-ref", "refs/remotes/up") == ""
+    press.click()
+    expect(toasts).to_contain_text(fetched)
+    assert [e for e in errors if "status of 409" not in e] == [], errors
+
+
 def test_a_commit_past_the_column_cap_keeps_its_dot(
     open_page: OpenPage, port: int, tmp_path: pathlib.Path
 ) -> None:

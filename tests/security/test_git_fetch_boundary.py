@@ -141,13 +141,13 @@ def test_the_git_page_fetches_nothing_of_another_repository_from_a_rigged_local_
 
     # The rigging is live: the same Fetch of a remote with no record brings the commit.
     host = _receiver(tmp_path / "host", url)
-    git_fetch.fetch_remote(host, "origin")
+    git_fetch.fetch_remote(host, "origin", shown_url=url)
     assert import_boundary._has(host, theirs[0]), "the rigging sends nothing: the test pins nothing"
 
     clone_boundary._recorded(source, isolation)
     into = _receiver(tmp_path / "into", url)
     with contextlib.suppress(errors.GitError):
-        git_fetch.fetch_remote(into, "origin")
+        git_fetch.fetch_remote(into, "origin", shown_url=url)
     arrived = [sha for sha in theirs if import_boundary._has(into, sha)]
     assert not arrived, f"the Fetch brought another repository's objects: {arrived}"
 
@@ -165,7 +165,8 @@ def test_a_clean_recorded_source_sends_from_its_git_jail(
     source = _source(tmp_path / "the source")
     tip = import_boundary._git(source, "rev-parse", "main")
     clone_boundary._recorded(source, isolation)
-    into = _receiver(tmp_path / "into", _url(form, source))
+    url = _url(form, source)
+    into = _receiver(tmp_path / "into", url)
     served: list[tuple[str, pathlib.Path]] = []
     command = upload_pack.command
 
@@ -176,7 +177,9 @@ def test_a_clean_recorded_source_sends_from_its_git_jail(
     monkeypatch.setattr(upload_pack, "command", spying)
 
     worktree_ops.fetch_branch(into, source, "main:refs/heads/fetched", sender=None)
-    assert git_fetch.fetch_remote(into, "origin") == f"fetched origin: {_BRANCH}, main"
+    assert (
+        git_fetch.fetch_remote(into, "origin", shown_url=url) == f"fetched origin: {_BRANCH}, main"
+    )
 
     assert served == [(isolation, source.resolve())] * 2
     assert import_boundary._git(into, "rev-parse", "fetched") == tip
@@ -207,7 +210,10 @@ def test_a_recorded_source_a_url_rewrite_names_sends_from_its_git_jail(
 
     monkeypatch.setattr(upload_pack, "command", spying)
 
-    assert git_fetch.fetch_remote(into, "origin") == f"fetched origin: {_BRANCH}, main"
+    assert (
+        git_fetch.fetch_remote(into, "origin", shown_url=named)
+        == f"fetched origin: {_BRANCH}, main"
+    )
 
     assert served == [(isolation, source.resolve())]
     assert import_boundary._git(into, "rev-parse", "refs/remotes/origin/main") == tip
@@ -230,7 +236,7 @@ def test_a_url_rewrite_to_a_relative_path_refuses_the_fetch(
     into = _receiver(tmp_path / "into", "https://x.invalid/")
 
     with pytest.raises(errors.GitError, match="transport 'file' not allowed"):
-        git_fetch.fetch_remote(into, "origin")
+        git_fetch.fetch_remote(into, "origin", shown_url="https://x.invalid/")
 
     assert not import_boundary._has(into, import_boundary._git(source, "rev-parse", "main"))
 
@@ -292,7 +298,7 @@ def test_the_git_page_sends_no_tip_of_a_repository_a_recorded_receiver_s_alterna
     trace = tmp_path / "packets.txt"
     monkeypatch.setenv("GIT_TRACE_PACKET", str(trace))
 
-    git_fetch.fetch_remote(into, "origin")
+    git_fetch.fetch_remote(into, "origin", shown_url=str(remote))
 
     sent = trace.read_text(encoding="utf-8")
     assert f"fetch> have {own}" in sent, "the remote learned no tip of the checkout's own"

@@ -6,10 +6,11 @@ A fetch runs on the host over a `.git/config` a jailed command can write below `
 `sandbox.isolation`. Its transport step therefore runs in a scratch repository made for it
 in agent6's state base, which no jail reaches. There git reads the operator's global and
 system config alone: no key of the project's `.git/config` names a transport command, a
-proxy, a credential helper or a URL rewrite. The project lends its objects (an alternate) and
-the tips of its own refs, so only new history travels. Left to itself, git sends the remote the
-tips of every repository an alternate names, and a command can plant an alternate. The new pack
-is then copied in, and the caller writes the refs.
+proxy, a credential helper or a URL rewrite. That config does name the remote's URL, so
+`fetch_remote` contacts only the one the page showed. The project lends its objects (an
+alternate) and the tips of its own refs, so only new history travels. Left to itself, git
+sends the remote the tips of every repository an alternate names, and a command can plant an
+alternate. The new pack is then copied in, and the caller writes the refs.
 A local repository whose `.git` a jailed command can write sends from a jail (`upload_pack`):
 an import's clone from its commands' jail, any other recorded repository from its git jail.
 """
@@ -125,7 +126,7 @@ def _fetch_url(path: pathlib.Path, remote: Remote) -> str:
     )
 
 
-def fetch_remote(path: pathlib.Path, name: str, *, pull: int | None = None) -> str:
+def fetch_remote(path: pathlib.Path, name: str, *, shown_url: str, pull: int | None = None) -> str:
     """Fetch a remote's branches, or one pull request, into its remote-tracking refs.
 
     Nothing is merged and no checkout, branch or tag moves: the refs written are
@@ -135,6 +136,7 @@ def fetch_remote(path: pathlib.Path, name: str, *, pull: int | None = None) -> s
     Args:
         path: The repository.
         name: The remote's name.
+        shown_url: The `Remote.shown_url` the page showed; "" when its request has none.
         pull: The pull request's number; None fetches the remote's branches.
 
     Returns:
@@ -144,11 +146,21 @@ def fetch_remote(path: pathlib.Path, name: str, *, pull: int | None = None) -> s
         GitError: No such remote, a refused transport, a refused, failed or unanswered fetch,
             a git jail that cannot open, or a state base or `.git` this process cannot write.
             The reason carries no http(s) credentials.
+        RemoteNotShownError: The remote's URL is not the one shown; nothing was contacted.
     """
     remote = next((r for r in list_remotes(path) if r.name == name), None)
     tracking = f"refs/remotes/{name}/"
     if remote is None or not valid_ref_name(f"{tracking}x"):
         raise errors.GitError(f"no remote {name!r}")
+    now = remote.shown_url
+    if shown_url != now:
+        said = (
+            f"changed since this page loaded: it was {shown_url}, it is {now}. Check it"
+            if shown_url
+            else f"was not in this request: it is {now}. Reload the page, check the URL"
+        )
+        button = "Fetch" if pull is None else "Fetch PR"
+        raise errors.RemoteNotShownError(f"the remote's URL {said}, then press {button} again.")
     # A nested remote name shares tracking refs with branch names under its parent.
     for other in remote_names(path):
         if name.startswith(other + "/") or other.startswith(name + "/"):

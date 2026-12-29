@@ -93,7 +93,10 @@ def test_a_fetch_moves_only_the_remotes_tracking_refs(
     _git(upstream, "tag", "v2")
     local = _git(work, "rev-parse", "main")
 
-    assert git_fetch.fetch_remote(work, "origin") == "fetched origin: main, topic"
+    assert (
+        git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
+        == "fetched origin: main, topic"
+    )
 
     assert _git(work, "rev-parse", "refs/remotes/origin/main") == tip
     assert _git(work, "rev-parse", "refs/remotes/origin/topic") == tip
@@ -105,7 +108,7 @@ def test_a_fetch_moves_only_the_remotes_tracking_refs(
     assert _git(work, "reflog", "show", "--format=%gs", "-1", "origin/main") == (
         "agent6: fetch origin"
     )
-    assert git_fetch.fetch_remote(work, "origin") == "origin is up to date"
+    assert git_fetch.fetch_remote(work, "origin", shown_url=str(upstream)) == "origin is up to date"
 
 
 def test_a_fetch_brings_no_commit_the_checkout_has(
@@ -121,7 +124,7 @@ def test_a_fetch_brings_no_commit_the_checkout_has(
     held = _git(work, "rev-parse", "main")
     tip = _commit(upstream, "b.txt")
 
-    git_fetch.fetch_remote(work, "origin")
+    git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
 
     (index,) = (work / ".git" / "objects" / "pack").glob("*.idx")
     brought = _git(work, "verify-pack", "--verbose", str(index))
@@ -136,7 +139,7 @@ def test_a_fetch_preserves_a_ref_name_byte_for_byte(
     upstream, work = pair
     tip = _git(upstream, "rev-parse", "HEAD")
     _git(upstream, "branch", suffix)
-    git_fetch.fetch_remote(work, "origin")
+    git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
     assert _git(work, "rev-parse", "--verify", f"refs/remotes/origin/{suffix}") == tip
 
 
@@ -144,12 +147,12 @@ def test_a_branch_cannot_use_the_pull_request_namespace(
     pair: tuple[pathlib.Path, pathlib.Path],
 ) -> None:
     upstream, work = pair
-    git_fetch.fetch_remote(work, "origin", pull=7)
+    git_fetch.fetch_remote(work, "origin", shown_url=str(upstream), pull=7)
     before = _git(work, "for-each-ref")
     _git(upstream, "branch", "pr/7", "main")
     _commit(upstream, "later")
     with pytest.raises(errors.GitError, match="reserved"):
-        git_fetch.fetch_remote(work, "origin")
+        git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
     assert _git(work, "for-each-ref") == before
 
 
@@ -160,9 +163,12 @@ def test_a_branch_fetch_prunes_only_vanished_tracking_branches(
     upstream, work = pair
     _git(upstream, "branch", "-D", "dev")
     _git(work, "branch", "dev", "origin/dev")
-    git_fetch.fetch_remote(work, "origin", pull=7)
+    git_fetch.fetch_remote(work, "origin", shown_url=str(upstream), pull=7)
     assert _git(work, "rev-parse", "origin/dev") == _git(work, "rev-parse", "dev")
-    assert git_fetch.fetch_remote(work, "origin") == "fetched origin: pruned dev"
+    assert (
+        git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
+        == "fetched origin: pruned dev"
+    )
     assert _git(work, "branch", "-r", "--list", "origin/dev") == ""
     assert _git(work, "rev-parse", "origin/pr/7") == _git(work, "rev-parse", "dev")
     assert _git(work, "symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/main"
@@ -179,7 +185,7 @@ def test_fetch_refuses_overlapping_remote_names(
     _git(work, "fetch", "origin/mirror")
     before = _git(work, "for-each-ref", "refs/remotes")
     with pytest.raises(errors.GitError, match="overlapping remote names"):
-        git_fetch.fetch_remote(work, name, pull=pull)
+        git_fetch.fetch_remote(work, name, shown_url=str(upstream), pull=pull)
     assert _git(work, "for-each-ref", "refs/remotes") == before
 
 
@@ -191,14 +197,17 @@ def test_a_pull_request_is_fetched_under_the_remotes_pr_refs(
     dev = _git(upstream, "rev-parse", "dev")
     before = _git(work, "for-each-ref", "refs/remotes/origin")
 
-    assert git_fetch.fetch_remote(work, "origin", pull=7) == f"fetched origin/pr/7 at {dev[:12]}"
+    assert (
+        git_fetch.fetch_remote(work, "origin", shown_url=str(upstream), pull=7)
+        == f"fetched origin/pr/7 at {dev[:12]}"
+    )
 
     assert _git(work, "rev-parse", "origin/pr/7") == dev
     assert _git(work, "for-each-ref", "refs/remotes/origin").startswith(before)
     with pytest.raises(errors.GitError, match="couldn't find remote ref refs/pull/404/head"):
-        git_fetch.fetch_remote(work, "origin", pull=404)
+        git_fetch.fetch_remote(work, "origin", shown_url=str(upstream), pull=404)
     with pytest.raises(errors.GitError, match="no remote 'upstream'"):
-        git_fetch.fetch_remote(work, "upstream")
+        git_fetch.fetch_remote(work, "upstream", shown_url=str(upstream))
 
 
 def test_nothing_the_repositorys_config_names_runs_or_redirects_a_fetch(
@@ -232,13 +241,48 @@ def test_nothing_the_repositorys_config_names_runs_or_redirects_a_fetch(
     tip = _commit(upstream, "b.txt")
     local = _git(work, "-c", "core.fsmonitor=false", "rev-parse", "main")
 
-    assert git_fetch.fetch_remote(work, "origin") == "fetched origin: main"
+    assert git_fetch.fetch_remote(work, "origin", shown_url=str(upstream)) == "fetched origin: main"
 
     assert [p.name for p in marks.iterdir()] == []
     assert _git(work, "-c", "core.fsmonitor=false", "rev-parse", "origin/main") == tip
     assert _git(work, "-c", "core.fsmonitor=false", "rev-parse", "main") == local
     subprocess.run(["git", "-C", str(work), "fetch", "origin"], check=False, capture_output=True)
     assert "uploadpack" in {p.name for p in marks.iterdir()}
+
+
+@pytest.mark.parametrize(("pull", "button"), [(None, "Fetch"), (7, "Fetch PR")])
+def test_a_fetch_contacts_no_url_but_the_one_the_page_showed(
+    pair: tuple[pathlib.Path, pathlib.Path],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pull: int | None,
+    button: str,
+) -> None:
+    """A command changed the remote's URL after the page showed it, and the press contacted it.
+
+    `GIT_TRACE` names the sending side that git starts; the fetch of the new URL shows it does.
+    """
+    upstream, work = pair
+    second = tmp_path / "second"
+    subprocess.run(["git", "clone", "-q", "--mirror", str(upstream), str(second)], check=True)
+    _git(work, "config", "remote.origin.url", str(second))
+    trace = tmp_path / "trace"
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    refusals = {
+        str(upstream): f"the remote's URL changed since this page loaded: it was {upstream}, it is"
+        f" {second}. Check it, then press {button} again.",
+        "": f"the remote's URL was not in this request: it is {second}. Reload the page, check the"
+        f" URL, then press {button} again.",
+    }
+
+    for shown, said in refusals.items():
+        with pytest.raises(errors.RemoteNotShownError) as refused:
+            git_fetch.fetch_remote(work, "origin", shown_url=shown, pull=pull)
+        assert str(refused.value) == said
+    assert "upload-pack" not in trace.read_text(encoding="utf-8")
+
+    git_fetch.fetch_remote(work, "origin", shown_url=str(second), pull=pull)
+    assert f"git upload-pack {second}" in trace.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -261,7 +305,7 @@ def test_a_transport_other_than_https_ssh_or_a_local_path_is_refused(
         config.write(f'[remote "origin"]\n\turl = "{url.format(mark=mark)}"\n')
 
     with pytest.raises(errors.GitError, match=re.escape(f"remote origin uses {named}")):
-        git_fetch.fetch_remote(work, "origin")
+        git_fetch.fetch_remote(work, "origin", shown_url=url.format(mark=mark))
 
     assert not mark.exists()
 
@@ -270,7 +314,7 @@ def test_gits_own_protocol_list_refuses_a_transport_the_url_check_missed(
     pair: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A rewrite in the operator's own config can change the transport after the URL check."""
-    _, work = pair
+    upstream, work = pair
     mark = tmp_path / "mark"
 
     def rewritten(_path: pathlib.Path, _remote: git_fetch.Remote) -> str:
@@ -279,7 +323,7 @@ def test_gits_own_protocol_list_refuses_a_transport_the_url_check_missed(
     monkeypatch.setattr(git_fetch, "_fetch_url", rewritten)
 
     with pytest.raises(errors.GitError, match="transport 'ext' not allowed"):
-        git_fetch.fetch_remote(work, "origin")
+        git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
 
     assert not mark.exists()
 
@@ -288,15 +332,17 @@ def test_a_failed_fetch_and_the_remote_list_name_no_http_credentials(
     pair: tuple[pathlib.Path, pathlib.Path],
 ) -> None:
     """A token in a remote's URL stays out of the page and out of the failure's reason."""
-    _, work = pair
+    upstream, work = pair
+    shown = "https://127.0.0.1:1/x.git"
     _git(work, "config", "remote.origin.url", "https://bot:s3cret-token@127.0.0.1:1/x.git")
 
-    assert [(r.name, r.shown_url) for r in git_fetch.list_remotes(work)] == [
-        ("origin", "https://127.0.0.1:1/x.git")
-    ]
+    assert [(r.name, r.shown_url) for r in git_fetch.list_remotes(work)] == [("origin", shown)]
     with pytest.raises(errors.GitError, match="fetch from origin failed: ") as caught:
-        git_fetch.fetch_remote(work, "origin")
+        git_fetch.fetch_remote(work, "origin", shown_url=shown)
     assert "s3cret-token" not in str(caught.value)
+    with pytest.raises(errors.RemoteNotShownError, match=f"it is {shown}") as refused:
+        git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
+    assert "s3cret-token" not in str(refused.value)
     assert not list((paths.state_base() / "fetch").iterdir())
 
 
@@ -313,9 +359,14 @@ def test_a_fetch_works_from_a_linked_worktree_and_in_a_shallow_clone(
     )
     tip = _commit(upstream, "b.txt")
 
-    assert git_fetch.fetch_remote(linked, "origin") == "fetched origin: main"
+    assert (
+        git_fetch.fetch_remote(linked, "origin", shown_url=str(upstream)) == "fetched origin: main"
+    )
     assert _git(work, "rev-parse", "origin/main") == tip
-    assert git_fetch.fetch_remote(shallow, "origin") == "fetched origin: dev, main"
+    assert (
+        git_fetch.fetch_remote(shallow, "origin", shown_url=f"file://{upstream}")
+        == "fetched origin: dev, main"
+    )
     assert _git(shallow, "rev-parse", "origin/main") == tip
     assert _git(shallow, "fsck", "--no-dangling") == ""
 
@@ -426,7 +477,7 @@ def test_a_fetch_refuses_a_tree_git_would_not_check_out(
     packs = sorted((work / ".git" / "objects" / "pack").iterdir())
 
     with pytest.raises(errors.GitError, match="fetch from origin failed"):
-        git_fetch.fetch_remote(work, "origin")
+        git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
 
     assert sorted((work / ".git" / "objects" / "pack").iterdir()) == packs
     names = _git(work, "for-each-ref", "--format=%(refname)", "refs/remotes/origin")
@@ -441,14 +492,14 @@ def test_a_fetch_keeps_a_file_at_its_packs_temporary_name(
     twin = tmp_path / "twin"
     subprocess.run(["git", "clone", "-q", str(upstream), str(twin)], check=True)
     _commit(upstream, "new.txt")
-    git_fetch.fetch_remote(twin, "origin")
+    git_fetch.fetch_remote(twin, "origin", shown_url=str(upstream))
     names = {p.name for p in (twin / ".git" / "objects" / "pack").iterdir()}
     folder = work / ".git" / "objects" / "pack"
     beside = {f"tmp_agent6_{name}" for name in names}
     for name in beside:
         (folder / name).write_bytes(b"not the fetch's")
 
-    git_fetch.fetch_remote(work, "origin")
+    git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
 
     assert {p.name for p in folder.iterdir()} == names | beside
     assert {(folder / name).read_bytes() for name in beside} == {b"not the fetch's"}
@@ -519,7 +570,7 @@ def test_a_local_remote_whose_path_is_not_utf8_is_refused(
     _git(work, "config", "remote.origin.url", str(elsewhere))
 
     with pytest.raises(errors.GitError) as refused:
-        git_fetch.fetch_remote(work, "origin")
+        git_fetch.fetch_remote(work, "origin", shown_url=str(elsewhere))
 
     shown = terminal.printable_name(str(elsewhere))
     assert str(refused.value) == (
@@ -544,7 +595,7 @@ def test_the_scratch_repository_is_out_of_a_jailed_commands_reach(
         return real(*args, **kwargs)  # pyrefly: ignore[no-matching-overload]
 
     monkeypatch.setattr(git_command.subprocess, "Popen", spy)
-    git_fetch.fetch_remote(work, "origin")
+    git_fetch.fetch_remote(work, "origin", shown_url=str(upstream))
     worktree_ops.fetch_branch(work, upstream, "refs/heads/main:refs/agent6/s/head", sender=None)
 
     for scratch in scratches:

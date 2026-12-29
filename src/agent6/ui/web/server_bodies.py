@@ -430,11 +430,14 @@ class GitFetchBody(Body):
 
     Attributes:
         remote: The remote's name.
+        url: The remote's URL as the page shows it; without it, or when the config names
+            another, the fetch is refused.
         pull: A pull request's number: its `refs/pull/<n>/head` lands at `<remote>/pr/<n>`.
             None fetches the remote's branches.
     """
 
     remote: str
+    url: str = ""
     pull: int | None = pydantic.Field(default=None, ge=1)
 
 
