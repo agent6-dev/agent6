@@ -64,26 +64,25 @@ class Images:
             index: The block position in the reply.
             data: The decoded payload, or None for invalid base64.
             mime: The server's declared type.
-            label: The scrubbed MIME label and size.
+            label: The scrubbed MIME label and decoded size when known.
 
         Returns:
             The line for the tool text and journal.
         """
-        shown = False
+        reason = "missing or invalid base64 data"
         if data is not None:
             try:
                 image = media_files.inspect_media(data, self.name)
-            except tool_errors.ToolError:
-                pass  # A malformed image costs the result only its own block.
+            except tool_errors.ToolError as exc:
+                reason = str(exc)
             else:
-                if (
-                    image.modality == "image"
-                    and image.media_type == mime
-                    and not self.budget.refusal(image, file=False)
-                ):
+                if image.modality != "image":
+                    reason = "the data has a PDF header"
+                elif image.media_type != mime:
+                    reason = "missing or incorrect mimeType"
+                elif not (reason := self.budget.refusal(image, file=False)):
                     self.accepted.append(dataclasses.replace(image, result_block=index))
-                    shown = True
-        line = f"[{label}]" if shown else f"[{label}: not shown]"
+        line = media.image_label(label, reason)
         if len(self.summary) < MAX_INLINE_TEXT_CHARS:
             self.summary = bounded_inline_text(f"{self.summary} {line}".lstrip())
         return line
@@ -115,11 +114,11 @@ def _display_block(
             pass  # No decoded size to report.
         else:
             size = grammar.plural(len(decoded), "byte")
-    label = f"{label}, {size}"
+    sized = f"{label}, {size}"
     text = (
-        images.collect(index, decoded, mime, label)
+        images.collect(index, decoded, mime, label if decoded is None else sized)
         if kind == "image" and images is not None
-        else f"[{label}: not shown]"
+        else f"[{sized}: not shown]"
     )
     return {"type": "text", "text": text}
 

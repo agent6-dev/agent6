@@ -15,6 +15,11 @@ from agent6.prompts import notices
 MEDIA_CONTEXT_CHARS = 6_400
 
 
+def image_label(label: str, reason: str = "") -> str:
+    """Return the image label with the reason for withholding the image, if any."""
+    return f"[{label} is not shown: {reason}]" if reason else f"[{label}]"
+
+
 def tool_source(name: str, arguments: object) -> str:
     """Return the file path for a read, otherwise the tool name."""
     if name == "read_file":

@@ -81,7 +81,7 @@ def unshown_image_line(ref: operator_input.ImageRef, reason: str) -> str:
     Returns:
         The line, naming the image as its label in the message does.
     """
-    return f"[{ref.label()} is not shown: {reason}]"
+    return media.image_label(ref.label(), reason)
 
 
 def image_ref(image: kinds.MediaAttachment) -> operator_input.ImageRef:
@@ -1076,20 +1076,23 @@ def _refused_image_labels(item: ToolResultItem, refusals: dict[int, str]) -> str
     if item.attachments[0].result_block is not None:
         result = json.loads(content)
         if blocks := result.get("content"):
-            for i in refusals:
+            for i, reason in refusals.items():
                 block = blocks[item.attachments[i].result_block]
-                block["text"] = block["text"][:-1] + ": not shown]"
+                block["text"] = media.image_label(block["text"][1:-1], reason)
             return json.dumps(result, ensure_ascii=False)
     # A text cap can fold the blocks into one excerpt.
     offset = 0
     for i, image in enumerate(item.attachments):
-        label = f"[{image.media_type}, {image.byte_size} bytes]"
+        label = media.image_label(f"{image.media_type}, {image.byte_size} bytes")
         start = content.find(label, offset)
         if start < 0:
             continue
         offset = start + len(label)
         if i in refusals:
-            content = content[: offset - 1] + ": not shown]" + content[offset:]
+            line = media.image_label(label[1:-1], refusals[i])
+            escaped = json.dumps(line, ensure_ascii=False)[1:-1]
+            content = content[:start] + escaped + content[offset:]
+            offset = start + len(escaped)
     return content
 
 

@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from agent6 import media
+from agent6 import kinds, media
 from agent6.config import model as config_model
 from agent6.harness import loop_conversation, loop_tools, provider_call, toolset
 from agent6.providers import claude_code_wire, provider_types
@@ -24,6 +24,7 @@ from tests import harness_env, mcp_peer
 from tests.unit import test_harness, test_image_dimensions, test_operator_images, turn_context
 
 NAME = "mcp__s__add_numbers"
+ROUTE = kinds.ModelRoute("p", "model")
 PNG = test_operator_images.png(217)
 JPEG = test_image_dimensions._image("jpeg", 1, 1)
 TEXT = {"type": "text", "text": "safe text"}
@@ -97,7 +98,7 @@ def test_peer_to_request_keeps_text_and_images_once(tmp_path: pathlib.Path) -> N
 
     with pytest.raises(provider_types.MediaInputError):
         provider_call.call_with_media_recovery(
-            send, conv, provider_call.MediaRecovery(media.InputCapabilities())
+            send, conv, provider_call.MediaRecovery(media.InputCapabilities(ROUTE))
         )
     assert len(sent) == 2
     (result,) = sent[0][-1]["content"]
@@ -118,10 +119,11 @@ def test_peer_to_request_keeps_text_and_images_once(tmp_path: pathlib.Path) -> N
     ]
     (retry,) = sent[1][-1]["content"]
     assert retry["tool_use_id"] == "t0-0"
+    why = "p/model: the provider rejected the image as malformed"
     assert list(mcp_rpc.content_texts(json.loads(retry["content"])["content"])) == [
-        "[image/png, 67 bytes: not shown]",
+        f"[image/png, 67 bytes is not shown: {why}]",
         "safe text",
-        "[image/jpeg, 28 bytes: not shown]",
+        f"[image/jpeg, 28 bytes is not shown: {why}]",
     ]
 
 
@@ -162,14 +164,16 @@ def test_only_supported_static_images_pass_and_others_keep_their_place(
     assert list(mcp_rpc.content_texts(result.to_wire()["content"])) == [
         f"[image/gif, {len(gif)} bytes]",
         "safe text",
-        "[image/jpeg, 67 bytes: not shown]",
-        f"[image/gif, {len(animated)} bytes: not shown]",
-        "[application/pdf, 8 bytes: not shown]",
+        "[image/jpeg, 67 bytes is not shown: missing or incorrect mimeType]",
+        f"[image/gif, {len(animated)} bytes is not shown: Unsupported, malformed or animated media"
+        f" {NAME!r}. Crop or convert the image, or extract the document text.]",
+        "[application/pdf, 8 bytes is not shown: the data has a PDF header]",
         "[image/png, 67 bytes: not shown]",
         "[image/png, 67 bytes: not shown]",
-        "[image/png, invalid base64: not shown]",
-        "[image/png, invalid base64: not shown]",
-        "[<REDACTED>, 1 byte: not shown]",
+        "[image/png is not shown: missing or invalid base64 data]",
+        "[image/png is not shown: missing or invalid base64 data]",
+        f"[<REDACTED>, 1 byte is not shown: Unsupported, malformed or animated media {NAME!r}."
+        " Crop or convert the image, or extract the document text.]",
         f"[image/webp, {len(webp)} bytes]",
         "secret <REDACTED>",
     ]
@@ -215,9 +219,11 @@ def test_side_image_bytes_and_text_bounds_are_independent(tmp_path: pathlib.Path
         assert [a.data for a in result.attachments] == [wide, big]
         assert list(mcp_rpc.content_texts(result.to_wire()["content"])) == [
             f"[image/png, {len(wide)} bytes]",
-            f"[image/png, {len(too_tall)} bytes: not shown]",
+            f"[image/png, {len(too_tall)} bytes is not shown: Image {NAME!r} is 1 by 8,001 pixels."
+            " Crop to at most 8,000 pixels per side.]",
             "[image/png, 2097152 bytes]",
-            "[image/png, 2097153 bytes: not shown]",
+            f"[image/png, 2097153 bytes is not shown: Media {NAME!r} exceeds 2 MiB."
+            " Crop or convert the image, or extract the document text.]",
         ]
         reply["content"].append({"type": "text", "text": "x" * mcp_rpc.MAX_RESULT_CHARS})
         cut = dispatcher.dispatch(NAME, {}, mcp=harness_env.mcp_offer(dispatcher))
@@ -241,7 +247,9 @@ def test_a_file_and_mcp_share_the_turn_byte_limit(tmp_path: pathlib.Path, extra:
     assert len(file["content"]) == 2
     assert len(result["content"]) == 3 - extra
     assert result["content"][1]["source"]["data"] == image(part)["data"]
-    assert result["content"][0]["text"].count(": not shown") == extra
+    why = "the limit is 4 MiB of images per turn and request"
+    line = f"[image/png, 67 bytes is not shown: {why}]"
+    assert result["content"][0]["text"].count(line) == extra
 
 
 @pytest.mark.parametrize("append_only", [False, True])
@@ -258,7 +266,8 @@ def test_turn_and_request_limits_keep_the_right_image(
         _turn(dispatcher, conv, "read_file", NAME, NAME)
     last = conv.to_wire()[-1]["content"]
     assert [len(r["content"]) for r in last] == [2, 3, 2]
-    assert "[image/jpeg, 28 bytes: not shown]" in last[-1]["content"][0]["text"]
+    why = "the limit is four images per turn and request"
+    assert f"[image/jpeg, 28 bytes is not shown: {why}]" in last[-1]["content"][0]["text"]
     refusals = conv.limit_attachments(append_only=append_only)
     assert len(refusals) == 2
     assert all("read_file" not in reason for _, reason in refusals)
@@ -268,14 +277,14 @@ def test_turn_and_request_limits_keep_the_right_image(
     if append_only:
         kept = wire[-1]["content"][1]["content"]
         assert kept[1]["source"]["data"] == image(PNG)["data"]
-        assert "[image/jpeg, 28 bytes: not shown]" in kept[0]["text"]
+        assert f"[image/jpeg, 28 bytes is not shown: {why}]" in kept[0]["text"]
         dropped = wire[-1]["content"][2]
     else:
         dropped = wire[1]["content"][0]
     assert list(mcp_rpc.content_texts(json.loads(dropped["content"])["content"])) == [
-        "[image/png, 67 bytes: not shown]",
+        f"[image/png, 67 bytes is not shown: {why}]",
         "safe text",
-        "[image/jpeg, 28 bytes: not shown]",
+        f"[image/jpeg, 28 bytes is not shown: {why}]",
     ]
 
 
@@ -297,13 +306,13 @@ def test_refusal_changes_the_generated_label_not_a_server_quote(
     quote = {"type": "text", "text": "[image/png, 67 bytes]"}
     with peer_dispatch(tmp_path, {"content": [quote, image(PNG)]}, secret=secret) as dispatcher:
         _turn(dispatcher, conv, NAME)
-    recovery = provider_call.MediaRecovery(media.InputCapabilities(image="unsupported"))
+    recovery = provider_call.MediaRecovery(media.InputCapabilities(ROUTE, image="unsupported"))
     assert recovery.replace(conv, None, None)
     text = conv.to_wire()[-1]["content"][0]["content"]
     mime = "image/png" if secret != "png" else "image/<REDACTED>"
     assert list(mcp_rpc.content_texts(json.loads(text)["content"])) == [
         f"[{mime}, 67 bytes]",
-        f"[{mime}, 67 bytes: not shown]",
+        f"[{mime}, 67 bytes is not shown: p/model: image input is unsupported]",
     ]
 
 
@@ -329,8 +338,11 @@ def test_request_refusal_keeps_the_text_cap_note(
     reply = {"content": [image(PNG), TEXT, {"type": "text", "text": "x" * 200}]}
     with peer_dispatch(tmp_path, reply) as dispatcher:
         _turn(dispatcher, conv, NAME)
-    recovery = provider_call.MediaRecovery(media.InputCapabilities(image="unsupported"))
+    route = kinds.ModelRoute("p", 'quoted"model')
+    recovery = provider_call.MediaRecovery(media.InputCapabilities(route, image="unsupported"))
     assert recovery.replace(conv, None, None)
     text = json.loads(conv.to_wire()[-1]["content"][0]["content"])["content"][0]["text"]
-    assert text.startswith("[agent6:") and "[image/png, 67 bytes: not shown]\nsafe text" in text
+    assert text.startswith("[agent6:")
+    line = f"[image/png, 67 bytes is not shown: {route.spec}: image input is unsupported]"
+    assert f"{line}\nsafe text" in text
     assert text.endswith("x")

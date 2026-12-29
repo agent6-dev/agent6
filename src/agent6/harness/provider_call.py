@@ -236,7 +236,11 @@ class MediaRecovery:
                         f"Cannot deliver {modality} {attachment.source_label!r} to "
                         f"{self.capabilities.route.spec}: {detail}."
                     )
-                    refusals[i] = refusal
+                    refusals[i] = (
+                        refusal
+                        if item.for_call.name == "read_file"
+                        else f"{self.capabilities.route.spec}: {detail}"
+                    )
                     if reason == "unsupported":
                         self.unsupported.add(modality)
                     if emit is not None:
