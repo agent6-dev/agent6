@@ -166,7 +166,8 @@ def _add_budget_flags(parser: argparse.ArgumentParser) -> None:
         default=None,
         metavar="USD",
         help=(
-            "Limit this command's metered spending, in US dollars; 0 refuses metered calls."
+            "Limit this command's metered spending, in US dollars;"
+            " 0 refuses metered calls and calls that would spend purchased credits."
             " Default: [budget].max_usd."
         ),
     )

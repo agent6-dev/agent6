@@ -388,6 +388,9 @@ def test_run_family_help_explains_actions_in_user_terms() -> None:
     parallel = _option(run, "--parallel").help or ""
     assert parallel.startswith("Run the task in isolated children")
     assert 'git.control = "model"' in parallel and "refs" in parallel
+    assert "0 refuses metered calls and calls that would spend purchased credits" in (
+        _option(run, "--max-usd").help or ""
+    )
     assert (_option(run, "--max-plan-points").help or "").startswith(
         "Limit the plan percentage points this command uses"
     )
