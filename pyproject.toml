@@ -16,7 +16,7 @@ dependencies = [
     "pyyaml>=6.0.5,<7",
     "ruff>=0.17.8,<1",  # runtime: lints this tree and the scripts `machine create` generates
     "textual==8.2.8",
-    "tree-sitter-language-pack==2.0.0",  # the newest release with Linux wheels for glibc 2.34, the floor docs/installation.md states
+    "tree-sitter-language-pack==2.3.0",
     "tree-sitter==0.27.0",
 ]
 
