@@ -429,23 +429,6 @@ def format_plan_window(window: PlanWindow, windows: tuple[PlanWindow, ...]) -> s
     return f"{duration}window{suffix}"
 
 
-def format_plan_reading(route: str, usage: PlanUsage) -> str:
-    """Return a plan's reading with no observed movement, as a group prints its children's newest.
-
-    Args:
-        route: The provider entry's name.
-        usage: The reading.
-
-    Returns:
-        The line.
-    """
-    resets_h = max(0.0, (usage.resets_at - time.time()) / 3600)
-    return (
-        f"plan usage ({route}): {usage.used_percent:g}% of the"
-        f" {format_plan_window(usage.binding, usage.windows)} (resets in {resets_h:.0f}h)"
-    )
-
-
 def format_plan_usage(route: str, spend: PlanSpend, max_plan_points: float) -> str:
     """Return the plan-usage line every surface prints for one provider entry.
 
