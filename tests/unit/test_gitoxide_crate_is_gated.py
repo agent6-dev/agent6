@@ -8,6 +8,7 @@ everyone already runs rather than through commands an operator has to remember.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -27,6 +28,8 @@ def _cargo(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["cargo", *args],
         cwd=_CRATE,
+        # A debug build spends much of its time on debug info; a failed test names its line without.
+        env=os.environ | {"CARGO_PROFILE_DEV_DEBUG": "0"},
         capture_output=True,
         text=True,
         check=False,

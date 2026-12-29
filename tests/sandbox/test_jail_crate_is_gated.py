@@ -28,6 +28,8 @@ def _cargo(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["cargo", *args],
         cwd=jail_env.JAIL_CRATE,
+        # A debug build spends much of its time on debug info; a failed test names its line without.
+        env=os.environ | {"CARGO_PROFILE_DEV_DEBUG": "0"},
         capture_output=True,
         text=True,
         check=False,
