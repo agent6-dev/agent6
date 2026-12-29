@@ -43,7 +43,7 @@ jobs:
           enable-cache: true
 
       - name: Sync the dev environment
-        # The demo repo, the CLI the tapes drive, and the docs tools (zensical, Playwright, Pillow).
+        # The demo repo, the CLI the tapes drive, and the docs tools (zensical, Playwright).
         run: uv sync --locked --all-extras
 
       - name: Install ffmpeg and fonts
