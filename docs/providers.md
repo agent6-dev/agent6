@@ -79,7 +79,7 @@ Only `providers.<name>.extra_body.max_output_tokens` caps output, on every call.
 
 | Backend | When [`stream_block_idle_timeout_s`](config.md#providersname) applies |
 |---|---|
-| `chatgpt`, `responses` | During a reasoning item (including gaps between summary parts) or tool arguments |
+| `chatgpt`, `responses` | During reasoning or tool arguments |
 | `openai` (Chat Completions) | From the first reasoning or tool-call update until visible text or the end of the choice |
 
 ## Vertex and Azure
