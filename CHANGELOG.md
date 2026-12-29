@@ -308,6 +308,11 @@ A renamed or removed config key stops the config from loading with a message tha
 - Under `sandbox.isolation = "none"`, a missing executable gives an error and exit 2 instead of a crash.
 - The TUI accepts a follow-up in `agent6 run --tui` without holding up notifications or automatic merges.
 - The web Git page can commit staged files beyond the first 2,000 and open their diffs by link.
+- After you answer `allow all` or `deny all` at a command approval, the TUI's message box shows `run_commands allow (this session)` or `run_commands deny (this session)` on its border instead of `run_commands ask`.
+- When you quit the TUI, it names each session it leaves running.
+- The TUI's edit dialog stays open with the value you typed when the config refuses it.
+- The address `agent6 web` prints signs in from a tab that is already open, and the secret leaves the address bar before the server answers.
+- While a session is live in the checkout, the web Git page disables its write buttons and says why.
 
 ### Security
 
