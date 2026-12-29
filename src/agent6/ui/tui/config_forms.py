@@ -55,11 +55,12 @@ class FormModal[ResultT](textual_screen.ModalScreen[ResultT]):
         getattr(self, f"action_{event.action}")()
 
 
-class EditModal(FormModal[tuple[str, str, bool] | None]):
+class EditModal(FormModal[tuple[str, str] | None]):
     """Edit one setting: a chooser for choices and bools, a text box otherwise.
 
-    The result is `(action, value, to_repo)` with the action "save", "unset", "open" (the value
-    is the key that holds an inherited value), "add_entry" or "remove_entry", or None on cancel.
+    Save writes and validates, and an error stays in the form to fix. The result is
+    `(action, key)` with the action "saved", "unset", "open" (the key holds an inherited value),
+    "add_entry" or "remove_entry", or None on cancel.
     `entry_label` names the table the setting belongs to (a provider, an MCP server, a skill or
     the reviewer roster) and offers its Add and Remove.
     """
@@ -80,9 +81,20 @@ class EditModal(FormModal[tuple[str, str, bool] | None]):
     """
     )
 
-    def __init__(self, setting: config_view.ConfigSetting, *, entry_label: str = "") -> None:
+    def __init__(
+        self,
+        repo_root: pathlib.Path,
+        setting: config_view.ConfigSetting,
+        config_paths: tuple[pathlib.Path, ...] = (),
+        *,
+        preset: str = "",
+        entry_label: str = "",
+    ) -> None:
         super().__init__()
+        self._repo = repo_root
         self._setting = setting
+        self._config_paths = config_paths
+        self._preset = preset
         self._entry_label = entry_label
         self._done = False
 
@@ -179,36 +191,53 @@ class EditModal(FormModal[tuple[str, str, bool] | None]):
         forms.focus_neighbor(event.input, 1)
 
     def action_save(self) -> None:
-        """Return the save, once; Enter may reach both an action item and Submitted."""
+        """Write and validate the value; an error stays in the form."""
         if self._done:
             return
-        self._done = True
         to_repo = self.query_one("#edit-target", forms.ChoiceField).index == 1
-        self.dismiss(("save", self._new_value(), to_repo))
+        key = write.preset_key(self._preset, self._setting.key)
+        try:
+            err = write.set_config_value(self._repo, key, self._new_value(), to_repo=to_repo)
+        except errors.OperatorError as exc:
+            err = str(exc)  # an unwritable config file is a form error, not a crash
+        if err:
+            self.notify(err, severity="error", timeout=8.0)
+            return
+        self._done = True
+        self.notify(
+            notices.write_message(
+                self._repo,
+                [key],
+                f"Set {key}",
+                to_repo=to_repo,
+                config_paths=self._config_paths,
+            )
+        )
+        self.dismiss(("saved", key))
 
     def action_unset(self) -> None:
         """Return the unset."""
         if not self._done:
             self._done = True
-            self.dismiss(("unset", "", False))
+            self.dismiss(("unset", self._setting.key))
 
     def action_open_source(self) -> None:
         """Hand the page the key that holds the inherited value: it opens that setting."""
         if not self._done:
             self._done = True
-            self.dismiss(("open", self._setting.source_key, False))
+            self.dismiss(("open", self._setting.source_key))
 
     def action_add_entry(self) -> None:
         """Hand the page the add: it opens the table's form."""
         if not self._done:
             self._done = True
-            self.dismiss(("add_entry", "", False))
+            self.dismiss(("add_entry", self._setting.key))
 
     def action_remove_entry(self) -> None:
         """Hand the page the remove: it confirms, or picks the roster reviewer."""
         if not self._done:
             self._done = True
-            self.dismiss(("remove_entry", "", False))
+            self.dismiss(("remove_entry", self._setting.key))
 
     def action_cancel(self) -> None:
         """Return None for a cancel."""

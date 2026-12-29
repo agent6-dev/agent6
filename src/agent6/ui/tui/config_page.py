@@ -827,7 +827,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self.action_edit()
 
     def action_edit(self) -> None:
-        """Open the editor on the selected setting and write its result."""
+        """Open the editor on the selected setting."""
         setting = self._current_setting()
         if setting is None:
             self.notify(
@@ -837,7 +837,7 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         self._edit(setting)
 
     def _edit(self, setting: config_view.ConfigSetting) -> None:
-        """Open the editor on a setting; its result is written under the selected preset."""
+        """Open the editor on a setting; it writes under the selected preset."""
         if setting.model_role and self._eff is not None:
             self.app.push_screen(
                 config_model.ModelModal(
@@ -852,43 +852,30 @@ class ConfigScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             )
             return
 
-        def _done(result: tuple[str, str, bool] | None) -> None:
+        def _done(result: tuple[str, str] | None) -> None:
             if result is None:
                 return
-            action, raw, to_repo = result
+            action, key = result
             if action == "unset":
                 self._unset(setting)
-                return
-            if action == "open" and self._view is not None:
-                self._edit(next(s for s in self._view.settings if s.key == raw))
-                return
-            if action == "add_entry":
+            elif action == "open" and self._view is not None:
+                self._edit(next(s for s in self._view.settings if s.key == key))
+            elif action == "add_entry":
                 self._add_for(setting)
-                return
-            if action == "remove_entry":
+            elif action == "remove_entry":
                 self.action_remove_entry()
-                return
-            key = write.preset_key(self._selected_preset, setting.key)
-            try:
-                err = write.set_config_value(self.repo_root, key, raw, to_repo=to_repo)
-            except errors.OperatorError as exc:
-                err = str(exc)
-            if err:
-                self.notify(err, severity="error", timeout=8.0)
             else:
-                self.notify(
-                    notices.write_message(
-                        self.repo_root,
-                        [key],
-                        f"Set {key}",
-                        to_repo=to_repo,
-                        config_paths=self.config_paths,
-                    )
-                )
                 self._reload()
 
         self.app.push_screen(
-            config_forms.EditModal(setting, entry_label=_entry_label(setting.key)), _done
+            config_forms.EditModal(
+                self.repo_root,
+                setting,
+                self.config_paths,
+                preset=self._selected_preset,
+                entry_label=_entry_label(setting.key),
+            ),
+            _done,
         )
 
     def action_reset(self) -> None:

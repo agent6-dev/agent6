@@ -1555,6 +1555,44 @@ def test_skill_form_reports_a_repo_override_of_its_global_write(repo: pathlib.Pa
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+def test_the_edit_dialog_stays_open_on_a_value_the_config_refuses(
+    repo: pathlib.Path, size: tuple[int, int]
+) -> None:
+    """The dialog closed over the refusal, and what was typed was gone."""
+
+    async def scenario() -> None:
+        app = _Host(repo)
+        async with app.run_test(size=size) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            assert isinstance(screen, config_page.ConfigScreen) and screen._view is not None
+            screen._edit(next(s for s in screen._view.settings if s.key == "budget.max_usd"))
+            await pilot.pause()
+            modal = app.screen
+            assert isinstance(modal, config_forms.EditModal)
+            field = modal.query_one("#edit-value", widgets.Input)
+            field.value = "abc"
+            save = modal.query(forms.ActionItem).first()
+            save.focus()
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.screen is modal
+            assert (field.value, app.focused) == ("abc", save)
+            refusal = "budget.max_usd: Input should be a valid number"
+            assert [n.message for n in app._notifications] == [refusal]
+            field.value = "12.5"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert app.screen is screen
+            assert layer.load_effective(repo).config.budget.max_usd == 12.5
+            shown = screen.query_one("#tbl-budget", widgets.DataTable)
+            values = {str(row[0]): str(row[1]) for row in map(shown.get_row, shown.rows)}
+            assert values["max_usd"] == "12.5"
+
+    asyncio.run(scenario())
+
+
 def test_add_provider_via_form_persists(repo: pathlib.Path) -> None:
     """The Add-provider form writes a validated [providers.<name>] block the page reflects."""
 
