@@ -64,6 +64,7 @@ A renamed or removed config key stops the config from loading with a message tha
   agent6 refuses provider `api_key_env` names and `AGENT6_WEB_SECRET`.
 - `agent6 connect bedrock-claude` and `agent6 connect bedrock-openai` ask for the base URL with your region in place of `{region}` and set `api_key_env = "AWS_BEARER_TOKEN_BEDROCK"`.
 - `agent6 connect` asks for the base URL and OAuth settings of a custom provider.
+  For a provider name without a template it offers the `openai` backend, where 0.0.47 offered `anthropic`.
 - `agent6 config set --secret mcp.servers.NAME.env.VARIABLE VALUE` saves a stdio server's key in `secrets.toml`.
   `agent6 config unset --secret mcp.servers.NAME.env.VARIABLE` removes it, and `agent6 mcp remove NAME` removes the server's keys.
 - `agent6 acp connect` signs in through the editor's terminal and checks the default model.
@@ -329,6 +330,8 @@ A renamed or removed config key stops the config from loading with a message tha
 - agent6 masks server credentials in MCP replies and other inputs in errors.
   It withholds a tool whose name or schema contains a credential and a result whose JSON key contains one.
 - A start warns by name about each server with `mcp.servers.<name>.sandbox.unconfined = true`.
+- **Breaking:** agent6 refuses a shortened flag as unknown.
+  In 0.0.47 and earlier, `--auto` meant `--auto-approve` and `--disable` meant `--disable-sandbox`.
 - **Breaking:** `sandbox.isolation = "full"` requires Linux 5.12 or later.
 - **Breaking:** `sandbox.tool_paths` grants commands read and execute access, not file tools.
   The defaults are `/opt/pipx`, `/usr/local`, `~/.cargo/bin`, `~/.local/bin`, `~/.local/share/pipx`, `~/.local/share/uv/python` and `~/.local/share/uv/tools`.
