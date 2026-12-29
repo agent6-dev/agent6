@@ -1825,10 +1825,7 @@ def test_the_new_work_pickers_leave_room_for_the_model_and_cap(tmp_path: pathlib
             await pilot.pause()
             lines = [line.text for line in app.screen._compositor.render_strips()]
             assert any("model" in line and "local/tool" in line for line in lines)
-            assert any(
-                "from plan" in line and "max USD" in line and "10 (default)" in line
-                for line in lines
-            )
+            assert any("from plan" in line and "max USD  10 " in line for line in lines)
 
     asyncio.run(scenario())
 

@@ -10,8 +10,9 @@ arrow-navigable controls.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any, Literal, override
+from typing import Any, ClassVar, Literal, override
 
+from rich import cells
 from rich import text as rich_text
 from rich.color import Color
 from rich.console import RenderableType
@@ -612,6 +613,8 @@ class Picker(widgets.Select[str]):
     }}
     """
 
+    FRAME: ClassVar = 4  # the cells beside the label: a space at each end, the arrow and its space
+
     def __init__(
         self,
         options: Iterable[tuple[RenderableType, str]],
@@ -622,6 +625,20 @@ class Picker(widgets.Select[str]):
         """Create the picker with its options and the direction its list opens."""
         super().__init__(options, **kwargs)
         self._opens = opens
+
+    @property
+    def label(self) -> str:
+        """The picked option's label, whole, each tab as one space."""
+        return str(self.query_one(SelectCurrent).label).expandtabs(1)
+
+    def show_text(self, text: str) -> None:
+        """Show a text in the label's place, as wide as it needs, until the next label."""
+        # Explicit, since a layout under way still holds the automatic widths of the last one.
+        for part in (self, self.query_one(SelectCurrent)):
+            part.styles.width = cells.cell_len(text) + self.FRAME
+        field, shown = self.query_one("#label", widgets.Static), rich_text.Text(text)
+        if field.content != shown:  # each update asks for another layout
+            field.update(shown)
 
     def watch_expanded(self, expanded: bool) -> None:
         """Place the opened list so its values line up with the field's."""

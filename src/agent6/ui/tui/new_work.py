@@ -13,15 +13,17 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import itertools
 import pathlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, ClassVar, cast, override
 
 import textual
 from rich import cells
 from rich import text as rich_text
 from textual import app as textual_app
-from textual import containers, screen, widgets
+from textual import containers, geometry, reactive, screen, widgets
+from textual import layout as textual_layout
 from textual.css import query
 
 from agent6 import directive, kinds
@@ -41,6 +43,8 @@ _INTRO = (
     "A run from a plan needs no task."
 )
 _WORKTREE = "worktree"
+_NAME_CELLS = 6  # what a name keeps while another can give, so 80 columns show the checkout whole
+_AMOUNT_CELLS = 8  # what the cap's field keeps, to type an amount in
 
 
 def plan_choices(summaries: Iterable[listing.SessionSummary]) -> list[tuple[str, str]]:
@@ -67,27 +71,114 @@ def plan_choices(summaries: Iterable[listing.SessionSummary]) -> list[tuple[str,
     ]
 
 
+def _without_layer(label: str, value: str = "") -> str:
+    """Return the name in a label, without the layer or the role's model in brackets after it.
+
+    Args:
+        label: The label, such as `none (config default)` or `small (provider/model)`.
+        value: What the label's row gives its flag; "" on the row that adds no flag.
+
+    Returns:
+        The name, such as `none` or `small`. A bracket in a plan's task is part of the name.
+    """
+    if value:
+        return value if label.startswith(f"{value} (") else label
+    return label.rpartition(" (")[0] or label
+
+
+def _fitted(labels: Sequence[tuple[str, str]], cuts: Iterable[int], room: int) -> list[str]:
+    """Return what a row shows of its labels.
+
+    Every name comes first, then each layer that still fits, from the right. Names are cut only
+    where they alone are too wide.
+
+    Args:
+        labels: Each label and the name in it, left to right.
+        cuts: The names that can be cut, by index, in the order they give.
+        room: The cells that the labels share.
+
+    Returns:
+        The text to show for each label.
+    """
+    texts = [name for _label, name in labels]
+    free = room - sum(cells.cell_len(text) for text in texts)
+    for i in reversed(range(len(labels))):
+        label, name = labels[i]
+        layer = cells.cell_len(label) - cells.cell_len(name)
+        if layer <= free:
+            texts[i] = label
+            free -= layer
+    for keeps, i in itertools.product((_NAME_CELLS, 1), cuts):
+        if free < 0:
+            text = rich_text.Text(texts[i])
+            width = text.cell_len
+            text.truncate(max(width + free, keeps), overflow="ellipsis")
+            texts[i] = text.plain
+            free += width - text.cell_len
+    return texts
+
+
 class _CapInput(widgets.Input):
-    """The spend cap's field; a label too wide for it loses its layer, `10 (default)` to `10`."""
+    """The spend cap's field; its placeholder is what the row shows of the cap's label."""
+
+    label: reactive.reactive[str] = reactive.reactive("", layout=True)
 
     def __init__(self, label: str, *, id: str, classes: str) -> None:
-        """Create the field with the cap's label as its placeholder."""
+        """Create the field with the cap's label."""
         super().__init__(placeholder=label, type="number", id=id, classes=classes)
-        self._label = label
+        self.set_reactive(_CapInput.label, label)
 
-    def show_label(self, label: str) -> None:
-        """Replace the label."""
-        self._label = label
-        self._fit()
+    def show_text(self, text: str) -> None:
+        """Show a text in the label's place."""
+        self.placeholder = text
 
-    def on_resize(self) -> None:
-        """Fit the label to the new width."""
-        self._fit()
 
-    def _fit(self) -> None:
-        room = self.scrollable_content_region.width  # 0 before the first layout
-        whole = not room or cells.cell_len(self._label) <= room
-        self.placeholder = self._label if whole else self._label.partition(" (")[0]
+class _FittedRow(forms.PickerRow):
+    """A picker row that shortens its labels to its width; the open lists show them whole."""
+
+    def __init__(self, *, id: str, cuts: tuple[str, ...]) -> None:
+        """Create the row with the ids of the pickers whose names can be cut, first to last."""
+        super().__init__(id=id)
+        self._cuts = cuts
+
+    @override
+    def arrange(
+        self, size: geometry.Size, optimal: bool = False
+    ) -> textual_layout.DockArrangeResult:
+        """Fit the labels to the width that a layout gives the row, then place the controls.
+
+        A resize event comes a frame too late: that frame shows the labels cut or off the row.
+
+        Args:
+            size: The row's size.
+            optimal: Whether the call only measures the row.
+
+        Returns:
+            Where each control goes.
+        """
+        if not optimal:
+            self._fit(size.width)
+        return super().arrange(size, optimal)
+
+    def _fit(self, room: int) -> None:
+        """Show of each label what a row of so many cells has room for."""
+        controls: list[forms.Picker | _CapInput] = []
+        labels: list[tuple[str, str]] = []
+        for child in self.children:
+            room -= child.styles.margin.width + child.styles.gutter.width
+            if isinstance(child, forms.Picker):
+                room -= child.FRAME
+                controls.append(child)
+                labels.append((child.label, _without_layer(child.label, str(child.value))))
+            elif isinstance(child, _CapInput):
+                controls.append(child)
+                labels.append((child.label, _without_layer(child.label).ljust(_AMOUNT_CELLS)))
+            else:
+                room -= child.get_content_width(self.size, self.app.size)
+        ids = [control.id for control in controls]
+        texts = _fitted(labels, [ids.index(cut) for cut in self._cuts], room)
+        for control, text in zip(controls, texts, strict=True):
+            control.show_text(text)
 
 
 class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
@@ -105,10 +196,8 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     #draft-notice { height: auto; padding: 0 1; pointer: text; }
     #draft-options, #draft-advanced { padding: 0 1; }
     #draft-options Picker { margin-right: 1; }
-    #draft-model { margin-right: 0; }
-    #draft-checkout, #draft-preset { max-width: 17%; }
+    #draft-options #draft-model { margin-right: 0; }
     #draft-advanced Picker { margin-right: 1; }
-    #draft-seed { max-width: 16%; }
     #draft-advanced .picker-input { height: 1; width: 1fr; border: none; padding: 0 1; }
     """
 
@@ -193,7 +282,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         ):
             yield widgets.Static(rich_text.Text(_INTRO, style="dim italic"), id="draft-notice")
         yield composer.SteerCompletions(id="draft-completions")
-        with forms.PickerRow(id="draft-options"):
+        with _FittedRow(id="draft-options", cuts=("draft-preset", "draft-model", "draft-checkout")):
             yield widgets.Static("mode", classes="picker-label")
             yield forms.Picker(
                 [(m, m) for m in kinds.OPERATOR_MODES],
@@ -219,7 +308,7 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
                 allow_blank=False,
                 id="draft-model",
             )
-        with forms.PickerRow(id="draft-advanced"):
+        with _FittedRow(id="draft-advanced", cuts=("draft-seed",)):
             yield widgets.Static("effort", classes="picker-label")
             yield forms.Picker(
                 self._effort_options("run", choices.Picks()),
@@ -324,8 +413,8 @@ class NewWorkScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         )
         self._refill("model", self._model_options(mode, picks), model)
         self._follow_model()
-        self.query_one("#draft-max-usd", _CapInput).show_label(
-            choices.cap_label(self.repo_cwd, self.config_paths, picks.preset)
+        self.query_one("#draft-max-usd", _CapInput).label = choices.cap_label(
+            self.repo_cwd, self.config_paths, picks.preset
         )
         self._on_task_changed()
 
