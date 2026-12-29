@@ -256,8 +256,8 @@ project-excludes = [
 ]
 python-version = "3.13"
 # `src` comes first, so its modules are `agent6.*`; the tree root resolves `tests.*` and `bench.*`.
-# `bench` and `docs/screenshots` resolve the sibling imports of the scripts run from them.
-search-path = ["src", ".", "bench", "docs/screenshots"]
+# `docs/screenshots` resolves the sibling imports of the scripts run from it.
+search-path = ["src", ".", "docs/screenshots"]
 preset = "strict"
 
 [tool.pyrefly.errors]
