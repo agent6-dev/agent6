@@ -18,7 +18,7 @@ mkdir -p "$OUT"
 
 # The screenshots tour.tape writes, kept in sync with the docs pages that embed
 # them. generate.sh fails if it does not produce every one.
-SHOTS=(01-hub 02-run-dashboard 03-config 04-config-search 05-transcript 06-findings 07-receipt 08-help 09-logs)
+SHOTS=(01-hub 02-run-dashboard 05-transcript 06-findings 07-receipt 08-help 09-logs)
 
 for bin in vhs ffmpeg ffprobe agent6 python3; do
   command -v "$bin" >/dev/null 2>&1 || { echo "generate.sh: missing required tool: $bin" >&2; exit 1; }

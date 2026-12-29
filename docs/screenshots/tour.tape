@@ -3,17 +3,15 @@
 #
 #   bash docs/screenshots/generate.sh        # seeds fixtures, runs this tape
 #
-# Drives hub -> config -> search -> help -> log -> findings -> receipt ->
-# conversation -> dashboard
+# Drives hub -> help -> log -> findings -> receipt -> conversation -> dashboard
 # and writes one PNG per stop. Requires `vhs`, `ffmpeg`, and `agent6` on
 # PATH. generate.sh exports XDG_STATE_HOME / XDG_CONFIG_HOME / XDG_CACHE_HOME /
 # AGENT6_DEMO_REPO (seeded, isolated) before invoking vhs; the tape inherits
-# them. Hub stops use its direct key bindings (Enter/l/c/?/q and /); inside the
-# run app the composer bar owns plain letters, so only its priority chords
-# (Ctrl+D, PageUp, Esc) are used. The config/search/help/log screens are
-# captured from the freshly mounted hub BEFORE entering the run, because
-# hub<->run are separate apps and the app restart drops the first keystroke
-# that follows it.
+# them. Hub stops use its direct key bindings (Enter/l/?/q); inside the run app
+# the composer bar owns plain letters, so only its priority chords (Ctrl+D,
+# PageUp, Esc) are used. The help/log screens are captured from the freshly
+# mounted hub BEFORE entering the run, because hub<->run are separate apps and
+# the app restart drops the first keystroke that follows it.
 #
 # This tape's job is the PNGs. vhs requires an Output, but this recording is a
 # throwaway -- the tour.webm video is recorded separately by reel.tape (no
@@ -47,23 +45,6 @@ Type "agent6 tui" Enter
 Wait+Screen@60s /merry-fountain/
 Sleep 1s
 Screenshot docs/screenshots/out/01-hub.png
-
-# --- the config page (c): every value + where it came from ---------------
-Type "c"
-Wait+Screen@30s /agent6 . config/
-Sleep 1s
-Screenshot docs/screenshots/out/03-config.png
-
-# --- search the settings (/) ---------------------------------------------
-Type "/"
-Sleep 700ms
-Type "sandbox"
-Sleep 1.5s
-Screenshot docs/screenshots/out/04-config-search.png
-Escape
-Sleep 500ms
-Escape
-Sleep 1s
 
 # --- the keys & actions help (?) -----------------------------------------
 Type "?"

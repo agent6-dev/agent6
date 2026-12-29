@@ -34,7 +34,7 @@ GIF encoding uses its own palette filter.
 
 Supporting files:
 
-- `tour.tape`: captures one PNG per stop through hub, config, search, help, log, findings, receipt, conversation and dashboard.
+- `tour.tape`: captures one PNG per stop through hub, help, log, findings, receipt, conversation and dashboard.
 - `reel.tape`: records one TUI tour without screenshot commands, which stall the video clock.
 - `webm.py`: converts VHS output in place and checks WebM colour-space tags for the terminal, browser and overlay encoders.
 - `keystroke_overlay.py`: overlays animated keystroke toasts, scaling the tape's keypress timeline to the recording's duration.
@@ -109,8 +109,6 @@ Still images under `out/` (all built by Pages):
 
 - `01-hub.png`: TUI hub from `generate.sh`.
 - `02-run-dashboard.png`: TUI run dashboard from `generate.sh`.
-- `03-config.png`: TUI configuration from `generate.sh`.
-- `04-config-search.png`: TUI configuration search from `generate.sh`.
 - `05-transcript.png`: TUI conversation from `generate.sh`.
 - `06-findings.png`: TUI review findings from `generate.sh`.
 - `07-receipt.png`: TUI review receipt from `generate.sh`.
