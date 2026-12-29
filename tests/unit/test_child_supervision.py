@@ -556,7 +556,7 @@ def test_a_child_can_be_stopped_before_its_start_report(
         res = child.result.result(timeout=5)
     finally:
         group.close()
-    reason = {"deadline": "deadline", "budget": "budget"}.get(end, "stopped by its parent")
+    reason = {"deadline": "deadline", "budget": "budget"}.get(end, "stopped on request")
     assert res.end.status == "never_started" and reason in res.end.error
     assert res.pid > 0 and not process.pid_alive(res.pid) and _reaped(res.pid)
     assert not res.session_dir.exists() and not res.spec.worktree.exists()
@@ -621,7 +621,7 @@ time.sleep(60)
         child.stop()
         result = child.result.result(timeout=5)
         assert result.end.status == "never_started"
-        assert "stopped by its parent" in result.end.error
+        assert "stopped on request" in result.end.error
         assert not process.pid_alive(result.pid) and _reaped(result.pid)
         assert not ipc_approvals.answer_written(directory, "approval-1")
         assert not result.spec.worktree.exists()
@@ -650,7 +650,7 @@ time.sleep(10)
         while not log.exists() and time.monotonic() < until:
             time.sleep(0.01)
         assert log.exists()
-        return "stopped by its parent"
+        return "stopped on request"
 
     found, pid, error = spawn.spawn_child(
         [sys.executable, "-c", bootstrap],

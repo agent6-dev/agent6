@@ -121,7 +121,7 @@ def test_a_failed_child_says_it_at_every_place() -> None:
 def test_a_stopped_child_says_it_after_its_kept_clone() -> None:
     end = _end("stopped", stopped_by="parent", commits=2, kept_clone="/clones/child-1")
     words = (
-        f"stopped by its parent, not merged; {REF} holds 2 commits; kept clone: /clones/child-1;"
+        f"stopped on request, not merged; {REF} holds 2 commits; kept clone: /clones/child-1;"
         f" {KEPT}; last known input: unknown; last ran: unknown"
     )
     assert _notice(end) == f"[parallel] child {SID} {words}."
@@ -338,7 +338,7 @@ def test_a_parents_model_reads_what_its_real_child_left_uncommitted(
         "finished": f"child {sid} finished. {clause}.",
         "max turns": f"child {sid} ended without a result (stopped · max turns);"
         f" {ref} holds 0 commits. {clause}.",
-        "stopped": f"child {sid} stopped by its parent, not merged; {ref} holds 0 commits;"
+        "stopped": f"child {sid} stopped on request, not merged; {ref} holds 0 commits;"
         f" kept clone: {end.kept_clone}; {clause}; last known input: ",
     }[ending]
     assert how in read
@@ -391,7 +391,7 @@ def test_the_tasks_note_counts_the_files_of_a_child_that_merged_nothing(steers: 
         f"{SID} ended; {REF} not merged: no result (boom); {kept}"
     )
     assert parallel_merge.child_note(stopped, steers=steers) == (
-        f"{SID} stopped by its parent; not merged; {REF} holds 2 commits; {kept}"
+        f"{SID} stopped on request; not merged; {REF} holds 2 commits; {kept}"
     )
     assert parallel_merge.child_note(unchanged, "rank 2 of 3", steers=steers) == (
         f"{SID} finished with no changes to merge (rank 2 of 3); {kept}"
@@ -406,7 +406,7 @@ def test_a_note_without_an_uncommitted_file_reads_as_before() -> None:
     merged = _returned(_end(commits=1), "merged")
     assert parallel_merge.child_note(failed) == f"{SID} ended; {REF} not merged: no result (boom)"
     assert parallel_merge.child_note(stopped) == (
-        f"{SID} stopped by its parent; not merged; {REF} holds 2 commits"
+        f"{SID} stopped on request; not merged; {REF} holds 2 commits"
     )
     assert parallel_merge.child_note(_returned(_end(ref="", **clean), "no_changes")) == (
         f"{SID} finished with no changes to merge"

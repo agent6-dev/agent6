@@ -181,7 +181,7 @@ def test_a_waiting_question_is_told_once_at_the_boundary_and_the_child_still_run
     # A child that waits on a question still runs: it holds the finish and can be stopped.
     assert child_work.unmerged(dispatcher) == ((sid, "waiting on question-1"),)
     admission.stop(dispatcher, sid, "cancelled by parent")
-    assert _line(dispatcher, sid).state.startswith("stopped by its parent")
+    assert _line(dispatcher, sid).state.startswith("stopped on request")
     dispatcher.close(4)
 
 

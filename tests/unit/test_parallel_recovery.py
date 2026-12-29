@@ -942,7 +942,7 @@ def test_a_child_the_resumed_parent_stops_names_its_parent(
         record_state=paths.state_dir(repo),
     )
     assert (res.end.status, res.end.stopped_by) == ("stopped", "parent")
-    assert res.end.words == "stopped by its parent"
+    assert res.end.words == "stopped on request"
 
 
 def test_a_started_child_without_its_manifest_keeps_its_clone_in_recovery(
@@ -1138,7 +1138,7 @@ def test_a_dead_parents_children_read_as_its_next_resume_records_them(
         "parent-p1-l1": f"{interrupted} before the child reported its start $0",
         "parent-p1-l2": f"{interrupted} $0",
         "parent-p1-l3": f"{interrupted} $0",
-        "parent-p2-l1": "stopped by its parent · not merged; no commit imported $0.50",
+        "parent-p2-l1": "stopped on request · not merged; no commit imported $0.50",
     }
     assert "usage unknown" not in receipt.render(receipt.read_receipt(parent, repo))
     assert {p.name: p.read_bytes() for p in (parent / "dispatch").iterdir()} == written

@@ -89,7 +89,7 @@ def family(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.P
                             "type": "session.stop",
                             "reason": "steer_abort",
                             "stopped_by": "parent",
-                            "summary": "stopped by its parent after turn 2",
+                            "summary": "stopped on request after turn 2",
                             "verification": "unverified",
                             "ts": start + 12,
                         },
@@ -192,7 +192,7 @@ def test_dashboard_child_rows(family: pathlib.Path, size: tuple[int, int]) -> No
                 (
                     "atlas-p1-l2",
                     (
-                        "stopped by its parent · not merged; retained",
+                        "stopped on request · not merged; retained",
                         "1 commit",
                         "agent6/atlas-p1-l2",
                         "12s",

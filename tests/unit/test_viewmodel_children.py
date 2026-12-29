@@ -375,7 +375,7 @@ _PROVIDER = child_records.ChildEnd("failed", error="failed · provider error")
             dataclasses.replace(_STOPPED, stopped_by="parent"),
             "retained",
             "stopped",
-            "stopped by its parent · not merged; retained",
+            "stopped on request · not merged; retained",
             "",
         ),
         (
@@ -525,7 +525,7 @@ _PLACE = " · ref in its parent's worktree "
         (
             child_records.ChildEnd("stopped", stopped_by="parent", kept_clone="/clone"),
             child_records.ChildMerge("retained"),
-            "stopped by its parent · not merged; retained; kept clone: /clone",
+            "stopped on request · not merged; retained; kept clone: /clone",
             True,
         ),
         (
@@ -628,7 +628,7 @@ def test_a_reviewer_names_no_ref_in_the_parents_worktree(
             child_records.ChildEnd("stopped", stopped_by="parent", kept_clone="/clone"),
             child_records.ChildMerge("retained"),
             "",
-            "stopped by its parent · merged into main; kept clone: /clone",
+            "stopped on request · merged into main; kept clone: /clone",
             "",
         ),
         (

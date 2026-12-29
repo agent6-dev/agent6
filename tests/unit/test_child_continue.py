@@ -256,14 +256,14 @@ def test_a_continuation_that_never_starts_leaves_the_completed_record(
                 end=child_records.ChildEnd(
                     "never_started",
                     stopped_by="parent",
-                    error="stopped by its parent before reporting its start; its process stopped",
+                    error="stopped on request before reporting its start; its process stopped",
                 ),
                 pid=4242,
             )
         )
         if boundary == "turn":
             assert dispatcher.settle(conversation, turn)
-            assert f"child {sid} could not continue: stopped by its parent" in str(
+            assert f"child {sid} could not continue: stopped on request" in str(
                 conversation.to_wire()
             )
         else:

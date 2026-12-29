@@ -412,13 +412,13 @@ def test_an_end_stops_the_children_still_running_and_a_resume_merges_nothing_of_
 
     # The resumed model reads what it resumed into: the child, its branch, its commits.
     assert (
-        f'<harness topic=\\"parallel\\">child {child} stopped by its parent, not merged;'
+        f'<harness topic=\\"parallel\\">child {child} stopped on request, not merged;'
         f" agent6/{child} holds 1 commit; last known input: unknown; last ran: unknown."
         in resumed.seen[0]
     )
     assert (
         '<harness topic=\\"parallel\\">group run-p1 complete (1 child):\\n'
-        f"  - {child}: stopped by its parent, not merged; agent6/{child} holds"
+        f"  - {child}: stopped on request, not merged; agent6/{child} holds"
         " 1 commit; last known input: unknown; last ran: unknown."
         "\\nEvery child stopped: nothing merged." in resumed.seen[0]
     )
@@ -1061,7 +1061,7 @@ def test_a_stopped_attempt_is_no_candidate_and_the_others_are_ranked(
     sha = _git(repo, "rev-parse", "refs/agent6/root")
     notice = (
         '<harness topic="parallel">group root-p1 complete (3 children):\n'
-        "  - root-p1-l1: stopped by its parent, not merged; agent6/root-p1-l1"
+        "  - root-p1-l1: stopped on request, not merged; agent6/root-p1-l1"
         " holds 1 commit; last known input: unknown; last ran: unknown.\n"
         f"  - root-p1-l2 (agent6/root-p1-l2): merged into parent chain at {sha[:12]}\n"
         "  - root-p1-l3: rank 2 of 2; retained on agent6/root-p1-l3 (1 commit).\n"
@@ -1094,17 +1094,17 @@ def test_a_task_whose_every_child_stopped_merges_nothing_and_says_so(
     assert record.ranking is not None and record.ranking.order == ()
     assert record.message == (
         "[parallel] group root-p1 complete (2 children):\n"
-        "  - root-p1-l1: stopped by its parent, not merged; agent6/root-p1-l1"
+        "  - root-p1-l1: stopped on request, not merged; agent6/root-p1-l1"
         " holds 1 commit; last known input: unknown; last ran: unknown.\n"
-        "  - root-p1-l2: stopped by its parent, not merged; no commit imported;"
+        "  - root-p1-l2: stopped on request, not merged; no commit imported;"
         " last known input: unknown; last ran: unknown.\n"
         "Every child stopped: nothing merged."
     )
     assert _git(repo, "rev-parse", "HEAD") == before and dispatcher.open == {}
     said = json.dumps(conversation.to_wire())
     assert (
-        '<harness topic=\\"parallel\\">child root-p1-l2 stopped by its'
-        " parent, not merged; no commit imported;"
+        '<harness topic=\\"parallel\\">child root-p1-l2 stopped on'
+        " request, not merged; no commit imported;"
         " last known input: unknown; last ran: unknown." in said
     )
 
@@ -1221,7 +1221,7 @@ def test_the_model_reads_a_running_child_waits_for_it_and_stops_another(
     assert children.stopped == [two]
     stopped = _tool_answers(provider.seen[3])[-1]
     words = (
-        f"stopped by its parent, not merged; agent6/{two} holds 1 commit;"
+        f"stopped on request, not merged; agent6/{two} holds 1 commit;"
         " last known input: unknown; last ran: unknown"
     )
     # The stop names one child, so its answer carries that child's row alone.
@@ -1560,7 +1560,7 @@ def test_the_operators_dispatch_is_a_task_only_the_operator_retires(
     assert "Task 0002 awaits your mark." in provider.seen[3]
     node = graph.nodes()["0002"]
     assert (node.status, node.created_by) == ("failed", "user")
-    assert f"{child} stopped by its parent" in node.notes
+    assert f"{child} stopped on request" in node.notes
     # The focus banner quotes an operator task's rationale as the operator's words.
     assert node.title.startswith("fix the parser") and node.rationale == task
     assert result.reason == "finish_session"

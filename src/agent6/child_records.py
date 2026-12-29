@@ -33,7 +33,8 @@ INTERRUPTED_LAUNCH = "parent execution interrupted before the child reported its
 # The words every surface uses for what stopped a child.
 STOP_WORDS: dict[str, str] = {
     "": "stopped",
-    "parent": "stopped by its parent",
+    # The parent also relays an operator's stop when a queued child starts.
+    "parent": "stopped on request",
     "deadline": "ended at its deadline",
     "budget": "stopped at the run's budget",
     "parent_exit": "stopped by the end of the execution that started it",

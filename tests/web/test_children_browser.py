@@ -249,7 +249,7 @@ def test_read_and_message_a_child_in_place(
     sync_api.expect(row.locator("summary")).to_contain_text("holds task 0002")
     sync_api.expect(held).to_contain_text("2 commits beyond start")
     sync_api.expect(held).to_contain_text("agent6/line-endings")
-    sync_api.expect(held).to_contain_text("stopped by its parent · not merged; retained")
+    sync_api.expect(held).to_contain_text("stopped on request · not merged; retained")
     sync_api.expect(reviewer).to_contain_text("reviewer 1")
     sync_api.expect(reviewer).to_contain_text("The quoted comma test covers both fields.")
     sync_api.expect(reviewer).to_contain_text(f"{CHILD}, csv-reader-p2-l1")
@@ -360,7 +360,7 @@ def queue_child(parent: pathlib.Path, group: str) -> child_dispatch.DispatchReco
     "group, stands",
     [
         ("csv-reader-p3", ("never started", "cancelled by the operator")),
-        ("csv-reader-p2", ("stopped by its parent · not merged; retained",)),
+        ("csv-reader-p2", ("stopped on request · not merged; retained",)),
     ],
     ids=["fresh", "continuing"],
 )
@@ -510,7 +510,7 @@ def test_a_closed_message_keeps_its_text_while_its_child_is_queued(
 
     child_dispatch.write_record(parent, cancelled, now=2)
     append(parent, {"type": "parallel.child_activity", "child": CHILD, "activity": "never_started"})
-    sync_api.expect(row.locator(":scope > summary")).to_contain_text("stopped by its parent")
+    sync_api.expect(row.locator(":scope > summary")).to_contain_text("stopped on request")
     sync_api.expect(stop).to_be_disabled()
     sync_api.expect(entry).to_have_value("Check doubled quotes too.")
     assert not errors

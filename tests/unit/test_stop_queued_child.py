@@ -201,7 +201,7 @@ def test_a_child_that_starts_before_its_stop_is_read_stops_as_a_running_one(
     assert list(spawned.results) == [busy, waiting] and spawned.stopped == [waiting]
     dispatcher.settle(conversation, 3)
     assert not ipc.read_background_stops(directory)
-    assert f"child {waiting} stopped by its parent, not merged" in str(conversation.to_wire())
+    assert f"child {waiting} stopped on request, not merged" in str(conversation.to_wire())
 
 
 def test_a_stop_before_the_worker_registers_reaches_the_started_child(

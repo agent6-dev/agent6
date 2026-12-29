@@ -153,7 +153,7 @@ def test_stop_during_child_call_and_sibling_import(
         listing = capsys.readouterr().out
         assert "finished · not merged: parent stopped" in listing, listing
         assert f"child {early.name} finished: Local child completed." in output.out
-        assert f"child {live.name} stopped by its parent" in output.out
+        assert f"child {live.name} stopped on request" in output.out
         first, second = child_dispatch.read_records(parent)
         done, cut = first.children[0], second.children[0]
         assert done.end and (done.end.status, done.end.stopped_by) == ("finished", "")

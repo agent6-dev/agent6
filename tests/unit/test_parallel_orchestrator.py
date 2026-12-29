@@ -3001,7 +3001,7 @@ def test_parent_sink_observes_confirmed_starts_and_individual_ends(
 @pytest.mark.parametrize(
     ("cause", "said"),
     [
-        ("parent", "stopped by its parent"),
+        ("parent", "stopped on request"),
         ("budget", "stopped at the run's budget"),
         ("deadline", "ended at its deadline"),
         ("", "stopped"),
@@ -3014,7 +3014,7 @@ def test_a_stopped_childs_activity_line_says_its_cause_once(
     cause: child_records.StoppedBy,
     said: str,
 ) -> None:
-    """The line read `child X stopped: stopped by its parent`, the verb twice.
+    """A stopped child's activity line repeated the verb.
 
     The stub's result reaches `_end_activity` through `_watch_child` as a watched child's does.
     """

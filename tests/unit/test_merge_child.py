@@ -27,7 +27,7 @@ def test_a_stopped_child_merges_only_after_the_requested_boundary(tmp_path: path
     dispatcher.settle(conversation, 2)
     assert {node.status for node in graph.nodes().values()} == {"pending"}
     note = graph.get("0002").notes
-    assert "stopped by its parent" in note
+    assert "stopped on request" in note
     before = dispatcher.chain.tip()
 
     def names() -> list[str]:
