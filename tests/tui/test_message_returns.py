@@ -98,7 +98,11 @@ def test_a_message_whose_forks_start_was_cancelled_comes_back_in_the_forks_view(
             await waits.wait_for(pilot, lambda: app.resume_picks == picks, "the picks")
             bar = app._conv.query_one("#conv-input", composer.SteerInput)
             await asyncio.to_thread(changed_tree.answer, started.open_next, "cancel")
-            await waits.wait_for(pilot, lambda: bar.text == "go on with it", "the message")
+            await waits.wait_for(
+                pilot,
+                lambda: bar.text == "go on with it" and bar.mode == "resume",
+                "the message in the fork's resume composer",
+            )
             assert (bar.mode, app.resume_picks) == ("resume", picks)
 
     started = asyncio.run(undone())
