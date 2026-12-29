@@ -86,6 +86,20 @@ def test_an_unknown_key_points_at_config_fix(repo: pathlib.Path) -> None:
     assert "fix: agent6 config set sandbox.isolation <value>" in text
 
 
+@pytest.mark.parametrize(("name", "option"), [("global", ""), ("repo", "--repo ")])
+def test_a_refused_temperature_points_at_unset(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, option: str
+) -> None:
+    """No replacement temperature works with thinking enabled."""
+    key = "models.worker.temperature"
+    text = _GLOBAL.replace("[models.worker]", '[models.worker]\ntemperature = 1\neffort = "high"')
+    _, lines = _error_hint(repo, name, text, key)
+    assert lines[-1] == f"    fix: agent6 config unset {option}{key}"
+    monkeypatch.chdir(repo)
+    assert entry.main(lines[-1].removeprefix("    fix: agent6 ").split()) == 0
+    layer.load_effective(repo)
+
+
 def test_an_unknown_key_in_a_provider_entry_points_at_the_file(repo: pathlib.Path) -> None:
     """An unknown provider key pointed at `config fix`, which drops nothing in a provider entry."""
     gcfg = pathlib.Path(repo).parent / "g" / "agent6" / "config.toml"

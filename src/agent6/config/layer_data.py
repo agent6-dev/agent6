@@ -525,7 +525,15 @@ def leaf_fix_hint(
         elif refused_whole:
             fix = "agent6 config fix"
         else:
-            fix = f"agent6 config set {'--repo ' if layer.name == 'repo' else ''}{key} <value>"
+            option = "--repo " if layer.name == "repo" else ""
+            if (
+                error_type == "value_error"
+                and key.startswith("models.")
+                and key.endswith(".temperature")
+            ):
+                fix = f"agent6 config unset {option}{shlex.quote(key)}"
+            else:
+                fix = f"agent6 config set {option}{key} <value>"
         return f"    set in the {layer.name} config: {layer.path}\n    fix: {fix}"
 
     return locate
