@@ -543,6 +543,8 @@ A fixed set of modules also shells out directly, each with fixed argv; `tests/se
 - `agent6 exec` writes the terminal unscrubbed, so `agent6 exec cat FILE` prints whatever control sequences a model-written file holds.
 - A mask hides a path, not content already in git: `git show HEAD:<file>` and child or machine clones have tracked bytes.
 - A driver written into `.git/config` between agent6's listing of drivers and its git command runs where that git runs, and in a reviewed submodule that can be the host.
+- Where commands can write `.git`, they can link its object store to another repository on the machine.
+  A **Fetch** on the Git page then sends the remote the ancestors of any commit of that repository that a branch names, and the remote can copy an object of that repository into the project if it knows the object's id and exact size.
 - Under `backend = "claude_code"` the model runs inside the operator's installed Claude Code binary, unjailed, as the operator, with every built-in tool off.
   Claude Code applies managed settings.
   It adds the account email to the first user message of every conversation and has no switch for it.
