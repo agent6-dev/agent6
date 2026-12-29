@@ -12,7 +12,7 @@ from agent6.config import model
 from agent6.ui.cli import common, completers, run_args
 
 _COMMAND_LIMITS = (
-    "without edit tools or automatic commits; approved commands can change workspace files"
+    "without edit tools or automatic commits. Approved commands can change workspace files"
     " unless sandbox.protect_workspace keeps the workspace read-only."
     " In a writable workspace, agent6 asks before running commands even if sandbox.run_commands"
     " is `allow` or `auto`."

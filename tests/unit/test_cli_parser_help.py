@@ -102,6 +102,8 @@ def test_allow_root_help_names_only_the_writes_handed_back() -> None:
 
 
 _COMMAND_APPROVAL = (
+    "without edit tools or automatic commits. Approved commands can change workspace files unless"
+    " sandbox.protect_workspace keeps the workspace read-only.",
     "In a writable workspace, agent6 asks before running commands even if sandbox.run_commands"
     " is `allow` or `auto`.",
     "--auto-approve skips command prompts for this invocation without changing workspace"
@@ -230,17 +232,14 @@ def test_the_command_list_is_grouped_and_complete() -> None:
 
 
 @pytest.mark.parametrize("command", ["ask", "plan"])
-def test_root_help_qualifies_workspace_writes(
+def test_the_command_list_leaves_workspace_writes_to_the_commands_own_help(
     monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    """The read-only exception must reach each summary, not just the command's own help."""
+    """The first screen a newcomer reads carried a clause about a config key, twice."""
     monkeypatch.setenv("COLUMNS", "10000")
     lines = cli_parser.build_parser().format_help().splitlines()
     entry = next(line for line in lines if line.lstrip().startswith(f"{command} "))
-    assert (
-        "without edit tools or automatic commits; approved commands can change workspace files"
-        " unless sandbox.protect_workspace keeps the workspace read-only."
-    ) in entry
+    assert entry.endswith(" without edit tools or automatic commits.")
 
 
 def test_sessions_help_follows_the_order_of_work() -> None:
