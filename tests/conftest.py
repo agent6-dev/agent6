@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import fcntl
+import gc
 import os
 import pathlib
 import shutil
@@ -156,6 +157,21 @@ def detach_controlling_tty() -> None:
 def pytest_unconfigure(config: pytest.Config) -> None:
     """Remove the session's throwaway homes."""
     shutil.rmtree(config.stash.get(_SESSION_HOMES, pathlib.Path(os.devnull)), ignore_errors=True)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collection() -> Generator[None, object, object]:
+    """Collect with the garbage collector off, then keep the collected tests out of its walks.
+
+    A walk of the whole suite's tests takes half a second and frees nothing.
+    """
+    gc.disable()
+    try:
+        return (yield)
+    finally:
+        gc.freeze()
+        gc.set_threshold(20_000)
+        gc.enable()
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:

@@ -7,6 +7,7 @@ A test's failure and its warnings always reach the report.
 
 from __future__ import annotations
 
+import gc
 import os
 import pathlib
 import subprocess
@@ -183,6 +184,11 @@ def test_tachs_plugin_runs_only_for_its_flags(
     """In every worker it worked out for every test what `--tach` would skip."""
     inner = _inner(tmp_path, _LOOKS_FOR_TACH.format(on=on))
     _run_in_one_process(tmp_path, *flags, "-p", "tests.conftest", inner)
+
+
+def test_the_garbage_collector_passes_over_the_collected_tests() -> None:
+    """It walked every collected test again and again: a tenth of a TUI test's CPU."""
+    assert gc.isenabled() and gc.get_freeze_count() > 0
 
 
 def test_pytest_collects_the_macos_wheel_selection(tmp_path: pathlib.Path) -> None:
