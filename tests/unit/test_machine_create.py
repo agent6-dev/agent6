@@ -154,7 +154,16 @@ def test_authoring_guide_does_not_call_the_bundle_read_only_at_every_level() -> 
     Under `none` no jail runs, so a tool can write the bundle.
     """
     prompt = " ".join(authoring.build_authoring_prompt("Poll a queue", attempt=1).split())
+    assert "sandboxed tool calls" not in prompt
+    assert "### tool: run a command" in prompt
     assert "read-only at every level" not in prompt
+    assert (
+        "agent6 makes the bundle read-only to tools under `full` and `partial`, not under `none`."
+        in prompt
+    )
+    assert "an absolute path valid at every isolation level" in prompt
+    assert "under `none`, a tool can inherit exported secrets" in prompt
+    assert "`machine create` runs these tests offline only under `full` isolation" in prompt
 
 
 def test_build_authoring_prompt_retry_carries_only_the_diagnostics() -> None:

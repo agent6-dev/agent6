@@ -12,7 +12,7 @@ MACHINE_AUTHOR_GUIDE = """\
 # agent6 state-machine (.asm.toml) authoring guide
 
 A machine is a small, deterministic program whose building blocks are
-sandboxed tool calls, agent6 agent runs, timed waits, and branches. It is
+tool calls, agent6 agent runs, timed waits, and branches. It is
 plain TOML. Author one complete machine per task.
 
 ## File skeleton
@@ -79,7 +79,7 @@ schema. Opaque `json` cannot be dotted.
 Each state is `[states.<name>]` with a `kind`. Names match the identifier
 grammar. Terminal states end the machine.
 
-### tool: run a sandboxed command
+### tool: run a command
     [states.scan]
     kind = "tool"
     command = ["scan", "{{ threshold }}"]   # argv; see templating below
@@ -175,8 +175,7 @@ Two durable stores, both available at every isolation level:
     transition with its fact (each `tool` stdout, each `agent` payload), so it
     IS a replayable audit log of everything that happened — for free.
   - `$AGENT6_MACHINE_DATA_DIR` is a persistent, WRITABLE directory every `tool`
-    script may write to. It's an absolute path valid inside the tool jail, so
-    just open it — works at every isolation level:
+    script may write to. It's an absolute path valid at every isolation level:
     `open(os.environ["AGENT6_MACHINE_DATA_DIR"] + "/trades.jsonl", "a")`.
 
 For values you branch on or template later, make them a state's output:
@@ -193,14 +192,13 @@ data. So:
     enough: `urllib.request` makes real API calls — you do NOT need `requests`.
   - Pass NON-secret config (an endpoint, a user id) as an operator var spliced
     into `command`, e.g. `["python3", "scripts/fetch.py", "{{ feed_url }}"]`.
-  - A jailed tool sees only `LANG`, `LC_ALL`, `TERM`, `CI`, `PATH`, `HOME`,
+  - Under `full` and `partial`, a tool gets only `LANG`, `LC_ALL`, `TERM`, `CI`, `PATH`, `HOME`,
     `PYTHONDONTWRITEBYTECODE`, `UV_NO_SYNC`, `AGENT6_MACHINE_DATA_DIR` and the
-    operator's configured git identity (`GIT_AUTHOR_*`, `GIT_COMMITTER_*`): the
-    operator's exported secrets do NOT reach it.
+    operator's configured git identity (`GIT_AUTHOR_*`, `GIT_COMMITTER_*`) by default;
+    under `none`, a tool can inherit exported secrets.
     A `tool` state whose command reads any other variable names it:
-    `pass_env = ["FEED_TOKEN"]`. The jail passes it only when the operator's own
-    config lists it in `[machine].allowed_env`; otherwise `agent6 machine run`
-    refuses to start and names the variable.
+    `pass_env = ["FEED_TOKEN"]`. Unless the operator's `[machine].allowed_env` lists
+    the variable, `agent6 machine run` refuses to start and names the variable.
     Never hard-code a secret in a script or the `.asm.toml`.
   - A state's sandbox is set in its own table, `[states.<name>.config.sandbox]`;
     the machine's `[config.sandbox]` sets it for every state. Neither may be
@@ -211,7 +209,8 @@ data. So:
     `agent6 machine run` refuses to start.
   - Persist outputs/state to `$AGENT6_MACHINE_DATA_DIR`. Under `partial`, a
     tool jail cannot create new top-level entries in a workspace that holds
-    the bundle. The bundle itself is read-only in every tool jail.
+    the bundle. agent6 makes the bundle read-only to tools under `full` and `partial`,
+    not under `none`.
 
 ## Test every non-trivial script (offline simulation)
 
@@ -234,7 +233,7 @@ script that isn't typed or isn't lint-clean. Default to `python3` + the
 standard library; you may name another available interpreter in `command`
 (`["bash", "scripts/x.sh"]`), but Python is validated most thoroughly — reach
 for a third-party package only when stdlib genuinely can't do it, and say in
-the state's comment that the operator must install it in the jail's
+the state's comment that the operator must install it in the tool's
 environment.
 
 ## Fault tolerance (machines run for days; transient failures are NORMAL)
@@ -476,15 +475,15 @@ if __name__ == "__main__":
     `config.sandbox` table, under a `[config.sandbox]` that says `session`: it
     runs network-isolated and the call fails.
   - Hardcoding a secret/token in a script or the `.asm.toml`, or reading one
-    from a variable the state's `pass_env` does not name: the jail passes a tool
-    no other operator variable.
+    from a variable the state's `pass_env` does not name: under `full` and
+    `partial`, tools get no other operator variables beyond the defaults.
   - A bare `{{ listvar }}` inside an `agent` prompt or any other string:
     a list only interpolates as `{{ listvar | json }}` (or spliced as a
     standalone argv element). Bare list references fail `machine check`.
-  - A test that hits the REAL network: tests run with NO network and must
+  - A test that hits the REAL network: under `full`, tests run with NO network and must
     mock the seam, or they fail the gate. A script with no `*_test.py` is not
     caught by the gate, so write one for every seam.
-  - A script that isn't typed or isn't lint-clean: `machine create` runs ruff +
+  - A script that isn't typed or isn't lint-clean: under `full`, `machine create` runs ruff +
     pyrefly and rejects it. Annotate functions; keep imports used.
   - `list[record]` / `list[{...}]` types: unsupported. Append records to a
     file from a tool script and keep a counter in the blackboard (see above).

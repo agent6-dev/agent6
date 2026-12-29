@@ -60,11 +60,11 @@ def build_authoring_prompt(
         " secrets from the environment (never hard-coded), sets"
         ' `network = "host"` on its state if it touches the network, prints'
         " ONE JSON value on stdout of its `output` variable's type, and exits 0 on"
-        " success. Type-annotate it and keep it lint-clean: `machine create` runs"
-        " ruff + pyrefly and rejects it otherwise. For every script with an external"
-        " seam (network/clock/files), ALSO write a `scripts/<name>_test.py` that"
-        " mocks the seam and asserts the contract; these run offline in a"
-        " no-network jail so the operator can simulate the machine without live"
+        " success. Type-annotate it and keep it lint-clean: under `full` isolation,"
+        " `machine create` runs ruff + pyrefly and rejects it otherwise. For every script"
+        " with an external seam (network/clock/files), ALSO write a `scripts/<name>_test.py` that"
+        " mocks the seam and asserts the contract; `machine create` runs these tests offline"
+        " only under `full` isolation so the operator can simulate the machine without live"
         " services.",
     ]
     if diagnostics:
