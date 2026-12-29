@@ -74,6 +74,28 @@ def test_connect_lists_and_completes_the_templates(
     assert completers._complete_providers("bedrock-") == ["bedrock-claude", "bedrock-openai"]
 
 
+def test_only_a_name_without_a_template_is_offered_the_openai_backend(
+    config: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Enter gave vLLM, llama.cpp and LM Studio, which have no template, the `anthropic` backend."""
+    url = "http://localhost:8000/v1"
+    asked = mock.Mock(side_effect=["", url, "none"])
+    monkeypatch.setattr("builtins.input", asked)
+    assert cli_entry.main(["connect", "mylocal", "--no-verify"]) == 0
+    assert asked.call_args_list[0] == mock.call(
+        "Backend for 'mylocal' (anthropic/openai/chatgpt/responses/claude_code) [openai]: "
+    )
+    assert tomllib.loads(config.read_text())["providers"]["mylocal"] == {
+        "backend": "openai",
+        "base_url": url,
+    }
+    asked.reset_mock()
+    for name, template in provider_templates.PROVIDER_TEMPLATES.items():
+        backend = str(template["backend"])
+        assert connect_entry.prompt_backend(name, backend, "") == backend
+    asked.assert_not_called()
+
+
 @contextlib.contextmanager
 def _connect_on_terminal(
     *args: str, setup: str = ""
@@ -389,7 +411,7 @@ connect.model.offer_default_model = mock.Mock()
             os.write(master, (answer + "\n").encode())
 
         reply(
-            "Backend for 'work' (anthropic/openai/chatgpt/responses/claude_code) [anthropic]: ",
+            "Backend for 'work' (anthropic/openai/chatgpt/responses/claude_code) [openai]: ",
             "anthropic",
         )
         reply("Base URL [https://api.anthropic.com/v1]: ", "https://models.example/v1")

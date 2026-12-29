@@ -96,7 +96,7 @@ _SIGN_IN = {
         ((), "Provider name [anthropic]: ", {}),
         (
             _WORK_ANSWERS[:1],
-            "Backend for 'work' (anthropic/openai/chatgpt/responses/claude_code) [anthropic]: ",
+            "Backend for 'work' (anthropic/openai/chatgpt/responses/claude_code) [openai]: ",
             {},
         ),
         (_WORK_ANSWERS[:2], "Base URL [https://api.openai.com/v1]: ", {}),
