@@ -213,8 +213,8 @@ class SessionSummary:
     def status_cells(self, *, narrow: bool = False) -> tuple[str, ...]:
         """Return the status cell, then what is left of it as one whole part after another goes.
 
-        The open findings go first, then the reason from its end, the merge mark and the mode; the
-        status word stays.
+        The open findings go first, then what follows a colon in the reason, the reason from its
+        end, the merge mark and the mode; the status word stays.
 
         Args:
             narrow: Start without the reason and the findings.
@@ -225,9 +225,10 @@ class SessionSummary:
         word = format.listing_status_label(self.mode, self.status).split(" · ")
         mark = self.status_cell(narrow=True).split(" · ")[len(word) :]
         label = self.merge.status_label(self.mode, self.status, self.detail).split(" · ")
-        reason = [] if narrow else label[len(word) : len(label) - len(mark)]
-        shorter = [[*word, *reason[:n], *mark] for n in range(len(reason), -1, -1)]
-        parts = [*shorter, word, word[-1:]]
+        reason = label[len(word) : len(word) if narrow else len(label) - len(mark)]
+        notes = [note.partition(": ")[0] for note in reason]
+        shorter = [[*word, *notes[:n], *mark] for n in range(len(notes), -1, -1)]
+        parts = [[*word, *reason, *mark], *shorter, word, word[-1:]]
         cells = (self.status_cell(narrow=narrow), *(" · ".join(p) for p in parts))
         return tuple(dict.fromkeys(cells))
 

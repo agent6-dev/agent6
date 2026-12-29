@@ -2106,6 +2106,18 @@ def test_a_merged_sessions_pruned_worktree_is_not_a_resume_problem(
         ),
         ("run", "no reply", True, ("failed · unmerged", "failed")),
         (
+            "run",
+            "unreadable manifest: a: b",
+            False,
+            (
+                "failed · unreadable manifest: a: b · unmerged · open findings: 1 block",
+                "failed · unreadable manifest: a: b · unmerged",
+                "failed · unreadable manifest · unmerged",
+                "failed · unmerged",
+                "failed",
+            ),
+        ),
+        (
             "plan",
             "a · b",
             False,
@@ -2119,7 +2131,7 @@ def test_a_merged_sessions_pruned_worktree_is_not_a_resume_problem(
             ),
         ),
     ],
-    ids=["run", "narrow", "plan"],
+    ids=["run", "narrow", "colon", "plan"],
 )
 def test_a_status_cell_shortens_by_a_whole_part(
     mode: str, detail: str, narrow: bool, cells: tuple[str, ...]

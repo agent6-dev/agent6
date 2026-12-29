@@ -549,7 +549,8 @@ def test_every_surface_says_that_a_session_has_a_manifest_it_cannot_read(
         async with app.run_test(size=(140, 40)) as pilot:
             await pilot.pause()
             table = app.screen.query_one("#sessions", widgets.DataTable)
-            assert str(table.get_row_at(0)[1]) == label
+            # Where the reason does not fit, the words before its colon stand.
+            assert str(table.get_row_at(0)[1]) in (label, lead.removesuffix(": "))
 
     asyncio.run(scenario())
 

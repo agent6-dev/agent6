@@ -2373,7 +2373,8 @@ def test_the_hub_cuts_no_status_inside_a_word(
     whole = [row.summary.status_cell().split(" · ") for row in listed]
     for columns, shown in seen.items():
         for status, parts in zip(shown, whole, strict=True):
-            assert set(status.split(" · ")) <= set(parts), (columns, status)
+            whole_parts = {*parts, *(part.partition(": ")[0] for part in parts)}
+            assert set(status.split(" · ")) <= whole_parts, (columns, status)
     assert seen[80] == ["finished · unmerged"] * 2 + [
         "finished",
         "plan · running",
