@@ -782,15 +782,16 @@ def test_provider_error_is_headlined_failed(
     )
     out = capsys.readouterr().out
     assert "failed" in out and "provider error" in out
+    assert "if the provider refused the model:  agent6 resume r3 --model PROVIDER/MODEL" in out
 
 
 def test_a_run_that_stopped_with_nothing_committed_gets_no_verify_errand(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A provider error before any commit ends on the plain resume line.
+    """A provider error offers a resume without redirecting the unfinished run.
 
     The run left no tree of its own, so "resume and run the gate" names nothing to verify. The same
-    stop over committed work says the tree is unverified and prints the plain resume line alone:
+    stop over committed work says the tree is unverified but suggests no steer:
     the `--steer "verify"` errand is a finished run's, since a steer redirects an unfinished one.
     """
     import subprocess
@@ -850,7 +851,11 @@ def test_a_run_that_stopped_with_nothing_committed_gets_no_verify_errand(
     committed = outs["r-401-committed"]
     assert "nothing verified the final tree" in committed
     assert "resume and run the gate" not in committed
-    assert committed.count("agent6 resume r-401-committed") == 1
+    assert [line for line in committed.splitlines() if "agent6 resume" in line] == [
+        "resume with:  agent6 resume r-401-committed",
+        "  if the provider refused the model:  "
+        "agent6 resume r-401-committed --model PROVIDER/MODEL",
+    ]
 
 
 def test_end_banner_adds_the_run_total_across_resume_executions(

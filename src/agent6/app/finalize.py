@@ -498,7 +498,7 @@ def _print_run_branch_footer(
     if uncopied is not None:
         reporter.out(f"\n{uncopied.text}")
     if not result.completed:
-        print_resume(layout, reporter=reporter)
+        print_resume(layout, reporter=reporter, provider_error=result.reason == "provider_error")
     elif manifest is not None and manifest.git_control == "model":
         _print_model_git_footer(manifest, layout=layout, cwd=cwd, reporter=reporter, hidden=hidden)
     elif uncopied is not None:
@@ -551,7 +551,12 @@ def print_undone(new_id: str, undone_text: str, *, reporter: app_reporter.Report
     reporter.out(f"    agent6 resume {new_id} --steer {undone_text!r}")
 
 
-def print_resume(layout: sessions_layout.SessionLayout, *, reporter: app_reporter.Reporter) -> None:
+def print_resume(
+    layout: sessions_layout.SessionLayout,
+    *,
+    reporter: app_reporter.Reporter,
+    provider_error: bool = False,
+) -> None:
     """Print the command that resumes the session, or why none can.
 
     An end before the first model call comes before the first snapshot, and a snapshot that could
@@ -559,12 +564,16 @@ def print_resume(layout: sessions_layout.SessionLayout, *, reporter: app_reporte
 
     Args:
         layout: The session's layout.
-        reporter: Receives the line.
+        reporter: Receives the lines.
+        provider_error: The provider call failed, so show how to change models too.
     """
     if blocker := listing.resume_blocker(layout.session_dir):
         reporter.out(f"\ncannot resume: {blocker}")
     else:
-        reporter.out(f"\nresume with:  agent6 resume {layout.session_id}")
+        command = f"agent6 resume {layout.session_id}"
+        reporter.out(f"\nresume with:  {command}")
+        if provider_error:
+            reporter.out(f"  if the provider refused the model:  {command} --model PROVIDER/MODEL")
 
 
 def _print_model_git_footer(
