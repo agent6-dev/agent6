@@ -110,8 +110,7 @@ class ExecutionInputs:
         resume_steer: The steer that started this resumed execution.
         merged_in: A branch merged into the run's chain before this execution, for the
             model's first turn.
-        operator_edits: The paths the operator changed between executions and left in the
-            tree for the run; the model hears their names at its first turn.
+        resume_edits: Edits kept on resume, named to the model at its first turn.
         worktree_git_dir: The recorded repository git dir of a session in a linked worktree,
             granted to its jail beyond the workspace.
         mirror_into: The repository a session in a clone copies its commits into; None in
@@ -153,7 +152,7 @@ class ExecutionInputs:
     pins: tuple[str, ...] = ()
     resuming: bool = False
     resume_steer: str = ""
-    operator_edits: tuple[str, ...] = ()
+    resume_edits: loop.ResumeEdits | None = None
     merged_in: commit_data.ChainMerge | None = None
     worktree_git_dir: pathlib.Path | None = None
     mirror_into: pathlib.Path | None = None

@@ -32,7 +32,7 @@ from agent6.app.session import prepare as session_prepare
 from agent6.app.session import setup as session_setup
 from agent6.config import layer_data
 from agent6.config import model as config_model
-from agent6.harness import loop_snapshot
+from agent6.harness import loop, loop_snapshot
 from agent6.harness.prompt import repo_context
 from agent6.sessions import event_log, process
 from agent6.sessions import layout as sessions_layout
@@ -182,7 +182,7 @@ def resume_inputs(
         # The question this execution answers: without a steer, the last one the conversation holds.
         ask_transcript_task=steer.strip() or snapshot.last_steer[1] or manifest.user_task,
         resume_steer=steer if task is None else "",
-        operator_edits=kept,
+        resume_edits=loop.ResumeEdits(kept, has_end_tree=bool(tree.end_tree)) if kept else None,
         merged_in=chain.merged_in,
         budget_overrides=budget_overrides,
         sandbox_overrides=sandbox_overrides,

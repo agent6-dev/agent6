@@ -583,7 +583,7 @@ def build_harness(
         budget=session.budget,
         state_dir=state_dir,
         resume_state_path=inputs.resume_state_path,
-        operator_edits=inputs.operator_edits,
+        resume_edits=inputs.resume_edits,
         merged_in=inputs.merged_in,
         mode=mode,
         contract=inputs.contract,

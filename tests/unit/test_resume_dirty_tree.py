@@ -852,13 +852,18 @@ def test_a_run_killed_before_it_recorded_a_tree_treats_unwritten_changes_as_outs
     (repo / "z.txt").write_text("2\n", encoding="utf-8")  # the run's own file, unfinished
     capsys.readouterr()
 
-    assert _resume(monkeypatch, "tree-KILL01", [_finish()]) == rc
+    actual, provider = _resume_recording(monkeypatch, "tree-KILL01", [_finish()])
+    assert actual == rc
 
     err = capsys.readouterr().err
     if rc == 2:
         assert "a.py" in err and "recorded no tree" in err and "z.txt" not in err
     else:
         assert "recorded no tree" not in err
+        assert (
+            '<harness topic="resume">The last execution recorded no end tree, so changes to a.py'
+            " may be this run's own unfinished edits; the edits are uncommitted.</harness>"
+        ) in _user_texts(provider.requests[0])
 
 
 def test_a_killed_runs_own_edit_to_a_committed_file_is_not_stashed(

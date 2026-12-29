@@ -66,6 +66,14 @@ def _first_eight(paths: Sequence[str]) -> str:
     return ", ".join(shown) + (f", +{more} more" if more else "")
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class ResumeEdits:
+    """Edits kept on resume, compared with an end tree or only a commit."""
+
+    paths: tuple[str, ...]
+    has_end_tree: bool
+
+
 @dataclasses.dataclass
 class Harness:
     """Drive one execution of the agent loop over a session.
@@ -103,8 +111,7 @@ class Harness:
             every model call; None writes none.
         merged_in: A branch merged into the run's chain before this execution, with the
             paths its conflict markers wait in; the model hears it at its first turn.
-        operator_edits: The paths the operator changed between executions and left in the
-            tree; a resumed execution names them to the model before its first call.
+        resume_edits: Edits kept on resume, named to the model before its first call.
         standing_goal: The operator's `run --standing` goal, seeded under the root; "" is none.
         review_target: A `/review` session's comparison and its diff; the panel sits on it
             once as the session starts, so the Findings card reads the reviewed branch.
@@ -156,7 +163,7 @@ class Harness:
     initial_pins: Sequence[str] = ()
     task_images: tuple[operator_input.ImageRef, ...] = ()
     resume_state_path: pathlib.Path | None = None
-    operator_edits: Sequence[str] = ()
+    resume_edits: ResumeEdits | None = None
     merged_in: commit_data.ChainMerge | None = None
     standing_goal: str = ""
     base_rules: str | None = None
@@ -363,22 +370,22 @@ class Harness:
             )
         if self.merged_in is not None:
             conversation.notice(loop_steer.merged_in_notice(self.merged_in))
-        if self.operator_edits:
+        if self.resume_edits is not None:
             # The model's last read of these files is stale; said before the steer that
             # started this execution, so the steer stays the operator's last word.
-            names = _first_eight(self.operator_edits)
-            uncommitted = self.parts.chain.uncommitted(self.operator_edits)
-            edits = "the edits"
-            if len(uncommitted) < len(self.operator_edits):
-                edits += f" to {_first_eight(uncommitted)}"
-            left = f"; {edits} are uncommitted" if uncommitted else ""
-            conversation.notice(
-                notices.render(
-                    notices.Topic.RESUME,
-                    f"{names} changed outside this run since the last execution{left}.",
-                )
+            paths = self.resume_edits.paths
+            names = _first_eight(paths)
+            change = (
+                f"{names} changed outside this run since the last execution"
+                if self.resume_edits.has_end_tree
+                else f"The last execution recorded no end tree, so changes to {names}"
+                " may be this run's own unfinished edits"
             )
-            self.log(f"LOOP: operator edits kept in the tree: {names}")
+            uncommitted = self.parts.chain.uncommitted(paths)
+            which = f" to {_first_eight(uncommitted)}" if len(uncommitted) < len(paths) else ""
+            left = f"; the edits{which} are uncommitted" if uncommitted else ""
+            conversation.notice(notices.render(notices.Topic.RESUME, f"{change}{left}."))
+            self.log(f"LOOP: edits kept on resume: {names}")
 
         if self.mode == "run" and self.events is not None:
             self.metrics.restore(self.events.path)
