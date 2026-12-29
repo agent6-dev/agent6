@@ -946,6 +946,17 @@ def test_zero_commits_show_in_every_mode() -> None:
     assert done.detail == "0pt + $0 · 0 tool calls · 0 commits"
 
 
+@pytest.mark.parametrize("attempts", ["", " after 3 attempts"])
+def test_the_end_line_names_a_provider_error_once(attempts: str) -> None:
+    """The status and the sentence beside it both said `provider error`."""
+    summary = f"provider error{attempts} at turn 1 (HTTP 503)"
+    (done,) = transcript.fold_transcript(
+        [{"type": "session.stop", "reason": "provider_error", "summary": summary}]
+    )
+    lines = transcript_style.item_lines(done, detail="collapsed")
+    assert "".join(text for text, _style in lines[1]) == f"● failed · {summary}"
+
+
 _DONE_LABELS = {
     "finish_session": "finished · unverified",
     "finish_planning": "planned",

@@ -229,7 +229,10 @@ def item_lines(item: transcript_items.TranscriptItem, *, detail: DetailLevel) ->
         ]
         body_lines = item.body.split("\n") if item.body and not item.said else []
         if body_lines:
-            badge.append((f"  {body_lines[0]}", "body"))
+            first = body_lines[0]
+            repeats = item.arg == "provider_error" and first.startswith("provider error ")
+            rest = first.removeprefix("provider error") if repeats else f"  {first}"
+            badge.append((rest, "body"))
         lines.append([])
         lines.append(badge)
         lines.extend([(f"  {ln}", "body")] for ln in body_lines[1:])
