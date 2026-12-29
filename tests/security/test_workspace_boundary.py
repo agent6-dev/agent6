@@ -248,7 +248,12 @@ def test_a_state_dir_inside_the_workspace_refuses_at_preflight(
     monkeypatch.setenv("XDG_STATE_HOME", str(workspace / ".a6state"))
 
     refusal = confine.check_workspace_outside_private_dirs(workspace)
-    assert refusal is not None and "inside the workspace" in refusal
+    assert refusal == (
+        f"agent6's private directory {str(workspace / '.a6state' / 'agent6')!r} is inside the"
+        f" workspace {str(workspace)!r}: its transcripts and keys would be readable by jailed"
+        " commands and staged into commits. Start agent6 in a folder that does not hold it, such"
+        " as a project's folder."
+    )
 
 
 def _install_at(

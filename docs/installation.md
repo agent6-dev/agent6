@@ -26,6 +26,7 @@ By default, a run refuses to start from an agent6 installed inside its workspace
 
 ```sh
 agent6 --version
+cd your-project
 agent6 check            # sandbox (isolation, boundaries, probes), config (provider keys, git version), MCP, verify
 agent6 check sandbox    # the isolation level a run will use; probes the jail under full or partial
 agent6 check verify     # infers a gate or checks its first executable, without running it

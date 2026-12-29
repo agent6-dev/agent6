@@ -661,7 +661,8 @@ def test_a_workspace_holding_the_install_stores_is_refused_at_start(
     assert entry.main(["--config", str(config), "machine", "run", str(machine)]) == 2
     assert (
         f"agent6's installed skills folder {str(skill.parent)!r} is inside the workspace"
-        f" {str(repo)!r}:"
+        f" {str(repo)!r}: jailed commands could rewrite what a later run or machine runs. Start"
+        " agent6 in a folder that does not hold it, such as a project's folder.\n"
     ) in capsys.readouterr().err
 
 

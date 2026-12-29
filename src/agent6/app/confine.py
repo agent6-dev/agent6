@@ -520,6 +520,7 @@ def check_workspace_outside_private_dirs(root: pathlib.Path) -> str | None:
     """
     resolved = root.resolve()
     private = paths.private_dirs()
+    remedy = "Start agent6 in a folder that does not hold it, such as a project's folder."
     for folder in (*private, paths.data_dir() / "skills", installed.root()):
         p = folder.resolve()
         if folder in private and (resolved == p or resolved.is_relative_to(p)):
@@ -534,14 +535,12 @@ def check_workspace_outside_private_dirs(root: pathlib.Path) -> str | None:
                 return (
                     f"agent6's installed {folder.name} folder {str(p)!r} is inside the"
                     f" workspace {str(resolved)!r}: jailed commands could rewrite what a"
-                    " later run or machine runs. Keep agent6's data folder outside the"
-                    " workspace."
+                    f" later run or machine runs. {remedy}"
                 )
             return (
                 f"agent6's private directory {str(p)!r} is inside the workspace"
                 f" {str(resolved)!r}: its transcripts and keys would be readable"
-                " by jailed commands and staged into commits. Keep agent6's state"
-                " base outside the workspace."
+                f" by jailed commands and staged into commits. {remedy}"
             )
     return None
 
