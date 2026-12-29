@@ -32,7 +32,6 @@ exclude_docs: |
   screenshots/*.py
   screenshots/seed/
   screenshots/README.md
-  requirements.txt
 
 theme:
   name: material
