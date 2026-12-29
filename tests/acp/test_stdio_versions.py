@@ -1267,8 +1267,13 @@ def test_a_prompt_sent_after_a_cancel_runs_when_the_cancelled_run_has_ended(
     def prompt(text: str) -> int:
         return editor.send("session/prompt", {"sessionId": held, "prompt": _text(text)})
 
+    def at_the_gate(_frame: Frame) -> bool:
+        """The run asked at its gate and the journal's tail reported the first message."""
+        asked = any(f.get("method") == "session/request_permission" for f in editor.frames)
+        return asked and bool(_updates(editor.frames, "user_message"))
+
     first = prompt("First.")
-    editor.until(lambda f: f.get("method") == "session/request_permission")
+    editor.until(at_the_gate)  # the two come from two threads, in either order
     second = prompt("Second.")
     editor.until(lambda f: f.get("id") == second)
     editor.notify("session/cancel", {"sessionId": held})
