@@ -373,13 +373,13 @@ def test_the_page_meets_a_401_in_one_place() -> None:
     assert js.count("const headers = authHeaders(") == 1, "every fetch carries the token"
     assert "EventSource" not in js, "a native stream could not carry the token"
     assert js.count("openStream(base + '/events'") == 2
-    form = js[js.index("function showLogin") : js.index("async function followAddress")]
+    form = js[js.index("function showLogin") : js.index("async function boot")]
     for attribute in ("autocapitalize: 'none'", "autocorrect: 'off'", "spellcheck: 'false'"):
         assert attribute in form
     assert "autocomplete: 'off'" in form and "input.type = 'text'" in form
     assert "`agent6 web` printed in its terminal" in form
-    follow = js[js.index("async function followAddress") : js.index("async function boot")]
+    listener = "window.addEventListener('hashchange', followAddress);"
+    follow = js[js.index("async function followAddress") : js.index(listener)]
     steps = ("history.replaceState(", "saveToken(await postJSON('/api/login'", "route();")
     assert [follow.index(step) for step in steps] == sorted(follow.index(step) for step in steps)
-    assert "addEventListener('hashchange', followAddress)" in js
     assert js.rstrip().endswith("boot();")

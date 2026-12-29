@@ -89,18 +89,6 @@ function showLogin(error) {
     form.querySelector('input').setAttribute('aria-invalid', 'true');
   }
 }
-// Go where the address says, at a page load and at each change of it in an open tab.
-async function followAddress() {
-  const m = /^#secret=(.+)$/.exec(location.hash);
-  if (m) {
-    // Before the server answers: a click in the meantime would leave the secret in the tab's history.
-    history.replaceState(null, '', location.pathname + location.search);
-    try { saveToken(await postJSON('/api/login', { secret: decodeURIComponent(m[1]) })); }
-    catch (e) { showLogin(e.message); return; }
-    booted = false; // the printed address opens the CLI target in an open tab too
-  }
-  route();
-}
 async function boot() {
   await followAddress();
   watchQuestions();
