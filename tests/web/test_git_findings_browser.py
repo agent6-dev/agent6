@@ -14,7 +14,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 evidence = test_review_evidence.evidence
-browser = test_web_browser.browser
 open_page = test_web_browser.open_page
 
 

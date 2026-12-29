@@ -16,7 +16,6 @@ from tests.web import signin
 from tests.web import test_role_pickers_browser as pickers
 from tests.web.test_role_pickers_browser import (  # noqa: F401  # fixtures
     OpenPage,
-    browser,
     open_page,
     port,
     session,

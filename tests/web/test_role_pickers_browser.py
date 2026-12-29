@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
 
 pytestmark = pytest.mark.browser
-browser = test_web_browser.browser
 open_page = test_web_browser.open_page
 port = test_web_browser.port
 

@@ -29,19 +29,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.browser
 
 
-@pytest.fixture(scope="module")
-def browser() -> Iterator[Browser]:
-    """One Chromium for the module."""
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as pw:
-        chromium = pw.chromium.launch()
-        try:
-            yield chromium
-        finally:
-            chromium.close()
-
-
 def _serve(cwd: pathlib.Path) -> Iterator[int]:
     srv = web_server.WebServer(("127.0.0.1", 0), cwd, "", secret=signin.SECRET)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)

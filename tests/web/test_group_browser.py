@@ -19,7 +19,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.browser
 group = test_sessions_show_group.group
 ordinary_parent = test_sessions_show_group.ordinary_parent
-browser = test_web_browser.browser
 open_page = test_web_browser.open_page
 
 

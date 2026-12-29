@@ -22,10 +22,18 @@ from tests.unit import test_after_answer
 from tests.web import test_web_browser
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import Browser, Page
 
-browser = test_web_browser.browser
 open_page = test_web_browser.open_page
+
+
+@pytest.fixture
+def browser() -> Iterator[Browser]:
+    """A Chromium for the one test here that needs it."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw, pw.chromium.launch() as chromium:
+        yield chromium
 
 
 @pytest.fixture

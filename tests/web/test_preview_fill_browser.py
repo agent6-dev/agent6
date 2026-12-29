@@ -14,7 +14,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.browser
 served = test_files_edit.served
-browser = test_web_browser.browser
 open_page = test_web_browser.open_page
 outside = test_markdown_preview_browser.outside
 
