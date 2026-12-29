@@ -9,7 +9,7 @@ license = { text = "Apache-2.0" }
 authors = [{ name = "Eric Lesiuta" }]
 dependencies = [
     "argcomplete>=3.9.3,<4",
-    "httpx2>=2.18.2,<3",
+    "httpx2>=2.18.4,<3",
     "markdown-it-py>=4.4.0,<5",
     "pydantic>=2.14.4,<3",
     "pyrefly>=1.5.3,<2",  # runtime: typechecks this tree and the scripts `machine create` generates
@@ -116,7 +116,7 @@ dev = [
     "pytest-xdist>=3.9.0",
     "pytest>=9.2.0",
     "tach>=0.35.3",
-    "types-pyyaml>=6.0.12.20261223",
+    "types-pyyaml>=6.0.12.20261226",
     "zensical>=0.1.8",
 ]
 
