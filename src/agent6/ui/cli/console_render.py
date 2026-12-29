@@ -95,6 +95,8 @@ class ConsoleView:
         # In place of the log a run without a terminal wrote: it announces nothing on the desktop,
         # and its stream's error ends the run (`check_stream`).
         self._replaces_log = replaces_log
+        # What the stream raised for a live event; the event sink drops it (`check_stream`).
+        self._refused: OSError | None = None
         # Finished /btw answers, printed whole at the next turn boundary.
         self._btw: list[str] = []
         self._out = out if out is not None else sys.stderr
@@ -122,9 +124,18 @@ class ConsoleView:
             self._heartbeat.start()
 
     def __call__(self, event: dict[str, Any]) -> None:
-        """Feed live events except clears, which the loop prints with per-kind counts."""
+        """Feed live events except clears, which the loop prints with per-kind counts.
+
+        Raises:
+            OSError: The stream took no text; `check_stream` raises it again in the loop.
+        """
         if event.get("type") != "compact.cleared":
-            self.feed(event)
+            try:
+                self.feed(event)
+            except OSError as exc:
+                # An unbuffered stream raises at the write, and a later flush has nothing to raise.
+                self._refused = exc
+                raise
 
     def queue_btw(self, block: str) -> None:
         """Queue a finished /btw answer, printed whole at the next turn boundary."""
@@ -395,6 +406,8 @@ class ConsoleView:
         """
         if self._replaces_log:
             with self._lock:
+                if self._refused is not None:
+                    raise self._refused
                 self._out.flush()
 
     @contextlib.contextmanager

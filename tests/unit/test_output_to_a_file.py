@@ -378,13 +378,16 @@ def test_a_session_written_to_a_file_sends_no_desktop_notice(
     assert not quiet.exists()
 
 
+@pytest.mark.parametrize("unbuffered", ["", "1"])
 def test_a_run_ends_when_the_reader_of_its_output_leaves(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, unbuffered: str
 ) -> None:
     """`agent6 run ... | head` ends as interrupted; unseen, it went on calling the model.
 
     A listener's error never reaches the run, so the loop's log line is what meets the pipe.
+    An unbuffered stream raises at the write, so the loop's flush has nothing to raise.
     """
+    monkeypatch.setenv("PYTHONUNBUFFERED", unbuffered)
     left = threading.Event()
 
     def hold(_body: dict[str, Any]) -> None:
