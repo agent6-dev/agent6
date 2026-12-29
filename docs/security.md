@@ -304,7 +304,7 @@ docs/sandbox/facts.sh DIR
 - agent6 looks for the programs it starts by name on its own PATH without the entries inside a run's workspace.
   **Not covered:** a PATH entry in another place a jailed command can write, the workspace under a second name, and the operator's own shell.
 - Under `partial` or `full` `sandbox.isolation`, `sudo` cannot escalate and `apt`, `dnf` and `apk` installs fail.
-- Running agent6 as root needs `--allow-root` and weakens the boundary: agent6 never drops privileges, even under `sudo`.
+- Running agent6 as root needs `--allow-root` or `AGENT6_ALLOW_ROOT=1` and weakens the boundary: agent6 never drops privileges, even under `sudo`.
   Jailed children run as real root, even under `full`, and under `partial` they read root-only files such as `/etc/shadow`.
   A setuid bit planted through `openat2` is local root for whoever runs it outside the jail.
 - A run starts from an agent6 installed inside its workspace only with `--allow-workspace-install` or `AGENT6_ALLOW_WORKSPACE_INSTALL=1`: a jailed command can rewrite that install.
@@ -485,6 +485,7 @@ There is no TLS: anyone on the network path can read the secret and token.
 
 - Commands can reach writable host mounts, runtime sockets and credentials exposed by the container or its environment.
 - One session's commands reach the worktrees of the others.
+- Sessions in one container share its network and `HOME`.
 - Installing the launcher trusts the selected binary and the container's utilities.
 - The [`container.runtime`](config.md#container) CLI runs on the host with your authority, including daemon socket access.
 
