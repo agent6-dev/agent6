@@ -88,11 +88,7 @@ def completion_error(record: completion.CompletionRecord, *, limit_error: str) -
         and not record.asked_for_tools
     ):
         limit, advice = _CUT_ERRORS[cut]
-        where = (
-            "mid-answer"
-            if record.text.strip()
-            else "before emitting any content (likely all reasoning)"
-        )
+        where = "mid-answer" if record.text.strip() else "with no answer text"
         return (
             f"output hit {limit} {where} (stop_reason={record.response_stop_reason},"
             f" {record.response_output_tokens} output tokens); {advice}"

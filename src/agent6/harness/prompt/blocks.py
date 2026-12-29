@@ -165,11 +165,12 @@ def repo_priors_block(repo: kinds.RepoSummary) -> str:
         if repo.agents_md
         else ""
     )
+    recent = repo.recent_log or ("(unavailable)" if repo.head_sha else "(none)")
     return loop.V2_REPO_BLOCK_TEMPLATE.format(
         repo_line=repo_line,
         top_level=repo_context.top_level_listing(repo.top_level, repo.top_level_omitted),
         agents_block=agents_block,
-        recent=f"Recent commits:\n{repo.recent_log or '(none)'}",
+        recent=f"Recent commits:\n{recent}",
     )
 
 

@@ -199,7 +199,7 @@ _CUT_ERRORS = {
     ("text", "where"),
     [
         ('{"findings": [], "summary": "ok"}', "mid-answer"),
-        ("", "before emitting any content (likely all reasoning)"),
+        ("", "with no answer text"),
     ],
     ids=["parses", "empty"],
 )

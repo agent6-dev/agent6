@@ -13,7 +13,7 @@ import pytest
 from agent6.config import model as config_model
 from agent6.harness.prompt import blocks as prompt_blocks
 from agent6.harness.prompt import preview, repo_context
-from agent6.vcs.git import status_read
+from agent6.vcs.git import status_read, tree_read
 
 _SEEN = (
     "<repo-priors>\n"
@@ -49,6 +49,20 @@ def test_the_system_prompt_names_no_folder_below_the_top_level(tmp_path: pathlib
         f"{_TOP_LEVEL}pkg/, README.md\n"
         f"Recent commits:\n{head[:7]}"
     ) in prompt
+
+
+def test_unreadable_history_is_not_an_empty_history(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A known HEAD and a failed log read produced conflicting claims about commits."""
+
+    def missing(path: pathlib.Path, n: int) -> str:
+        return ""
+
+    _init_repo(tmp_path, {"README.md": "x"})
+    monkeypatch.setattr(tree_read, "recent_log", missing)
+    prompt = preview.system_prompt_for(config_model.Config(), tmp_path)
+    assert "Recent commits:\n(unavailable)" in prompt
 
 
 def test_the_agents_md_that_a_resume_reads_again_follows_the_first_start(
