@@ -412,6 +412,7 @@ A child's or machine's clone sends its commits from its own jail; under `none` n
 - Secrets are absent from transcripts, redacted in `config show`, and masked from the jail under `full`.
 - Child processes inherit no provider keys.
   With no jail, other credentials in the environment reach the command, including when `auto` resolves to `none`.
+  The jail sets `HOME`, `PATH` and any configured `[git.commit]` identity, and defaults `PYTHONDONTWRITEBYTECODE` and `UV_NO_SYNC` to `1`.
 - agent6 sends a provider sign-in's token only while that entry's transport and issuer settings are unchanged.
 - A value passed to `config set --secret` can remain in shell history and the process list.
 - Keep credentials out of arguments, summaries, answers and session speech.
