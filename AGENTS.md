@@ -91,7 +91,7 @@ uv run ruff check && uv run ruff format --check && \
 ### Git and commit practices
 
 - Push, `--force`, history rewrites and `reset --hard` belong to the operator; pushed history is immutable.
-- [Conventional Commits](https://www.conventionalcommits.org/): types `bench`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `test`; one concern per commit; the scope matches a directory under `src/agent6/` or a top-level area.
+- [Conventional Commits](https://www.conventionalcommits.org/): one concern per commit; the scope matches a directory under `src/agent6/` or a top-level area.
 - Commit messages: a subject that states the change, facts only; a body only for a non-obvious why, in point form; the message meets the Writing style.
   Messages and docs name neither commit hashes nor branch names; the author field is the one place a name appears.
 - Stage named files only.
