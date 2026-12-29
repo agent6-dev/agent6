@@ -515,15 +515,20 @@ def test_mcp_help_explains_server_setup_in_user_terms() -> None:
     assert "does not start or test" in (listing.description or "")
 
 
-def test_profile_flags_have_the_profiles_completer() -> None:
+def test_every_preset_flag_completes_and_names_the_command_that_lists_presets() -> None:
+    """One flag had three texts, and two of them named no such command."""
     parser = cli_parser.build_parser()
+    listed = " `agent6 config presets` lists the choices."
+    start = f"Apply a preset, or none to select no preset.{listed}"
     carriers = (
-        _find(parser, "run"),
-        _find(_find(parser, "plan"), "run"),
-        _find(parser, "query"),  # `query` is ask's default verb
+        (_find(parser, "run"), start),
+        (_find(_find(parser, "plan"), "run"), start),
+        (_find(parser, "query"), start),  # `query` is ask's default verb
+        (_find(parser, "resume"), f"Use another strategy preset from this resume on.{listed}"),
     )
-    for sub in carriers:
+    for sub, text in carriers:
         action = _option(sub, "--preset")
+        assert action.help == text
         assert getattr(action, "completer", None) is completers._complete_presets
 
 

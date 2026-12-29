@@ -8,7 +8,7 @@ import argparse
 from typing import get_args
 
 from agent6 import directive, kinds
-from agent6.config import layer_presets, model
+from agent6.config import model
 from agent6.ui.cli import common, completers
 
 # `run -i` and `resume -i` share one hook (`app/execution.py`), so they share one help.
@@ -34,6 +34,24 @@ def _metric_arg(text: str) -> directive.MetricSpec:
         return directive.parse_metric_spec(text)
     except directive.DirectiveError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _add_preset_flag(
+    parser: argparse.ArgumentParser, does: str = "Apply a preset, or none to select no preset."
+) -> None:
+    """Add `--preset`, with completion of the presets.
+
+    Args:
+        parser: The command's parser.
+        does: What the flag does there; the help then names the command that lists the presets.
+    """
+    arg = parser.add_argument(
+        "--preset",
+        default=argparse.SUPPRESS,
+        type=model.preset_name,
+        help=f"{does} `agent6 config presets` lists the choices.",
+    )
+    common.bind_completer(arg, completers._complete_presets)
 
 
 def _add_driver_flags(parser: argparse.ArgumentParser) -> None:
@@ -152,17 +170,7 @@ def _add_run_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         ),
     )
     common.add_git_init_flag(run_p)
-    run_profile = run_p.add_argument(
-        "--preset",
-        default=argparse.SUPPRESS,
-        type=model.preset_name,
-        help=(
-            f"Apply a built-in strategy preset ({'/'.join(layer_presets.BUILTIN_PRESETS)})"
-            " or a custom presets.NAME, in place of the configured agent6.preset."
-            " Use none to select no preset."
-        ),
-    )
-    common.bind_completer(run_profile, completers._complete_presets)
+    _add_preset_flag(run_p)
     _add_driver_flags(run_p)
     common._add_config_flag(run_p)
     run_p.add_argument(
@@ -215,13 +223,7 @@ def _add_resume_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
             " is then left where it is)."
         ),
     )
-    resume_preset = resume_p.add_argument(
-        "--preset",
-        default=argparse.SUPPRESS,
-        type=model.preset_name,
-        help=("Use another strategy preset from this resume on. Use none to select no preset."),
-    )
-    common.bind_completer(resume_preset, completers._complete_presets)
+    _add_preset_flag(resume_p, "Use another strategy preset from this resume on.")
     _add_driver_flags(resume_p)
     common._add_config_flag(resume_p)
     resume_p.add_argument(

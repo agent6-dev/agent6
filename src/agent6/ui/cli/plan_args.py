@@ -8,7 +8,6 @@ import argparse
 import os
 
 from agent6 import directive
-from agent6.config import model
 from agent6.ui.cli import common, completers, run_args
 
 _COMMAND_LIMITS = (
@@ -46,16 +45,7 @@ def _add_plan_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
     )
     common.add_image_flag(plan_run, "task")
     common.add_git_init_flag(plan_run)
-    plan_profile = plan_run.add_argument(
-        "--preset",
-        default=argparse.SUPPRESS,
-        type=model.preset_name,
-        help=(
-            "Apply a preset, or none to select no preset."
-            " `agent6 config presets` lists the choices."
-        ),
-    )
-    common.bind_completer(plan_profile, completers._complete_presets)
+    run_args._add_preset_flag(plan_run)
     run_args._add_driver_flags(plan_run)
     common._add_config_flag(plan_run)
     plan_run.add_argument(
@@ -146,16 +136,7 @@ def _add_ask_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         ),
     )
     common.add_image_flag(ask_query, "question")
-    ask_profile = ask_query.add_argument(
-        "--preset",
-        default=argparse.SUPPRESS,
-        type=model.preset_name,
-        help=(
-            "Apply a preset, or none to select no preset."
-            " `agent6 config presets` lists the choices."
-        ),
-    )
-    common.bind_completer(ask_profile, completers._complete_presets)
+    run_args._add_preset_flag(ask_query)
     run_args._add_driver_flags(ask_query)
     common._add_config_flag(ask_query)
     ask_query.add_argument(
