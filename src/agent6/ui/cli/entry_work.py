@@ -401,7 +401,7 @@ def dispatch_ask(args: argparse.Namespace) -> int:
     repl = args.interactive or (not asked and session_prompt.prompting_is_possible())
     if not asked and not repl:
         common.error(
-            "'ask' needs a question (in quotes), or -i for the REPL on a foreground terminal."
+            "'ask' needs a question (in quotes), or -i for a conversation on a foreground terminal."
         )
         return 2
     prefix: list[str] = []

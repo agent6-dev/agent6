@@ -493,7 +493,7 @@ def test_bare_ask_from_a_background_process_group_refuses(
 
     monkeypatch.setattr("agent6.ui.cli.run._cmd_run", _must_not_run)
     assert entry.main(["ask"]) == 2
-    assert "needs a question" in capsys.readouterr().err
+    assert ("or -i for a conversation on a foreground terminal.\n") in capsys.readouterr().err
 
 
 def test_init_wizard_ctrl_c_aborts_init_not_the_run(
