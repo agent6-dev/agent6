@@ -268,11 +268,11 @@ def test_init_commits_nothing(
         assert asked[-1] == "Commit AGENTS.md now? [Y/n]: "
         assert (
             "  Not committed. When ready: git add AGENTS.md"
-            " && git commit -m 'chore: scaffold agent6 config'"
+            " && git commit -m 'chore: scaffold agent6 config' -- AGENTS.md"
         ) in said
     else:
         assert asked[-1] == "Commit the files agent6 just created? [Y/n]: "
-        assert "  Not committed. When ready: git add AGENTS.md && git commit" in said
+        assert "  Not committed. When ready: git add AGENTS.md && git commit -- AGENTS.md" in said
     status = subprocess.run(
         ["git", "status", "--porcelain"], cwd=repo, check=True, capture_output=True, text=True
     )

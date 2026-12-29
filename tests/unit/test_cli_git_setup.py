@@ -114,7 +114,7 @@ def test_offer_git_setup_instructions_stage_only_the_scaffold(
 
     out = capsys.readouterr().out
     assert "git add -A" not in out
-    assert "git add AGENTS.md" in out
+    assert 'git add AGENTS.md && git commit -m "initial commit" -- AGENTS.md' in out
     assert "operator-wip.txt" not in out
 
 
@@ -136,7 +136,7 @@ def test_offer_git_setup_commit_failure_stages_only_the_scaffold(
 
     out = capsys.readouterr().out
     assert "git add -A" not in out
-    assert "git add AGENTS.md" in out
+    assert "git add AGENTS.md && git commit -- AGENTS.md" in out
 
 
 def test_offer_git_setup_interactive_inits_and_commits(
@@ -210,7 +210,7 @@ def test_offer_git_setup_existing_repo_declined_prints_exact_command(
     monkeypatch.setattr("builtins.input", _decline)
     ic._offer_git_setup(tmp_path, (tmp_path / "AGENTS.md",), interactive=True)
     out = capsys.readouterr().out
-    assert "git add AGENTS.md && git commit -m" in out
+    assert "git add AGENTS.md && git commit -m 'chore: scaffold agent6 config' -- AGENTS.md" in out
     assert _porcelain(tmp_path) != ""  # nothing committed
 
 

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import pathlib
+import shlex
 import sys
 
 from agent6 import errors, paths
@@ -62,7 +63,10 @@ def _offer_git_setup(
         print(f"Note: {root} is not a git repository; `agent6 run`/`plan` need one.")
         rel = _workspace_rel_paths(root, created)
         if rel:
-            print(f'  Run: git init && git add {" ".join(rel)} && git commit -m "initial commit"')
+            files = shlex.join(rel)
+            print(
+                f'  Run: git init && git add {files} && git commit -m "initial commit" -- {files}'
+            )
         else:
             print("  Run: git init, then review and commit the files you want tracked.")
         return
@@ -81,8 +85,10 @@ def _offer_git_setup(
     if not rel:
         print("  (nothing to commit)")
         return
+    files = shlex.join(rel)
+    manual = f"git add {files} && git commit -- {files}"
     if not init_wizard._ask("Commit the files agent6 just created?", default=True):
-        print(f"  Not committed. When ready: git add {' '.join(rel)} && git commit")
+        print(f"  Not committed. When ready: {manual}")
         return
     try:
         index_ops.commit_paths(root, _SCAFFOLD_COMMIT_MESSAGE, rel)
@@ -90,7 +96,7 @@ def _offer_git_setup(
     except errors.GitError as exc:
         # Most likely a missing git identity, actionable, not fatal.
         print(f"  commit skipped: {exc}")
-        print(f"  Set git user.name / user.email, then: git add {' '.join(rel)} && git commit")
+        print(f"  Set git user.name / user.email, then: {manual}")
 
 
 def _offer_scaffold_commit(
@@ -115,7 +121,8 @@ def _offer_scaffold_commit(
             return
     except errors.GitError:
         return
-    manual = f"git add {' '.join(rel)} && git commit -m '{_SCAFFOLD_COMMIT_MESSAGE}'"
+    files = shlex.join(rel)
+    manual = f"git add {files} && git commit -m '{_SCAFFOLD_COMMIT_MESSAGE}' -- {files}"
     print()
     if interactive and not init_wizard._ask(f"Commit {', '.join(rel)} now?", default=True):
         print(f"  Not committed. When ready: {manual}")
