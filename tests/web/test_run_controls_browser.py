@@ -20,7 +20,7 @@ from agent6.sessions import (
 )
 from tests import task_runs
 from tests.unit import test_git_history
-from tests.web import session_logs, test_files_preview_browser, test_web_browser
+from tests.web import captures, session_logs, test_files_preview_browser, test_web_browser
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -61,8 +61,11 @@ def test_run_refusals_follow_the_controls_even_with_more_closed(
     event_log.EventSink(session / "logs.jsonl").emit(
         journal.SessionStop(execution_id="first", reason="finish_session", last_turn=1)
     )
-    expect(lines).to_have_text(["Merge: this session recorded no commits to merge"])
     expect(bar.locator("button[aria-describedby]")).to_have_text(["Merge…"])
+    captures.save(page, "merge-no-ref")
+    expect(lines).to_have_text(
+        ["Merge: no session branch or chain ref available in this repository"]
+    )
     assert not errors
 
 

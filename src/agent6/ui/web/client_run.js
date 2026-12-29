@@ -651,10 +651,7 @@ function paintRun(cards, s) {
     cards._rm_btn.disabled = !isDead;
     cards._rm_btn.title = isDead ? "delete this session's history" : 'the session is still live; stop or let it finish first';
   }
-  // Merge needs a finished run with unmerged commits: a live run (the server
-  // refuses one), a run that recorded none (an ask, or no commit was made), or
-  // already-merged work can't be merged. commits_ref is the run branch while
-  // it exists, else the chain ref a branch_per_run=false run commits to.
+  // Merge needs a ref in this repository even when the worktree holds commits.
   cards._run_branch = s.run_branch || '';
   cards._worktree = s.worktree || '';
   if (cards._review_btn) {
@@ -667,7 +664,7 @@ function paintRun(cards, s) {
     cards._merge_btn.title = chainRefusal || reviewRefusal || (!notLive(s) ? 'the session is still live; stop or let it finish first'
       : s.merged_into_checkout ? 'already merged into ' + s.merged_into_checkout
       : s.commits_ref ? 'merge ' + s.commits_ref + (s.base_branch ? ' into ' + s.base_branch : '')
-      : 'this session recorded no commits to merge');
+      : 'no session branch or chain ref available in this repository');
   }
   if (cards._refusals) paintRunRefusals(cards);
   if (cards._composer) {
