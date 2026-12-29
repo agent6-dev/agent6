@@ -292,7 +292,7 @@ docs/sandbox/facts.sh DIR
   Any other link refuses the start, except that a default `sandbox.tool_paths` entry is left out with a warning.
 - An explicit grant covering your home exposes other tools' credentials (`~/.ssh`, `~/.aws`, other agents' logins) to commands and file tools unless hidden.
 - A write grant that holds one of agent6's private directories below its first level warns: a command can rename the folder above it, and a later run then shows the directory or loads another config.
-  A link in the workspace on the way to one of these directories warns too, at every isolation level where a command can change the link.
+  A link in the workspace on the way to one of these directories warns too.
 - Every directory under the state base is created `0700`.
 - The agent process itself reads `AGENTS.md` and the manifests it infers the verify command from, and their text reaches the provider.
 - **Repo memory** is a prompt-injection persistence channel: the rendered index joins the system prompt of later runs on the same repo.
