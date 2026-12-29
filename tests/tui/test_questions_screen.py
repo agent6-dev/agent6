@@ -17,10 +17,10 @@ from textual.widgets._footer import FooterKey
 
 from agent6 import paths
 from agent6.sessions import ipc, ipc_questions, process
-from agent6.ui.tui import modals
+from agent6.ui.tui import home, modals
 from agent6.ui.tui import questions as questions_screen
 from tests import launch_env
-from tests.tui import waits
+from tests.tui import test_waiting_question, waits
 
 
 class _Host(textual_app.App[None]):
@@ -136,6 +136,45 @@ def test_the_screen_lists_the_sets_and_answers_one_in_the_dialog(
                 lambda: not isinstance(app.screen, questions_screen.QuestionsScreen),
                 "Esc to leave the list",
             )
+
+    asyncio.run(scenario())
+
+
+def test_the_hubs_toast_for_a_question_goes_when_the_list_opens_its_dialog(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`SESSION needs you` stood over the dialog of the question it announced."""
+
+    def noticed(_title: str, _body: str) -> bool:
+        return True
+
+    monkeypatch.setattr(home.notify, "desktop_notify", noticed)
+    test_waiting_question.keep_toasts(monkeypatch)
+    monkeypatch.setattr(home, "_HUB_POLL_S", 0.2)
+    asked = {"questions": [{"question": "Which DB?", "options": ["pg", "sqlite"]}]}
+    run = _run(tmp_path, "asking-run-AAAAAA", asked, live=True)
+    start, question = (run / "logs.jsonl").read_text().splitlines(keepends=True)
+    (run / "logs.jsonl").write_text(start)
+
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(paths.state_dir(tmp_path), tmp_path)
+        async with app.run_test(size=(80, 24), notifications=True) as pilot:
+            hub = await waits.mounted(pilot, home.HomeScreen)
+            await waits.wait_for(pilot, lambda: hub._statuses == {run.name: "running"}, "the row")
+            with (run / "logs.jsonl").open("a", encoding="utf-8") as log:
+                log.write(question)
+
+            def announced() -> bool:
+                shown = test_waiting_question.toasts(app)
+                return any(f"{run.name} needs you" in toast for toast in shown)
+
+            await waits.wait_for(pilot, announced, "the toast")
+            hub.action_open_questions()
+            listed = await waits.mounted(pilot, questions_screen.QuestionsScreen)
+            await waits.wait_for(pilot, lambda: bool(listed._sets), "the set")
+            await pilot.press("enter")
+            await waits.mounted(pilot, modals.QuestionModal)
+            await waits.wait_for(pilot, lambda: not announced(), "the toast to go")
 
     asyncio.run(scenario())
 

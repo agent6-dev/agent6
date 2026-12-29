@@ -38,6 +38,11 @@ _STATUS_CUT = 20
 _COLUMNS = ("asked", "status", "session")
 
 
+def needs_you(session_id: str) -> str:
+    """Return the title of the hub's toast for a session that waits on the operator."""
+    return f"{session_id} needs you"
+
+
 class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
     """The open question sets: those a run waits on first, then the rest, oldest first."""
 
@@ -198,6 +203,7 @@ class QuestionsScreen(screen_chrome.ScreenChrome, screen.Screen[None]):
         chosen = self._selected()
         if chosen is None:
             return
+        theme.withdraw(self.app, needs_you(chosen.session_id))
         self._dispatcher(chosen).open_set(chosen.answer_dir, chosen.prompt, live=chosen.live)
 
     def _dispatcher(self, chosen: questions.OpenSet) -> tui_prompts.PromptDispatcher:

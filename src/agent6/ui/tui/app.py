@@ -26,7 +26,7 @@ from agent6.viewmodel.session import status as session_status
 try:
     import textual
     from textual import app as textual_app
-    from textual import binding, notifications
+    from textual import binding
     from textual import screen as textual_screen
     from textual import worker as textual_worker
     from textual.css import query
@@ -149,7 +149,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.dir_status: tuple[str, format.StatusReason] = ("", "")
         self._review_running = False  # Session > Review this session…: one call at a time
         self._review_landed = ""  # a landed review the next pick opens
-        self._stop_notices: list[notifications.Notification] = []  # of a stop still to come
+        self._stop_notices: list[str] = []  # of a stop still to come
         # The invocation's `--config` files; a detach-resume it spawns re-applies them.
         self.config_paths = config_paths
         # The budget flags of the command that opened the view: they hold until it exits.
@@ -548,8 +548,9 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
             self.manifest_resume_blocker = blocker
             self._policy = holds
             self._dirty = True
-            while self._stop_notices and not self.session_controllable():
-                self._unnotify(self._stop_notices.pop())
+            if not self.session_controllable():
+                theme.withdraw(self, *self._stop_notices)
+                self._stop_notices.clear()
             self._conv.refresh_liveness()
 
     def _read_merge_state(
@@ -963,9 +964,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         if out.how != "after_turn":
             self.notify(out.message, severity="information" if out.ok else "warning")
         elif self.session_controllable():
-            notice = notifications.Notification(out.message, timeout=self.NOTIFICATION_TIMEOUT)
-            self._stop_notices.append(notice)
-            self.post_message(notifications.Notify(notice))
+            self._stop_notices.append(out.message)
+            self.notify(out.message)
 
     def action_delete_session(self) -> None:
         """Confirm, delete this run's history and return to the hub; the branch stays git's."""

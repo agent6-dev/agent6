@@ -132,7 +132,7 @@ def attention_notice(
     if before == now:
         return None
     if now == "waiting":
-        return f"{summary.session_id} needs you", str(summary.detail)
+        return questions.needs_you(summary.session_id), str(summary.detail)
     if before in session_status.LIVE_STATUS_WORDS and now not in session_status.LIVE_STATUS_WORDS:
         return f"{summary.session_id} {_status_cell(summary).plain}", summary.task_label.task[:200]
     return None

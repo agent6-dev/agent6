@@ -16,12 +16,14 @@ from typing import Any
 
 import pytest
 from rich import cells
+from textual import app as textual_app
 from textual import events, widgets
+from textual.widgets._toast import Toast
 
 from agent6.sessions import event_log, ipc_questions, process
 from agent6.tools import operator_prompts, schema
 from agent6.ui.cli import interact
-from agent6.ui.tui import composer, modals
+from agent6.ui.tui import composer, modals, theme
 from tests.tui import test_saved_questions, waits
 
 HEAD = "? question waiting: Tab from the message box opens it"
@@ -66,6 +68,22 @@ def _row(app: test_saved_questions._App) -> str:
 def _drawn(app: test_saved_questions._App) -> list[str]:
     """Return the screen's lines as the terminal shows them."""
     return [strip.text for strip in app.screen._compositor.render_strips()]
+
+
+def toasts(app: textual_app.App[Any]) -> list[str]:
+    """Return the text of each toast on the screen."""
+    return [str(toast.render()) for toast in app.screen.query(Toast)]
+
+
+def keep_toasts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have a toast stay until the app takes it back, however slow the machine is."""
+    notify = theme.PlainNotify.notify
+
+    def stays(self: Any, message: str, **options: Any) -> None:
+        options["timeout"] = 600.0
+        notify(self, message, **options)
+
+    monkeypatch.setattr(theme.PlainNotify, "notify", stays)
 
 
 async def _opened(app: test_saved_questions._App, pilot: Any) -> composer.SteerInput:
@@ -133,6 +151,63 @@ def test_a_waiting_question_stands_over_the_message_box_until_its_answer(
             await waits.wait_for(pilot, lambda: bool(got), "the worker to read the answer")
             assert (got[0].status, got[0].answers) == ("answered", ("pg", "", ""))
             assert _row(app) == ""
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+def test_no_toast_stands_over_the_dialog_of_the_question_it_announces(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, size: tuple[int, int]
+) -> None:
+    """For 8 seconds the toast covered the choices, the answer field and Send with the same text.
+
+    The toast after Esc, which says how to open the dialog again, stood over it for 6.
+    """
+    keep_toasts(monkeypatch)
+    run = _live_run(tmp_path, ASKED)
+
+    async def scenario() -> None:
+        app = test_saved_questions._App(run)
+        async with app.run_test(size=size, notifications=True) as pilot:
+
+            async def opens_the_dialog_after(said: str) -> None:
+                text = f"{said}\nSession menu: Answer a question"
+                await waits.wait_for(pilot, lambda: text in toasts(app), "the toast")
+                await pilot.press("tab")
+                await waits.mounted(pilot, modals.QuestionModal)
+                await waits.wait_for(
+                    pilot, lambda: toasts(app) == ["copied selection"], "the other toast alone"
+                )
+
+            await _opened(app, pilot)
+            app.notify("copied selection")
+            await opens_the_dialog_after("question-1 waiting: Which database?")
+            await pilot.press("escape")
+            await opens_the_dialog_after("question-1 left unanswered")
+
+    asyncio.run(scenario())
+
+
+def test_an_execution_that_starts_announces_no_question_whose_dialog_is_open(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A start announces each open question again, so the toast came back over the dialog."""
+    run = _live_run(tmp_path, ASKED)
+
+    async def scenario() -> None:
+        app = test_saved_questions._App(run)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await _opened(app, pilot)
+            await waits.wait_for(pilot, lambda: bool(app.notices), "the toast")
+            await pilot.press("tab")
+            dialog = await waits.mounted(pilot, modals.QuestionModal)
+            app.notices.clear()
+            folded = app.state.log_count
+            _append(run, {"type": "session.resume", "turn": 2})
+            await waits.wait_for(pilot, lambda: app.state.log_count > folded, "the start")
+            app._tick()
+            assert app.screen is dialog
+            assert app.notices == []
 
     asyncio.run(scenario())
 

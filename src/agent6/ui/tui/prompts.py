@@ -18,7 +18,7 @@ from textual import app as textual_app
 
 from agent6 import terminal
 from agent6.sessions import ipc, ipc_questions, layout
-from agent6.ui.tui import modals
+from agent6.ui.tui import modals, theme
 from agent6.viewmodel import questions, tail
 from agent6.viewmodel.session import records as state_types
 from agent6.viewmodel.session import state as session_state
@@ -72,6 +72,8 @@ class PromptDispatcher:
         self._lost = lost
         self._reopen = f"{menu} menu: Answer a question"
         self._seen: set[str] = set()
+        # What the last toast about each set with a closed form says, by claim key.
+        self._announced: dict[str, str] = {}
         # The modals still waiting on the operator, by claim key.
         self._open: dict[str, modals.QuestionModal] = {}
         # Who gave each answer seen on disk, by session, id and time asked (`answered_by`).
@@ -82,7 +84,7 @@ class PromptDispatcher:
         self._seen.clear()
 
     def dispatch(self, session_dir: pathlib.Path, state: state_types.SessionState) -> None:
-        """Announce waiting and queued questions without taking focus.
+        """Announce the waiting and queued questions whose forms are closed, without taking focus.
 
         A question answered elsewhere closes its form, whether or not the run has read the
         answer. A question a dead run left waiting is a queued one: its answer waits for the
@@ -99,7 +101,7 @@ class PromptDispatcher:
                 closed = self._open.pop(key, None)
                 if closed is not None:
                     closed.mark_answered_elsewhere(_closed_by(by))
-            elif self.claim(session_dir, qp.id):
+            elif self.claim(session_dir, qp.id) and key not in self._open:
                 first = (
                     terminal.escape_unprintable(qp.questions[0].question) if qp.questions else ""
                 )
@@ -108,10 +110,12 @@ class PromptDispatcher:
                     if ipc_questions.read_question_draft(session_dir, qp.id, len(qp.questions))
                     else ""
                 )
-                self._app.notify(
-                    f"{qp.id} {qp.kind()}{drafted}: {first}\n{self._reopen}",
-                    timeout=8.0,
-                )
+                self._announce(key, f"{qp.id} {qp.kind()}{drafted}: {first}", timeout=8.0)
+
+    def _announce(self, key: str, said: str, *, timeout: float) -> None:
+        """Raise a toast about a set and how to open its form, which then takes it back."""
+        self._announced[key] = f"{said}\n{self._reopen}"
+        self._app.notify(self._announced[key], timeout=timeout)
 
     def open_pending(self, session_dir: pathlib.Path, state: state_types.SessionState) -> bool:
         """Push the modal for the oldest pending question not already open.
@@ -222,7 +226,7 @@ class PromptDispatcher:
     def _push(
         self, session_dir: pathlib.Path, qp: state_types.QuestionPrompt, *, queued: bool, live: bool
     ) -> None:
-        """Push a question's modal, filled from its draft and saving to it."""
+        """Push a question's modal in its toast's place, filled from its draft and saving to it."""
 
         def save(draft: tuple[str, ...]) -> None:
             # An answer from elsewhere can land between two refreshes, before the form closes.
@@ -239,7 +243,10 @@ class PromptDispatcher:
             draft=ipc_questions.read_question_draft(session_dir, qp.id, len(qp.questions)) or (),
             save_draft=save,
         )
-        self._open[f"{session_dir}|{qp.id}"] = modal
+        key = f"{session_dir}|{qp.id}"
+        self._open[key] = modal
+        if key in self._announced:
+            theme.withdraw(self._app, self._announced.pop(key))
         self._app.push_screen(modal, self._on_question(session_dir, qp, modal, queued=queued))
 
     def claim(self, session_dir: pathlib.Path, prompt_id: str) -> bool:
@@ -274,9 +281,10 @@ class PromptDispatcher:
         queued: bool,
     ) -> Callable[[tuple[str, ...] | None], None]:
         prompt_id = qp.id
+        key = f"{session_dir}|{prompt_id}"
 
         def cb(answers: tuple[str, ...] | None) -> None:
-            if self._open.pop(f"{session_dir}|{prompt_id}", None) is None:
+            if self._open.pop(key, None) is None:
                 said = modal.closed_by if answers is None else ipc.ANSWERED_ELSEWHERE
                 self._app.notify(said, severity="warning", timeout=6.0)
                 return
@@ -288,7 +296,7 @@ class PromptDispatcher:
                     is not None
                 ):
                     left += f"; {ipc_questions.DRAFT_SAVED}"
-                self._app.notify(f"{left}\n{self._reopen}", timeout=6.0)
+                self._announce(key, left, timeout=6.0)
                 return
             if not queued and not self._answerable():
                 self._app.notify(self._lost, severity="warning", timeout=6.0)

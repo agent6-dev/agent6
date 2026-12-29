@@ -391,6 +391,13 @@ class PlainNotify:
         )
 
 
+def withdraw(app: textual_app.App[Any], *texts: str) -> None:
+    """Take back the toasts whose message or title is one of the texts."""
+    for notice in list(app._notifications):  # pyrefly: ignore[protected-access]
+        if notice.message in texts or notice.title in texts:
+            app._unnotify(notice)  # pyrefly: ignore[protected-access]
+
+
 class MuxPointerShapes:
     """The App mixin that wraps the pointer-shape escape for a multiplexer's passthrough.
 
