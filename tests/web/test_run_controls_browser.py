@@ -451,22 +451,22 @@ def test_background_button_tracks_the_foreground_call(
     page, errors = open_page(port)
     page.goto(f"http://127.0.0.1:{port}/#/session/move")
     button = page.get_by_role("button", name="Background command", exact=True)
+    note = page.get_by_text("Background requested for the running command.", exact=True)
     for call in (1, 2):
         command = ipc.ForegroundCommand(execution="e", call_id=call)
         command.publish(session)
         if call == 2:
+            note.evaluate_all("notes => notes.forEach(n => n.remove())")
             page.set_viewport_size({"width": 390, "height": 640})
             page.locator(".actions").get_by_text("More", exact=True).click()
         sync_api.expect(button).to_be_visible()
-        with page.expect_request("**/move/steer") as posted:
+        with page.expect_response("**/move/steer") as posted:
             button.click()
-        assert posted.value.post_data_json == {
+        assert posted.value.request.post_data_json == {
             "text": "/background",
             "foreground_target": command.target,
         }
-        sync_api.expect(
-            page.get_by_text("Background requested for the running command.", exact=True)
-        ).to_be_visible()
+        sync_api.expect(note).to_be_visible()
         assert command.pending(session)
         command.withdraw(session)
         sync_api.expect(button).to_be_hidden()
