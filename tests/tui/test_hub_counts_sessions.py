@@ -145,6 +145,7 @@ def test_an_empty_hub_says_in_its_body_what_to_do_next(
                 assert drawn()[0].endswith("agent6 · acme-stats · 1 session")
                 shutil.rmtree(layout.bucket_dir(state, "runs") / session_id)
                 hub.action_refresh()
+                await waits.wait_for(pilot, lambda: app.focused is None, "the table to hide")
 
     asyncio.run(scenario())
 
