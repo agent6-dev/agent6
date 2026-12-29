@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import pathlib
+import shutil
 
 import pytest
 from textual import widgets
@@ -109,14 +110,43 @@ def test_a_child_whose_parent_is_gone_counts_as_the_row_it_has(tmp_path: pathlib
     assert _subtitle(state, repo) == "repo · 2 sessions"
 
 
-def test_an_empty_hub_says_what_to_do_next(tmp_path: pathlib.Path) -> None:
-    """An empty hub names the next step, as the CLI, the web and the machines screen do."""
-    state, repo = tmp_path / "state", tmp_path / "repo"
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+def test_an_empty_hub_says_in_its_body_what_to_do_next(
+    tmp_path: pathlib.Path, size: tuple[int, int]
+) -> None:
+    """The words stood in the title, which dropped them: the first screen was an empty table.
+
+    The table has the focus again whenever it shows a session.
+    """
+    state, repo = tmp_path / "state", tmp_path / "acme-stats"
     repo.mkdir()
 
-    subtitle = _subtitle(state, repo)
+    async def scenario() -> None:
+        app = home.Agent6HomeApp(state, repo)
+        async with app.run_test(size=size) as pilot:
+            hub = await waits.mounted(pilot, home.HomeScreen)
+            table = hub.query_one("#sessions", widgets.DataTable)
 
-    assert "no sessions yet" in subtitle and "agent6 run" in subtitle, subtitle
+            def drawn() -> list[str]:
+                return [row.text.strip("│ ") for row in hub._compositor.render_strips()]
+
+            def says_so() -> bool:
+                said = ["no sessions yet", 'New session: n or agent6 run "<task>"', ""]
+                return drawn()[2:5] == said
+
+            for session_id in ("first-AAAAAA", "second-BBBBBB"):
+                await waits.wait_for(pilot, says_so, "the empty hub")
+                assert drawn()[0].partition("Help")[2].strip() == "agent6 · acme-stats"
+                assert not any("updated" in row for row in drawn())
+                _session(state, "runs", session_id, "run")
+                hub.action_refresh()
+                await waits.wait_for(pilot, lambda: app.focused is table, "the focus")
+                assert (table.display, table.row_count) == (True, 1)
+                assert drawn()[0].endswith("agent6 · acme-stats · 1 session")
+                shutil.rmtree(layout.bucket_dir(state, "runs") / session_id)
+                hub.action_refresh()
+
+    asyncio.run(scenario())
 
 
 def test_the_hub_names_the_repository_by_its_directory(tmp_path: pathlib.Path) -> None:
@@ -148,11 +178,12 @@ def _title_rows(state: pathlib.Path, repo: pathlib.Path, *expected: tuple[int, s
 
 
 def test_the_hub_title_drops_a_part_whole(tmp_path: pathlib.Path) -> None:
-    """The title of an empty hub ended inside a parenthesis at 80 columns."""
-    repo = tmp_path / "r14"
+    """The title ended inside a parenthesis at 80 columns."""
+    repo = tmp_path / ("r" * 20)
     repo.mkdir()
-    short = "agent6 · r14 · no sessions yet"
-    whole = f'{short} · New session: n or agent6 run "<task>"'
+    _session(tmp_path / "state", "runs", "runny-one-AAAAAA", "run")
+    short = f"agent6 · {repo.name}"
+    whole = f"{short} · 1 session"
     _title_rows(tmp_path / "state", repo, (80, short), (120, whole), (80, short))
 
 

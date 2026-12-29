@@ -52,6 +52,9 @@ from agent6.viewmodel import listing as viewmodel_listing
 from agent6.viewmodel import questions as viewmodel_questions
 from agent6.viewmodel.session import status as session_status
 
+# What to do next, as the CLI and the web say it.
+_NO_SESSIONS = 'no sessions yet\nNew session: n or agent6 run "<task>"'
+
 # The poll cadence, the web hub's, so a session that ends while watched stops reading as running.
 _HUB_POLL_S = 4.0
 
@@ -266,10 +269,13 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         """Lay out the hub.
 
         Yields:
-            The menu bar, the sessions table and the footer.
+            The menu bar, the sessions table, the lines shown when it is empty and the footer.
         """
         yield menubar.MenuBar(self.MENUS, whole_parts=True)
         yield screen_chrome.ActionTable(id="sessions")
+        empty = widgets.Static(_NO_SESSIONS, id="no-sessions")
+        empty.border_title = "sessions"
+        yield empty
         yield screen_chrome.Footer()
 
     def on_mount(self) -> None:
@@ -436,14 +442,14 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
             self.refresh_bindings()  # no row is left whose highlight would ask `check_action`
 
     def _show_tally(self, count: int) -> None:
-        """Name the repository and count its sessions in the title."""
-        # The empty state says what to do next, as the CLI and the web do.
-        tally = (
-            'no sessions yet · New session: n or agent6 run "<task>"'
-            if not count
-            else f"{count} session{'' if count == 1 else 's'}"
-        )
-        self.app.sub_title = f"{self.repo_cwd.name} · {tally}"
+        """Name the repository in the title and count its sessions; the body says if it has none."""
+        tally = f" · {count} session{'' if count == 1 else 's'}" if count else ""
+        self.app.sub_title = f"{self.repo_cwd.name}{tally}"
+        table = self.query_one("#sessions", widgets.DataTable)
+        table.display = bool(count)
+        self.query_one("#no-sessions").display = not count
+        if count and self.focused is None:
+            table.focus()  # a table loses the focus as it hides, and the arrow keys with it
 
     def action_toggle_children(self) -> None:
         """Expand or fold the selected group's children; the cursor stays on the group's row."""
@@ -811,7 +817,8 @@ class Agent6HomeApp(tui_app.Agent6TUI):
     """The hub opens newly started sessions in its own terminal."""
 
     CSS = """
-    #sessions { height: 1fr; border: round $primary; background: $surface; }
+    #sessions, #no-sessions { height: 1fr; border: round $primary; background: $surface; }
+    #no-sessions { padding: 0 1; }
     #sessions:focus { border: round $accent; }
     /* A panel-coloured header, and a selection bar only when focused. */
     #sessions > .datatable--header { background: $panel; color: $foreground; text-style: bold; }
