@@ -361,6 +361,8 @@ def test_the_cumulative_box_stays_set_in_a_session_that_started_with_no_commit(
     card, box = page.locator(".card-diff"), page.get_by_label("cumulative")
     sync_api.expect(card).to_contain_text("+second")
     sync_api.expect(card).not_to_contain_text("+first")
+    # The picked commit's stamp moves the box down two lines: the click waits for it.
+    sync_api.expect(page.locator(".card-tasks")).to_contain_text(f"as of turn 0 · {shas[1][:7]}")
     box.check()
     sync_api.expect(card).to_contain_text("+first")
     sync_api.expect(card).to_contain_text("+second")
