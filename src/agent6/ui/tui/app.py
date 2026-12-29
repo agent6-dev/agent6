@@ -177,6 +177,8 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         self.detached = False
         self._detaches_run = False  # and the run detaches with it, or keeps running as it was
         self._merge = merges.MergeState()
+        # The command sandbox of the session the message box writes to, as it holds now.
+        self._policy = ""
         self._mark_missing = False  # the last read left out the unmerged mark; a notice said why
         self._manifest_due = 0.0
         # A run is silent for a whole reasoning turn; the ~1/s repaint tells thinking from hung.
@@ -528,12 +530,20 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
                     self._dirty = True
                 if self.state.finished:
                     merge = self._read_merge_state(manifest, status[0])
-        seen = (self.dir_status, self._merge, self.unreadable, self.manifest_resume_blocker)
-        if (status, merge, unreadable, blocker) != seen:
+        holds = policy.border_line(self._resumed_dir)
+        seen = (
+            self.dir_status,
+            self._merge,
+            self.unreadable,
+            self.manifest_resume_blocker,
+            self._policy,
+        )
+        if (status, merge, unreadable, blocker, holds) != seen:
             self.dir_status = status
             self._merge = merge
             self.unreadable = unreadable
             self.manifest_resume_blocker = blocker
+            self._policy = holds
             self._dirty = True
             while self._stop_notices and not self.session_controllable():
                 self._unnotify(self._stop_notices.pop())
@@ -1186,8 +1196,7 @@ class Agent6TUI(theme.PlainNotify, theme.MuxPointerShapes, textual_app.App[TuiEx
         """Show the run's input mode, policy and resume controls on either screen."""
         mode: composer.ComposerMode = "steer" if self.session_controllable() else "resume"
         refusal = self.resume_refusal()
-        if not bar.policy:
-            bar.policy = policy.session_policy(self.session_dir).short()
+        bar.policy = self._policy
         bar.set_mode(
             mode=mode,
             context_used_percent=self.context_used_percent(),

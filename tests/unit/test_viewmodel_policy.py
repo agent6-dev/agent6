@@ -5,17 +5,20 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import sys
 
 import pytest
 
 from agent6 import evidence, kinds
-from agent6.app import execution_harness
+from agent6.app import execution_harness, stamps
 from agent6.config import model as config_model
+from agent6.sessions import ipc_approvals, manifest, process
 from agent6.tools import target_policy
 from agent6.viewmodel import policy
 from agent6.viewmodel.session import log as session_log
+from tests import launch_env
 
 
 def _manifest(session_dir: pathlib.Path, **over: object) -> None:
@@ -98,6 +101,55 @@ def test_a_configured_word_is_not_a_network(tmp_path: pathlib.Path) -> None:
     assert policy.session_policy(tmp_path).short() == "isolation full · run_commands ask"
     _manifest(tmp_path, policy={"run_commands": "ask", "isolation": "full"})
     assert policy.session_policy(tmp_path).short() == "isolation full · run_commands ask"
+
+
+@pytest.mark.parametrize(
+    ("launched", "answer", "away", "holds"),
+    [
+        ("ask", "", "", "ask"),
+        ("ask", "session", "", "allow (this session)"),
+        ("ask", "session-deny", "", "deny (this session)"),
+        ("ask", "", "deny", "deny (this session)"),
+        ("ask", "", "wait", "ask"),
+        ("allow", "session-deny", "", "allow"),  # an answer moves `ask` alone
+        ("deny", "session", "", "deny"),
+    ],
+)
+def test_the_border_names_the_commands_mode_that_holds_now(
+    tmp_path: pathlib.Path, launched: str, answer: str, away: str, holds: str
+) -> None:
+    """It named the mode of the launch after an answer for the session had replaced it."""
+    _manifest(tmp_path, policy={"run_commands": launched, "isolation": "full", "network": "host"})
+    scope = ipc_approvals.COMMAND_SCOPE
+    ipc_approvals.record_answer(tmp_path, answer, scope, ipc_approvals.SCOPE_ANSWERS)
+    if away:
+        ipc_approvals.set_away_mode(tmp_path, away)
+    assert policy.border_line(tmp_path) == f"isolation full · network host · run_commands {holds}"
+
+
+def test_an_unreadable_dirs_border_names_no_policy(tmp_path: pathlib.Path) -> None:
+    assert policy.border_line(tmp_path) == ""
+
+
+def test_a_childs_border_follows_the_answers_its_live_run_holds(tmp_path: pathlib.Path) -> None:
+    """A child's answer for the session is recorded in its run's dir while the run runs.
+
+    A child resumed on its own holds its own answers.
+    """
+    runs = tmp_path / "sessions" / "runs"
+    parent, child = runs / "atlas", runs / "atlas-p1-l1"
+    parent.mkdir(parents=True)
+    child.mkdir()
+    process.write_worker_pid(parent, os.getpid())
+    launch_env.dispatched(child, parent=parent.name, parent_answers=False)
+    launched = manifest.PolicyStamp(run_commands="ask", isolation="full", network="session")
+    saved = manifest.read_manifest(child).model_copy(update={"policy": launched})
+    stamps.write_manifest(child / manifest.MANIFEST_NAME, saved)
+    ipc_approvals.set_session_allow(parent, ipc_approvals.COMMAND_SCOPE)
+    settings = "isolation full · network session · run_commands"
+    assert policy.border_line(child) == f"{settings} allow (this session)"
+    process.clear_worker_pid(parent)
+    assert policy.border_line(child) == f"{settings} ask"
 
 
 def _target_event(

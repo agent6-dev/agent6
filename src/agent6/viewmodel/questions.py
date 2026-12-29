@@ -16,7 +16,7 @@ import pathlib
 import threading
 
 from agent6 import json_shape, paths
-from agent6.sessions import ipc_approvals, ipc_questions, layout, process
+from agent6.sessions import ipc_approvals, ipc_questions, layout, lineage, process
 from agent6.sessions import manifest as sessions_manifest
 from agent6.viewmodel import format, listing, tail
 from agent6.viewmodel.machine import logs as machine_logs
@@ -305,17 +305,12 @@ def _session_sets(
     return found
 
 
-def _lineage(session_dir: pathlib.Path) -> sessions_manifest.ParallelLineage | None:
-    """Return a child's place, None for a session no other dispatched."""
-    with contextlib.suppress(sessions_manifest.ManifestError):
-        return sessions_manifest.read_manifest(session_dir).parallel
-    return None
-
-
 def _parent_is_live(session_dir: pathlib.Path, dirs: dict[str, pathlib.Path]) -> bool:
     """Return whether the session that dispatched this one runs: it relays the child's prompts."""
-    lineage = _lineage(session_dir)
-    parent = dirs.get(lineage.parent) if lineage is not None else None
+    place = None
+    with contextlib.suppress(sessions_manifest.ManifestError):
+        place = sessions_manifest.read_manifest(session_dir).parallel
+    parent = dirs.get(place.parent) if place is not None else None
     return parent is not None and process.worker_is_alive(parent)
 
 
@@ -331,16 +326,9 @@ def parent_can_answer(session_dir: pathlib.Path, prompt: state_types.QuestionPro
     Returns:
         True under `harness.parallel.parent_answers`, while the parent runs.
     """
-    lineage = None if prompt.from_harness else _lineage(session_dir)
-    # Only a run's model answers its children, and their records lie beside the run's own.
-    if lineage is None or not process.worker_is_alive(session_dir.parent / lineage.parent):
-        return False
-    launches = layout.launch_dir(layout.layout_of(session_dir).state_dir, lineage.group)
-    try:
-        launch = json.loads((launches / f"child-{lineage.number}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    return json_shape.is_object(launch) and launch.get("parent_answers") is True
+    return (
+        not prompt.from_harness and lineage.live_launch(session_dir).get("parent_answers") is True
+    )
 
 
 def waits_on_parent(session_dir: pathlib.Path) -> bool:

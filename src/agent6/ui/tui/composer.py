@@ -572,7 +572,7 @@ class SteerInput(widgets.TextArea):
         self.set_mode(mode=self.mode)
         self._resize()
 
-    policy = ""  # the session policy's short form, set once the session dir is known
+    policy = ""  # the command sandbox, `policy.short_form`; "" while no session is known
     mode: ComposerMode = "steer"
     allow_empty = False  # Enter on an empty bar submits "": a seeded run needs no task
     _resumes_bare = False  # the Session menu can resume the session without a message

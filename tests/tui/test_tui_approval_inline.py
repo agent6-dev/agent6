@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import pathlib
+import threading
 import time
 from typing import Any
 from unittest import mock
@@ -20,7 +21,9 @@ from rich import color as rich_color
 from textual import color as textual_color
 from textual import screen, widgets
 
-from agent6.sessions import layout
+from agent6.sessions import event_log, ipc_approvals, layout
+from agent6.tools import operator_prompts
+from agent6.ui.cli import interact
 from agent6.ui.tui import app as tui_app
 from agent6.ui.tui import composer
 from tests.tui import waits
@@ -838,6 +841,91 @@ def test_tab_reaches_the_answers_and_enter_answers(tmp_path: pathlib.Path) -> No
             assert app.focused is not None and "answer-yes" in app.focused.classes
             await pilot.press("enter")
             assert await waits.answer_written(run, pilot) == "yes"
+
+    asyncio.run(scenario())
+
+
+def _stamp(run: pathlib.Path, run_commands: str) -> None:
+    """Record the policy an execution of the session starts under."""
+    policy = {"run_commands": run_commands, "isolation": "partial", "network": "host"}
+    saved = {"session_id": run.name, "mode": "run", "user_task": "add it", "policy": policy}
+    (run / "manifest.json").write_text(json.dumps(saved), encoding="utf-8")
+
+
+async def _border_says(app: tui_app.Agent6TUI, pilot: Any, mode: str) -> None:
+    """Wait until the border of the visible message box names a commands mode."""
+    said = f"isolation partial · network host · run_commands {mode} · Enter sends"
+    await waits.wait_for(
+        pilot,
+        lambda: str(app.screen.query_one(composer.SteerInput).border_subtitle).startswith(said),
+        f"the border to say {said!r}",
+    )
+
+
+@pytest.mark.parametrize(("key", "holds"), [("a", "allow"), ("d", "deny")])
+def test_the_message_box_names_what_an_answer_for_the_session_left(
+    tmp_path: pathlib.Path, key: str, holds: str
+) -> None:
+    """The border read `run_commands ask` while the next command no longer asked.
+
+    A resume in the same view shows what the resumed session holds.
+    """
+    run = tmp_path / "live-run-MMMMMM"
+    _live_run(run)
+    _stamp(run, "ask")
+    gate = operator_prompts.OperatorPrompts(
+        approver=interact.build_approver(run),
+        journal=event_log.EventSink(run / "logs.jsonl").emit,
+        session_dir=run,
+    )
+    asks = threading.Thread(
+        target=gate.approve,
+        args=("Allow run_command: ls",),
+        kwargs={"scope": ipc_approvals.COMMAND_SCOPE},
+        daemon=True,
+    )
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+            await _border_says(app, pilot, "ask")
+            asks.start()
+            assert await _row_shown(app, pilot)
+            await waits.focus_answers(app._conv, pilot)
+            await pilot.press(key)
+            await _border_says(app, pilot, f"{holds} (this session)")
+            await pilot.press("ctrl+d")
+            await waits.wait_for(pilot, lambda: app.screen is app._dash, "the dashboard")
+            await _border_says(app, pilot, f"{holds} (this session)")
+            # A resume under a config that has changed: no answer moves its `allow`.
+            _stamp(run, "allow")
+            _append(run, {"type": "session.resume", "turn": 2})
+            await _border_says(app, pilot, "allow")
+
+    asyncio.run(scenario())
+
+
+def test_a_view_that_continues_as_a_fork_names_the_forks_commands_mode(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An answer for the session stands for no fork of it, and the next message goes to the fork."""
+    run, fork = tmp_path / "live-run-NNNNNN", tmp_path / "live-run-NNNNNN-fork"
+    _live_run(run)
+    _append(run, {"type": "session.stop", "reason": "interactive_stop"})
+    (run / "worker.pid").unlink()
+    fork.mkdir()
+    for session in (run, fork):
+        _stamp(session, "ask")
+    ipc_approvals.set_session_allow(run, ipc_approvals.COMMAND_SCOPE)
+
+    async def scenario() -> None:
+        app = tui_app.Agent6TUI(run)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await waits.wait_for(pilot, lambda: app.screen is app._conv, "the conversation")
+            await _border_says(app, pilot, "allow (this session)")
+            app._continue_child = fork.name
+            await _border_says(app, pilot, "ask")
 
     asyncio.run(scenario())
 

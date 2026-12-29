@@ -13,7 +13,7 @@ import pathlib
 import shlex
 
 from agent6 import evidence, kinds
-from agent6.sessions import ipc_approvals, layout, manifest
+from agent6.sessions import ipc_approvals, layout, lineage, manifest
 from agent6.viewmodel import format
 from agent6.viewmodel.session import log as session_log
 from agent6.viewmodel.session import records as state_types
@@ -191,6 +191,31 @@ def approval_line(
     if isolation == "none":
         return f"runs unsandboxed on this machine · network {network}"
     return f"runs under isolation {isolation} · network {network}"
+
+
+def border_line(session_dir: pathlib.Path) -> str:
+    """Describe a session's command sandbox as it holds now, for its message box's border.
+
+    An answer for the session or its away mode replaces a `run_commands` of `ask`.
+
+    Args:
+        session_dir: The session's state dir.
+
+    Returns:
+        `short_form` of the launch, with `run_commands allow (this session)` where the session's
+        commands no longer follow it; "" when the manifest cannot be read.
+    """
+    try:
+        launched = manifest_policy(manifest.read_manifest(session_dir))
+    except manifest.ManifestError:
+        return ""
+    # The run that answers a child's prompts holds the child's standing answers too.
+    shared = lineage.live_launch(session_dir).get("standing_dir")
+    holder = pathlib.Path(shared) if isinstance(shared, str) else session_dir
+    holds = ipc_approvals.effective_run_commands(launched.run_commands, holder)
+    if holds != launched.run_commands:
+        holds += " (this session)"
+    return short_form(launched.isolation, launched.network, holds)
 
 
 def session_policy(

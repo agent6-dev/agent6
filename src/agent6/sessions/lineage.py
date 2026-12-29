@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import pathlib
 from collections.abc import Collection
 
-from agent6.sessions import child_dispatch, layout, manifest
+from agent6 import json_shape
+from agent6.sessions import child_dispatch, layout, manifest, process
 
 
 def fork_source(session_dir: pathlib.Path) -> pathlib.Path | None:
@@ -25,6 +27,36 @@ def fork_source(session_dir: pathlib.Path) -> pathlib.Path | None:
     except manifest.ManifestError:
         return None
     return session_dir.parent / parent if parent else None
+
+
+def live_launch(session_dir: pathlib.Path) -> dict[str, object]:
+    """Read the launch file of a child whose parent runs.
+
+    A child that is resumed on its own, after its parent has ended, runs under none of it.
+
+    Args:
+        session_dir: The session's directory.
+
+    Returns:
+        The file's keys; {} for a session that no other dispatched, one whose parent has ended
+        and one whose file cannot be read.
+    """
+    try:
+        place = manifest.read_manifest(session_dir).parallel
+    except manifest.ManifestError:
+        return {}
+    if place is None:
+        return {}
+    state = layout.layout_of(session_dir).state_dir
+    parents = (layout.bucket_dir(state, b) / place.parent for b in layout.SESSION_BUCKETS)
+    if not any(process.worker_is_alive(parent) for parent in parents):
+        return {}
+    path = layout.launch_dir(state, place.group) / f"child-{place.number}.json"
+    try:
+        launch = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return launch if json_shape.is_object(launch) else {}
 
 
 def children_of(session_dir: pathlib.Path) -> tuple[pathlib.Path, ...]:
