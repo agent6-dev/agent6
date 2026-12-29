@@ -406,6 +406,7 @@ A child's or machine's clone sends its commits from its own jail; under `none` n
 - `git.control = "agent6"` is enforced where `.git` is read-only to jailed commands.
 - Where `.git` is read-only, so are the git directory and the common directory that it names in the workspace when a session starts.
   If one lies below the workspace's first level, commands cannot write in the first-level folder that holds it.
+  A `.git` file that names a path that is not UTF-8 protects no directory.
   A command can still replace a `.git` that is a link.
 - A nested `.git` is workspace content, writable like any other file.
 
