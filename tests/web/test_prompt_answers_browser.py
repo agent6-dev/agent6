@@ -112,13 +112,13 @@ def _open_sessions(
     return page, errors
 
 
-def _message(page: Page, text: str) -> Locator:
-    """Return the message with this text, once the Sessions page's next poll raised it."""
+def _hold_message(page: Page, text: str) -> None:
+    """Keep the note under a resting pointer so only the page can dismiss it."""
     from playwright.sync_api import expect
 
     message = page.locator(".toast", has_text=text)
     expect(message).to_be_visible(timeout=10_000)
-    return message
+    message.dispatch_event("pointerenter")
 
 
 @SIZES
@@ -168,8 +168,8 @@ def test_a_message_on_another_session_stands_clear_of_a_prompts_buttons(
     expect(row).to_be_visible()
     append(asks, _approval(1))
     append(other, _approval(1))
-    _message(page, "asks-AAA111 needs you")
-    _message(page, "other-BBB222 needs you")
+    _hold_message(page, "asks-AAA111 needs you")
+    _hold_message(page, "other-BBB222 needs you")
     row.locator("a.title").click()
     box = page.locator(".prompt-box")
     expect(page.locator(".card-conv .ci").last).to_be_in_viewport()
@@ -200,8 +200,8 @@ def test_the_questions_page_takes_no_message_onto_its_forms(
     expect(page.locator(".item")).to_have_count(7)
     append(asks, _question("Which port?"))
     append(other, _question("Keep the cache?", wait=False), _approval(1))
-    _message(page, "asks-BBB222 needs you")
-    _message(page, "other-CCC333 needs you")
+    _hold_message(page, "asks-BBB222 needs you")
+    _hold_message(page, "other-CCC333 needs you")
     page.get_by_role("link", name="Questions").click()
     forms = page.locator(".qset")
     expect(forms).to_have_count(7)
