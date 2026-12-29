@@ -519,7 +519,7 @@ def stream_error(
 
     Args:
         evt: The frame.
-        label: The API the error names.
+        label: The API whose plan hit a usage limit.
         usage_limit_codes: Codes that mean a plan window is exhausted, carried as a 429 so
             the loop backs off rather than failing.
 
@@ -551,7 +551,7 @@ def stream_error(
         detail += f" ({label} {plan} plan usage limit)" if plan else f" ({label} usage limit)"
     return provider_types.response_error(
         err,
-        f"{label} stream error: {error_label}: {detail}",
+        f"stream error: {error_label}: {detail}",
         status_code=status,
         tier_refused=tier_refused,
     )

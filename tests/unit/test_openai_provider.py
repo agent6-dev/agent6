@@ -237,7 +237,7 @@ def test_call_raises_provider_error_on_http_status() -> None:
             "agent6.providers.transport.http_post",
             return_value=_fake_response({"error": "no"}, status=500),
         ),
-        pytest.raises(provider_types.ProviderError, match="OpenAI API error 500"),
+        pytest.raises(provider_types.ProviderError, match="HTTP 500"),
     ):
         provider.call(system="s", messages=[{"role": "user", "content": "x"}])
 

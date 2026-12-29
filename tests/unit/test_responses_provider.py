@@ -676,7 +676,7 @@ def test_an_open_responses_error_type_keeps_the_status_its_table_gives(
     ):
         _provider().call(system="s", messages=[], text_delta_callback=print)
     assert (exc.value.status_code, provider_call.is_permanent(exc.value)) == (status, permanent)
-    assert f"Responses stream error: {error_type}: no such model" in str(exc.value)
+    assert f"stream error: {error_type}: no such model" in str(exc.value)
 
 
 def test_raw_reasoning_shows_when_the_item_carries_no_summary() -> None:
@@ -729,7 +729,7 @@ def test_an_html_error_page_without_a_content_type_reads_as_its_title() -> None:
     ):
         _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
     assert str(exc.value) == (
-        "Responses API error 524: models.example | 524: A timeout occurred (HTML page not shown)"
+        "HTTP 524: models.example | 524: A timeout occurred (HTML page not shown)"
     )
 
 
@@ -747,7 +747,7 @@ def test_an_html_error_page_whose_title_cannot_be_read_names_the_status() -> Non
         pytest.raises(provider_types.ProviderError) as exc,
     ):
         _provider().call(system="s", messages=[{"role": "user", "content": "go"}])
-    assert str(exc.value) == "Responses API error 502: Bad Gateway (HTML page not shown)"
+    assert str(exc.value) == "HTTP 502: Bad Gateway (HTML page not shown)"
 
 
 def test_a_429_for_a_spent_balance_fails_at_once() -> None:

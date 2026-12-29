@@ -126,6 +126,7 @@ def test_anthropic_redirect_status_is_preserved() -> None:
     ):
         provider.call(system="sys", messages=[{"role": "user", "content": "x"}])
     assert exc_info.value.status_code == 307
+    assert str(exc_info.value).startswith("provider redirected (HTTP 307)")
 
 
 def test_openai_2xx_envelope_permanent_status_is_not_retried() -> None:

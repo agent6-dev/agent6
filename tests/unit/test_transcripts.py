@@ -441,7 +441,7 @@ def test_a_media_error_body_python_cannot_hold_is_the_plain_http_error(
         "type": "image",
         "source": {"type": "base64", "media_type": "image/png", "data": "eA=="},
     }
-    with pytest.raises(provider_types.ProviderError, match="API error 400") as caught:
+    with pytest.raises(provider_types.ProviderError, match="HTTP 400") as caught:
         provider.call(system="s", messages=[{"role": "user", "content": [image]}])
     assert not isinstance(caught.value, provider_types.MediaInputError)
 

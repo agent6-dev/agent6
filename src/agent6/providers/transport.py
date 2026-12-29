@@ -295,6 +295,11 @@ def error_excerpt(
     return shown if len(shown) <= limit else f"{shown[:limit]}…"
 
 
+def http_error_text(status: int, excerpt: str) -> str:
+    """Return the endpoint's answer without inferring a vendor from the wire format."""
+    return f"HTTP {status}: {excerpt}" if excerpt else f"HTTP {status}"
+
+
 def json_failure(source: str, status: int, exc: ValueError) -> str:
     """Return why an answer's body is no usable JSON, in the words of every provider reply.
 
@@ -434,7 +439,7 @@ class ProviderCall:
     """One provider API call: the attempt loop around a built request body.
 
     Attributes:
-        api_label: The name that leads API error messages ("OpenAI", "Anthropic").
+        api_label: The format name for response diagnostics.
         backend: The wire format ("openai", "anthropic", "chatgpt", "responses").
         url: The URL dialled.
         body: The request body; an adaptation mutates it in place.
@@ -585,8 +590,8 @@ class ProviderCall:
                     self._observe_recovery(recovery_pending, resp.status_code)
                     # Redirects are never followed: the bearer would go wherever `location` says.
                     raise provider_types.ProviderError(
-                        f"{self.api_label} API redirected (HTTP {resp.status_code}); refusing to"
-                        " follow with credentials (the Location is not shown: it may echo them)",
+                        f"provider redirected (HTTP {resp.status_code}); refusing to follow with"
+                        " credentials (the Location is not shown: it may echo them)",
                         status_code=resp.status_code,
                     )
                 if error is not None:
@@ -654,7 +659,7 @@ class ProviderCall:
         excerpt = error_excerpt(resp, detail, lambda text: self._safe_text(text, headers))
         exc = provider_types.response_error(
             resp.text,
-            f"{self.api_label} API error {resp.status_code}: {excerpt}",
+            http_error_text(resp.status_code, excerpt),
             status_code=error_status(resp.status_code, detail),
             tier_refused=provider_types.refuses_service_tier(detail, resp.status_code),
             retry_after_s=provider_types.parse_retry_after(resp.headers),
@@ -761,8 +766,7 @@ class ProviderCall:
                     self._observe_recovery(recovery_pending, status)
                     refusal = provider_types.response_error(
                         err,
-                        f"{self.api_label} error in 2xx body: "
-                        f"{self._safe_text(envelope_detail(err), headers)}",
+                        f"error in 2xx body: {self._safe_text(envelope_detail(err), headers)}",
                         status_code=status,
                         tier_refused=provider_types.refuses_service_tier(err, status),
                         retry_after_s=provider_types.parse_retry_after(resp.headers),

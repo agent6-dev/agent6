@@ -196,6 +196,29 @@ def test_a_tier_refusal_names_the_key_and_keeps_the_reason(
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("backend", ["anthropic", "openai", "responses"])
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize("status", [200, 401])
+def test_a_refusal_does_not_name_the_wire_format_as_the_provider(
+    tmp_path: pathlib.Path, backend: str, stream: bool, status: int
+) -> None:
+    """An endpoint's refusal was attributed to the vendor whose wire format it speaks."""
+    body = {"type": "error", "error": {"type": "authentication_error", "message": "Bad key"}}
+    with provider_endpoint.serve([body] if stream and status == 200 else body, status=status) as (
+        url,
+        _calls,
+    ):
+        worker = _worker(tmp_path, url, backend, stream)
+        with pytest.raises(provider_types.ProviderError) as exc:
+            worker.call(system="s", messages=[{"role": "user", "content": "hi"}])
+    assert exc.value.status_code == 401
+    if status == 401:
+        assert str(exc.value) == f"HTTP 401: {json.dumps(body)}"
+    else:
+        source = "stream error" if stream else "error in 2xx body"
+        assert str(exc.value) == f"{source}: authentication_error: Bad key"
+
+
 @pytest.mark.parametrize("stream", [True, False])
 @pytest.mark.parametrize("words", [40, 100])
 def test_a_refused_calls_rows_hold_the_error_as_raised(
@@ -208,7 +231,7 @@ def test_a_refused_calls_rows_hold_the_error_as_raised(
         with pytest.raises(provider_types.ProviderError) as exc:
             worker.call(system="s", messages=[])
     shown = body if len(body) <= 500 else f"{body[:500]}…"
-    assert str(exc.value) == f"OpenAI API error 400: {shown}"
+    assert str(exc.value) == f"HTTP 400: {shown}"
     _transcript, rows = _records(tmp_path)
     assert [r["error"] for r in rows] == [str(exc.value)] * 2
 

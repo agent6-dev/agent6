@@ -396,7 +396,7 @@ class SseCall:
     """One provider SSE request, as the shared lifecycle needs it.
 
     Attributes:
-        api_label: The name that leads API error messages ("OpenAI", "Anthropic").
+        api_label: The format name for stream diagnostics.
         backend: The wire format ("openai", "anthropic", "chatgpt", "responses").
         url: The URL dialled.
         headers: The request headers.
@@ -516,7 +516,7 @@ class SseCall:
                     )
                     refusal = provider_types.response_error(
                         envelope,
-                        f"{self.api_label} API error {resp.status_code}: {excerpt}",
+                        transport.http_error_text(resp.status_code, excerpt),
                         status_code=transport.error_status(resp.status_code, envelope),
                         tier_refused=provider_types.refuses_service_tier(
                             envelope, resp.status_code

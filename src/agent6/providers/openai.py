@@ -485,7 +485,7 @@ class OpenAIProvider:
                     call.record(status=0, response=data_str[:8192])
                     refusal = provider_types.response_error(
                         err,
-                        f"OpenAI stream error: {transport.envelope_detail(err)}",
+                        f"stream error: {transport.envelope_detail(err)}",
                         status_code=transport.envelope_status(err),
                         tier_refused=provider_types.refuses_service_tier(
                             err, transport.envelope_status(err)

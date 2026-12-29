@@ -488,7 +488,7 @@ def test_idle_kill_classifies_when_close_ends_iteration_cleanly(
         _call(stream_limits=kinds.StreamLimits(first_token_timeout_s=0.05)).run(_drain)
 
 
-def test_4xx_threads_status_retry_after_and_label(tmp_path: pathlib.Path) -> None:
+def test_4xx_threads_status_retry_after_and_body(tmp_path: pathlib.Path) -> None:
     sink = provider_types.TranscriptSink(tmp_path / "transcripts", objects_dir=tmp_path / "objects")
     resp = _ErrorResponse(status_code=429, body='{"error":"rate"}', headers={"retry-after": "7"})
 
@@ -500,7 +500,7 @@ def test_4xx_threads_status_retry_after_and_label(tmp_path: pathlib.Path) -> Non
         with call.recording():
             call.run(_drain)
 
-    assert str(ei.value).startswith("OpenAI API error 429")
+    assert str(ei.value) == 'HTTP 429: {"error":"rate"}'
     assert ei.value.status_code == 429
     assert ei.value.retry_after_s == 7.0
     files = list((tmp_path / "transcripts").glob("*.json"))
@@ -518,7 +518,7 @@ def test_a_bearer_echoed_html_escaped_in_a_page_title_stays_redacted() -> None:
     ):
         _call(headers={"authorization": f"Bearer {bearer}"}).run(_drain)
     assert bearer not in str(ei.value)
-    assert str(ei.value).startswith("OpenAI API error 403: Denied for ")
+    assert str(ei.value).startswith("HTTP 403: Denied for ")
 
 
 @pytest.mark.parametrize(
@@ -546,7 +546,7 @@ def test_a_429_takes_the_status_its_body_names(
     ):
         _call().run(_drain)
     assert ei.value.status_code == expected
-    assert str(ei.value).startswith(f"OpenAI API error {status}: ")
+    assert str(ei.value).startswith(f"HTTP {status}: ")
 
 
 def test_an_html_error_page_reads_as_its_status_phrase(tmp_path: pathlib.Path) -> None:
@@ -569,7 +569,7 @@ def test_an_html_error_page_reads_as_its_status_phrase(tmp_path: pathlib.Path) -
         with call.recording():
             call.run(_drain)
 
-    assert str(ei.value) == "OpenAI API error 504: Gateway Timeout (HTML page not shown)"
+    assert str(ei.value) == "HTTP 504: Gateway Timeout (HTML page not shown)"
     assert ei.value.status_code == 504
     [transcript] = (tmp_path / "transcripts").glob("*.json")
     assert json.loads(transcript.read_text(encoding="utf-8"))["response"]["body"] == page

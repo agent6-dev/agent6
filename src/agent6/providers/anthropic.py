@@ -1098,7 +1098,7 @@ class AnthropicProvider:
                     detail_text = provider_types.scrub_secret_values(str(detail), headers)
                     refusal = provider_types.response_error(
                         err,
-                        f"Anthropic stream error: {label}: {detail_text}",
+                        f"stream error: {label}: {detail_text}",
                         status_code=status,
                     )
                     raise refusal

@@ -299,7 +299,7 @@ def test_incidental_sampling_words_keep_the_plain_error(
     assert result.reason == "provider_error" and "request sent" not in result.summary
     rows = [json.loads(line) for line in (tmp_path / "logs.jsonl").read_text().splitlines()]
     (error,) = [row["error"] for row in rows if row["type"] == "provider.fatal"]
-    assert error.startswith("OpenAI API error 422:") and reason in error
+    assert error.startswith("HTTP 422:") and reason in error
 
 
 def test_output_cap_respelling_records_one_retry(tmp_path: pathlib.Path) -> None:
