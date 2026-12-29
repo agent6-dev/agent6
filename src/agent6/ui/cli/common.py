@@ -58,7 +58,12 @@ def _sub(
         The subparser.
     """
     summary, _, rest = help.partition(". ")
-    return subparsers.add_parser(name, help=summary + "." if rest else summary, description=help)
+    return subparsers.add_parser(
+        name,
+        help=summary + "." if rest else summary,
+        description=help,
+        allow_abbrev=False,
+    )
 
 
 SESSION_ID = "Session id or unambiguous prefix"

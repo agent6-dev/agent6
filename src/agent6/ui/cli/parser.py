@@ -312,6 +312,7 @@ def build_parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         description="Sandboxed coding agent.",
         epilog=_directories_epilog(),
         formatter_class=_GroupedCommandsHelp,
+        allow_abbrev=False,  # a subparser does not inherit it: `common._sub` sets it too
     )
     parser.add_argument("--version", action="version", version=f"agent6 {__version__}")
     parser.add_argument(

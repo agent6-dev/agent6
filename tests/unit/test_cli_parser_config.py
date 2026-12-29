@@ -303,6 +303,20 @@ def test_an_unknown_argument_prints_the_usage_of_the_command_it_was_given_to(
     assert err.endswith(f"\n{command}: error: unrecognized arguments: {unknown}\n")
 
 
+def test_no_prefix_of_a_flag_is_a_second_name_for_it(capsys: pytest.CaptureFixture[str]) -> None:
+    """`agent6 run --auto x` approved every command, as `--auto-approve` does."""
+    parser = cli_parser.build_parser()
+    with pytest.raises(SystemExit) as exc:
+        parser.parse_args(["run", "--auto", "x"])
+    assert exc.value.code == 2
+    assert capsys.readouterr().err.endswith("\nagent6 run: error: unrecognized arguments: --auto\n")
+    left = [parser]
+    while left:
+        command = left.pop()
+        assert not command.allow_abbrev, command.prog
+        left += _subcommands(command).values()
+
+
 @pytest.mark.parametrize(
     ("argv", "dest", "verb"),
     [

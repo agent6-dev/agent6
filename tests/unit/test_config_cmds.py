@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Eric Lesiuta
-"""`config set/add/remove --machine` re-validates the whole machine spec."""
+"""`config set/add/remove --machine-file` re-validates the whole machine spec."""
 
 from __future__ import annotations
 
