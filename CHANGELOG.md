@@ -7,6 +7,8 @@ A renamed or removed config key stops the config from loading with a message tha
 
 ## [Unreleased]
 
+## [0.0.48] - 2026-12-29
+
 ### Added
 
 - `--git-init` on `agent6 run` and `agent6 plan` creates a git repository in a folder outside one, with a first commit of the folder's files; `git.auto_init = true` does so at every start of a run or a plan.
@@ -491,5 +493,6 @@ A renamed or removed config key stops the config from loading with a message tha
 - A stdio MCP server that sends requests and never reads the answers can no longer grow agent6's memory without bound.
 - `agent6 mcp serve` holds the workspace lease, so `agent6 pack` refuses beside it, and it refuses every config a run or `agent6 exec` refuses.
 
-[Unreleased]: https://github.com/agent6-dev/agent6/compare/v0.0.47...HEAD
+[Unreleased]: https://github.com/agent6-dev/agent6/compare/v0.0.48...HEAD
+[0.0.48]: https://github.com/agent6-dev/agent6/compare/v0.0.47...v0.0.48
 [0.0.47]: https://github.com/agent6-dev/agent6/compare/v0.0.46...v0.0.47
