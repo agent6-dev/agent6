@@ -142,6 +142,10 @@ def test_an_empty_hub_says_in_its_body_what_to_do_next(
                 hub.action_refresh()
                 await waits.wait_for(pilot, lambda: app.focused is table, "the focus")
                 assert (table.display, table.row_count) == (True, 1)
+                # Only a table that was on the screen gives up the focus as it hides.
+                await waits.wait_for(
+                    pilot, lambda i=session_id: any(i in row for row in drawn()), "the row"
+                )
                 assert drawn()[0].endswith("agent6 · acme-stats · 1 session")
                 shutil.rmtree(layout.bucket_dir(state, "runs") / session_id)
                 hub.action_refresh()
