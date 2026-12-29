@@ -3,8 +3,8 @@
 """Act on a composer line: a directive beside the run, or the steer it is.
 
 `/btw`, `/task`, `/standing`, `/metric`, `/model`, `/effort`, `/retire`, `/compact`, `/clear`
-and `/stop ID` never reach the model as a message. `/now` is a steer that interrupts the model
-call or moves the running command to the background. Every entry point that takes a typed line
+and `/stop ID` never reach the model as a message. A text-only `/now` can interrupt the model
+call or move the running command to the background. Every entry point that takes a typed line
 routes it through here, so the same words do the same thing wherever they are typed. `/pin`,
 `/parallel` and `/review` are steers the loop parses itself; one it would refuse is not sent.
 """
@@ -482,9 +482,10 @@ def submit_composer_line(
             else "could not write the steer request"
         )
     asked = waits_on_question(session_dir)  # only an answer or a stop ends that wait
+    urgent_text = now and not refs
     if stop:
         said = f"{session_dir.name} stop requested"
-    elif now and not asked:
+    elif urgent_text and not asked:
         said = (
             "urgent steer queued: it can "
             + next(c.help for c in agent6_directive.COMMANDS if c.name == "/now")
@@ -493,8 +494,7 @@ def submit_composer_line(
         )
     else:
         behind = ["a waiting question"] if asked else []
-        # An urgent steer, as a verb, goes ahead of the steers that wait.
-        if ahead and not now and sent.strip().lower() not in ipc_steer.STEER_VERBS:
+        if ahead and not urgent_text and sent.strip().lower() not in ipc_steer.STEER_VERBS:
             behind.append(f"{ahead} other{'s' if ahead > 1 else ''}")
         said = (
             f"steer queued behind {' and '.join(behind)}; not yet delivered"

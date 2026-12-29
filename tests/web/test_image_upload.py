@@ -74,6 +74,24 @@ def test_a_steer_stores_its_image_and_queues_the_reference(
     assert ipc_steer.queued_steers(session)[1].text.startswith("[image image/png")
 
 
+def test_now_with_an_image_reports_its_place_in_the_queue(
+    port: int, tmp_path: pathlib.Path
+) -> None:
+    """`/now` promised an interrupt even though its image put the steer in the inbox."""
+    session = session_logs.write_run(tmp_path, "live-AAA111", [], live=True)
+    for shade, expected in enumerate(
+        ("steer queued, not yet delivered", "steer queued behind 1 other; not yet delivered")
+    ):
+        status, data = _post(
+            port, "/api/session/live-AAA111/steer", {"text": "/now look", "images": _body(shade)}
+        )
+        assert status == 200
+        assert not ipc_steer.steer_interrupt_pending(session)
+        queued = ipc_steer.queued_steers(session)[shade]
+        assert queued.now and queued.images
+        assert data["message"] == expected
+
+
 @pytest.mark.parametrize(
     ("images", "why"),
     [
