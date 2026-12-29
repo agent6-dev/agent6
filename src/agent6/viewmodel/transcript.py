@@ -110,6 +110,7 @@ class TranscriptFold:
         self._text: list[str] = []
         # The call in flight already emitted streamed text, so its result adds none.
         self._spoke = False
+        self._summary_calls: set[str] = set()  # the calls that write a compaction's summary
         # The texts this execution emitted since its last tool call, and the one before that call.
         self._last_texts: list[str] = []
         self._calls = transcript_items.PendingItems(escape_questions=escape_questions)
@@ -281,6 +282,7 @@ class TranscriptFold:
             The items the event produced, usually none or one.
         """
         etype = event.get("type", "")
+        self._summary_calls |= viewmodel_events.summary_calls(event)
         if self._fold_receipt(event, etype):
             deferred = self._deferred
             self._deferred = []
@@ -295,8 +297,7 @@ class TranscriptFold:
             return self._calls.settle_finish("the session went on", ok=True)
         if etype == "provider.retry":
             return self._retry(event)
-        # Side streams belong to the live pane, not the driving actor's settled speech.
-        if etype in ("model.thinking_delta", "model.text_delta") and not self._is_side_call(event):
+        if etype in ("model.thinking_delta", "model.text_delta") and self.speaks(event):
             buffer = self._thinking if etype == "model.thinking_delta" else self._text
             buffer.append(str(event.get("text", "")))
             return []
@@ -428,13 +429,27 @@ class TranscriptFold:
         ]
 
     def _model_result(self, event: dict[str, Any]) -> list[transcript_items.TranscriptItem]:
-        # Only the driving actor speaks: a side call's answer would read as the agent's.
-        # A marker inside the stream already flushed the speech this result repeats.
-        side_call = self._is_side_call(event)
-        if event.get("ok") is False and not side_call:
+        # The worker's failed summary can end the run, so its error counts though its words do not.
+        if event.get("ok") is False and not self._is_side_call(event):
             self._provider_error = str(event.get("error") or "")
-        unspoken = not (side_call or self._spoke)
+        # A marker inside the stream already flushed the speech this result repeats.
+        unspoken = self.speaks(event) and not self._spoke
         return self._flush_message(settled=str(event.get("text", "")) if unspoken else "")
+
+    def speaks(self, event: dict[str, Any]) -> bool:
+        """Return whether a model row belongs to a reply of the driving model.
+
+        Every view that streams or picks words itself asks here. A side call's answer would read
+        as the agent's, and so would a compaction's summary, whoever writes it.
+
+        Args:
+            event: A `model.*` row; the fold has read the rows before it.
+
+        Returns:
+            False for a side call's row and for one of a call that writes a summary.
+        """
+        summarizes = event.get("model_call_id") in self._summary_calls
+        return not (summarizes or self._is_side_call(event))
 
     def _is_side_call(self, event: dict[str, Any]) -> bool:
         """Return whether the result is a side call's."""

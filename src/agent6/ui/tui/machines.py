@@ -159,6 +159,7 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
         self._cursor = machine_watch.MachineWatchCursor()
         # The streamed text the log has yet to show, and the kind of delta it came as.
         self._pending = self._streaming = ""
+        self._conversation = transcript.TranscriptFold()  # tells whose words a delta holds
         self._ended = False
         # Every verb's refusal, read once per poll: the footer, the keys and the prompt gate agree.
         self._refusals = machine_state.machine_verb_refusals(self._root, self._root.name)
@@ -587,7 +588,10 @@ class MachineWatchScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
                 open_call = -1
         for i, evt in enumerate(batch):
             etype = evt.get("type")
+            self._conversation.feed(evt)
             if etype in ("model.thinking_delta", "model.text_delta"):
+                if not self._conversation.speaks(evt):
+                    continue
                 if etype != self._streaming:
                     self._flush_pending()
                     self._streaming = str(etype)

@@ -10,8 +10,7 @@ from agent6 import kinds, paths
 from agent6.sessions import id, journal_context, journal_model, objects, retention
 from agent6.sessions import layout as sessions_layout
 from agent6.ui.cli import common
-from agent6.viewmodel import transcript_render
-from agent6.viewmodel.session import log as session_log
+from agent6.viewmodel import events, tail, transcript_render
 
 
 def parse_seq_window(spec: str) -> tuple[int, int] | None:
@@ -71,38 +70,38 @@ def transcript_layout(
     return found
 
 
-def _restarts(logs: pathlib.Path, mode: str) -> dict[str, list[str]]:
-    """Match each restart to the next driving call, even if its transcript is lost.
+def _journaled_calls(logs: pathlib.Path, mode: str) -> tuple[dict[str, list[str]], set[str]]:
+    """Read which calls follow a restart and which write a compaction's summary.
+
+    A restart matches the next driving call, even if that call's transcript is lost.
 
     Args:
         logs: The event journal.
         mode: The session mode used to identify driving actors.
 
     Returns:
-        Restart labels in journal order, keyed by model call id.
+        Restart labels in journal order, keyed by model call id, then the ids of the calls that
+        write a summary.
     """
     restarts: dict[str, list[str]] = {}
-    next_call = ""
-    for event in session_log.events_backward(logs):
+    summaries: set[str] = set()
+    labels: list[str] = []
+    for event in tail.tail_events(logs, follow=False):
         kind = event.get("type")
-        if kind == journal_model.ModelCall.TYPE and transcript_render.drives_conversation(
-            event, mode=mode
+        summaries |= events.summary_calls(event)
+        if kind == journal_context.CompactCleared.TYPE:
+            labels.append("context cleared")
+        elif kind == journal_context.CompactSummarizeDone.TYPE:
+            labels.append("context summarized")
+        elif kind == journal_context.CompactColdStart.TYPE and event.get("action") == "truncate":
+            labels.append("context truncated")
+        elif kind == journal_model.ModelCall.TYPE and transcript_render.drives_conversation(
+            event, mode=mode, summaries=summaries
         ):
-            identity = event.get("model_call_id")
-            next_call = identity if isinstance(identity, str) else ""
-        elif next_call and kind == journal_context.CompactCleared.TYPE:
-            restarts.setdefault(next_call, []).append("context cleared")
-        elif next_call and kind == journal_context.CompactSummarizeDone.TYPE:
-            restarts.setdefault(next_call, []).append("context summarized")
-        elif (
-            next_call
-            and kind == journal_context.CompactColdStart.TYPE
-            and event.get("action") == "truncate"
-        ):
-            restarts.setdefault(next_call, []).append("context truncated")
-    for labels in restarts.values():
-        labels.reverse()
-    return restarts
+            if labels and isinstance(identity := event.get("model_call_id"), str):
+                restarts[identity] = labels
+            labels = []
+    return restarts, summaries
 
 
 def _say_none(layout: sessions_layout.SessionLayout, *, as_json: bool, pruned: bool) -> int:
@@ -170,15 +169,17 @@ def cmd_transcript(
     # Fold the full set (the per-seq walk needs every call), then window the messages.
     mode = kinds.bucket_mode(layout.subdir)
     messages: list[transcript_render.Message] = []
+    calls = {transcript_render.transcript_seq(t) for t in transcripts}
     if not as_json:
+        restarts, summaries = _journaled_calls(layout.logs_path, mode)
         messages = transcript_render.fold_conversation(
-            transcripts, mode=mode, restarts=_restarts(layout.logs_path, mode)
+            transcripts, mode=mode, restarts=restarts, summaries=summaries
         )
-    calls = {t.seq for t in messages} | {
-        transcript_render.transcript_seq(t)
-        for t in transcripts
-        if as_json or transcript_render.drives_conversation(t, mode=mode)
-    }
+        calls = {t.seq for t in messages} | {
+            transcript_render.transcript_seq(t)
+            for t in transcripts
+            if transcript_render.drives_conversation(t, mode=mode, summaries=summaries)
+        }
     if not calls:
         # A review-only dir: every round-trip is a side-call reviewer, so the fold prints nothing.
         print(

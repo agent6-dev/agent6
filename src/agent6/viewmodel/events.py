@@ -105,6 +105,22 @@ def retry_at(event: Mapping[str, Any], waiting: float | None) -> float | None:
     return None if etype in _RETRY_WAIT_ENDS else waiting
 
 
+def summary_calls(event: Mapping[str, Any]) -> frozenset[str]:
+    """Return the model call that a row says writes a compaction's summary.
+
+    The one rule by which each fold leaves that call's words out. The call's own rows do not tell:
+    the worker or its endpoint can write the summary, and the rows then name the worker.
+
+    Args:
+        event: The row as read from the journal.
+
+    Returns:
+        The call's id; empty for a row of any other type.
+    """
+    call = event.get("model_call_id") if event.get("type") == "compact.summarize.call" else None
+    return frozenset({call}) if isinstance(call, str) and call else frozenset()
+
+
 def tool_result_ok(value: Any) -> bool:
     """Return the persisted `tool.result.ok` flag, tolerating the stringified form.
 

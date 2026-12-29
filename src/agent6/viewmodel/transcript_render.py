@@ -18,7 +18,7 @@ import dataclasses
 import json
 import pathlib
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from typing import Any
 
 from agent6 import json_input, json_shape, kinds
@@ -86,8 +86,21 @@ def load_transcripts(transcripts_dir: pathlib.Path) -> list[dict[str, Any]]:
     return out
 
 
-def drives_conversation(t: dict[str, Any], *, mode: str = "") -> bool:
-    """Return whether the transcript belongs to a driving actor."""
+def drives_conversation(
+    t: dict[str, Any], *, mode: str = "", summaries: Collection[str] = ()
+) -> bool:
+    """Return whether the transcript is a driving actor's, and no compaction's summary.
+
+    Args:
+        t: The transcript, or a journal row with the call's actor and id.
+        mode: The session mode, which distinguishes a reviewer from a side call.
+        summaries: The ids of the calls that write a summary, which a driving actor can make.
+
+    Returns:
+        True when the call's messages are the conversation's.
+    """
+    if t.get("model_call_id") in summaries:
+        return False
     return not kinds.is_side_actor(str(t.get("actor") or ""), mode=mode)
 
 
@@ -420,6 +433,7 @@ def _conversation_calls(
     *,
     mode: str,
     restarts: dict[str, list[str]],
+    summaries: Collection[str],
 ) -> Iterator[tuple[dict[str, Any], bool]]:
     """Mark each attempt that did not complete and yield the driving actors' calls.
 
@@ -428,12 +442,13 @@ def _conversation_calls(
         messages: The conversation receiving the markers.
         mode: The session mode.
         restarts: Labels consumed on the first attempt of each driving call.
+        summaries: The ids of the calls that write a compaction's summary.
 
     Yields:
         Each driving call and whether it starts a new context.
     """
     for t in transcripts:
-        driving = drives_conversation(t, mode=mode)
+        driving = drives_conversation(t, mode=mode, summaries=summaries)
         identity = t.get("model_call_id")
         labels = restarts.pop(identity, []) if driving and isinstance(identity, str) else []
         for label in labels:
@@ -453,6 +468,7 @@ def fold_conversation(
     *,
     mode: str = "",
     restarts: dict[str, list[str]] | None = None,
+    summaries: Collection[str] = (),
 ) -> list[Message]:
     """Fold per-call transcripts into one ordered conversation.
 
@@ -465,6 +481,7 @@ def fold_conversation(
         transcripts: The transcripts, in seq order.
         mode: The session mode, which distinguishes a reviewer from a side call.
         restarts: Recorded transitions by model call id, in journal order.
+        summaries: The ids of the calls that write a compaction's summary, which stay out.
 
     Returns:
         The messages, a marker for a compaction restart or an unreadable seq included.
@@ -477,7 +494,7 @@ def fold_conversation(
     prev_output: list[Any] = []
     call_seq = 0
     for t, restarted in _conversation_calls(
-        transcripts, messages, mode=mode, restarts=dict(restarts or {})
+        transcripts, messages, mode=mode, restarts=dict(restarts or {}), summaries=summaries
     ):
         seq = t.get("seq", 0)
         if not isinstance(seq, int):

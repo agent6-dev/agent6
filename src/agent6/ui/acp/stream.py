@@ -16,7 +16,6 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from agent6 import kinds
 from agent6.sessions import journal_types
 from agent6.ui.acp import history, model, updates
 from agent6.viewmodel import tail as viewmodel_tail
@@ -147,7 +146,7 @@ def project(  # noqa: PLR0912
     fold = transcript.TranscriptFold()
     plan = updates.TaskPlan()
     refusals = updates.Refusals()
-    ids = updates.MessageIds()
+    ids = updates.MessageIds(fold)
     streamed: set[str] = set()
     # The last message streamed: an end that repeats it needs its trailing line breaks.
     spoken: list[str] = []
@@ -178,12 +177,8 @@ def project(  # noqa: PLR0912
             paths = updates.result_paths(event) if event_type == "tool.result" else ()
             if event_type == "model.call":
                 streamed.clear()
-            is_delta = event_type in ("model.thinking_delta", "model.text_delta")
-            side_delta = is_delta and kinds.is_side_actor(str(event.get("actor", "")))
-            items: list[transcript_items.TranscriptItem] = (
-                [] if side_delta else refusals.feed(event, fold.feed(event))
-            )
-            if is_delta and not side_delta:
+            items = refusals.feed(event, fold.feed(event))
+            if event_type in ("model.thinking_delta", "model.text_delta") and fold.speaks(event):
                 kind = "thinking" if event_type == "model.thinking_delta" else "text"
                 if kind == "text":
                     if "text" not in streamed:

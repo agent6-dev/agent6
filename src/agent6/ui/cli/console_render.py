@@ -167,6 +167,8 @@ class ConsoleView:
                 self._end_block()
                 self._drain_btw()
             if etype in ("model.thinking_delta", "model.text_delta"):
+                if not self._fold.speaks(event):
+                    return
                 self._stream(str(event.get("text", "")), thinking=etype == "model.thinking_delta")
                 if etype == "model.text_delta" and self._phase == "text":
                     self._text_streamed = True

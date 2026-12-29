@@ -266,7 +266,7 @@ Read logs.jsonl rows into the journal's records, with the coercions old session 
 Serialized fields: [Formats](formats.md#journal).
 
 - **Writers:** viewmodel/events
-- **Other importers:** app/merge_message, app/parallel/child_results, app/review/recap, harness/parallel/recovery, ui/directive_actions, ui/acp/{child_stream, updates}, ui/cli/{ask, console_render, plan_watch, repl}, ui/tui/{dashboard, machines}, viewmodel/{listing, log_line, review, telemetry, transcript, transcript_items, transcript_text}, viewmodel/session/{core, log, patches, state}
+- **Other importers:** app/merge_message, app/parallel/child_results, app/review/recap, harness/parallel/recovery, ui/directive_actions, ui/acp/{child_stream, updates}, ui/cli/{ask, console_render, plan_watch, repl, sessions_transcript}, ui/tui/{dashboard, machines}, viewmodel/{listing, log_line, review, telemetry, transcript, transcript_items, transcript_text}, viewmodel/session/{core, log, patches, state}
 - **Guards:** [golden_session_logs.jsonl](https://github.com/agent6-dev/agent6/blob/master/tests/unit/data/golden_session_logs.jsonl)
 
 ## MachineSpec

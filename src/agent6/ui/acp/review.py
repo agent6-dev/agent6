@@ -195,7 +195,7 @@ def _recorded_updates(
     logs: pathlib.Path, before: int | None, request_id: str
 ) -> Iterator[model.Update]:
     fold = transcript.TranscriptFold()
-    ids = updates.MessageIds()
+    ids = updates.MessageIds(fold)
     for event in tail.tail_events(logs, follow=False, start_at=before):
         if event.get("request_id") == request_id:
             for index, item in enumerate(fold.feed(event)):

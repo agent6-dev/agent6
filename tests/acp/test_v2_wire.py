@@ -22,7 +22,7 @@ from agent6 import paths
 from agent6.ui.acp import model, rpc, runner, updates, wire
 from agent6.ui.acp import server as acp_server
 from agent6.ui.acp import session as acp_session
-from agent6.viewmodel import transcript_items
+from agent6.viewmodel import transcript, transcript_items
 from tests.acp import schema_check, test_session_lifecycle
 
 _RECORDED = pathlib.Path(__file__).parent.parent / "unit" / "data" / "golden_session_logs.jsonl"
@@ -452,7 +452,7 @@ def test_a_replayed_message_keeps_its_id_and_the_models_words_share_their_calls(
     )
     ids = [(u.role, u.message_id) for u in sent if isinstance(u, model.Message)]
     assert ids[:4] == [("user", "e1"), ("thought", "e2"), ("agent", "e2"), ("user", "e4")]
-    live = updates.MessageIds()
+    live = updates.MessageIds(transcript.TranscriptFold())
     for row in rows[:2]:
         live.feed(row)
     assert live.call == "e2", "the deltas a live run streams take the id the replay gives"

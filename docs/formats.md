@@ -1695,7 +1695,7 @@ The last model call and what it streamed.
 - `in_flight` (`bool`): The call has not returned.
 - `provider` (`str`): The provider that dialled the model; pairs with `model` for the registry's context-window lookup.
 - `context_tokens` (`int`): The full prompt in tokens of the last completed call's last request (fresh input plus cache reads and writes); 0 until a result lands.
-- `streamed_text` (`str`): The text of the call in flight, appended per delta, kept to the last `state._STREAM_TAIL` characters; empty once the call has returned.
+- `streamed_text` (`str`): The text of the call in flight, appended per delta, kept to the last `state._STREAM_TAIL` characters; empty once the call has returned, and for a call that writes a compaction's summary.
 - `streamed_thinking` (`str`): The live reasoning, with the same lifecycle.
 - `retry_at` (`float | None`): When agent6 calls the provider again after a failed attempt, as epoch seconds; None when no retry waits.
 

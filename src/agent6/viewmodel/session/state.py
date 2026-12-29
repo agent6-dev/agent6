@@ -113,6 +113,9 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
         new_log = _push_bounded(state.log_tail, entry, MAX_LOG_TAIL)
         state = dataclasses.replace(state, log_tail=new_log, log_count=state.log_count + 1)
 
+    if calls := events.summary_calls(event):
+        state = dataclasses.replace(state, summary_calls=state.summary_calls | calls)
+
     if merged := events.merged_children(event):
         taken = tuple(dict.fromkeys((*state.merged_children, *merged)))
         state = dataclasses.replace(state, merged_children=taken)
@@ -181,6 +184,12 @@ def apply_event(  # noqa: C901, PLR0911, PLR0912, PLR0915  # one branch per even
                     streamed_thinking="",
                 ),
             )
+
+        case (
+            journal_model.ModelTextDelta(model_call_id=cid)
+            | journal_model.ModelThinkingDelta(model_call_id=cid)
+        ) if cid in state.summary_calls:
+            return state
 
         case journal_model.ModelTextDelta(text=piece):
             # Scrub the concatenation: an escape sequence can arrive split across deltas.

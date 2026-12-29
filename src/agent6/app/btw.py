@@ -13,14 +13,12 @@ It spawns as a detached `agent6` process.
 from __future__ import annotations
 
 import dataclasses
-import json
 import pathlib
 import time
 from collections.abc import Callable
 
-from agent6 import json_shape
 from agent6.sessions import layout
-from agent6.viewmodel import format, listing
+from agent6.viewmodel import format, listing, tail, transcript
 
 # Starts a btw: (cwd, agent6 argv without the exe, env extras) -> "" or an error.
 BtwLaunch = Callable[[pathlib.Path, list[str], dict[str, str]], str]
@@ -119,18 +117,12 @@ def btw_answer(session: BtwSession) -> str | None:
 
 
 def _final_prose(session_dir: pathlib.Path) -> str:
-    """Return the last assistant message in the session's journal, "" without one."""
-    try:
-        raw = (session_dir / layout.LOGS_NAME).read_text(errors="replace")
-    except OSError:
-        return ""
+    """Return the model's last reply in the session's journal, "" without one."""
+    fold = transcript.TranscriptFold()
     answer = ""
-    for line in raw.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue  # a torn last line while it was still writing
-        if json_shape.is_object(event) and event.get("type") == "model.result":
+    for event in tail.tail_events(session_dir / layout.LOGS_NAME, follow=False):
+        fold.feed(event)
+        if event.get("type") == "model.result" and fold.speaks(event):
             answer = str(event.get("text", "")) or answer
     return answer.strip()
 

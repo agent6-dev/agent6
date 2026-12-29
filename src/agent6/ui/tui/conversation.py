@@ -472,10 +472,9 @@ class ConversationScreen(composer.ApprovalKeys, screen_chrome.ScreenChrome, scre
             self._live_think.clear()
             self._live_text.clear()
             self._approval_done = None
-        elif etype == "model.thinking_delta":
-            self._live_think.append(str(event.get("text", "")))
-        elif etype == "model.text_delta":
-            self._live_text.append(str(event.get("text", "")))
+        elif etype in ("model.thinking_delta", "model.text_delta") and self._fold.speaks(event):
+            live = self._live_think if etype == "model.thinking_delta" else self._live_text
+            live.append(str(event.get("text", "")))
 
     def _open_approval(self) -> state_types.ApprovalPrompt | None:
         """Return the approval awaiting an answer, from the host's fold."""

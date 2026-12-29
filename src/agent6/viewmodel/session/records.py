@@ -381,7 +381,8 @@ class ModelCallView:
         context_tokens: The full prompt in tokens of the last completed call's last request
             (fresh input plus cache reads and writes); 0 until a result lands.
         streamed_text: The text of the call in flight, appended per delta, kept to the last
-            `state._STREAM_TAIL` characters; empty once the call has returned.
+            `state._STREAM_TAIL` characters; empty once the call has returned, and for a call that
+            writes a compaction's summary.
         streamed_thinking: The live reasoning, with the same lifecycle.
         retry_at: When agent6 calls the provider again after a failed attempt, as epoch
             seconds; None when no retry waits.
@@ -577,6 +578,7 @@ class SessionState:
             back to a bare marker, and a tier-2 restart resets both.
         pins: The operator's /pin instructions in force, most recent last.
         stopped_commands: The ids of the background commands that a stop ended.
+        summary_calls: The model calls that write a compaction's summary.
         last_event_at: The last folded event's own ts, the idle anchor every
             "working… Ns" timer measures from, so replayed history reads as its true age.
     """
@@ -625,4 +627,5 @@ class SessionState:
     compact_gists_live: int = 0
     pins: tuple[str, ...] = ()
     stopped_commands: frozenset[str] = frozenset()
+    summary_calls: frozenset[str] = frozenset()
     last_event_at: float | None = None

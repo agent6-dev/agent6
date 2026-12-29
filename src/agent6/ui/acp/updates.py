@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from agent6 import directive, evidence, json_shape, kinds
+from agent6 import directive, evidence, json_shape
 from agent6.app.parallel import launch as child_launch
 from agent6.sessions import journal, journal_model, journal_types, layout
 from agent6.ui.acp import model
@@ -101,16 +101,16 @@ class MessageIds:
     live run streams and the whole message a replay sends are one message.
 
     Attributes:
-        call: The id of the worker's model call in flight.
+        fold: The conversation's fold, which tells the calls that reply from the others.
+        call: The id of the last call that replies.
     """
 
+    fold: transcript.TranscriptFold
     call: str = dataclasses.field(default_factory=lambda: uuid.uuid4().hex, init=False)
 
     def feed(self, event: dict[str, Any]) -> None:
-        """Take the next call's id at the worker's `model.call` row."""
-        if event.get("type") == "model.call" and not kinds.is_side_actor(
-            str(event.get("actor", ""))
-        ):
+        """Take the next reply's id at its `model.call` row."""
+        if event.get("type") == "model.call" and self.fold.speaks(event):
             self.call = row_id(event) or uuid.uuid4().hex
 
     def of(self, item: transcript_items.TranscriptItem, event: dict[str, Any], index: int) -> str:
@@ -367,7 +367,7 @@ def replay(
     fold = transcript.TranscriptFold()
     plan = TaskPlan()
     refusals = Refusals()
-    ids = MessageIds()
+    ids = MessageIds(fold)
     info = RunInfo(
         functools.partial(state_view.cached_context_window, cwd=cwd, config_paths=config_paths)
     )
