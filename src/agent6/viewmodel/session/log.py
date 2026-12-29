@@ -9,6 +9,7 @@ import dataclasses
 import json
 import os
 import pathlib
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -394,7 +395,37 @@ def _fault(exc: Exception) -> str:
     return errors.validation_words(exc) if broken else str(exc)
 
 
-def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR0915  # one branch per event type
+# Two writes inside one tick of a file system's clock leave the same size and change time.
+_QUIET_NS = 2_000_000_000
+# A quiet journal's scan, under its file's device, inode, size and change time.
+_held: dict[pathlib.Path, tuple[tuple[int, int, int, int], LogScan]] = {}
+
+
+def scan_session_log(logs: pathlib.Path) -> LogScan:
+    """Fold a session's journal into a `LogScan`, once for a journal that no longer changes.
+
+    A session list reads every journal at each refresh, and a finished session's never changes.
+
+    Args:
+        logs: The journal path.
+
+    Returns:
+        The scan; an empty one when the file cannot be read.
+    """
+    try:
+        file = logs.stat()
+    except OSError:
+        return _fold_session_log(logs)
+    if time.time_ns() - file.st_ctime_ns < _QUIET_NS:
+        return _fold_session_log(logs)
+    state = (file.st_dev, file.st_ino, file.st_size, file.st_ctime_ns)
+    held = _held.get(logs)
+    if held is None or held[0] != state:
+        held = _held[logs] = (state, _fold_session_log(logs))
+    return held[1]
+
+
+def _fold_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR0915  # one branch per event type
     """Fold a session's journal into a `LogScan`.
 
     The lifecycle and the usage fold in `session_core`, the one reducer the viewers' fold shares;
