@@ -1244,7 +1244,7 @@ def test_a_child_stopped_in_its_setup_reads_stopped_after_its_parents_resume(
         ),
         now=1,
     )
-    assert _shown(parent) == {child.name: "stopped $0"}
+    assert _shown(parent) == {child.name: "stopped by the end of the execution that started it $0"}
     _resume(parent, "next")
     _reconcile(repo, parent, _tracker())
     # The roster of `agent6 sessions show`, checked against the TUI's and the web's.

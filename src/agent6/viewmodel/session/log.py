@@ -14,7 +14,7 @@ from typing import Any
 
 import pydantic
 
-from agent6 import credit_usage, errors, evidence, json_shape, kinds, terminal
+from agent6 import child_records, credit_usage, errors, evidence, json_shape, kinds, terminal
 from agent6.sessions import event_log, journal, journal_gates, journal_model, journal_types
 from agent6.viewmodel import cache_usage as vm_cache_usage
 from agent6.viewmodel import events, format, tail
@@ -41,6 +41,7 @@ class LogScan:
         verification: The final verification word, or None when unknown.
         verify_scoped: The judging gate ran scoped.
         stop_reason: The session.stop reason word.
+        stopped_by: What stopped the child, empty when no cause was recorded.
         stranded: The latest execution finished with uncommitted edits and no commit.
         setup_output: The workspace's setup command and retained output, or its failure diagnostic.
         end_summary: The journaled end sentence, "" while an execution runs or none was recorded.
@@ -103,6 +104,7 @@ class LogScan:
     verification: kinds.Verification | None = None
     verify_scoped: bool = False
     stop_reason: str = ""
+    stopped_by: child_records.StoppedBy = ""
     stranded: bool = False
     setup_output: str = ""
     end_summary: str = ""
@@ -610,6 +612,7 @@ def scan_session_log(logs: pathlib.Path) -> LogScan:  # noqa: C901, PLR0912, PLR
         verification=life.verification,
         verify_scoped=life.verify_scoped,
         stop_reason=life.stop_reason,
+        stopped_by=life.stopped_by,
         stranded=life.stranded,
         end_summary=life.end_summary,
         baseline_ok=baseline_ok,

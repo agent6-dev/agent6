@@ -350,6 +350,9 @@ def _session_child(
         spend_usd=scan.budget.usd_so_far,
         usd_partial=scan.budget.session.usd_partial,
     )
+    # Until the parent records the end, only the child's journal says what stopped it.
+    if row.status_label == "stopped" and scan.stopped_by and (child is None or child.end is None):
+        row = dataclasses.replace(row, status_label=child_records.STOP_WORDS[scan.stopped_by])
     if child is not None and row.source == "panel":
         try:
             verdict = completion.read_completion(child_dir)
