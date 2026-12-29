@@ -802,6 +802,24 @@ def git_protected(root: pathlib.Path) -> tuple[pathlib.Path, ...]:
     return tuple(dict.fromkeys((real / ".git", *kept)))
 
 
+def git_file_read_only(root: pathlib.Path, isolation: kinds.IsolationLevel | None) -> bool:
+    """Return whether no command of a run writes the repository that a `.git` file names.
+
+    Commands get a read grant on the repository of a linked worktree. Where it lies in the
+    workspace, which they write, only the mount that `full` makes for the grant holds.
+
+    Args:
+        root: The workspace.
+        isolation: The run's isolation level, one that has a jail.
+
+    Returns:
+        True where `.git` is such a file, whatever `sandbox.protect_git` resolves to.
+    """
+    real = root.resolve()
+    inside = any(real in git_dir.parents for git_dir in paths.git_dirs(real))
+    return (real / ".git").is_file() and (isolation == "full" or not inside)
+
+
 def jail_policy(
     root: pathlib.Path,
     config: config_model.Config,

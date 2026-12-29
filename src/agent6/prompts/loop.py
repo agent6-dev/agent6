@@ -85,7 +85,7 @@ MODEL_GIT_RULE_NO_COMMANDS = """- Nothing commits automatically in this run. Com
 """
 
 # Fills __GIT_PROTECT_RULE__ only while commands are allowed and `.git` is read-only: under `full`
-# with protect_git, or in a linked worktree.
+# with protect_git, or in a linked worktree whose repository no command writes.
 GIT_PROTECT_RULE = """- `.git/` is read-only inside the jail: history-mutating git commands
   (`git checkout`, `git reset`) fail there. Prior content is readable
   (`git show HEAD:path`) and restorable with the edit tools.

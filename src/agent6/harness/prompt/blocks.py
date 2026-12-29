@@ -32,14 +32,14 @@ class PromptInputs:
         observed: What the session's first start saw, the memory index among it.
         skills: The resolved skills, or None.
         base: The text of `harness.prompt.system_prompt_file`; None keeps the mode's own base.
-        git_link: Whether the workspace's `.git` is a file, as in a linked worktree.
+        git_file_read_only: What `tools.policy.git_file_read_only` says of the workspace.
     """
 
     repo: kinds.RepoSummary
     observed: loop_snapshot.StartObservations
     skills: skills.ResolvedSkills | None
     base: str | None
-    git_link: bool
+    git_file_read_only: bool
 
 
 def memory_block(index: str, memory_dir_path: str, *, writes: bool) -> str:
@@ -248,7 +248,7 @@ def build_system_prompt(
     memory_dir_path: str = "",
     skills: skills.ResolvedSkills | None,
     base: str | None = None,
-    git_link: bool = False,
+    git_file_read_only: bool = False,
     isolation: kinds.IsolationLevel | None = None,
     gate: harness_config.VerifyConfig | None = None,
     gate_withheld: bool = False,
@@ -274,7 +274,7 @@ def build_system_prompt(
         memory_dir_path: The memory directory, as the model names it.
         skills: The resolved skills, or None.
         base: The text that replaces the mode's static base; None keeps it.
-        git_link: Whether the workspace's `.git` is a file, as in a linked worktree.
+        git_file_read_only: What `tools.policy.git_file_read_only` says of the workspace.
         isolation: The jail level; None where no level was selected, which names no rule that
             a jail makes true.
         gate: The gate in force; None reads the config's.
@@ -317,9 +317,10 @@ def build_system_prompt(
     carved = isolation == "partial" and protected_paths
     partial_rule = loop.PARTIAL_FS_RULE.replace("__CREATE_HINT__", loop.CREATE_HINT)
     base = base.replace("__PARTIAL_FS_RULE__", partial_rule if carved and allowed else "")
-    # `.git` is read-only under `full` with protect_git, and in a linked worktree under any jail.
+    # `.git` is read-only under `full` with protect_git, and in a linked worktree under any jail
+    # that keeps commands out of its repository.
     git_read_only = (isolation == "full" and config.protects_git) or (
-        isolation not in (None, "none") and git_link
+        isolation not in (None, "none") and git_file_read_only
     )
     base = base.replace(
         "__GIT_PROTECT_RULE__", loop.GIT_PROTECT_RULE if git_read_only and allowed else ""

@@ -45,6 +45,7 @@ def system_prompt_for(
         The system prompt text.
     """
     repo = repo_context.load_repo_summary(root, config.sandbox.hide_paths)
+    isolation = _shown_isolation(config)
     # Agent mode assembles without repo context: one gate for every recall block.
     recall = None if mode == "read_only" or config.harness.memory == "off" else state_dir
     return prompt_blocks.build_system_prompt(
@@ -55,8 +56,8 @@ def system_prompt_for(
         memory_dir_path=str(memory.memory_dir(recall)) if recall is not None else "",
         skills=_installed_skills(root, config, mode),
         base=prompt_blocks.read_base_override(config, mode),
-        git_link=(root / ".git").is_file(),
-        isolation=_shown_isolation(config),
+        git_file_read_only=tools_policy.git_file_read_only(root, isolation),
+        isolation=isolation,
     )
 
 

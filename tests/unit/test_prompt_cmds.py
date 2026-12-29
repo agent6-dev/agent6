@@ -276,7 +276,7 @@ def test_plan_mode_names_no_gate_where_there_is_none(tmp_path: pathlib.Path) -> 
     assert "run_verify_command runs the operator's gate" in gated
 
 
-def test_the_preview_reads_the_override_file_and_the_git_link_that_a_start_reads(
+def test_the_preview_reads_the_override_file_and_the_git_file_that_a_start_reads(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The renderer reads no file, so a preview that left one out would show another prompt."""

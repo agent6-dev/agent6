@@ -24,6 +24,7 @@ from agent6.harness.prompt import repo_context
 from agent6.harness.tasks import focus as dag_focus
 from agent6.prompts import notices
 from agent6.sessions import journal, journal_context, journal_operator, process
+from agent6.tools import policy as tools_policy
 
 if TYPE_CHECKING:
     from agent6.harness import loop
@@ -57,7 +58,7 @@ def prepare_prompt(
         observed=observed,
         skills=load_skills(harness),
         base=prompt_blocks.read_base_override(harness.parts.config, harness.mode),
-        git_link=(root / ".git").is_file(),
+        git_file_read_only=tools_policy.git_file_read_only(root, harness.dispatcher.isolation),
     )
 
 
@@ -89,7 +90,7 @@ def render_prompt(
         else "",
         skills=inputs.skills,
         base=inputs.base,
-        git_link=inputs.git_link,
+        git_file_read_only=inputs.git_file_read_only,
         isolation=harness.dispatcher.isolation,
         # The tool list reads the gate there too: an adopted one is in no other config.
         gate=harness.dispatcher.config.harness.verify,

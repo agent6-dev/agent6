@@ -21,6 +21,8 @@ from agent6.app.machine import state_configs
 from agent6.app.session import setup as session_setup
 from agent6.config import model as config_model
 from agent6.config import sandbox_config
+from agent6.harness.prompt import preview as prompt_preview
+from agent6.prompts import loop
 from agent6.sandbox import detect, jail, jail_launcher, landlock
 from agent6.tools import dispatch, git_jail, tool_errors
 from agent6.tools import policy as tools_policy
@@ -315,3 +317,29 @@ def test_check_sandbox_calls_a_git_dir_writable_where_the_model_controls_git(
         expected = f"    ro           {made.common}  ({note}read-only under full)"
     assert expected in rows
     assert not [row for row in rows if "it holds the repository's git dir" in row]
+
+
+@pytest.mark.parametrize("level", ["full", "partial"])
+def test_the_prompt_says_read_only_only_where_no_command_writes_the_git_dir(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: str
+) -> None:
+    """In a linked worktree around its repository the rule was false at `partial`."""
+
+    def shown(_config: config_model.Config) -> str:
+        return level
+
+    monkeypatch.setattr(prompt_preview, "_shown_isolation", shown)
+    made = git_layouts.make(tmp_path, "worktree around its repository")
+    beside = made.common.parent / "beside"
+    child_env.git(made.common.parent, "worktree", "add", "-q", "--detach", str(beside))
+
+    def reads(cfg: config_model.Config, root: pathlib.Path) -> bool:
+        return loop.GIT_PROTECT_RULE in prompt_preview.system_prompt_for(cfg, root)
+
+    # A run gets a read grant on the repository of a linked worktree, whatever the config says.
+    for cfg in (_cfg(), *map(config_model.Config.model_validate, _UNPROTECTED)):
+        # The git dir of `beside` lies outside it, where no command of a session there writes.
+        assert reads(cfg, beside)
+        assert reads(cfg, made.workspace) is (level == "full")
+        # The repository's own checkout has a `.git` folder.
+        assert reads(cfg, made.common.parent) is (level == "full" and cfg.protects_git)

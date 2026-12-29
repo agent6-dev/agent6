@@ -21,7 +21,7 @@ from agent6.prompts import loop, notices
 from agent6.sessions import layout
 from agent6.ui import directive_actions
 from agent6.ui.cli import entry
-from tests import child_env, launch_env
+from tests import child_env, git_layouts, launch_env
 from tests.sandbox.test_protect_workspace import _REVIEW, _SETUP, _commit_feature
 from tests.sandbox.test_run_commands_auto import _rows, _session
 
@@ -191,6 +191,22 @@ def test_a_fork_in_a_linked_worktree_reads_the_git_rule_of_its_own_checkout(
     assert loop.GIT_PROTECT_RULE in fork
     assert fork.replace(loop.GIT_PROTECT_RULE, "") == source
     assert "Repository: branch=main, head=" in source
+
+
+@_LEVELS
+def test_a_worktree_around_its_repository_reads_the_git_rule_at_full_alone(
+    execute: _Execute, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, level: str
+) -> None:
+    """Below `full` commands write the repository there, and the prompt said that they cannot."""
+    base = tmp_path / "around"
+    base.mkdir()
+    made = git_layouts.make(base, "worktree around its repository")
+    # A run beside an untracked repository that no rule ignores cannot make its last commit.
+    with (made.common / "info/exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("/main/\n")
+    monkeypatch.chdir(made.workspace)
+    prompt = _prompt(execute(_start("run"), level=level))
+    assert (loop.GIT_PROTECT_RULE in prompt) is (level == "full")
 
 
 @_LEVELS
