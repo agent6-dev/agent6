@@ -11,6 +11,7 @@ import pathlib
 
 import pytest
 
+from agent6 import paths
 from agent6.sessions import id, layout
 from agent6.ui.cli import common
 
@@ -21,7 +22,10 @@ def test_the_cross_bucket_resolver_says_session(
     monkeypatch.chdir(tmp_path)
     with pytest.raises(id.SessionIdError) as caught:
         common.resolve_session_layout(tmp_path, "nope-nope-NOPE00")
-    assert "no session matches" in str(caught.value), str(caught.value)
+    assert str(caught.value) == (
+        f"no session matches 'nope-nope-NOPE00' (looked under {paths.state_dir(tmp_path)})."
+        " `agent6 sessions` lists this repository's sessions."
+    )
 
 
 def test_the_bucket_scoped_resolver_says_session(tmp_path: pathlib.Path) -> None:

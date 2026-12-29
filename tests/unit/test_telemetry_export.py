@@ -1288,7 +1288,11 @@ def test_a_prefix_and_the_full_id_export_one_series(
     ("query", "said"),
     [
         ("calm", "run id 'calm' is ambiguous (2 matches): runs/calm-fox-A, runs/calm-owl-B"),
-        ("nosuch", "no session matches 'nosuch' (looked under {state})"),
+        (
+            "nosuch",
+            "no session matches 'nosuch' (looked under {state})."
+            " `agent6 sessions` lists this repository's sessions.",
+        ),
         ("rel", "machine 'rel' is ambiguous (2 matches): release, release-notes"),
         (
             "bot",

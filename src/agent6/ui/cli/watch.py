@@ -163,6 +163,7 @@ def _cmd_watch_target(  # noqa: PLR0911
     common.error(
         id.live_elsewhere(target)
         or id.live_elsewhere(target, "machine")
-        or f"no session or machine matches {target!r} (looked under {paths.state_dir(cwd)})"
+        or f"no session or machine matches {target!r} (looked under {paths.state_dir(cwd)})."
+        " `agent6 sessions` lists this repository's sessions, and `agent6 machine` its machines."
     )
     return 2

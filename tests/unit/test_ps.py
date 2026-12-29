@@ -320,8 +320,11 @@ def test_a_refused_id_names_no_directory_that_has_nothing_live(
 
     for typed in ("ended-AAAAAA", "lost-AAAAAA"):
         assert entry.main(["attach", typed]) == 2
-        err = capsys.readouterr().err
-        assert err.startswith(f"ERROR: no session or machine matches {typed!r} (looked under ")
+        assert capsys.readouterr().err == (
+            f"ERROR: no session or machine matches {typed!r} (looked under"
+            f" {paths.state_dir(tmp_path)}). `agent6 sessions` lists this repository's sessions,"
+            " and `agent6 machine` its machines.\n"
+        )
 
 
 def test_an_id_live_in_several_directories_is_refused_with_each_of_them(

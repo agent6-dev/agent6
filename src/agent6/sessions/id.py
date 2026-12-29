@@ -207,6 +207,8 @@ def resolve_session(
         raise SessionIdError(f"run id {query!r} is ambiguous ({len(matches)} matches): {preview}")
     if not matches:
         raise SessionIdError(
-            f"no session matches {query!r} (looked under {state_dir})", no_match=True
+            f"no session matches {query!r} (looked under {state_dir})."
+            " `agent6 sessions` lists this repository's sessions.",
+            no_match=True,
         )
     return matches[0]
