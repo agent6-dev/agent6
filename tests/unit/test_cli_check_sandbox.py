@@ -1140,6 +1140,47 @@ def test_check_sandbox_runs_the_refusal_ladder_a_run_applies(
     assert _row(checks, "sandbox.refusal").status == "PASS"
 
 
+def _one_container(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub the inspection of the container a run would select."""
+
+    def inspected(_cfg: object, _root: object) -> session_runtime.ContainerReport:
+        return session_runtime.ContainerReport("box", "docker", ())
+
+    monkeypatch.setattr(session_runtime, "describe_container", inspected)
+
+
+@pytest.mark.usefixtures("stub_jail")
+@pytest.mark.parametrize(
+    ("level", "kept"),
+    [
+        ("full", "0600, never passed into a child's environment"),
+        (
+            "container",
+            "0600, never passed into a child's environment, never copied into the container",
+        ),
+    ],
+)
+def test_check_sandbox_says_when_there_is_no_secrets_file(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    level: str,
+    kept: str,
+) -> None:
+    """The line gave the mode of a file that `agent6 config path` called not present."""
+    _honour_request(monkeypatch)
+    _one_container(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    cfg = config_model.Config.model_validate({"sandbox": {"isolation": level}})
+    secrets = paths.secrets_path()
+    assert not secrets.exists()
+    for said in ("not present", kept):
+        check_sandbox.check_sandbox_section(cfg)
+        assert f"\n  secrets: {secrets}  ({said})\n" in capsys.readouterr().out
+        secrets.parent.mkdir(parents=True, exist_ok=True)
+        secrets.touch()
+
+
 @pytest.mark.usefixtures("stub_jail")
 @pytest.mark.parametrize("level", ["container", "full", "none", "partial"])
 @pytest.mark.parametrize("protect", ["auto", "off", "on"])
@@ -1153,12 +1194,8 @@ def test_check_sandbox_fails_on_a_write_grant_in_the_git_dir_of_a_linked_worktre
     at: str,
 ) -> None:
     """The section said `[PASS] sandbox.refusal` of a config that `agent6 run` refused."""
-
-    def inspected(_cfg: object, _root: object) -> session_runtime.ContainerReport:
-        return session_runtime.ContainerReport("box", "docker", ())
-
     _honour_request(monkeypatch)
-    monkeypatch.setattr(session_runtime, "describe_container", inspected)
+    _one_container(monkeypatch)
     monkeypatch.setattr(policy, "HOST_TMP", tmp_path / "host-tmp")
     repo, checkout = linked_worktree_env.linked_worktree(tmp_path)
     monkeypatch.chdir(checkout)

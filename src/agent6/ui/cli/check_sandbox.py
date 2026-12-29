@@ -542,6 +542,13 @@ def _folder_rows(
     return out
 
 
+def _secrets_line(kept: str) -> None:
+    """Print the secrets file's path and how agent6 keeps it, or that there is no such file."""
+    path = agent6_paths.secrets_path()
+    said = kept if path.is_file() else "not present"
+    check_render.line(f"  {common.sgr('secrets:', '1')} {path}  ", f"({said})")
+
+
 def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     """Print the container a run would select, inspected and never started or stopped.
 
@@ -605,10 +612,7 @@ def _container_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
     check_render.line("  ", "Filesystem enforcement: in-process path refusal, on the host.")
     check_render.rows(sandbox_paths.file_tool_rows(ws, grants))
     print()
-    check_render.line(
-        f"  {common.sgr('secrets:', '1')} {agent6_paths.secrets_path()}  ",
-        "(0600, never passed into a child's environment, never copied into the container)",
-    )
+    _secrets_line("0600, never passed into a child's environment, never copied into the container")
     print()
     return out
 
@@ -763,9 +767,6 @@ def check_sandbox_section(cfg: config_model.Config) -> list[kinds.DoctorCheck]:
         f"its own egress is unbounded; {command_boundary}",
         warning=True,
     )
-    check_render.line(
-        f"  {common.sgr('secrets:', '1')} {agent6_paths.secrets_path()}  ",
-        "(0600, never passed into a child's environment)",
-    )
+    _secrets_line("0600, never passed into a child's environment")
     print()
     return [*out, *_probe_checks(cfg, env, selected, reports)]
