@@ -122,7 +122,6 @@ def _cmd_connect(  # noqa: PLR0911
         return connect_credential.cmd_logout(
             name, current.effective.backend or template_format, config_paths
         )
-    print("agent6 connect: set up a model provider.")
     backend = connect_entry.prompt_backend(name, template_format, current.effective.backend)
     connect_entry.shadow_notice(current, "backend", to_repo, backend)
     try:

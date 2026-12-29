@@ -517,7 +517,9 @@ def test_none_says_what_it_removed_and_what_a_run_still_sends(
     monkeypatch.setattr(connect.model, "offer_default_model", mock.Mock())
     assert cli_entry.main(["connect", "work"]) == 0
     shown = capsys.readouterr()
-    assert shown.out.splitlines()[2:] == out
+    held, *said = shown.out.splitlines()
+    assert held == f"[providers.work] in {config} already holds these values."
+    assert said == out
     assert shown.err.removesuffix("\n") == err
     assert "work" not in secret_store.load_secrets().get("providers", {})
 
