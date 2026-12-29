@@ -318,9 +318,9 @@ def test_a_pick_announces_only_new_plan_routes_in_this_execution(
     ]
     notes = [line for line in said(capsys).splitlines() if "on a subscription plan" in line]
     assert [line.partition(" draw")[0] for line in notes] == [
-        "[agent6] 'claude-one' (twin, worker)",
-        "[agent6] 'claude-two' (worker)",
-        "[agent6] 'claude-two' (worker)",
+        "[agent6] If called, 'claude-one' (twin, worker)",
+        "[agent6] If called, 'claude-two' (worker)",
+        "[agent6] If called, 'claude-two' (worker)",
     ]
     assert "max_plan_points 1 point per run" in notes[0] and "whole percents" in notes[0]
     plans.script.append(picking("s-AAAAAA", {"effort": "high"}))
@@ -345,7 +345,7 @@ def test_a_priced_pick_does_not_repeat_another_roles_plan_note(
     assert run("s-AAAAAA", "--max-tokens-fallback", "0") == 0
     assert roles.ran(plans.calls) == [("claude-base", None), ("claude-opus-5-6", "high")]
     output = said(capsys)
-    assert "'claude-one' (planner) draws on a subscription plan" in output
+    assert "If called, 'claude-one' (planner) draws on a subscription plan" in output
     assert output.count("on a subscription plan") == 1
 
 

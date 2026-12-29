@@ -175,7 +175,7 @@ def budget_preflight(
             else ""
         )
         reporter.note(
-            f"{', '.join(plan_models)} draw"
+            f"If called, {', '.join(plan_models)} draw"
             f"{'s' if len(plan_models) == 1 else ''} on a subscription plan"
             f" (bounded by {bound}).{tick} Observed credit declines count toward max_usd."
         )
