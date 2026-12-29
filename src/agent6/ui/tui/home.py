@@ -428,7 +428,6 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
         for row in listing:
             emit(row, 0)
         _fill_table(table, labels, pending)
-        emptied = bool(self._runs) and not survivors
         self._runs = survivors
         self._summaries = rows
         self._announce(rows)
@@ -438,8 +437,6 @@ class HomeScreen(screen_chrome.ScreenChrome, textual_screen.Screen[None]):
                 table.move_cursor(row=row)
         self._show_tally(len(listing))
         table.show_cursor = table.row_count > 0  # no full-height cursor over an empty body
-        if emptied:
-            self.refresh_bindings()  # no row is left whose highlight would ask `check_action`
 
     def _show_tally(self, count: int) -> None:
         """Name the repository in the title and count its sessions; the body says if it has none."""
