@@ -208,7 +208,7 @@ Two writers with separate caches could lose parent-child links.
 |---|---|
 | `<session-dir>/worker.lock` | One writer per session, released on process death (`run`, `resume` and `fork` refuse a second writer) |
 | Session directory, per mutation | A concurrent fork's read of the graph |
-| `<state-dir>/locks/<checkout-id>.lock` (`sessions/lock.py`) | One run-mode writer per checkout (plan and ask have no edit tools) |
+| `<state-dir>/locks/<checkout-id>.lock` (`sessions/lock.py`) | One run-mode writer per checkout |
 
 A second run on the checkout parks with its task, pins, standing goal and parallel tasks in the manifest until [resume](usage.md#resume-and-fork).
 

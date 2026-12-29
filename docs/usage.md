@@ -47,12 +47,12 @@ agent6 run "your task here"
 - At the terminal's `next` prompt, type to continue or `/exit` to finish.
 
 ```sh
-agent6 plan "refactor the config loader"     # plan without edit tools
+agent6 plan "refactor the config loader"     # plan without built-in edit tools
 agent6 plan show ID                         # print the plan
 agent6 plan edit ID                         # answer open questions in plan.md in $EDITOR
 agent6 resume ID --steer "answered"         # ask the planner to revise
 agent6 run --from ID                        # execute the plan
-agent6 ask "how does the task-graph curator work?"  # answer without edit tools
+agent6 ask "how does the task-graph curator work?"  # answer without built-in edit tools
 ```
 
 `run` and `plan` need a git repository, which [`--git-init`](cli.md#run-options) creates, but `ask` works anywhere.
@@ -174,7 +174,7 @@ The [metric](cli.md#metric-spec) scores the run independently of its verify gate
 ## Review and findings
 
 ```sh
-agent6 ask "/review main...HEAD"   # review without edit tools
+agent6 ask "/review main...HEAD"   # review without built-in edit tools
 agent6 run "/review feature-x"     # allow fixes too
 ```
 
