@@ -262,6 +262,58 @@ def test_reasoning_and_tool_frames_switch_the_idle_budget(backend: str) -> None:
     ]
 
 
+@pytest.mark.parametrize("field", ["reasoning", "reasoning_summary_text", "reasoning_text"])
+def test_responses_keeps_the_thinking_timeout_until_the_item_ends(
+    monkeypatch: pytest.MonkeyPatch,
+    field: str,
+) -> None:
+    """The watchdog cut a reasoning item after 45 seconds between summary parts."""
+    monkeypatch.setattr(stream_lifecycle, "STREAM_WATCHDOG_TICK_S", 0.01)
+    clock = stream_lifecycle.StreamClock(kinds.StreamLimits())
+    summary = field == "reasoning_summary_text"
+
+    def frame(kind: str, **fields: object) -> tuple[str, str]:
+        return "data: " + json.dumps({"type": f"response.{kind}", **fields}), ""
+
+    class Reply(_ParkedResponse):
+        @override
+        def iter_lines(self) -> Iterator[str]:
+            item = {"type": "reasoning"}
+            yield from frame("output_item.added", output_index=0, item=item)
+            parts = ("First", "Second") if summary else ("Raw",)
+            for index, text in enumerate(parts):
+                part = {"output_index": 0, "summary_index" if summary else "content_index": index}
+                if summary:
+                    yield from frame("reasoning_summary_part.added", **part)
+                yield from frame(f"{field}.delta", delta=text, **part)
+                yield from frame(f"{field}.done", text=text, **part)
+                if summary:
+                    yield from frame("reasoning_summary_part.done", **part)
+                if index == 0:
+                    clock.last_data_at -= 60
+                    if self._closed.wait(0.1):
+                        return
+                assert clock.idle_budget()[1] == "mid-thinking"
+            yield from frame("output_item.done", output_index=0, item=item)
+            assert clock.idle_budget()[1] == "mid-stream"
+            yield from frame("completed", response={"status": "completed"})
+
+    provider = responses.ResponsesProvider(api_key="", model="m", base_url="https://api.test")
+    thinking: list[str] = []
+    with (
+        mock.patch.object(stream_lifecycle, "StreamClock", return_value=clock),
+        mock.patch.object(stream_lifecycle, "http_stream", return_value=Reply()),
+    ):
+        reply = provider.call(
+            system="s",
+            messages=[],
+            text_delta_callback=print,
+            thinking_delta_callback=thinking.append,
+        )
+    assert thinking == (["First", "\n\n", "Second"] if summary else ["Raw"])
+    assert reply.stop_reason == "end_turn"
+
+
 def test_idle_kill_in_thinking_reports_mid_thinking(monkeypatch: pytest.MonkeyPatch) -> None:
     # With output already seen, a wedged thinking block is bounded by the
     # thinking budget, not the (here deliberately huge) mid-stream one.

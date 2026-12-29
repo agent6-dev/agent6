@@ -48,9 +48,6 @@ _BLOCK_ENDS = frozenset(
         "response.function_call_arguments.done",
         "response.output_item.done",
         "response.output_text.delta",
-        "response.reasoning.done",
-        "response.reasoning_summary_text.done",
-        "response.reasoning_text.done",
     }
 )
 MAX_OUTPUT_TOKENS_FIELD = "max_output_tokens"
