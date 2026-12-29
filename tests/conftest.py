@@ -65,6 +65,9 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[_SESSION_GRAMMAR_CACHE] = getattr(config, "workerinput", {}).get(
         "grammar_cache", _GRAMMAR_CACHE
     )
+    # Without one of its flags, tach's plugin still works out per test what `--tach` would skip.
+    if not any(config.getoption(flag, None) for flag in ("tach", "tach_base", "tach_head")):
+        config.pluginmanager.set_blocked("tach")
     base = pathlib.Path(tempfile.mkdtemp(prefix="agent6-test-session-"))
     config.stash[_SESSION_HOMES] = base
     for name in _XDG_HOMES:

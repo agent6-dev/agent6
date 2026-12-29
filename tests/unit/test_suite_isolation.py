@@ -70,6 +70,12 @@ def test_passes(number):
 """
 
 
+_LOOKS_FOR_TACH = """\
+def test_plugin(pytestconfig):
+    assert pytestconfig.pluginmanager.has_plugin("tach") is {on}
+"""
+
+
 @pytest.fixture(scope="module")
 def between_tests() -> dict[str, str]:
     """The environment as it stands outside any test: a module fixture sets up first."""
@@ -168,6 +174,15 @@ def test_a_macos_test_leaves_the_landlock_probe_to_the_host(
         f"tests/sandbox/test_macos_session.py::{on_a_mac}",
         "tests/sandbox/test_landlock_probe.py::test_the_cached_probe_gives_the_kernel_version",
     )
+
+
+@pytest.mark.parametrize(("flags", "on"), [((), False), (("--tach-base", "HEAD"), True)])
+def test_tachs_plugin_runs_only_for_its_flags(
+    tmp_path: pathlib.Path, flags: tuple[str, ...], on: bool
+) -> None:
+    """In every worker it worked out for every test what `--tach` would skip."""
+    inner = _inner(tmp_path, _LOOKS_FOR_TACH.format(on=on))
+    _run_in_one_process(tmp_path, *flags, "-p", "tests.conftest", inner)
 
 
 def test_pytest_collects_the_macos_wheel_selection(tmp_path: pathlib.Path) -> None:
